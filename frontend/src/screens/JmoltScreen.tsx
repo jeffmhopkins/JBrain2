@@ -160,7 +160,7 @@ export function JmoltScreen() {
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [noteSaved, setNoteSaved] = useState(false);
   // Auto-grow the note box to its content so the owner's own note is never clipped behind an
-  // internal scrollbar (a fixed height hid the tail of a long note). Runs on every value change.
+  // internal scrollbar (a fixed height hid the tail of a long note).
   const noteRef = useRef<HTMLTextAreaElement>(null);
   useGrowBox(noteRef, noteDraft);
 

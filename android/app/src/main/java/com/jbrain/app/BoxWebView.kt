@@ -89,15 +89,11 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     fun openApp() = web.loadUrl("$OWNER_ORIGIN/")
 
-    /** Lets the page close its top layer; [none] runs when it had nothing open. */
-    fun back(none: () -> Unit) {
+    /** Lets the page close its top layer, if it has one open. */
+    fun back() {
         web.evaluateJavascript("window.__jbrainBack ? window.__jbrainBack() === true : null") { closed ->
-            when {
-                closed == "true" -> Unit
-                // Not the app's own page: a file it opened in its place.
-                closed == "null" && web.canGoBack() -> web.goBack()
-                else -> none()
-            }
+            // Not the app's own page: a file it opened in its place.
+            if (closed == "null" && web.canGoBack()) web.goBack()
         }
     }
 

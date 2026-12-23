@@ -2170,8 +2170,8 @@ arrange the grid themselves):
   system back button is a native callback, not the History API — so `useBackGesture`
   detects that host (a `JBrainOwner/` UA marker), skips the history trap entirely, and
   publishes `window.__jbrainBack()` (closes the top layer, returns whether it did). The
-  activity calls it on back and **backgrounds** the app (`moveTaskToBack`) when nothing
-  was open, so back is deterministic where the web trap can't be. Same layer logic, one
+  activity calls it on back and does nothing when nothing was open (owner, 2026-12-22): only
+  Home and the app switcher leave the app, as in the browser. Same layer logic, one
   source of truth — the native side only routes the button.
 - Tiles for phases not yet built render disabled with their phase label.
 - **Settings is a launcher of its own.** The Settings card opens on the same 3-column

@@ -27,37 +27,37 @@ function appVersion(): number | null {
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
  *  file to Android's installer (android Updater.kt). */
 function AppLink() {
-  const [app, setApp] = useState<OwnerApp | null | undefined>(undefined);
+  const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
   useEffect(() => {
     let live = true;
     api
       .ownerApp()
       .then((a) => live && setApp(a))
-      .catch(() => {});
+      .catch(() => live && setApp("failed"));
     return () => {
       live = false;
     };
   }, []);
-  if (app === undefined) return null;
   const mine = appVersion();
-  const current = app !== null && mine !== null && mine >= app.version;
+  // Drawn before the answer, so that nothing below moves under a finger when it comes.
+  const offer = app !== null && typeof app === "object" ? app : null;
+  const current = offer !== null && mine !== null && mine >= offer.version;
   return (
     <div className="devices-app">
       <div className="devices-row-main">
         <span className="devices-name">Android app</span>
         <p className="settings-meta">
-          {app === null
-            ? "The box has none yet. Ops → Update makes one."
-            : current
+          {app === "asking" && "Checking…"}
+          {app === "failed" && "The box didn't say. Open this page again."}
+          {app === null && "The box has none yet. Ops → Update makes one."}
+          {offer &&
+            (current
               ? `Up to date · version ${mine}`
-              : `Version ${app.version} · ${Math.max(1, Math.round(app.size / 1_000_000))} MB`}
-          {app !== null &&
-            !current &&
-            mine !== null &&
-            ". It closes when it's done; open it again."}
+              : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
+          {offer && !current && mine !== null && ". It closes when it's done; open it again."}
         </p>
       </div>
-      {app !== null && !current && (
+      {offer && !current && (
         <a
           className="devices-app-get"
           href={APP_URL}

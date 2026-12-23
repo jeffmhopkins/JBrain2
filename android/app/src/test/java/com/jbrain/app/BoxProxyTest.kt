@@ -2,6 +2,7 @@ package com.jbrain.app
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,11 +112,28 @@ class BoxProxyTest {
     @Test
     fun `the home path falls back to the last address and remembers what worked`() {
         var saved: String? = "127.0.0.1"
-        val home = HomePath({ "no-such-host.invalid" }, box.localPort, { saved }, { saved = it })
+        val home = HomePath({ "no-such-host.invalid" }, box.localPort, { null }, { saved }, { saved = it })
         home.dial().use { assertTrue(it.isConnected) }
         saved = null
-        HomePath({ "localhost" }, box.localPort, { saved }, { saved = it }).dial().close()
+        HomePath({ "localhost" }, box.localPort, { null }, { saved }, { saved = it }).dial().close()
         assertTrue(InetAddress.getByName(saved).isLoopbackAddress)
         assertThrows(IOException::class.java) { HomePath({ null }).dial() }
+    }
+
+    @Test
+    fun `the box's IPv4 address goes before the name's IPv6 one and the last that worked`() {
+        fun order(name: String, address: String?) =
+            HomePath({ name }, address = { address }, last = { "10.0.0.9" }).candidates().map { it.hostAddress }
+        assertEquals(listOf("192.168.1.10", "fd00:0:0:0:0:0:0:1", "10.0.0.9"), order("fd00::1", "192.168.1.10"))
+        assertEquals(listOf("fd00:0:0:0:0:0:0:1", "10.0.0.9"), order("fd00::1", null))
+        assertEquals(listOf("192.168.1.11", "192.168.1.10", "10.0.0.9"), order("192.168.1.11", "192.168.1.10"))
+    }
+
+    @Test
+    fun `only a home network's IPv4 address is taken from the page`() {
+        for (good in listOf("192.168.1.10", "10.0.0.2", "172.16.4.4")) assertTrue(good, HomePath.isHomeAddress(good))
+        for (bad in listOf("", "8.8.8.8", "127.0.0.1", "box.example", "fd00::1", "192.168.1.999", "192.168.1.10:80")) {
+            assertFalse(bad, HomePath.isHomeAddress(bad))
+        }
     }
 }

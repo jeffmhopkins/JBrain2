@@ -2572,7 +2572,7 @@ fieldset.settings-field > legend {
   box-sizing: border-box;
   resize: vertical;
   min-height: 84px;
-  /* Auto-grows to its content (see the resize effect in JmoltScreen); this caps a very long
+  /* Auto-grows to its content (growBox.ts); this caps a very long
      note so the editor can't swallow the whole screen, scrolling past that point. */
   max-height: 340px;
   overflow-y: auto;

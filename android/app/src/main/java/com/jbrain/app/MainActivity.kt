@@ -289,7 +289,8 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also { box = it }
 
-    override fun started(answer: StartPage.Answer) {
+    override fun started(answer: StartPage.Answer, homeAddress: String?) {
+        homeAddress?.let { pairing.homeAddress = it }
         when (answer) {
             StartPage.Answer.IN -> {
                 pairing.confirmed = true
@@ -373,13 +374,12 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private val signInAgain = Runnable { signIn() }
 
+    /** Closes what is open and nothing more: with nothing left it does nothing, and the app is
+     * left by Home or the app switcher. */
     private fun back() {
         val page = box
-        when {
-            fullscreen != null -> page?.leaveFullscreen()
-            page != null && page.web.parent === root -> page.back { moveTaskToBack(true) }
-            else -> moveTaskToBack(true)
-        }
+        if (fullscreen != null) page?.leaveFullscreen()
+        else if (page != null && page.web.parent === root) page.back()
     }
 
     override fun openOutside(uri: Uri) {

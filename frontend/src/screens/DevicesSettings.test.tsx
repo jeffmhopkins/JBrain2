@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CastTv, OwnerDevice } from "../api/client";
+import { type CastTv, type OwnerDevice, api } from "../api/client";
 import { publicOrigin, setPublicOrigin } from "../publicOrigin";
 import { DevicesSettings, POLL_MS, seenText } from "./DevicesSettings";
 
@@ -488,6 +488,14 @@ describe("the Android app", () => {
     inApp(7);
     render(<DevicesSettings />);
     expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
+  });
+
+  it("keeps its place while the box is asked, and when it doesn't answer", async () => {
+    fakeBox();
+    vi.spyOn(api, "ownerApp").mockRejectedValue(new Error("offline"));
+    render(<DevicesSettings />);
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(await screen.findByText(/The box didn't say/)).toBeInTheDocument();
   });
 
   it("says how to get one when the box has none", async () => {
