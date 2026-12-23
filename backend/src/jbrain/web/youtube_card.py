@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import structlog
@@ -55,6 +56,40 @@ class YouTubeMeta:
 def valid_id(video_id: str) -> bool:
     # fullmatch, not `^…$`: Python's `$` also matches before a trailing newline.
     return bool(VIDEO_ID.fullmatch(video_id))
+
+
+_YOUTUBE_HOSTS = frozenset(
+    {
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+    }
+)
+#: The path prefixes a video's own id follows: a live stream's page, a short, an embed.
+_YOUTUBE_PATHS = ("live", "shorts", "embed", "v")
+
+
+def video_id_of(link: str) -> str | None:
+    """The video id in a YouTube link (watch, youtu.be, live, shorts, embed) or a bare id. A
+    channel's pages (its /live and /streams included) name no one video, so they give None."""
+    link = link.strip()
+    if valid_id(link):
+        return link
+    parsed = urlsplit(link if "//" in link else f"https://{link}")
+    host = (parsed.hostname or "").lower()
+    parts = [p for p in parsed.path.split("/") if p]
+    found: str | None = None
+    if host in ("youtu.be", "www.youtu.be"):
+        found = parts[0] if parts else None
+    elif host in _YOUTUBE_HOSTS:
+        if parts[:1] == ["watch"]:
+            found = (parse_qs(parsed.query).get("v") or [None])[0]
+        elif len(parts) >= 2 and parts[0] in _YOUTUBE_PATHS:
+            found = parts[1]
+    return found if found and valid_id(found) else None
 
 
 def _transient(status: int) -> bool:
