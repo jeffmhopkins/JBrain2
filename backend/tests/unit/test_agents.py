@@ -111,6 +111,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "reminder",
             "future_task",
             "current_location",
+            "nearby_places",
             "weather",
             "analyze_image",
             "generate_image",

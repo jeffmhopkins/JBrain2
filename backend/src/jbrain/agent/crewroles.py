@@ -59,6 +59,7 @@ _REACHES_THE_OWNER = frozenset(
 _OWNER_READS = frozenset(
     {
         "current_location",
+        "nearby_places",
         "aprs_recent",
         "weather",
         "query_server_metrics",

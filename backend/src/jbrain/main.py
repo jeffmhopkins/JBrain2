@@ -375,6 +375,7 @@ from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
+from jbrain.nearbyplaces import OverpassClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
@@ -1983,6 +1984,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.city_geocoder,
             maker,
             external_reverse,
+            OverpassClient(settings.overpass_url),
             router=app.state.llm_router,
             settings=settings_store,
             # SearXNG, the URL fetcher and the feeds back the news briefing's deterministic gather

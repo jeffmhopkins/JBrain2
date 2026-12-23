@@ -1,6 +1,6 @@
 ---
 name: current_location
-version: 6
+version: 7
 permission: web
 params:
   type: object
@@ -20,8 +20,8 @@ latitude/longitude. If their app didn't share a position this turn, it falls bac
 their last known position and says so with its age ("last known … N ago"); relay that
 honestly as a past location, and don't present a stale fix as where they are now. Only
 when there's no recent fix at all does it return nothing — then say so and ask them to
-share it. Use the result to answer what they asked: when it names a place you may
-web-search by that place/city for nearby things; when it's coordinates, report them and
-stop — never web-search raw coordinates to resolve them.
+share it. Use the result to answer what they asked. For businesses or amenities near them ("nearest
+gas station") use nearby_places, not a web search. When it's coordinates, report them and
+stop: a web tool refuses any call that carries them.
 Don't volunteer the location unprompted or repeat the precise address/coordinates
 beyond what's needed.

@@ -867,6 +867,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "image_search",
         "web_fetch",
         "current_location",
+        "nearby_places",
         "weather",
         "archivist_memory_read",
         "archivist_memory_write",
@@ -1424,8 +1425,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "current_location.tool": (
             "current_location",
-            6,
-            "430a0a9a9c1f31f3a2f8c826ff795f68093042657514776b4d44c84469f28b8b",
+            7,
+            "3c3afcf27074fbbf0f4b711f3480b891a78c36608217f74e7fc520bc3f46525e",
+        ),
+        "nearby_places.tool": (
+            "nearby_places",
+            1,
+            "46ee6808b9355d53fc61e92e1d9a9da66cb824b009ec4e06ba0be8b1f9768400",
         ),
         # v5: Tavily became the primary index, so the tool exposes its controls — `sites`,
         # `exclude_sites`, `exact`, `depth` — and teaches when to reach for each instead of
