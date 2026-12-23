@@ -1545,8 +1545,14 @@ loads the old way. The VAEs, small beside the rest, are built on the CPU and kee
 On the box beside Gufo (one run, 2026-12-23) a cold klein 4B picture took 25.6 s instead of 45 and
 peaked at 15.1 GB instead of 21.5-23, its encoder loading in 5.1 s. The picture was byte for byte
 the one made before the change. ComfyUI's log has a `stream-weights:`
-line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected: a cold 9B picture took 61 s in that round and 47 s in
-the one before, with the disk reading its diffusion file about twice over. Why is not known yet.
+line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) go the same way: ComfyUI-GGUF gave
+each layer the file mapping itself and moved it to the GPU later, while the render's watchdog
+dropped its page cache. A cold 9B picture took 47 s in one round and 61 s in the next, when the disk
+read its diffusion file about twice over (2026-12-23). The extension now reads those weights from
+disk straight to the GPU, which happens only under `--gpu-only`. It also speeds up the gguf reader,
+which walked 300,000 tokenizer strings ComfyUI never uses for this model, in each of the two times
+ComfyUI-GGUF opens a file. On a 4-core machine with no GPU the 9B's text encoder loaded in 9.5 s
+instead of 16.9; on the box it is not measured yet.
 
 Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
