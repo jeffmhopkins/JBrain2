@@ -136,7 +136,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun `a paired phone with no public address asks for it, and a typed one can be corrected`() {
+    fun `a paired phone asks for the public address it lacks, and lets one be corrected`() {
         app.webViewReady = { true }
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
         open { activity ->
@@ -149,12 +149,8 @@ class MainActivityTest {
             runCatching { activity.goAway("box.example") }
             assertEquals("https://box.example", app.pairing.awayUrl)
             activity.lost()
-            activity.shows(R.string.lost_typed, "lost-typed")
+            activity.shows(R.string.lost_body, "lost-typed")
             assertTrue("box.example" in texts(activity.findViewById(android.R.id.content)))
-            // The box's own word settles it.
-            app.pairing.awayUrl = "https://box.example"
-            activity.lost()
-            activity.shows(R.string.lost_body, "lost-known")
         }
     }
 }

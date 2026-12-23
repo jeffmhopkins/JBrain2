@@ -184,7 +184,7 @@ class TunnelTest {
             assertEquals(text, "https://box.example", Tunnel.typed(text))
         }
         assertEquals("https://box.example:8443", Tunnel.typed("box.example:8443"))
-        for (bad in listOf("", "box", "http://box.example", "https://me@box.example", "two words.example")) {
+        for (bad in listOf("", "box", "http://box.example", "https://me@box.example", "two words.example", "box.example:99999")) {
             assertNull(bad, Tunnel.typed(bad))
         }
     }
