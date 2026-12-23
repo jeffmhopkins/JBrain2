@@ -158,7 +158,7 @@ from jbrain.llm import (
     gufo_cache,
     local_catalog,
 )
-from jbrain.llm.errors import LlmContextOverflowError
+from jbrain.llm.errors import LlmContextOverflowError, LlmEngineBusyError
 from jbrain.llm.providers import REASONING_EFFORTS
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations import LocationToolRefusal, SqlLocationRepo
@@ -2396,6 +2396,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             log.info("agent.context_overflow", run_id=run_id, error=repr(exc))
             status, stop_reason = "error", "context_overflow"
             live.emit(b'data: {"type": "done", "stop_reason": "context_overflow"}\n\n')
+        except LlmEngineBusyError as exc:
+            # The engine had no memory for the next step, even after waiting and leaving the
+            # tools' pictures out (`openai_compat._engine_parts`). Its own reason, so the turn
+            # says the model's memory was full instead of "something went wrong".
+            log.warning("agent.engine_busy", run_id=run_id, code=exc.code)
+            status, stop_reason = "error", "kv_pool_busy"
+            live.emit(b'data: {"type": "done", "stop_reason": "kv_pool_busy"}\n\n')
         except Exception as exc:  # noqa: BLE001 — surface a terminal event, never a 500 mid-stream
             log.warning("agent.chat_failed", run_id=run_id, error=repr(exc))
             live.emit(b'data: {"type": "done", "stop_reason": "error"}\n\n')
@@ -2420,7 +2427,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             try:
                 if (
                     not persisted
-                    and stop_reason in ("disconnected", "error", "turn_timeout", "context_overflow")
+                    and stop_reason
+                    in ("disconnected", "error", "turn_timeout", "context_overflow", "kv_pool_busy")
                     and (acc.answer_text.strip() or acc.tool_steps())
                 ):
                     with contextlib.suppress(Exception):

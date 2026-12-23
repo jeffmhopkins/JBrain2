@@ -43,6 +43,19 @@ class LlmStreamTruncatedError(LlmTransientError):
     call is asked up to three times (`OpenAiCompatClient._whole`)."""
 
 
+class LlmEngineBusyError(LlmTransientError):
+    """The engine accepted the request, then refused it in the stream for want of memory: Gufo
+    answers a full pool with an SSE `error` frame (`code` memory_pressure, among others) on a
+    200, before any token. Not a truncation, so it is never re-asked at once: room comes back
+    only when another request ends, so the adapter waits between asks, and a request that
+    still does not fit is sent once more without the pictures tools returned. Carries the
+    engine's code, never its message."""
+
+    def __init__(self, provider: str, code: str) -> None:
+        super().__init__(f"{provider}: engine busy ({code})")
+        self.code = code
+
+
 class LlmStreamInterruptedError(LlmTransientError):
     """The connection dropped after the provider accepted a streamed request. Not retried by
     the transport, because a stream that has shown its reader text cannot be replayed; a

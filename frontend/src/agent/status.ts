@@ -147,6 +147,16 @@ const STOP_LABELS: Record<string, string> = {
   refused: "Not sent",
 };
 
+/** What a settled turn that ended on a failure says on the turn itself, or null for a turn that
+ * finished, was stopped by the owner, or failed in a way its own note already reports (a loop's
+ * `LoopNote`). The status line says it too, but only for the newest turn, and only while the
+ * owner is looking at it: a jerv turn that ran out of engine memory read as a finished answer
+ * with no answer in it (2026-12-23). */
+export function stopNote(stop: string | undefined): string | null {
+  if (!stop || stop === "repetition" || stop === "refused") return null;
+  return STOP_LABELS[stop] ?? null;
+}
+
 /** The status of the live turn's current phase, without its turn identity. */
 function phaseStatus(last: TranscriptMessage): AgentStatus {
   if (last.streaming) {

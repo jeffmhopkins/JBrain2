@@ -372,6 +372,16 @@ class BoomStreamClient:
         yield  # unreachable; makes this an async generator
 
 
+class BusyStreamClient:
+    """A client whose engine had no memory for the step, even after the adapter's waits."""
+
+    async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
+        from jbrain.llm.errors import LlmEngineBusyError
+
+        raise LlmEngineBusyError("local", "memory_pressure")
+        yield  # unreachable; makes this an async generator
+
+
 class CancelStreamClient:
     """Streams a partial answer, then raises CancelledError — the server-side shape of
     the owner tapping Stop (or a dropped connection) mid-answer."""
@@ -2181,6 +2191,26 @@ def test_chat_model_failure_emits_error_done_and_marks_run_failed(
     assert sse_events(resp.text)[-1] == {"type": "done", "stop_reason": "error"}
     assert runlog.finished[-1]["status"] == "error"
     assert runlog.finished[-1]["stop_reason"] == "error"
+
+
+def test_chat_engine_out_of_memory_ends_on_its_own_reason(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    runlog: FakeRunLog,
+) -> None:
+    """A jerv turn died on 2026-12-23 when Gufo had no memory for its next step, and the PWA
+    could say only "something went wrong". It closes on `kv_pool_busy`, which it names."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": cast(LlmClient, BusyStreamClient())}, {"agent.turn": ("local", "test-model")}
+    )
+    resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
+    assert resp.status_code == 200
+    assert sse_events(resp.text)[-1] == {"type": "done", "stop_reason": "kv_pool_busy"}
+    assert runlog.finished[-1]["status"] == "error"
+    assert runlog.finished[-1]["stop_reason"] == "kv_pool_busy"
 
 
 def test_chat_turn_wall_clock_force_ends_a_runaway_turn(
