@@ -6253,7 +6253,9 @@ done and I can bring it down if I want to."*
   scrim, the chevron and Escape close it.
 - It reads `GET /api/cast/now` every 15 s while nothing is up, 8 s while something is and 3 s
   with the panel open, and not at all with the app in the background. A TV the box can't
-  reach says so on its row and stays listed. The phone pairing code never appears.
+  reach says so on its row and stays listed. A row drops the moment the box sees its cast
+leave the TV for 10 s (`ended_at`, with `ended_why`: turned off or closed, something else
+took over), not only when its time is up. The phone pairing code never appears.
 
 ## Home network — the house's DNS (settled in a three-way GUI review — binding mock: `docs/mocks/home-network/a-devices.html`)
 

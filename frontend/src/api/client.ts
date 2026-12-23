@@ -6220,6 +6220,9 @@ export interface CastNow {
   on_screen?: string | null;
   /** When the box saw it leave the TV, once it watches for that. */
   ended_at?: string | null;
+  /** How it left: "turned off or closed", "something else took over", "replaced by another cast" or
+   *  "closed on the TV". */
+  ended_why?: string | null;
 }
 
 export interface CastNoticeList {
