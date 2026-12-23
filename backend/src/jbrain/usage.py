@@ -86,8 +86,8 @@ class SqlUsageRecorder:
             await session.execute(
                 text(
                     "INSERT INTO app.llm_usage"
-                    " (id, task, provider, model, input_tokens, output_tokens)"
-                    " VALUES (:id, :task, :provider, :model, :inp, :out)"
+                    " (id, task, provider, model, input_tokens, output_tokens, cached_tokens)"
+                    " VALUES (:id, :task, :provider, :model, :inp, :out, :cached)"
                 ),
                 {
                     "id": str(uuid.uuid4()),
@@ -96,6 +96,8 @@ class SqlUsageRecorder:
                     "model": model,
                     "inp": usage.input_tokens,
                     "out": usage.output_tokens,
+                    # Clamped so a misreporting engine can never show more cached than read.
+                    "cached": max(0, min(usage.cached_tokens, usage.input_tokens)),
                 },
             )
 
@@ -110,6 +112,7 @@ class UsageRow:
     model: str
     input_tokens: int
     output_tokens: int
+    cached_tokens: int = 0
 
 
 def cost_usd(
@@ -133,6 +136,8 @@ def _bucket(rows: list[UsageRow], prices: dict[str, dict[str, float]]) -> dict[s
     return {
         "input_tokens": sum(r.input_tokens for r in rows),
         "output_tokens": sum(r.output_tokens for r in rows),
+        # A share of input_tokens, not added to it: the prompt tokens the cache spared a prefill.
+        "cached_tokens": sum(r.cached_tokens for r in rows),
         # Unpriceable models are omitted from the estimate (tokens still
         # counted above); null when nothing at all is priceable.
         "cost_usd": round(sum(priced), 6) if priced else None,
@@ -213,7 +218,8 @@ async def usage_summary(
                     SELECT (created_at AT TIME ZONE :tz)::date AS day,
                            task, provider, model,
                            sum(input_tokens)::bigint AS input_tokens,
-                           sum(output_tokens)::bigint AS output_tokens
+                           sum(output_tokens)::bigint AS output_tokens,
+                           sum(cached_tokens)::bigint AS cached_tokens
                     FROM app.llm_usage
                     WHERE created_at >= :since
                     GROUP BY 1, 2, 3, 4
@@ -231,7 +237,8 @@ async def usage_summary(
                     """
                     SELECT provider, model,
                            sum(input_tokens)::bigint AS input_tokens,
-                           sum(output_tokens)::bigint AS output_tokens
+                           sum(output_tokens)::bigint AS output_tokens,
+                           sum(cached_tokens)::bigint AS cached_tokens
                     FROM app.llm_usage
                     GROUP BY 1, 2
                     """
@@ -246,6 +253,7 @@ async def usage_summary(
             model=r.model,
             input_tokens=int(r.input_tokens),
             output_tokens=int(r.output_tokens),
+            cached_tokens=int(r.cached_tokens),
         )
         for r in records
     ]
@@ -259,6 +267,7 @@ async def usage_summary(
             model=r.model,
             input_tokens=int(r.input_tokens),
             output_tokens=int(r.output_tokens),
+            cached_tokens=int(r.cached_tokens),
         )
         for r in all_time
     ]

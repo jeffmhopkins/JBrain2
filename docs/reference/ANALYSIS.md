@@ -873,13 +873,15 @@ routing choices (vision tasks filter to vision-capable ones) and
 deliberate per-task/tier choice.
 
 **Token accounting [decided]**: every adapter call persists a usage row
-(`llm_usage`: task, provider, model, input/output tokens, timestamp) —
+(`llm_usage`: task, provider, model, input/output tokens, the share of input served
+from the prompt cache, timestamp) —
 written fire-and-forget so accounting can never fail or slow a call.
 Owner-only RLS (telemetry, not domain data; still gets the standard
 isolation test). The ledger is append-only and never pruned, so it is the
 lifetime ground truth. Surfaced live on the LLM Settings screen as an **AI
 usage card**: today / this month / all-time totals with per-task breakdown,
-aggregated at query time. The today/month buckets roll over at the owner's
+aggregated at query time, each showing its cached tokens beside the input they are part
+of (rows from before the ledger kept them read 0 and show no cached figure). The today/month buckets roll over at the owner's
 local midnight (SQL `AT TIME ZONE` against `owner_timezone`, degrading to UTC
 when unset); the all-time total is a full-ledger `SUM` bounded by no window.
 

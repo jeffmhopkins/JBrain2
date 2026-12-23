@@ -90,9 +90,16 @@ def row(
     model: str = "test-model",
     inp: int = 1000,
     out: int = 500,
+    cached: int = 0,
 ) -> UsageRow:
     return UsageRow(
-        day=day, task=task, provider=provider, model=model, input_tokens=inp, output_tokens=out
+        day=day,
+        task=task,
+        provider=provider,
+        model=model,
+        input_tokens=inp,
+        output_tokens=out,
+        cached_tokens=cached,
     )
 
 
@@ -107,6 +114,7 @@ def test_summary_buckets_today_month_by_task_days() -> None:
     assert summary["today"] == {
         "input_tokens": 4_000_000,
         "output_tokens": 2_000_000,
+        "cached_tokens": 0,
         "cost_usd": 10.0,
     }
     assert summary["month"]["input_tokens"] == 5_000_000
@@ -155,8 +163,9 @@ def test_cost_null_when_nothing_priceable() -> None:
 
 def test_empty_usage_is_zeros_with_null_cost() -> None:
     summary = summarize_usage([], [], PRICES, TODAY)
-    assert summary["today"] == {"input_tokens": 0, "output_tokens": 0, "cost_usd": None}
-    assert summary["all_time"] == {"input_tokens": 0, "output_tokens": 0, "cost_usd": None}
+    empty = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "cost_usd": None}
+    assert summary["today"] == empty
+    assert summary["all_time"] == empty
     assert summary["days"] == [] and summary["by_task"] == []
 
 
@@ -164,3 +173,20 @@ def test_days_window_excludes_older_than_thirty_days() -> None:
     rows = [row(day=date(2026, 5, 1)), row(day=date(2026, 5, 12))]
     summary = summarize_usage(rows, [], PRICES, TODAY)
     assert [d["date"] for d in summary["days"]] == ["2026-05-12"]
+
+
+def test_cached_tokens_are_summed_per_bucket_and_never_priced() -> None:
+    # Cached is a share of input, so it sums beside it and leaves the cost where input put it.
+    rows = [
+        row(inp=1_000_000, out=0, cached=800_000),
+        row(task="agent.turn", inp=2_000_000, out=0, cached=1_500_000),
+        row(day=date(2026, 6, 1), inp=1_000, out=0, cached=1_000),
+    ]
+    all_time_rows = [row(day=date(2025, 1, 1), inp=5_000_000, out=0, cached=4_000_000)]
+    summary = summarize_usage(rows, all_time_rows, PRICES, TODAY)
+    assert summary["today"]["cached_tokens"] == 2_300_000
+    assert summary["today"]["cost_usd"] == 3.75
+    assert summary["month"]["cached_tokens"] == 2_301_000
+    assert summary["all_time"]["cached_tokens"] == 4_000_000
+    by_task = {t["task"]: t["cached_tokens"] for t in summary["by_task"]}
+    assert by_task == {"agent.turn": 1_500_000, "note.extract": 801_000}
