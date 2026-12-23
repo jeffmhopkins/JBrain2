@@ -128,6 +128,20 @@ class ListenerTest {
     }
 
     @Test
+    fun `a box mid-update is a line to try again, not a refusal`() {
+        val box = FakeBox()
+        box.on(Listener.SESSION) { answer(502) }
+        val listener = Listener(box, Mark(), { true })
+        val failed = assertThrows(java.io.IOException::class.java) { listener.once() }
+        assertFalse(failed is BoxSession.Refused)
+        box.on(Listener.SESSION) { answer(204, "", "Set-Cookie" to "s=1; Path=/") }
+        box.on(Listener.STREAM) { answer(503) }
+        val again = assertThrows(java.io.IOException::class.java) { listener.once() }
+        assertFalse(again is BoxSession.Refused)
+        listener.close()
+    }
+
+    @Test
     fun `a phone the box won't let in is refused, with no stream asked for`() {
         val box = FakeBox()
         box.on(Listener.SESSION) { answer(403) }
