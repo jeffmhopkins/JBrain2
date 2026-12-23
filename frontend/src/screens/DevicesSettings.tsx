@@ -163,9 +163,9 @@ export function TestNotification() {
       const { listening } = await api.sendTestNotification();
       setMsg(
         listening > 0
-          ? { text: "Sent. It should pop up on your phone now.", error: false }
+          ? { text: "Sent. Your phone's app is connected, so it should pop up now.", error: false }
           : {
-              text: "Sent, but no phone is listening right now. It arrives when the app connects.",
+              text: "No phone is listening right now, so nothing was shown. Open the app and try again.",
               error: true,
             },
       );

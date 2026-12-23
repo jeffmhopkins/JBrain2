@@ -15,9 +15,20 @@ object BoxTls {
     /** Post-quantum first; plain X25519 only for a box that has not turned it on. */
     val GROUPS = arrayOf("X25519MLKEM768", "X25519")
 
+    /** Why the bundled TLS didn't load, for the trail: on a phone that means the box refuses
+     * every one of these connections again. */
+    @Volatile var missing: String? = null
+        private set
+
     private val provider: Provider? by lazy {
-        runCatching { if (Conscrypt.isAvailable()) Conscrypt.newProvider() else null }.getOrNull()
+        runCatching { if (Conscrypt.isAvailable()) Conscrypt.newProvider() else null }
+            .onFailure { missing = it.javaClass.simpleName + ": " + it.message }
+            .getOrNull()
+            .also { if (it == null && missing == null) missing = "unavailable" }
     }
+
+    /** Whether the app's own connections speak the bundled TLS. */
+    val bundled: Boolean get() = provider != null
 
     fun context(): SSLContext = provider?.let { SSLContext.getInstance("TLS", it) } ?: SSLContext.getInstance("TLS")
 

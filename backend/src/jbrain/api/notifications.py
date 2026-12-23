@@ -162,17 +162,17 @@ class TestIn(BaseModel):
 
 class TestOut(BaseModel):
     channel: str
-    # How many phone streams were open when it was sent: 0 means none will show it now. It is
-    # stored all the same, so a phone that connects later still gets it.
+    # How many phone streams were open when it was sent: 0 means no phone got it. It is not
+    # stored, so a phone that connects later doesn't get it.
     listening: int
 
 
 def send_test(bus: NotifyBus, channel: str) -> TestOut:
-    """One test notification down the path real ones take (stored, then fanned out), so a
-    phone can be checked without jerv. A tap opens the app's front page."""
+    """One test notification down the stream real ones take, so a phone can be checked without
+    jerv. Live only, never stored. A tap opens the app's front page."""
     if channel not in TEST_CHANNELS:
         raise HTTPException(422, f"channel must be one of {', '.join(TEST_CHANNELS)}")
-    bus.publish(
+    bus.publish_live(
         Notification(
             kind="test",
             title="Test notification",
@@ -181,7 +181,7 @@ def send_test(bus: NotifyBus, channel: str) -> TestOut:
             collapse="test",
         )
     )
-    return TestOut(channel=channel, listening=bus.listeners)
+    return TestOut(channel=channel, listening=bus.subscriber_count)
 
 
 @router.post("/notifications/test")

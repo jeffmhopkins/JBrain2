@@ -124,7 +124,7 @@ def test_a_test_notification_goes_down_the_real_path_and_says_who_listens() -> N
     client = _app(device=False)
     bus: NotifyBus = client.app.state.notify_bus  # type: ignore[attr-defined]
     seen: list[Notification] = []
-    bus.publish = seen.append  # type: ignore[method-assign]
+    bus.publish_live = seen.append  # type: ignore[method-assign]
     r = client.post("/api/notifications/test")
     assert r.status_code == 200
     assert r.json() == {"channel": "replies", "listening": 0}

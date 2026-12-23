@@ -2596,11 +2596,12 @@ async def phone_logs(
 
 @router.post("/notify-test")
 async def notify_test(request: Request, _p: DebugDep, channel: str = "replies") -> TestOut:
-    """Send the owner's phones one test notification down the real path (stored, then streamed),
-    with how many phone streams were open to take it: 0 means the phone isn't listening. Pair it
-    with `GET /phone-logs?event=notify.` to see what the phone did with it."""
-    request.state.debug_detail = f"test notification on {channel}"
-    return send_test(cast(NotifyBus, request.app.state.notify_bus), channel)
+    """Send the owner's phones one test notification down the stream real ones take (live, never
+    stored), with how many phone streams were open to take it: 0 means the phone isn't
+    listening. Pair it with `GET /phone-logs?event=notify.` to see what the phone did with it."""
+    sent = send_test(cast(NotifyBus, request.app.state.notify_bus), channel)
+    request.state.debug_detail = f"test notification on {sent.channel}"
+    return sent
 
 
 @router.get("/host/metrics")

@@ -517,9 +517,9 @@ describe("the test notification", () => {
     render(<TestNotification />);
     const button = screen.getByRole("button", { name: "Send a test notification" });
     fireEvent.click(button);
-    expect(await screen.findByText(/It should pop up on your phone now/)).toBeInTheDocument();
+    expect(await screen.findByText(/so it should pop up now/)).toBeInTheDocument();
     fireEvent.click(button);
-    expect(await screen.findByText(/no phone is listening right now/)).toBeInTheDocument();
+    expect(await screen.findByText(/No phone is listening right now/)).toBeInTheDocument();
     fireEvent.click(button);
     expect(await screen.findByText("Couldn't send one.")).toBeInTheDocument();
     expect(send).toHaveBeenCalledTimes(3);
