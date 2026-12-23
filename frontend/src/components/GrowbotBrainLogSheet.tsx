@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { type GrowbotBrainLogRequest, api } from "../api/client";
 import { splitNames, storeBrainLogNames, storedBrainLogNames } from "../growbot";
+import { PickOne } from "./PickOne";
 import { Sheet } from "./Sheet";
 
 type Hours = GrowbotBrainLogRequest["hours"];
@@ -60,19 +61,13 @@ export function GrowbotBrainLogSheet({ say, onClose }: Props) {
 
   return (
     <Sheet title="Share a brain log" onClose={onClose}>
-      <fieldset className="gb-seg pick" aria-label="How far back">
-        {WINDOWS.map((w) => (
-          <button
-            key={w.hours}
-            type="button"
-            className={hours === w.hours ? "on" : ""}
-            aria-pressed={hours === w.hours}
-            onClick={() => setHours(w.hours)}
-          >
-            {w.label}
-          </button>
-        ))}
-      </fieldset>
+      <PickOne
+        label="How far back"
+        className="gb-pick"
+        options={WINDOWS.map((w) => ({ key: String(w.hours), label: w.label }))}
+        value={String(hours)}
+        onPick={(k) => setHours(Number(k) as Hours)}
+      />
       <fieldset className="gb-choices">
         <legend>What people said</legend>
         <label className={`gb-choice${redact ? " sel" : ""}`}>
