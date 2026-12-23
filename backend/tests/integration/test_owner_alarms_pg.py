@@ -5,7 +5,7 @@ and the table is the owner's alone."""
 import contextlib
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -68,13 +68,35 @@ async def test_what_the_phone_reports(maker: async_sessionmaker) -> None:
     once = await repo.create_alarm(OWNER, minute=390, zone="America/New_York")
     daily = await repo.create_alarm(OWNER, minute=420, days=127, zone="America/New_York")
     timer = await repo.create_timer(OWNER, seconds=60, now=NOW)
-    stopped = await repo.record_event(OWNER, once.id, "stopped", NOW)
+    assert once.ring_at is not None and timer.fire_at is not None
+    # A report from before this ring (an old one, sent late) leaves it on.
+    early = await repo.record_event(OWNER, once.id, "stopped", once.ring_at - timedelta(hours=1))
+    assert early is not None and early.enabled
+    stopped = await repo.record_event(OWNER, once.id, "stopped", once.ring_at)
     assert stopped is not None and not stopped.enabled and stopped.last_event == "stopped"
     kept = await repo.record_event(OWNER, daily.id, "missed", NOW)
     assert kept is not None and kept.enabled
-    done = await repo.record_event(OWNER, timer.id, "stopped", NOW)
+    done = await repo.record_event(OWNER, timer.id, "stopped", timer.fire_at)
     assert done is not None and done.deleted_at is not None
     assert await repo.record_event(OWNER, timer.id, "stopped", NOW) is None
+
+
+async def test_a_long_finished_timer_goes_and_frees_its_place(maker: async_sessionmaker) -> None:
+    repo = SqlAlarmRepo(maker)
+    old = await repo.create_timer(OWNER, seconds=60, now=datetime.now(UTC) - timedelta(hours=2))
+    await repo.create_timer(OWNER, seconds=60)
+    assert old.id not in {a.id for a in await repo.live(OWNER)}
+
+
+async def test_switching_on_a_one_off_whose_moment_passed_renews_it(
+    maker: async_sessionmaker,
+) -> None:
+    repo = SqlAlarmRepo(maker)
+    then = datetime.now(UTC) - timedelta(days=2)
+    once = await repo.create_alarm(OWNER, minute=390, zone="America/New_York", now=then)
+    assert once.ring_at is not None and once.ring_at < datetime.now(UTC)
+    on = await repo.update(OWNER, once.id, enabled=True)
+    assert on is not None and on.ring_at is not None and on.ring_at > datetime.now(UTC)
 
 
 async def test_get_by_prefix(maker: async_sessionmaker) -> None:

@@ -319,3 +319,51 @@ async def test_a_reminders_turn_is_not_the_owners() -> None:
         assert "Only the owner" in await _call(repo, action="set", at="6:30", days="daily")
     finally:
         reminder_depth.reset(token)
+
+
+async def test_an_owner_turn_that_read_outside_text_is_not_trusted() -> None:
+    repo = _Repo()
+    ctx = _ctx()
+    ctx.outside_reads.append("web_fetch")
+    out = await _call(repo, ctx, action="set", at="6:30", days="weekdays")
+    assert "Only the owner" in out
+    assert "Only the owner" in await _call(repo, ctx, action="off", id="3f2a9c1e")
+    assert repo.calls == []
+
+
+async def test_untrusted_never_touches_a_repeating_alarm_even_from_its_own_chat() -> None:
+    repo = _Repo()
+    repo.rows = [replace(BASE, days=31, session_id="chat-1")]
+    token = reminder_depth.set(1)
+    try:
+        tries: list[dict[str, Any]] = [
+            {"action": "off"},
+            {"action": "delete"},
+            {"action": "change", "at": "7:00"},
+        ]
+        for args in tries:
+            assert "Only the owner" in await _call(repo, None, None, id="3f2a9c1e", **args)
+    finally:
+        reminder_depth.reset(token)
+    assert repo.calls == []
+
+
+async def test_untrusted_sets_only_a_few() -> None:
+    repo = _Repo()
+    repo.rows = [replace(BASE, id=f"{i}" * 8, session_id="chat-1") for i in range(3)]
+    token = reminder_depth.set(1)
+    try:
+        assert "only the owner can set more" in await _call(repo, action="timer", minutes=5)
+        assert "only the owner can set more" in await _call(repo, action="set", at="6:30")
+    finally:
+        reminder_depth.reset(token)
+    assert repo.calls == []
+    # The owner's own turn has no such limit.
+    await _call(repo, action="timer", minutes=5)
+    assert [c[0] for c in repo.calls] == ["timer"]
+
+
+async def test_a_huge_timer_is_refused_not_a_crash() -> None:
+    repo = _Repo()
+    assert "24 hours" in await _call(repo, action="timer", minutes=1e308)
+    assert repo.calls == []

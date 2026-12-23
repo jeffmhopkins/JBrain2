@@ -102,6 +102,12 @@ def _row(r: Any) -> Alarm:
     )
 
 
+# How long a finished timer may still ring on the phone (10 minutes) and then some.
+_FINISHED = timedelta(minutes=15)
+# A phone's clock a little behind the box's still names the ring it means.
+_SKEW = timedelta(minutes=1)
+
+
 class TooMany(Exception):
     """The 50-row cap the table's trigger holds."""
 
@@ -158,8 +164,23 @@ class SqlAlarmRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
 
-    async def _one(self, ctx: SessionContext, sql: str, params: dict[str, Any]) -> Alarm | None:
+    async def _one(
+        self,
+        ctx: SessionContext,
+        sql: str,
+        params: dict[str, Any],
+        sweep_before: datetime | None = None,
+    ) -> Alarm | None:
         async with scoped_session(self._maker, ctx) as s:
+            if sweep_before is not None:
+                # Timers long done that no phone reported go now, as deletes the phone syncs.
+                await s.execute(
+                    text(
+                        "UPDATE app.owner_alarms SET deleted_at = now() WHERE kind = 'timer'"
+                        " AND deleted_at IS NULL AND fire_at < :before"
+                    ),
+                    {"before": sweep_before - _FINISHED},
+                )
             try:
                 row = (await s.execute(text(sql), params)).one_or_none()
             except Exception as exc:
@@ -200,6 +221,7 @@ class SqlAlarmRepo:
                 "snooze": snooze_min,
                 "session": session_id,
             },
+            sweep_before=now or datetime.now(UTC),
         )
         assert got is not None
         return got
@@ -225,6 +247,7 @@ class SqlAlarmRepo:
                 "fire_at": start + timedelta(seconds=seconds),
                 "session": session_id,
             },
+            sweep_before=start,
         )
         assert got is not None
         return got
@@ -283,8 +306,10 @@ class SqlAlarmRepo:
             days = int(sets.get("days", current.days))
             zone = str(sets.get("zone", current.zone))
             # A one-off's instant moves with its time, and a switch back on is a new promise.
+            # Switched on with its moment past (the phone never said it rang) is renewed too.
+            stale = current.ring_at is None or current.ring_at <= (now or datetime.now(UTC))
             renewed = bool({"minute", "days", "zone"} & set(sets)) or (
-                sets.get("enabled") is True and not current.enabled
+                sets.get("enabled") is True and (not current.enabled or stale)
             )
             if days:
                 sets["ring_at"] = None
@@ -311,16 +336,17 @@ class SqlAlarmRepo:
         self, ctx: SessionContext, alarm_id: str, event: Event, at: datetime
     ) -> Alarm | None:
         """What the phone reports. A stopped or missed one-off alarm switches itself off, and a
-        finished timer goes, as the phone already dropped it."""
+        finished timer goes, as the phone already dropped it — but only when the report is of
+        the ring it holds now: a late report of an old ring must not undo a move made since."""
         return await self._one(
             ctx,
             "UPDATE app.owner_alarms SET last_event = :event, last_event_at = :at,"
-            " enabled = CASE WHEN :event IN ('stopped', 'missed') AND days = 0 THEN false"
-            "   ELSE enabled END,"
+            " enabled = CASE WHEN :event IN ('stopped', 'missed') AND kind = 'alarm'"
+            "   AND days = 0 AND ring_at <= :late THEN false ELSE enabled END,"
             " deleted_at = CASE WHEN kind = 'timer' AND :event IN ('stopped', 'missed')"
-            "   THEN now() ELSE deleted_at END"
+            "   AND fire_at <= :late THEN now() ELSE deleted_at END"
             f" WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL RETURNING {_COLUMNS}",
-            {"id": alarm_id, "event": event, "at": at},
+            {"id": alarm_id, "event": event, "at": at, "late": at + _SKEW},
         )
 
     async def changes(self, ctx: SessionContext, after: int) -> tuple[list[Alarm], int, int]:

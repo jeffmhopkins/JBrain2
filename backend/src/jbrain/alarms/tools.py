@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from jbrain.agent.futuretasktools import future_task_run
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.remindertools import owner_turn, reminder_depth
@@ -159,6 +160,12 @@ def describe(alarm: Alarm, now: datetime) -> str:
     )
 
 
+_UNTRUSTED_MAX: Final = 3
+_TOO_MANY_HERE: Final = (
+    "This chat already has 3 alarms and timers waiting; only the owner can set more. Ask them."
+)
+
+
 def _zone_or_none(name: str | None) -> ZoneInfo | None:
     if not name:
         return None
@@ -188,9 +195,22 @@ def build_alarm_handlers(
         sensitive = not SENSITIVE_SCOPES.isdisjoint(ctx.scopes or ())
         if sensitive:
             label = ""
-        # Only the owner's own turn may make an alarm repeat, or touch one it didn't set: text a
-        # turn read (a page, a mail) or a reminder's turn must not move the owner's mornings.
-        trusted = owner_turn.get() and reminder_depth.get() is None
+        # Only the owner's own turn, before it read anything from outside, may make an alarm
+        # repeat or touch one it didn't set: text a turn read (a page, a mail), a reminder's turn
+        # or a booked task's must not move the owner's mornings.
+        trusted = (
+            owner_turn.get()
+            and not ctx.read_outside
+            and reminder_depth.get() is None
+            and not future_task_run.get()
+        )
+
+        async def room_left() -> bool:
+            # A turn the owner didn't vouch for sets a few, not a night of 3 am alarms.
+            if trusted:
+                return True
+            mine = [a for a in await repo.live(owner) if a.session_id == ctx.agent_session_id]
+            return ctx.agent_session_id is not None and len(mine) < _UNTRUSTED_MAX
 
         if action == "list":
             alarms = await repo.live(owner)
@@ -210,6 +230,8 @@ def build_alarm_handlers(
                 return 'days must be "weekdays", "weekends", "every day" or names like "mon-fri".'
             if days and not trusted:
                 return "Only the owner can set a repeating alarm; ask them to."
+            if not await room_left():
+                return _TOO_MANY_HERE
             zone = await zone_of(ctx)
             try:
                 made = await repo.create_alarm(
@@ -240,9 +262,13 @@ def build_alarm_handlers(
                 minutes = 0.0 if isinstance(raw, bool) else float(raw or 0)
             except (TypeError, ValueError):
                 minutes = 0.0
-            seconds = round(minutes * 60) if math.isfinite(minutes) else 0
+            # Bounded before the multiply: a huge float overflows to infinity, and round() raises.
+            in_range = math.isfinite(minutes) and 0 < minutes <= 1440
+            seconds = round(minutes * 60) if in_range else 0
             if not 1 <= seconds <= 86400:
                 return "timer needs `minutes`, from a few seconds up to 24 hours."
+            if not await room_left():
+                return _TOO_MANY_HERE
             try:
                 made = await repo.create_timer(
                     owner, seconds=seconds, label=label, session_id=ctx.agent_session_id
@@ -259,8 +285,14 @@ def build_alarm_handlers(
         target = await repo.get(owner, str(arguments.get("id") or ""))
         if target is None:
             return "No alarm with that id; use action list to see them."
-        if not trusted and (target.session_id is None or target.session_id != ctx.agent_session_id):
-            return "Only the owner can change an alarm this chat didn't set; ask them to."
+        # Untrusted, only this chat's own one-offs and timers: a repeating alarm is the owner's
+        # mornings even when the owner set it in this chat.
+        if not trusted and (
+            target.session_id is None
+            or target.session_id != ctx.agent_session_id
+            or (target.kind == "alarm" and target.days)
+        ):
+            return "Only the owner can change that alarm; ask them to."
 
         if action == "delete":
             await repo.delete(owner, target.id)

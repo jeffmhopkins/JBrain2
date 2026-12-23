@@ -16,7 +16,8 @@ box out of reach.
   can never later be handed a 41 it skipped. A delete is a tombstone
   (`deleted_at`) so the phone hears about it; the owner's routes never show one.
 - `last_event` is what the phone last reported (rang, stopped, snoozed, missed).
-- At most 50 live rows, held by a trigger under an advisory lock, as 0236 does.
+- At most 50 live rows (a timer finished 15 minutes ago no longer counts), held by a trigger
+  under an advisory lock taken once per statement, as 0236 does.
 
 RLS: owner only.
 
@@ -75,8 +76,13 @@ def upgrade() -> None:
             -- One writer at a time, to commit: the cap's count is true, and versions are
             -- handed out in the order they become visible.
             PERFORM pg_advisory_xact_lock(hashtextextended('owner_alarms', 0));
+            -- A timer long finished holds no place: a phone that never reported it must not
+            -- fill the cap with rows the owner can't see.
             IF TG_OP = 'INSERT'
-                AND (SELECT count(*) FROM app.owner_alarms WHERE deleted_at IS NULL) >= 50 THEN
+                AND (SELECT count(*) FROM app.owner_alarms
+                     WHERE deleted_at IS NULL
+                       AND NOT (kind = 'timer' AND fire_at < now() - interval '15 minutes')
+                    ) >= 50 THEN
                 RAISE EXCEPTION 'at most 50 alarms and timers' USING ERRCODE = 'check_violation';
             END IF;
             NEW.version := nextval('app.owner_alarm_version');
@@ -92,6 +98,26 @@ def upgrade() -> None:
         FOR EACH ROW EXECUTE FUNCTION app.owner_alarms_guard()
         """
     )
+    # The same lock once per statement, before any row is locked: a statement touching many
+    # rows (a chat's delete nulling session_id) must not hold row 1 while it waits for the
+    # lock a single-row write holding row 2 already has.
+    op.execute(
+        """
+        CREATE FUNCTION app.owner_alarms_lock() RETURNS trigger
+        LANGUAGE plpgsql SET search_path = pg_catalog, app AS $$
+        BEGIN
+            PERFORM pg_advisory_xact_lock(hashtextextended('owner_alarms', 0));
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER owner_alarms_lock BEFORE INSERT OR UPDATE ON app.owner_alarms
+        FOR EACH STATEMENT EXECUTE FUNCTION app.owner_alarms_lock()
+        """
+    )
     op.execute("ALTER TABLE app.owner_alarms ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE app.owner_alarms FORCE ROW LEVEL SECURITY")
     op.execute(
@@ -105,4 +131,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP TABLE app.owner_alarms")
     op.execute("DROP FUNCTION app.owner_alarms_guard()")
+    op.execute("DROP FUNCTION app.owner_alarms_lock()")
     op.execute("DROP SEQUENCE app.owner_alarm_version")
