@@ -4,15 +4,15 @@ docs/plans/DOOR_TALK_PLAN.md A2. The ear (`cameras/ear.py`) runs the motion pipe
 knock, a doorbell or speech the camera's microphone heard; its events say so. Nothing heard
 is stored: the event keeps the label and the score, as a detection's class and confidence.
 
-Revision ID: 0366
-Revises: 0365
+Revision ID: 0367
+Revises: 0366
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0366"
-down_revision = "0365"
+revision = "0367"
+down_revision = "0366"
 branch_labels = None
 depends_on = None
 

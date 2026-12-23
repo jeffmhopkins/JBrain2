@@ -237,7 +237,7 @@ Built (the shape agreed with the LAN cameras thread, which owns the pipeline):
   apply (its own floor did). A camera aimed away from its watch view still drops it.
 - The pipeline (`trigger(heard=…)`) runs the zones on what was heard in place of the
   detector, with the still as for motion, and records a dropped sound once a while, as the
-  stream does. Migration `0366_camera_sound_events.py` lets an event's `source` be `sound`.
+  stream does. Migration `0367_camera_sound_events.py` lets an event's `source` be `sound`.
 - jerv's wake brief says `heard: knock` (and that the microphone heard it), with the still;
   the phone's line is "Knock at Front door". The wake turn's tools are unchanged: it does
   not speak.
