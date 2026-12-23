@@ -127,9 +127,11 @@ _KLEIN_FILES = (
 )
 _KLEIN_SIZE_GB = 16.2
 _KLEIN_RESIDENT_GB = 16.5
-# Measured on the box 2026-12-13 beside Flash-Next (debug image-probe, cold ComfyUI): peak
-# 21.8 GB at 512 and 23.0 GB at 1280, free never under 28 GB. Peak plus 2 GB headroom.
-_KLEIN_COLOAD_GB = 25.0
+# Measured on the box 2026-12-23 beside Gufo (debug image-probe, cold ComfyUI): one 1024 picture
+# peaked at 15.1 GB, where loading through the mmap had cost 21.5-23 GB. Edits share the figure
+# and none was measured cold, so it keeps about 7 GB for them, for reference pictures and for
+# the larger sizes.
+_KLEIN_COLOAD_GB = 22.0
 _KLEIN_STEPS = 4
 
 # FLUX.2 [klein] 9B (Black Forest Labs, FLUX Non-Commercial License: fine for the owner's own
@@ -152,8 +154,8 @@ _KLEIN_9B_FILES = (
 )
 _KLEIN_9B_SIZE_GB = 14.9
 _KLEIN_9B_RESIDENT_GB = 15.5
-# An ESTIMATE until the debug image probe measures it: the 4B's measured activations (peak less
-# weights, ~6.5 GB at 1280) scaled by the 9B's wider transformer, plus the 4B's 2 GB headroom.
+# Three cold 1024 pictures beside Gufo on 2026-12-23 peaked at 20.1-21.3 GB (debug image-probe).
+# Edits and 1280 are unmeasured, so the first estimate stays.
 _KLEIN_9B_COLOAD_GB = 26.0
 
 
@@ -189,9 +191,10 @@ _ACE_FILES = (
 )
 _ACE_SIZE_GB = 9.3
 _ACE_RESIDENT_GB = 9.5
-# Measured on the box 2026-12-14 (debug music-probe beside the LLM): a cold 30 s track peaked
-# at 12.5 GB, and a warm 60 s sung one added 4.3 GB. Cold peak plus ~1.5 GB headroom.
-_ACE_COLOAD_GB = 14.0
+# Measured on the box 2026-12-23 (debug music-probe beside Gufo, `--gpu-only`): one cold 30 s
+# track peaked at 17.2 GB, about 5 GB of it ComfyUI's own RAM. Before `--gpu-only` the peak was
+# 12.5 GB (2026-12-14). Cold peak plus ~1.5 GB headroom.
+_ACE_COLOAD_GB = 18.5
 # Length costs far less than first feared: warm 60 s and 90 s tracks peaked within ~2 GB of each
 # other, because the VAE decode runs in tiles. A 3 min track with lyrics took the box down
 # (2026-12-14) only while admission ignored length; 1 GB a minute covers the latent, the
@@ -218,10 +221,11 @@ _ACE_XL_FILES = (
 )
 _ACE_XL_SIZE_GB = 18.5
 _ACE_XL_RESIDENT_GB = 19.0
-# Measured on the box 2026-12-14: a cold 30 s track peaked at 15.8 GB, warm 60 s and 90 s sung
-# ones added 5.9 and 3.8 GB, and a 3 min sung track earlier left 17+ GB free. The old 24 GB +
-# 3 GB/min guess refused a 3 min track with 26 GB free (owner, 2026-12-14).
-_ACE_XL_COLOAD_GB = 20.0
+# Measured on the box 2026-12-23: one cold 30 s track peaked at 26.9 GB, 18.5 GB of it weights.
+# `--gpu-only` keeps the planner in memory while the track is made; before it, ComfyUI could shed
+# it and the peak was 15.8 GB (2026-12-14). A 3 min track asks 31 GB with this, which the box
+# had free beside Gufo that day (about 50 GB with nothing warm).
+_ACE_XL_COLOAD_GB = 28.0
 _ACE_XL_COLOAD_GB_PER_MIN = 1.0
 
 

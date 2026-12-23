@@ -70,7 +70,7 @@ Then, on the owner's word the same evening:
   (migration 0304), so Reuse and New seed sing the same song.
 - **XL as a switch, not a replacement** (owner: "keep it as an option so I can switch"):
   `ace-step-1.5-xl-turbo` is a second recommended music entry (the 4B DiT with the 4B planner,
-  ~18.5 GB, `coload_gb` 20, measured below), picked per render by a Standard | XL row; the request's
+  ~18.5 GB, `coload_gb` 28, measured below), picked per render by a Standard | XL row; the request's
   `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
 - **Presets rewritten from ACE-Step's own prompting guide** (below).
 - **No swipe-down close** on the Music screen (its scrubber drags).
@@ -164,7 +164,9 @@ debug probe beside the LLM, tiled decode: standard peaked at 12.5 GB cold for 30
 for 60 and 90 s sung, so length costs little once the decode is tiled. Now standard is 14 GB
 + 1 GB a minute and XL 20 GB + 1 GB a minute (3 min XL asks 23 GB, 8 min 28 GB). A warm
 model is never admitted on less than 6 GB (`_WARM_MIN_GB`), since XL's coload sits barely
-over its weights while a warm render still measured 5.9 GB.
+over its weights while a warm render still measured 5.9 GB. (Raised on 2026-12-23: with
+ComfyUI's `--gpu-only`, cold 30 s tracks peaked at 17.2 and 26.9 GB, so standard is 18.5 GB and XL
+28 GB, plus the same 1 GB a minute.)
 
 **Borrowing the language model's memory (owner, 2026-12-14).** Full quality, not fp8: when a
 track won't fit, the launcher offers to unload the language model for that one render, with a

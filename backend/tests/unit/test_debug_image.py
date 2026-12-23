@@ -87,7 +87,7 @@ async def test_probe_renders_without_storing_and_reports_the_cost(tmp_path: Path
     body = debug_image.ProbeRequest(resolution="small", seed=7, include_png=True)
     out = await debug_image.image_probe(body, request, PRINCIPAL)
     assert (out.model, out.width, out.height, out.seed) == ("flux2-klein-4b", 768, 768, 7)
-    assert out.free_before_gb == 60.0 and out.coload_gb == 25.0
+    assert out.free_before_gb == 60.0 and out.coload_gb == 22.0
     assert out.png_base64  # asked for, so returned
     assert repo.inserted == 0 and blobs.puts == 0, "a probe leaves nothing in the gallery"
 
