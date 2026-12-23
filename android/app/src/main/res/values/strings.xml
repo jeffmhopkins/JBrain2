@@ -68,4 +68,11 @@
     <string name="missed_off_body">Due at %1$s while the phone was off. Tap to open Alarms.</string>
     <string name="missed_body">Rang from %1$s to %2$s and nobody stopped it. Tap to open Alarms.</string>
     <string name="snoozed_title">Snoozed · %1$s</string>
+    <string name="channel_location">Location</string>
+    <string name="location_title">Location</string>
+    <string name="location_on">Sharing where you are with your box</string>
+    <string name="location_paused">Paused until %1$s</string>
+    <string name="location_off">Location sharing is off</string>
+    <string name="location_pause">Pause for an hour</string>
+    <string name="location_resume">Resume</string>
 </resources>

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   EngineEffortInfo,
-  EngineEffortTask,
   ImageModelInfo,
   ImageProvisionStatus,
   ImageSettings,
@@ -222,10 +221,9 @@ export function LLMSettingsScreen() {
   const fxEpoch = useRef(0);
 
   // The engine-reasoning card: open per engine once the owner toggles it (until then it
-  // follows whether that engine serves), which of its tier rows are open, and the row a link
-  // (the Code mode card's) just jumped to.
+  // follows whether that engine serves), and the card a link (the Code mode card's) just
+  // jumped to.
   const [fxOpen, setFxOpen] = useState<Record<string, boolean>>({});
-  const [fxTiers, setFxTiers] = useState<Set<string>>(new Set());
   const [fxTarget, setFxTarget] = useState<string | null>(null);
   useEffect(() => {
     if (fxTarget === null) return;
@@ -700,13 +698,8 @@ export function LLMSettingsScreen() {
 
   // Every engine-level write returns the whole snapshot, but only its levels are taken: the
   // rest may predate a routing edit still in flight. The select shows what the server stored,
-  // never a guess, and a refusal (422) shows its detail under the row — with `reveal` naming
-  // the tier row to open so a task's error is not left folded away.
-  function writeEngineEffort(
-    rowKey: string,
-    call: () => Promise<LlmSettings>,
-    reveal: string | null = null,
-  ) {
+  // never a guess, and a refusal (422) shows its detail under the row.
+  function writeEngineEffort(rowKey: string, call: () => Promise<LlmSettings>) {
     mark(rowKey);
     setRowError(rowKey, null);
     const seq = ++putSeq.current;
@@ -716,33 +709,16 @@ export function LLMSettingsScreen() {
         if (seq === putSeq.current)
           setSettings((prev) => (prev ? { ...prev, engine_efforts: s.engine_efforts } : prev));
       })
-      .catch((err: unknown) => {
-        setRowError(rowKey, err);
-        if (reveal !== null) setFxTiers((prev) => new Set(prev).add(reveal));
-      })
+      .catch((err: unknown) => setRowError(rowKey, err))
       .finally(() => {
         fxEpoch.current++;
         unmark(rowKey);
       });
   }
 
-  function setEngineLevel(
-    engine: string,
-    scope: "task" | "tier",
-    key: string,
-    level: ReasoningEffort | null,
-  ) {
-    const tier =
-      scope === "task"
-        ? (settings?.engine_efforts?.[engine]?.tasks.find((t) => t.id === key)?.tier ?? OTHER_TIER)
-        : null;
-    writeEngineEffort(
-      fxRowKey(engine, scope, key),
-      () =>
-        level === null
-          ? api.clearEngineEffort(engine, scope, key)
-          : api.setEngineEffort(engine, scope, key, level),
-      tier === null ? null : `${engine}:${tier}`,
+  function setEngineThinking(engine: string, level: ReasoningEffort | null) {
+    writeEngineEffort(fxRowKey(engine, "thinking", "all"), () =>
+      api.setEngineThinking(engine, level),
     );
   }
 
@@ -750,42 +726,19 @@ export function LLMSettingsScreen() {
     writeEngineEffort(fxRowKey(engine, "replay", "on"), () => api.setEngineReplay(engine, on));
   }
 
-  function resetTierTasks(engine: string, tier: string, taskIds: string[]) {
-    const tasks = Object.fromEntries(taskIds.map((id) => [id, null]));
-    writeEngineEffort(fxRowKey(engine, "reset", tier), () =>
-      api.setEngineEfforts(engine, { tasks }),
-    );
-  }
-
-  function toggleFxTier(engine: string, tier: string) {
-    setFxTiers((prev) => {
-      const next = new Set(prev);
-      const key = `${engine}:${tier}`;
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }
-
-  // Open the engine card and one of its tier rows, then jump to it.
-  function goToFxTier(engine: string, tier: string) {
+  // Open the engine card, then jump to it.
+  function goToFx(engine: string) {
     setFxOpen((prev) => ({ ...prev, [engine]: true }));
-    setFxTiers((prev) => new Set(prev).add(`${engine}:${tier}`));
-    setFxTarget(fxRowId(engine, tier));
+    setFxTarget(fxCardId(engine));
   }
 
   const engineEfforts = Object.entries(settings.engine_efforts ?? {});
   // While Gufo serves every local task, the routing cards only describe picks it does not read;
   // its reasoning card is the one that applies (owner, 2026-10-03).
   const flashServing = engineEfforts.some(([, info]) => info.active);
-  // Code mode runs on that engine's model too, so its card names it instead of offering picks
-  // (owner, 2026-10-04) — only when the engine card has the Code mode row to link to.
-  const servingFx = engineEfforts.find(
-    ([, info]) => info.active && info.tasks.some((t) => t.tier === CODE_TIER),
-  );
-  const localIds = new Set(settings.local_models.map((m) => m.id));
-  // Local providers: the generic "local" id or a catalog model's own id.
-  const isLocalProvider = (id: string) => id === LOCAL_PROVIDER || localIds.has(id);
+  // Code mode runs on that engine's model too, at its one level, so its card names it instead
+  // of offering picks (owner, 2026-10-04).
+  const servingFx = engineEfforts.find(([, info]) => info.active);
 
   function toggleExpanded(key: string) {
     setExpanded((prev) => {
@@ -856,20 +809,14 @@ export function LLMSettingsScreen() {
           key={engine}
           engine={engine}
           info={info}
-          tasks={settings.tasks}
-          codeEnabled={settings.jcode.enabled}
           modelLabel={info.model_label ? engineModelName(info.model_label) : null}
-          isLocalProvider={isLocalProvider}
           open={fxOpen[engine] ?? info.active}
           onToggle={() =>
             setFxOpen((prev) => ({ ...prev, [engine]: !(prev[engine] ?? info.active) }))
           }
-          openTiers={fxTiers}
-          onToggleTier={(tier) => toggleFxTier(engine, tier)}
           busy={busy}
           errors={rowErrors}
-          onSetLevel={(scope, key, level) => setEngineLevel(engine, scope, key, level)}
-          onResetTier={(tier, ids) => resetTierTasks(engine, tier, ids)}
+          onSetLevel={(level) => setEngineThinking(engine, level)}
           onSetReplay={(on) => setEngineReplay(engine, on)}
         />
       ))}
@@ -1056,7 +1003,7 @@ export function LLMSettingsScreen() {
                     ? engineModelName(servingFx[1].model_label)
                     : ENGINE_MODEL,
                   engine: servingFx[1].label,
-                  onGo: () => goToFxTier(servingFx[0], CODE_TIER),
+                  onGo: () => goToFx(servingFx[0]),
                 }
               : null
           }
@@ -1082,152 +1029,17 @@ export function engineModelName(label: string): string {
   return (parts.length > 1 ? parts.slice(0, -1) : parts).join(" ");
 }
 
-// Tasks the server places in no tier ride in an "Other" row, matching the tier cards' own
-// synthesized group; they can be set one by one but have no tier level of their own.
-const OTHER_TIER = "other";
-// Code mode's two roles (`jcode.executor` / `jcode.planner`): always on-box, never routed.
-const CODE_TIER = "code";
-
-const LEVEL_NAME: Record<ReasoningEffort, string> = {
-  none: "None",
-  low: "Low",
+// What each level means on the engine's model, named the way the owner thinks of it. The
+// model's own default is offered once, as Default, so a level equal to it is not listed twice.
+const THINKING_NAME: Record<ReasoningEffort, string> = {
+  none: "Off",
+  low: "Light",
   medium: "Medium",
   high: "High",
 };
 
-// A null level means none is sent, so the model thinks at its own default — named when the
-// server reports it (Flash-Next's template thinks hard unasked), kept short for the closed
-// select at phone width.
-const levelName = (level: ReasoningEffort | null, modelDefault: ReasoningEffort | null) =>
-  level !== null
-    ? LEVEL_NAME[level]
-    : modelDefault
-      ? `${LEVEL_NAME[modelDefault]} (model)`
-      : "model's own";
-
 const fxRowKey = (engine: string, scope: string, key: string) => `fx:${engine}:${scope}:${key}`;
-const fxRowId = (engine: string, tier: string) => `fx-${engine}-${tier}`;
-
-// The router's provider prefix for an on-box model (`local_catalog.LOCAL_PROVIDER`).
-const LOCAL_PROVIDER = "local";
-
-// Whether a task runs on the engine's model when it serves: only local picks move to it, so a
-// pick that names no on-box model (a stale off-menu spec) does not. While it serves the server says so outright (`applies`);
-// otherwise read the route the task runs on now, or failing that its pick.
-function runsOnEngine(
-  info: EngineEffortInfo,
-  task: EngineEffortTask,
-  pick: LlmTask | undefined,
-  isLocalProvider: (id: string) => boolean,
-  codeEnabled: boolean,
-): boolean {
-  if (info.active) return task.applies;
-  // Code mode has no pick to read: it always runs on-box, so on the engine whenever it is on.
-  if (task.tier === CODE_TIER) return codeEnabled;
-  const spec = pick?.effective_spec;
-  if (spec) return spec.startsWith(`${LOCAL_PROVIDER}:`);
-  return pick !== undefined && isLocalProvider(pick.provider);
-}
-
-// GROUP_DEFS order first, so the tasks both places share read in the same order; any other
-// task follows in the server's order. Rows themselves follow the server's tiers, which can
-// group a task differently from the tier cards.
-const TASK_ORDER = new Map(GROUP_DEFS.flatMap((g) => g.taskIds).map((id, i) => [id, i]));
-
-interface FxTierRow {
-  id: string;
-  label: string;
-  accent: GroupDef["accent"] | "jcode";
-  /** undefined for the Other row, which has no tier level to set. */
-  level: ReasoningEffort | null | undefined;
-  /** The tier's bucket default — the routing level a task with no stored effort runs at. */
-  standard: ReasoningEffort | null;
-  local: EngineEffortTask[];
-}
-
-function fxTierRows(
-  info: EngineEffortInfo,
-  tasks: LlmTask[],
-  isLocalProvider: (id: string) => boolean,
-  codeEnabled: boolean,
-): FxTierRow[] {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const rank = (t: EngineEffortTask) => TASK_ORDER.get(t.id) ?? Number.MAX_SAFE_INTEGER;
-  const members = (tier: string | null) =>
-    info.tasks.filter((t) => t.tier === tier).sort((a, b) => rank(a) - rank(b));
-  const split = (ts: EngineEffortTask[]) => ({
-    local: ts.filter((t) => runsOnEngine(info, t, byId.get(t.id), isLocalProvider, codeEnabled)),
-  });
-  const rows: FxTierRow[] = info.tiers.map((tier) => ({
-    id: tier.id,
-    label: tier.label,
-    accent:
-      tier.id === CODE_TIER
-        ? "jcode"
-        : (GROUP_DEFS.find((g) => g.key === tier.id)?.accent ?? "light"),
-    level: tier.level,
-    standard: tier.default,
-    ...split(members(tier.id)),
-  }));
-  rows.push({
-    id: OTHER_TIER,
-    label: "Other",
-    accent: "light",
-    level: undefined,
-    standard: null,
-    ...split(members(null)),
-  });
-  // A tier with nothing local has nothing to set: every task in it stays where it runs.
-  return rows.filter((r) => r.local.length > 0);
-}
-
-// What a tier's Default means: with no tier level each task keeps its routing pick's level, so
-// name it when they agree. With a tier level set the tasks' own levels are not on the wire, so
-// name the tier's bucket default — the level its tasks are sent unless set individually.
-function tierDefaultName(row: FxTierRow, modelDefault: ReasoningEffort | null): string {
-  if (row.level) return row.standard ? LEVEL_NAME[row.standard] : "per task";
-  const levels = new Set(row.local.map((t) => t.fallback));
-  const [only] = levels;
-  return levels.size === 1 && only !== undefined ? levelName(only, modelDefault) : "per task";
-}
-
-function FxLevelSelect({
-  label,
-  value,
-  defaultText,
-  levels,
-  disabled,
-  compact,
-  onChange,
-}: {
-  label: string;
-  value: ReasoningEffort | null;
-  defaultText: string;
-  levels: ReasoningEffort[];
-  disabled: boolean;
-  compact: boolean;
-  onChange: (level: ReasoningEffort | null) => void;
-}) {
-  const offered = value === null || levels.includes(value) ? levels : [...levels, value];
-  return (
-    <select
-      className={`llm-select llm-fx-select${compact ? " llm-member-select" : ""}${value ? " llm-fx-set" : ""}`}
-      aria-label={label}
-      value={value ?? "default"}
-      disabled={disabled}
-      onChange={(e) =>
-        onChange(e.target.value === "default" ? null : (e.target.value as ReasoningEffort))
-      }
-    >
-      <option value="default">Default · {defaultText}</option>
-      {offered.map((level) => (
-        <option key={level} value={level}>
-          {LEVEL_NAME[level]}
-        </option>
-      ))}
-    </select>
-  );
-}
+const fxCardId = (engine: string) => `fx-${engine}`;
 
 function FxError({ text }: { text: string | undefined }) {
   if (!text) return null;
@@ -1238,66 +1050,59 @@ function FxError({ text }: { text: string | undefined }) {
   );
 }
 
-// One card per engine with levels of its own (only Gufo), above the tier cards,
-// which stay exactly as they are. The engine's model is fixed, so the card holds reasoning
-// selects only: one per tier, and one per task once a tier is opened. Always present — open
-// and "In use" while the engine serves, collapsed and "Next time it serves" otherwise — so the
-// levels can be set ahead of a switch.
+// One card per engine with levels of its own (only Gufo). The engine's model is fixed and
+// fast, so every task runs at ONE level: its own recommended thinking unless the owner picks
+// lighter (owner, 2026-12-23). A per-call level (a chat turn's pick, GrowBot's dial) still
+// wins. Always present — open and "In use" while the engine serves, collapsed and "Next time
+// it serves" otherwise — so the level can be set ahead of a switch.
 function EngineEffortCard({
   engine,
   info,
-  tasks,
-  codeEnabled,
   modelLabel,
-  isLocalProvider,
   open,
   onToggle,
-  openTiers,
-  onToggleTier,
   busy,
   errors,
   onSetLevel,
-  onResetTier,
   onSetReplay,
 }: {
   engine: string;
   info: EngineEffortInfo;
-  tasks: LlmTask[];
-  codeEnabled: boolean;
   modelLabel: string | null;
-  isLocalProvider: (id: string) => boolean;
   open: boolean;
   onToggle: () => void;
-  openTiers: Set<string>;
-  onToggleTier: (tier: string) => void;
   busy: Set<string>;
   errors: Map<string, string>;
-  onSetLevel: (scope: "task" | "tier", key: string, level: ReasoningEffort | null) => void;
-  onResetTier: (tier: string, taskIds: string[]) => void;
+  onSetLevel: (level: ReasoningEffort | null) => void;
   onSetReplay: (on: boolean) => void;
 }) {
-  const picks = new Map(tasks.map((t) => [t.id, t]));
-  const own = new Map(info.tasks.map((t) => [t.id, t.label]));
-  const taskLabel = (id: string) => own.get(id) ?? picks.get(id)?.label ?? id;
-  const rows = fxTierRows(info, tasks, isLocalProvider, codeEnabled);
-  const modelDefault = info.model_default ?? null;
-  // Only what the card shows: a level on a row or task it hides cannot be seen or cleared here.
-  const setCount = rows.reduce(
-    (n, r) => n + (r.level ? 1 : 0) + r.local.filter((t) => t.level !== null).length,
-    0,
-  );
   const ids = {
     body: `fx-${engine}-body`,
     title: `fx-${engine}-title`,
     badge: `fx-${engine}-badge`,
     desc: `fx-${engine}-desc`,
+    thinking: `fx-${engine}-thinking`,
     replay: `fx-${engine}-replay`,
   };
+  const levelKey = fxRowKey(engine, "thinking", "all");
   const replayKey = fxRowKey(engine, "replay", "on");
+  const level = info.level ?? null;
+  const modelDefault = info.model_default ?? null;
+  // The default is offered as Default; a stored level the model no longer takes stays listed
+  // so the select can show it.
+  const offered = info.levels.filter((l) => l !== modelDefault);
+  if (level !== null && !offered.includes(level)) offered.push(level);
   const replayOn = info.replay_reasoning ?? true;
   const replaySupported = info.replay_supported ?? false;
   const modelName = modelLabel ?? ENGINE_MODEL;
   const subject = modelLabel ?? "The engine's model";
+  const short = modelLabel?.split(" ")[0] ?? "the model";
+  const thinkingHint =
+    level === null
+      ? `Every task thinks as ${short} recommends.`
+      : level === "none"
+        ? "No task thinks first. A chat's own pick still wins."
+        : `Every task thinks at ${THINKING_NAME[level].toLowerCase()}. A chat's own pick still wins.`;
   const replayHint = !replaySupported
     ? `${subject}'s template can't be shown its earlier thinking, so this changes nothing.`
     : replayOn
@@ -1305,7 +1110,11 @@ function EngineEffortCard({
       : "Off: earlier steps go back to the model without their thinking.";
 
   return (
-    <section className="llm-group llm-fxcard" aria-label={`${info.label} reasoning`}>
+    <section
+      className="llm-group llm-fxcard"
+      id={fxCardId(engine)}
+      aria-label={`${info.label} reasoning`}
+    >
       <button
         type="button"
         className="llm-fxc-head"
@@ -1331,13 +1140,11 @@ function EngineEffortCard({
           )}
         </span>
         <span className="llm-group-desc llm-fxc-desc" id={ids.desc}>
-          While {info.label} serves, every local task runs on <b>{modelName}</b> — the model is
-          fixed, so only the reasoning level is set here. Kept apart from your routing picks.
+          While {info.label} serves, every task runs on <b>{modelName}</b>, all at one thinking
+          level, code mode included.
         </span>
         <span className="llm-fxc-sum">
-          {setCount > 0
-            ? `${setCount} level${setCount > 1 ? "s" : ""} set · everything else Default`
-            : "All Default — the routing pick's level carries over"}
+          {level === null ? `${short}'s default` : THINKING_NAME[level]}
           <span className={`llm-exp-caret${open ? " llm-exp-open" : ""}`} aria-hidden="true">
             ›
           </span>
@@ -1347,10 +1154,36 @@ function EngineEffortCard({
         <div className="llm-fxb" id={ids.body}>
           {!info.active && (
             <p className="llm-fx-notice">
-              {info.label} isn't serving. These levels are kept and apply the next time it does —
-              your routing picks below are what runs now.
+              {info.label} isn't serving. This level is kept and applies the next time it does.
             </p>
           )}
+          <div className="llm-fx-replay">
+            <span className="llm-fx-replay-text">
+              <span className="llm-member-name" id={ids.thinking}>
+                Thinking
+              </span>
+              <span className="llm-fx-replay-hint">{thinkingHint}</span>
+            </span>
+            <select
+              className={`llm-select llm-fx-select${level ? " llm-fx-set" : ""}`}
+              aria-labelledby={ids.thinking}
+              value={level ?? "default"}
+              disabled={busy.has(levelKey)}
+              onChange={(e) =>
+                onSetLevel(
+                  e.target.value === "default" ? null : (e.target.value as ReasoningEffort),
+                )
+              }
+            >
+              <option value="default">{short}'s default</option>
+              {offered.map((l) => (
+                <option key={l} value={l}>
+                  {THINKING_NAME[l]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <FxError text={errors.get(levelKey)} />
           {/* An older server sends no toggle; it always replayed where the template allowed. */}
           {info.replay_reasoning !== undefined && (
             <>
@@ -1376,131 +1209,6 @@ function EngineEffortCard({
               <FxError text={errors.get(replayKey)} />
             </>
           )}
-          {rows.map((row) => {
-            const tierOpen = openTiers.has(`${engine}:${row.id}`);
-            const overridden = row.local.filter((t) => t.level !== null);
-            const tierKey = fxRowKey(engine, "tier", row.id);
-            const resetKey = fxRowKey(engine, "reset", row.id);
-            return (
-              <div
-                key={row.id}
-                className={`llm-fxt llm-${row.accent}`}
-                id={fxRowId(engine, row.id)}
-              >
-                <div className="llm-fxt-head">
-                  <button
-                    type="button"
-                    className="llm-fxt-name"
-                    aria-expanded={tierOpen}
-                    aria-controls={tierOpen ? `${fxRowId(engine, row.id)}-tasks` : undefined}
-                    onClick={() => onToggleTier(row.id)}
-                  >
-                    <span className="llm-fxt-rail" aria-hidden="true" />
-                    <span>
-                      <span className="llm-fxt-n">{row.label}</span>
-                      <span className="llm-fxt-c">
-                        {row.local.length} task{row.local.length > 1 ? "s" : ""}
-                        {overridden.length > 0 ? ` · ${overridden.length} set` : ""}
-                      </span>
-                    </span>
-                    <span
-                      className={`llm-exp-caret${tierOpen ? " llm-exp-open" : ""}`}
-                      aria-hidden="true"
-                    >
-                      ›
-                    </span>
-                  </button>
-                  {row.level !== undefined && (
-                    <FxLevelSelect
-                      label={`${row.label} on ${info.label}`}
-                      value={row.level}
-                      defaultText={tierDefaultName(row, modelDefault)}
-                      levels={info.levels}
-                      disabled={busy.has(tierKey)}
-                      compact={false}
-                      onChange={(level) => onSetLevel("tier", row.id, level)}
-                    />
-                  )}
-                </div>
-                <FxError text={errors.get(tierKey)} />
-                {tierOpen && (
-                  <div className="llm-fxt-tasks" id={`${fxRowId(engine, row.id)}-tasks`}>
-                    {row.local.map((t) => {
-                      const key = fxRowKey(engine, "task", t.id);
-                      // Code mode with no level forwards whatever grok itself sends.
-                      const reading =
-                        t.fallback === null && t.tier === CODE_TIER
-                          ? "Grok's own level — none set here"
-                          : t.fallback === null
-                            ? modelDefault
-                              ? `${LEVEL_NAME[modelDefault]} · the model's own default — no level sent`
-                              : "The model's own default — no level sent"
-                            : `${LEVEL_NAME[t.fallback]} · ${
-                                t.fallback_source === "tier"
-                                  ? "from the tier"
-                                  : "from the routing pick"
-                              }`;
-                      return (
-                        <div key={t.id} className="llm-fxk-wrap">
-                          <div className="llm-fxk">
-                            <div className="llm-member-name">
-                              {taskLabel(t.id)}
-                              <span className="llm-member-id">
-                                {t.level !== null ? (
-                                  <>
-                                    <span className="llm-fx-setnote">
-                                      Set · {LEVEL_NAME[t.level]}
-                                    </span>{" "}
-                                    — default would be{" "}
-                                    {t.fallback
-                                      ? LEVEL_NAME[t.fallback]
-                                      : modelDefault
-                                        ? `${LEVEL_NAME[modelDefault]} (the model's own)`
-                                        : "the model's own"}
-                                  </>
-                                ) : (
-                                  reading
-                                )}
-                              </span>
-                            </div>
-                            <FxLevelSelect
-                              label={`${taskLabel(t.id)} on ${info.label}`}
-                              value={t.level}
-                              defaultText={levelName(t.fallback, modelDefault)}
-                              levels={info.levels}
-                              disabled={busy.has(key)}
-                              compact
-                              onChange={(level) => onSetLevel("task", t.id, level)}
-                            />
-                          </div>
-                          <FxError text={errors.get(key)} />
-                        </div>
-                      );
-                    })}
-                    {row.level && overridden.length > 0 && (
-                      <p className="llm-fx-res llm-fx-cloud">
-                        <button
-                          type="button"
-                          className="llm-fx-link"
-                          disabled={busy.has(resetKey)}
-                          onClick={() =>
-                            onResetTier(
-                              row.id,
-                              overridden.map((t) => t.id),
-                            )
-                          }
-                        >
-                          Reset to tier
-                        </button>{" "}
-                        — every task follows the tier
-                      </p>
-                    )}
-                    <FxError text={errors.get(resetKey)} />
-                  </div>
-                )}
-              </div>
-            );
-          })}
         </div>
       )}
     </section>
@@ -2965,6 +2673,13 @@ const WHOLE_SET: ProvisionAction = {
   danger: false,
 };
 
+// One run can be several rows' (klein's generate and edit go together), so a row that starts or
+// polls one tells the others; each row still shows only a run that `follows` it.
+const PROVISION_EVENT = "jbrain:image-provision";
+function shareProvision(s: ImageProvisionStatus): void {
+  window.dispatchEvent(new CustomEvent<ImageProvisionStatus>(PROVISION_EVENT, { detail: s }));
+}
+
 // A provision one-shot's button and its live log line: the whole set's Download (the
 // catalog's weights synced, then ComfyUI started, shown while a recommended model is missing,
 // so a box never waits on an Ops → Update), or one opt-in model's Download or Remove. Attaches
@@ -3004,8 +2719,11 @@ function ImageDownloadRow({
       .imageProvisionStatus()
       .then((s) => live && setStatus(s))
       .catch(() => {});
+    const heard = (e: Event) => setStatus((e as CustomEvent<ImageProvisionStatus>).detail);
+    window.addEventListener(PROVISION_EVENT, heard);
     return () => {
       live = false;
+      window.removeEventListener(PROVISION_EVENT, heard);
     };
   }, []);
   useEffect(() => {
@@ -3014,7 +2732,7 @@ function ImageDownloadRow({
       api
         .imageProvisionStatus()
         .then((s) => {
-          setStatus(s);
+          shareProvision(s);
           if (s.state !== "running") doneRef.current();
         })
         .catch(() => {});
@@ -3043,7 +2761,7 @@ function ImageDownloadRow({
       })
       .then(() => api.imageProvisionStatus())
       .then((s) => {
-        setStatus(s);
+        shareProvision(s);
         const mine = follows(s.target ?? "");
         // A 409 from this same run going elsewhere just attaches to it; any other holder
         // (another model's run, an update, an LLM download, an engine switch) is said out loud.
@@ -3095,8 +2813,10 @@ function ImageServiceRow({
 }) {
   // `enabled` is "every file on disk"; disk_gb is set by the first file alone, which would
   // hide this row halfway through a download. Only the recommended set counts: an opt-in
-  // model (YuE2) has its own Download on its row, and this one never fetches it.
-  const missing = image.enabled && image.models.some((m) => m.recommended && !m.enabled);
+  // model (YuE2) has its own Download on its row, and this one never fetches it, nor a model the
+  // owner removed on purpose.
+  const missing =
+    image.enabled && image.models.some((m) => m.recommended && !m.enabled && !m.removed);
   const state = image.reachable ? "running" : image.enabled ? "stopped" : "off";
   return (
     <div className={`onbox-svc llm-img llm-img-${state}`}>
@@ -3132,14 +2852,22 @@ function ImageServiceRow({
 function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): ProvisionAction {
   const pending =
     own && (own.state === "running" || (own.state === "exited" && own.exit_code !== 0));
-  const remove = pending ? (own.target ?? "").startsWith("remove ") : m.disk_gb != null;
+  // A recommended model counts as on the box only when whole: its Remove keeps a file another
+  // model reads (the klein VAE), and that file alone must not hide its Download for good. An
+  // opt-in model's own folder, even half there, is still offered to Remove.
+  const onBox = m.recommended ? m.enabled : m.disk_gb != null;
+  const remove = pending ? (own.target ?? "").startsWith("remove ") : onBox;
   return remove
     ? {
         run: () => api.removeImageModel(m.id),
         idle: "Remove",
         busy: "Removing…",
         retry: "Retry remove",
-        note: "Frees its disk; Download brings it back.",
+        // klein's generate and edit are one set of files, so they go and come back together.
+        note:
+          m.kind === "generate" || m.kind === "edit"
+            ? `Deletes its files, and ${m.kind === "edit" ? "generate" : "edit"}'s with it, keeping any another model reads; Download brings both back.`
+            : "Deletes its files, keeping any another model reads; Download brings it back.",
         stopped: "The remove stopped",
         danger: true,
       }
@@ -3213,15 +2941,21 @@ function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
         </span>
       </div>
       <div className="llm-img-meta">
-        {sizeText} · {m.disk_gb != null ? "provisioned" : "not provisioned"}
-        {m.disk_gb != null ? ` · ~${m.vram_gb} GB resident` : ""}
+        {sizeText} · {m.enabled ? "provisioned" : "not provisioned"}
+        {m.enabled ? ` · ~${m.vram_gb} GB resident` : ""}
         {m.switchable && m.off ? " · switched off" : ""}
       </div>
       {m.switchable && <ModelSwitch model={m} onDone={onRefresh} />}
-      {hosting && !m.recommended && (
+      {/* Every model has its own Download and Remove (owner, 2026-12-22). A run names the
+          model's file siblings too (klein's generate and edit), so a row follows any run that
+          names it. */}
+      {hosting && (
         <ImageDownloadRow
           onDone={onRefresh}
-          follows={(t) => t === `download ${m.id}` || t === `remove ${m.id}`}
+          follows={(t) => {
+            const [verb, ...ids] = t.split(" ");
+            return (verb === "download" || verb === "remove") && ids.includes(m.id);
+          }}
           action={(own) => optInAction(m, own)}
         />
       )}

@@ -3,11 +3,15 @@ package com.jbrain.app.notify
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.jbrain.app.LocationService
 
-/** Listening starts again after a restart or an update, not on the owner's next open. */
+/** The app's one boot receiver: listening and location tracking start again after a restart
+ * or an update, not on the owner's next open. One failing must not keep the other down. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action in STARTS) NotifyService.start(context)
+        if (intent.action !in STARTS) return
+        runCatching { NotifyService.start(context) }
+        runCatching { LocationService.start(context, fromForeground = false) }
     }
 
     private companion object {

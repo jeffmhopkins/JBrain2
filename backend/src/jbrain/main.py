@@ -177,6 +177,7 @@ from jbrain.api import (
     jshare_public,
     lan_ca,
     llm_internal,
+    location_app,
     locations,
     minecraft_share,
     mqtt,
@@ -273,8 +274,9 @@ from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
+from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
-from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
@@ -371,6 +373,7 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.media import ffmpeg_available
@@ -801,6 +804,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
+        app.state.location_app_source = SqlAppSource(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
@@ -1502,13 +1506,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
-                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                # ComfyUI's free can leave gigabytes held here: a restart gives them back.
                 comfyui_process=SupervisorComfyUi(
                     lambda: getattr(app.state, "supervisor_client", None),
                     settings.supervisor_token,
                     app.state.comfyui_gateway,
                 ),
             )
+            # Dave's dream art and the RPG's pictures gate on the switches synchronously, so
+            # they must read the owner's set before the first render does, not after.
+            await app.state.image_render.models_off()
         else:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
@@ -2490,6 +2497,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+
+        # The door agent answering an alert (DOOR_TALK_PLAN.md A3b), once the conversation
+        # service is up (it is made below, with camera audio).
+        def _answer_door(
+            ctx: SessionContext, camera: CameraConfig, event: MotionEvent, wait_s: float
+        ) -> None:
+            talks = getattr(app.state, "door_talks", None)
+            if talks is not None:
+                talks.answer_later(
+                    ctx,
+                    camera,
+                    event_id=event.id,
+                    started_by="sound" if event.source == "sound" else "motion",
+                    wait_s=wait_s,
+                )
+
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2504,11 +2527,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            on_answer=_answer_door,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
         # video straight off it.
         camera_watch_task: asyncio.Task[None] | None = None
+        camera_ear_task: asyncio.Task[None] | None = None
         if app.state.camera_audio is not None:
             camera_audio = app.state.camera_audio
 
@@ -2525,6 +2550,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ctx=SYSTEM_CTX,
             )
             camera_watch_task = asyncio.create_task(run_watch_loop(app.state.motion_watcher))
+            # The ear (DOOR_TALK_PLAN.md A2): a knock, a doorbell or speech at a camera whose
+            # zones listen for one runs the same pipeline. Needs the box's sound tagger.
+            if app.state.sound_tagger is not None:
+
+                def _talking(camera_id: str) -> bool:
+                    talks = getattr(app.state, "door_talks", None)
+                    return talks is not None and talks.live_on(camera_id) is not None
+
+                app.state.camera_ear = Ear(
+                    pipeline=app.state.motion_pipeline,
+                    microphone=camera_audio,
+                    tagger=app.state.sound_tagger,
+                    settings=app.state.camera_motion_settings,
+                    zones=app.state.camera_zones,
+                    views=app.state.camera_views,
+                    cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+                    ctx=SYSTEM_CTX,
+                    talking=_talking,
+                )
+                camera_ear_task = asyncio.create_task(run_ear_loop(app.state.camera_ear))
         camera_alert_task = asyncio.create_task(
             run_camera_alert_loop(app.state.camera_alert_runner)
         )
@@ -2806,6 +2851,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(
                     asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
+                )
+        if camera_ear_task is not None:
+            camera_ear_task.cancel()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(camera_ear_task, return_exceptions=True), timeout=5.0
                 )
         camera_retention_task.cancel()
         await app.state.camera_alert_runner.drain()
@@ -3092,6 +3143,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
+    # The phone's own location routes answer only to the owner site's guard; the owner's
+    # sharing switch takes an owner session (api/location_app.py).
+    app.include_router(location_app.phone_router, prefix="/api")
+    app.include_router(location_app.owner_router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")

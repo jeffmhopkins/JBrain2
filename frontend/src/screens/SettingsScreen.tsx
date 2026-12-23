@@ -1282,8 +1282,8 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
               <h2 className="settings-label">Keep new chats</h2>
               <p className="settings-meta">
                 how long a new chat is kept after its last message, and what happens then. each chat
-                can change its own in its Settings tab. chats you already have keep theirs. forever
-                by default.
+                can change its own in its Settings tab. chats you already have keep theirs. 90 days,
+                then archive, by default.
               </p>
               <PickOne
                 label="Keep new chats"

@@ -95,6 +95,7 @@ from jbrain.db.session import SessionContext
 from jbrain.devices.repo import SqlDeviceRepo
 from jbrain.lists.service import ListsRepo
 from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import SqlAppSource
 from jbrain.notes.service import NoteInfo, NotesRepo
 from jbrain.sdr.aprslog import RECENT_DEFAULT, SEARCH_PATTERN_MAX, AprsReader
 from jbrain.sdr.classify import classify
@@ -1329,7 +1330,7 @@ def build_registry(
             **build_merge_handlers(proposals, entities),
             **build_connector_handlers(connectors, proposals),
             **build_geocode_handlers(city_geocoder),
-            **build_location_handlers(locations, devices, entities, proposals),
+            **build_location_handlers(locations, devices, entities, proposals, SqlAppSource(maker)),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),

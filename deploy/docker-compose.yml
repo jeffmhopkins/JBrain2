@@ -623,9 +623,13 @@ services:
     # nothing. A track's audio decoder load partially unloaded ACE-Step into pinned memory and
     # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
     # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
+    # --gpu-only: every model's offload device is the GPU rather than the CPU. The two are the
+    # same RAM here, so offloading only copies weights, and ComfyUI held 3-9 GB of its own RAM
+    # after a free until a restart (image_gen/comfyui_restart.py, which stays: it reads the GPU
+    # pool too). The cost: ComfyUI can no longer shed a model in the middle of a render.
     command:
       ["python", "/opt/ComfyUI/main.py", "--listen", "0.0.0.0", "--port", "8188",
-       "--preview-method", "auto", "--disable-pinned-memory"]
+       "--preview-method", "auto", "--disable-pinned-memory", "--gpu-only"]
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
@@ -637,6 +641,12 @@ services:
       # cap plus one. The default (4) leaves Gufo (3) and ComfyUI (5) at the ceiling and no
       # room for a third ROCm process (YuE2); one stream is all ComfyUI's PyTorch uses.
       GPU_MAX_HW_QUEUES: "1"
+      # In MiB: copies to or from the GPU smaller than this go through ROCm's staging buffer
+      # instead of pinning the host pages. This image's ROCm (July 2026) pins from 64 KiB up;
+      # later ROCm never pins on gfx1151, calling the staged path faster (rocsettings.cpp,
+      # ROCM-28901). 64 GiB is "never" for any one weight. Drop it once the base carries that
+      # change.
+      GPU_PINNED_MIN_XFER_SIZE: "65536"
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).
     group_add:
@@ -1363,8 +1373,10 @@ services:
   # worker count (VIDEORENDER_WORKERS by default; a job may ask for 1-12, never more than
   # the cores) rather than a `cpus` cap (Docker refuses a cap above the host's
   # cores); mem_limit is overridable because a 1080p render is the heaviest thing on the
-  # box after the models. Lengths are capped at VIDEORENDER_MAX_VIDEO_SECONDS, and a render
-  # that leaves under VIDEORENDER_MIN_FREE_GB of disk is stopped.
+  # box after the models. HyperFrames stops a capture whose Chromes pass 75% of it and redoes
+  # the whole render on one worker, so 8 workers get headroom. Lengths are capped at
+  # VIDEORENDER_MAX_VIDEO_SECONDS, and a render that leaves under VIDEORENDER_MIN_FREE_GB of
+  # disk is stopped.
   # Stock stack (no profile): a plain `up -d` — what a PWA update runs — brings it up.
   videorender:
     logging: *logbound
@@ -1380,12 +1392,15 @@ services:
     volumes:
       - videorender_scratch:/scratch
     shm_size: 2gb  # headless Chromium crashes on the default 64m /dev/shm
-    mem_limit: ${VIDEORENDER_MEM_LIMIT:-10g}
-    pids_limit: 1024
+    mem_limit: ${VIDEORENDER_MEM_LIMIT:-20g}
+    # Threads count. On 32 threads of CPU, 8 workers peak near 980 while a long video's sound
+    # is mixed, and two checks beside them add ~350. 1024 is the likely reason a 10-minute
+    # video on 8 workers fell to one and took 15 minutes (HTML_VIDEO_PLAN.md, Render speed).
+    pids_limit: 2048
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
-      VIDEORENDER_WORKERS: ${VIDEORENDER_WORKERS:-4}
+      VIDEORENDER_WORKERS: ${VIDEORENDER_WORKERS:-8}
     networks: [video]
 
   # Python code in, stdout + final value + error out (docs/archive/EXACT_MATH_TOOLS_PLAN.md).

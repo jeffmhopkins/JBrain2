@@ -1,6 +1,8 @@
 package com.jbrain.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.notify.BoxSession
 import java.security.cert.X509Certificate
@@ -30,6 +32,37 @@ class App : Application() {
         )
     }
 
+    /** Process-wide, as the WebView's proxy setting is. */
+    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST, home::dial).apply { start() } }
+
+    /** The location tracker's own way to the box, with the same key and the same one CA. */
+    val ownerSite: OwnerSite by lazy {
+        OwnerSite(
+            dial = home::dial,
+            credentials = {
+                val key = pairing.keyAlias?.let(DeviceKey::load)
+                val cert = pairing.certificate
+                if (key != null && cert != null) key.private to cert else null
+            },
+            ownerCa = ownerCa,
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Opening the app starts tracking, or picks it up after the owner turned it back on: a
+        // foreground service may start while an activity is showing, and not from the background.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) = LocationService.start(this@App, fromForeground = true)
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+
     /** The app's own signed-in line to the box, for its notifications and alarms. */
     val box: BoxSession by lazy { BoxSession(BoxLink(home::dial, ::identity, ownerCa)) }
 
@@ -40,7 +73,4 @@ class App : Application() {
         val cert = pairing.certificate ?: return null
         return BoxLink.Identity(key.private, arrayOf(cert))
     }
-
-    /** Process-wide, as the WebView's proxy setting is. */
-    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST, home::dial).apply { start() } }
 }

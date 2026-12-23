@@ -44,7 +44,8 @@ log = structlog.get_logger()
 TASK = "music.lyrics"
 VERSION = 1
 _PROMPT = load_prompt(Path(__file__).parents[1] / "agent" / "prompts" / "music_lyrics.prompt")
-_MAX_TOKENS = 2500
+# The verdict plus a full thinking trace at the engine's one level, which checks every line.
+_MAX_TOKENS = 6144
 
 Status = Literal["sung", "changed", "skipped"]
 _STATUSES = frozenset({"sung", "changed", "skipped"})

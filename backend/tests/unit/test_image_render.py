@@ -241,6 +241,73 @@ def test_an_opt_in_model_without_its_weights_points_at_settings(tmp_path: Path) 
     assert "Ops → Update" not in str(err.value)
 
 
+def _off(*ids: str) -> Callable[[], Awaitable[frozenset[str]]]:
+    async def load() -> frozenset[str]:
+        return frozenset(ids)
+
+    return load
+
+
+async def test_a_switched_off_klein_gives_way_to_the_other(tmp_path: Path) -> None:
+    """Covers, the RPG and avatars name no model or the 4B, and have no picker: the owner
+    switched a model off, not pictures (owner, 2026-12-22)."""
+    _provision(tmp_path, GEN_MODEL)
+    models = _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), models)
+    svc._models_off_loader = _off(GEN_MODEL)
+    assert (await svc.image_model("generate", None)).id == GEN_HD_MODEL
+    assert (await svc.image_model("generate", GEN_MODEL)).id == GEN_HD_MODEL
+    assert (await svc.image_model("generate", GEN_HD_MODEL)).id == GEN_HD_MODEL
+
+
+async def test_a_blank_ask_skips_a_klein_that_is_not_on_the_box(tmp_path: Path) -> None:
+    """A removed 4B leaves the HD to draw with; an HD asked by name is still refused, so it
+    never quietly renders standard."""
+    models = _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), models)
+    assert (await svc.image_model("generate", None)).id == GEN_HD_MODEL
+    gen_only = _provision(tmp_path / "other", GEN_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), gen_only)
+    with pytest.raises(ModelNotInstalledError):
+        await svc.image_model("generate", GEN_HD_MODEL)
+
+
+async def test_every_klein_of_a_kind_off_is_refused_by_name(tmp_path: Path) -> None:
+    models = _provision(tmp_path, GEN_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), models)
+    svc._models_off_loader = _off(GEN_MODEL, GEN_HD_MODEL)
+    with pytest.raises(RenderValidationError, match="switched off in Settings"):
+        await svc.image_model("generate", None)
+    with pytest.raises(RenderValidationError, match="isn't an image edit model"):
+        await svc.image_model("edit", GEN_MODEL)
+
+
+async def test_resolved_names_the_model_a_render_would_use(tmp_path: Path) -> None:
+    """The sync twin the painters ask before warming: the off set as last read."""
+    _provision(tmp_path, GEN_MODEL)
+    models = _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), models)
+    assert svc.resolved("generate") == GEN_MODEL
+    svc._models_off_loader = _off(GEN_MODEL)
+    await svc.models_off()
+    assert svc.resolved("generate") == GEN_HD_MODEL
+    assert svc.resolved("generate", GEN_MODEL) == GEN_HD_MODEL
+    # Edit reads generate's files, and only the 4B's generate is off: its edit stays on.
+    assert svc.resolved("edit") == EDIT_MODEL
+    svc._models_off_loader = _off(GEN_MODEL, GEN_HD_MODEL)
+    await svc.models_off()
+    assert svc.resolved("generate") is None
+
+
+def test_a_recommended_model_the_owner_removed_points_at_settings(tmp_path: Path) -> None:
+    """Update leaves a removed model out, so Ops → Update is no longer the way back."""
+    (tmp_path / ".owner-removed").write_text(f'["{GEN_MODEL}"]')
+    svc, _, _, _ = _service(FakeImageGen(), str(tmp_path))
+    with pytest.raises(ModelNotInstalledError, match="Download it in Settings") as err:
+        svc._require(GEN_MODEL)
+    assert "Ops → Update" not in str(err.value)
+
+
 async def test_the_render_never_unloads_the_llm(tmp_path: Path, drops: list[str]) -> None:
     """The owner's rule: the service has no handle on the LLM gateway at all, so a render
     can only fit beside the model or be refused."""

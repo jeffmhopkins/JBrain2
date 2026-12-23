@@ -40,9 +40,7 @@ from PIL import Image
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import (
-    EDIT_MODEL,
     GEN_HD_MODEL,
-    GEN_MODEL,
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
@@ -366,9 +364,10 @@ class ScenePainter:
         return self._blobs
 
     def available(self) -> bool:
-        """Whether this box can paint at all: the render core is wired and the model is here."""
+        """Whether this box can paint at all: the render core is wired and a klein it may use is
+        here (the 4B, or the HD when the owner switched the 4B off or removed it)."""
         render = self._render()
-        return render is not None and bool(render.installed(GEN_MODEL))
+        return render is not None and render.resolved("generate") is not None
 
     # ---------- a pack's own art (RPG_PACK_ART_PLAN.md A2) ----------
 
@@ -443,20 +442,22 @@ class ScenePainter:
         try:
             # Painted once and never in play, so the slower HD klein's better reading of the
             # words is worth its time where the box has it (owner, 2026-12-15).
-            hd = bool(render.installed(GEN_HD_MODEL))
+            # Switched off counts as absent, so the fallback below isn't the same render twice.
+            hd = render.resolved("generate", GEN_HD_MODEL) == GEN_HD_MODEL
             try:
                 png, _spec, _stats = await render.render_generate(
                     prompt=row.prompt,
                     aspect=ASPECT,
                     resolution=RESOLUTION,
-                    model=GEN_HD_MODEL if hd else GEN_MODEL,
+                    model=GEN_HD_MODEL if hd else None,
                 )
             except NoRoomError:
                 if not hd:
                     raise
                 # The 9B wants room the warm language model may hold; the 4B fits beside it.
+                # Blank, so a removed or switched-off 4B refuses plainly rather than as missing.
                 png, _spec, _stats = await render.render_generate(
-                    prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION, model=GEN_MODEL
+                    prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION
                 )
             key = await art.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
@@ -626,7 +627,7 @@ class ScenePainter:
         not here, or nobody with a portrait is in view, the place has no picture yet and the
         pack has no art to lend it."""
         render = self._render()
-        if render is None or not render.installed(EDIT_MODEL):
+        if render is None or render.resolved("edit") is None:
             return None
         named = [
             (name, key)

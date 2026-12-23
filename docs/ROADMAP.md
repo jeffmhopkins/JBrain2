@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1, A1b and A3 shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1, A1b, A2, A3 and A3b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.
@@ -691,7 +691,7 @@ game chats join.
 
 **Shipped:** a chat's panel, tabbed (build record: `docs/archive/CHAT_PANEL_TABS_PLAN.md`) —
 Artifacts, Settings and Sub agents behind the left swipe, jerv's past-chats ask as an inline
-approval card, per-chat retention (default Forever) and *Never* for past-chat search, the 📌 Keep
+approval card, per-chat retention (new chats archive after 90 days unless the owner picks another default) and *Never* for past-chat search, the 📌 Keep
 tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and videos going with
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.

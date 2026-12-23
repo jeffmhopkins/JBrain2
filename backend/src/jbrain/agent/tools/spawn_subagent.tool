@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 12
+version: 13
 permission: web
 cost_class: expensive
 params:
@@ -59,9 +59,9 @@ params:
     max_parallel:
       type: integer
       description: >-
-        How many children may run at once when the fan blocks (default 3, capped at 3).
+        How many children may run at once when the fan blocks (default 5, capped at 5).
         Ignored when helpers run beside you, where every helper of the turn shares one
-        cap of 3, and when they run one at a time.
+        cap of 5, and when they run one at a time.
   required: [tasks]
 examples:
   - tasks:

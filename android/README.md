@@ -12,9 +12,15 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   CONNECT proxy inside the app (`BoxProxy`) that dials the box's `:8443` at home (`HomePath`). TLS ends at the box, which
   asks for the phone's certificate; the app trusts only the owner CA for that name. Other links open in the browser.
 - **Sign-in.** `StartPage` is served by the app itself on the box's origin and trades the certificate for a session.
-- **The bridge.** `PageBridge` gives the page two things WebView lacks: sharing, and saving a file to Downloads.
-
-`SamplingPolicy`, `FixGate`, `FixQueue` and `LocationReport` come from the old app and wait for the location wave.
+- **The bridge.** `PageBridge` gives the page what WebView lacks: sharing, saving a file to Downloads, and
+  `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the tracker.
+- **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
+  and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
+  (`SamplingPolicy` sets the cadence, `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
+  `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
+  the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
+  again; with the switch off it stops and waits for the app to be opened. Until the tunnel, fixes made away from home
+  wait in the queue and go up once the phone is back.
 
 ## Build and test
 

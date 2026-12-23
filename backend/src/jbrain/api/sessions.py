@@ -203,7 +203,7 @@ async def create_session(
         origin="pwa",
         searchable=body.searchable,
     )
-    # The owner's default for new chats, set in Settings; forever unless he chose otherwise.
+    # The owner's default for new chats, set in Settings; 90 days then archive unless he chose.
     store = getattr(request.app.state, "settings_store", None)
     if store is not None:
         days, action = await store.chat_retention_default(ctx_for(principal))

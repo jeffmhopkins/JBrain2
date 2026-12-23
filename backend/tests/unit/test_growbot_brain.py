@@ -23,10 +23,12 @@ from jbrain.db.session import SessionContext
 from jbrain.growbot import lookups
 from jbrain.growbot.calls import CallRecord
 from jbrain.locations import FixPoint, LatestPlace, NearbyPlace, NearestFix
+from jbrain.locations.appsource import Sharing
 from jbrain.notes.service import UnknownDomain
 from jbrain.search.service import SearchResponse, SearchResult, WikiSearchResult
 from jbrain.web.search import SearchHit, WebSearchError
 from jbrain.web.search import SearchResult as WebResult
+from tests.unit.fakes import FakeAppSource
 
 PID = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
 PHONE = "phone-aaaaaaaaaaaaaaaa"
@@ -349,6 +351,7 @@ def looks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleName
     world.app.state.location_repo = world.locations
     world.app.state.device_repo = world.devices
     world.app.state.city_geocoder = _Geo()
+    world.app.state.location_app_source = FakeAppSource()
     real = lookups.where
 
     async def at_now(*a: Any, **kw: Any) -> lookups.Found:
@@ -446,6 +449,23 @@ def test_where_says_the_town_speed_and_heading_in_names_and_miles(looks: SimpleN
     _settle()
     [row] = looks.log.rows
     assert (row.kind, row.model, row.request) == ("brain", "where", {"asked": ""})
+
+
+def test_a_paused_switch_keeps_dave_from_saying_where_or_which_town(
+    looks: SimpleNamespace,
+) -> None:
+    now = datetime.now(UTC)
+    paused = Sharing("paused", now + timedelta(hours=1), now, last_pause_from=now)
+    looks.app.state.location_app_source = FakeAppSource(state=paused)
+    text = looks.client.post("/internal/growbot/brain/where", json=WHO).json()["text"]
+    assert "paused or turned off" in text and "Raleigh" not in text
+    # Nor does a "near me" search carry the town.
+    looks.client.post("/internal/growbot/brain/web", json={**WHO, "q": "pizza near me"})
+    assert all("Raleigh" not in q for q, _ in looks.web.asked)
+    # A switch that can't be read counts as not on.
+    del looks.app.state.location_app_source
+    text = looks.client.post("/internal/growbot/brain/where", json=WHO).json()["text"]
+    assert "paused or turned off" in text
 
 
 def test_where_with_no_phone_or_no_fix_finds_nothing(looks: SimpleNamespace) -> None:

@@ -92,6 +92,8 @@ async def test_the_agent_is_asked_on_its_task_and_a_bad_answer_is_still_an_answe
     [call] = router.calls
     assert call["task"] == P.TASK and call["json_schema"] == P.SCHEMA
     assert "no tools" in call["system"]
+    # One line of JSON for a visitor waiting live: thinking off, whatever the engine's level.
+    assert call["effort_override"] == "none"
 
 
 # --- the conversation ----------------------------------------------------------------
@@ -503,3 +505,89 @@ async def test_handing_back_restarts_the_agents_own_clock() -> None:
     rig.audio.next_turn.set()
     talk = await _done(rig, live)
     assert talk.end_reason == "silence"
+
+
+# --- answering by itself (A3b) ---------------------------------------------------------
+
+
+def _waiting_rig(**kw: Any) -> tuple[Rig, asyncio.Event, list[float]]:
+    rig = _rig(**kw)
+    go = asyncio.Event()
+    waited: list[float] = []
+
+    async def wait(s: float) -> None:
+        waited.append(s)
+        await go.wait()
+
+    rig.talks._wait = wait  # type: ignore[assignment]
+    return rig, go, waited
+
+
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_an_alert_is_answered_once_the_owner_has_had_their_chance() -> None:
+    rig, go, waited = _waiting_rig(turns=["hold"])
+    event = "11111111-2222-3333-4444-555555555555"
+    assert rig.talks.answer_later(CTX, CAM, event_id=event, started_by="sound", wait_s=20)
+    # A second alert while one waits changes nothing.
+    assert not rig.talks.answer_later(CTX, CAM, event_id=event, started_by="motion", wait_s=20)
+    await _settle()
+    assert waited == [20] and rig.talks.waiting(CAM.id) and rig.repo.rows == {}
+    go.set()
+    await _settle()
+    live = rig.talks.live_on(CAM.id)
+    assert live is not None and live.talk.started_by == "sound" and live.talk.event_id == event
+    assert not rig.talks.waiting(CAM.id)
+    await rig.talks.close()
+
+
+async def test_the_owner_choosing_first_or_leaving_it_means_no_answer() -> None:
+    rig, go, _ = _waiting_rig(turns=["hold"])
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    owners = await rig.talks.start(CTX, CAM, started_by="owner", owner_first=True)
+    go.set()
+    await _settle()
+    assert rig.talks.live_on(CAM.id) is owners and len(rig.repo.rows) == 1
+    await rig.talks.close()
+
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    await _settle()
+    assert rig.talks.hold(CAM.id) and not rig.talks.hold(CAM.id)
+    go.set()
+    await _settle()
+    assert rig.repo.rows == {} and not rig.talks.waiting(CAM.id)
+
+
+async def test_no_answer_waits_through_a_shutdown_or_a_live_talk() -> None:
+    rig, _, _ = _waiting_rig(turns=["hold"])
+    await rig.talks.start(CTX, CAM, started_by="owner")
+    assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=0)
+    await rig.talks.close()
+    assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=0)
+
+
+async def test_leave_it_holds_a_while_and_a_held_wait_never_unhooks_the_next() -> None:
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    assert rig.talks.hold(CAM.id)
+    # The same visitor knocking again is left alone for a while...
+    assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="sound", wait_s=20)
+    rig.now[0] = E.HOLD_S + 1
+    # ...then answered again; the held wait's late callback doesn't drop the new one.
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="sound", wait_s=20)
+    await _settle()
+    assert rig.talks.waiting(CAM.id) and rig.talks.hold(CAM.id)
+
+
+async def test_shutdown_cancels_a_waiting_answer() -> None:
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    await _settle()
+    await rig.talks.close()
+    go.set()
+    await _settle()
+    assert rig.repo.rows == {} and not rig.talks.waiting(CAM.id)

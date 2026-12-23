@@ -17,14 +17,16 @@ The parse/store/geofence logic is the shared ingest core (`jbrain.locations.inge
 the MQTT consumer also feeds.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.api.deps import DeviceDep
+from jbrain.api.deps import AuthRepoDep, DeviceDep
 from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import owner_allows
 from jbrain.locations.ingest import OwnTracksLocation, ingest_location, is_location_message
 from jbrain.locations.ratelimit import TokenBucket
 
@@ -65,6 +67,7 @@ async def owntracks(
     repo: LocationRepoDep,
     limiter: RateLimiterDep,
     maker: SessionMakerDep,
+    auth: AuthRepoDep,
 ) -> list[Any]:
     # Bound the work BEFORE parsing the body: a cheap one-token gate stops a
     # post-auth flood, and a Content-Length cap bounds a single request's JSON parse
@@ -98,7 +101,12 @@ async def owntracks(
         raise HTTPException(status_code=422, detail="invalid location") from exc
     # Store oldest-first. The device subject is code-set from the authenticated
     # principal, never the payload (L9); a dup (idempotent retry) is a no-op.
+    now = datetime.now(UTC)
     for item in locations:
+        captured = datetime.fromtimestamp(OwnTracksLocation.model_validate(item).tst, UTC)
+        # The owner's switch holds here too, or an old phone still keyed would record a pause.
+        if not await owner_allows(maker, auth, captured, now):
+            continue
         await ingest_location(
             repo,
             maker,

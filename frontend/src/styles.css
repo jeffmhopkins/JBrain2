@@ -36004,54 +36004,6 @@ button.wf-sigpill {
   color: var(--text-3);
   line-height: 1.4;
 }
-.llm-fxt {
-  border-top: 1px solid var(--border);
-}
-.llm-fxb > .llm-fxt:first-of-type {
-  border-top: none;
-}
-.llm-fxt-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px 8px 8px;
-}
-.llm-fxt-name {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 0 0 8px;
-  text-align: left;
-  background: none;
-  border: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.llm-fxt-name .llm-exp-caret {
-  margin-left: auto;
-  color: var(--text-3);
-}
-.llm-fxt-rail {
-  width: 3px;
-  align-self: stretch;
-  border-radius: 2px;
-  background: var(--llm-accent);
-  flex: none;
-}
-.llm-fxt-n {
-  display: block;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-}
-.llm-fxt-c {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
 .llm-fx-select {
   width: auto;
   flex: none;
@@ -36060,37 +36012,9 @@ button.wf-sigpill {
   padding: 7px 8px;
   font-size: var(--fs-micro);
 }
-.llm-fxk .llm-fx-select {
-  min-width: 118px;
-}
 .llm-fx-select.llm-fx-set {
   border-color: var(--steel);
   background: var(--steel-tint);
-}
-.llm-fxt-tasks {
-  background: var(--surface-2);
-}
-.llm-fxk-wrap {
-  border-top: 1px solid var(--border);
-}
-.llm-fxk {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 16px 9px 27px;
-}
-.llm-fx-setnote {
-  color: var(--steel);
-}
-.llm-fx-res {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  line-height: 1.45;
-  margin: 0;
-}
-.llm-fx-cloud {
-  padding: 8px 16px 10px 27px;
-  border-top: 1px solid var(--border);
 }
 .llm-fx-error {
   margin: 0;

@@ -705,15 +705,22 @@ export interface DeviceSummary {
   source?: "app" | "owntracks";
   /** The app phone's own report of whether it CAN track; null for a legacy tracker. */
   app?: DeviceAppReport | null;
+  /** The app install behind an app phone, for moving it onto another history. */
+  owner_device_id?: string | null;
 }
 
+/** The app phone's own word on its tracking. Every field is null when an older app didn't
+ * send it. */
 export interface DeviceAppReport {
-  background_ok: boolean;
-  precise_ok: boolean;
-  battery_saver: boolean;
+  background_ok: boolean | null;
+  precise_ok: boolean | null;
+  battery_saver: boolean | null;
+  /** What the tracker is doing, as the app reports it. */
+  tracking: "on" | "paused" | "off" | "no_permission" | null;
   /** Fixes the phone holds that have not reached the box yet. */
-  queued: number;
-  reported_at: string;
+  queued: number | null;
+  app_version: number | null;
+  reported_at: string | null;
 }
 
 /** The owner's one location-sharing switch (GET/PUT /api/locations/sharing). Every app
@@ -3027,37 +3034,6 @@ export interface LlmSettings {
   engine_efforts?: Record<string, EngineEffortInfo> | undefined;
 }
 
-/** A per-engine level on one role tier. `level` null = Default (each task keeps its own). */
-export interface EngineEffortTier {
-  id: string;
-  label: string;
-  level: ReasoningEffort | null;
-  /** What a task in this tier with no level of its own and no stored Standard effort runs at;
-   * null = no level is sent and the model uses its own default. */
-  default: ReasoningEffort | null;
-}
-
-/** One task's level on an engine and what it resolves to. */
-export interface EngineEffortTask {
-  id: string;
-  /** Its role tier, or null for a task in none (it can only be set on its own). */
-  tier: string | null;
-  /** Its name, for a task with no routing pick to read one from (code mode's roles); null or
-   * absent for a routed task. */
-  label?: string | null | undefined;
-  /** The owner's level for this task, or null (Default — it inherits). */
-  level: ReasoningEffort | null;
-  /** What Default resolves to: the tier's level, else today's Standard effort. Null = no
-   * level is sent (the model's own default). */
-  fallback: ReasoningEffort | null;
-  fallback_source: "tier" | "standard";
-  /** `level` if set, else `fallback`. */
-  effective: ReasoningEffort | null;
-  /** The engine serves and this task's route is local (code mode's roles: code mode is on),
-   * so the level is what it runs at now. A cloud-routed task never reads these levels. */
-  applies: boolean;
-}
-
 export interface EngineEffortInfo {
   label: string;
   /** The catalog label of the one model the engine serves, or null when it serves a roster.
@@ -3070,8 +3046,11 @@ export interface EngineEffortInfo {
   /** What the model really runs at when no level is sent (Flash-Next's template thinks hard
    * by default), or null when unknown. Absent from an older server. */
   model_default?: ReasoningEffort | null | undefined;
-  tiers: EngineEffortTier[];
-  tasks: EngineEffortTask[];
+  /** The owner's one level for every task on this engine, or null: the model's own default. */
+  level?: ReasoningEffort | null | undefined;
+  /** What every call on this engine carries absent a per-call pick (an agent turn's, GrowBot's
+   * dial): `level`, else `model_default`. */
+  effective?: ReasoningEffort | null | undefined;
   /** Whether the engine's model is shown its own earlier thinking on each step: the owner's
    * toggle, on unless turned off. Absent from an older server, which always replayed where the
    * template allowed. */
@@ -3079,14 +3058,6 @@ export interface EngineEffortInfo {
   /** Whether the model's template can take that replay at all; while false the toggle does
    * nothing. Absent from an older server. */
   replay_supported?: boolean | undefined;
-}
-
-export type EngineEffortScope = "task" | "tier";
-
-/** A batch of level changes for one engine; null clears a row. Keys absent are left. */
-export interface EngineEffortsPatch {
-  tiers?: Record<string, ReasoningEffort | null>;
-  tasks?: Record<string, ReasoningEffort | null>;
 }
 
 /** One task's desired routing; reasoning_effort applies only to a reasoning-capable
@@ -3125,8 +3096,11 @@ export interface ImageModelInfo {
   /** Switched off by the owner in Settings: no render uses it, installed or not. Absent from an
    * older api, which has no switch. */
   off?: boolean;
-  /** Whether Settings offers its on/off switch (the music models). */
+  /** Whether Settings offers its on/off switch (every model, on a current api). */
   switchable?: boolean;
+  /** A recommended model the owner removed, which Update leaves out until it is downloaded
+   * again by name. Absent from an older api. */
+  removed?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -4782,11 +4756,6 @@ function jsonInit(method: string, body: unknown): RequestInit {
   };
 }
 
-function engineEffortPath(engine: string, scope: EngineEffortScope, key: string): string {
-  const parts = [engine, scope, key].map(encodeURIComponent).join("/");
-  return `/api/settings/llm/engine-effort/${parts}`;
-}
-
 /** A Minecraft backup's download: a plain link, so the browser streams it to disk and the
  *  box records the download (the only copy that leaves it). */
 export function minecraftBackupFileUrl(name: string): string {
@@ -6251,6 +6220,9 @@ export interface CastNow {
   on_screen?: string | null;
   /** When the box saw it leave the TV, once it watches for that. */
   ended_at?: string | null;
+  /** How it left: "turned off or closed", "something else took over", "replaced by another cast" or
+   *  "closed on the TV". */
+  ended_why?: string | null;
 }
 
 export interface CastNoticeList {
@@ -8774,37 +8746,13 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  /** Set one task's or tier's reasoning level on `engine`; returns the full snapshot. 422 (the
-   * detail as the ApiError message) for a level the engine's model does not honor. */
-  async setEngineEffort(
-    engine: string,
-    scope: EngineEffortScope,
-    key: string,
-    effort: ReasoningEffort,
-  ): Promise<LlmSettings> {
+  /** Set the one reasoning level every task on `engine` runs at (null: the model's own
+   * default); returns the snapshot. 422 (the detail as the ApiError message) for a level the
+   * engine's model does not honor. */
+  async setEngineThinking(engine: string, level: ReasoningEffort | null): Promise<LlmSettings> {
     const response = await request(
-      engineEffortPath(engine, scope, key),
-      jsonInit("PUT", { effort }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Clear one task's or tier's level on `engine` (back to Default); returns the snapshot. */
-  async clearEngineEffort(
-    engine: string,
-    scope: EngineEffortScope,
-    key: string,
-  ): Promise<LlmSettings> {
-    const response = await request(engineEffortPath(engine, scope, key), { method: "DELETE" });
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Apply several level changes on `engine` in one write (all or nothing); returns the
-   * snapshot. */
-  async setEngineEfforts(engine: string, patch: EngineEffortsPatch): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/engine-effort/${encodeURIComponent(engine)}`,
-      jsonInit("PUT", patch),
+      `/api/settings/llm/engine-thinking/${encodeURIComponent(engine)}`,
+      jsonInit("PUT", { level }),
     );
     return (await response.json()) as LlmSettings;
   },

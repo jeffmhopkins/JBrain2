@@ -56,7 +56,9 @@ from jbrain.notify import Notification, NotifyBus, notify_owner
 
 log = structlog.get_logger()
 
-Source = Literal["webhook", "stream"]
+Source = Literal["webhook", "stream", "sound"]
+# Have the door agent answer this alert after `wait_s` (DOOR_TALK_PLAN.md A3b).
+AnswerDoor = Callable[[SessionContext, CameraConfig, MotionEvent, float], None]
 # A zone set to tell the owner straight away: `ref` is the motion event's id. jerv's own
 # alerts are `agent.camera_alerts.ALERT_KIND`, whose `ref` is the Camera alerts chat.
 NOTIFY_KIND = "camera_motion"
@@ -136,6 +138,7 @@ class MotionPipeline:
         timezone: Timezone | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         on_wake: Callable[[], None] | None = None,
+        on_answer: AnswerDoor | None = None,
     ) -> None:
         self._settings = settings
         self._zones = zones
@@ -150,6 +153,7 @@ class MotionPipeline:
         self._timezone = timezone
         self._clock = clock
         self._on_wake = on_wake
+        self._on_answer = on_answer
         # The dwell clock per camera: what has stood in which zone since when. In memory,
         # so a restart starts it over; a dwell is seconds long.
         self._presence: dict[str, dict] = {}
@@ -189,14 +193,17 @@ class MotionPipeline:
         source: Source,
         frame: bytes | None = None,
         regions: Sequence[Box] | None = None,
+        heard: Sequence[Detection] | None = None,
     ) -> MotionResult | None:
         """Run one trigger to its outcome. None when the camera is already mid-trigger: its
-        alarm repeats every few seconds while something moves, and the one running covers it."""
+        alarm repeats every few seconds while something moves, and the one running covers it.
+        `heard` is what the microphone heard (`cameras.ear`): it goes through the zones in
+        place of the detector, with the still taken as for motion."""
         if camera.id in self._busy:
             return None
         self._busy.add(camera.id)
         try:
-            return await self._run(ctx, camera, source, frame, regions)
+            return await self._run(ctx, camera, source, frame, regions, heard)
         finally:
             self._busy.discard(camera.id)
 
@@ -207,6 +214,7 @@ class MotionPipeline:
         source: Source,
         frame: bytes | None,
         regions: Sequence[Box] | None,
+        heard: Sequence[Detection] | None = None,
     ) -> MotionResult:
         settings = await self._settings.get(ctx, camera.id)
         now = self._clock()
@@ -259,7 +267,9 @@ class MotionPipeline:
             return await self._record(
                 ctx, camera, source, settings, Verdict("dropped", "unreachable"), None
             )
-        if regions is not None and regions and not motion_in_view(regions, zones):
+        if heard is not None:
+            verdict = evaluate(list(heard), zones, settings, situation)
+        elif regions is not None and regions and not motion_in_view(regions, zones):
             verdict = Verdict("dropped", "ignore_zone", presence=presence)
         else:
             detections = await self._detect(camera, frame, regions, settings, zones)
@@ -305,7 +315,7 @@ class MotionPipeline:
         verdict: Verdict,
         frame: bytes | None,
     ) -> MotionResult:
-        if source == "stream" and verdict.outcome == "dropped":
+        if source in ("stream", "sound") and verdict.outcome == "dropped":
             now = self._clock()
             key = (camera.id, verdict.reason or "")
             last = self._dropped.get(key)
@@ -350,6 +360,19 @@ class MotionPipeline:
             )
         elif verdict.outcome == "wake" and self._on_wake is not None:
             self._on_wake()
+        zone = verdict.zone
+        if (
+            verdict.outcome in ("wake", "notify")
+            and settings.answer_door
+            and zone is not None
+            and isinstance(zone.rule, WatchRule)
+            and zone.rule.answer
+            and self._on_answer is not None
+        ):
+            try:
+                self._on_answer(ctx, camera, event, float(settings.answer_wait_s))
+            except Exception:  # noqa: BLE001 — the alert stands without the answer
+                log.warning("camera.answer_failed", camera_id=camera.id, exc_info=True)
         return MotionResult(verdict, event)
 
     async def return_to_watch(self, ctx: SessionContext) -> int:

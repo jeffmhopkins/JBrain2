@@ -5,12 +5,12 @@ description: Classify a single inbox email into a priority bucket for the archiv
 strength: low
 input: [clarifications]
 config:
-  # The classifier returns a tiny JSON verdict, but the `low` tier resolves to a
-  # reasoning model whose thinking trace bills against this same cap before the
+  # The classifier returns a tiny JSON verdict, but it runs at the engine's one level
+  # (the model's full thinking by default), and the trace bills against this same cap before the
   # answer. The model now reads the email's FULL body (rendered to markdown), so it
   # has more to reason over — give the trace generous headroom. This is the OUTPUT
   # budget; the (large) body rides in the input/context window, not here.
-  max_tokens: 4096
+  max_tokens: 6144
 ---
 You triage a single inbox email into one of four priority buckets. You are given the email's sender, subject, and full body text. Read the body — it is the strongest signal for telling a real, actionable message from marketing fluff or junk.
 

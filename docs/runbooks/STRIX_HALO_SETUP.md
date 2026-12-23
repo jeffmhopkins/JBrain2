@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-22 — Every memory figure counts page cache as used and the meter's segments add up to it ("Memory" fixes, 2026-08-19 bullet). Prior: Gufo is the only on-box engine: the Standard and Pooled engines, their llama.cpp builds and the small Qwen3.5 models are retired, with no fallback ("Gufo — the box's only engine"). Prior: The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-23 — ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation"). Prior: Every image model can be removed from Settings, and Update remembers a removed recommended model instead of downloading it again ("Image generation"). Prior: Every memory figure counts page cache as used and the meter's segments add up to it ("Memory" fixes, 2026-08-19 bullet). Prior: Gufo is the only on-box engine: the Standard and Pooled engines, their llama.cpp builds and the small Qwen3.5 models are retired, with no fallback ("Gufo — the box's only engine"). Prior: The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1500,6 +1500,26 @@ memory is host RAM anyway. When a long track's audio decoder loaded, ComfyUI par
 ACE-Step into that pinned memory, the GPU faulted on a page there and ComfyUI aborted
 mid-render (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs by itself.
 
+**ComfyUI keeps one copy of its weights** (`--gpu-only`, `GPU_PINNED_MIN_XFER_SIZE=65536`). Both
+come from GPU and CPU memory being the same RAM here:
+
+- By default ComfyUI offloads models to the CPU, and here a free left 3-9 GB in its own RAM until
+  a restart. With `--gpu-only` there is no CPU copy to keep, which should let a free give the
+  memory back (not yet measured). The restart (`image_gen/comfyui_restart.py`) stays for a free
+  that still leaves 3 GB or more, and reads ComfyUI's GPU pool as well as its container's RAM,
+  since the container's figure leaves GPU memory out. The cost is that ComfyUI can no longer shed
+  a model in the middle of a render, so a long ACE-Step XL track may be stopped at the
+  memory floor. XL's 20 GB allowance is to be measured again: it rests on a cold peak (15.8 GB)
+  below XL's own 18.5 GB of weights.
+- This image's ROCm (July 2026) pins the host pages of any copy of 64 KiB or more; later ROCm
+  never pins on gfx1151, because its authors found the staged copy faster (ROCM-28901). The
+  variable (in MiB) sends every weight through the staging buffer. Drop it when the base image's
+  ROCm carries the change.
+
+Before both, beside Gufo on 2026-12-23 at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking
+at 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB. Switching from the 9B to the
+4B took 67 s, 19 s of it a ComfyUI restart because 3.3 GB was still held.
+
 **Renders beside Gufo follow the kernel.** On a kernel with the fixes (Ops' `kernel` row green)
 renders run beside a loaded Gufo like any other engine: on 7.3.9 they ran clean with Gufo never
 evicted, and the owner turned them on full time (2026-12-19). On an older kernel they are
@@ -1522,10 +1542,13 @@ everything is PWA-operable:
   `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
   It exists because the first update after a catalog change runs the updater script it
   STARTED with, from before the pull, so that update never syncs the new model.
-- **An opt-in model (YuE2) has its own Download and Remove** on its row in Settings → Image
-  models, so its ~8 GB is fetched only when asked for and freed again from the PWA. Either runs
-  the same one-shot with that model named (`image-models-sync.sh [--remove] <id>`), which never
-  touches the recommended set, and a recommended model can't be removed. The one-shot then runs
+- **Every image model has its own Download and Remove** in Settings, so an opt-in model's
+  ~8 GB (YuE2) is fetched only when asked for, and any model's disk can be freed from the PWA
+  (owner, 2026-12-22). Either runs the same one-shot with the models named
+  (`image-models-sync.sh [--remove] <id>...`). A Remove keeps any flat file another installed
+  model still reads (klein's generate and edit are one set of files, so Settings removes them
+  together), and a removed recommended model goes on `comfyui-models/.owner-removed`, which
+  Ops → Update then leaves out; downloading it by name takes it off. The one-shot then runs
   `deploy/gufo-music-service.sh`, which builds and starts YuE2's `gufo-music` service once its
   weights are whole and removes it with the last of them (Ops → Update runs it too). The debug twins are
   `POST /api/debug/image/models/{id}/download` and `/remove`.

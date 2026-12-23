@@ -158,9 +158,9 @@ def test_an_unsaved_pool_is_priced_at_its_default_size_not_the_context_window() 
     ("kv_type", "pool_gb", "total_gb"),
     [
         # GUFO_ENGINE_PLAN §3: ~25 GiB of pool at q8_0, ~45 at F16; the totals are §3's ~69
-        # and ~89 with a 10 GiB RAM cache in place of 16.
-        (local_catalog.GUFO_KV_Q8_0, 24.8, 62.7),
-        (local_catalog.GUFO_KV_F16, 45.4, 83.3),
+        # and ~89 with a 10 GiB RAM cache in place of 16, and patch 0013's 1 GiB of pictures.
+        (local_catalog.GUFO_KV_Q8_0, 24.8, 63.7),
+        (local_catalog.GUFO_KV_F16, 45.4, 84.3),
     ],
 )
 def test_every_pricing_function_follows_the_kv_type(
@@ -173,8 +173,8 @@ def test_every_pricing_function_follows_the_kv_type(
     assert local_catalog._kv_gb(gufo, window, 14) == pytest.approx(pool_gb, abs=0.1)
     assert local_catalog.footprint_gb(gufo, window) == pytest.approx(total_gb, abs=0.2)
     host, device = local_catalog.declared_gb(gufo, window)
-    # The RAM prefix cache is host-only; everything else reaches the GPU.
-    assert host - device == pytest.approx(gufo.cache_ram_gb, abs=0.01)
+    # The RAM prefix cache and the prepared pictures are host-only; the rest reaches the GPU.
+    assert host - device == pytest.approx(gufo.cache_ram_gb + gufo.picture_cache_gb, abs=0.01)
     assert host == pytest.approx(total_gb, abs=0.2)
     # A load books the device column: no llama.cpp vision warmup on Gufo.
     assert local_catalog.load_footprint_gb(gufo, window) == pytest.approx(device, abs=0.01)
@@ -454,7 +454,7 @@ def test_the_launch_line_keeps_one_long_chats_checkpoint_in_ram_and_prefixes_on_
     assert 0.89 * gufo.cache_ram_gb * 1024**3 > 700_000 * 12_800 + 60_000_000
     disk = f"{llama_swap_config.GUFO_PROMPT_CACHE_DIR}/{gufo.id}"
     assert f"--cache-disk {disk} --cache-disk-bytes {32 * 1024**3}" in text
-    assert local_catalog.engine_cache_host_gb(gufo) == gufo.cache_ram_gb
+    assert local_catalog.engine_cache_host_gb(gufo) == gufo.cache_ram_gb + gufo.picture_cache_gb
 
 
 def test_an_entry_with_its_ram_cache_off_says_so_and_books_the_disk_backing(
@@ -464,7 +464,10 @@ def test_an_entry_with_its_ram_cache_off_says_so_and_books_the_disk_backing(
     gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
     assert gufo is not None
     local_catalog.set_cache_ram_selection({gufo.id: 0})
-    assert local_catalog.engine_cache_host_gb(gufo) == local_catalog.GUFO_DISK_CAPTURE_BACKING_GB
+    assert (
+        local_catalog.engine_cache_host_gb(gufo)
+        == local_catalog.GUFO_DISK_CAPTURE_BACKING_GB + gufo.picture_cache_gb
+    )
     _lay_down(tmp_path)
     text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
     assert "--cache-ram-bytes off" in text and "--cache-ram-bytes 0" not in text
@@ -474,7 +477,12 @@ def test_an_entry_with_a_ram_cache_books_it() -> None:
     flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     # Flash-Next on Gufo keeps its small RAM cache and has no disk tier.
     assert flash is not None and flash.cache_ram_gb > 0 and flash.cache_disk_gb == 0
-    assert local_catalog.engine_cache_host_gb(flash) == flash.cache_ram_gb
+    # Both entries run on the qwen4exp runner patch 0013 gives the larger picture cache.
+    patches = Path(__file__).resolve().parents[3] / "deploy" / "patches" / "gufo"
+    patch = patches / "0013-long-chat-pictures.patch"
+    assert "kLongContextCapacityBytes = 1024 * 1024 * 1024;" in patch.read_text()
+    assert flash.picture_cache_gb == 1.0
+    assert local_catalog.engine_cache_host_gb(flash) == flash.cache_ram_gb + flash.picture_cache_gb
 
 
 # --- the linked install (GUFO_ENGINE_PLAN G2 "Weights") -----------------------------------

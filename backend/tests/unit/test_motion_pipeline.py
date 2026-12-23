@@ -430,3 +430,54 @@ async def test_the_pipeline_says_whether_a_camera_is_busy() -> None:
     assert rig.pipeline.detector is None and not rig.pipeline.busy("porch")
     rig.pipeline._busy.add("porch")
     assert rig.pipeline.busy("porch")
+
+
+async def test_a_heard_knock_runs_the_zones_with_a_still_and_skips_the_detector() -> None:
+    detector = FakeDetector([_person()])
+    rig = Rig(detector)
+    await rig.arm(rule=WatchRule(classes=["person", "knock"]))
+    result = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=[Detection("knock", 0.3)])
+    assert result is not None and result.verdict.outcome == "wake"
+    assert result.event is not None and result.event.source == "sound"
+    assert tuple(result.event.classes) == ("knock",)
+    # The still the camera showed when it was heard, kept with the event for jerv to judge.
+    assert result.event.image_id is not None and len(rig.kept) == 1
+    assert detector.calls == []
+
+
+async def test_a_sound_drop_is_recorded_once_per_reason_for_a_while() -> None:
+    rig = Rig()
+    await rig.arm(rule=WatchRule(classes=["knock"]))
+    heard = [Detection("speech", 0.9)]
+    first = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=heard)
+    assert first is not None and first.event is not None
+    rig.now = NOW + timedelta(seconds=10)
+    again = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=heard)
+    assert again is not None and again.event is None
+
+
+async def test_an_alert_from_an_answering_zone_asks_the_door_agent() -> None:
+    asked: list[tuple[str, str, float]] = []
+    for answer_door, answer, want in ((True, True, 1), (False, True, 0), (True, False, 0)):
+        rig = Rig()
+        rig.pipeline._on_answer = lambda _c, cam, ev, s: asked.append((cam.id, ev.id, s))
+        await rig.arm(
+            rule=WatchRule(classes=["knock"], answer=answer),
+            answer_door=answer_door,
+            answer_wait_s=15,
+        )
+        before = len(asked)
+        result = await rig.pipeline.trigger(
+            CTX, PORCH, source="sound", heard=[Detection("knock", 0.3)]
+        )
+        assert result is not None and result.event is not None
+        assert len(asked) - before == want
+        if want:
+            assert asked[-1] == ("porch", result.event.id, 15.0)
+    # A hit only logged (the zone's action) is never answered.
+    rig = Rig()
+    rig.pipeline._on_answer = lambda *_a: asked.append(("x", "x", 0))
+    await rig.arm(rule=WatchRule(classes=["knock"], answer=True, action="log"), answer_door=True)
+    before = len(asked)
+    await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=[Detection("knock", 0.3)])
+    assert len(asked) == before

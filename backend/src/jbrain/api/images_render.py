@@ -175,7 +175,7 @@ async def generate_image(
         raise HTTPException(status_code=400, detail="prompt is required")
     try:
         if body.free_llm:
-            _render(request).image_model("generate", body.model)
+            await _render(request).image_model("generate", body.model)
         async with _lent(request, body.free_llm):
             row = await _render(request).generate(
                 ctx_for(owner),
@@ -274,7 +274,7 @@ async def edit_image(
 
     try:
         if body.free_llm:
-            _render(request).image_model("edit", body.model)
+            await _render(request).image_model("edit", body.model)
         async with _lent(request, body.free_llm):
             row = await _render(request).edit(
                 ctx_for(owner),

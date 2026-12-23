@@ -441,8 +441,9 @@ def _install_json_provisioner(
 def test_an_opt_in_model_downloads_and_removes_by_itself(
     client: tuple[TestClient, FastAPI],
 ) -> None:
-    """YuE2's own Download and Remove: the one-shot with its id. A remove first stops a song in
-    flight and unloads YuE2 through the render core, so its files never go out from under it."""
+    """YuE2's own Download and Remove: the one-shot with its id. A remove first stops a render in
+    flight and unloads every backend through the render core, so its files never go out from
+    under it."""
     test_client, app = client
     _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     seen: list[tuple[str, object]] = []
@@ -518,21 +519,55 @@ def test_the_whole_set_download_sends_no_ids(client: tuple[TestClient, FastAPI])
 
 
 @pytest.mark.parametrize(
-    ("model_id", "code"), [("nope", 404), ("flux2-klein-4b", 409), ("ace-step-1.5-turbo", 409)]
+    ("model_id", "ids"),
+    [
+        ("flux2-klein-4b", ["flux2-klein-4b", "flux2-klein-4b-edit"]),
+        ("flux2-klein-9b-edit", ["flux2-klein-9b", "flux2-klein-9b-edit"]),
+        ("ace-step-1.5-turbo", ["ace-step-1.5-turbo"]),
+    ],
 )
-def test_only_an_opt_in_model_has_its_own_download(
-    client: tuple[TestClient, FastAPI], model_id: str, code: int
+def test_a_recommended_model_downloads_and_removes_by_itself(
+    client: tuple[TestClient, FastAPI], model_id: str, ids: list[str]
 ) -> None:
-    """A recommended model comes with the whole set and comes back with every update, so it
-    is neither downloaded nor removed alone."""
+    """Every model has its own Download and Remove (owner, 2026-12-22): the sync keeps a file
+    another installed model reads, and writes a removed one down so Update leaves it out. A
+    ComfyUI render lets go of its files first, as a song does."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    render = _FakeRender()
+    app.state.image_render = render
+    for action in ("download", "remove"):
+        resp = test_client.post(f"/api/settings/image/models/{model_id}/{action}")
+        assert resp.status_code == 202
+        # klein's generate and edit are one set of files: removing one alone would free nothing.
+        assert seen[-1] == ("/image-provision", {"ids": ids, "remove": action == "remove"})
+    assert render.settings_freed == 1
+
+
+def test_an_unknown_model_has_no_download(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
     _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     seen: list[tuple[str, object]] = []
     _install_json_provisioner(app, seen)
     for action in ("download", "remove"):
-        resp = test_client.post(f"/api/settings/image/models/{model_id}/{action}")
-        assert resp.status_code == code
+        assert test_client.post(f"/api/settings/image/models/nope/{action}").status_code == 404
     assert seen == []
+
+
+def test_a_removed_recommended_model_reads_as_removed(
+    client: tuple[TestClient, FastAPI], tmp_path: Path
+) -> None:
+    """The sync's list, read by the drawer, so Settings stops offering the whole-set Download
+    for a model the owner took off on purpose."""
+    test_client, app = client
+    (tmp_path / ".owner-removed").write_text('["flux2-klein-9b", "yue2-3b"]')
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)), str(tmp_path))
+    models = {m["id"]: m for m in test_client.get("/api/settings/image").json()["models"]}
+    assert models["flux2-klein-9b"]["removed"] is True
+    assert models["flux2-klein-4b"]["removed"] is False
+    assert models["yue2-3b"]["removed"] is False, "only a recommended model is ever left out"
 
 
 def test_opt_in_model_routes_are_the_owners() -> None:
@@ -569,9 +604,9 @@ def test_the_debug_twin_downloads_removes_and_keeps_the_refusals() -> None:
         assert test_client.post(f"{base}/yue2-3b/wipe", headers=auth).status_code == 422
         assert test_client.post(f"{base}/nope/remove", headers=auth).status_code == 404
         recommended = catalog.recommended_ids()[0]
-        assert test_client.post(f"{base}/{recommended}/remove", headers=auth).status_code == 409
+        assert test_client.post(f"{base}/{recommended}/remove", headers=auth).status_code == 202
         assert test_client.post(f"{base}/yue2-3b/remove").status_code == 401
-        assert len(seen) == 2
+        assert len(seen) == 3
 
 
 def test_stop_and_free_go_through_the_render_core(client: tuple[TestClient, FastAPI]) -> None:
@@ -655,16 +690,35 @@ def test_a_music_model_can_be_switched_off_and_on(client: tuple[TestClient, Fast
     assert row("yue2-3b")["off"] is False
 
 
-def test_only_music_models_can_be_switched(client: tuple[TestClient, FastAPI]) -> None:
+def test_every_model_can_be_switched(client: tuple[TestClient, FastAPI]) -> None:
+    """Image models got the music models' switch (owner, 2026-12-22); an unknown id is still a
+    404 and stores nothing."""
     test_client, app = client
     app.state.settings_store = FakeSettingsStore()
-    image = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": False})
-    assert image.status_code == 409
     unknown = test_client.put("/api/settings/image/models/nope/switch", json={"on": False})
     assert unknown.status_code == 404
     assert app.state.settings_store.values == {}
+    image = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": False})
+    assert image.status_code == 200 and image.json() == {"id": "flux2-klein-4b", "off": True}
     models = test_client.get("/api/settings/image").json()["models"]
-    assert not next(m for m in models if m["id"] == "flux2-klein-4b")["switchable"]
+    assert all(m["switchable"] for m in models)
+    assert next(m for m in models if m["id"] == "flux2-klein-4b")["off"] is True
+
+
+def test_a_switch_tells_the_render_core_at_once(client: tuple[TestClient, FastAPI]) -> None:
+    """The painters gate on the set the core last read, so a switch rereads it then."""
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+    reads: list[str] = []
+
+    class Core:
+        async def models_off(self) -> frozenset[str]:
+            reads.append("read")
+            return frozenset()
+
+    app.state.image_render = Core()
+    resp = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": True})
+    assert resp.status_code == 200 and reads == ["read"]
 
 
 def test_a_junk_stored_switch_set_reads_as_every_model_on(

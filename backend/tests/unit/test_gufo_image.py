@@ -84,6 +84,19 @@ def test_mtp_tuning_is_declared_for_both_providers_and_tested() -> None:
     assert "add_dependencies(qwen4exp_tests qwen4exp_mtp_tuning_test)" in text
 
 
+def _tests_nix() -> str:
+    return (_DEPLOY / "gufo" / "tests.nix").read_text()
+
+
+def _image_runs(target: str, pattern: str | None = None) -> bool:
+    """Whether the image's test step builds `target` and runs the CTest names `pattern`."""
+    tests = _tests_nix()
+    loop = re.search(r"for suite in (.*?); do", tests, re.S)
+    assert loop is not None
+    suites = [name.strip("'") for name in loop[1].replace("\\\n", " ").split()]
+    return f'"{target}"' in tests and (pattern or target) in suites
+
+
 def test_video_frames_reach_the_vision_tower_and_the_image_tests_the_parser() -> None:
     """Patch 0008 is what `local_catalog.video_as_frames` relies on: the chat parser takes an
     `input_video` part, and the frame pair reaches the encoder's second temporal slot. Its
@@ -95,8 +108,7 @@ def test_video_frames_reach_the_vision_tower_and_the_image_tests_the_parser() ->
     assert f'-            return invalid("{retry._GUFO_NO_VIDEO}");' in text
     added = [line for line in text.splitlines() if line.startswith("+")]
     assert not any(f'"{retry._GUFO_NO_VIDEO}"' in line for line in added)
-    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
-    assert '"chat_request_test"' in tests and "|chat_request_test|" in tests
+    assert _image_runs("chat_request_test")
 
 
 def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
@@ -106,8 +118,10 @@ def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
     text = (_PATCHES / "0009-stream-list-arguments.patch").read_text()
     assert "+pub fn partial_json(" in text
     assert "if container_only(root, property)? =>" in text
-    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
-    assert '"generation_parse_test"' in tests and "|generation_parse_.*_test)$" in tests
+    # A value the list's schema rejects streams nothing, not even its name.
+    assert "+        || !value.trim_start().starts_with(['[', '{'])" in text
+    assert _image_runs("generation_parse_test", "generation_parse_.*_test")
+    assert _image_runs("openai_chat_test")
 
 
 def test_sacrificial_sessions_go_first_and_the_image_tests_the_cold_pick() -> None:
@@ -118,8 +132,7 @@ def test_sacrificial_sessions_go_first_and_the_image_tests_the_cold_pick() -> No
     text = (_PATCHES / "0010-sacrificial-sessions.patch").read_text()
     assert "+    return Rank{!e.sacrificial && bool(e.live)," in text
     assert '"invalid_cache_sacrificial"' in text
-    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
-    assert '"component_text_cache_test"' in tests and "|component_text_cache_test|" in tests
+    assert _image_runs("component_text_cache_test")
 
 
 def test_a_request_can_leave_the_ram_cache_alone_and_the_image_tests_it() -> None:
@@ -130,8 +143,23 @@ def test_a_request_can_leave_the_ram_cache_alone_and_the_image_tests_it() -> Non
     assert "DeclinedRequestsLeaveRamCheckpointsAlone" in text
     # A prime staged on its way to disk takes no chat's last checkpoint.
     assert "+    if (r.covered_only && Priority(i, nullptr) > 2)" in text
-    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
-    assert '"component_text_cache_test"' in tests and '"chat_request_test"' in tests
+    assert _image_runs("component_text_cache_test") and _image_runs("chat_request_test")
+
+
+def test_a_long_chats_pictures_stay_decoded() -> None:
+    """Patch 0013: a conversation with more pictures than Gufo's 128 MiB of decoded ones holds
+    decoded every one again before every step. Qwen4's runner takes the larger budget, and
+    the test of it sits in a suite the image's label run covers."""
+    text = (_PATCHES / "0013-long-chat-pictures.patch").read_text()
+    assert "+      models::qwen::vision::ImageCache::kLongContextCapacityBytes};" in text
+    assert "+    RequireLongConversationReuse();" in text
+
+
+def test_a_suite_the_image_names_must_match_a_test() -> None:
+    """Upstream splits suites into one CTest test per case, which renames them: a name that no
+    longer matches must fail the image build, not pass with nothing run."""
+    runs = re.findall(r"^\s*ctest .*", _tests_nix(), re.M)
+    assert len(runs) == 2 and all("--no-tests=error" in run for run in runs)
 
 
 def test_base_images_are_pinned_by_digest() -> None:

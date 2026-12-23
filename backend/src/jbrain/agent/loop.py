@@ -332,10 +332,10 @@ class Guardrails:
 # runaway.)
 STEPS_BY_EFFORT: dict[str, int] = {"high": 60, "medium": 50}
 # Keys are OUR levels; the Qwen3.8 card's `xhigh` is what "high" maps to on the wire, so it needs
-# no entry. Known gap, not fixed here: an UNSET effort on Flash-Next runs at the template default
-# (`xhigh`) yet sizes as the default 20 steps, because the effort reaching this table is the
-# routed one, before the engine resolves it. Closing it needs the resolved model's
-# `template_default_effort` at guardrail time (FLASH_NEXT_ENGINE_PLAN's open effort question).
+# no entry. On the engine every turn resolves to its one level (`engine_effort.level_on`), the
+# model's default unless the owner set one, so an unset turn that thinks at the template's
+# default now sizes as that level (Qwen4: medium, 50 steps) instead of the 20 it once got
+# while thinking just as hard. The 200k cost-token backstop still bounds it.
 
 # A SUPERVISED turn — one a foreground PWA client is up watching stream, able to Stop it at
 # any moment — earns a much larger per-turn budget: the human is the loop's anchor, so a long
@@ -532,6 +532,9 @@ class ToolContext:
     model_override: str | None = None
     here: tuple[float, float] | None = None
     here_as_of: datetime | None = None
+    # Why there is no position when the owner's location switch is off or paused, in words
+    # the location tools say instead of guessing (locations/appsource.py).
+    location_note: str | None = None
     # Sub-agent spawning context (docs/archive/SUBAGENT_SPAWNING_PLAN.md). `depth` is this
     # turn's depth in the agent tree (root=0); spawn is refused unless depth == 0 —
     # only the root jerv fans out, and its children are leaves (nesting removed).
@@ -1810,6 +1813,7 @@ class AgentLoop:
         general_knowledge_label: bool = True,
         here: tuple[float, float] | None = None,
         here_as_of: datetime | None = None,
+        location_note: str | None = None,
         context_window: int | None = None,
         context_seed: int = 0,
         depth: int = 0,
@@ -1883,6 +1887,7 @@ class AgentLoop:
             general_knowledge_label=general_knowledge_label,
             here=here,
             here_as_of=here_as_of,
+            location_note=location_note,
             context_window=context_window,
             context_seed=context_seed,
             depth=depth,
@@ -1928,6 +1933,7 @@ class AgentLoop:
         general_knowledge_label: bool = True,
         here: tuple[float, float] | None = None,
         here_as_of: datetime | None = None,
+        location_note: str | None = None,
         context_window: int | None = None,
         context_seed: int = 0,
         depth: int = 0,
@@ -1962,6 +1968,7 @@ class AgentLoop:
                 tree,
                 run_id,
                 cite_computations=cite_computations,
+                location_note=location_note,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
                 outside_seed=outside_seed,
@@ -2000,6 +2007,7 @@ class AgentLoop:
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
+            location_note=location_note,
             depth=depth,
             agent_tools=allowed,
             tree=tree,
@@ -2726,6 +2734,8 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         outside_seed: Sequence[str] = (),
+        *,
+        location_note: str | None = None,
     ) -> AsyncIterator[ChatEvent]:
         """Mode (a): produce the turn non-streaming, run `reflect` (strict
         improvement, N=2 cap), then replay the kept attempt's buffered events as the
@@ -2763,6 +2773,7 @@ class AgentLoop:
                 tree,
                 run_id,
                 cite_computations=cite_computations,
+                location_note=location_note,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
                 outside_seed=outside_seed,
@@ -2841,6 +2852,8 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         outside_seed: Sequence[str] = (),
+        *,
+        location_note: str | None = None,
     ) -> _BufferedTurn:
         """One full non-streaming produce-step for mode (a): run the turn loop to a
         terminal stop, buffering the ChatEvents it would have streamed (so a
@@ -2867,6 +2880,7 @@ class AgentLoop:
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
+            location_note=location_note,
             depth=depth,
             agent_tools=allowed,
             tree=tree,
