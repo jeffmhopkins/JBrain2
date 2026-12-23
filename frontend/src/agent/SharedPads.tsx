@@ -792,9 +792,9 @@ function HistoryTab({
           <Listing code={diff.content} lang="diff" />
         ))}
       <p className="spad-note">
-        Every change is a version, stamped with the chat or with you. Restoring makes a new version,
-        so nothing is lost. Undo on a chat's receipt takes back only that edit, so other chats'
-        later changes stay.
+        Kept: the last 50 versions of each pad, for 90 days. Every change is a version, stamped with
+        the chat or with you. Restoring makes a new version, so nothing is lost. Undo on a chat's
+        receipt takes back only that edit, so other chats' later changes stay.
       </p>
     </>
   );

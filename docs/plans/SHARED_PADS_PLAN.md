@@ -237,8 +237,7 @@ to `npm run dev:mock`. Where it differs from the text above:
   turns it on at three.
 - **A made pad's receipt** offers Rename (opening the pad) in place of View, and its Undo
   deletes the pad, which Recently deleted keeps.
-- **Left out of the mock:** the switch's *On since* time, History's retention line (versions
-  are not pruned), the Context sheet's *Read in this chat* group and a *Shared pads* segment in
+- **Left out of the mock:** the switch's *On since* time, the Context sheet's *Read in this chat* group and a *Shared pads* segment in
   its meter (the box records neither per turn).
 
 ### Tasks, helpers, public links (S4)
