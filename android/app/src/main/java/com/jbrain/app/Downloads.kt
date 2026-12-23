@@ -1,5 +1,6 @@
 package com.jbrain.app
 
+import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -97,7 +98,11 @@ class DownloadNote(private val context: Context, private val name: String, priva
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, type)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        val tap = PendingIntent.getActivity(context, id, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // A tap that opens nothing would look like the download that never was: the Downloads list
+        // instead, when nothing on the phone opens this type.
+        val open = if (context.packageManager.resolveActivity(view, 0) != null) view
+        else Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val tap = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         post(
             builder(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(name)
@@ -144,6 +149,7 @@ class DownloadNote(private val context: Context, private val name: String, priva
         const val TAG = "download"
         private const val PARTS = 1000
         private const val EVERY_MS = 500L
-        private val next = AtomicInteger()
+        // Above every other note's id: Channels.clear cancels id 100 whatever its tag.
+        private val next = AtomicInteger(1000)
     }
 }

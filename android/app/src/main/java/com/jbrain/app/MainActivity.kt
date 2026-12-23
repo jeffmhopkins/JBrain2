@@ -466,8 +466,13 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
 
         override fun finish() {
+            try {
+                saver.finish()
+            } catch (e: Exception) {
+                note.failed()
+                throw e
+            }
             note.cancel()
-            saver.finish()
         }
 
         override fun abandon() {
