@@ -770,6 +770,7 @@ def test_an_edit_with_no_id_lands_on_the_one_component_holding_its_find() -> Non
         [
             {"op": "edit", "find": "jbrain-image:old", "replace": "jbrain-image:new", "text": ""},
             {"op": "edit", "find": "<", "replace": "["},
+            {"op": "edit", "find": "h1", "replace": "h2"},
         ],
     )
     assert scene.elements[1].html == "<img src='jbrain-image:new'><p>Photo: Toy Insider</p>"
@@ -778,14 +779,26 @@ def test_an_edit_with_no_id_lands_on_the_one_component_holding_its_find() -> Non
     # A find that more than one component holds still needs the id, and says what was sent.
     assert "edit needs `id`" in report.skipped[0]
     assert "This op carried: find, op, replace." in report.skipped[0]
+    # e1 holds "h1" twice and nothing else does: still ambiguous, so still refused.
+    assert "edit needs `id`" in report.skipped[1]
 
 
 def test_an_edit_already_made_says_so_instead_of_not_found() -> None:
-    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>a <b>b</b></p>"}])
-    edit = {"op": "edit", "id": "e1", "find": "<b>b</b>", "replace": "<i>b</i>"}
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>Photo: Toy Insider</p>"}])
+    edit = {
+        "op": "edit",
+        "id": "e1",
+        "find": "Photo:",
+        "replace": "Styled scene after the photo by",
+    }
     scene, _ = apply_ops(scene, [edit])
     _, report = apply_ops(scene, [edit])
     assert "made by an earlier call" in _skipped(report)
+    # A short replacement already on the page proves nothing: the find was just wrong.
+    _, report = apply_ops(
+        scene, [{"op": "edit", "id": "e1", "find": "Toy Insder", "replace": "</p>"}]
+    )
+    assert "copy it exactly" in _skipped(report)
 
 
 def test_an_html_op_with_no_markup_says_what_it_carried() -> None:

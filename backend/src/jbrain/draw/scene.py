@@ -467,8 +467,9 @@ def _holder_of_find(elements: list[Element], raw: dict[str, Any]) -> str | None:
     find = raw.get("find")
     if not isinstance(find, str) or not find:
         return None
-    holders = [e.id for e in elements if e.kind == "html" and e.html.count(find) == 1]
-    return holders[0] if len(holders) == 1 else None
+    holders = [(e.id, e.html.count(find)) for e in elements if e.kind == "html" and find in e.html]
+    # Any second holder, even one holding it twice, makes the aim a guess: refuse it.
+    return holders[0][0] if len(holders) == 1 and holders[0][1] == 1 else None
 
 
 def _keys_sent(raw: dict[str, Any]) -> str:
@@ -631,10 +632,14 @@ def _edit(element: Element, raw: dict[str, Any]) -> Element:
     return replace(element, html=markup)
 
 
+_TELLING_CHARS = 24
+
+
 def _not_found(element: Element, find: str, replacement: str) -> str:
     # Live, an edit that landed was sent twice more and refused as "not found", read as a
     # typo, when the markup already said what it asked for.
-    if replacement and replacement in element.html:
+    # Only a replacement long enough to be telling: a "</b>" or a colour is on most pages.
+    if len(replacement) >= _TELLING_CHARS and replacement in element.html:
         return (
             f"`find` is no longer in {element.id}'s markup, which already holds `replace`:"
             " this change was made by an earlier call, so there is nothing to do"

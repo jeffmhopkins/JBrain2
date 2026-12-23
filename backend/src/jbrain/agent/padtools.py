@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import re
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -164,25 +165,24 @@ def _long_inline(value: object, path: ArgPath, found: list[ArgPath]) -> None:
             found.append(path)
     elif isinstance(value, dict):
         for key, item in value.items():
-            if key != PAD_SOURCE:
+            # An edit's `find`/`replace` is one half of a pair, never a file to work on.
+            if key not in (PAD_SOURCE, "find", "replace"):
                 _long_inline(item, (*path, str(key)), found)
     elif isinstance(value, list):
         for index, item in enumerate(value):
             _long_inline(item, (*path, index), found)
 
 
-def _stash_name(tool: str, path: ArgPath) -> str:
-    """A stable name per tool and argument, so the next long value for the same place is a new
-    version of one file rather than another file filling the pad: `canvas-ops2-html.html`."""
-    parts = [tool]
-    for part in path:
-        if isinstance(part, int):
-            parts[-1] += str(part + 1)
-        else:
-            parts.append(re.sub(r"[^A-Za-z0-9_]", "", part) or "arg")
+def _stash_name(tool: str, path: ArgPath, text: str) -> str:
+    """A name per tool, argument and text: `canvas-ops-2-html-3f9a1c.html`. The text's own
+    hash keeps two figures (or two video pages) sent inline from landing in one file, where
+    the second would silently become what the first's draft and the model's pad_edit follow;
+    the same text sent twice is the same file."""
+    parts = [tool, *(re.sub(r"[^A-Za-z0-9_]", "", str(p)) or "arg" for p in path)]
     last = next((p for p in reversed(path) if isinstance(p, str)), "")
     ext = _STASH_EXT.get(last, ".txt")
-    return "-".join(parts)[: 64 - len(ext)] + ext
+    tail = "-" + hashlib.sha1(text.encode()).hexdigest()[:6] + ext
+    return "-".join(parts)[: 64 - len(tail)] + tail
 
 
 def _get(value: Any, path: ArgPath) -> Any:
@@ -409,7 +409,9 @@ def with_pad_refs(
         )
 
     async def _stash_long(tool: str, arguments: dict, ctx: ToolContext) -> tuple[dict, list[str]]:
-        chat = chat_of(ctx) if has_pad(ctx) else None
+        # A helper's desk stash is a few files it chose to keep; spending them unasked would
+        # refuse its own pad_write later, so only jerv's turn moves text.
+        chat = chat_of(ctx) if has_pad(ctx) and ctx.helper is None else None
         found: list[ArgPath] = []
         if chat is not None:
             _long_inline(arguments, (), found)
@@ -417,9 +419,8 @@ def with_pad_refs(
             return arguments, []
         stashed: list[str] = []
         scope = scope_of(ctx)
-        prefix = DESK if ctx.helper is not None else ""
         for path in found:
-            file = prefix + _stash_name(tool, path)
+            file = _stash_name(tool, path, _get(arguments, path))
             try:
                 async with scoped_session(maker, ctx.session) as session:
                     await pad.put(

@@ -1405,7 +1405,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "pad_write.tool": (
             "pad_write",
             4,
-            "e201a72b192d9a28a45d6ebed0aa0cf356ec21acd7ac34fb89175ac607880a5b",
+            "192bc50bf6187ca6a5510f93edca1518a8408931e42f7031908a6cc56fc337fd",
         ),
         "pad_edit.tool": (
             "pad_edit",

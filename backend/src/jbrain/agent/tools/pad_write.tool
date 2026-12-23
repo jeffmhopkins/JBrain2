@@ -30,7 +30,7 @@ up to 1 MB each.
 
 Anything over about 3,000 characters belongs here before it goes to a tool. A tool that takes
 `pad:` and is sent text that long inline moves it here itself, as a file named for the tool and
-argument (`canvas-ops1-html.html`), and says so in its result; from then on change that file.
+argument (`canvas-ops-0-html-3f9a1c.html`), and says so in its result; from then on change that file.
 
 A name `shared:<pad>` (for example `shared:Trip plans`) works on a shared pad instead of
 a file of this chat's; see shared_pads.

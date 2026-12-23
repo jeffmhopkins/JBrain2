@@ -589,17 +589,22 @@ async def test_long_inline_markup_is_kept_in_the_pad_and_the_tool_runs_on_it() -
     # The tool got the text itself; the pad now holds it under a name the result gives.
     assert seen[0]["ops"][1]["html"] == svg
     assert seen[0]["ops"][0]["html"] == "<b>title</b>"
-    assert pad.files[CHAT] == {"canvas-ops2-html.html": svg}
+    [file] = pad.files[CHAT]
+    assert file.startswith("canvas-ops-1-html-") and file.endswith(".html")
+    assert pad.files[CHAT][file] == svg
     assert isinstance(out, ToolOutput)
     assert out.result_brief == "drawn"
     assert out.startswith("canvas cv1")
-    assert '"pad:canvas-ops2-html.html"' in out and "pad_edit" in out
+    assert f'"pad:{file}"' in out and "pad_edit" in out
 
-    # The same place sent again is a new version of that file, not another file.
-    await wrapped(
-        {"ops": [{"op": "html", "html": "<b>t</b>"}, {"op": "html", "html": svg + "!"}]}, _ctx()
-    )
-    assert pad.files[CHAT] == {"canvas-ops2-html.html": svg + "!"}
+    # The same text again is the same file; another figure's is a file of its own, so the
+    # first figure's file still holds what the note said it does.
+    title = {"op": "html", "html": "<b>t</b>"}
+    await wrapped({"ops": [title, {"op": "html", "html": svg}]}, _ctx())
+    other = svg.replace("x", "o")
+    await wrapped({"ops": [title, {"op": "html", "html": other}]}, _ctx())
+    assert pad.files[CHAT][file] == svg
+    assert sorted(pad.files[CHAT].values()) == sorted([svg, other])
 
 
 async def test_short_text_references_and_the_sum_tools_are_left_inline() -> None:
@@ -650,8 +655,12 @@ async def test_check_video_keeps_its_draft_tied_to_the_file_its_long_html_was_mo
     page = "<html>" + "v" * padtools.LONG_INLINE_CHARS + "</html>"
     out = await with_pad_refs("check_video", tool, None, pad)({"html": page}, _ctx())  # type: ignore[arg-type]
     assert seen[0]["html"] == page
-    assert seen[0][PAD_SOURCE] == "check_video-html.html"
-    assert out.startswith("checked") and "pad:check_video-html.html" in out
+    source = seen[0][PAD_SOURCE]
+    assert source.startswith("check_video-html-") and pad.files[CHAT][source] == page
+    assert out.startswith("checked") and f"pad:{source}" in out
+    # A second page sent inline is not tied to the first page's file.
+    await with_pad_refs("check_video", tool, None, pad)({"html": page + " "}, _ctx())  # type: ignore[arg-type]
+    assert seen[1][PAD_SOURCE] != source
 
 
 async def test_a_full_pad_runs_the_call_as_written() -> None:
@@ -664,3 +673,15 @@ async def test_a_full_pad_runs_the_call_as_written() -> None:
     long = "m" * padtools.LONG_INLINE_CHARS
     out = await with_pad_refs("write_document", tool, None, pad)({"markdown": long}, _ctx())  # type: ignore[arg-type]
     assert out == "mmm"
+
+
+async def test_a_helpers_long_text_and_an_edit_pair_stay_inline() -> None:
+    pad = FakePad()
+    long = "h" * padtools.LONG_INLINE_CHARS
+
+    async def tool(arguments: dict, ctx: ToolContext) -> str:
+        return "ran"
+
+    wrapped = with_pad_refs("check_video", tool, None, pad)  # type: ignore[arg-type]
+    out = await wrapped({"draft_id": "d1", "edits": [{"find": long, "replace": long}]}, _ctx())
+    assert out == "ran" and CHAT not in pad.files
