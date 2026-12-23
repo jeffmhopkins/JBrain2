@@ -291,10 +291,9 @@ ChannelLister = Callable[..., list["ChannelVideo"]]
 
 #: YouTube's own "Live" search filter (the `sp` a results page carries once Live is picked).
 _LIVE_FILTER = "EgJAAQ%3D%3D"
-#: A channel's tab names, which follow its @handle or /channel/<id> in a link.
-_CHANNEL_TABS = frozenset(
-    {"live", "streams", "videos", "featured", "shorts", "playlists", "community", "about"}
-)
+#: The channel pages that read as "what does it stream": its home, /live and /streams. Its
+#: other tabs (videos, about, …) are not channel refs, so a fetch of one reads that page.
+_CHANNEL_TABS = frozenset({"live", "streams", "featured"})
 _YOUTUBE_SITE = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
 
 
@@ -313,7 +312,10 @@ def channel_ref(link: str) -> str | None:
     else (a video, a search, another site), so a caller can tell a channel from a video."""
     link = link.strip()
     if link.startswith("@"):
-        return link if valid_channel_id(link) and "/" not in link else None
+        handle, _, tab = link.partition("/")
+        if tab.strip("/") and tab.strip("/") not in _CHANNEL_TABS:
+            return None
+        return handle if valid_channel_id(handle) else None
     parsed = urlsplit(link if "//" in link else f"https://{link}")
     if (parsed.hostname or "").lower() not in _YOUTUBE_SITE:
         return None

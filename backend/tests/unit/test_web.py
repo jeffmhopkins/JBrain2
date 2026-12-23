@@ -3149,6 +3149,39 @@ async def test_web_fetch_that_runs_past_its_deadline_gives_up_plainly(
     assert "web_fetch gave up after 0.05 s" in str(out)
     assert "Don't fetch it again this turn" in str(out)
     assert getattr(out, "result_brief", "") == "timed out"
+    assert getattr(out, "failed", False) is True
+
+
+async def test_a_fetch_that_timed_out_is_refused_again_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import webtools
+
+    monkeypatch.setattr(webtools, "WEB_FETCH_DEADLINE_S", 0.05)
+    calls: list[str] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        await asyncio.sleep(5)
+        return httpx.Response(200, content=_HTML, headers={"content-type": "text/html"})
+
+    handlers = build_web_handlers(
+        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
+    )
+    ctx = _fresh_ctx()
+    url = "https://example.com/slow"
+    await handlers["web_fetch"]({"url": url}, ctx)
+    again = str(await handlers["web_fetch"]({"url": url}, ctx))
+    assert "do not fetch it again" in again and len(calls) == 1
+
+
+async def test_a_timeout_inside_the_read_is_not_the_deadline() -> None:
+    async def raises(url: str):  # type: ignore[no-untyped-def]
+        raise TimeoutError("socket")
+
+    handlers = build_web_handlers(SearxngClient(""), WebFetcher(), youtube=raises)
+    with pytest.raises(TimeoutError):
+        await handlers["web_fetch"]({"url": "https://youtu.be/abc"}, _fresh_ctx())
 
 
 # --- outline: a section map for a big page ------------------------------------

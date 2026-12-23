@@ -1379,7 +1379,7 @@ async def test_a_live_lookup_youtube_refuses_says_so(kept: list[bytes]) -> None:
         raise StreamError("that YouTube page couldn't be listed")
 
     out = _text(await _tool(live_streams=down)({"tv": "Big TV", "youtube": "@NASA"}, _ctx()))
-    assert "YouTube couldn't be asked what is live" in out
+    assert "YouTube wouldn't list @NASA's streams" in out and "no such channel" in out
 
 
 async def test_a_live_lookup_that_stalls_gives_up(
@@ -1395,3 +1395,51 @@ async def test_a_live_lookup_that_stalls_gives_up(
 
     out = _text(await _tool(live_streams=slow)({"tv": "Big TV", "youtube": "@NASA"}, _ctx()))
     assert "YouTube didn't answer within 0.05 s" in out
+
+
+async def test_a_failed_search_says_youtube_couldnt_be_searched(kept: list[bytes]) -> None:
+    def down(_w: str) -> list[ChannelVideo]:
+        raise StreamError("that YouTube page couldn't be listed")
+
+    out = _text(await _tool(live_search=down)({"tv": "Big TV", "youtube": "nasa live"}, _ctx()))
+    assert "YouTube couldn't be searched just now" in out
+
+
+@pytest.mark.parametrize("words", ["BBC News 24/7", "Dr. Phil live"])
+async def test_words_with_a_dot_or_slash_are_still_words(kept: list[bytes], words: str) -> None:
+    asked: list[str] = []
+
+    def search(w: str) -> list[ChannelVideo]:
+        asked.append(w)
+        return []
+
+    await _tool(live_search=search)({"tv": "Big TV", "youtube": words}, _ctx())
+    assert asked == [words]
+
+
+async def test_a_one_word_name_youtube_has_no_video_under_is_searched(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+
+    def search(w: str) -> list[ChannelVideo]:
+        assert w == "SkyNewsLive"
+        return [_live(STREAM, "Sky News Live", channel="Sky News")]
+
+    tool = _tool(
+        casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube(title=None), live_search=search
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "SkyNewsLive"}, _ctx()))
+    assert "Sky News Live · Sky News" in out and casts.sent == []
+
+
+async def test_a_bare_id_nothing_live_matches_still_casts_as_the_id(kept: list[bytes]) -> None:
+    # oEmbed also misses a real video whose embedding is off: with nothing live by that name,
+    # it is cast as the id it is.
+    casts = FakeCasts()
+    tool = _tool(
+        casts,
+        grants=Grants((CHAT, BIG)),
+        youtube=FakeYouTube(title=None),
+        live_search=lambda _w: [],
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "AbCdEfGhIjK"}, _ctx()))
+    assert "playing" in out and casts.sent[0]["video_id"] == "AbCdEfGhIjK"

@@ -128,9 +128,13 @@ def youtube_id(link: str) -> str | None:
 #: How long asking YouTube what is live may take before the tool says it didn't answer. A flat
 #: listing answers in about a second; a stall past this is YouTube or the network, not the page.
 LIVE_LOOKUP_S = 25.0
+NOTHING_LIVE_MATCHES = "Not cast: nothing live on YouTube matches"
 #: The most live streams a lookup lists back for the model to choose from.
 LIVE_LIST_MAX = 6
 LiveLister = Callable[[str], list[ChannelVideo]]
+#: A link rather than words: a scheme, or a host and path ("vimeo.com/1"). "BBC News 24/7" and
+#: "Dr. Phil" are words.
+_URLISH = re.compile(r"^(\w+://|[\w-]+(\.[\w-]+)+/)")
 
 
 def _live_lines(videos: list[ChannelVideo]) -> str:
@@ -147,7 +151,7 @@ async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> 
     answer as it is: the list, "nothing is live", or why YouTube couldn't be asked."""
     target = " ".join(target.split())
     ref = channel_ref(target)
-    if ref is None and ("/" in target or "." in target or not target):
+    if ref is None and (not target or _URLISH.match(target)):
         return (
             "Not cast: that isn't a YouTube video, channel or search. Give the video's link, the"
             " channel (@handle or its link) to cast what it is streaming now, or a few words to"
@@ -165,7 +169,13 @@ async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> 
         )
     except StreamError as exc:
         log.info("cast.live_lookup_failed", target=target, error=str(exc))
-        return f"Not cast: YouTube couldn't be asked what is live ({exc}). Tell the owner."
+        if ref is not None:
+            return (
+                f"Not cast: YouTube wouldn't list {ref}'s streams: there may be no such channel,"
+                " it may never stream, or YouTube refused just now. Check the channel's handle"
+                " (web_search it) or tell the owner."
+            )
+        return f"Not cast: YouTube couldn't be searched just now ({exc}). Tell the owner."
     live = [v for v in found if v.live_status == "is_live" and valid_id(v.video_id)]
     if ref is not None:
         if len(live) == 1:
@@ -180,7 +190,7 @@ async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> 
         soon = f" Coming up:\n{_live_lines(upcoming[:3])}" if upcoming else ""
         return f"Not cast: nothing is live on {ref} right now.{soon} Tell the owner."
     if not live:
-        return f'Not cast: nothing live on YouTube matches "{target}" right now. Tell the owner.'
+        return f'{NOTHING_LIVE_MATCHES} "{target}" right now. Tell the owner.'
     return (
         f'Not cast yet: live on YouTube now for "{target}" (title · channel · link):\n'
         f"{_live_lines(live[:LIVE_LIST_MAX])}\nThese come from any channel. Cast the one from"
@@ -608,6 +618,14 @@ def build_cast_handlers(
             result_brief="waiting on approval",
         )
 
+    async def _unknown(video_id: str) -> bool:
+        if youtube is None:
+            return False
+        try:
+            return await youtube.meta(video_id) is None
+        except YouTubeUnavailable:
+            return False  # an outage says nothing about the video
+
     async def cast_youtube(
         arguments: dict[str, Any],
         ctx: ToolContext,
@@ -631,6 +649,15 @@ def build_cast_handlers(
             if isinstance(live, str):
                 return live
             video_id = live.video_id
+        elif video_id == raw.strip() and video_id.isalpha() and await _unknown(video_id):
+            # A one-word name can look like an id ("SkyNewsLive" is 11 letters). One YouTube
+            # has no video under is searched as words; if nothing live matches, it is cast as
+            # the id it may still be (oEmbed also misses a video whose embedding is off).
+            live = await find_live(raw, streams=live_streams, search=live_search)
+            if isinstance(live, ChannelVideo):
+                video_id = live.video_id
+            elif not live.startswith(NOTHING_LIVE_MATCHES):
+                return live
         found_title, author, thumb = await youtube_still(youtube, video_id)
         title = str(arguments.get("title") or "").strip() or found_title
         if len(title.encode()) > TITLE_MAX:
