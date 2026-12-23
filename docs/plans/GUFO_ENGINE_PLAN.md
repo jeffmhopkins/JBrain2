@@ -734,7 +734,8 @@ defaults stay. Not measured on long chats.
 
 **Patch 0007 was dropped on 2026-12-23**, with the pin bump to `d033f30b`: upstream now ends a
 sampled chain by its estimated survival, so these gates no longer decide our traffic. The
-allowlist no longer takes the flags, and one still saved is dropped at render and reported.
+allowlist no longer takes the flags; a saved list that still has one is not applied at all, and the
+reason is reported.
 
 **DFlash2 is parked (2026-12-22):** its published gain is 2-10% on short prompts and code and a
 loss on long ones, which is most of this box's traffic. What follows is the plan if that changes.
