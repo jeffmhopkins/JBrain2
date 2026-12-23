@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 14
+version: 15
 permission: web
 cost_class: expensive
 params:
@@ -39,7 +39,17 @@ params:
               owner's location, personal facts, notes, or what they said about themselves.
           label:
             type: string
-            description: A short display name for this child (e.g. "HNSW tuning").
+            description: >-
+              A short display name for this child (e.g. "HNSW tuning"). Optional with
+              `reopen`, which names it "<earlier label> again".
+          reopen:
+            type: string
+            description: >-
+              Optional. The id or label of a helper, builder or reviewer of this turn that has
+              finished, to start it again in the same role: it gets its earlier brief and
+              what it handed back, and `brief` here says what changed and what to check (a
+              recheck after you fixed what a reviewer found). Hand it the new render in
+              `handover`.
           handover:
             type: array
             items: {type: string}
@@ -61,7 +71,7 @@ params:
               deep or analytical brief. Prefer "low" for a quick lookup or "medium" for
               ordinary gathering. "none" skips the thinking trace. Ignored for a
               non-reasoning model. Omit to use the child's default.
-        required: [brief, label]
+        required: [brief]
     max_parallel:
       type: integer
       description: >-

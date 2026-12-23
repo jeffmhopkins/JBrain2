@@ -329,7 +329,9 @@ it and reports findings, changing nothing (it looks with `view_images`/`analyze_
 reads the desk). jerv hands a child pictures by `handover` (beside jerv only): a reviewer takes
 `img:`/`att:` keys, a builder those and `music:`, a plain helper none, and a refusal names the
 `role` that would take them. A refused spawn is a plain result to the model but a failed step on
-the owner's screen.
+the owner's screen. A finished child of the turn can be started again (`reopen` on a
+spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
+and what jerv says changed, so a recheck after a fix keeps what the first pass found.
 
 ### Ways into a turn
 
