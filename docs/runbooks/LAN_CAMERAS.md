@@ -1,6 +1,6 @@
 # LAN cameras — letting jerv look through the house's pan/tilt cameras
 
-> **Status:** Living · **Last verified:** 2026-12-22
+> **Status:** Living · **Last verified:** 2026-12-23
 
 jerv can take a still from, and turn, a pan/tilt camera on the house network: a Wyze Cam Pan
 v3 flashed with Thingino, which talks to nothing outside the house. Plan:
@@ -76,8 +76,21 @@ until then.
 - **Kept:** motion events for a week, stills of dropped motion for a day, and the camera log
   with its stills for 30 days, each changeable per camera. A still you 📌 Keep stays.
 
-There is no object model yet: until one ships, the camera's alarm counts as plain *motion*,
-so a zone has to list "motion" to hear about it.
+**What watches the cameras.** The box reads each camera's small stream itself (its 640 x 360
+`ch1`, through the same `camaudio` restream as the microphones), three frames a second, while
+the camera's detection is on and it has a watch view with a watch zone. A cheap frame
+comparison finds what moved; only then does a small object model (YOLOX-nano, in the
+`rapidocr` service) say whether it is a person, a vehicle or an animal, and only things that
+moved count, so a parked car never alerts. It is all CPU: no GPU and no video memory.
+Measured in a container for 2 cameras: about 1.6 % of one core per camera to decode, 6.5 %
+for the comparison and the rest of the pipeline, 3.5 % for the model while someone walks
+about, and 30 ms per model call; about 63 MiB per camera's reader and 47 MiB for the loaded
+model. The model arrives with **Ops → Update** (it is built into the `rapidocr` image); no
+download step.
+
+A camera's **detector** setting (on unless switched off) is the model. With it off, or before
+the update that brings it, motion counts as plain *motion*, so a zone has to list "motion" to
+hear about it. The camera's own alarm (the webhook below) still works as an extra trigger.
 **On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
 the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
 runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
@@ -100,6 +113,13 @@ playing something is never covered: it is skipped and the reply says so.
 - **No motion alerts:** check the camera's detection is on, that it has a watch view with a
   watch zone listing what you want, and that it sits at that view; the motion events list
   says why each one was dropped.
+- **Motion is logged as plain "motion", never as a person:** the settings answer
+  `detector_ready: false` when the box's object model did not answer; run **Ops → Update**
+  so the `rapidocr` service is rebuilt with it, and ask a session with the debug console to
+  read the `rapidocr` logs if it still says false.
+- **Too many or too few alerts:** sensitivity moves both the picture comparison (how big a
+  change counts) and the model's confidence and size limits. A repeated drop from the stream
+  is written once per reason every 5 minutes, so the events list stays readable.
 - **A live cast says it went up but the TV shows a spinner or an error**: the TV fetches the
   stream from the box's `cast` sidecar, which relays it from the camera restream (`camaudio`).
   If that isn't running yet, or hasn't put the camera's stream up, the TV gets nothing to

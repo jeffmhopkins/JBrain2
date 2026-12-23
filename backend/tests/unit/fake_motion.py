@@ -291,5 +291,5 @@ class FakeMotionFinder:
     def __init__(self, script: Sequence[Sequence[Box]]) -> None:
         self.script = list(script)
 
-    def regions(self, camera_id: str, frame: bytes) -> Sequence[Box]:
+    def regions(self, gray: object) -> Sequence[Box]:
         return self.script.pop(0) if self.script else []
