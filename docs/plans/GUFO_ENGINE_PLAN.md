@@ -562,8 +562,16 @@ tokens, and the same greedy text. It takes about 143 MB more GPU memory. Upstrea
 neighbouring include lines to merge. 0007 is dropped rather than carried: the survival rule replaces
 the gates it exposed for sampled calls, and no setting of them had beaten the defaults (G5). The
 numbers of the later patches stay. Baseline for the box check: 97 tok/s over ten answers of up to
-3,000 tokens, box idle, on `ae2856c3` (2026-12-23). Owed on the box before this is trusted: Gufo's
-GPU tests, and that same speed run.
+3,000 tokens, box idle, on `ae2856c3` (2026-12-23). The owner chose to merge first and test after
+the update, since the box builds only from main.
+
+**Measured on the box (2026-12-23, `d033f30b`, 85 W, the same prompts, twenty answers in two
+passes):** 102.7 tok/s against 97.5 (+5%), all output tokens over all decode time. The gain is on short
+prompts, 106.9 against 97.4 (+10%, twelve answers against six); with 60k tokens of context there
+was none, 96.7 against 97.5 (eight against four). One answer varies by about 10%, and live calls
+overlapped three of the twenty. Reading from scratch is unchanged at about 2,800 tok/s. Saved chats
+restored from disk after the reload and the log had no errors. Still owed: Gufo's GPU tests, which
+take local replies down while they run.
 
 **Patch 0013, a long chat's pictures (2026-12-23).** Traces of 30 hours showed chats past 256k
 tokens waiting 2.6 s (median, 4.7 s at the 90th percentile) in the queue before every step, with
