@@ -11,6 +11,7 @@ exactly as on the HTTP path). `handle_message` is the unit; `run` is the thin lo
 
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import aiomqtt
 import structlog
@@ -19,7 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.auth.service import AuthRepo
 from jbrain.config import Settings
-from jbrain.locations.ingest import LocationSink, ingest_location, is_location_message
+from jbrain.locations.appsource import owner_allows
+from jbrain.locations.ingest import (
+    LocationSink,
+    OwnTracksLocation,
+    ingest_location,
+    is_location_message,
+)
 
 log = structlog.get_logger()
 
@@ -68,6 +75,9 @@ async def handle_message(
     if not is_location_message(body):
         return False  # transition / waypoint / lwt / card: not ours to store
     try:
+        captured = datetime.fromtimestamp(OwnTracksLocation.model_validate(body).tst, UTC)
+        if not await owner_allows(maker, auth_repo, captured, datetime.now(UTC)):
+            return False
         return await ingest_location(
             sink,
             maker,

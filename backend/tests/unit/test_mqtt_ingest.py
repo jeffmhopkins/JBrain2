@@ -102,3 +102,20 @@ async def test_subtopic_bad_json_and_schema_invalid_are_dropped(maker: async_ses
     bad = b'{"_type":"location","lat":999,"lon":-74.0,"tst":1700000000}'
     assert await handle_message(repo, sink, maker, topic=base, payload=bad) is False
     assert sink.calls == []
+
+
+async def test_a_fix_the_owners_switch_refuses_is_dropped(
+    maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, pid = await _device()
+    sink = FakeSink()
+
+    async def off(*_: object) -> bool:
+        return False
+
+    monkeypatch.setattr("jbrain.mqtt.consumer.owner_allows", off)
+    assert (
+        await handle_message(repo, sink, maker, topic=f"owntracks/{pid}/phone", payload=_LOC)
+        is False
+    )
+    assert sink.calls == []

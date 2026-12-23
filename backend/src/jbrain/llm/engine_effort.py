@@ -6,16 +6,18 @@ or Grok. The owner sets Flash-Next's own levels here, per task and per tier (the
 screen's role groups), in `app.llm_engine_effort` rather than in `llm_task_overrides`, so no
 write to one can disturb the other and switching back to Standard restores every pick as it was.
 
-Resolution on an engine: the task's own row, else its tier's row, else None — the caller keeps
-today's effort. A per-call `effort_override` (an agent turn's picked level) is applied by the
-router AFTER this and still wins.
+Resolution on an engine: ONE level for every task (`level_on`), the owner's pick or, unset, the
+model's own default. The per-task and per-tier rows are no longer read: the engine's model is
+fast enough that its recommended level suits every task, and a lighter one only bought a worse
+title or click (owner, 2026-12-23). A per-call `effort_override` (an agent turn's picked level,
+GrowBot's dial) is applied by the router AFTER this and still wins.
 
 The same card holds one more per-engine choice: whether the engine's model is shown its own
 earlier thinking on each step (`EngineEfforts.replays`). It rides this cache so the router
 reads both with one load.
 
 Pure data and a cache; the SQL lives in `settings_store` (RLS-scoped, like every other read
-the router makes) and the tier of a task in `router.task_tier`.
+the router makes).
 """
 
 import time
@@ -35,6 +37,10 @@ SCOPES: tuple[Scope, ...] = ("task", "tier")
 ALL_LEVELS: tuple[str, ...] = ("none", "low", "medium", "high")
 
 RowKey = tuple[str, str, str]  # (engine, scope, key)
+
+# The tier-scoped row that holds an engine's one level. A row rather than a settings key, so it
+# rides the same table, firewall and cache as every level before it, with no migration.
+ONE_LEVEL_KEY = "all"
 
 
 def levels_for(engine: engines.Engine) -> tuple[str, ...]:
@@ -91,20 +97,26 @@ class EngineEfforts:
         turned off. The catalog's template gate still applies on top."""
         return engine not in self.replay_off
 
-    def resolve(self, engine: str, task: str, tier: str | None) -> tuple[str | None, Scope | None]:
-        """(level, the scope it came from) for `task` on `engine`; (None, None) when neither the
-        task nor its tier has a row and the caller's own effort stands."""
-        own = self.level(engine, "task", task)
-        if own is not None:
-            return own, "task"
-        if tier is not None:
-            inherited = self.level(engine, "tier", tier)
-            if inherited is not None:
-                return inherited, "tier"
-        return None, None
+    def one(self, engine: str) -> str | None:
+        """The owner's one level for every task on `engine`, or None: the model's default."""
+        return self.level(engine, "tier", ONE_LEVEL_KEY)
 
 
 EMPTY = EngineEfforts()
+
+
+def level_on(efforts: EngineEfforts | None, engine: engines.Engine) -> str | None:
+    """The level every call on `engine` carries: the owner's pick, else the model's own default
+    put on the wire as a level, so a task that used to run light (a title, a click) thinks as
+    the model recommends, and a warm-up renders the same leading tokens as the turn it primes.
+    None only for a model with no levels to send. A stored level the model no longer takes (the
+    owner switched models) reads as unset."""
+    levels = levels_for(engine)
+    if not levels:
+        return None
+    picked = efforts.one(engine) if efforts is not None else None
+    return picked if picked in levels else model_default(engine)
+
 
 # Short for the same reason as the engine read (`engine.ACTIVE_ENGINE_TTL_S`): the worker sees
 # an owner's change only through expiry, and a burst of calls should cost one read, not one each.

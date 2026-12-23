@@ -1,0 +1,100 @@
+"""Stays and trips from the fix stream (locations/visits.py)."""
+
+from datetime import UTC, datetime, timedelta
+
+from jbrain.locations import FixPoint, PlaceGeofence
+from jbrain.locations.visits import Stay, Trip, name_stays, segment
+
+T0 = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+HOME = (35.2000, -80.8000)
+WORK = (35.2500, -80.8500)  # about 7 km away
+
+
+def _fix(minute: float, at: tuple[float, float], acc: float = 10.0, vel: float | None = None):
+    return FixPoint(
+        captured_at=T0 + timedelta(minutes=minute),
+        latitude=at[0],
+        longitude=at[1],
+        accuracy_m=acc,
+        battery_pct=80,
+        velocity_mps=vel,
+    )
+
+
+def _jitter(at: tuple[float, float], k: int) -> tuple[float, float]:
+    # About 10 m of wobble, as a phone sitting on a desk reports.
+    return (at[0] + (k % 3 - 1) * 0.00009, at[1] + (k % 2) * 0.00009)
+
+
+def _day() -> list[FixPoint]:
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 60, 15)]  # still: 15-min heartbeats
+    for k in range(1, 10):  # a 10-minute drive, a fix a minute
+        t = k / 10
+        fixes.append(
+            _fix(
+                60 + k,
+                (HOME[0] + (WORK[0] - HOME[0]) * t, HOME[1] + (WORK[1] - HOME[1]) * t),
+                vel=15.0,
+            )
+        )
+    fixes += [_fix(70 + m, _jitter(WORK, m)) for m in range(0, 120, 5)]
+    return fixes
+
+
+def test_a_morning_is_home_then_a_drive_then_work() -> None:
+    visits = segment(_day())
+    kinds = [type(v).__name__ for v in visits]
+    assert kinds == ["Stay", "Trip", "Stay"]
+    home, drive, work = visits
+    assert isinstance(home, Stay) and isinstance(drive, Trip) and isinstance(work, Stay)
+    assert home.ended_at == T0 + timedelta(minutes=45)
+    assert abs(home.latitude - HOME[0]) < 0.0002
+    assert 6_000 < drive.distance_m < 8_000
+    assert drive.max_speed_mps == 15.0 and not drive.gap
+    assert work.seconds == 115 * 60
+
+
+def test_a_short_stop_is_not_a_stay() -> None:
+    fixes = [_fix(m, HOME) for m in range(0, 3)]
+    assert segment(fixes) == []
+
+
+def test_poor_fixes_do_not_break_a_stay() -> None:
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 30)]
+    fixes.insert(10, _fix(10.5, WORK, acc=900.0))
+    visits = segment(fixes)
+    assert len(visits) == 1 and isinstance(visits[0], Stay)
+
+
+def test_a_silent_move_is_a_trip_with_a_gap() -> None:
+    fixes = [_fix(m, HOME) for m in range(0, 20, 5)] + [_fix(m, WORK) for m in range(120, 140, 5)]
+    visits = segment(fixes)
+    assert [type(v).__name__ for v in visits] == ["Stay", "Trip", "Stay"]
+    trip = visits[1]
+    assert isinstance(trip, Trip) and trip.gap
+
+
+def test_moving_now_ends_with_a_trip() -> None:
+    fixes = [_fix(m, HOME) for m in range(0, 20, 5)]
+    fixes += [_fix(20 + k, (HOME[0] + 0.002 * k, HOME[1])) for k in range(1, 4)]
+    visits = segment(fixes)
+    assert isinstance(visits[-1], Trip) and visits[-1].ended_at == T0 + timedelta(minutes=23)
+
+
+def test_stays_are_named_by_the_saved_place_they_sit_in() -> None:
+    places = [
+        PlaceGeofence("p-home", "Home", True, HOME, 100.0, None),
+        PlaceGeofence("p-off", "Old office", False, WORK, 100.0, None),
+        PlaceGeofence(
+            "p-work",
+            "Work",
+            True,
+            None,
+            None,
+            [(35.249, -80.851), (35.251, -80.851), (35.251, -80.849), (35.249, -80.849)],
+        ),
+    ]
+    named = name_stays(segment(_day()), places)
+    stays = [v for v in named if isinstance(v, Stay)]
+    assert [s.place_name for s in stays] == ["Home", "Work"]
+    assert stays[0].place_entity_id == "p-home"

@@ -177,6 +177,7 @@ from jbrain.api import (
     jshare_public,
     lan_ca,
     llm_internal,
+    location_app,
     locations,
     minecraft_share,
     mqtt,
@@ -275,7 +276,7 @@ from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
-from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
@@ -372,6 +373,7 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.media import ffmpeg_available
@@ -802,6 +804,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
+        app.state.location_app_source = SqlAppSource(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
@@ -2494,6 +2497,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+
+        # The door agent answering an alert (DOOR_TALK_PLAN.md A3b), once the conversation
+        # service is up (it is made below, with camera audio).
+        def _answer_door(
+            ctx: SessionContext, camera: CameraConfig, event: MotionEvent, wait_s: float
+        ) -> None:
+            talks = getattr(app.state, "door_talks", None)
+            if talks is not None:
+                talks.answer_later(
+                    ctx,
+                    camera,
+                    event_id=event.id,
+                    started_by="sound" if event.source == "sound" else "motion",
+                    wait_s=wait_s,
+                )
+
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2508,6 +2527,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            on_answer=_answer_door,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
@@ -3123,6 +3143,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
+    # The phone's own location routes answer only to the owner site's guard; the owner's
+    # sharing switch takes an owner session (api/location_app.py).
+    app.include_router(location_app.phone_router, prefix="/api")
+    app.include_router(location_app.owner_router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")

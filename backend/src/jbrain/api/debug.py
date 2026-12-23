@@ -45,7 +45,12 @@ from jbrain import box_events, cache_verdict, media, model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
-from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
+from jbrain.agent.chat_images import (
+    VISION_READ_MAX_TOKENS,
+    ImageTooLarge,
+    UndecodableImage,
+    image_dimensions,
+)
 from jbrain.agent.clock import now_block
 from jbrain.agent.grounding import (
     Convention,
@@ -1188,7 +1193,8 @@ class GroundingProbeRequest(BaseModel):
     # Off by default: the point of the probe is to see what the model natively emits
     # at the resolution the chat path actually sends (which does NOT downscale).
     downscale: bool = False
-    max_tokens: int = Field(default=1024, ge=1, le=32768)
+    # The read thinks at the engine's one level, so the default leaves a full trace room.
+    max_tokens: int = Field(default=VISION_READ_MAX_TOKENS, ge=1, le=32768)
 
 
 class GroundingBoxOut(BaseModel):
@@ -4956,22 +4962,20 @@ async def switch_llm(
     )
 
 
-@router.put("/llm/engine-effort/{engine}")
-async def put_llm_engine_efforts(
+@router.put("/llm/engine-thinking/{engine}")
+async def put_llm_engine_thinking(
     engine: str,
-    body: llm_settings.EngineEffortsPut,
+    body: llm_settings.EngineThinkingIn,
     request: Request,
     settings: SettingsDep,
     _p: DebugDep,
 ) -> LlmSettingsOut:
-    """Set/clear per-engine reasoning levels (null clears) — the owner's batch route, same
-    validation and one write."""
-    # Validated first, so the audit line only ever names known tiers, tasks and levels.
-    changes = llm_settings.validate_engine_efforts(engine, body)
-    request.state.debug_detail = ", ".join(
-        f"{scope}:{key}→{level}" for (_engine, scope, key), level in changes.items()
-    )
-    return await llm_settings.apply_engine_efforts(
+    """Set the engine's one reasoning level (null: the model's default) — the owner's route,
+    same validation and write."""
+    # Validated first, so the audit line only ever names a known engine and level.
+    target = llm_settings.validate_engine_thinking(engine, body)
+    request.state.debug_detail = f"{target} thinking→{body.level or 'default'}"
+    return await llm_settings.apply_engine_thinking(
         engine, body, settings, _store(request), _OWNER_CTX, _gateway(request)
     )
 

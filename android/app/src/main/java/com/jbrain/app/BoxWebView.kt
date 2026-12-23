@@ -41,7 +41,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         fun fullscreen(view: View?)
     }
 
-    private val bridge = PageBridge(web, host, ::openCreature)
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack)
 
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a
@@ -143,6 +143,19 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         web.removeCallbacks(checkSession)
         bridge.reset()
         web.destroy()
+    }
+
+    /** Precise or approximate, then leave to keep going with the app closed. Android asks for the
+     * second on a page of its own, and only once the first is given. */
+    private fun askToTrack() {
+        val where = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        host.ask(where) { granted ->
+            if (granted.isEmpty()) return@ask
+            host.ask(listOf(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                LocationService.start(app, fromForeground = true)
+                host.ask(listOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)) { LocationService.start(app, fromForeground = true) }
+            }
+        }
     }
 
     private fun isBox(uri: Uri) = NavigationPolicy.sameOrigin(OWNER_ORIGIN, uri.toString())

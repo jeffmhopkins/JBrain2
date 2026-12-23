@@ -76,12 +76,18 @@ describe("ConversationModel", () => {
   });
 
   describe("while Gufo serves", () => {
-    function gufoSettings(effective: string | null, applies = true, modelDefault?: string) {
+    function gufoSettings(effective: string | null, modelDefault?: string, spec?: string) {
       return {
         local_models: [
           { id: "gpt-oss-120b", label: "GPT-OSS 120B", loaded: true, supports_reasoning: true },
         ],
-        tasks: [{ id: "agent.turn", reasoning_effort: "medium" }],
+        tasks: [
+          {
+            id: "agent.turn",
+            reasoning_effort: "medium",
+            effective_spec: spec ?? "local:qwen4-35b-a3b-q8e-gufo",
+          },
+        ],
         reasoning_default: "low",
         engine_efforts: {
           gufo: {
@@ -89,18 +95,8 @@ describe("ConversationModel", () => {
             active: true,
             levels: ["none", "low", "medium", "high"],
             ...(modelDefault === undefined ? {} : { model_default: modelDefault }),
-            tiers: [],
-            tasks: [
-              {
-                id: "agent.turn",
-                tier: "medium",
-                level: effective,
-                fallback: null,
-                fallback_source: "standard",
-                effective,
-                applies,
-              },
-            ],
+            level: effective,
+            effective,
           },
         },
       };
@@ -113,20 +109,22 @@ describe("ConversationModel", () => {
       return screen.getByRole("button", { name: /\(default\)/ });
     }
 
-    it("marks the engine's level for agent.turn, not the routing pick's effort", async () => {
+    it("marks the engine's one level, not the routing pick's effort", async () => {
       expect(await markedPill(gufoSettings("low"))).toHaveTextContent("Low");
     });
 
     it("marks the model's own default when the engine sends no level", async () => {
-      expect(await markedPill(gufoSettings(null, true, "high"))).toHaveTextContent("High");
+      expect(await markedPill(gufoSettings(null, "high"))).toHaveTextContent("High");
     });
 
-    it("keeps the routing pick's effort when agent.turn stays on a cloud model", async () => {
-      expect(await markedPill(gufoSettings("low", false, "high"))).toHaveTextContent("Medium");
+    it("keeps the routing pick's effort when agent.turn stays off the box", async () => {
+      expect(await markedPill(gufoSettings("low", "high", "off-box:retired"))).toHaveTextContent(
+        "Medium",
+      );
     });
 
     it("offers only the levels the engine's model honors", async () => {
-      const settings = gufoSettings(null, true, "medium");
+      const settings = gufoSettings(null, "medium");
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       await markedPill(settings);
       expect(screen.queryByRole("button", { name: "High" })).not.toBeInTheDocument();
@@ -134,13 +132,13 @@ describe("ConversationModel", () => {
     });
 
     it("still marks a stored default the model no longer offers", async () => {
-      const settings = gufoSettings("high", true, "medium");
+      const settings = gufoSettings("high", "medium");
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       expect(await markedPill(settings)).toHaveTextContent("High");
     });
 
     it("keeps a picked level the model no longer offers, so it can be cleared", async () => {
-      const settings = gufoSettings(null, true, "medium");
+      const settings = gufoSettings(null, "medium");
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
       render(<ConversationModel effort="high" onChooseEffort={noop} />);

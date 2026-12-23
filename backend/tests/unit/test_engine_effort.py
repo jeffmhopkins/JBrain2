@@ -1,6 +1,6 @@
-"""Per-engine reasoning levels (jbrain.llm.engine_effort): the owner's Flash-Next level per task
-and per tier, resolved task row → tier row → today's Standard effort, applied only to calls that
-run on Flash-Next, with a per-call `effort_override` still winning. The router, the warm-up, the
+"""Per-engine reasoning levels (jbrain.llm.engine_effort): the owner's one level on the engine,
+else the model's own default, carried by every task that runs there whatever its Standard
+bucket, with a per-call `effort_override` still winning. The router, the warm-up, the
 cache, the snapshot and the owner/debug routes; the table's RLS is in
 tests/integration/test_llm_engine_effort_rls.py."""
 
@@ -26,7 +26,6 @@ from jbrain.llm.router import (
     LlmRouter,
     resolve_tasks,
     resolve_tiers,
-    task_tier,
     warm_reasoning_effort,
 )
 from jbrain.llm.types import UserMessage
@@ -60,29 +59,26 @@ def test_flash_next_takes_the_four_levels() -> None:
     assert engine_effort.levels_for(FLASH) == ("none", "low", "medium", "high")
 
 
-def test_a_task_row_beats_its_tier_row_which_beats_nothing() -> None:
-    efforts = EngineEfforts({(FLASH, "tier", "medium"): "low"})
-    assert efforts.resolve(FLASH, "agent.turn", "medium") == ("low", "tier")
-    efforts = EngineEfforts(
-        {(FLASH, "tier", "medium"): "low", (FLASH, "task", "agent.turn"): "high"}
-    )
-    assert efforts.resolve(FLASH, "agent.turn", "medium") == ("high", "task")
-    assert efforts.resolve(FLASH, "wiki.rewrite", "medium") == ("low", "tier")
-    assert efforts.resolve(FLASH, "fact.adjudicate", "high") == (None, None)
-    assert efforts.resolve(FLASH, "pet.turn", None) == (None, None)
-    # Rows are per engine: a stale engine name reads none of Gufo's.
-    assert efforts.resolve("standard", "agent.turn", "medium") == (None, None)
+def test_the_one_level_is_the_owners_pick_else_the_models_default() -> None:
+    assert engine_effort.level_on(EngineEfforts({(FLASH, "tier", "all"): "low"}), FLASH) == "low"
+    assert engine_effort.level_on(EngineEfforts(), FLASH) == "high"
+    # A failed read (no efforts at all) runs the default too.
+    assert engine_effort.level_on(None, FLASH) == "high"
+    # The old per-task and per-tier rows are not read.
+    stale = EngineEfforts({(FLASH, "task", "agent.turn"): "none", (FLASH, "tier", "low"): "none"})
+    assert engine_effort.level_on(stale, FLASH) == "high"
 
 
-def test_tasks_sit_in_the_screens_role_groups() -> None:
-    assert task_tier("fact.adjudicate") == "high"
-    assert task_tier("agent.turn") == "medium"
-    assert task_tier("triage.classify") == "low"
-    assert task_tier("vision.ocr") == "vision" and task_tier("agent.vision") == "vision"
-    # The hidden title follows the chat MODEL but keeps its own low effort, so the low tier.
-    assert task_tier("research.title") == "low"
-    # Code mode's two roles are their own tier.
-    assert task_tier("jcode.executor") == "code" and task_tier("jcode.planner") == "code"
+def test_a_stored_level_the_model_no_longer_takes_reads_as_unset() -> None:
+    # Qwen4 has no "high": a level kept from Flash-Next falls back to Qwen4's own default.
+    local_catalog.set_gufo_selection(local_catalog.GUFO_QWEN4_ID)
+    try:
+        levels = engine_effort.levels_for(FLASH)
+        assert "high" not in levels
+        got = engine_effort.level_on(EngineEfforts({(FLASH, "tier", "all"): "high"}), FLASH)
+        assert got == engine_effort.model_default(FLASH) and got in levels
+    finally:
+        local_catalog.set_gufo_selection(FN)
 
 
 # --- the router ------------------------------------------------------------------------------
@@ -136,47 +132,35 @@ _ALL_LOCAL = {
 
 
 @pytest.mark.asyncio
-async def test_on_flash_next_a_task_row_then_its_tier_then_the_standard_effort() -> None:
-    rows = {(FLASH, "tier", "medium"): "low", (FLASH, "task", "wiki.rewrite"): "none"}
+async def test_every_task_runs_at_the_one_level_whatever_its_bucket() -> None:
+    rows = {(FLASH, "tier", "all"): "low", (FLASH, "task", "wiki.rewrite"): "none"}
     router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
-
-    for task in ("agent.turn", "wiki.rewrite", "fact.adjudicate"):
+    for task in ("agent.turn", "wiki.rewrite", "fact.adjudicate", "triage.classify", "vision.ocr"):
         await router.complete(task, system="s", user_text="u")
-    efforts = [(c["model"], c["reasoning_effort"]) for c in local.calls]
-    assert efforts == [
-        (FN, "low"),  # the medium tier's level, over the stored Standard "high"
-        (FN, "none"),  # its own row, over the tier
-        (FN, "high"),  # no rows: today's behavior, the bucket default
-    ]
+    assert {(c["model"], c["reasoning_effort"]) for c in local.calls} == {(FN, "low")}
 
 
 @pytest.mark.asyncio
-async def test_a_vision_task_remapped_onto_flash_next_takes_the_vision_tier() -> None:
-    router, local, _ = _router({"engine": FLASH}, {(FLASH, "tier", "vision"): "none"}, _ALL_LOCAL)
-    await router.complete("vision.ocr", system="s", user_text="u")
-    assert local.calls[-1]["model"] == FN and local.calls[-1]["reasoning_effort"] == "none"
+async def test_with_no_level_a_title_and_a_caption_think_as_the_model_recommends() -> None:
+    """Their Standard bucket once sent "low"; on the engine they run the model's default now
+    (owner, 2026-12-23), as does a task whose stored Standard pick named another level."""
+    stored = {**_ALL_LOCAL, "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}}
+    router, local, _ = _router({"engine": FLASH}, None, stored)
+    for task in ("agent.turn", "research.title", "triage.classify", "vision.ocr", "browse.step"):
+        await router.complete(task, system="s", user_text="u")
+    assert {c["reasoning_effort"] for c in local.calls} == {"high"}
 
 
 @pytest.mark.asyncio
-async def test_a_vision_task_with_no_row_is_sent_the_low_level_the_screen_shows() -> None:
-    # Once nothing was sent, and a thinking vision model ran OCR at its template's own level.
-    router, local, _ = _router({"engine": FLASH}, None, _ALL_LOCAL)
-    await router.complete("vision.ocr", system="s", user_text="u")
-    assert local.calls[-1]["model"] == FN and local.calls[-1]["reasoning_effort"] == "low"
-
-
-@pytest.mark.asyncio
-async def test_a_per_call_effort_on_complete_wins_over_every_row() -> None:
-    rows = {(FLASH, "task", "agent.turn"): "medium"}
-    router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
+async def test_a_per_call_effort_on_complete_wins_over_the_one_level() -> None:
+    router, local, _ = _router({"engine": FLASH}, {(FLASH, "tier", "all"): "medium"}, _ALL_LOCAL)
     await router.complete("agent.turn", system="s", user_text="u", effort_override="none")
     assert local.calls[-1]["reasoning_effort"] == "none"
 
 
 @pytest.mark.asyncio
 async def test_a_per_call_effort_override_still_wins_on_flash_next() -> None:
-    rows = {(FLASH, "task", "agent.turn"): "none"}
-    router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
+    router, local, _ = _router({"engine": FLASH}, {(FLASH, "tier", "all"): "none"}, _ALL_LOCAL)
     msgs = [UserMessage(text="hi")]
 
     await router.converse("agent.turn", system="s", messages=msgs)
@@ -189,8 +173,7 @@ async def test_a_per_call_effort_override_still_wins_on_flash_next() -> None:
 
 @pytest.mark.asyncio
 async def test_a_per_call_local_spec_override_lands_on_flash_next_with_its_level() -> None:
-    rows = {(FLASH, "tier", "medium"): "medium"}
-    router, local, _ = _router({"engine": FLASH}, rows)
+    router, local, _ = _router({"engine": FLASH}, {(FLASH, "tier", "all"): "medium"})
     await router.complete(
         "agent.turn", system="s", user_text="u", spec_override="local:qwen3.8-27b-q4"
     )
@@ -198,12 +181,13 @@ async def test_a_per_call_local_spec_override_lands_on_flash_next_with_its_level
 
 
 @pytest.mark.asyncio
-async def test_a_failed_read_keeps_the_standard_effort() -> None:
+async def test_a_failed_read_runs_the_models_default() -> None:
     async def _broken() -> EngineEfforts:
         raise RuntimeError("db down")
 
-    router, local, _ = _router({"engine": FLASH}, overrides=_ALL_LOCAL, loader=_broken)
-    await router.complete("agent.turn", system="s", user_text="u")
+    stored = {"triage.classify": {"spec": "local:gpt-oss-120b"}}
+    router, local, _ = _router({"engine": FLASH}, overrides=stored, loader=_broken)
+    await router.complete("triage.classify", system="s", user_text="u")
     assert local.calls[-1]["reasoning_effort"] == "high"
 
 
@@ -258,7 +242,9 @@ async def test_a_failed_read_keeps_the_replay_on() -> None:
 
 
 def test_the_warm_up_carries_the_engine_level() -> None:
-    assert warm_reasoning_effort("agent.turn", FN, "high", "low") == "low"
+    assert warm_reasoning_effort("agent.turn", FN, "high", "low", engine_sets=True) == "low"
+    # The engine sets the level even to none sent, as the router does.
+    assert warm_reasoning_effort("agent.turn", FN, "high", None, engine_sets=True) is None
     assert warm_reasoning_effort("agent.turn", FN, "high", None) == "high"
     # Still gated on the model being warmed.
     assert warm_reasoning_effort("agent.turn", "qwen3-vl-30b-a3b", None, "low") is None
@@ -267,10 +253,10 @@ def test_the_warm_up_carries_the_engine_level() -> None:
 @pytest.mark.asyncio
 async def test_the_load_warm_identity_resolves_agent_turns_flash_next_level() -> None:
     store = FakeSettingsStore()
-    store.values["llm_task_overrides"] = {"agent.turn": {"reasoning_effort": "high"}}
-    store.engine_effort_rows[(FLASH, "tier", "medium")] = "low"
-    effort = await llm_settings._warm_effort(FN, settings_store=cast(Any, store))
-    assert effort == "low"
+    store.values["llm_task_overrides"] = {"agent.turn": {"reasoning_effort": "low"}}
+    assert await llm_settings._warm_effort(FN, settings_store=cast(Any, store)) == "high"
+    store.engine_effort_rows[(FLASH, "tier", "all")] = "none"
+    assert await llm_settings._warm_effort(FN, settings_store=cast(Any, store)) == "none"
 
 
 # --- the cache -------------------------------------------------------------------------------
@@ -380,48 +366,25 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, FakeSettingsStore, str]]:
         yield client, store, debug_key
 
 
-_BASE = "/api/settings/llm/engine-effort/gufo"
+_BASE = "/api/settings/llm/engine-thinking/gufo"
 
 
 def _flash(body: dict[str, Any]) -> dict[str, Any]:
     return body["engine_efforts"]["gufo"]
 
 
-def test_the_snapshot_reports_levels_tiers_and_tasks(
+def test_the_snapshot_reports_the_levels_and_the_one_in_use(
     box: tuple[TestClient, FakeSettingsStore, str],
 ) -> None:
     client, store, _ = box
-    store.values["llm_task_overrides"] = {
-        "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
-    }
     flash = _flash(client.get("/api/settings/llm").json())
     assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"gufo"}
     assert flash["label"] == "Gufo" and flash["active"] is True
     assert flash["levels"] == ["none", "low", "medium", "high"]
-    # Unset sends no level, and Qwen3.8's template then thinks at xhigh — our "high".
+    # Qwen3.8's template default, xhigh, is our "high": what every task runs at unset.
     assert flash["model_default"] == "high"
-    assert {t["id"]: (t["level"], t["default"]) for t in flash["tiers"]} == {
-        "high": (None, "high"),
-        "medium": (None, None),  # medium is sent as no level: the model's own default
-        "low": (None, "low"),
-        "vision": (None, "low"),  # sent the level the screen shows, not nothing
-        "code": (None, None),  # the coder CLI's own level, or the model's, absent a row
-    }
-    assert flash["tiers"][-1]["label"] == "Code mode"
-    tasks = {t["id"]: t for t in flash["tasks"]}
-    assert "research.title" not in tasks  # hidden, follows the chat model
-    assert tasks["agent.turn"] == {
-        "id": "agent.turn",
-        "tier": "medium",
-        "label": None,  # named by its pick on the screen
-        "level": None,
-        "fallback": "low",  # its stored Standard effort
-        "fallback_source": "standard",
-        "effective": "low",
-        "applies": True,  # local, remapped onto Gufo's model
-    }
-    assert tasks["fact.adjudicate"]["fallback"] == "high"
-    assert tasks["fact.adjudicate"]["applies"] is True  # follows the chat model onto it
+    assert (flash["level"], flash["effective"]) == (None, "high")
+    assert "tiers" not in flash and "tasks" not in flash
 
 
 def test_the_snapshot_names_the_model_the_engine_serves(
@@ -442,33 +405,22 @@ def test_the_snapshot_names_the_model_the_engine_serves(
     assert "Flash-Next" in flash["model_label"]
 
 
-def test_set_a_tier_then_a_task_then_clear_them(
+def test_set_the_one_level_then_back_to_the_default(
     box: tuple[TestClient, FakeSettingsStore, str],
 ) -> None:
     client, store, _ = box
-    resp = client.put(f"{_BASE}/tier/medium", json={"effort": "low"})
+    # Rows an older screen set go with the first write: nothing reads them any more.
+    store.engine_effort_rows[(FLASH, "task", "agent.turn")] = "none"
+    store.engine_effort_rows[(FLASH, "tier", "low")] = "low"
+    resp = client.put(_BASE, json={"level": "low"})
     assert resp.status_code == 200
-    tasks = {t["id"]: t for t in _flash(resp.json())["tasks"]}
-    assert tasks["agent.turn"]["fallback"] == "low"
-    assert tasks["agent.turn"]["fallback_source"] == "tier"
-    assert tasks["agent.turn"]["effective"] == "low"
+    assert (_flash(resp.json())["level"], _flash(resp.json())["effective"]) == ("low", "low")
+    assert store.engine_effort_rows == {(FLASH, "tier", "all"): "low"}
 
-    resp = client.put(f"{_BASE}/task/agent.turn", json={"effort": "high"})
-    tasks = {t["id"]: t for t in _flash(resp.json())["tasks"]}
-    assert (tasks["agent.turn"]["level"], tasks["agent.turn"]["effective"]) == ("high", "high")
-    assert tasks["wiki.rewrite"]["effective"] == "low"  # still inherits the tier
-    assert store.engine_effort_rows == {
-        (FLASH, "tier", "medium"): "low",
-        (FLASH, "task", "agent.turn"): "high",
-    }
-
-    resp = client.delete(f"{_BASE}/task/agent.turn")
-    tasks = {t["id"]: t for t in _flash(resp.json())["tasks"]}
-    assert tasks["agent.turn"]["level"] is None and tasks["agent.turn"]["effective"] == "low"
-    resp = client.delete(f"{_BASE}/tier/medium")
-    assert resp.status_code == 200 and store.engine_effort_rows == {}
-    # Clearing what is not set is a no-op, not a 404.
-    assert client.delete(f"{_BASE}/tier/medium").status_code == 200
+    resp = client.put(_BASE, json={"level": None})
+    assert resp.status_code == 200
+    assert (_flash(resp.json())["level"], _flash(resp.json())["effective"]) == (None, "high")
+    assert store.engine_effort_rows == {}
     # The Standard picks were never touched.
     assert "llm_task_overrides" not in store.values
 
@@ -536,43 +488,10 @@ def test_the_replay_route_is_the_owners_and_has_a_debug_twin(
     assert store.values["llm_engine_replay_off"] == [FLASH]
 
 
-def test_the_batch_sets_and_clears_together(
-    box: tuple[TestClient, FakeSettingsStore, str],
-) -> None:
-    client, store, _ = box
-    store.engine_effort_rows[(FLASH, "task", "wiki.rewrite")] = "high"
-    resp = client.put(
-        _BASE,
-        json={"tiers": {"medium": "medium", "vision": "none"}, "tasks": {"wiki.rewrite": None}},
-    )
-    assert resp.status_code == 200
-    assert store.engine_effort_rows == {
-        (FLASH, "tier", "medium"): "medium",
-        (FLASH, "tier", "vision"): "none",
-    }
-
-
-def test_the_browse_step_thinks_low_and_its_level_is_the_owners_to_set(
-    box: tuple[TestClient, FakeSettingsStore, str],
-) -> None:
-    """It follows the chat MODEL, so it has no picker row — but its reasoning level is its
-    own: listed by name, low by default, and settable like any task's."""
-    client, store, _ = box
-    tasks = {t["id"]: t for t in _flash(client.get("/api/settings/llm").json())["tasks"]}
-    step = tasks["browse.step"]
-    assert (step["tier"], step["label"], step["fallback"]) == ("low", "Browser agent step", "low")
-    assert tasks["agent.turn"]["label"] is None  # a picker row still names its own task
-
-    resp = client.put(f"{_BASE}/task/browse.step", json={"effort": "medium"})
-    assert resp.status_code == 200
-    assert store.engine_effort_rows == {(FLASH, "task", "browse.step"): "medium"}
-
-
 @pytest.mark.asyncio
-async def test_a_browse_step_on_flash_next_sends_low_unless_the_owner_set_a_level() -> None:
-    # It follows agent.turn onto the local engine; medium would have sent no level at all,
-    # which Flash-Next's template reads as xhigh.
-    for rows, expected in (({}, "low"), ({(FLASH, "task", "browse.step"): "none"}, "none")):
+async def test_a_browse_step_on_the_engine_runs_the_one_level() -> None:
+    # It used to send "low" from its Standard bucket; it runs as every other task does now.
+    for rows, expected in (({}, "high"), ({(FLASH, "tier", "all"): "none"}, "none")):
         router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
         await router.converse("browse.step", system="s", messages=[UserMessage(text="u")])
         assert (local.converse_calls[0]["model"], local.converse_calls[0]["reasoning_effort"]) == (
@@ -584,17 +503,11 @@ async def test_a_browse_step_on_flash_next_sends_low_unless_the_owner_set_a_leve
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("PUT", f"{_BASE}/task/agent.turn", {"effort": "xhigh"}),  # not a Flash-Next level
-        ("PUT", f"{_BASE}/task/agent.turn", {"effort": "low", "x": 1}),
-        ("PUT", f"{_BASE}/task/nope.task", {"effort": "low"}),
-        ("PUT", f"{_BASE}/task/research.title", {"effort": "low"}),  # hidden
-        ("PUT", f"{_BASE}/tier/ultra", {"effort": "low"}),
-        ("PUT", f"{_BASE}/model/agent.turn", {"effort": "low"}),  # unknown scope
-        ("DELETE", f"{_BASE}/tier/ultra", None),
-        ("PUT", "/api/settings/llm/engine-effort/standard/tier/medium", {"effort": "low"}),
-        ("PUT", "/api/settings/llm/engine-effort/turbo/tier/medium", {"effort": "low"}),
-        ("PUT", _BASE, {"tiers": {"medium": "low"}, "tasks": {"agent.turn": "max"}}),
-        ("PUT", _BASE, {"roles": {}}),
+        ("PUT", _BASE, {"level": "xhigh"}),  # not a Flash-Next level
+        ("PUT", _BASE, {"level": "low", "x": 1}),
+        ("PUT", _BASE, {}),
+        ("PUT", "/api/settings/llm/engine-thinking/standard", {"level": "low"}),
+        ("PUT", "/api/settings/llm/engine-thinking/turbo", {"level": "low"}),
     ],
 )
 def test_invalid_changes_are_422_and_write_nothing(
@@ -608,9 +521,7 @@ def test_invalid_changes_are_422_and_write_nothing(
 def test_the_routes_need_a_session() -> None:
     app = create_app(Settings(secure_cookies=False, database_url=_DB))
     with TestClient(app) as anon:
-        assert anon.put(f"{_BASE}/tier/medium", json={"effort": "low"}).status_code == 401
-        assert anon.delete(f"{_BASE}/tier/medium").status_code == 401
-        assert anon.put(_BASE, json={}).status_code == 401
+        assert anon.put(_BASE, json={"level": "low"}).status_code == 401
 
 
 @pytest.mark.parametrize("kind", ["device_key", "jcode_share_link", "capability_token"])
@@ -623,9 +534,7 @@ def test_a_non_owner_session_is_refused_and_writes_nothing(
         id="other", kind=kind, label="not the owner", jcode_session_id="s1"
     )
     try:
-        assert client.put(f"{_BASE}/tier/medium", json={"effort": "low"}).status_code == 403
-        assert client.delete(f"{_BASE}/tier/medium").status_code == 403
-        assert client.put(_BASE, json={"tiers": {"medium": "low"}}).status_code == 403
+        assert client.put(_BASE, json={"level": "low"}).status_code == 403
     finally:
         app.dependency_overrides.pop(current_principal, None)
     assert store.engine_effort_rows == {}
@@ -635,81 +544,10 @@ def test_the_debug_twin_shares_the_validation_and_the_write(
     box: tuple[TestClient, FakeSettingsStore, str],
 ) -> None:
     client, store, key = box
-    url = "/api/debug/llm/engine-effort/gufo"
+    url = "/api/debug/llm/engine-thinking/gufo"
     headers = {"Authorization": f"Bearer {key}"}
-    assert client.put(url, json={"tiers": {"low": "none"}}).status_code == 401
-    resp = client.put(url, json={"tiers": {"low": "none"}}, headers=headers)
-    assert resp.status_code == 200
-    assert _flash(resp.json())["tiers"][2] == {
-        "id": "low",
-        "label": "Low reasoning",
-        "level": "none",
-        "default": "low",
-    }
-    assert client.put(url, json={"tiers": {"low": "lots"}}, headers=headers).status_code == 422
-    assert store.engine_effort_rows == {(FLASH, "tier", "low"): "none"}
-
-
-def test_code_modes_roles_are_a_code_tier_on_the_snapshot(
-    box: tuple[TestClient, FakeSettingsStore, str],
-) -> None:
-    client, store, _ = box
-    app: Any = client.app
-    flash = _flash(client.get("/api/settings/llm").json())
-    code = [t for t in flash["tasks"] if t["tier"] == "code"]
-    # Last, executor first, each with the name the screen shows (no pick to read one from).
-    assert flash["tasks"][-2:] == code
-    assert code == [
-        {
-            "id": "jcode.executor",
-            "tier": "code",
-            "label": "Code mode — executor",
-            "level": None,
-            "fallback": None,
-            "fallback_source": "standard",
-            "effective": None,
-            "applies": False,
-        },
-        {
-            "id": "jcode.planner",
-            "tier": "code",
-            "label": "Code mode — planner",
-            "level": None,
-            "fallback": None,
-            "fallback_source": "standard",
-            "effective": None,
-            "applies": False,
-        },
-    ]
-    # Applies only while Flash-Next serves AND code mode is on.
-    store.values["llm_local_engine_effective"] = "gufo"
-    code = {t["id"]: t for t in _flash(client.get("/api/settings/llm").json())["tasks"]}
-    assert code["jcode.executor"]["applies"] is False
-    app.state.settings.jcode_enabled = True
-    code = {t["id"]: t for t in _flash(client.get("/api/settings/llm").json())["tasks"]}
-    assert code["jcode.executor"]["applies"] is True and code["jcode.planner"]["applies"] is True
-
-
-def test_code_mode_levels_set_by_tier_and_role(
-    box: tuple[TestClient, FakeSettingsStore, str],
-) -> None:
-    client, store, _ = box
-    resp = client.put(f"{_BASE}/tier/code", json={"effort": "low"})
-    assert resp.status_code == 200
-    tasks = {t["id"]: t for t in _flash(resp.json())["tasks"]}
-    assert tasks["jcode.planner"]["fallback"] == "low"
-    assert tasks["jcode.planner"]["fallback_source"] == "tier"
-    resp = client.put(f"{_BASE}/task/jcode.planner", json={"effort": "high"})
-    tasks = {t["id"]: t for t in _flash(resp.json())["tasks"]}
-    planner = tasks["jcode.planner"]
-    assert (planner["level"], planner["effective"]) == ("high", "high")
-    assert tasks["jcode.executor"]["effective"] == "low"
-    resp = client.put(_BASE, json={"tasks": {"jcode.executor": "none", "jcode.planner": None}})
-    assert resp.status_code == 200
-    assert store.engine_effort_rows == {
-        (FLASH, "tier", "code"): "low",
-        (FLASH, "task", "jcode.executor"): "none",
-    }
-    # A level Flash-Next does not take, or a role that does not exist, is still a 422.
-    assert client.put(f"{_BASE}/task/jcode.executor", json={"effort": "xhigh"}).status_code == 422
-    assert client.put(f"{_BASE}/task/jcode.reviewer", json={"effort": "low"}).status_code == 422
+    assert client.put(url, json={"level": "none"}).status_code == 401
+    resp = client.put(url, json={"level": "none"}, headers=headers)
+    assert resp.status_code == 200 and _flash(resp.json())["level"] == "none"
+    assert client.put(url, json={"level": "lots"}, headers=headers).status_code == 422
+    assert store.engine_effort_rows == {(FLASH, "tier", "all"): "none"}

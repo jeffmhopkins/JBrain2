@@ -34,7 +34,7 @@ matter, each of which a test pins:
   read what the browser reached instead of fetching it again — after trying the same
   extraction on it when there is time left, and keeping its answer only if it checks out.
 
-- **Each step thinks briefly.** A step runs at low effort with its thinking capped
+- **Each step thinks briefly.** A step runs at the engine's one level with its thinking capped
   per request (the prompt's `reasoning_budget`, sent by the adapter to llama-server, which
   forces the end of thinking at the cap). Effort "none" for every step made the model wander;
   the cap only cuts the long deliberation, which was always the `finish` decision.
@@ -141,8 +141,9 @@ MAX_STEPS_CEILING = 30
 DEFAULT_WALL_SECONDS = 240.0
 DEFAULT_MAX_PAGES = 12
 DEFAULT_CONCURRENCY = 1
-# A step's model reply is a single tool call; a long thinking trace still has to fit.
-STEP_MAX_TOKENS = 4_096
+# A step's model reply is a single tool call; a full thinking trace at the engine's one level
+# still has to fit.
+STEP_MAX_TOKENS = 8_192
 # The same action this many times is a loop. The third try is refused with a note; the
 # fourth ends the run.
 REPEAT_REFUSE_AT = 3

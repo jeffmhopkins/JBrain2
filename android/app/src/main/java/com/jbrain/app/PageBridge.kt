@@ -9,9 +9,14 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, and open GrowBot's creature in the page's place. Only the box's own origin, and only its
- * main frame; anything else is dropped. */
-class PageBridge(private val web: WebView, private val host: Host, private val creature: (String) -> Unit) {
+ * a file, open GrowBot's creature in the page's place, and start (or recheck) location tracking.
+ * Only the box's own origin, and only its main frame; anything else is dropped. */
+class PageBridge(
+    private val web: WebView,
+    private val host: Host,
+    private val creature: (String) -> Unit,
+    private val trackLocation: () -> Unit,
+) {
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?)
         fun share(title: String?, text: String)
@@ -72,6 +77,7 @@ class PageBridge(private val web: WebView, private val host: Host, private val c
                 saving = null
                 host.saved(ok, name)
             }
+            "location" -> trackLocation()
             "unsaved" -> {
                 reset()
                 host.saved(false, name)
@@ -139,6 +145,7 @@ class PageBridge(private val web: WebView, private val host: Host, private val c
               // Pages let go of a file as soon as they have clicked it; the app reads it a moment later.
               const revoke = URL.revokeObjectURL.bind(URL);
               URL.revokeObjectURL = (url) => { setTimeout(revoke, 60_000, url); };
+              window.__jbrainTrackLocation = () => tell({ do: "location" });
               let last = Promise.resolve();
               window.__jbrainSave = (url, name, type, unnamed) => {
                 if (unnamed && named.url === url) name = named.name;
