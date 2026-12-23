@@ -2947,6 +2947,30 @@ a.devices-primary {
   padding: 10px 16px;
   text-decoration: none;
 }
+/* The app's download, a link (a file) dressed as the list rows' button. */
+.devices-app {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.devices-app .settings-meta {
+  margin: 4px 0 0;
+}
+.devices-app-get {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: inherit;
+  text-decoration: none;
+}
 .devices-msg {
   margin-top: 10px;
 }

@@ -14,6 +14,7 @@ import type {
   MoltbookTurn,
 } from "../api/client";
 import { ApiError, api } from "../api/client";
+import { useGrowBox } from "../growBox";
 import { inertText, isBodylessPost, outboxBody, outboxPreview } from "../moltbookSafe";
 import { safeHref } from "../safeHref";
 
@@ -161,15 +162,7 @@ export function JmoltScreen() {
   // Auto-grow the note box to its content so the owner's own note is never clipped behind an
   // internal scrollbar (a fixed height hid the tail of a long note). Runs on every value change.
   const noteRef = useRef<HTMLTextAreaElement>(null);
-  // Re-measure whenever the value changes (typing, or the load-time seed) even though the
-  // effect body reads only the ref, so noteDraft is an intentional trigger-only dependency.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: noteDraft is a trigger-only dep
-  useEffect(() => {
-    const el = noteRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [noteDraft]);
+  useGrowBox(noteRef, noteDraft);
 
   useEffect(() => {
     let stale = false;

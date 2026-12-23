@@ -35,6 +35,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
@@ -294,8 +295,9 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
                 pairing.confirmed = true
                 notifications().cancel(WORDS_NOTE)
                 val page = page()
-                page.openApp()
                 show(page.web)
+                // Not before it has a size: the app would measure itself against a window of none.
+                page.web.doOnLayout { if (box === page) page.openApp() }
             }
             StartPage.Answer.WAITING -> {
                 pairing.confirmed = false

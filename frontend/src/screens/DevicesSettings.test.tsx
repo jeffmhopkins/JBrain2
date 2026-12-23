@@ -473,7 +473,10 @@ describe("the Android app", () => {
     render(<DevicesSettings />);
     const link = await screen.findByRole("link", { name: "Get the Android app" });
     expect(link).toHaveAttribute("href", "/api/owner-devices/app/jbrain.apk");
-    expect(link.parentElement).toHaveTextContent("version 7 · 15 MB");
+    expect(link.parentElement).toHaveTextContent("Version 7 · 15 MB");
+    // Above the code: the app has to be there before it can scan.
+    const show = screen.getByRole("button", { name: "Show the code for 5 minutes" });
+    expect(link.compareDocumentPosition(show)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("offers itself an update only when the box has a newer one", async () => {
@@ -484,12 +487,12 @@ describe("the Android app", () => {
     unmount();
     inApp(7);
     render(<DevicesSettings />);
-    expect(await screen.findByText("This app is up to date · version 7")).toBeInTheDocument();
+    expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
   });
 
   it("says how to get one when the box has none", async () => {
     fakeBox();
     render(<DevicesSettings />);
-    expect(await screen.findByText(/The box has no app yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/The box has none yet/)).toBeInTheDocument();
   });
 });

@@ -40,20 +40,34 @@ function AppLink() {
   }, []);
   if (app === undefined) return null;
   const mine = appVersion();
-  if (app === null) {
-    return <p className="settings-meta">The box has no app yet. Ops → Update makes one.</p>;
-  }
-  if (mine !== null && mine >= app.version) {
-    return <p className="settings-meta">This app is up to date · version {mine}</p>;
-  }
+  const current = app !== null && mine !== null && mine >= app.version;
   return (
-    <p className="settings-meta">
-      <a className="devices-app" href={APP_URL} download="jbrain.apk">
-        {mine === null ? "Get the Android app" : "Update this app"}
-      </a>{" "}
-      · version {app.version} · {Math.max(1, Math.round(app.size / 1_000_000))} MB
-      {mine !== null && ". It closes when it's done; open it again."}
-    </p>
+    <div className="devices-app">
+      <div className="devices-row-main">
+        <span className="devices-name">Android app</span>
+        <p className="settings-meta">
+          {app === null
+            ? "The box has none yet. Ops → Update makes one."
+            : current
+              ? `Up to date · version ${mine}`
+              : `Version ${app.version} · ${Math.max(1, Math.round(app.size / 1_000_000))} MB`}
+          {app !== null &&
+            !current &&
+            mine !== null &&
+            ". It closes when it's done; open it again."}
+        </p>
+      </div>
+      {app !== null && !current && (
+        <a
+          className="devices-app-get"
+          href={APP_URL}
+          download="jbrain.apk"
+          aria-label={mine === null ? "Get the Android app" : "Update this app"}
+        >
+          {mine === null ? "Get" : "Update"}
+        </a>
+      )}
+    </div>
   );
 }
 
@@ -386,6 +400,8 @@ export function DevicesSettings() {
         ) : (
           <>
             <h2 className="settings-label">Add a phone</h2>
+            {/* First, because the app has to be there before it can scan. */}
+            <AppLink />
             <p className="settings-meta">
               Show a code, then scan it with the JBrain app on your home Wi-Fi.
             </p>
@@ -410,7 +426,6 @@ export function DevicesSettings() {
             <button type="button" className="devices-primary" disabled={showing} onClick={show}>
               {showing ? "Showing it…" : "Show the code for 5 minutes"}
             </button>
-            <AppLink />
           </>
         )}
         {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}

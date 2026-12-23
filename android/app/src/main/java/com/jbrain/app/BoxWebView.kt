@@ -53,6 +53,9 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
+            // The app has its own text size (Settings), which the phone's would multiply; the
+            // browser leaves that one out too.
+            textZoom = 100
             // Tells the page its back key is this app's (frontend/src/useBackGesture.ts), and which
             // version to offer an update to (DevicesSettings.tsx).
             userAgentString = "$userAgentString JBrainOwner/${BuildConfig.VERSION_CODE}"
