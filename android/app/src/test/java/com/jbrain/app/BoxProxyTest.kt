@@ -67,6 +67,19 @@ class BoxProxyTest {
     }
 
     @Test
+    fun `hanging up ends what is open, and the next connection is dialed anew`() {
+        ask("CONNECT box.test:443 HTTP/1.1").use { s ->
+            assertEquals("HTTP/1.1 200 Connection Established", line(s))
+            s.getOutputStream().write("a".toByteArray())
+            assertEquals('a'.code, s.getInputStream().read())
+            proxy.hangUp()
+            assertEquals(-1, s.getInputStream().read())
+        }
+        ask("CONNECT box.test:443 HTTP/1.1").use { s -> assertTrue(line(s).startsWith("HTTP/1.1 200")) }
+        assertEquals(2, dials)
+    }
+
+    @Test
     fun `another app on the phone gets nowhere`() {
         for (password in listOf(null, "", "guess")) {
             ask("CONNECT box.test:443 HTTP/1.1", password).use { s ->

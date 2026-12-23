@@ -290,7 +290,11 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also { box = it }
 
     override fun started(answer: StartPage.Answer, homeAddress: String?) {
-        homeAddress?.let { pairing.homeAddress = it }
+        if (homeAddress != null && homeAddress != pairing.homeAddress) {
+            pairing.homeAddress = homeAddress
+            // The page would otherwise stay on the connection that asked, which may be over IPv6.
+            app.proxy.hangUp()
+        }
         when (answer) {
             StartPage.Answer.IN -> {
                 pairing.confirmed = true
@@ -324,6 +328,8 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             askAgainSoon()
             return
         }
+        // It may be another machine's by now, which would keep the box's other addresses untried.
+        pairing.homeAddress = null
         closePage()
         if (networkRefused()) return showNetworkRefused { signIn() }
         show(

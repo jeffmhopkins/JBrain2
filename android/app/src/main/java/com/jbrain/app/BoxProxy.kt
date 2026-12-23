@@ -9,6 +9,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
@@ -25,6 +26,7 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
      * there are too many the oldest is a stranger's, and that is the one hung up on. */
     private val unknown = ArrayDeque<Socket>()
     private val slots = Semaphore(MAX_CONNECTIONS)
+    private val open: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     val port: Int get() = server.localPort
     val user = "app"
     val password = secret()
@@ -62,6 +64,9 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
         workers.shutdownNow()
     }
 
+    /** Ends every connection to the box, so that the page's next one is dialed anew. */
+    fun hangUp() = open.forEach { runCatching { it.close() } }
+
     private fun serve(client: Socket) {
         val out = client.getOutputStream()
         val head = try {
@@ -92,6 +97,15 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
         } catch (_: IOException) {
             return reply(out, "502 Bad Gateway")
         }
+        open += box
+        try {
+            relay(client, out, box)
+        } finally {
+            open -= box
+        }
+    }
+
+    private fun relay(client: Socket, out: OutputStream, box: Socket) {
         box.use {
             // Streams idle for as long as they like; the page's own keepalives notice a dead one.
             client.soTimeout = 0
