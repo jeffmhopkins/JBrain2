@@ -9,6 +9,9 @@
 //
 // Cast puts a camera live on a TV (W3d, mock docs/mocks/camera-screens/live-cast.html) or casts
 // its still; a camera live on a TV says so on its card, with +5 min and Stop.
+//
+// Motion (CameraMotion.tsx) adds a page per camera for its detection settings, the zone
+// editor, and the event a motion alert opens; its events join Activity as a third kind of row.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -19,9 +22,13 @@ import {
   type CameraStatus,
   type CameraView,
   type CastTv,
+  type DetectionSettings,
+  type MotionCounts,
+  type MotionEvent,
   api,
   generatedImageThumbUrl,
 } from "../api/client";
+import { backLine, buildFeed, byTime, feedFloor, notWatching, todayCounts } from "../cameraMotion";
 import {
   AIM_REFRESH_MS,
   type ActivityFilter,
@@ -37,9 +44,9 @@ import {
   activitySub,
   activityTitle,
   blobBase64,
-  byDay,
   cardLine,
   clock,
+  dayLabel,
   filterActivity,
   liveLine,
   liveSecondsLabel,
@@ -62,18 +69,37 @@ import {
   ClockIcon,
   EyeIcon,
   HomeIcon,
+  MoreIcon,
   MoveIcon,
   PencilIcon,
   PlaceIcon,
   RefreshIcon,
+  SlidersIcon,
   TrashIcon,
   UserIcon,
   WebcamIcon,
+  ZapIcon,
 } from "../components/icons";
 import { useForeground } from "../visibility";
+import {
+  CountsStrip,
+  DetectionPage,
+  DroppedRow,
+  DroppedSheet,
+  EventPage,
+  MotionRow,
+  NotWatching,
+  ZoneEditor,
+} from "./CameraMotion";
 import "./cameras.css";
+import "./cameraMotion.css";
 
 type Tab = "cameras" | "activity";
+/** A page over the tabs: one camera's detection settings or zones, or one motion event. */
+type MotionPage =
+  | { kind: "detection"; id: string }
+  | { kind: "zones"; id: string }
+  | { kind: "event"; id: string };
 
 const NOTICE_MS = 3000;
 const ACTIVITY_PAGE = 50;
@@ -165,10 +191,29 @@ export interface CamerasScreenProps {
   onOpenSession: (sessionId: string) => void;
   onOpenTasks: () => void;
   onOpenSettings: () => void;
+  /** A motion notification's event, to open over the wall (the app hands it once). */
+  openEvent?: string | null;
+  onOpenEventDone?: () => void;
 }
 
-export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: CamerasScreenProps) {
+export function CamerasScreen({
+  onOpenSession,
+  onOpenTasks,
+  onOpenSettings,
+  openEvent = null,
+  onOpenEventDone,
+}: CamerasScreenProps) {
   const [tab, setTab] = useState<Tab>("cameras");
+  // Pages stack: Zones opened from Detection goes back to Detection, not the wall.
+  const [pages, setPages] = useState<MotionPage[]>([]);
+  const page = pages[pages.length - 1] ?? null;
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [dropped, setDropped] = useState<MotionEvent[] | null>(null);
+  const [events, setEvents] = useState<MotionEvent[]>([]);
+  const [eventsMore, setEventsMore] = useState(false);
+  const [counts, setCounts] = useState<MotionCounts | null>(null);
+  const [detection, setDetection] = useState<Record<string, DetectionSettings>>({});
+  const [going, setGoing] = useState<string | null>(null);
   const [cameras, setCameras] = useState<CameraStatus[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activity, setActivity] = useState<CameraActivity[] | null>(null);
@@ -197,6 +242,15 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
   const activityGen = useRef(0);
   const loadActivity = useCallback(async () => {
     const gen = ++activityGen.current;
+    // Motion is its own read: a box without detection running (503) still lists the log.
+    const motion = api
+      .motionEvents({ limit: ACTIVITY_PAGE })
+      .then((rows) => {
+        if (gen !== activityGen.current) return;
+        setEvents(rows);
+        setEventsMore(rows.length === ACTIVITY_PAGE);
+      })
+      .catch(() => {});
     try {
       const rows = await api.cameraActivity({ limit: ACTIVITY_PAGE });
       if (gen !== activityGen.current) return;
@@ -204,6 +258,18 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
       setMore(rows.length === ACTIVITY_PAGE);
     } catch {
       if (gen === activityGen.current) setActivity((a) => a ?? []);
+    }
+    await motion;
+  }, []);
+
+  const countsCamera = useRef<string | null>(null);
+  const loadCounts = useCallback(async (cameraId: string | null) => {
+    countsCamera.current = cameraId;
+    try {
+      const out = await api.motionCounts(cameraId ? { cameraId, days: 1 } : { days: 1 });
+      if (countsCamera.current === cameraId) setCounts(out);
+    } catch {
+      if (countsCamera.current === cameraId) setCounts(null);
     }
   }, []);
 
@@ -219,7 +285,31 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
     void loadCameras();
     void loadActivity();
     void loadLive();
-  }, [loadCameras, loadActivity, loadLive]);
+    void loadCounts(null);
+  }, [loadCameras, loadActivity, loadLive, loadCounts]);
+
+  // Each camera's detection settings, for the card's "Not watching" line: a database read,
+  // not a camera login, so once per screen and after the settings page saves.
+  const camIds = (cameras ?? []).map((c) => c.id).join(",");
+  useEffect(() => {
+    if (!camIds) return;
+    let alive = true;
+    for (const id of camIds.split(",")) {
+      api
+        .motionSettings(id)
+        .then((out) => alive && setDetection((d) => ({ ...d, [id]: out.settings })))
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [camIds]);
+
+  useEffect(() => {
+    if (!openEvent) return;
+    setPages([{ kind: "event", id: openEvent }]);
+    onOpenEventDone?.();
+  }, [openEvent, onOpenEventDone]);
 
   useEffect(() => {
     if (!notice) return;
@@ -230,7 +320,7 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
   // The wall's stills refresh while the wall is what's on screen: not under the Aim sheet
   // (which reads its own camera faster), not on Activity, not with the app in the background.
   const ids = (cameras ?? []).map((c) => c.id).join(",");
-  const wallLive = tab === "cameras" && aimId === null && foreground;
+  const wallLive = tab === "cameras" && page === null && aimId === null && foreground;
   useEffect(() => {
     if (!wallLive || !ids) return;
     const list = ids.split(",");
@@ -274,21 +364,64 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
     await loadCameras(true);
     for (const c of cameras ?? []) void refresh(c.id);
     void loadActivity();
+    void loadCounts(filter.camera);
   }
 
+  // Both lists page back together: only the one whose oldest row is the newer is read, so
+  // rows from the other never land out of order.
   async function loadOlder() {
     const last = activity?.[activity.length - 1];
-    if (!last) return;
+    const lastEvent = events[events.length - 1];
+    const floor = feedFloor(activity ?? [], more, events, eventsMore);
     const gen = activityGen.current;
     try {
-      const rows = await api.cameraActivity({ before: last.created_at, limit: ACTIVITY_PAGE });
-      if (gen !== activityGen.current) return;
-      setActivity((a) => [...(a ?? []), ...rows]);
-      setMore(rows.length === ACTIVITY_PAGE);
+      // Times compare as instants: their text needn't sort (offsets, fraction digits).
+      const reaches = (at: string) => floor === null || byTime(at, floor) >= 0;
+      if (more && last && (!eventsMore || !lastEvent || reaches(last.created_at))) {
+        const rows = await api.cameraActivity({ before: last.created_at, limit: ACTIVITY_PAGE });
+        if (gen !== activityGen.current) return;
+        setActivity((a) => [...(a ?? []), ...rows]);
+        setMore(rows.length === ACTIVITY_PAGE);
+      }
+      if (eventsMore && lastEvent && reaches(lastEvent.created_at)) {
+        const rows = await api.motionEvents({
+          before: lastEvent.created_at,
+          beforeId: lastEvent.id,
+          limit: ACTIVITY_PAGE,
+        });
+        if (gen !== activityGen.current) return;
+        setEvents((e) => [...e, ...rows]);
+        setEventsMore(rows.length === ACTIVITY_PAGE);
+      }
     } catch (e) {
       if (gen !== activityGen.current) return;
       setNotice(`Couldn't load older: ${errorText(e)}`);
     }
+  }
+
+  async function goWatch(c: CameraStatus) {
+    if (!c.watch_view) return;
+    setGoing(c.id);
+    try {
+      const out = await api.moveCamera(c.id, { action: "view", view: c.watch_view });
+      if (!out.ok) setNotice(out.detail);
+      else {
+        placed(c.id, { pan_pct: out.pan_pct, tilt_pct: out.tilt_pct, view: out.view });
+        void refresh(c.id);
+        void loadActivity();
+      }
+    } catch (e) {
+      setNotice(`Couldn't move ${c.name}: ${errorText(e)}`);
+    } finally {
+      setGoing(null);
+    }
+  }
+
+  function openPage(next: MotionPage) {
+    setAimId(null);
+    setMenuId(null);
+    setDropped(null);
+    setPages((p) => [...p, next]);
   }
 
   function placed(id: string, at: Partial<CameraStatus>) {
@@ -297,79 +430,15 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
 
   const aimCam = cameras?.find((c) => c.id === aimId) ?? null;
   const castCam = cameras?.find((c) => c.id === castId) ?? null;
-  const today = (activity ?? []).filter((a) => byDay([a], now)[0]?.day === "Today").length;
+  const menuCam = cameras?.find((c) => c.id === menuId) ?? null;
+  const pageCam = page && page.kind !== "event" ? cameras?.find((c) => c.id === page.id) : null;
+  // Activity's count is today's looks and moves, and the motion that got past the rules.
+  const today =
+    (activity ?? []).filter((a) => dayLabel(a.created_at, now) === "Today").length +
+    events.filter((e) => e.outcome !== "dropped" && dayLabel(e.created_at, now) === "Today").length;
 
-  return (
-    <main className="screen-body cam-screen">
-      <div className="cam-head">
-        <fieldset className="seg-row cam-seg" aria-label="Cameras">
-          {(["cameras", "activity"] as Tab[]).map((t) => {
-            const n = t === "cameras" ? (cameras?.length ?? 0) : today;
-            return (
-              <button
-                key={t}
-                type="button"
-                className={`seg${tab === t ? " seg-on" : ""}`}
-                aria-pressed={tab === t}
-                onClick={() => {
-                  setTab(t);
-                  if (t === "activity") void loadActivity();
-                }}
-              >
-                {t === "cameras" ? "Cameras" : "Activity"}
-                {n > 0 && <span className="seg-n">{n}</span>}
-              </button>
-            );
-          })}
-        </fieldset>
-        <button
-          type="button"
-          className="cam-ibtn"
-          aria-label="Refresh all"
-          onClick={() => void refreshAll()}
-        >
-          <RefreshIcon size={20} />
-        </button>
-      </div>
-
-      {tab === "cameras" ? (
-        <Wall
-          cameras={cameras}
-          loadError={loadError}
-          activity={activity ?? []}
-          stills={stills}
-          failed={failed}
-          loading={loading}
-          now={now}
-          onLook={(id) => void refresh(id)}
-          onAim={setAimId}
-          onCast={(id) => {
-            setCastMode("live");
-            setCastId(id);
-          }}
-          live={live}
-          onMoreLive={(l) => void moreLive(l)}
-          onStopLive={(l) => void stopLive(l)}
-          onOpenSettings={onOpenSettings}
-        />
-      ) : (
-        <ActivityTab
-          cameras={cameras ?? []}
-          rows={activity}
-          filter={filter}
-          onFilter={setFilter}
-          more={more}
-          onOlder={() => void loadOlder()}
-          now={now}
-          onOpen={(a) => {
-            const to = opensTo(a);
-            if (!to) return;
-            if ("session" in to) onOpenSession(to.session);
-            else onOpenTasks();
-          }}
-        />
-      )}
-
+  const sheets = (
+    <>
       {notice && <output className="cam-notice">{notice}</output>}
 
       {aimCam && (
@@ -409,6 +478,165 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
           }}
         />
       )}
+      {menuCam && (
+        <CameraMenu
+          camera={menuCam}
+          settings={detection[menuCam.id] ?? null}
+          onPick={(what) => {
+            setMenuId(null);
+            if (what === "events") {
+              setTab("activity");
+              setFilter({ camera: menuCam.id, who: "events" });
+              void loadCounts(menuCam.id);
+            } else openPage({ kind: what, id: menuCam.id });
+          }}
+          onClose={() => setMenuId(null)}
+        />
+      )}
+      {dropped && (
+        <DroppedSheet
+          events={dropped}
+          onOpen={(e) => openPage({ kind: "event", id: e.id })}
+          onZones={(id) => openPage({ kind: "zones", id })}
+          onClose={() => setDropped(null)}
+        />
+      )}
+    </>
+  );
+
+  if (page) {
+    const back = () => setPages((p) => p.slice(0, -1));
+    return (
+      <main className="screen-body cam-screen">
+        {page.kind === "event" ? (
+          <EventPage
+            eventId={page.id}
+            onBack={back}
+            onOpenSession={onOpenSession}
+            onAim={(id) => {
+              setPages([]);
+              setTab("cameras");
+              setAimId(id);
+            }}
+            onZones={(id) => openPage({ kind: "zones", id })}
+            onNotice={setNotice}
+          />
+        ) : !pageCam ? (
+          <p className="cam-empty">{cameras === null ? "Loading…" : "That camera is gone."}</p>
+        ) : page.kind === "detection" ? (
+          <DetectionPage
+            camera={pageCam}
+            onBack={back}
+            onZones={() => openPage({ kind: "zones", id: pageCam.id })}
+            onNotice={setNotice}
+            onSettings={(s) => setDetection((d) => ({ ...d, [pageCam.id]: s }))}
+          />
+        ) : (
+          <ZoneEditor
+            camera={pageCam}
+            stillUrl={stills[pageCam.id]?.url ?? null}
+            onLook={() => void refresh(pageCam.id)}
+            onGoWatch={() => goWatch(pageCam)}
+            onAim={() => {
+              setPages([]);
+              setAimId(pageCam.id);
+            }}
+            onBack={back}
+            onNotice={setNotice}
+          />
+        )}
+        {sheets}
+      </main>
+    );
+  }
+
+  return (
+    <main className="screen-body cam-screen">
+      <div className="cam-head">
+        <fieldset className="seg-row cam-seg" aria-label="Cameras">
+          {(["cameras", "activity"] as Tab[]).map((t) => {
+            const n = t === "cameras" ? (cameras?.length ?? 0) : today;
+            return (
+              <button
+                key={t}
+                type="button"
+                className={`seg${tab === t ? " seg-on" : ""}`}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  if (t === "activity") {
+                    void loadActivity();
+                    void loadCounts(filter.camera);
+                  }
+                }}
+              >
+                {t === "cameras" ? "Cameras" : "Activity"}
+                {n > 0 && <span className="seg-n">{n}</span>}
+              </button>
+            );
+          })}
+        </fieldset>
+        <button
+          type="button"
+          className="cam-ibtn"
+          aria-label="Refresh all"
+          onClick={() => void refreshAll()}
+        >
+          <RefreshIcon size={20} />
+        </button>
+      </div>
+
+      {tab === "cameras" ? (
+        <Wall
+          cameras={cameras}
+          loadError={loadError}
+          activity={activity ?? []}
+          stills={stills}
+          failed={failed}
+          loading={loading}
+          now={now}
+          detection={detection}
+          going={going}
+          onLook={(id) => void refresh(id)}
+          onAim={setAimId}
+          onCast={(id) => {
+            setCastMode("live");
+            setCastId(id);
+          }}
+          live={live}
+          onMoreLive={(l) => void moreLive(l)}
+          onStopLive={(l) => void stopLive(l)}
+          onMenu={setMenuId}
+          onGoWatch={(c) => void goWatch(c)}
+          onOpenSettings={onOpenSettings}
+        />
+      ) : (
+        <ActivityTab
+          cameras={cameras ?? []}
+          rows={activity}
+          events={events}
+          counts={counts}
+          filter={filter}
+          onFilter={(f) => {
+            if (f.camera !== filter.camera) void loadCounts(f.camera);
+            setFilter(f);
+          }}
+          more={more}
+          eventsMore={eventsMore}
+          onOlder={() => void loadOlder()}
+          now={now}
+          onOpen={(a) => {
+            const to = opensTo(a);
+            if (!to) return;
+            if ("session" in to) onOpenSession(to.session);
+            else onOpenTasks();
+          }}
+          onOpenEvent={(e) => openPage({ kind: "event", id: e.id })}
+          onOpenDropped={setDropped}
+        />
+      )}
+
+      {sheets}
     </main>
   );
 }
@@ -468,12 +696,16 @@ function Wall({
   failed,
   loading,
   now,
+  detection,
+  going,
   onLook,
   onAim,
   onCast,
   live,
   onMoreLive,
   onStopLive,
+  onMenu,
+  onGoWatch,
   onOpenSettings,
 }: {
   cameras: CameraStatus[] | null;
@@ -483,12 +715,16 @@ function Wall({
   failed: Record<string, string>;
   loading: Set<string>;
   now: number;
+  detection: Record<string, DetectionSettings>;
+  going: string | null;
   onLook: (id: string) => void;
   onAim: (id: string) => void;
   onCast: (id: string) => void;
   live: CameraLiveCast[];
   onMoreLive: (l: CameraLiveCast) => void;
   onStopLive: (l: CameraLiveCast) => void;
+  onMenu: (id: string) => void;
+  onGoWatch: (c: CameraStatus) => void;
   onOpenSettings: () => void;
 }) {
   const settings = (
@@ -523,6 +759,8 @@ function Wall({
         const why = failed[c.id] ?? null;
         const line = cardLine(activity, c.id);
         const onTv = live.find((l) => l.camera_id === c.id) ?? null;
+        const settings = detection[c.id];
+        const away = settings && notWatching(c, settings) && !why;
         return (
           <section key={c.id} className="cam-card" aria-label={c.name}>
             <Picture
@@ -591,7 +829,22 @@ function Wall({
                   </button>
                 </>
               )}
+              <button
+                type="button"
+                className="cam-ibtn"
+                aria-label={`More for ${c.name}`}
+                onClick={() => onMenu(c.id)}
+              >
+                <MoreIcon size={20} />
+              </button>
             </div>
+            {away && settings && (
+              <NotWatching
+                line={`At ${c.view ?? `pan ${Math.round(c.pan_pct ?? 0)}`}, so alerts are paused. ${backLine(c, settings, activity, now)}.`}
+                going={going === c.id}
+                onGoBack={() => onGoWatch(c)}
+              />
+            )}
           </section>
         );
       })}
@@ -612,90 +865,172 @@ function WhoIcon({ who }: { who: Who }) {
   return <BotIcon size={14} />;
 }
 
-// What Activity lists is the camera log (looks and moves). Motion events (W3b) are a third
-// kind of row: they merge into `rows` by time, take an Events chip beside the who chips, and
-// open the event rather than a chat.
+// Activity is the camera log (looks and moves) and motion events, merged by time. Dropped
+// motion next to each other folds into one row; the Events chip shows motion alone, a who chip
+// the log alone, and today's counts head the list whenever motion is in it.
 function ActivityTab({
   cameras,
   rows,
+  events,
+  counts,
   filter,
   onFilter,
   more,
+  eventsMore,
   onOlder,
   now,
   onOpen,
+  onOpenEvent,
+  onOpenDropped,
 }: {
   cameras: CameraStatus[];
   rows: CameraActivity[] | null;
+  events: MotionEvent[];
+  counts: MotionCounts | null;
   filter: ActivityFilter;
   onFilter: (f: ActivityFilter) => void;
   more: boolean;
+  eventsMore: boolean;
   onOlder: () => void;
   now: number;
   onOpen: (a: CameraActivity) => void;
+  onOpenEvent: (e: MotionEvent) => void;
+  onOpenDropped: (events: MotionEvent[]) => void;
 }) {
-  const shown = filterActivity(rows ?? [], filter);
+  const withEvents = filter.who === null || filter.who === "events";
+  const floor = feedFloor(rows ?? [], more, events, eventsMore);
+  const kept = <T extends { created_at: string }>(list: readonly T[]) =>
+    floor === null ? list : list.filter((r) => byTime(r.created_at, floor) >= 0);
+  const shownRows = kept(filterActivity(rows ?? [], filter));
+  const shownEvents = withEvents
+    ? kept(events.filter((e) => filter.camera === null || e.camera_id === filter.camera))
+    : [];
+  const feed = buildFeed(shownRows, shownEvents, now);
   const all = filter.camera === null && filter.who === null;
+  const chip = (key: string, label: React.ReactNode, on: boolean, next: ActivityFilter) => (
+    <button
+      key={key}
+      type="button"
+      className={`cam-chip${on ? " on" : ""}`}
+      aria-pressed={on}
+      onClick={() => onFilter(next)}
+    >
+      {label}
+    </button>
+  );
   return (
     <>
       <div className="cam-chips" role="toolbar" aria-label="Filter activity">
-        <button
-          type="button"
-          className={`cam-chip${all ? " on" : ""}`}
-          aria-pressed={all}
-          onClick={() => onFilter(NO_FILTER)}
-        >
-          All
-        </button>
-        {cameras.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`cam-chip${filter.camera === c.id ? " on" : ""}`}
-            aria-pressed={filter.camera === c.id}
-            onClick={() => onFilter({ ...filter, camera: filter.camera === c.id ? null : c.id })}
-          >
-            {c.name}
-          </button>
-        ))}
-        {WHO_CHIPS.map(({ who, label }) => (
-          <button
-            key={who}
-            type="button"
-            className={`cam-chip${filter.who === who ? " on" : ""}`}
-            aria-pressed={filter.who === who}
-            onClick={() => onFilter({ ...filter, who: filter.who === who ? null : who })}
-          >
-            {label}
-          </button>
-        ))}
+        {chip("all", "All", all, NO_FILTER)}
+        {cameras.map((c) =>
+          chip(c.id, c.name, filter.camera === c.id, {
+            ...filter,
+            camera: filter.camera === c.id ? null : c.id,
+          }),
+        )}
+        {chip(
+          "events",
+          <>
+            <ZapIcon size={14} />
+            Events
+          </>,
+          filter.who === "events",
+          { ...filter, who: filter.who === "events" ? null : "events" },
+        )}
+        {WHO_CHIPS.map(({ who, label }) =>
+          chip(who, label, filter.who === who, {
+            ...filter,
+            who: filter.who === who ? null : who,
+          }),
+        )}
       </div>
+      {withEvents && counts && <CountsStrip counts={todayCounts(counts, now)} />}
       {rows === null ? (
         <p className="cam-empty">Loading…</p>
-      ) : shown.length === 0 ? (
+      ) : feed.length === 0 ? (
         <p className="cam-empty">
-          {rows.length === 0
-            ? "Nothing yet. When jerv, a task or you look or move a camera, it shows here."
+          {rows.length === 0 && events.length === 0
+            ? "Nothing yet. When jerv, a task or you look or move a camera, or a camera sees motion, it shows here."
             : "Nothing matches."}
         </p>
       ) : (
-        byDay(shown, now).map((g) => (
+        feed.map((g) => (
           <section key={g.day} className="cam-day">
             <h3 className="cam-sec">{g.day}</h3>
             <div className="cam-card cam-list">
-              {g.rows.map((a) => (
-                <ActivityRow key={a.id} a={a} onOpen={onOpen} />
-              ))}
+              {g.items.map((item) =>
+                item.kind === "activity" ? (
+                  <ActivityRow key={item.key} a={item.a} onOpen={onOpen} />
+                ) : item.kind === "event" ? (
+                  <MotionRow key={item.key} e={item.e} onOpen={onOpenEvent} />
+                ) : (
+                  <DroppedRow key={item.key} events={item.events} onOpen={onOpenDropped} />
+                ),
+              )}
             </div>
           </section>
         ))
       )}
-      {more && (
+      {(more || eventsMore) && (
         <button type="button" className="cam-btn block" onClick={onOlder}>
           Show older
         </button>
       )}
     </>
+  );
+}
+
+type MenuPick = "detection" | "zones" | "events";
+
+/** The card's ⋯: the camera's motion pages. */
+function CameraMenu({
+  camera,
+  settings,
+  onPick,
+  onClose,
+}: {
+  camera: CameraStatus;
+  settings: DetectionSettings | null;
+  onPick: (what: MenuPick) => void;
+  onClose: () => void;
+}) {
+  const items: { what: MenuPick; label: string; sub: string; icon: React.ReactNode }[] = [
+    {
+      what: "detection",
+      label: "Detection settings",
+      sub: settings ? (settings.enabled ? "On" : "Off") : "Motion alerts, quiet hours, limits",
+      icon: <SlidersIcon size={20} />,
+    },
+    {
+      what: "zones",
+      label: "Zones",
+      sub: camera.watch_view ? `Drawn on ${camera.watch_view}` : "Needs a watch view first",
+      icon: <EyeIcon size={20} />,
+    },
+    {
+      what: "events",
+      label: "Motion events",
+      sub: `What ${camera.name} noticed`,
+      icon: <ZapIcon size={20} />,
+    },
+  ];
+  return (
+    <Sheet title={camera.name} onClose={onClose}>
+      <div className="cam-card cam-list">
+        {items.map((i) => (
+          <button key={i.what} type="button" className="cam-tv" onClick={() => onPick(i.what)}>
+            <span className="cam-menu-ico" aria-hidden="true">
+              {i.icon}
+            </span>
+            <span className="cam-grow">
+              <span className="cam-tv-name">{i.label}</span>
+              <span className="cam-faint">{i.sub}</span>
+            </span>
+            <ChevronRightIcon size={18} />
+          </button>
+        ))}
+      </div>
+    </Sheet>
   );
 }
 

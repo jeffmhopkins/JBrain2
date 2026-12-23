@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
+import { notificationTarget } from "./cameraMotion";
 import { type CardNav, climb, openFrom, pickTile } from "./cardNav";
 import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
@@ -14,6 +15,7 @@ import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
 import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
+import { useNotificationLinks } from "./notificationLinks";
 import { SEND_PATH } from "./panelNotice";
 import { loadPublicOrigin } from "./publicOrigin";
 import { AlarmsScreen } from "./screens/AlarmsScreen";
@@ -290,6 +292,28 @@ export function App() {
       .then((principal) => setSession({ status: "in", principal }))
       .catch(() => setSession({ status: "anonymous" }));
   }, []);
+
+  // A tapped notification: a motion alert opens its event over the camera wall, a woken
+  // jerv's line its Camera alerts chat. It arrives as the page's address on a cold start
+  // (`?notify=camera_motion&ref=<event>`) or through `window.__jbrainNotification` from a host
+  // that is already showing the app; either is handled once signed in.
+  const [cameraEvent, setCameraEvent] = useState<string | null>(null);
+  const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
+  const openNotification = useRef<(kind: string, ref: string) => boolean>(() => false);
+  openNotification.current = (kind, ref) => {
+    const to = notificationTarget(kind, ref);
+    if (!to) return false;
+    setSessionBackTo(null);
+    if ("event" in to) {
+      setCameraEvent(to.event);
+      applyNav({ card: "cameras", trail: [], launcher: false });
+    } else {
+      dropToHome();
+      setOpenSession({ id: to.session, agent: "jerv" });
+    }
+    return true;
+  };
+  useNotificationLinks(session.status === "in", openNotification);
 
   // The public address share links start with; owner-only, so a member session skips it.
   const isOwner = session.status === "in" && session.principal.kind === "owner";
@@ -790,6 +814,8 @@ export function App() {
             )}
             {card === "cameras" && (
               <CamerasScreen
+                openEvent={cameraEvent}
+                onOpenEventDone={clearCameraEvent}
                 onOpenSession={(sessionId) => {
                   // Only jerv steers the cameras, so every chat in the log is jerv's.
                   dropToHome();
