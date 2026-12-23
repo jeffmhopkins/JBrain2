@@ -2294,12 +2294,14 @@ opens a `SettingSheet` that holds the choices, with what the current one means u
 name with **Rename**, the agent, *started* and the turn count, and *Memory used* (the composer
 meter's figure over a thin accent bar). Then, under sentence-case headings (`.cp-sec`, no caps):
 **What <agent> can do here**: on a jerv chat **Future tasks** ("Future tasks in the chat", its value
-*N set · When you ask*), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
+*N set · 1 needs your OK · When you ask*), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
 ("Past chats in the chat"; *Ask each time · Always allow · Never* wherever jerv could ask), on a
-root jerv chat **Shared pads** ("Shared pads") and **Cameras** (once it has any), and **Can read**
+root jerv chat **Shared pads** ("Shared pads") and, once it has any and isn't archived, **Cameras**
+(*1 of 2 on*, or *Mic on · 38 min left* while it holds a camera's mic and speaker), and **Can read**
 (the read-scope sheet, only for an agent that reads the knowledge base); **Who can see it**:
-**Public link** (the share sheet) and **Other chats can search this**; **Housekeeping**: **Keep this
-chat** (*Forever* · 1 year · 90 · 30 · 7 days from the last message; once a limit is set, *Archive
+**Public link** (the share sheet, which says a link stops the chat searching past chats) and
+**Other chats can search this**; **Housekeeping**: **Keep this
+chat** (its row reads *30 days · archives Jan 5*; *Forever* · 1 year · 90 · 30 · 7 days from the last message; once a limit is set, *Archive
 it* · *Delete it*, the delete choice rose when on, and when it acts next under the pick). A card
 whose rows all have nothing to show hides with its heading. Then **Archive now** and **Delete chat**,
 which asks for a second tap. The choices are `PickOne` bars ("Pick-one control"), *Delete it* tinted

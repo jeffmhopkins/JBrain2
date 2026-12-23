@@ -157,6 +157,7 @@ export function SharedPadsSection({
       <SettingRow
         title="Shared pads"
         value={st.on ? `On · ${using} in use` : "Off"}
+        changed={st.on}
         onOpen={() => setOpen(true)}
       />
       {open && (

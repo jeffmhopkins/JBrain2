@@ -621,6 +621,18 @@ const POLICY_VALUE: Record<FutureTasksPolicy, string> = {
   never: "Never",
 };
 
+/** The row's value: how many are set, any still waiting on the owner, then the pick. */
+function rowValue(list: ChatReminder[], policy: FutureTasksPolicy): string {
+  const waiting = list.filter((r) => r.awaiting_approval).length;
+  return [
+    list.length ? `${list.length} set` : "",
+    waiting ? `${waiting} ${waiting === 1 ? "needs" : "need"} your OK` : "",
+    POLICY_VALUE[policy],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** The Settings tab's *Future tasks* row (mock G): its sheet holds this chat's future tasks with
  * cancel, who may book them, and whether they show on Tasks. Shown for jerv chats only. */
 export function FutureTasksSection({
@@ -672,7 +684,7 @@ export function FutureTasksSection({
     <>
       <SettingRow
         title="Future tasks"
-        value={list.length ? `${list.length} set · ${POLICY_VALUE[policy]}` : POLICY_VALUE[policy]}
+        value={rowValue(list, policy)}
         changed={policy !== "yes"}
         onOpen={() => setOpen(true)}
       />

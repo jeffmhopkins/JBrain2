@@ -2,9 +2,9 @@
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
 // rail and the composer (name, read scope, public link, reasoning, past-chat search,
 // archive, delete) as one line per setting whose sheet holds its choices (owner's pick A of
-// docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this chat started, and under
-// Other chats the messages it sent other chats (↗) or was sent (↙) (option A,
-// docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
+// docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
+// chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
+// (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
 // makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -303,7 +303,7 @@ function ChatSettings({
           <SettingRow
             title="Search your past chats"
             value={pastValue(chat, pastChats)}
-            changed={chat.past_chats_never === true || chat.past_chats_allowed === true}
+            changed={pastValue(chat, pastChats) !== "Asks first"}
             onOpen={() => setSheet("search")}
           />
         )}
@@ -346,9 +346,9 @@ function ChatSettings({
             <SettingRow
               title="Keep this chat"
               value={
-                action === "delete" && days !== null
-                  ? `${keepLabel(days)}, then delete`
-                  : keepLabel(days)
+                days === null
+                  ? "Forever"
+                  : `${keepLabel(days)} · ${nextLapse(chat, days, action).toLowerCase()}`
               }
               onOpen={() => setSheet("keep")}
             />
@@ -496,6 +496,11 @@ function ChatSettings({
       {sharing && (
         <ChatShareSheet
           session={chat}
+          note={
+            pastChats && !chat.shared
+              ? "Turning it on stops this chat searching past chats."
+              : undefined
+          }
           onClose={() => setSharing(false)}
           onChanged={fb.reloadSessions}
         />

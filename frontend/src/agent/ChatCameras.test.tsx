@@ -54,8 +54,16 @@ async function setup(state: ChatCameras = cams()) {
 
 describe("a chat's cameras", () => {
   it("says on its row how many cameras skip the ask", async () => {
-    render(<ChatCamerasSection chatId="c" load={async () => cams()} />);
+    const quiet = cams();
+    quiet.cameras = quiet.cameras.map((c) => ({ ...c, talk_until: null }));
+    render(<ChatCamerasSection chatId="c" load={async () => quiet} />);
     expect(await screen.findByRole("button", { name: /^Cameras/ })).toHaveTextContent("1 of 2 on");
+  });
+
+  it("says on its row when this chat holds a camera's mic", async () => {
+    render(<ChatCamerasSection chatId="c" load={async () => cams()} now={() => NOW} />);
+    const row = await screen.findByRole("button", { name: /^Cameras/ });
+    expect(row).toHaveTextContent("Mic on · 38 min left");
   });
 
   it("shows a switch per camera, by name, and who holds the mic", async () => {

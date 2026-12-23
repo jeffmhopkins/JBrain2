@@ -42058,6 +42058,11 @@ button.lyc-pill {
 .fb-shell .cp-sec:has(+ .cp-group:empty) {
   display: none;
 }
+/* A setting's sheet renders in place, right after its row: its full-screen scrim is no row and
+   takes no divider. */
+.fb-shell .cp-group > .sheet-scrim {
+  border-top: 0;
+}
 /* One line per setting (agent/SettingRow.tsx): its name, its value, a chevron to its sheet. */
 .fb-shell .cp-line {
   cursor: pointer;

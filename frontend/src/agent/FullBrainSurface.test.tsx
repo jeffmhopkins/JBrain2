@@ -4467,7 +4467,7 @@ describe("FullBrainSurface", () => {
     );
     expect(within(panel).getByText(/Deletes \w/)).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: /^Keep this chat/ })).toHaveTextContent(
-      "30 days, then delete",
+      /30 days · deletes /,
     );
 
     setSessionPolicy.mockRejectedValueOnce(new Error("422"));
