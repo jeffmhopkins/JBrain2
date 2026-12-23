@@ -412,7 +412,9 @@ transitions emit workflow events).
   copies of a growing video library (249 GB, 2026-12-21). An **update's** backup is the
   dump and the pairing keys (`db-only`, which restore treats like `none`) unless the newest attachment
   backup (manifest or old tarball) is over 36 h old. The first store backup copies every
-  attachment once (~40 GB, uncompressed) while the old tarballs age out. Uploads still
+  attachment once (~40 GB, uncompressed) while the old tarballs age out. A backup that
+  copied anything drops the page cache when it ends (an update does that itself), because
+  the api counts cache as used memory. Uploads still
   under their `.tmp` names are skipped, and a failed attachment sync keeps the dump as
   `db-only` rather than lose it, and fails the backup (so reset and import stop before
   wiping the volume) except for an update's. One backup or restore runs at a time
