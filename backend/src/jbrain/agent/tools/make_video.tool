@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,10 +14,10 @@ params:
       description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
     params:
       type: object
-      description: "The recipe's options, all optional. slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse, seconds. title_card: title, subtitle, background, style. lyrics: lines. spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps. Leave it out for the defaults."
+      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Leave it out for the defaults."
     draft_id:
       type: string
-      description: A draft_id check_video or read_video gave in this chat, to render that page as it now stands.
+      description: A draft_id check_video or read_video gave in this chat (its first 8+ characters are enough), to render that page as it now stands.
     aspect:
       type: string
       description: "For a recipe: landscape (16:9, the default), portrait (9:16) or square. A draft renders at the size its page declares."
@@ -37,13 +37,13 @@ Render a video on the owner's box and show it in the chat as a player card. It u
 pictures, clips, track and narration `video_assets` gathered in this chat.
 
 For photos and a track, call `video_assets` and then `make_video` with
-`recipe="slideshow"`: it runs the track's length (60 s with no track, at most 3 minutes),
-cuts on the bar when the beat is clear, and shows the pictures in the order given. Don't ask
+`recipe="slideshow"`: it runs the track's length (60 s with no track; on its own it stops at
+3 minutes, and `seconds` sets up to 15), cuts on the bar when the beat is clear, and shows the pictures in the order given. Don't ask
 the owner about settings first; the defaults are chosen for that.
 
 For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
-page itself. A render takes about a second for every 2-3 seconds of 1080p video, a draft
-about 40% of that. For a video over a minute or so, render `quality="draft"` first so the
+page itself. A 1080p render takes about 1.3 s per second of video, a draft about 40% of
+that. A video runs at most 15 minutes. For a video over a minute or so, render `quality="draft"` first so the
 owner can watch it and ask for changes; the full render comes from the card's Render full
 quality, or make_video again once they approve. The tool returns as soon as it starts: the
 card follows the render and becomes the player, and the owner is notified when it is done.

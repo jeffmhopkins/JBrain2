@@ -24,6 +24,7 @@ from PIL import Image
 from jbrain.agent import videomaketools
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.videomaketools import _NO_DRAFT as NO_DRAFT
 from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
@@ -71,6 +72,11 @@ def _png() -> bytes:
     return out.getvalue()
 
 
+def row_id(rig: Any) -> uuid.UUID:
+    (row,) = rig.videos.rows.values()
+    return row.id
+
+
 class Assets(FakeAssets):
     async def save(self, session: Any, chat: uuid.UUID, manifest: dict[str, Any]) -> VideoAssets:
         return self.add(manifest, chat=chat)
@@ -108,6 +114,12 @@ class Drafts(FakeDrafts):
         if manifest_id is not None:
             row.manifest_id = manifest_id
         return row
+
+    async def in_chat(
+        self, session: Any, agent_session_id: uuid.UUID, *, limit: int
+    ) -> list[VideoDraft]:
+        rows = [r for r in self.rows.values() if r.agent_session_id == agent_session_id]
+        return rows[::-1][:limit]
 
 
 @dataclass
@@ -362,8 +374,60 @@ async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     assert row.recipe is None and row.title == "Mine" and row.html_sha256 == sha
 
     refused = await rig.call("make_video", {"draft_id": str(theirs.id)})
-    assert refused == "The video could not be started: the chat's video draft is gone."
+    assert refused == NO_DRAFT
     assert len(rig.videos.rows) == 1
+
+
+async def test_a_draft_is_found_by_a_unique_prefix_and_an_ambiguous_one_is_refused() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    one = rig.drafts.add(sha)
+    rig.sidecar.scripts.append(_done())
+    _, out = await rig.render({"draft_id": str(one.id)[:8]})
+    assert out.startswith("Video made and shown")
+    edited = await rig.call(
+        "check_video", {"draft_id": str(one.id)[:10], "edits": [{"find": "two", "replace": "2"}]}
+    )
+    assert edited.startswith(f"Draft {one.id} stored.") and one.rounds == 1
+    twin = rig.drafts.add(sha)
+    rig.drafts.rows.pop(twin.id)
+    twin.id = uuid.UUID(str(one.id)[:8] + str(twin.id)[8:])
+    rig.drafts.rows[twin.id] = twin
+    ambiguous = await rig.call("make_video", {"draft_id": str(one.id)[:8]})
+    assert ambiguous == f"2 drafts in this chat start {str(one.id)[:8]}; give more of the id."
+
+
+async def test_what_next_after_a_render_fits_how_it_was_made(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append(_done())
+    _, recipe = await rig.render({"recipe": "slideshow"})
+    assert "make_video recipe=slideshow again with other params" in recipe
+    sha = await rig.blobs.put(PAGE.encode())
+    rig.sidecar.scripts.append(_done())
+    _, page = await rig.render({"draft_id": str(rig.drafts.add(sha).id)})
+    assert "read_video gives a draft to edit." in page and "other params" not in page
+
+
+async def test_a_failed_page_names_its_draft_to_check() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    draft = rig.drafts.add(sha)
+    rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
+    _, out = await rig.render({"draft_id": str(draft.id)})
+    assert f"Its page is draft_id {draft.id}: check_video it" in out
+    assert "use a recipe" not in out
+
+
+@pytest.mark.parametrize(("quality", "says"), [("standard", "1.3 s"), ("draft", "0.45 s")])
+async def test_the_render_time_estimate_follows_the_quality(
+    recipe_calls: list, quality: str, says: str
+) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 1, "total": 900}])
+    out = await rig.call("make_video", {"recipe": "slideshow", "quality": quality})
+    assert f"about {says} for every second of video at {quality} quality" in out
+    assert "2-3 seconds" not in out
+    await rig.service.close()
 
 
 async def test_make_video_returns_as_soon_as_the_render_starts(recipe_calls: list) -> None:
@@ -531,6 +595,8 @@ async def test_stop_video_leaves_a_finished_video_and_another_chats_alone() -> N
     done = rig.videos.add(status="ready", blob_sha256="b" * 64)
     out = await rig.call("stop_video", {"video_id": str(done.id)})
     assert "had already finished" in out and done.status == "ready"
+    # The card has no delete: the model must not send the owner looking for one.
+    assert "no delete button" in out and "delete it from" not in out
     theirs = rig.videos.add(agent_session_id=OTHER_CHAT)
     miss = "No video with that id is in this chat."
     assert await rig.call("stop_video", {"video_id": str(theirs.id)}) == miss
@@ -559,8 +625,10 @@ async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> Non
     rig = _rig()
     rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
     _, out = await rig.render({"recipe": "slideshow"})
-    assert out.startswith("The video failed: the renderer could not make this video.")
-    assert "check_video" in out
+    assert out.startswith(f"Video {row_id(rig)} failed: the renderer could not make this video.")
+    # A recipe's fix is new params, not a page to lint.
+    assert "make_video recipe=slideshow again" in out
+    assert "check_video" not in out and "use a recipe" not in out
     assert isinstance(out, ToolOutput) and out.result_brief == "failed"
 
 
@@ -574,7 +642,7 @@ async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> Non
         ({"recipe": "slideshow", "quality": "4k"}, "quality must be"),
         ({"recipe": "slideshow", "params": "{nope"}, "params must be an object"),
         ({"recipe": "slideshow", "params": [1]}, "params must be an object"),
-        ({"draft_id": "abc"}, "draft_id must be the full id"),
+        ({"draft_id": "abc"}, "or its first 8+ characters"),
         ({"recipe": "slideshow", "params": {"bad": True}}, "bad is not a slideshow option"),
     ],
 )
@@ -756,7 +824,7 @@ async def test_another_chats_draft_is_a_miss() -> None:
     out = await rig.call(
         "check_video", {"draft_id": str(draft.id), "edits": [{"find": "two", "replace": "x"}]}
     )
-    assert out == "No draft with that id is in this chat."
+    assert out == NO_DRAFT
     assert draft.rounds == 0
 
 
@@ -784,7 +852,7 @@ async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> N
         ({"html": PAGE, "edits": [{"find": "a", "replace": "b"}]}, "edits go with a draft_id"),
         ({"html": "   "}, "html must be the page's text"),
         ({"html": "x" * (2 * 1024 * 1024 + 1)}, "over 2 MB"),
-        ({"draft_id": "nope"}, "draft_id must be the full id"),
+        ({"draft_id": "nope"}, "or its first 8+ characters"),
         ({"recipe": "slideshow", "aspect": "tall"}, "aspect must be"),
     ],
 )
@@ -801,6 +869,13 @@ async def test_check_video_failures_on_the_way_are_sentences() -> None:
     remote = await rig.call("check_video", {"html": PAGE + '<img src="https://x.test/a.png">'})
     assert "cannot become a video yet: the page references the internet" in remote
     rig.sidecar.lint_status = 500
+    assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
+    # A refusal of the project is no hiccup: its words come through, with no retry hint.
+    rig.sidecar.lint_status = 413
+    refused = await rig.call("check_video", {"html": PAGE})
+    assert "The renderer refused it: lint broke." in refused and "try again" not in refused
+    # The api's own credentials turned away are no fault of the page.
+    rig.sidecar.lint_status = 403
     assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
     rig.sidecar.lint_status = 200
     bad_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
@@ -900,6 +975,9 @@ def test_edits_and_durations() -> None:
     assert declared_duration(PAGE) == 12.0
     assert declared_duration('<div data-duration="3.5" data-composition-id="m">') == 3.5
     assert declared_duration("<div>") is None
+    # Every quoting HTML allows, as the sidecar and the browser accept them.
+    assert declared_duration("<div data-composition-id='m' data-duration='7'>") == 7.0
+    assert declared_duration("<div data-composition-id=m data-duration=8>") == 8.0
 
 
 # ---- no per-chat bound -----------------------------------------------------------------------

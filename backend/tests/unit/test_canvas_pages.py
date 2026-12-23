@@ -778,3 +778,23 @@ async def test_a_show_whose_ops_all_failed_is_not_held(monkeypatch) -> None:
         {"canvas_id": canvas_id, "ops": [{"op": "resize", "w": 10}], "show": True}, ctx
     )
     assert "Not shown yet" not in out and len(persisted) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_look_box_in_the_gutter_reads_as_the_content_box_corner(monkeypatch) -> None:
+    # The read covers the whole page, gutter included; a box there restated as a negative
+    # position only bought a clamp note on the next op.
+    class _Boxing:
+        async def effective_spec(self, task: str, strength=None, spec_override=None):
+            return "local", "qwen3.8-flash-next-gufo"
+
+        async def complete(self, task: str, **kw: Any) -> Any:
+            return type("R", (), {"text": '[{"bbox_2d": [0, 0, 500, 500], "label": "title"}]'})()
+
+    canvas, _r, _p = _build(monkeypatch, router=_Boxing())
+    placed = {**_card(), "x": 0, "y": 0, "w": 200, "h": 100}
+    out = await canvas(
+        {"height": 900, "width": 1200, "pad": 20, "ops": [placed], "look": "where is it?"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=6)),
+    )
+    assert "title x=0 y=0 w=600 h=450" in out

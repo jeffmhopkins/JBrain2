@@ -2218,6 +2218,45 @@ export interface DetectionSettings {
   /** A person in a watch zone casts this camera live to `cast_tvs`, with no card (W3e). */
   cast_live: boolean;
   cast_tvs: string[];
+  /** Hear knocks, the doorbell and speech at the door (DOOR_TALK_PLAN.md A2). Keeps nothing. */
+  listen?: boolean;
+  /** The door agent answers an alert from a zone that asks it to, after `answer_wait_s`. */
+  answer_door?: boolean;
+  answer_wait_s?: number;
+}
+
+/** What the front-door screen opens on (GET /api/cameras/{id}/door, DOOR_TALK_PLAN.md A4). */
+export interface DoorState {
+  /** The door agent will answer an alert unless the owner chooses first. */
+  waiting: boolean;
+  /** Seconds until it does; null with nothing waiting. */
+  answers_in_s: number | null;
+  /** The conversation running on the camera now. */
+  talk_id: string | null;
+}
+
+export interface DoorLine {
+  /** "visitor", "jerv" or "owner". */
+  who: string;
+  text: string;
+}
+
+export interface DoorTalk {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  event_id: string | null;
+  started_by: string;
+  live: boolean;
+  /** The owner is talking themselves. */
+  taken_over: boolean;
+  end_reason: string;
+  summary: string;
+  lines: DoorLine[];
+  /** Seconds of recording, once it has ended with one. */
+  audio_s: number | null;
+  created_at: string;
+  ended_at: string | null;
 }
 
 export interface MotionSettingsOut {
@@ -8561,6 +8600,81 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proposal_id: proposalId, minutes }),
     });
+  },
+
+  // A conversation at the door (DOOR_TALK_PLAN.md A4): what is waiting or running on a camera,
+  // starting one (jerv answering, or the owner talking), switching who talks, and the past ones.
+  async doorState(cameraId: string): Promise<DoorState> {
+    const response = await request(`/api/cameras/${encodeURIComponent(cameraId)}/door`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as DoorState;
+  },
+
+  async startDoorTalk(
+    cameraId: string,
+    body: { mode: "jerv" | "owner"; event_id?: string | null },
+  ): Promise<DoorTalk> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(cameraId)}/door`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as DoorTalk;
+  },
+
+  /** Don't answer: the waiting answer is not given. */
+  async holdDoor(cameraId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(cameraId)}/door/hold`, { method: "POST" });
+  },
+
+  async doorTalks(opts: { cameraId?: string; limit?: number } = {}): Promise<DoorTalk[]> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/door-talks${qs ? `?${qs}` : ""}`, {
+      cache: "no-store",
+    });
+    return ((await response.json()) as { talks: DoorTalk[] }).talks;
+  },
+
+  async doorTalk(talkId: string): Promise<DoorTalk> {
+    const response = await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as DoorTalk;
+  },
+
+  async doorTalkAct(talkId: string, act: "take-over" | "hand-back" | "end"): Promise<void> {
+    await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}/${act}`, {
+      method: "POST",
+    });
+  },
+
+  /** Typed words, said through the door's speaker in the house voice. */
+  async doorSay(talkId: string, text: string): Promise<number> {
+    const response = await request(
+      `/api/cameras/door-talks/${encodeURIComponent(talkId)}/say`,
+      jsonInit("POST", { text }),
+    );
+    return ((await response.json()) as { seconds: number }).seconds;
+  },
+
+  /** The owner's own voice, held-to-talk, as a WAV. */
+  async doorClip(talkId: string, wav: Blob): Promise<number> {
+    const response = await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
+    });
+    return ((await response.json()) as { seconds: number }).seconds;
+  },
+
+  async doorTalkAudio(talkId: string): Promise<Blob> {
+    const response = await request(
+      `/api/cameras/door-talks/${encodeURIComponent(talkId)}/audio.wav`,
+    );
+    return await response.blob();
   },
 
   async chatCameras(chatId: string): Promise<ChatCameras> {

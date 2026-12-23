@@ -398,3 +398,15 @@ def test_probe_requests_are_bounded() -> None:
     with pytest.raises(ValueError):
         debug_video.ProbeRequest(width=8000)
     assert json.loads(debug_video.ProbeRequest().model_dump_json())["seconds"] == 30.0
+
+
+def test_a_probe_building_or_running_may_hold_the_sidecar() -> None:
+    """The render service's orphan sweep leaves the sidecar's busy job alone while one does."""
+    debug_video._PROBES.clear()
+    assert debug_video.probe_running() is False
+    probe = debug_video.ProbeJob(id="p", state="building", seconds=1, width=2, height=2, fps=1)
+    debug_video._PROBES["p"] = probe
+    assert debug_video.probe_running() is True
+    probe.state = "done"
+    assert debug_video.probe_running() is False
+    debug_video._PROBES.clear()
