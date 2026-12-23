@@ -137,6 +137,7 @@ async def _local_llm_keep() -> int:
     is ready and answering, and no install or uninstall is queued, since those need the engine
     down. An Update is also how the owner recovers a stuck engine with no terminal, so an
     engine that does not answer is refused. Prints the reason either way."""
+    from jbrain.llm import gpu_guard
     from jbrain.llm.local_gateway import STATE_READY, LocalGatewayClient
 
     settings = get_settings()
@@ -158,7 +159,7 @@ async def _local_llm_keep() -> int:
     if queued:
         print("[keep] a model install or uninstall is queued — the engine restarts for it")
         return KEEP_ENGINE_REFUSED_EXIT
-    gateway = LocalGatewayClient(settings.local_llm_url)
+    gateway = LocalGatewayClient(settings.local_llm_url, gpu_probe=gpu_guard.probe_for(settings))
     states = await gateway.running_states()
     if not states:
         print("[keep] no model is loaded")
