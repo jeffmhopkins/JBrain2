@@ -17,6 +17,30 @@ body {
   font: 400 var(--fs-body) / 1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Scroll bars: on a touch screen, a thin thumb while a list is being scrolled
+   (scrollActivity.ts sets data-scrolling, then clears it ~1s after the scroll stops).
+   The Android app's WebView draws no bar of its own for anything that scrolls inside the
+   page, only this styled kind, and draws that always, so the thumb is clear until the
+   mark arrives. A mouse keeps the platform's bars. A strip that hides its bar with
+   scrollbar-width: none still hides it: the standard property wins over these. */
+@media (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: var(--r-pill);
+  }
+  [data-scrolling]::-webkit-scrollbar-thumb {
+    background: var(--text-3);
+  }
+}
+
 button {
   font: inherit;
   color: var(--text);
@@ -12354,6 +12378,12 @@ button.small {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A helper's live thinking carries the chat's eased runway, as a live answer does. */
+.fb-shell .fb-chat .fb-hw-trace[data-live-runway]::after {
+  content: "";
+  display: block;
+  height: var(--live-runway, 0);
+}
 .fb-shell .fb-hw-step {
   margin: 0;
   padding: 0 calc(2px * var(--font-scale));
@@ -12856,31 +12886,78 @@ button.small {
 .fb-shell .fb-hl {
   margin-top: calc(8px * var(--font-scale));
 }
-/* The crew's Desk button (BUILDER_AGENTS_PLAN B1, mock builder-agents 1): above the lanes,
-   once anything is on the desk. */
-.fb-shell .fb-hl-head {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: calc(6px * var(--font-scale));
-}
+/* The crew's desk row (BUILDER_AGENTS_PLAN B1; owner's pick B2 of docs/mocks/desk-display/):
+   one row under the lanes, the newest file and who saved it, then +N to the sheet. */
 .fb-shell .fb-hl-desk {
-  display: inline-flex;
+  display: flex;
+  align-items: stretch;
+  margin-top: calc(6px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-hl-desk-new,
+.fb-shell .fb-hl-desk-all {
+  display: flex;
   align-items: center;
-  gap: calc(5px * var(--font-scale));
   /* The 44px tap floor never scales (DESIGN.md "Principles"). */
   min-height: 44px;
-  padding: calc(3px * var(--font-scale)) calc(12px * var(--font-scale));
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text);
+  border: 0;
+  background: none;
   font: inherit;
-  font-size: var(--fs-micro);
+  color: var(--text);
   cursor: pointer;
 }
-.fb-shell .fb-hl-desk-ic {
-  font-style: normal;
+.fb-shell .fb-hl-desk-new {
+  flex: 1;
+  min-width: 0;
+  gap: calc(8px * var(--font-scale));
+  padding: 0 calc(10px * var(--font-scale));
+  text-align: left;
+}
+.fb-shell .fb-hl-desk-all {
+  flex: none;
+  padding: 0 calc(12px * var(--font-scale));
+  border-left: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .fb-hl-desk-new:focus-visible,
+.fb-shell .fb-hl-desk-all:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+}
+.fb-shell .fb-hl-desk-lbl {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-3);
+}
+.fb-shell .fb-hl-desk-ic {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-desk-nm {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-desk-by {
+  flex: none;
+  max-width: 45%;
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fb-shell .fb-hl-sr {
   position: absolute;
@@ -18263,8 +18340,10 @@ button.small {
    the scroller's bottom while any of the picture shows, then settles under it. */
 .fb-shell .tv-genimg-scrub {
   position: sticky;
-  /* Above the floating omnibox and its status line, not behind them. */
-  bottom: calc(8px + var(--dock-h, 0px) + var(--status-room, 0px));
+  /* 8px above the chat's padding edge. A sticky box already stops at its scroller's
+     padding, and .fb-chat pads itself clear of the floating omnibox and its status line,
+     so adding --dock-h here too counted the box twice and floated the bar over the picture. */
+  bottom: 8px;
   z-index: 2;
   /* A 44px tap floor, never scaled by the text-size setting. */
   height: 44px;
@@ -18362,7 +18441,10 @@ button.small {
   justify-content: center;
   width: calc(32px * var(--font-scale));
   height: calc(26px * var(--font-scale));
+  /* The global button's 16px side padding left a 32px button no room: the icon shrank to 0. */
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -23196,7 +23278,6 @@ span.atx-w {
   gap: 6px;
   padding: 9px 12px;
   overflow-x: auto;
-  scrollbar-width: thin;
   border-bottom: 1px solid var(--border);
 }
 .tv-vid-frame {

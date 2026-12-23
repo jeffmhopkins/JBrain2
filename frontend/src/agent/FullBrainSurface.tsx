@@ -30,6 +30,7 @@ import { ClockIcon, FileIcon, ImageIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
+  type Growth,
   LiveRunway,
   shiftBySubpixel,
   useFootFollow,
@@ -102,6 +103,7 @@ import {
   loadForChat,
   modelLoadStatus,
   planWaitingStatus,
+  stopNote,
 } from "./status";
 import { charCount } from "./status";
 import { groupSteps, groupSummary, groupedResult, stepFailed } from "./stepGroups";
@@ -286,6 +288,19 @@ function liveAnswer(el: HTMLElement): HTMLElement | null {
   return live[live.length - 1] ?? null;
 }
 
+// A helper's own chat draws its live thinking whole in the chat, not in a box of its own, so it
+// is eased the way the answer is, on a runway of its own: shared with the answer, the runway
+// was dropped in one frame when the answer took over, and the chat jumped.
+function liveTrace(el: HTMLElement): HTMLElement | null {
+  const live = el.querySelectorAll<HTMLElement>(".fb-hw-trace[data-trace-live]");
+  return live[live.length - 1] ?? null;
+}
+
+function bothGrowth(a: Growth | null, b: Growth | null): Growth | null {
+  if (!a || !b) return a ?? b;
+  return { deficit: a.deficit + b.deficit, moving: a.moving || b.moving };
+}
+
 /** The transcript itself — the scrolling column of turns plus the live status line
  * beneath it. Split out of `FullBrainSurface` so the note screen's Thread tab renders
  * the SAME agent transcript the home conversation surface does (the violet Thought chip,
@@ -321,6 +336,8 @@ export function AgentTranscript({
   const follower = useRef<FootFollower | null>(null);
   const runway = useRef<LiveRunway | null>(null);
   runway.current ??= new LiveRunway();
+  const traceRunway = useRef<LiveRunway | null>(null);
+  traceRunway.current ??= new LiveRunway();
   // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
   // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
   // streams, and a transformed chat would place anything `position: fixed` inside it against
@@ -341,8 +358,14 @@ export function AgentTranscript({
         () => stickRef.current,
         (at) => {
           const md = liveAnswer(el);
-          if (at !== null) return runway.current?.step(md, at) ?? null;
+          const trace = liveTrace(el);
+          if (at !== null)
+            return bothGrowth(
+              runway.current?.step(md, at) ?? null,
+              traceRunway.current?.step(trace, at) ?? null,
+            );
           runway.current?.jump(md);
+          traceRunway.current?.jump(trace);
           return null;
         },
         (px) => shiftBySubpixel(el, px),
@@ -388,8 +411,13 @@ export function AgentTranscript({
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.
     if (el) {
-      if (stickRef.current) runway.current?.hold(liveAnswer(el), ghostHeight.current);
-      else runway.current?.jump(liveAnswer(el));
+      if (stickRef.current) {
+        runway.current?.hold(liveAnswer(el), ghostHeight.current);
+        traceRunway.current?.hold(liveTrace(el));
+      } else {
+        runway.current?.jump(liveAnswer(el));
+        traceRunway.current?.jump(liveTrace(el));
+      }
       // Kept for the commit that puts the answer's first words where the ghost lines were.
       ghostHeight.current =
         el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
@@ -1426,7 +1454,7 @@ function Bubble({
   onStop?: (() => void) | undefined;
   /** Open a sub-agent child's own session by id (from the fan's row). */
   onOpenSession?: ((sessionId: string) => void) | undefined;
-  /** This chat's id: its helpers' Desk button reads the desk from its pad. */
+  /** This chat's id: its helpers' desk row reads the desk from its pad. */
   chatId?: string | undefined;
   /** A deferred tool call's task_status card finished — send the auto-resume turn. */
   onDeferredComplete?: ((resumeMessage: string) => void) | undefined;
@@ -1644,7 +1672,8 @@ function Bubble({
     message.views.length === 0 &&
     !message.reasoning &&
     !message.loops &&
-    message.stopReason !== "repetition"
+    message.stopReason !== "repetition" &&
+    !stopNote(message.stopReason)
   ) {
     return null;
   }
@@ -1942,6 +1971,10 @@ function Bubble({
         retrying={message.streaming && message.stopReason === undefined}
       />
     ) : null;
+  // Any other failure the turn ended on is told on the turn too, so a reopened turn that broke
+  // off doesn't read as a finished one.
+  const failed = message.streaming || loopNote ? null : stopNote(message.stopReason);
+  const stopLine = failed ? <StopNote text={failed} /> : null;
 
   // A settled spawn turn whose fan was interrupted before it produced a roster (a Stop,
   // a dropped connection, a timeout: the spawn step persisted failed with no
@@ -2088,6 +2121,7 @@ function Bubble({
             {interruptedSpawn && <InterruptedSubagentsNote />}
             {generalKnowledge && <GeneralKnowledgeNote />}
             {loopNote}
+            {stopLine}
           </div>
         )}
         {standaloneFanBlocks}
@@ -2147,6 +2181,7 @@ function Bubble({
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
       {loopNote}
+      {stopLine}
       {activityLine}
     </>
   );
@@ -2390,7 +2425,11 @@ function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
                 {it.live ? "Thinking…" : "Thought"}
               </p>
             )}
-            <div className="fb-hw-trace">{it.text.trim()}</div>
+            {/* Live, it is text the chat follows (`liveTrace`): eased like an answer, or
+                each wrapped line bounced everything under it, the Stop button most of all. */}
+            <div className="fb-hw-trace" data-trace-live={it.live ? "" : undefined}>
+              {it.text.trim()}
+            </div>
           </div>
         );
       })}
@@ -3042,6 +3081,19 @@ function GeneralKnowledgeNote(): ReactNode {
 // A round the router stopped for repeating itself, or one the output cap cut off inside a tool
 // call (`loop_stopped`). The amber warning register (DESIGN.md: warning=amber): it is a failure
 // on the turn, retried or final.
+function StopNote({ text }: { text: string }): ReactNode {
+  return (
+    <p className="fb-genknow fb-loopnote" role="note">
+      <svg className="fb-genknow-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 2 20h20L12 3Z" />
+        <path d="M12 10v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      {text}
+    </p>
+  );
+}
+
 function LoopNote({
   again,
   cutOff,
@@ -3312,7 +3364,7 @@ function ProposalChip({
 // (one per relationship edge), so a richly-connected entity turns the result into a
 // wall; the cap keeps the step calm on a phone with every entity still one tap away.
 // jerv's calls that change what is on the desk (BUILDER_AGENTS_PLAN B1): each settled one
-// re-reads the helpers' Desk pill.
+// re-reads the helpers' desk row.
 const DESK_TOOLS = new Set(["pad_write", "pad_edit", "pad_delete", "desk_share", "desk_handoff"]);
 
 const ENTITY_CHIP_CAP = 6;

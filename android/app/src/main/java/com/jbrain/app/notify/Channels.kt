@@ -77,6 +77,9 @@ object Channels {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setAutoCancel(true)
+            // Android reads a file name like SERVICES.md as a web address (.md is a country's
+            // domain) and adds an "Open link" button to Chrome. A tap opens the chat instead.
+            .setAllowSystemGeneratedContextualActions(false)
             .setContentIntent(tap(context, note.open, note.tag.hashCode(), note.tag))
         // A firewalled chat's replayed note comes without its words; say only that there is one.
         val body = note.body.ifEmpty { if (note.private) context.getString(R.string.private_body) else "" }

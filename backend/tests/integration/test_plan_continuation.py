@@ -309,6 +309,7 @@ class _FakeExecutor:
                 "sid": kwargs["agent_session_id"],
                 "pid_type": type(pid).__name__,
                 "supervised": kwargs.get("supervised"),
+                "owners_work": kwargs.get("owners_work"),
             }
         )
         return _FakeExecuted()
@@ -574,6 +575,8 @@ async def test_continuation_unsupervised_when_presence_is_stale(
     await runner.tick()
 
     assert executor.calls[0]["supervised"] is False
+    # Still the owner's own work: its output keeps their chat turn's room (2026-12-23).
+    assert executor.calls[0]["owners_work"] is True
 
 
 class _StreamEvent:
@@ -1220,3 +1223,58 @@ async def test_a_step_runs_inside_only_a_chat_last_run_on_the_default_route(
         call_stamp={**stamped, "reasoning_effort": "medium"},
     )
     assert await steps._chat_ran_on(owner, sid, *gufo)
+
+
+class _HangingExecutor:
+    async def run_turn(self, **_kwargs: object) -> object:
+        await asyncio.sleep(60)
+        raise AssertionError("the wall-clock should have ended the step")
+
+
+class _BusyExecutor:
+    async def run_turn(self, **_kwargs: object) -> object:
+        from jbrain.llm.errors import LlmEngineBusyError
+
+        raise LlmEngineBusyError("local", "memory_pressure")
+
+
+class _FinishLog(_FakeRunLog):
+    def __init__(self) -> None:
+        self.finished: list[dict] = []
+
+    async def finish(self, ctx: object, run_id: str, **kwargs: object) -> None:
+        self.finished.append(kwargs)
+
+
+@pytest.mark.parametrize(
+    ("executor", "stop"),
+    [(_HangingExecutor(), "turn_timeout"), (_BusyExecutor(), "kv_pool_busy")],
+)
+async def test_a_step_ends_on_the_wall_clock_or_a_full_engine_without_rearming(
+    maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch, executor: object, stop: str
+) -> None:
+    """A step has the chat's output room watched or not (2026-12-23), so it runs under the
+    chat's hard wall-clock too; neither that nor an engine with no memory re-arms the loop."""
+    from datetime import timedelta
+
+    import jbrain.agent.continuation as continuation_mod
+
+    monkeypatch.setattr(continuation_mod, "TURN_WALL_CLOCK", timedelta(seconds=0.2))
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
+    async with scoped_session(maker, owner) as s:
+        await PlanRepo().schedule_continuation(s, pid, delay_s=0)
+    runlog = _FinishLog()
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=executor,  # type: ignore[arg-type]
+        runlog=runlog,  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
+    assert stop in [f["stop_reason"] for f in runlog.finished]
+    async with scoped_session(maker, owner) as s:
+        plan = await PlanRepo().get_by_id(s, pid)
+        assert plan is not None and plan.continuation_due_at is None

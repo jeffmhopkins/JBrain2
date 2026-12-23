@@ -59,8 +59,9 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import carry_image_cap
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmMessage, UserMessage, local_catalog
+from jbrain.llm.errors import busy_engine
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.models.agent import Run
+from jbrain.models.agent import TURN_WALL_CLOCK, Run
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.models.plan import (
     FOREGROUND_LIMITS,
@@ -145,6 +146,8 @@ _NO_CONTINUE_STOPS = frozenset(
         "canceled",
         "too_many_errors",
         "repetition",
+        "turn_timeout",
+        "kv_pool_busy",
         AWAITING_OWNER,
         AWAITING_APPROVAL,
     }
@@ -622,13 +625,18 @@ class PlanContinuationRunner:
                         acc=acc,
                         on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
                         supervised=supervised,
+                        owners_work=True,
                         root_tree=True,
                         seen_sites=transcript_sites(turns) if turns is not None else None,
                     )
                 )
             live.task = turn_task
             try:
-                executed = await turn_task
+                # The same hard wall-clock an owner's /chat turn runs under: a step now has the
+                # chat's output room even with no one watching (`owners_work`), so nothing but
+                # this would end a long, unwatched round that never repeats itself.
+                async with asyncio.timeout(TURN_WALL_CLOCK.total_seconds()):
+                    executed = await turn_task
                 status, stop_reason = "done", executed.result.stop_reason
                 steps, cost = executed.result.steps, executed.result.cost_tokens
                 answer_text = (executed.result.text or "").strip()
@@ -677,7 +685,12 @@ class PlanContinuationRunner:
                     async with scoped_session(self.maker, owner_ctx) as s:
                         await PlanRepo().set_awaiting_owner(s, plan_id, True)
                 log.info("plan.continuation_stopped", session_id=sid)
+            except TimeoutError:
+                log.warning("plan.continuation_timeout", session_id=sid)
+                stop_reason = "turn_timeout"
             except Exception as exc:  # noqa: BLE001 — a continuation failure is a recorded run
+                if busy_engine(exc):
+                    stop_reason = "kv_pool_busy"
                 log.warning("plan.continuation_failed", session_id=sid, error=repr(exc))
             finally:
                 # A step that failed or was stopped keeps what it did, as an owner's /chat turn

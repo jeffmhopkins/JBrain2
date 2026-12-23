@@ -1,0 +1,145 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Helper desk: four ways</title><style>
+:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--violet:#a493c9;--violet-tint:rgba(164,147,201,.16);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:#050506;font-family:-apple-system,Roboto,"Segoe UI",sans-serif;color:var(--text);padding:28px;width:1620px}
+h1{font-size:20px;margin:0 0 4px}.lede{color:var(--text-2);font-size:13.5px;margin:0 0 24px;max-width:1300px;line-height:1.45}
+.row{display:flex;gap:22px;align-items:flex-start}
+.col{width:372px}.cap{font-size:16px;font-weight:700;margin:0 0 4px}.cap em{font-style:normal;color:var(--amber);margin-right:6px}
+.sub{font-size:12.5px;color:var(--text-2);margin:0 0 12px;line-height:1.42;min-height:88px}
+.phone{background:var(--bg);border:1px solid #222;border-radius:26px;overflow:hidden;height:640px;display:flex;flex-direction:column;position:relative}
+.top{padding:14px 16px 10px;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--border)}
+.top b{font-size:16px}.vit{font-size:11px;color:var(--steel);text-align:right}.vit span{color:var(--text-3)}
+.body{flex:1;padding:10px 12px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:10px}
+.hsm{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:0 12px;min-height:44px;font-size:13px;background:var(--surface-2)}
+.hsm .tx{flex:1}.hsm .j{color:var(--steel);font-size:12px;white-space:nowrap}
+.segs{display:inline-flex;gap:2px}.segs i{width:14px;height:4px;border-radius:2px;background:var(--steel)}.segs i.d{background:var(--green)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--steel)}
+.tk{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--text-2);margin:8px 0 6px}
+.tk .p{border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 9px}
+.trace{background:#1b1c22;border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:10.5px;color:var(--text-2);line-height:1.5;height:62px;overflow:hidden}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lane{min-width:0;border:1px solid var(--border);border-radius:10px;padding:7px 8px;background:var(--surface-2);font-size:11px;display:flex;flex-direction:column;gap:4px}
+.lane.ok{border-color:rgba(143,188,154,.45)}
+.lane h4{margin:0;font-size:12.5px;display:flex;gap:6px;align-items:center;font-weight:600;white-space:nowrap;overflow:hidden}
+.g{display:inline-flex;gap:2px}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel)}
+.ck{color:var(--green);font-size:11px}
+.tag{align-self:flex-start;font-size:9.5px;font-weight:700;color:var(--violet);background:var(--violet-tint);border-radius:4px;padding:0 4px;letter-spacing:.04em}
+.lane .ln{color:var(--text-2);line-height:1.35;height:44px;overflow:hidden}
+.bar{height:3px;background:var(--surface);border-radius:2px;overflow:hidden;margin-top:auto}.bar i{display:block;height:100%;background:var(--steel)}.ok .bar i{background:var(--green)}
+.status{font-size:11.5px;color:var(--text-2);padding:2px 4px;display:flex;align-items:center;gap:7px}
+.composer{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:#141518;font-size:12.5px;color:var(--text-3)}
+.composer .tabs{display:flex;border-bottom:1px solid var(--border)}.composer .tabs div{flex:1;text-align:center;padding:8px;color:var(--text-2)}
+.composer .tabs .on{background:#2a2419;color:var(--text)}
+.composer .in{padding:10px 14px 14px}
+.ann{position:absolute;z-index:5;font-size:10.5px;color:#111;background:var(--amber);border-radius:6px;padding:3px 7px;font-weight:600;max-width:170px;line-height:1.3}
+.hl{outline:1.5px dashed var(--amber);outline-offset:3px}
+.fic{color:var(--text-3);font-size:12px}
+.mono{font-family:var(--mono)}
+/* A: section header */
+.shead{display:flex;align-items:center;gap:8px;min-height:44px;font-size:12px;color:var(--text-2);border-bottom:1px solid var(--border);margin-bottom:6px}
+.shead .lbl{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.shead .sp{flex:1}
+.shead .dl{display:flex;align-items:center;gap:6px;color:var(--text);font-size:12px}
+.shead .dl .n{color:var(--text-3)}
+.shead .dl .chev{color:var(--text-3)}
+/* B: file tray */
+.tray{margin-top:6px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);overflow:hidden}
+.tray .h{display:flex;align-items:center;justify-content:space-between;padding:6px 10px 4px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.tray .h span{font-weight:500;letter-spacing:0;text-transform:none;color:var(--steel);font-size:11.5px}
+.tray .f{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:40px;border-top:1px solid var(--border);font-size:12px}
+.tray .f .nm{font-family:var(--mono);font-size:11.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tray .f .by{font-size:11px;color:var(--text-3);white-space:nowrap}
+.tray .f.new{background:var(--steel-tint)}
+.tray .f.new .by{color:var(--steel)}
+/* C: marker */
+.hsm .desk{display:inline-flex;align-items:center;gap:5px;border-left:1px solid var(--border);padding-left:10px;margin-left:2px;color:var(--text);font-size:12px;white-space:nowrap}
+.hsm .desk .fic{font-size:11px}
+/* D: tabs */
+.seg{display:flex;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:2px;margin-bottom:6px}
+.seg div{flex:1;text-align:center;font-size:12px;color:var(--text-2);min-height:36px;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:8px}
+.seg div.on{background:var(--surface-2);color:var(--text)}
+.seg .c{font-size:10.5px;color:var(--text-3);background:var(--bg);border-radius:999px;padding:0 6px}
+.flist .f{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12px;margin-bottom:5px}
+.flist .nm{font-family:var(--mono);font-size:11.5px;flex:1}
+.flist .by{font-size:11px;color:var(--text-3)}
+.flist .ln2{display:flex;flex-direction:column;flex:1;min-width:0}
+.flist .ln2 small{font-size:10.5px;color:var(--text-3)}
+.lanefile{font-family:var(--mono);font-size:10.5px;color:var(--amber);display:flex;gap:4px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dim{opacity:.55}
+.legend{margin-top:22px;font-size:12.5px;color:var(--text-2);line-height:1.55;max-width:1500px}
+</style></head><body>
+<h1>The helpers' desk, four ways to show it</h1>
+<p class="lede">Today the desk is a floating pill ("▤ Desk · 1") on its own row between the trace and the lanes, right-aligned, belonging to nothing. Each option below gives it a home. Same scene in all four: two helpers, one still working, three files on the desk, the newest just saved by <b>Compose wiring</b>. Tap behaviour is the same as today (the Desk sheet) unless noted.</p>
+<div class="row">
+
+<!-- A -->
+<div class="col"><p class="cap"><em>A</em>Header row over the lanes</p>
+<p class="sub">The lanes get a quiet section header, "HELPERS · 1 working", and the desk is the right half of that same line: "▤ Desk 3 files ›". Reads like a list header with a link, not a button. Smallest change from today, and it stays exactly where the pill is now, just without the floating capsule.</p>
+<div class="phone"><div class="top"><b>GitHub Repo Container…</b><div class="vit">154 t/s<br><span>96 %</span></div></div>
+<div class="body">
+<div class="card"><div class="hsm"><span class="dot"></span><span class="tx">2 helpers working <span style="color:var(--text-3)">· 1 done</span></span><span class="segs"><i class="d"></i><i></i></span><span class="j">Live below ↓</span></div>
+<div class="tk"><span class="p">Thinking…</span>Working · 3 steps</div>
+<div class="trace">…The plan-continuation instructions say "do only the next incomplete task right now." I'll respect that and wait for the helper via wait_subagents.<br>· Reading the helpers' results</div></div>
+<div><div class="shead hl"><span class="lbl">Helpers</span><span>1 working</span><span class="sp"></span><span class="dl"><span class="fic">▤</span>Desk <span class="n">3 files</span><span class="chev">›</span></span></div>
+<div class="lanes"><div class="lane ok"><h4><span class="ck">✓</span>Service map</h4><span class="tag">HELPER</span><div class="ln">Listed all 40 services with networks, ports and roles.</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="g"><i></i><i></i><i></i></span>Compose wiring</h4><span class="tag">HELPER</span><div class="ln">…a condensed listing of all 40 services with the essential fields, plus networks…</div><div class="bar"><i style="width:30%"></i></div></div></div></div>
+<div class="status"><span class="dot" style="width:5px;height:5px;background:var(--text-3)"></span>Using <b style="color:var(--steel);font-weight:500">wait_subagents</b>… 2m 51s</div>
+</div>
+<div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+</div></div>
+
+<!-- B -->
+<div class="col"><p class="cap"><em>B</em>Desk tray under the lanes</p>
+<p class="sub">Show what's actually on the desk instead of a count: a small tray under the lanes lists each file by name with who saved it, newest first, the newest one tinted for a few seconds. Two rows max, then "All 3 ›". Tapping a file opens it straight away; the header opens the full sheet. Most informative, costs one or two rows of height.</p>
+<div class="phone"><div class="top"><b>GitHub Repo Container…</b><div class="vit">154 t/s<br><span>96 %</span></div></div>
+<div class="body">
+<div class="card"><div class="hsm"><span class="dot"></span><span class="tx">2 helpers working <span style="color:var(--text-3)">· 1 done</span></span><span class="segs"><i class="d"></i><i></i></span><span class="j">Live below ↓</span></div>
+<div class="tk"><span class="p">Thinking…</span>Working · 3 steps</div>
+<div class="trace">…The plan-continuation instructions say "do only the next incomplete task right now." I'll respect that and wait for the helper via wait_subagents.</div></div>
+<div><div class="lanes"><div class="lane ok"><h4><span class="ck">✓</span>Service map</h4><span class="tag">HELPER</span><div class="ln">Listed all 40 services with networks, ports and roles.</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="g"><i></i><i></i><i></i></span>Compose wiring</h4><span class="tag">HELPER</span><div class="ln">…a condensed listing of all 40 services with the essential fields, plus networks…</div><div class="bar"><i style="width:30%"></i></div></div></div>
+<div class="tray hl"><div class="h">Desk<span>All 3 ›</span></div>
+<div class="f new"><span class="fic">▤</span><span class="nm">compose-wiring.md</span><span class="by">Compose wiring · now</span></div>
+<div class="f"><span class="fic">▤</span><span class="nm">services.md</span><span class="by">Service map · 1m</span></div></div></div>
+<div class="status"><span class="dot" style="width:5px;height:5px;background:var(--text-3)"></span>Using <b style="color:var(--steel);font-weight:500">wait_subagents</b>… 2m 51s</div>
+</div>
+<div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+</div></div>
+
+<!-- C -->
+<div class="col"><p class="cap"><em>C</em>Folded into the helper bar</p>
+<p class="sub">No new row at all. The "2 helpers working" bar at the top of the turn already speaks for the crew, so the desk becomes its last segment: "▤ 3". The bar's left part still jumps to the lanes; the desk part opens the sheet. The bar also pins to the top when you scroll, so the desk comes with it. Most compact, least discoverable.</p>
+<div class="phone"><div class="top"><b>GitHub Repo Container…</b><div class="vit">154 t/s<br><span>96 %</span></div></div>
+<div class="body">
+<div class="card"><div class="hsm hl"><span class="dot"></span><span class="tx">2 helpers working</span><span class="segs"><i class="d"></i><i></i></span><span class="j">Live ↓</span><span class="desk"><span class="fic">▤</span>Desk 3</span></div>
+<div class="tk"><span class="p">Thinking…</span>Working · 3 steps</div>
+<div class="trace">…The plan-continuation instructions say "do only the next incomplete task right now." I'll respect that and wait for the helper via wait_subagents.<br>· Reading the helpers' results</div></div>
+<div><div class="lanes"><div class="lane ok"><h4><span class="ck">✓</span>Service map</h4><span class="tag">HELPER</span><div class="ln">Listed all 40 services with networks, ports and roles.</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="g"><i></i><i></i><i></i></span>Compose wiring</h4><span class="tag">HELPER</span><div class="ln">…a condensed listing of all 40 services with the essential fields, plus networks…</div><div class="bar"><i style="width:30%"></i></div></div></div></div>
+<div class="status"><span class="dot" style="width:5px;height:5px;background:var(--text-3)"></span>Using <b style="color:var(--steel);font-weight:500">wait_subagents</b>… 2m 51s</div>
+</div>
+<div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+</div></div>
+
+<!-- D -->
+<div class="col"><p class="cap"><em>D</em>Helpers | Desk tabs</p>
+<p class="sub">The lanes area gets a two-way switch: "Helpers 2" and "Desk 3". Desk swaps the lanes for the file list right in the chat, no sheet; a file opens in the sheet as today. Shown here with Desk picked. Cleanest when there are many files, but hides the lanes while you look.</p>
+<div class="phone"><div class="top"><b>GitHub Repo Container…</b><div class="vit">154 t/s<br><span>96 %</span></div></div>
+<div class="body">
+<div class="card"><div class="hsm"><span class="dot"></span><span class="tx">2 helpers working <span style="color:var(--text-3)">· 1 done</span></span><span class="segs"><i class="d"></i><i></i></span><span class="j">Live below ↓</span></div>
+<div class="tk"><span class="p">Thinking…</span>Working · 3 steps</div>
+<div class="trace">…The plan-continuation instructions say "do only the next incomplete task right now." I'll respect that and wait for the helper via wait_subagents.</div></div>
+<div><div class="seg hl"><div>Helpers <span class="c">2</span></div><div class="on">▤ Desk <span class="c">3</span></div></div>
+<div class="flist">
+<div class="f"><span class="fic">▤</span><span class="ln2"><span class="nm">compose-wiring.md</span><small>Compose wiring · 212 lines · v2</small></span><span class="by">now</span></div>
+<div class="f"><span class="fic">▤</span><span class="ln2"><span class="nm">services.md</span><small>Service map · 88 lines · v1</small></span><span class="by">1m</span></div>
+<div class="f"><span class="fic">▤</span><span class="ln2"><span class="nm">brief.md</span><small>shared by jerv · 14 lines · v1</small></span><span class="by">3m</span></div></div></div>
+<div class="status"><span class="dot" style="width:5px;height:5px;background:var(--text-3)"></span>Using <b style="color:var(--steel);font-weight:500">wait_subagents</b>… 2m 51s</div>
+</div>
+<div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+</div></div>
+
+</div>
+<p class="legend">Amber dashed outline marks the desk in each. Mix-and-match is fine: e.g. A's header with D's richer file rows, or C's bar segment plus B's tray once the crew finishes. My pick is <b>B</b>: the desk is worth looking at because of what's in it, and the tray shows that without a tap.</p>
+</body></html>
