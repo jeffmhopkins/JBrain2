@@ -1,6 +1,6 @@
 """Shared pads (migration 0356): named text pads outside any one chat.
 
-docs/plans/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
+docs/archive/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
 "serves as memory for all the sessions"); a chat reaches only the pads the owner gives it, and
 only while he has switched pads on in its settings. Every change is a numbered version that
 names who made it, so any of them can be brought back.
@@ -85,6 +85,13 @@ def check_name(name: str) -> str:
             " starting with a letter or digit."
         )
     return name
+
+
+def task_pad_name(title: str) -> str:
+    """A task's title as a pad name: the characters a name allows, else "Task pad". A task
+    pad's name is never matched against the chats' pads, so two tasks may share one."""
+    kept = " ".join(re.sub(r"[^A-Za-z0-9 ._'&()-]", " ", title).split())[:48].strip(" ._'&(-")
+    return kept if kept and NAME.fullmatch(kept) else "Task pad"
 
 
 def check_body(body: str, *, before: str = "") -> None:
@@ -181,7 +188,8 @@ _PAD_COLUMNS = """
       WHERE v.pad_id = p.id ORDER BY v.version DESC LIMIT 1) AS last_writer,
     (SELECT v.kind FROM app.shared_pad_versions v
       WHERE v.pad_id = p.id ORDER BY v.version DESC LIMIT 1) AS last_kind,
-    (SELECT count(*) FROM app.shared_pad_grants g WHERE g.pad_id = p.id) AS chats
+    (SELECT count(*) FROM app.shared_pad_grants g WHERE g.pad_id = p.id
+      AND (g.expires_at IS NULL OR g.expires_at > now())) AS chats
 """
 
 
@@ -217,6 +225,8 @@ def _refusal(exc: DBAPIError) -> SharedPadError | None:
         "only the owner clears a mark",
         "a chat that read outside text does not rename a pad",
         "a task's own pad is not given to a chat",
+        "a task's own pad is renamed or deleted only by the owner",
+        "a task's run makes no shared pads",
         "turn shared pads off in this chat before sharing it",
     ):
         if words in msg:
@@ -240,6 +250,40 @@ class SharedPadRepo:
             {"deleted": deleted, "tasks": tasks},
         )
         return [_pad(r) for r in rows]
+
+    async def task_pad(self, db: AsyncSession, task_id: uuid.UUID) -> SharedPad | None:
+        """A scheduled task's own pad, or None before its switch was first turned on."""
+        row = (
+            await db.execute(
+                text(f"SELECT {_PAD_COLUMNS} FROM app.shared_pads p WHERE p.task_id = :task"),
+                {"task": task_id},
+            )
+        ).first()
+        return _pad(row) if row else None
+
+    async def ensure_task_pad(self, db: AsyncSession, task_id: uuid.UUID, title: str) -> SharedPad:
+        """The task's own pad, made (owner only) the first time its switch goes on. One the owner
+        deleted comes back: `task_id` is unique, so it is the only pad the task can have."""
+        held = await self.task_pad(db, task_id)
+        if held is not None and held.deleted_at is not None:
+            await self.change(db, held.id, writer=OWNER, deleted=False)
+            held = await self.task_pad(db, task_id)
+        if held is not None:
+            return held
+        await self.create(db, task_pad_name(title), "", writer=OWNER, task_id=task_id)
+        made = await self.task_pad(db, task_id)
+        assert made is not None
+        return made
+
+    async def drop_lapsing(self, db: AsyncSession, chat: uuid.UUID) -> None:
+        """A run's grants, once it ends: they lapse anyway, and would only pile up."""
+        await db.execute(
+            text(
+                "DELETE FROM app.shared_pad_grants"
+                " WHERE agent_session_id = :chat AND expires_at IS NOT NULL"
+            ),
+            {"chat": chat},
+        )
 
     async def get(self, db: AsyncSession, pad_id: uuid.UUID) -> SharedPad | None:
         row = (
@@ -629,14 +673,25 @@ class SharedPadRepo:
 
     async def grants(self, db: AsyncSession, chat: uuid.UUID) -> dict[uuid.UUID, Mode]:
         rows = await db.execute(
-            text("SELECT pad_id, mode FROM app.shared_pad_grants WHERE agent_session_id = :chat"),
+            text(
+                "SELECT pad_id, mode FROM app.shared_pad_grants g WHERE agent_session_id = :chat"
+                " AND (g.expires_at IS NULL OR g.expires_at > now())"
+            ),
             {"chat": chat},
         )
         return {r.pad_id: r.mode for r in rows}
 
     async def set_grant(
-        self, db: AsyncSession, chat: uuid.UUID, pad_id: uuid.UUID, mode: Mode | None
+        self,
+        db: AsyncSession,
+        chat: uuid.UUID,
+        pad_id: uuid.UUID,
+        mode: Mode | None,
+        *,
+        seconds: int | None = None,
     ) -> None:
+        """One chat's mode on one pad. `seconds` makes it lapse, as a task run's grants do; the
+        owner's own pick never does, and replaces a lapsing one."""
         if mode is None:
             await db.execute(
                 text(
@@ -650,11 +705,14 @@ class SharedPadRepo:
             async with db.begin_nested():
                 await db.execute(
                     text(
-                        "INSERT INTO app.shared_pad_grants (agent_session_id, pad_id, mode)"
-                        " VALUES (:chat, :pad, :mode)"
-                        " ON CONFLICT (agent_session_id, pad_id) DO UPDATE SET mode = :mode"
+                        "INSERT INTO app.shared_pad_grants"
+                        " (agent_session_id, pad_id, mode, expires_at)"
+                        " VALUES (:chat, :pad, :mode,"
+                        " now() + make_interval(secs => CAST(:secs AS double precision)))"
+                        " ON CONFLICT (agent_session_id, pad_id) DO UPDATE"
+                        " SET mode = :mode, expires_at = EXCLUDED.expires_at"
                     ),
-                    {"chat": chat, "pad": pad_id, "mode": mode},
+                    {"chat": chat, "pad": pad_id, "mode": mode, "secs": seconds},
                 )
         except IntegrityError as exc:
             raise SharedPadError("No such chat or pad.") from exc
@@ -669,8 +727,25 @@ class SharedPadRepo:
             text(
                 "SELECT s.id, s.title, g.mode, s.shared_pads_on FROM app.shared_pad_grants g"
                 " JOIN app.agent_sessions s ON s.id = g.agent_session_id"
-                " WHERE g.pad_id = :pad ORDER BY s.last_active_at DESC"
+                " WHERE g.pad_id = :pad AND (g.expires_at IS NULL OR g.expires_at > now())"
+                " ORDER BY s.last_active_at DESC"
             ),
             {"pad": pad_id},
         )
         return [PadChat(r.id, r.title or "", r.mode, r.shared_pads_on) for r in rows]
+
+    async def writer_titles(self, db: AsyncSession, writers: list[str]) -> dict[str, str]:
+        """The chat titles behind version writers, so History names a chat and not its id. A
+        writer that is no chat (the owner, or a chat deleted since) is left out."""
+        ids: list[uuid.UUID] = []
+        for w in set(writers):
+            try:
+                ids.append(uuid.UUID(w))
+            except ValueError:
+                continue
+        if not ids:
+            return {}
+        rows = await db.execute(
+            text("SELECT id, title FROM app.agent_sessions WHERE id = ANY(:ids)"), {"ids": ids}
+        )
+        return {str(r.id): r.title or "Untitled chat" for r in rows}

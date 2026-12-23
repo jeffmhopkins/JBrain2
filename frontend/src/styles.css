@@ -2893,44 +2893,161 @@ fieldset.settings-field > legend {
   border: 0;
 }
 
-/* Debug-access (capability token) management list */
+/* Settings → Access → Debug access for Claude (DESIGN.md "Settings → Access", owner's pick C
+   of docs/mocks/access-page/). Rows follow the Devices list: a hairline between rows, the
+   name over one meta line; a switch on the left is the token's on/off. */
 .settings-error {
   color: var(--danger);
 }
-.debug-token-list {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
+.debug-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--warn-text);
+}
+.debug-warn svg {
+  flex: none;
+  margin-top: 2px;
+}
+.debug-mint {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.debug-mint input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.debug-mint-row {
+  display: flex;
   gap: 8px;
 }
-.debug-token-row {
+.debug-mint-row .pick-one {
+  flex: 1;
+}
+.debug-mint-go {
+  min-height: 44px;
+  background: var(--steel-tint);
+  border-color: transparent;
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.debug-error {
+  margin: 10px 0 0;
+}
+/* The Revoke all target is 44px tall; pull the row up so the label sits where a card's
+   label does. */
+.debug-tokens-head {
+  margin: -10px 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.debug-token-status {
-  font-size: var(--fs-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.debug-tokens-head .settings-label {
+  margin: 0;
 }
-.debug-token-active {
-  color: var(--accent, #30a46c);
+.debug-tokens-off {
+  margin-left: 1.2em;
 }
-.debug-token-suspended {
-  color: var(--warn, #c9a36a);
+.debug-revoke-all {
+  min-height: 44px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  color: var(--danger-text);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
 }
-.debug-token-expired,
-.debug-token-revoked {
-  color: var(--text-2);
+.debug-token-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.debug-token-actions {
+.debug-token-row {
+  border-top: 1px solid var(--border);
+}
+.debug-token-row:first-child {
+  border-top: 0;
+}
+/* The just-minted row bleeds to the card's edges in a green wash: it is the one to copy. */
+.debug-token-new {
+  margin: 0 -16px;
+  padding: 0 16px;
+  background: color-mix(in srgb, var(--green-tint) 55%, transparent);
+}
+.debug-token-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 10px 0;
+}
+/* The shared switch is 46×26; a hit area around it brings it to the 44px floor. */
+.debug-token-line .settings-switch::before {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
+.debug-token-main {
+  flex: 1;
+  min-width: 0;
+}
+.debug-token-main .settings-meta {
+  margin: 3px 0 0;
+}
+.debug-token-name {
+  display: block;
+  font-size: var(--fs-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.debug-token-name.off {
+  color: var(--text-2);
+}
+.debug-token-x {
   flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  background: none;
+  border-color: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.debug-token-x.armed {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+.debug-token-payload {
+  padding: 0 0 12px;
+}
+.debug-token-fresh {
+  color: var(--ok-text);
+  margin-bottom: 8px;
+}
+.debug-token-payload-actions {
+  display: flex;
+  gap: 8px;
+}
+.debug-token-payload-actions > * {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+.debug-console-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
 }
 
 /* ===== Settings → Devices (binding mock docs/mocks/owner-devices/b-devices-page.html) =====
@@ -44564,6 +44681,272 @@ span.cm-link {
 .vtp-result {
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* Shared pads (docs/mocks/shared-pads/): the chat's Settings section, the All pads sheet, a
+   pad's tabs, the receipt card and the Context sheet's lines. The sheet renders outside the
+   chat shell, so its rows carry their own spad-* rules rather than the Settings tab's cp-*. */
+.spad-initial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--green-tint);
+  color: var(--green);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.spad-mode-row,
+.spad-row,
+.spad-receipt,
+.spad-ctx,
+.spad-crow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.spad-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+.spad-row-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-note);
+}
+.spad-row-meta b {
+  font-weight: 600;
+}
+.spad-row-meta small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  line-height: 1.35;
+}
+/* The pick-one bar beside a pad's name keeps its own width; each segment a touch target. */
+.spad-pick {
+  flex: none;
+}
+.spad-pick .seg {
+  min-width: 48px;
+}
+/* A pad's initial takes its mode's colour, so Off reads as muted at a glance. */
+.spad-initial.read {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.spad-initial.off {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.spad-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.spad-count,
+.spad-version,
+.spad-vnum {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.spad-count {
+  margin: 0;
+}
+.spad-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.spad-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.spad-list > li.spad-ver {
+  display: flex;
+  align-items: center;
+  padding-right: 10px;
+}
+.spad-ver.on {
+  background: var(--surface-2);
+}
+.spad-chev {
+  color: var(--text-3);
+  font-size: 18px;
+}
+.spad-new {
+  display: flex;
+  gap: 8px;
+}
+.spad-new input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.spad-wide {
+  width: 100%;
+  min-height: 44px;
+}
+.spad-note,
+.spad-empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
+.spad-sec {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.spad-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.spad-pad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.spad-tabs {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+}
+.spad-tabs button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-note);
+}
+.spad-tabs button[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.spad-tabs small {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.spad-text {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.spad-line {
+  padding-left: 8px;
+  border-left: 2px solid transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The lines that load into chats: the mock's green rule down the left. */
+.spad-line.top {
+  border-left-color: var(--green);
+}
+.spad-marked {
+  margin: 6px 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--amber-tint);
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+}
+.spad-mark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--warn-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+.spad-link {
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 600;
+}
+.spad-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spad-edit textarea {
+  min-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  resize: vertical;
+}
+.spad-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spad-delete {
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.spad-delete.armed {
+  background: var(--danger-tint);
+}
+.spad-group {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.spad-group > * + * {
+  border-top: 1px solid var(--border);
+}
+.spad-switch-row {
+  margin: 0;
+  padding: 12px 14px;
+}
+.spad-val {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.spad-receipt {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
 }
 
 /* An outline icon set into a line of text, sized by that text so it scales with the

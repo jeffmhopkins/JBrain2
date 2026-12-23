@@ -62,6 +62,10 @@ class SharedChat:
 _LINK_FIELDS = "id, session_id, created_at, last_viewed_at, view_count"
 
 PAST_CHATS = "past chats"
+# A shared pad's text, which other chats wrote and whatever they had read.
+SHARED_PADS = "shared pads"
+# The pad tools reach a shared pad by a `shared:` name (agent/padtools.py SHARED).
+_PAD_TOOLS = frozenset({"pad_read", "pad_write", "pad_edit", "pad_delete"})
 # A message from another chat (`chat_relays`), whose words came from that chat.
 OTHER_CHAT = "another chat"
 
@@ -98,6 +102,7 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "where_was_i": "location",
     # What it found can come from any chat, whatever that chat had read.
     "search_chats": PAST_CHATS,
+    "shared_pads": SHARED_PADS,
     # Its card names the other chat and holds the words sent to it.
     "message_chat": OTHER_CHAT,
     # Its card holds a question to the owner about another chat's message.
@@ -149,6 +154,8 @@ def _collect_reasons(node: Any, reasons: set[str]) -> None:
             reason = _tool_reason(name)
             if reason is not None:
                 reasons.add(reason)
+            if name in _PAD_TOOLS and _names_shared(node.get("args")):
+                reasons.add(SHARED_PADS)
             summary = node.get("summary")
             if name in DOMAIN_TAGGED_TOOLS and isinstance(summary, str):
                 reasons.update(_DOMAIN_TAG.findall(summary))
@@ -157,6 +164,12 @@ def _collect_reasons(node: Any, reasons: set[str]) -> None:
     elif isinstance(node, list):
         for value in node:
             _collect_reasons(value, reasons)
+
+
+def _names_shared(args: object) -> bool:
+    # Only the pad's name: a chat's own pad may well hold the text "shared:".
+    name = args.get("name") if isinstance(args, dict) else None
+    return isinstance(name, str) and name.startswith("shared:")
 
 
 def sensitivity_reasons(scopes: Iterable[str], turn_tools: Iterable[Any]) -> list[str]:
@@ -185,7 +198,7 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
     chat = (
         await session.execute(
             text(
-                "SELECT domain_scopes, parent_session_id FROM app.agent_sessions"
+                "SELECT domain_scopes, parent_session_id, shared_pads_at FROM app.agent_sessions"
                 " WHERE id = cast(:sid AS uuid)"
             ),
             {"sid": sid},
@@ -199,8 +212,18 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
         # of the helper's own would show.
         asked_by = sensitivity_reasons([], await _stored_tools(session, chat.parent_session_id))
         reasons |= {PAST_CHATS} & set(asked_by)
+        parent_pads = await session.execute(
+            text("SELECT shared_pads_at FROM app.agent_sessions WHERE id = :p"),
+            {"p": chat.parent_session_id},
+        )
+        if parent_pads.scalar() is not None:
+            reasons.add(SHARED_PADS)
     if await received(session, sid):
         reasons.add(OTHER_CHAT)
+    # A chat that ever had pads may quote one: a pad's top reaches each turn with no step to
+    # show for it, and a `shared:` reference can feed any builder tool.
+    if chat.shared_pads_at is not None:
+        reasons.add(SHARED_PADS)
     return sorted(reasons)
 
 

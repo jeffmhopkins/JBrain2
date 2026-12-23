@@ -1,4 +1,4 @@
-"""Whether a chat has read text from outside it (docs/plans/SHARED_PADS_PLAN.md "Source blocks").
+"""Whether a chat has read text from outside it (docs/archive/SHARED_PADS_PLAN.md "Source blocks").
 
 A shared pad marks every line a chat writes once that chat has read outside text, because a
 summary in Jerv's own words can still carry a page's planted instruction. The flag is the chat's
