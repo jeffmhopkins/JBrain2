@@ -53,11 +53,11 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- The watch test (docs/plans/WATCH_APP_PLAN.md, wave 0), from the icon's long-press menu.
-             Exported only because a launcher shortcut must be; it does nothing until the owner types
-             the watch's own pairing code. -->
+        <!-- Add a watch (docs/plans/WATCH_APP_PLAN.md W3), from Settings → Devices and the icon's
+             long-press menu. Exported only because a launcher shortcut must be; it does nothing on the
+             watch until the owner types the watch's own pairing code. -->
         <activity
-            android:name=".watch.WatchSetupActivity"
+            android:name=".watch.AddWatchActivity"
             android:exported="true"
             android:label="@string/watch_shortcut"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

@@ -1,0 +1,130 @@
+package com.jbrain.app.watch
+
+/** Add a watch (docs/plans/WATCH_APP_PLAN.md W3, mock D in docs/mocks/watch-app/d-logo.html): one
+ * step per screen, each checked where the phone can see it done, a plain fix when it fails, and
+ * kept so the owner can leave and come back where it stopped. Also the way to update the watch over
+ * wireless debugging when the watch may not install its own builds. Pure, so the whole walk is
+ * JVM-unit-tested; [AddWatchActivity] does what each step asks and reports back here. */
+object AddWatch {
+    enum class Step { DEVELOPER, WIRELESS, PAIR, INSTALL, JOIN, WORDS, HELLO }
+
+    enum class Mode(val steps: List<Step>) {
+        ADD(Step.entries),
+        // Pairing is once, so an update usually goes straight from wireless debugging to installing;
+        // the pairing step is there for a watch that has forgotten this phone.
+        UPDATE(listOf(Step.WIRELESS, Step.PAIR, Step.INSTALL)),
+    }
+
+    /** Why a step did not pass, each with its own plain fix on the screen. */
+    enum class Fix {
+        NOT_ON_WIFI, NO_LOCAL_NETWORK, WATCH_NOT_FOUND,
+        BAD_CODE, PAIRING_NOT_FOUND, PAIR_FAILED,
+        NOT_PAIRED, WATCH_UNREACHABLE, NO_BUILD, BOX_UNREACHABLE, INSTALL_FAILED, OTHER_SIGNER,
+        PHONE_WAITING, NO_CODE, NOT_JOINED,
+        NOT_WAITING, CONFIRM_FAILED,
+        NOT_HEARD,
+    }
+
+    data class Walk(
+        val mode: Mode = Mode.ADD,
+        val at: Int = 0,
+        val done: Boolean = false,
+        val fix: Fix? = null,
+        /** The step's own work is under way: its button waits. */
+        val busy: Boolean = false,
+        /** Opened again part of the way through. */
+        val welcomeBack: Boolean = false,
+        /** The watch that joined, from Settings → Devices's list. */
+        val watchId: String? = null,
+        /** Whether the watch holds the right to install its own builds, once it has been tried. */
+        val selfUpdate: Boolean? = null,
+    ) {
+        val step: Step get() = mode.steps[at]
+        val count: Int get() = mode.steps.size
+
+        /** The step's own work is starting. */
+        fun working() = copy(busy = true, fix = null)
+
+        /** The step passed: on to the next, or done after the last. */
+        fun passed() = if (at + 1 >= count) copy(done = true, busy = false, fix = null, welcomeBack = false)
+        else copy(at = at + 1, busy = false, fix = null, welcomeBack = false)
+
+        fun failed(fix: Fix) = copy(busy = false, fix = fix, welcomeBack = false)
+
+        /** Back one step; nothing done is undone, it is only shown again. */
+        fun back() = when {
+            done -> copy(done = false, at = count - 1, fix = null, welcomeBack = false)
+            at > 0 -> copy(at = at - 1, busy = false, fix = null, welcomeBack = false)
+            else -> this
+        }
+
+        /** Wireless debugging found a watch that still knows this phone: no pairing needed. */
+        fun alreadyPaired(): Walk {
+            val install = mode.steps.indexOf(Step.INSTALL)
+            return copy(at = install, busy = false, fix = null, welcomeBack = false)
+        }
+
+        /** The pairing code went out again: a new watch is to be found and its words checked. */
+        fun joined(id: String) = copy(watchId = id).passed()
+
+        fun installed(canUpdateItself: Boolean) = copy(selfUpdate = canUpdateItself).passed()
+
+        /** The words to compare and the hello need the watch that joined; without it, join again. */
+        fun checked(): Walk = when {
+            !done && step in setOf(Step.WORDS, Step.HELLO) && watchId == null -> copy(at = mode.steps.indexOf(Step.JOIN))
+            else -> this
+        }
+
+        /** Update the watch, from wherever this walk is. */
+        fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId)
+
+        /** A new watch, from the top. */
+        fun startOver() = Walk()
+
+        /** The mock's bar of steps: done, this one, or still to come. */
+        fun bar(): List<Bar> = List(count) { i ->
+            when {
+                done || i < at -> Bar.DONE
+                i == at -> Bar.NOW
+                else -> Bar.TO_DO
+            }
+        }
+    }
+
+    enum class Bar { DONE, NOW, TO_DO }
+
+    /** What survives the app being closed: where the walk stopped and what it learnt. Not a busy or
+     * failed step, which is shown afresh. A record from a later or broken build starts a new walk. */
+    fun save(walk: Walk): Map<String, String> = buildMap {
+        put("mode", walk.mode.name)
+        put("at", walk.at.toString())
+        put("done", walk.done.toString())
+        walk.watchId?.let { put("watch", it) }
+        walk.selfUpdate?.let { put("self_update", it.toString()) }
+    }
+
+    fun restore(saved: Map<String, String>): Walk {
+        val mode = saved["mode"]?.let { name -> Mode.entries.firstOrNull { it.name == name } } ?: return Walk()
+        val at = saved["at"]?.toIntOrNull()?.takeIf { it in mode.steps.indices } ?: return Walk()
+        val done = saved["done"] == "true"
+        val walk = Walk(
+            mode = mode,
+            at = at,
+            done = done,
+            watchId = saved["watch"]?.takeIf { WATCH_ID.matches(it) },
+            selfUpdate = saved["self_update"]?.toBooleanStrictOrNull(),
+            welcomeBack = at > 0 && !done,
+        )
+        return walk.checked()
+    }
+
+    /** The box's device ids are UUIDs; anything else in the record is not one. */
+    private val WATCH_ID = Regex("[0-9a-fA-F-]{1,64}")
+
+    /** Mock D's welcome back: "Steps 1–3 are still done." */
+    fun welcome(at: Int): String = when (at) {
+        0 -> ""
+        1 -> "Welcome back. Step 1 is still done."
+        else -> "Welcome back. Steps 1–$at are still done."
+    }
+}

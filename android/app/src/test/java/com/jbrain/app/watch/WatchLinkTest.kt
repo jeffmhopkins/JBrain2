@@ -29,15 +29,32 @@ class WatchLinkTest {
     }
 
     @Test
-    fun `the commands name only the watch test build`() {
-        assertEquals("appops set com.jbrain.watchspike REQUEST_INSTALL_PACKAGES allow", WatchLink.GRANT_INSTALL)
-        assertEquals("run-as com.jbrain.watchspike cat files/results.txt", WatchLink.READ_RESULTS)
+    fun `the commands name only the watch app`() {
+        assertEquals("appops set com.jbrain.watch REQUEST_INSTALL_PACKAGES allow", WatchLink.GRANT_INSTALL)
+        assertEquals("appops get com.jbrain.watch REQUEST_INSTALL_PACKAGES", WatchLink.ASK_INSTALL)
+        assertEquals("dumpsys package com.jbrain.watch", WatchLink.ASK_VERSION)
     }
 
     @Test
-    fun `results keep plain keys and drop the rest`() {
-        val text = "build=2\nself_update=ok\nwifi_ms=1840\nrun-as: package not debuggable\nBAD KEY=x\n"
-        assertEquals(mapOf("build" to "2", "self_update" to "ok", "wifi_ms" to "1840"), WatchLink.results(text))
+    fun `reads whether the install right took`() {
+        assertTrue(WatchLink.granted("REQUEST_INSTALL_PACKAGES: allow\n"))
+        assertTrue(WatchLink.granted("  REQUEST_INSTALL_PACKAGES: allow; time=+1s\n"))
+        assertFalse(WatchLink.granted("REQUEST_INSTALL_PACKAGES: default\n"))
+        assertFalse(WatchLink.granted("Error: Unknown package: com.jbrain.watch"))
+        assertFalse(WatchLink.granted(""))
+    }
+
+    @Test
+    fun `reads the installed version, or none`() {
+        assertEquals(1042, WatchLink.version("Packages:\n  Package [com.jbrain.watch]\n    versionCode=1042 minSdk=37 targetSdk=37\n"))
+        assertNull(WatchLink.version("Unable to find package: com.jbrain.watch"))
+    }
+
+    @Test
+    fun `knows a build signed elsewhere`() {
+        assertTrue(WatchLink.otherSigner("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package com.jbrain.watch signatures do not match]"))
+        assertFalse(WatchLink.otherSigner("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]"))
+        assertFalse(WatchLink.otherSigner(null))
     }
 
     @Test

@@ -36,33 +36,6 @@ android {
     sourceSets.getByName("test").resources.directories += "../boxlink/src/test/resources"
 }
 
-// The watch test build rides inside this app (docs/plans/WATCH_APP_PLAN.md, wave 0): build 1 of
-// android/watch-spike, which itself carries build 2.
-abstract class CarryWatch : DefaultTask() {
-    @get:InputFile
-    abstract val apk: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val out: DirectoryProperty
-
-    @TaskAction
-    fun copy() {
-        val dir = out.get().asFile.resolve("watch")
-        dir.deleteRecursively()
-        dir.mkdirs()
-        apk.get().asFile.copyTo(dir.resolve("watch-spike.apk"))
-    }
-}
-
-val carryWatch = tasks.register<CarryWatch>("carryWatch") {
-    dependsOn(":watch-spike:assembleFirstDebug")
-    apk.set(rootProject.layout.projectDirectory.file("watch-spike/build/outputs/apk/first/debug/watch-spike-first-debug.apk"))
-    out.set(layout.buildDirectory.dir("generated/watch"))
-}
-androidComponents {
-    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(carryWatch, CarryWatch::out) }
-}
-
 // A build that trusts a stand-in can pair with nothing, and would look like a broken box.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val ca = rootProject.file("boxlink/src/main/res/raw/owner_ca.pem")
@@ -84,7 +57,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // The road to the box, its TLS and pairing, shared with the watch app (Conscrypt comes with it).
     implementation(project(":boxlink"))
-    // Wear OS's wireless debugging from the phone, to put the watch app on the watch (watch/). Its
+    // Wear OS's wireless debugging from the phone, to put the watch app on the watch (watch/AddWatchActivity). Its
     // pairing uses the Conscrypt above; the hidden-API bypass it would fall back to is left out.
     implementation("com.flyfishxu:kadb-android:2.1.1") {
         exclude(group = "org.lsposed.hiddenapibypass")

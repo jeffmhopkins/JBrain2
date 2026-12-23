@@ -1,12 +1,12 @@
 package com.jbrain.app.watch
 
-/** What the phone says to the watch over Wear OS's wireless debugging (docs/plans/WATCH_APP_PLAN.md,
- * wave 0): where it is, the code it shows, and the few commands that install the watch test build
- * and read back what it found. Pure, so it is JVM-unit-tested; [WatchSetupActivity] does the talking. */
+/** What the phone says to the watch over Wear OS's wireless debugging (docs/plans/WATCH_APP_PLAN.md
+ * W3): where it is, the code it shows, and the few commands that install the watch app, grant it its
+ * own updates and hand it the pairing code. Pure, so it is JVM-unit-tested; [AddWatchActivity] does
+ * the talking. */
 object WatchLink {
-    /** The watch test build the phone carries in its assets (android/watch-spike). */
-    const val PACKAGE = "com.jbrain.watchspike"
-    const val ASSET = "watch/watch-spike.apk"
+    /** The watch app (android/watch), as the box signs it. */
+    const val PACKAGE = "com.jbrain.watch"
 
     /** Wireless debugging's two services: one to pair once, one to connect after. */
     const val PAIRING_SERVICE = "_adb-tls-pairing._tcp"
@@ -36,26 +36,25 @@ object WatchLink {
 
     /** The one right the watch app needs to install its own builds; Wear OS hides the switch. */
     const val GRANT_INSTALL = "appops set $PACKAGE REQUEST_INSTALL_PACKAGES allow"
-    const val OPEN = "am start -n $PACKAGE/.MainActivity"
+    const val ASK_INSTALL = "appops get $PACKAGE REQUEST_INSTALL_PACKAGES"
 
-    /** A debug build lets the shell read its files, which is how the answers come back. */
-    const val READ_RESULTS = "run-as $PACKAGE cat files/results.txt"
+    /** `appops get`'s answer: `REQUEST_INSTALL_PACKAGES: allow` once granted. */
+    fun granted(answer: String) =
+        answer.lineSequence().any { it.trim().startsWith("REQUEST_INSTALL_PACKAGES:") && it.substringAfter(':').trim().startsWith("allow") }
 
-    /** The watch app (android/watch), which pairs itself with a code the phone hands it. */
-    const val WATCH_PACKAGE = "com.jbrain.watch"
+    const val ASK_VERSION = "dumpsys package $PACKAGE"
+
+    /** The installed version, from `dumpsys package`; null when it is not installed. */
+    fun version(answer: String): Int? =
+        Regex("versionCode=(\\d+)").find(answer)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** The watch has it, signed by another key (a hand-made build): only an uninstall lets ours in. */
+    fun otherSigner(message: String?) =
+        message != null && ("INSTALL_FAILED_UPDATE_INCOMPATIBLE" in message || "signatures do not match" in message)
 
     /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run as an
      * `exec:` service with the contents on its standard input, never on the command line, they land
-     * in a file only the watch app can read (its `HandoverDrop`). For Add a watch (wave 3). */
-    const val HAND_OVER = "content write --uri content://$WATCH_PACKAGE.handover/qr"
-    const val OPEN_WATCH_APP = "am start -n $WATCH_PACKAGE/.MainActivity"
-
-    // The watch side is not authenticated on connect, so whatever answers is held to the watch's own cap.
-    private const val MAX_VALUE = 200
-
-    /** The results file's `key=value` lines; anything else is dropped. */
-    fun results(text: String): Map<String, String> =
-        text.lineSequence().mapNotNull { line ->
-            line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim().take(MAX_VALUE) }
-        }.filter { (k, _) -> k.matches(Regex("[a-z_]{1,32}")) }.toMap()
+     * in a file only the watch app can read (its `HandoverDrop`). */
+    const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
+    const val OPEN_WATCH_APP = "am start -n $PACKAGE/.MainActivity"
 }
