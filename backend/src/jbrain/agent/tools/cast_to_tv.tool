@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 8
+version: 9
 permission: web
 side_effecting: true
 params:
@@ -20,7 +20,7 @@ params:
       description: What to cast, as an artifact key from this chat (find_artifacts lists them) — img:<id> a picture, music:<id> a track played over the picture or a plain card, genvideo:<id> or an uploaded video played as it is, with its sound.
     youtube:
       type: string
-      description: A YouTube video to play in the TV's own YouTube app, live streams included, as the video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or its 11-character id. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
+      description: What to play in the TV's own YouTube app. A video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or 11-character id plays that video. A channel (@NASA, its link or its /live page) plays what it is streaming live now, or says nothing is live. A few words ("NASA launch") list the matching live streams with their channels, to cast one by its link. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
     camera:
       type: string
       description: One of the house's cameras by name ("Porch"), to show live on the TV, a few seconds behind real time. Give it alone, without a picture, artifact or `say`; `seconds` is how long it stays up (default 300, at most 7200).
@@ -56,8 +56,12 @@ image_id, with no title or body, and fills the screen. To announce it, give `say
 `seconds` in the same call: it is one cast, and the picture stays up after the words.
 
 A YouTube link ("cast that stream to the big TV") goes in `youtube`: the TV's own YouTube app
-plays it, live or not, at full quality. A channel's /live page names no video; use the
-stream's own watch link.
+plays it, live or not, at full quality. For a channel's livestream ("put NASA's livestream on")
+give the channel itself, `@handle` or its link, in `youtube`: one call finds what it is live
+with now and casts it, or says nothing is live. With only a name ("the NASA space flight
+stream"), give the words: the tool lists what is live with each channel's name, so you can
+cast the one from the channel the owner meant. Don't search the web or fetch YouTube pages
+for a watch link first.
 
 A camera ("someone's at the door, put it on the TV") goes in `camera`: the TV shows that
 camera live until its time is up or you stop it.
