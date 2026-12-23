@@ -11,6 +11,7 @@ import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
 import { fmtContext } from "../components/ContextSheet";
 import { PickOne } from "../components/PickOne";
+import { Settle } from "../components/Settle";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
@@ -100,8 +101,11 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
           bare
         />
       </div>
+      {/* Settings reads its rows as it opens, so it holds its first paint until those reads
+          are in (a chat switched to remounts it). */}
       {tab === "settings" && (
-        <div
+        <Settle
+          key={chat?.id ?? ""}
           className="cp-pane"
           id="cp-pane-settings"
           role="tabpanel"
@@ -116,7 +120,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
               </div>
             </div>
           )}
-        </div>
+        </Settle>
       )}
       {tab === "subagents" && (
         <div

@@ -69,6 +69,7 @@ import type {
   PublicJlaunchRun,
 } from "../jlaunch/types";
 import { clearMediaCache, forgetCached } from "../mediaCacheClient";
+import { track } from "./inflight";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
@@ -4782,7 +4783,11 @@ function abortAfter(ms: number): AbortSignal {
   return ctl.signal;
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+function request(path: string, init?: RequestInit): Promise<Response> {
+  return track(send(path, init));
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const transport = await getTransport();
   const response = await transport(path, { credentials: "same-origin", ...init });
   if (response.status === 401) {

@@ -7,6 +7,7 @@
 
 import { type ReactNode, type TouchEvent, useEffect, useRef } from "react";
 import { useBackLayer } from "../backLayers";
+import { Settle } from "./Settle";
 import { useOverlayRoot } from "./overlayRoot";
 
 const SWIPE_DOWN_PX = 96;
@@ -93,7 +94,8 @@ export function Sheet({ title, onClose, children }: SheetProps) {
           <span className="sheet-handle" aria-hidden="true" />
         </button>
         <h2 className="sheet-title">{title}</h2>
-        {children}
+        {/* The title rises with the sheet; its body shows once what it reads has answered. */}
+        <Settle>{children}</Settle>
       </dialog>
     </div>,
   );
