@@ -271,7 +271,8 @@ interface Props {
 // Boxes inside the chat that scroll and follow their own streaming text: their text is theirs.
 const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
 
-// The answer streaming at the chat's end. The chat itself pins to its foot; the motion lives in
+// The answer streaming at the chat's end, or in a helper's own chat its live thinking, which
+// runs whole in the chat rather than in a box of its own. The chat itself pins to its foot; the motion lives in
 // the answer's runway (`LiveRunway`, footFollow.ts), which eases the card's height toward its
 // text plus as much of a line as its newest line is written. The card then grows by the pixel
 // and the wrap's new line takes back what the runway gave, so its bottom sits still at the
@@ -280,9 +281,9 @@ const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace
 // time vs being fluidly at the bottom"), and a runway sized straight off the newest line moved
 // the chat a step with every word (owner 2026-12-20: "it kind of jitters").
 function liveAnswer(el: HTMLElement): HTMLElement | null {
-  const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
-    (md) => !md.closest(OWN_FOLLOW),
-  );
+  const live = [
+    ...el.querySelectorAll<HTMLElement>(".md[data-stream-live], .fb-hw-trace[data-trace-live]"),
+  ].filter((md) => !md.closest(OWN_FOLLOW));
   return live[live.length - 1] ?? null;
 }
 
@@ -2390,7 +2391,11 @@ function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
                 {it.live ? "Thinking…" : "Thought"}
               </p>
             )}
-            <div className="fb-hw-trace">{it.text.trim()}</div>
+            {/* Live, it is the text the chat follows (`liveAnswer`): eased like an answer, or
+                each wrapped line bounced everything under it, the Stop button most of all. */}
+            <div className="fb-hw-trace" data-trace-live={it.live ? "" : undefined}>
+              {it.text.trim()}
+            </div>
           </div>
         );
       })}
