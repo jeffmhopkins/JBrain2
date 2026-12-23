@@ -2,6 +2,7 @@
 selection"). HTTP is faked via MockTransport — no live network, like the
 connector and LLM adapters."""
 
+import asyncio
 import json
 import zlib
 from collections.abc import AsyncIterator, Mapping
@@ -3129,6 +3130,25 @@ async def test_web_fetch_youtube_not_wired_uses_normal_fetch() -> None:
     )
     out = str(await handlers["web_fetch"]({"url": "https://youtu.be/abc"}, _fresh_ctx()))
     assert "Hi There" in out
+
+
+async def test_web_fetch_that_runs_past_its_deadline_gives_up_plainly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A page that hangs (a channel tab fully resolved, a bot wall walking every tier) once held
+    # a turn for minutes; the ceiling turns it into an answer the model can act on.
+    from jbrain.agent import webtools
+
+    monkeypatch.setattr(webtools, "WEB_FETCH_DEADLINE_S", 0.05)
+
+    async def hangs(url: str):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(5)
+
+    handlers = build_web_handlers(SearxngClient(""), WebFetcher(), youtube=hangs)
+    out = await handlers["web_fetch"]({"url": "https://youtu.be/abc"}, _fresh_ctx())
+    assert "web_fetch gave up after 0.05 s" in str(out)
+    assert "Don't fetch it again this turn" in str(out)
+    assert getattr(out, "result_brief", "") == "timed out"
 
 
 # --- outline: a section map for a big page ------------------------------------

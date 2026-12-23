@@ -27,7 +27,6 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 import structlog
 from fastapi import HTTPException
@@ -74,7 +73,14 @@ from jbrain.jpanel.notice import NoticeRefused
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.video import VideoAssetsRepo
 from jbrain.storage import BlobStore
-from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeUnavailable, valid_id
+from jbrain.stream import (
+    ChannelVideo,
+    StreamError,
+    channel_ref,
+    list_channel_streams,
+    search_live,
+)
+from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeUnavailable, valid_id, video_id_of
 
 log = structlog.get_logger()
 
@@ -109,40 +115,78 @@ _SOUND_EXT = frozenset({"mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus"
 _VIDEO_EXT = frozenset({"mp4", "mov", "webm", "mkv", "m4v"})
 
 
-_YOUTUBE_HOSTS = frozenset(
-    {
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "music.youtube.com",
-        "youtube-nocookie.com",
-        "www.youtube-nocookie.com",
-    }
-)
-#: The path prefixes a video's own id follows: a live stream's page, a short, an embed.
-_YOUTUBE_PATHS = ("live", "shorts", "embed", "v")
 #: How the card and the TV's record name a video oEmbed couldn't title.
 YOUTUBE_FALLBACK_TITLE = "A YouTube video"
 
 
 def youtube_id(link: str) -> str | None:
-    """The video id in a YouTube link (watch, youtu.be, live, shorts, embed) or a bare id. A
-    channel's /live page names no video, so it gives None: the TV's app needs the video itself."""
-    link = link.strip()
-    if valid_id(link):
-        return link
-    parsed = urlsplit(link if "//" in link else f"https://{link}")
-    host = (parsed.hostname or "").lower()
-    parts = [p for p in parsed.path.split("/") if p]
-    found: str | None = None
-    if host in ("youtu.be", "www.youtu.be"):
-        found = parts[0] if parts else None
-    elif host in _YOUTUBE_HOSTS:
-        if parts[:1] == ["watch"]:
-            found = (parse_qs(parsed.query).get("v") or [None])[0]
-        elif len(parts) >= 2 and parts[0] in _YOUTUBE_PATHS:
-            found = parts[1]
-    return found if found and valid_id(found) else None
+    """The video id in a YouTube link or a bare id; None for a channel, a search, anything
+    else."""
+    return video_id_of(link)
+
+
+#: How long asking YouTube what is live may take before the tool says it didn't answer. A flat
+#: listing answers in about a second; a stall past this is YouTube or the network, not the page.
+LIVE_LOOKUP_S = 25.0
+#: The most live streams a lookup lists back for the model to choose from.
+LIVE_LIST_MAX = 6
+LiveLister = Callable[[str], list[ChannelVideo]]
+
+
+def _live_lines(videos: list[ChannelVideo]) -> str:
+    return "\n".join(
+        f"- {v.title or 'Untitled'}{f' · {v.channel}' if v.channel else ''} · {v.url}"
+        for v in videos
+    )
+
+
+async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> ChannelVideo | str:
+    """What `target` names as live on YouTube now: the one stream a channel is broadcasting
+    (`@NASA`, its link, its /live page), or a list to choose from when the channel runs several
+    or `target` is words ("NASA space flight") that fit any channel. A string is the tool's
+    answer as it is: the list, "nothing is live", or why YouTube couldn't be asked."""
+    target = " ".join(target.split())
+    ref = channel_ref(target)
+    if ref is None and ("/" in target or "." in target or not target):
+        return (
+            "Not cast: that isn't a YouTube video, channel or search. Give the video's link, the"
+            " channel (@handle or its link) to cast what it is streaming now, or a few words to"
+            " find live streams."
+        )
+    try:
+        if ref is not None:
+            found = await asyncio.wait_for(asyncio.to_thread(streams, ref), LIVE_LOOKUP_S)
+        else:
+            found = await asyncio.wait_for(asyncio.to_thread(search, target), LIVE_LOOKUP_S)
+    except TimeoutError:
+        return (
+            f"Not cast: YouTube didn't answer within {LIVE_LOOKUP_S:g} s when asked what is live."
+            " Try once more; if it fails again, tell the owner."
+        )
+    except StreamError as exc:
+        log.info("cast.live_lookup_failed", target=target, error=str(exc))
+        return f"Not cast: YouTube couldn't be asked what is live ({exc}). Tell the owner."
+    live = [v for v in found if v.live_status == "is_live" and valid_id(v.video_id)]
+    if ref is not None:
+        if len(live) == 1:
+            return live[0]
+        if live:
+            return (
+                f"Not cast yet: {ref} has {len(live)} streams live now:\n"
+                f"{_live_lines(live[:LIVE_LIST_MAX])}\nCast the one the owner means by giving"
+                " its link as `youtube`; ask the owner only if their words fit more than one."
+            )
+        upcoming = [v for v in found if v.live_status == "is_upcoming"]
+        soon = f" Coming up:\n{_live_lines(upcoming[:3])}" if upcoming else ""
+        return f"Not cast: nothing is live on {ref} right now.{soon} Tell the owner."
+    if not live:
+        return f'Not cast: nothing live on YouTube matches "{target}" right now. Tell the owner.'
+    return (
+        f'Not cast yet: live on YouTube now for "{target}" (title · channel · link):\n'
+        f"{_live_lines(live[:LIVE_LIST_MAX])}\nThese come from any channel. Cast the one from"
+        " the channel the owner named by giving its link as `youtube`. When their words fit"
+        " two channels equally, ask which they mean."
+    )
 
 
 def _youtube_seconds(raw: Any) -> int | str:
@@ -519,12 +563,15 @@ def build_cast_handlers(
     speak: Speak | None = None,
     youtube: YouTubeCardFetcher | None = None,
     cameras: Cameras | None = None,
+    live_streams: LiveLister = list_channel_streams,
+    live_search: LiveLister = search_live,
 ) -> dict[str, ToolHandler]:
     """`granted` is the owner's "This chat" on an earlier card for that TV, read per call;
     `meta` is the frame's top line ("Jerv · via jbrain · 13:05"); `proposals` stages the card;
     `fetch` reads a chat artifact (a track or video to play), `speak` says `say` aloud, and
-    `youtube` titles a YouTube link's card, and `cameras` names the cameras a live picture
-    can come from."""
+    `youtube` titles a YouTube link's card, `cameras` names the cameras a live picture
+    can come from, and `live_streams` / `live_search` ask YouTube what a channel, or a few
+    words, has live now (blocking listers, run off the loop)."""
 
     async def stage_card(
         ctx: ToolContext, tv_id: str, tv_name: str, label: str, preview: dict[str, Any]
@@ -569,12 +616,6 @@ def build_cast_handlers(
         state: str,
         replace: bool,
     ) -> str | ToolOutput:
-        video_id = youtube_id(str(arguments.get("youtube") or ""))
-        if video_id is None:
-            return (
-                "Not cast: that isn't a link to one YouTube video. A channel's live page names"
-                " no video: give the stream's own watch link (youtube.com/watch?v=…)."
-            )
         if any(arguments.get(k) for k in ("artifact", "image_id", "attachment_id", "say")):
             return (
                 "A YouTube video plays as it is: give `youtube` alone, without a picture or `say`."
@@ -582,6 +623,14 @@ def build_cast_handlers(
         seconds = _youtube_seconds(arguments.get("seconds"))
         if isinstance(seconds, str):
             return seconds
+        raw = str(arguments.get("youtube") or "")
+        video_id = youtube_id(raw)
+        if video_id is None:
+            # A channel or a few words: what is live there now, in this one call.
+            live = await find_live(raw, streams=live_streams, search=live_search)
+            if isinstance(live, str):
+                return live
+            video_id = live.video_id
         found_title, author, thumb = await youtube_still(youtube, video_id)
         title = str(arguments.get("title") or "").strip() or found_title
         if len(title.encode()) > TITLE_MAX:

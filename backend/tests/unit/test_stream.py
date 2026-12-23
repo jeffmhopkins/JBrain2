@@ -595,3 +595,107 @@ async def test_a_cancelled_window_stops_its_audio_leg(monkeypatch) -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert audio_cancelled.is_set()
+
+
+@pytest.mark.parametrize(
+    ("link", "ref"),
+    [
+        ("@NASA", "@NASA"),
+        ("https://www.youtube.com/@NASA", "@NASA"),
+        ("youtube.com/@NASASpaceflight/live", "@NASASpaceflight"),
+        ("https://m.youtube.com/@NASA/streams?app=desktop", "@NASA"),
+        (
+            "https://www.youtube.com/channel/UCLA_DiR1FfKNvjuUpBHmylQ/live",
+            "UCLA_DiR1FfKNvjuUpBHmylQ",
+        ),
+        ("https://www.youtube.com/watch?v=-7rurBIgjgw", None),
+        ("https://www.youtube.com/@NASA/nonsense", None),
+        ("https://www.youtube.com/results?search_query=nasa", None),
+        ("https://evil.example/@NASA", None),
+        ("@NASA/../x", None),
+        ("NASA space flight", None),
+    ],
+)
+def test_channel_ref_names_a_channel_and_nothing_else(link: str, ref: str | None) -> None:
+    assert stream_mod.channel_ref(link) == ref
+
+
+def _flat_ydl(monkeypatch: pytest.MonkeyPatch, entries: list[dict]) -> dict:
+    import yt_dlp
+
+    seen: dict = {}
+
+    class FakeYDL:
+        def __init__(self, opts: dict) -> None:
+            seen["opts"] = opts
+
+        def __enter__(self) -> "FakeYDL":
+            return self
+
+        def __exit__(self, *_a: object) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool = False) -> dict:
+            seen["url"] = url
+            return {"_type": "playlist", "entries": entries}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    return seen
+
+
+def test_a_channels_streams_are_one_flat_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _flat_ydl(
+        monkeypatch,
+        [
+            {"id": "ISSlive0001", "title": "ISS", "live_status": "is_live"},
+            None,
+            {"id": "", "title": "no id"},
+            {"id": "Past0000001", "title": "Old", "live_status": "was_live"},
+        ],
+    )
+    got = stream_mod.list_channel_streams("@NASA", skip_guard=True)
+    assert seen["url"] == "https://www.youtube.com/@NASA/streams"
+    # Flat: the page alone, never a per-video resolve.
+    assert seen["opts"]["extract_flat"] == "in_playlist"
+    assert [(v.video_id, v.live_status) for v in got] == [
+        ("ISSlive0001", "is_live"),
+        ("Past0000001", "was_live"),
+    ]
+    assert got[0].url == "https://www.youtube.com/watch?v=ISSlive0001"
+
+
+def test_search_live_asks_youtube_for_live_videos_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _flat_ydl(
+        monkeypatch,
+        [{"id": "Spacelive01", "title": "Starbase", "live_status": "is_live", "channel": "NSF"}],
+    )
+    got = stream_mod.search_live("  NASA   space flight ", skip_guard=True)
+    assert seen["url"] == (
+        "https://www.youtube.com/results?search_query=NASA+space+flight&sp=EgJAAQ%3D%3D"
+    )
+    assert got[0].channel == "NSF"
+    with pytest.raises(StreamError):
+        stream_mod.search_live("   ", skip_guard=True)
+
+
+def test_a_listing_youtube_refuses_is_a_stream_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import yt_dlp
+
+    class Boom:
+        def __init__(self, _opts: dict) -> None:
+            pass
+
+        def __enter__(self) -> "Boom":
+            return self
+
+        def __exit__(self, *_a: object) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool = False) -> dict:
+            raise RuntimeError("bot check")
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Boom)
+    with pytest.raises(StreamError):
+        stream_mod.list_channel_streams("@NASA", skip_guard=True)
+    with pytest.raises(StreamError):
+        stream_mod.list_channel_streams("not a/handle", skip_guard=True)
