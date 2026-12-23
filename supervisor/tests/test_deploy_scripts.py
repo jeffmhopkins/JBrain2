@@ -202,7 +202,15 @@ def test_jcode_retire_removes_the_volume_after_thirty_days(tmp_path: Path) -> No
     assert (tmp_path / "state" / "jcode-retired-at").read_text() == f"{then}\n"
 
 
-@pytest.mark.parametrize("marker", ["", "garbage\n"])
+def test_jcode_retire_counts_down_inside_the_thirty_days(tmp_path: Path) -> None:
+    then = int(datetime.now(UTC).timestamp()) - 12 * 86400
+    out = _jcode_retire(tmp_path, f"{then}\n", present=True)
+    assert "volume rm" not in out
+    assert "kept 18 more day(s)" in out
+
+
+# "08" is bad octal to the shell: it must read as unreadable, not abort the script.
+@pytest.mark.parametrize("marker", ["", "garbage\n", "08\n", "0\n"])
 def test_jcode_retire_keeps_the_volume_without_a_readable_date(
     tmp_path: Path, marker: str
 ) -> None:
@@ -213,6 +221,19 @@ def test_jcode_retire_keeps_the_volume_without_a_readable_date(
         assert "kept 30 more day(s)" in out
     else:
         assert "no readable retirement date" in out
+
+
+# An epoch-era or future date is a bad clock or a corrupted file, never a reason to
+# delete.
+@pytest.mark.parametrize("offset_days", [None, 400])
+def test_jcode_retire_keeps_the_volume_on_an_implausible_date(
+    tmp_path: Path, offset_days: int | None
+) -> None:
+    now = int(datetime.now(UTC).timestamp())
+    then = 86400 if offset_days is None else now + offset_days * 86400
+    out = _jcode_retire(tmp_path, f"{then}\n", present=True)
+    assert "volume rm" not in out
+    assert "implausible" in out
 
 
 def test_jcode_retire_is_quiet_once_everything_is_gone(tmp_path: Path) -> None:

@@ -5,9 +5,11 @@ session for the owner key alone, and a session row belonging to a kind that neve
 a cookie (capability token, external LLM) no longer authenticates.
 """
 
+import uuid
 from collections.abc import AsyncIterator
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -15,6 +17,7 @@ from jbrain.auth import keys
 from jbrain.auth import service as auth_service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.auth.service import InvalidCredentials
+from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -49,7 +52,9 @@ async def test_login_still_admits_the_owner(maker: async_sessionmaker) -> None:
     assert principal is not None and principal.kind == "owner"
 
 
-@pytest.mark.parametrize("kind", ["capability_token", "external_llm"])
+# jcode_share_link: the retired jcode share links, whose rows stay (no migration) and must
+# never sign in again.
+@pytest.mark.parametrize("kind", ["capability_token", "external_llm", "jcode_share_link"])
 async def test_a_leftover_session_of_a_non_holding_kind_is_dead(
     maker: async_sessionmaker, kind: str
 ) -> None:
@@ -57,9 +62,20 @@ async def test_a_leftover_session_of_a_non_holding_kind_is_dead(
     if kind == "capability_token":
         _, record = await auth_service.mint_capability(repo, "leftover", ttl_hours=24)
         principal_id = record.id
-    else:
+    elif kind == "external_llm":
         _, ext = await auth_service.mint_external_llm(repo, "leftover", None)
         principal_id = ext.id
+    else:
+        principal_id = str(uuid.uuid4())
+        async with scoped_session(maker, SessionContext(auth_context="bootstrap")) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.principals (id, kind, key_hash, label)"
+                    " VALUES (:id, 'jcode_share_link', :hash, 'leftover share')"
+                ),
+                {"id": principal_id, "hash": keys.hash_key(keys.generate_owner_key())},
+            )
+            await s.commit()
     # As the old unfiltered login would have minted it.
     token = keys.generate_session_token()
     await repo.create_session(principal_id, keys.hash_token(token), "old")

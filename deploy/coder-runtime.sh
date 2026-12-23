@@ -526,6 +526,9 @@ coder_runtime_main() {
 # update that ran this, timed by a marker in the state folder. Never fails the update.
 JCODE_GRACE_DAYS=30
 JCODE_IMAGE="jbrain2-jcode:local"
+# 2026-01-01 UTC, well before jcode was retired: a marker dated earlier (an epoch-era clock, a
+# corrupted file) would otherwise read as long past and delete the volume at once.
+JCODE_MARKER_FLOOR=1767225600
 
 jcode_retire() {
   _marker="$CODER_STATE_DIR/jcode-retired-at"
@@ -552,12 +555,18 @@ jcode_retire() {
   _volume="${COMPOSE_PROJECT}_jcode_work"
   docker volume inspect "$_volume" >/dev/null 2>&1 || return 0
   _since="$(cat "$_marker" 2>/dev/null)"
+  # Digits only and no leading zero: the shell would read 08 as bad octal and abort the
+  # whole script, taking every Coder step after this with it.
   case "$_since" in
-    "" | *[!0-9]*)
+    "" | *[!0-9]* | 0*)
       echo "[coder] jcode: no readable retirement date; the $_volume volume is kept"
       return 0
       ;;
   esac
+  if [ "$_since" -lt "$JCODE_MARKER_FLOOR" ] || [ "$_since" -gt "$_now" ]; then
+    echo "[coder] jcode: the retirement date $_since is implausible; the $_volume volume is kept"
+    return 0
+  fi
   _left=$(((_since + JCODE_GRACE_DAYS * 86400 - _now + 86399) / 86400))
   if [ "$_left" -gt 0 ]; then
     echo "[coder] jcode: the $_volume volume is kept $_left more day(s), then removed"

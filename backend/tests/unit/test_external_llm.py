@@ -8,6 +8,7 @@ against the real app with the upstream gateway faked.
 
 import asyncio
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 from jbrain.api import external_llm
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
+from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
@@ -379,3 +381,13 @@ def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeA
     )
     minted = _owner(app, repo).post("/api/jcode/external", json={"label": "Remote"}).json()
     assert minted["url"] == f"https://brain.example.net/api/ext/llm/{minted['id']}"
+
+
+def test_the_external_endpoint_pins_the_shipped_coder_not_a_retired_one() -> None:
+    # A retired JCODE_MODEL would 503 every external call ("coder not loaded") forever.
+    retired = "qwen3-coder-next"
+    other = local_catalog.GUFO_QWEN4_Q8_ID
+    assert external_llm._coder(SimpleNamespace(jcode_model=retired)) == (
+        local_catalog.GUFO_QWEN4_ID
+    )
+    assert external_llm._coder(SimpleNamespace(jcode_model=other)) == other

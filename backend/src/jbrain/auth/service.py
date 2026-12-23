@@ -72,7 +72,8 @@ DeviceClass = Literal["phone", "panel"]
 # The principal kinds a session cookie may belong to: the owner (login) and an intake link (its
 # redeem route). The cookie lookup admits no other kind, whatever is in device_sessions: the
 # retired family dashboard left device-key sessions there, and the retired jcode share links
-# left theirs, all now dead.
+# left theirs, all now dead. Those share-link principals are still unrevoked rows, so this
+# tuple is all that keeps them out: never add `jcode_share_link` back.
 SESSION_KINDS = ("owner", "intake_link")
 
 #: How long an owner session bound to an owner-tunnel phone lives without use. Sliding: each
