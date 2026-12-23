@@ -849,3 +849,11 @@
     transition: none !important;
   }
 }
+/* The consent row's shield sits on the first line of its text. */
+.ipv-consent .ico-lead,
+.intake-convo-note .ico-lead {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-2);
+}

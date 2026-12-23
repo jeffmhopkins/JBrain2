@@ -8,7 +8,7 @@
 
 import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import { Sheet } from "../components/Sheet";
-import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons";
+import { LinkIcon, PencilIcon, PinIcon, SearchIcon, TrashIcon } from "../components/icons";
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
 import { ChatShareSheet } from "./ChatShareSheet";
@@ -401,7 +401,10 @@ export function SessionsPanel({
               setKeptOpen(true);
             }}
           >
-            <span aria-hidden="true">📌</span> Kept
+            <span className="ico-inline">
+              <PinIcon />
+            </span>
+            Kept
             <span className="seg-n">{kept.length}</span>
           </button>
         )}

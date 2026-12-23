@@ -705,7 +705,7 @@ export function deleteNote(p: DeletePreview): string {
   const kept =
     p.kept > 0
       ? `${plural(p.kept, "kept artifact moves", "kept artifacts move")} to Kept.`
-      : "Tag an artifact 📌 Keep first to save it past this chat.";
+      : "Tag an artifact Keep first to save it past this chat.";
   const media = [
     p.images && plural(p.images, "picture", "pictures"),
     p.tracks && plural(p.tracks, "track", "tracks"),
