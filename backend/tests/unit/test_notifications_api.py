@@ -118,3 +118,26 @@ def test_a_browser_with_no_resume_point_gets_live_events_only() -> None:
     r = _app(device=False, outbox=box).get("/api/notifications/stream")
     assert r.status_code == 200
     assert box.asked == []
+
+
+def test_a_test_notification_goes_down_the_real_path_and_says_who_listens() -> None:
+    client = _app(device=False)
+    bus: NotifyBus = client.app.state.notify_bus  # type: ignore[attr-defined]
+    seen: list[Notification] = []
+    bus.publish_live = seen.append  # type: ignore[method-assign]
+    r = client.post("/api/notifications/test")
+    assert r.status_code == 200
+    assert r.json() == {"channel": "replies", "listening": 0}
+    q = bus.subscribe()
+    r = client.post("/api/notifications/test", json={"channel": "needs_you"})
+    assert r.json() == {"channel": "needs_you", "listening": 1}
+    bus.unsubscribe(q)
+    assert [(n.kind, n.channel) for n in seen] == [("test", "replies"), ("test", "needs_you")]
+    # The phone's own alarm channel is never the box's to ring, and nothing made up is.
+    assert client.post("/api/notifications/test", json={"channel": "alarms"}).status_code == 422
+    assert client.post("/api/notifications/test", json={"channel": "x"}).status_code == 422
+
+
+def test_only_the_owner_sends_a_test() -> None:
+    client = _app(device=False, kind="device")
+    assert client.post("/api/notifications/test").status_code == 403

@@ -51,6 +51,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-view:1.7.0")
     implementation("com.google.zxing:core:3.5.4")
+    // The phone's own TLS with the post-quantum key exchange the owner site requires (BoxTls).
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:core:1.7.0")

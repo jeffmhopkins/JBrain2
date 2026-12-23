@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.jbrain.app.App
+import com.jbrain.app.BoxTls
 import com.jbrain.app.Trail
 import com.jbrain.app.alarms.Alarms
 
@@ -42,7 +43,13 @@ class NotifyService : Service() {
         Channels.create(this)
         foreground(LINK_NOTE, Channels.link(this))
         val app = application as App
-        trail.note("notify.created", "paired" to paired(app), "notes_on" to Channels.enabled(this))
+        trail.note(
+            "notify.created",
+            "paired" to paired(app),
+            "notes_on" to Channels.enabled(this),
+            "pq_tls" to BoxTls.bundled,
+            "tls_missing" to BoxTls.missing,
+        )
         if (!paired(app)) {
             trail.note("notify.stop", "why" to "not_paired")
             stopSelf()

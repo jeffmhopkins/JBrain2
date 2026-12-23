@@ -1,5 +1,6 @@
 package com.jbrain.app.notify
 
+import com.jbrain.app.BoxTls
 import com.jbrain.app.OWNER_HOST
 import com.jbrain.app.Proof
 import java.io.BufferedInputStream
@@ -75,7 +76,7 @@ class BoxLink(
         held(raw)
         try {
             raw.soTimeout = READ_MS
-            val tls = context(me).socketFactory.createSocket(raw, host, PORT, true) as SSLSocket
+            val tls = BoxTls.offer(context(me).socketFactory.createSocket(raw, host, PORT, true) as SSLSocket)
             tls.soTimeout = READ_MS
             tls.startHandshake()
             tls.soTimeout = readTimeoutMs
@@ -97,7 +98,7 @@ class BoxLink(
     }
 
     private fun context(me: Identity): SSLContext =
-        SSLContext.getInstance("TLS").apply { init(arrayOf(Phone(me)), arrayOf(OwnerCa(ca)), SecureRandom()) }
+        BoxTls.context().apply { init(arrayOf(Phone(me)), arrayOf(OwnerCa(ca)), SecureRandom()) }
 
     /** The owner CA and nothing else, checked by PKIX directly. The platform's trust managers
      * would bring the network security config's policies (certificate transparency among them),
@@ -136,11 +137,11 @@ class BoxLink(
     /** Whether the box is at the other end of a socket. Its certificate says so in its first reply, so
      * this needs no identity of the phone's, which a stranger there has no business seeing. */
     class Prover(ca: X509Certificate) : (Socket) -> Proof {
-        private val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(OwnerCa(ca)), SecureRandom()) }
+        private val tls = BoxTls.context().apply { init(null, arrayOf(OwnerCa(ca)), SecureRandom()) }
 
         override fun invoke(raw: Socket): Proof {
             raw.soTimeout = PROOF_MS
-            val line = tls.socketFactory.createSocket(raw, OWNER_HOST, PORT, true) as SSLSocket
+            val line = BoxTls.offer(tls.socketFactory.createSocket(raw, OWNER_HOST, PORT, true) as SSLSocket)
             try {
                 line.startHandshake()
             } catch (e: SSLHandshakeException) {

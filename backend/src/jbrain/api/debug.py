@@ -74,6 +74,7 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.api.notifications import TestOut, send_test
 from jbrain.api.ops import gpu_sharing
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
@@ -124,6 +125,7 @@ from jbrain.llm.types import (
 from jbrain.models.agent import TurnAttachment
 from jbrain.models.notes import Attachment
 from jbrain.models.telemetry import DeployHistoryRepo
+from jbrain.notify.bus import NotifyBus
 from jbrain.owner_tunnel import keys as owner_keys
 from jbrain.phone_trail import PhoneTrail
 from jbrain.sdr.resolve import for_purpose, refusal
@@ -2590,6 +2592,16 @@ async def phone_logs(
     trail = cast(PhoneTrail, request.app.state.phone_trail)
     lines = trail.read(device=device, event=event, since=since, limit=limit)
     return {"phones": trail.phones(), "lines": [line.out() for line in lines]}
+
+
+@router.post("/notify-test")
+async def notify_test(request: Request, _p: DebugDep, channel: str = "replies") -> TestOut:
+    """Send the owner's phones one test notification down the stream real ones take (live, never
+    stored), with how many phone streams were open to take it: 0 means the phone isn't
+    listening. Pair it with `GET /phone-logs?event=notify.` to see what the phone did with it."""
+    sent = send_test(cast(NotifyBus, request.app.state.notify_bus), channel)
+    request.state.debug_detail = f"test notification on {sent.channel}"
+    return sent
 
 
 @router.get("/host/metrics")

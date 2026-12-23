@@ -81,6 +81,11 @@ class NotifyBus:
     def unsubscribe(self, q: "asyncio.Queue[Notification]") -> None:
         self._subscribers.discard(q)
 
+    def publish_live(self, note: Notification) -> None:
+        """Out to the streams open now and never stored: a test, which a phone that connects
+        later has no use for, and which must not crowd real ones out of the outbox."""
+        self._fan_out(_unstored(note))
+
     def publish(self, note: Notification) -> None:
         if self._store is None or note.signal:
             self._fan_out(note)

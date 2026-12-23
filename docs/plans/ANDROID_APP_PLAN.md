@@ -107,8 +107,10 @@ any owner session can fetch it.
    address counts as home only if a certificate from the owner CA answers there, so a stranger's machine on another
    Wi-Fi does not cut the app off. When the box turns up late or the phone comes home,
    every connection in the tunnel, the notification stream included, is ended once it has been quiet for six seconds (or, after half a minute, for one) and is dialed again at home. Same origin on both paths, so cookies and storage carry over.
-   The box takes only the post-quantum key exchange, which the WebView has but the phone's own TLS may not: a machine
-   that turns a handshake down for that is tried by the page alone, until it hangs up on that too. Notifications and location need it.
+   The box takes only the post-quantum key exchange, which the WebView has but the platform's TLS may not, so the app's
+   own connections (notifications, alarms sync, location, the search at home) speak a bundled Conscrypt that offers
+   X25519MLKEM768 first (`BoxTls`). Without it Caddy refused every one with a single alert (2026-12-23). A machine
+   that turns a handshake down anyway is tried by the page alone, until it hangs up on that too.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,
    with a small fixed command list. "This phone" is a native screen; the page can only open it.
 6. **Notifications.** `NotifyBus` is memory-only and drops events when no phone is connected. Add a stored outbox

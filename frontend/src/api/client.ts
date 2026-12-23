@@ -12755,6 +12755,12 @@ export const api = {
     });
   },
 
+  /** One test notification down the real path; `listening` is how many phone streams took it. */
+  async sendTestNotification(): Promise<{ channel: string; listening: number }> {
+    const response = await request("/api/notifications/test", jsonInit("POST", {}));
+    return (await response.json()) as { channel: string; listening: number };
+  },
+
   async phoneAlarms(): Promise<PhoneAlarm[]> {
     const response = await request("/api/alarms");
     return (await response.json()) as PhoneAlarm[];

@@ -1,8 +1,8 @@
 package com.jbrain.app
 
+import com.jbrain.app.notify.BoxLink
 import java.io.IOException
 import java.net.Socket
-import java.security.KeyStore
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
@@ -12,7 +12,6 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
-import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedKeyManager
 
 /** The owner site, called from outside the WebView: the location tracker's own requests. It
@@ -28,7 +27,7 @@ class OwnerSite(
         val raw = dial()
         val tls = try {
             raw.soTimeout = TIMEOUT_MS
-            context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket
+            BoxTls.offer(context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket)
         } catch (e: Exception) {
             raw.close()
             throw e
@@ -51,13 +50,10 @@ class OwnerSite(
     }
 
     private fun context(key: PrivateKey, cert: X509Certificate): SSLContext {
-        val anchors = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null)
-            setCertificateEntry("owner", ownerCa)
-        }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(anchors) }
-        return SSLContext.getInstance("TLS").apply {
-            init(arrayOf<KeyManager>(PhoneKey(key, cert)), trust.trustManagers, null)
+        // The owner CA alone, checked as BoxLink checks it: the platform's trust managers bring the
+        // network security config's certificate transparency, which this CA can never meet.
+        return BoxTls.context().apply {
+            init(arrayOf<KeyManager>(PhoneKey(key, cert)), arrayOf(BoxLink.OwnerCa(ownerCa)), null)
         }
     }
 
