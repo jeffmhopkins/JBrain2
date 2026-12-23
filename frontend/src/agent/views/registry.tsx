@@ -47,6 +47,7 @@ import { safeHref } from "../../safeHref";
 import { ChatMessageCard, ChatQuestionCard } from "../ChatMessage";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
+import { FutureTaskCard } from "../FutureTasks";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { SharedPadReceipt } from "../SharedPads";
@@ -4620,6 +4621,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   diff: DiffView,
   // The Coder agent's question for the owner; its tap sends through CoderAskContext.
   coder_ask: CoderAskCard,
+  // jerv's future_task: its booking, its ask for the owner's OK, or its refusal (FutureTasks.tsx).
+  future_task: FutureTaskCard,
   // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).
   shared_pad_receipt: SharedPadReceipt,
 };

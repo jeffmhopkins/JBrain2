@@ -45,8 +45,9 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.future_task_board import FutureTaskBoard
 from jbrain.agent.future_task_turns import FutureTaskLane
-from jbrain.agent.futuretasktools import FutureTaskLaneRepo
+from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
 from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
@@ -225,6 +226,7 @@ from jbrain.api import (
 from jbrain.api import (
     engine as engine_api,
 )
+from jbrain.api import future_tasks as future_tasks_api
 from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
@@ -1284,6 +1286,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # A chat's pending reminders, for the strip pinned under its title (migration 0329).
         app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
+        # Its future tasks, for the chat's cards and its Settings tab (migration 0358).
+        app.state.future_tasks = FutureTaskRepo(maker, AgentSessionRepo(maker))
+        # Every chat's future tasks at once, for the Tasks page's Upcoming section.
+        app.state.future_task_board = FutureTaskBoard(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -3036,6 +3042,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sdr.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(future_tasks_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

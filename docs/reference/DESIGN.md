@@ -2274,7 +2274,7 @@ chat and its agent, and a `.seg-row` of three tabs sits under it. **Artifacts** 
 kept mounted under the other tabs so a track keeps playing. **Settings** is grouped rows that save
 at once through the Chats rail's own calls: the name with **Rename**, *Started* and the turn count,
 **Can read** (the read-scope sheet, only for an agent that reads the knowledge base), **Public
-link** (the share sheet), the past-chat **Search** rows ("Past chats in the chat") with *Ask each
+link** (the share sheet), on a jerv chat **Future tasks** ("Future tasks in the chat"), the past-chat **Search** rows ("Past chats in the chat") with *Ask each
 time · Never* wherever jerv could ask, **Keep this chat** (*Forever* · 1 year · 90 · 30 · 7 days
 from the last message; once a limit is set, *Archive it* · *Delete it*, the delete choice rose when
 on, and a *Next* row with when it acts), **Context** (the last turn's fill of its window), then
@@ -3997,6 +3997,52 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
 Pad text reaches the DOM as text only.
 
+### Future tasks in the chat (plan: `docs/plans/FUTURE_TASKS_PLAN.md` §6, §8 — binding mocks: `docs/mocks/future-tasks/` E, F, G, H)
+
+A future task is work jerv books in a chat for later; when it comes due jerv takes one turn there.
+In the chat it shows in three places, all in `agent/FutureTasks.tsx` (`.ft-*`), all amber as the
+pending colour. The server holds every limit; the UI shows its answers and sends the owner's.
+
+- **The card** (`future_task` view, `FutureTaskCard`) sits in jerv's turn where it called the tool,
+  in the plan card's frame: a 26px amber calendar tile, a title, a state chip. Under it a
+  **day block** (`.ft-date`, 56px, weekday over *Dec 23*, amber within a day) beside the task's
+  title and *9:00 AM · runs in this chat · one turn*; a repeat reads *↻ Every week · 9:00 AM · 3
+  runs, last Jan 19*, the ↻ amber. The card reads the booking again from the box when it mounts,
+  so a reload shows where it stands now. It never names the box-wide count (a domain chat would
+  learn what other domains booked); only the Tasks page shows *N of 50*.
+  - **Booked** (mock E; a repeat's in H): *Future task set* or *Repeating task set* with a green
+    *Scheduled* chip, then *Shows on Tasks under Upcoming.* (or that the chat hides it), or for a
+    repeat *Each run is one turn in this chat. The series counts as one: 3 of 3 here.* **Edit**
+    opens the future task's detail sheet over the chat ("Tasks — Upcoming"), **Cancel** (*Cancel series*, rose
+    outline) ends it; a canceled one folds to the one-line receipt.
+  - **Asking** (mock F): an amber-bordered card, *Schedule this for later?* with an amber *Needs
+    your OK* chip, jerv's whole note in a quoted block (an amber left rule) so the owner sees what
+    it will do, then why it asks (*a turn you didn't start*, *this chat asks first*, or *after
+    reading outside text*) and that it's dropped if unanswered. Three full-width 44px choices:
+    **Schedule it** (green, its time at the right), **Pick another time** (opens a date-time
+    field, then *Schedule it* at that time or *Back*), and a rose-worded **Don't**. A refusal (the
+    chat full, the time out of range) shows under them in the box's words and keeps them.
+  - **Folded**: an answered ask is one line like the past-chat receipt (`.pc-receipt`): *Scheduled
+    · Tue Dec 29, 9:00 AM · title* with **Cancel**, *Not scheduled · you said Don't*, *Expired ·
+    its time passed before you answered* (also once its time passes on screen), *Canceled*, *Ran*.
+  - **Refused** (mock H): a gray calendar tile, *Not scheduled* and the limit as an amber chip (*3
+    of 3 in this chat*, *50 of 50 set*, *One waits for you*, *Under 15 min*, *Under an hour*,
+    *Past a year*), a sentence with the way forward, then **See this chat's 3** (opens Settings)
+    and an amber **Just remind me Thu**, which sends the owner's ask for a plain reminder as the
+    next message (only on the chat's last, settled turn).
+  - Share pages withhold the card.
+- **The divider** above a future task's own turn: *Future task ran · 9:00 AM · title*, the plan
+  divider's centred label with amber rules and amber words and no glyph (`.fb-future-task-ran`),
+  the amber twin of *Reminder went off*.
+- **The Settings tab's *Future tasks* section** (mock G, `FutureTasksSection`), on jerv chats only,
+  between the chat's facts and *Search*: this chat's open future tasks soonest first (asks
+  included, marked *needs your OK*), each a row with the day block, title, time (a repeat's ↻
+  cadence and runs left) and a 44px ✕ that cancels it; **Jerv can schedule work here** with *Ask
+  first · Yes · Never* (a `PickOne` bar, "Pick-one control", saved through `setPolicy`, its hint
+  saying what the pick means); **Show on the Tasks page**, a settings switch (off: *they still run and
+  still count*); and under the group *2 of 3 this chat can hold. Each run is one turn, in this
+  chat. A repeat counts as one.* Not on the reminder strip: its timeline is minutes and hours.
+
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 
 jerv's per-conversation **plan** — the surface for planning-and-auto-resume. jerv writes a
@@ -4660,6 +4706,52 @@ task* card of file chips, and the Artifacts shelf tags each *read only* in place
 
 The open task card adds one `--ok-text` micro line under the prompt when it may cast or
 search past chats without asking. Switching a task away from jerv drops the two jerv rows and saves no allowances.
+
+## Tasks — Upcoming (future tasks; owner's pick **A, "Upcoming above standing"** over B "two tabs" and C "one agenda", 2026-12-22; binding mocks `docs/mocks/future-tasks/` A, D, I)
+
+A future task is work a chat booked for later (`../plans/FUTURE_TASKS_PLAN.md`). The Tasks page
+shows every chat's at once, read under the owner's whole context
+(`frontend/src/tasks/Upcoming.tsx`, `GET /api/future-tasks`). Amber is pending throughout.
+
+- **Chip row.** *All · Upcoming N · the owner's groups · Ungrouped*. The Upcoming chip's words are
+  amber, and on it is amber-tinted with an amber border; it filters to future tasks only. N counts
+  every row to come, hidden chats' too.
+- **In All, Upcoming comes first**, under an *UPCOMING N* header with *next in 14 days* at its
+  right, then the standing groups unchanged (headers, cards, result bands, the Edit task page).
+- **One card per chat**, soonest due first. Its head (≥48px) is the amber calendar tile, the
+  chat's name, its chip (violet *Jerv*, or the domain chip, rose *Health*, for a firewalled chat)
+  and a chevron, and it opens the chat. Its rows, soonest first: the day block (weekday over the
+  date, *TODAY* over the time today; amber within a day, rose once missed), the title, then the
+  time and the note's first line, or for a repeat the amber ↻, its cadence and *3 of 6 left*
+  (only its open run is listed), and a 44px ✕ (*Cancel series* on a repeat). A tap opens the
+  detail sheet; an ask's tap opens its chat at the card.
+- **One state pill** under the title: *Waiting · you're in this chat* (amber, a dot that pulses,
+  held still under reduced motion), *Queued · 2nd in line* (neutral), *Running now*, *Needs your OK*
+  (amber), *Missed · it couldn't start in time* (rose, with a row of 44px *Run now* amber ·
+  *Reschedule* · *Drop* rose; a repeat's missed run has no Reschedule), *Failed · its error*, and
+  *Done · told you at 7:02* (green). A row merely waiting for its time has none.
+- **Budget bar** (`role="meter"`) under the chips whenever the Upcoming chip is on, or once 40
+  are set: *46 of 50 set*, an amber bar and *4 left*, inside an amber-bordered card.
+- **The hidden line.** A chat whose Settings hide it from Tasks still runs and counts, so one
+  muted line says *+1 in a chat you hid from Tasks · Show*; *Show* adds its card, dashed.
+- **Ran this week**, folded under a group-style header with its count: each row a card with the
+  day block, the title, the repeat's next run and runs left, and the green *Done* pill; a tap
+  opens its chat.
+- **Organize mode** leaves Upcoming as it is: no grips, ordered by time only.
+- **The detail sheet** (`frontend/src/tasks/FutureTaskSheet.tsx`, the shared `Sheet` titled
+  *Future task*): a head line (the calendar tile, *From <chat> ›*, a steel link that opens it,
+  then who booked it and when, and an amber *in 14 days* chip); *Title*; *Runs at* (*Next run*
+  on a repeat) as a field, with 44px pills *+1 hour · +1 day · +1 week · Pick…* that move the
+  draft and a *Pick…* that opens a date-time field; on a repeat a *Repeat* row (*↻ Every 2 weeks
+  · 3 of 6 left · last run Feb 2*) that opens a − / + stepper which can only end it sooner;
+  *What jerv will do*, editable, saying *Saved as your words* once changed; *If it can't start on
+  time*: *Run up to 6 h late · Skip it* as a `PickOne` bar ("Pick-one control"); *Tell my phone when it's done* (a
+  green switch, *After each run.* on a repeat); and the foot *Cancel task* (*Cancel series*, or
+  *Drop* on a missed run; rose outline) · *Run now* · *Save* (amber, live once something
+  changed). The box's refusal (*Pick a time at least 15 minutes ahead.*) shows above the foot in
+  its own words and the sheet stays open. A running, done or asking task reads only.
+- **The launcher's Tasks badge** adds each finished future task whose chat hasn't been opened on
+  this device since (`ft:<chat id>` in the `tasks/viewed.ts` map, stamped whenever a chat opens).
 
 ## Sub-agent spawning surfaces (settled; build plan `docs/archive/SUBAGENT_SPAWNING_PLAN.md`)
 

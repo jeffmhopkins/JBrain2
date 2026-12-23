@@ -80,7 +80,7 @@ class FakeRepo:
             repeat_anchor=kw["fire_at"] if series else None,
         )
         self.rows.append(row)
-        return Booked(row, len(mine) + self.box_others + 1)
+        return Booked(row, len(mine) + self.box_others + 1, len(mine) + 1)
 
     async def pending(self, ctx, session_id) -> list[Reminder]:
         return self._open()
@@ -391,3 +391,89 @@ def test_the_box_count_reads_the_owners_whole_box_and_nothing_else_can() -> None
         owner_wide(SessionContext(principal_id="p", principal_kind="member"))
     with pytest.raises(BookingRefused):
         owner_wide(SessionContext(principal_kind="owner"))
+
+
+def _view(out: object) -> dict:
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.view == "future_task"
+    return out.view.data
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_the_receipt_card_carries_the_booking_and_never_the_box_count() -> None:
+    repo = FakeRepo()
+    repo.box_others = 30
+    data = _view(await _tool(repo)(_set(), _ctx()))
+    [row] = repo.rows
+    assert data["state"] == "scheduled"
+    assert data["session_id"] == "chat-1" and data["task_id"] == row.id
+    assert data["title"] == "Check the renewal"
+    assert data["fire_at"] == row.fire_at.isoformat()
+    assert (data["chat_open"], data["chat_max"]) == (1, MAX_OPEN_PER_CHAT)
+    # A domain chat's card must not learn what the other domains booked.
+    assert 31 not in data.values() and "box_open" not in data
+    assert "every_minutes" not in data and "note" not in data
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_repeats_receipt_names_its_cadence_runs_and_last_run() -> None:
+    repo = FakeRepo()
+    data = _view(await _tool(repo)(_set(every_minutes=7 * 24 * 60, times=3), _ctx()))
+    [row] = repo.rows
+    assert data["task_id"] == row.series_id
+    assert (data["every_minutes"], data["times"]) == (7 * 24 * 60, 3)
+    assert data["last_at"] == (row.fire_at + timedelta(days=14)).isoformat()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen")
+async def test_the_ask_card_carries_the_whole_note_and_why_it_asks() -> None:
+    data = _view(await _tool(FakeRepo())(_set(), _ctx()))
+    assert data["state"] == "asking" and data["reason"] == "not_owner"
+    assert data["note"] == "web_search application 4471"
+    token = owner_turn.set(True)
+    try:
+        asked = _view(await _tool(FakeRepo(policy="ask"))(_set(), _ctx()))
+        assert asked["reason"] == "ask_first"
+        ctx = _ctx()
+        ctx.outside_reads.append("web_fetch")
+        read = _view(await _tool(FakeRepo())(_set(), ctx))
+        assert read["reason"] == "outside"
+    finally:
+        owner_turn.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+@pytest.mark.parametrize(
+    ("arguments", "limit"),
+    [
+        ({"at": (NOW + timedelta(minutes=5)).isoformat()}, "soon"),
+        ({"at": (NOW + timedelta(days=400)).isoformat()}, "far"),
+    ],
+)
+async def test_a_refusal_card_names_the_limit(arguments: dict, limit: str) -> None:
+    data = _view(await _tool(FakeRepo())(_set(**arguments), _ctx()))
+    assert data["state"] == "refused" and data["limit"] == limit
+    assert data["title"] == "Check the renewal" and "task_id" not in data
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_the_fourth_in_a_chat_is_a_refusal_card_at_the_chat_cap() -> None:
+    repo = FakeRepo()
+    for _ in range(MAX_OPEN_PER_CHAT):
+        await _tool(repo)(_set(), _ctx())
+    data = _view(await _tool(repo)(_set(), _ctx()))
+    assert data["limit"] == "chat"
+    repo = FakeRepo()
+    repo.box_others = MAX_OPEN_BOX
+    assert _view(await _tool(repo)(_set(), _ctx()))["limit"] == "box"
+
+
+def test_owner_words_speak_to_the_owner() -> None:
+    assert futuretasktools.owner_words(BookingRefused("x", "chat")).startswith("This chat")
+    assert "Expired" in futuretasktools.owner_words(futuretasktools.ProposalExpired("x"))
+    assert futuretasktools.owner_words(BookingRefused("as it was")) == "as it was"

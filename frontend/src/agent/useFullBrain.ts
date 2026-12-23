@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
+import { markChatOpened } from "../tasks/viewed";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
@@ -773,6 +774,11 @@ export function useFullBrain(
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the chat id only.
   useEffect(() => {
     setOpenProposal(null);
+  }, [activeId]);
+  // A future task's result is seen once its chat opens here: the Tasks tile badge stops
+  // counting it (tasks/viewed.ts).
+  useEffect(() => {
+    if (activeId !== null) markChatOpened(activeId);
   }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.

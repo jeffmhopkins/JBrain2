@@ -141,6 +141,99 @@ export interface ChatReminder {
   every_minutes?: number | null;
   repeat_index?: number | null;
   repeat_count?: number | null;
+  /** `task` for a future task (listed with `kind=task`), with its title, jerv's note, and
+   * whether it still waits for the owner's OK. */
+  kind?: "reminder" | "task";
+  title?: string | null;
+  note?: string | null;
+  awaiting_approval?: boolean;
+}
+
+/** Where one future task stands now (FUTURE_TASKS_PLAN §8): what its card in the chat shows.
+ * A repeat is one booking: `id` is its series', `fire_at` its open run's. */
+export interface FutureTaskState {
+  id: string;
+  state: "asking" | "scheduled" | "expired" | "declined" | "canceled" | "ran";
+  title: string;
+  note: string;
+  fire_at: string;
+  every_minutes?: number | null;
+  repeat_count?: number | null;
+  runs_left: number;
+  outcome?: string | null;
+  /** Its chat shows its future tasks on the Tasks page. */
+  listed?: boolean;
+}
+
+/** A row's place on the Tasks page (FUTURE_TASKS_PLAN §7): due and waiting on its busy chat,
+ * queued in the lane, running, asking for the owner's OK, missed or failed with actions, or done. */
+export type FutureTaskRowState =
+  | "asking"
+  | "scheduled"
+  | "waiting"
+  | "queued"
+  | "running"
+  | "missed"
+  | "failed"
+  | "done";
+
+/** One future-task run on the Tasks page. A repeat shows only its open run (and a missed one). */
+export interface FutureTaskRow {
+  id: string;
+  series_id: string | null;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  domain: string;
+  title: string;
+  note: string;
+  fire_at: string;
+  state: FutureTaskRowState;
+  /** Its place in the lane's line while due; 1 is next. */
+  place: number | null;
+  /** 0 is *Skip it*; otherwise how many hours late it may still start. */
+  late_hours: number;
+  late_until: string | null;
+  notify_done: boolean;
+  every_minutes: number | null;
+  repeat_count: number | null;
+  repeat_index: number | null;
+  runs_left: number | null;
+  next_at: string | null;
+  last_at: string | null;
+  finished_at: string | null;
+  last_error: string | null;
+  set_by: string;
+  created_at: string | null;
+}
+
+export interface FutureTaskChat {
+  session_id: string;
+  title: string;
+  agent: string;
+  domain: string;
+  /** Off when the chat's Settings hide it from Tasks: its rows still run and count. */
+  listed: boolean;
+  rows: FutureTaskRow[];
+}
+
+/** `GET /api/future-tasks`: Upcoming by chat, what ran this week, the budget, the hidden count. */
+export interface FutureTaskBoard {
+  upcoming: FutureTaskChat[];
+  ran: FutureTaskRow[];
+  open: number;
+  max: number;
+  hidden: number;
+}
+
+/** The detail sheet's Save: only the fields that changed. */
+export interface FutureTaskEdit {
+  fire_at?: string;
+  title?: string;
+  note?: string;
+  late_hours?: number;
+  notify_done?: boolean;
+  repeat_count?: number;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
@@ -10445,6 +10538,69 @@ export const api = {
   async cancelReminder(sessionId: string, id: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
     await request(path, { method: "DELETE" });
+  },
+
+  /** This chat's open future tasks, asks included, soonest first (its Settings tab). */
+  async listFutureTasks(sessionId: string): Promise<ChatReminder[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders?kind=task`;
+    return (await (await request(path)).json()) as ChatReminder[];
+  },
+
+  /** One future task as it stands now, for its card in the chat. */
+  async futureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Schedule it, or with `fireAt` (offset included) Pick another time. */
+  async approveFutureTask(
+    sessionId: string,
+    id: string,
+    fireAt?: string,
+  ): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/approve`;
+    const body = fireAt ? { fire_at: fireAt } : {};
+    return (await (await request(path, jsonInit("POST", body))).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Don't. */
+  async declineFutureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/decline`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskState;
+  },
+
+  /** Take back a future task before it runs; a repeat ends as a whole. */
+  async cancelFutureTask(sessionId: string, id: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
+    await request(path, { method: "DELETE" });
+  },
+
+  /** Every chat's future tasks, for the Tasks page's Upcoming section (owner only). */
+  async futureTaskBoard(): Promise<FutureTaskBoard> {
+    return (await (await request("/api/future-tasks")).json()) as FutureTaskBoard;
+  },
+
+  /** One future task by its id or its series' id, for the detail sheet. */
+  async futureTaskRow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskRow;
+  },
+
+  /** The detail sheet's Save; a 409 carries the limit in the owner's words. */
+  async editFutureTask(id: string, body: FutureTaskEdit): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path, jsonInit("PATCH", body))).json()) as FutureTaskRow;
+  },
+
+  /** Cancel a future task (a repeat as a whole), or drop a missed one from the page. */
+  async removeFutureTask(id: string): Promise<void> {
+    await request(`/api/future-tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Run now: due at once, in the lane, behind any that runs. */
+  async runFutureTaskNow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}/run`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskRow;
   },
 
   /** The chat's pad files, by name. */
