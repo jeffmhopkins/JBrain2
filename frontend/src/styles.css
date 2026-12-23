@@ -870,6 +870,15 @@ button.chip-ask {
   flex: none;
 }
 
+/* A .seg-row is often a <fieldset>, for its group role, and the browser's own fieldset padding
+   left the picked segment's fill short of the bar's edges (the Data screen's Backup / Restore /
+   Reset). :where keeps this at zero specificity, so a caller's own margin still wins. */
+:where(fieldset.seg-row) {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 /* In the omnibox the segment row IS the box header: it sheds its own pill border
    and radius (the box clips the top corners to --r-box) and keeps only a divider
    beneath it. Elsewhere — .onbox-tabs, note tabs, the location screen — the
@@ -925,11 +934,13 @@ button.chip-ask {
 .seg-on {
   color: var(--text);
   font-weight: 600;
-  background: var(--mode-tint);
+  /* Only the omnibox and a few screens set a mode tint; elsewhere (Location's Phones /
+     Timeline / Map) the picked segment drew no fill at all, so it falls back to the accent. */
+  background: var(--mode-tint, var(--accent-tint));
 }
 
 .seg-on .seg-ic {
-  color: var(--mode);
+  color: var(--mode, var(--accent));
 }
 
 .seg-ic {
@@ -953,10 +964,6 @@ button.chip-ask {
 .pick-one {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
-  /* A <fieldset>, for its group role: shed the browser's own box so .seg-row's stands. */
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
 }
 
 .pick-one .seg {
@@ -18750,6 +18757,10 @@ button.small {
 .fb-shell .tv-genimg-seg {
   display: inline-flex;
   flex-shrink: 0;
+  /* A <fieldset>: without this its own padding insets the picked button's fill. */
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   overflow: hidden;
