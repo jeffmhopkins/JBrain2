@@ -469,3 +469,35 @@ describe("a new version another chat wrote", () => {
     expect(container.querySelector(".cm-incoming-body")).toBeNull();
   });
 });
+
+describe("a reminder the owner changed by hand", () => {
+  const at = new Date(Date.now() + 60 * 60_000).toISOString();
+
+  it("says it was moved, and where to", () => {
+    const { container } = render(
+      <TurnDivider
+        marker={{ reminder_change: "moved", reminder: "Check the oven", fire_at: at, left: 1 }}
+      />,
+    );
+    expect(container.textContent).toMatch(/^You moved a reminder · to .+ · Check the oven$/);
+  });
+
+  it("says it was stopped, how many a series lost, and how many changes the turn covers", () => {
+    const { container } = render(
+      <TurnDivider
+        marker={{
+          reminder_change: "stopped",
+          reminder: "Starship launch update",
+          fire_at: at,
+          left: 8,
+          changes: 2,
+        }}
+      />,
+    );
+    expect(container.textContent).toBe(
+      "You stopped a repeating reminder · 8 left · Starship launch update · and 1 more",
+    );
+    // Not drawn as a reminder going off, though it carries the reminder's words.
+    expect(container.textContent).not.toMatch(/went off/);
+  });
+});

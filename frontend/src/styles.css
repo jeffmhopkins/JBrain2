@@ -10266,8 +10266,7 @@ button.small {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.fb-shell .rem-edit-btn,
-.fb-shell .rem-cancel {
+.fb-shell .rem-edit-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -10284,8 +10283,7 @@ button.small {
 .fb-shell .rem-edit-btn {
   color: var(--text);
 }
-.fb-shell .rem-edit-btn:disabled,
-.fb-shell .rem-cancel:disabled {
+.fb-shell .rem-edit-btn:disabled {
   opacity: 0.5;
 }
 .fb-shell .rem-foot {
@@ -41824,6 +41822,8 @@ button.lyc-pill {
 }
 .rem-edit-nudge,
 .rem-edit-cancel,
+.rem-edit-stop,
+.rem-edit-stop-yes,
 .rem-edit-save {
   min-height: 44px;
   padding: 0 calc(16px * var(--font-scale));
@@ -41871,7 +41871,37 @@ button.lyc-pill {
   background: var(--amber-tint);
   color: var(--warn-text);
 }
+/* Stopping is the quiet way out, on the far side from Save; its confirm is the red one. */
+.rem-edit-stop {
+  margin-right: auto;
+  background: none;
+  border-color: transparent;
+  color: var(--danger-text);
+}
+.rem-edit-stop-ask {
+  margin: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(10px * var(--font-scale));
+  border: 1px solid var(--danger);
+  border-radius: var(--r-input);
+  background: var(--danger-tint);
+}
+.rem-edit-stop-q {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.rem-edit-stop-yes {
+  border-color: var(--danger);
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
 .rem-edit-nudge:disabled,
+.rem-edit-stop:disabled,
+.rem-edit-stop-yes:disabled,
 .rem-edit-save:disabled {
   opacity: 0.5;
 }

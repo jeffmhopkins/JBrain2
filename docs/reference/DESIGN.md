@@ -2577,7 +2577,7 @@ amber timeline of every reminder the chat holds (below), and the countdown in mo
 the bell rocks (still under `prefers-reduced-motion`) until jerv's follow-up turn starts and
 the strip lets it go. Under the head is every reminder the chat holds, soonest first, each
 with a mono time-left chip (*1:58*, *39m*, *1h 51m*; amber on the next one, read aloud as
-*in 39 min*), a **pencil** and **✕** (cancel), both 44px targets, over a muted
+*in 39 min*) and a **pencil**, a 44px target, over a muted
 *N set in this chat* foot that a failed action replaces with what went wrong. The strip
 re-reads its list when a turn starts or ends, the moment a `reminder` call in the live turn
 lands (owner 2026-12-22: four set mid-reply only appeared once it ended), when the tab comes back, and a few seconds
@@ -2594,8 +2594,8 @@ the bell read as an app notification. The prose below still says "bell" for the 
 **A repeating reminder** (owner 2026-12-21: "a repeat timer like if I want one every hour").
 Only its next occurrence is ever listed; its row adds a muted second line, a repeat glyph and
 *every 1 h · 3 of 8* (`repeatLine`, from `every_minutes`, `repeat_index` and `repeat_count` on
-the list route), and its ✕ reads *Stop repeating …*, since canceling the open occurrence ends
-the series. The pencil moves that one occurrence; the rest keep the cadence.
+the list route), and its sheet's stop reads *Stop all N left*, since canceling the open
+occurrence ends the series. The pencil moves that one occurrence; the rest keep the cadence.
 
 **One timeline, and the pencil changes the time** (owner's pick B of
 `docs/mocks/timer-bars/mock.html`, 2026-12-21: "I think the timer bars need to be worked … they
@@ -2611,7 +2611,20 @@ replaced the 2026-12-20 per-row bars, owner: "all timers to kind of show like th
 The pencil opens the **Change reminder** sheet
 (`agent/ReminderEditSheet.tsx`): the words, **+5 min / +15 min / +1 hour** nudges (from the
 reminder's time, or from now once due), a *Go off at* date-time field and Save; a past time
-is refused in the sheet and a failed save keeps it open with the reason. Moving a reminder
+is refused in the sheet and a failed save keeps it open with the reason. **Stopping is in the
+sheet, not on the row** (owner's pick A of `mocks/reminder-stop/`, 2026-12-23, after one stray tap
+on the row's old ✕ lost a reminder): a quiet danger-text *Stop this reminder* (or *Stop all N
+left*) at the sheet's left asks again in a red-edged box, *Stop it? It won't go off, and jerv
+won't get its turn.* (or *Stop all N still to come?*), with *Keep it* and *Stop it*; a failed
+stop says so in the sheet. **jerv hears about it** (owner 2026-12-23: "Add a line to the chat … that says it was
+modified or deleted, and then start a turn for jerv that tells him what happened"): a move or
+stop from the strip queues a short turn in that chat (`ReminderRunner.owner_changed`), run once
+the chat is free, under an amber divider like *Reminder went off*: *You moved a reminder · to
+4:54 PM · Check the oven*, *You stopped a reminder · …*, or *You stopped a repeating reminder ·
+8 left · …* (`ReminderChangedDivider`, marker `{"reminder_change", "reminder", "fire_at",
+"left"}`). Changes made while a turn runs wait and go as one turn (*· and 1 more*). Its answer
+never pings the phone. The queue is in memory: a box restart in those seconds loses the turn,
+not the change. Moving a reminder
 pings the phone again at the new time, and its dot moves on the timeline. Route: `PATCH …/reminders/{rid}` with an
 offset-carrying `fire_at` (`ReminderRepo.reschedule`); the older `…/snooze` stays.
 

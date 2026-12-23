@@ -1,6 +1,8 @@
 // The reminder strip's edit sheet (owner 2026-12-20: "a little edit icon pencil, that when
 // clicked pops up a little model I can change the reminder time"). Quick nudges for the common
-// case, and a date-time field for any other time; it replaced the row's bare +5 min.
+// case, and a date-time field for any other time; it replaced the row's bare +5 min. Stopping
+// one lives here too, behind a second tap, since the row's one-tap X lost a reminder by
+// accident (owner, 2026-12-23).
 
 import { type ReactNode, useState } from "react";
 import { ApiError, type ChatReminder } from "../api/client";
@@ -26,17 +28,41 @@ export function localInput(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** How many stopping it ends: the open occurrence of a series is the whole rest of it. */
+export function stopsLeft(r: ChatReminder): number {
+  return r.repeat_count && r.repeat_index != null
+    ? Math.max(1, r.repeat_count - r.repeat_index)
+    : 1;
+}
+
 interface Props {
   reminder: ChatReminder;
   /** Set the reminder to go off at this ISO time; rejects with the server's reason. */
   onMove: (fireAt: string) => Promise<void>;
+  /** Cancel it (and the rest of its series); rejects when the box refused. */
+  onStop: () => Promise<void>;
   onClose: () => void;
 }
 
-export function ReminderEditSheet({ reminder, onMove, onClose }: Props): ReactNode {
+export function ReminderEditSheet({ reminder, onMove, onStop, onClose }: Props): ReactNode {
   const [value, setValue] = useState(() => localInput(Date.parse(reminder.fire_at)));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const left = stopsLeft(reminder);
+
+  const stop = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await onStop();
+      onClose();
+    } catch {
+      setError("Couldn't stop that reminder.");
+      setSaving(false);
+      setConfirming(false);
+    }
+  };
 
   const save = async (ms: number) => {
     if (Number.isNaN(ms)) {
@@ -93,7 +119,41 @@ export function ReminderEditSheet({ reminder, onMove, onClose }: Props): ReactNo
             {error}
           </p>
         ) : null}
+        {confirming ? (
+          <fieldset className="rem-edit-stop-ask" aria-label="Stop it?">
+            <p className="rem-edit-stop-q">
+              {left > 1
+                ? `Stop all ${left} still to come? None of them will go off.`
+                : "Stop it? It won't go off, and jerv won't get its turn."}
+            </p>
+            <div className="rem-edit-actions">
+              <button
+                type="button"
+                className="rem-edit-cancel"
+                onClick={() => setConfirming(false)}
+              >
+                Keep it
+              </button>
+              <button
+                type="button"
+                className="rem-edit-stop-yes"
+                disabled={saving}
+                onClick={() => void stop()}
+              >
+                Stop it
+              </button>
+            </div>
+          </fieldset>
+        ) : null}
         <div className="rem-edit-actions">
+          <button
+            type="button"
+            className="rem-edit-stop"
+            disabled={saving || confirming}
+            onClick={() => setConfirming(true)}
+          >
+            {left > 1 ? `Stop all ${left} left` : "Stop this reminder"}
+          </button>
           <button type="button" className="rem-edit-cancel" onClick={onClose}>
             Cancel
           </button>
