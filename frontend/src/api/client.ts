@@ -4784,7 +4784,18 @@ function abortAfter(ms: number): AbortSignal {
 }
 
 function request(path: string, init?: RequestInit): Promise<Response> {
-  return track(send(path, init));
+  // The body read counts too: on a slow link a big JSON body lands well after its headers,
+  // and a surface waiting on its rows' reads must wait for the data, not the status line.
+  return track(
+    send(path, init).then((response) => {
+      for (const read of ["json", "text", "blob"] as const) {
+        if (typeof response[read] !== "function") continue;
+        const own = response[read].bind(response) as () => Promise<unknown>;
+        Object.defineProperty(response, read, { value: () => track(own()) });
+      }
+      return response;
+    }),
+  );
 }
 
 async function send(path: string, init?: RequestInit): Promise<Response> {

@@ -8,7 +8,9 @@
 // the api client, which numbers them. A row that loads in two steps (a read, then a second
 // read off the first) is waited out too, a round at a time. A slow box never holds the
 // surface past HOLD_MS: then it shows what it has and the late rows arrive as before.
-// Nothing in flight on opening (a surface with nothing to load) shows at once.
+// Nothing in flight on opening (a surface with nothing to load) shows at once. The count is
+// app-wide, so a poll that starts while a surface waits holds it to the cap at most; reads
+// that skip the client's request() (EventSource streams, a lazy chunk) aren't waited for.
 
 import { type HTMLAttributes, type ReactNode, useEffect, useState } from "react";
 import { nextRequestSeq, requestsInFlightSince } from "../api/inflight";
@@ -39,9 +41,11 @@ export function Settle({
       setSettled(true);
       return;
     }
+    // Off once unmounted or shown, so the loop stops waiting on reads nobody holds for.
     let live = true;
     const deadline = setTimeout(() => {
-      if (live) setSettled(true);
+      live = false;
+      setSettled(true);
     }, HOLD_MS);
     void (async () => {
       for (;;) {
@@ -51,7 +55,9 @@ export function Settle({
         await ticks(SETTLE_TICKS);
         if (!live) return;
       }
-      if (live) setSettled(true);
+      live = false;
+      clearTimeout(deadline);
+      setSettled(true);
     })();
     return () => {
       live = false;

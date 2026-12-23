@@ -43890,6 +43890,10 @@ span.cm-link {
   pointer-events: none;
   transition: none;
 }
+/* Nothing inside takes a tap while hidden, a dock or button that sets its own included. */
+.settle.settling * {
+  pointer-events: none !important;
+}
 /* The subscreen's body under its top bar: the screen inside fills it as it filled the layer. */
 .settle-fill {
   flex: 1;
@@ -43904,15 +43908,13 @@ span.cm-link {
 }
 /* A full-screen overlay (Tasks, Automations, Music…) held whole, its own back bar with it: the
    wrapper takes no box, the layer itself goes see-through and its slide-in waits at its first
-   frame, then plays once the layer shows. It still catches taps, so none fall through to the
-   screen beneath while it waits. */
+   frame, then plays once the layer shows. Its root still catches taps, so none fall through to the
+   screen beneath while it waits, and none reaches a hidden button inside it. */
 .settle-layer {
   display: contents;
-}
-.settle-layer.settling {
-  pointer-events: auto;
 }
 .settle-layer.settling > * {
   opacity: 0;
   animation-play-state: paused;
+  pointer-events: auto !important;
 }

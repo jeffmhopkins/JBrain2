@@ -113,6 +113,33 @@ describe("Settle", () => {
     expect(pane()).not.toHaveClass("settling");
   });
 
+  it("waits for a row's body to land, not just its headers", async () => {
+    let land: () => void = () => {};
+    const body = new Promise<unknown>((r) => {
+      land = () => r({});
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: () => body }) as unknown as Response),
+    );
+    render(
+      <Settle>
+        <p>Static row</p>
+        <LateRow />
+      </Settle>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(pane()).toHaveClass("settling");
+    await act(async () => {
+      land();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(screen.getByText("Reasoning")).toBeInTheDocument();
+    expect(pane()).not.toHaveClass("settling");
+  });
+
   it("ignores reads already in flight before it opened", async () => {
     const answer = answerWhenTold();
     void api.getLlmSettings();
