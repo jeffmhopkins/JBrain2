@@ -33,6 +33,7 @@ from jbrain.agent.session import (
     AgentSessionRepo,
     read_context,
 )
+from jbrain.agent.shared_pad_pass import SharedPadPass
 from jbrain.agent.slot_usage import SlotFill, SlotUsageTally
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -110,6 +111,7 @@ class TurnExecutor(Protocol):
         ask_back: AskBackPass | None = None,
         reveal: Collection[str] = (),
         chat_search: ChatSearchPass | None = None,
+        shared_pads: SharedPadPass | None = None,
     ) -> ExecutedTurn: ...
 
 
@@ -126,6 +128,16 @@ class TaskChatSearch(Protocol):
     ) -> str | None: ...
 
     async def stop(self, ctx: SessionContext, session_id: str) -> None: ...
+
+
+class RunPads(Protocol):
+    """`agent/task_pads.TaskPads`: a run's shared pads, opened for its own chat, and closed."""
+
+    async def open(
+        self, owner_ctx: SessionContext, task: TaskInfo, chat_id: str
+    ) -> tuple[SharedPadPass, str] | None: ...
+
+    async def close(self, owner_ctx: SessionContext, chat_id: str) -> None: ...
 
 
 class RunGrants(Protocol):
@@ -181,6 +193,7 @@ class LoopTurnExecutor:
         ask_back: AskBackPass | None = None,
         reveal: Collection[str] = (),
         chat_search: ChatSearchPass | None = None,
+        shared_pads: SharedPadPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -223,6 +236,10 @@ class LoopTurnExecutor:
         # leaves it None and `search_chats` refuses.
         if chat_search is not None:
             loop.allow_chat_search(chat_search)
+        # A task run's shared-pad pass (its task uses pads); every other background turn has
+        # none, and a `shared:` name refuses there.
+        if shared_pads is not None:
+            loop.allow_shared_pads(shared_pads)
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
@@ -313,11 +330,13 @@ class TaskRunner:
         grants: RunGrants | None = None,
         chat_search: TaskChatSearch | None = None,
         files: RunFiles | None = None,
+        pads: RunPads | None = None,
         cameras: RunCameras | None = None,
     ):
         self._sessions = sessions
         self._cameras = cameras
         self._files = files
+        self._pads = pads
         self._grants = grants
         self._chat_search = chat_search
         self._runlog = runlog
@@ -437,6 +456,9 @@ class TaskRunner:
             return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger)
         finally:
             self._chats.discard(session.id)
+            if self._pads is not None and task.agent == "jerv" and task.allowances.uses_pads():
+                # Shielded: a run stopped twice must still close the switch it opened.
+                await asyncio.shield(self._pads.close(owner_ctx, session.id))
             # A run that could search ends its grant with it, rather than leaving the rest of
             # the window open with nobody using it.
             if self._chat_search is not None and task.allowances.search_chats:
@@ -486,6 +508,13 @@ class TaskRunner:
         files = await self._hand_files(owner_ctx, task, session.id)
         if files is not None and files.message:
             conversation.append(UserMessage(text=files.message))
+        pads: SharedPadPass | None = None
+        if task.agent == "jerv" and self._pads is not None:
+            opened = await self._pads.open(owner_ctx, task, session.id)
+            if opened is not None:
+                pads, brief = opened
+                if brief:
+                    conversation.append(UserMessage(text=brief))
         recorder = self._runlog.bound(owner_ctx, run_id)
 
         status = "error"
@@ -517,6 +546,7 @@ class TaskRunner:
                         agent_session_id=session.id,
                         hidden_tools=hidden,
                         chat_search=searches,
+                        shared_pads=pads,
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

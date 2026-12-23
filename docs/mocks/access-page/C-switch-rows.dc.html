@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Access, variant C</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+.card{background:#17181b;border:1px solid #26282c;border-radius:16px;padding:16px;margin-bottom:14px}
+.lab{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#9a9da3;font-weight:500}
+.meta{margin:0;font-size:13px;color:#9a9da3;line-height:1.45}
+.btn{font:inherit;font-size:15px;font-weight:600;cursor:pointer;border-radius:12px;min-height:44px;padding:0 14px;border:1px solid transparent;background:rgba(127,167,201,.13);color:#7fa7c9;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn.sec{background:#1e2024;color:#c8cace;border-color:#26282c}
+.btn.danger{background:rgba(207,138,143,.13);color:#cf8a8f;border-color:rgba(207,138,143,.45)}
+.btn.ghost{background:transparent;color:#cf8a8f;min-height:36px;padding:0 4px;font-size:13px}
+.segrow{display:flex;border:1px solid #26282c;border-radius:14px;overflow:hidden}
+.seg{flex:1;min-height:44px;font:inherit;font-size:15px;font-weight:500;color:#9a9da3;background:transparent;border:0;cursor:pointer}
+.seg+.seg{border-left:1px solid #26282c}
+.seg.on{background:rgba(127,167,201,.13);color:#e6e7e9}
+.pill{font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgba(143,188,154,.13);color:#8fbc9a}
+.pill.sus{background:rgba(201,163,106,.13);color:#c9a36a}
+input{font:inherit;font-size:15px;width:100%;box-sizing:border-box;background:#1e2024;color:#e6e7e9;border:1px solid #26282c;border-radius:12px;padding:12px}
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #26282c}
+.sw{width:48px;height:28px;border-radius:999px;border:1px solid #26282c;background:#1e2024;position:relative;cursor:pointer;flex:none;padding:0}
+.sw.on{background:rgba(143,188,154,.35);border-color:rgba(143,188,154,.6)}
+.knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#9a9da3}
+.sw.on .knob{left:23px;background:#e6e7e9}
+.x{width:44px;height:44px;border-radius:12px;border:1px solid transparent;background:transparent;color:#9a9da3;cursor:pointer;flex:none;font:inherit;font-size:12px;font-weight:600}
+.x.armed{width:auto;padding:0 10px;background:rgba(207,138,143,.13);color:#cf8a8f;border-color:rgba(207,138,143,.45)}
+</style>
+</helmet>
+<div style="width:390px;min-height:1240px;box-sizing:border-box;background:#0e0f11;color:#e6e7e9;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:0 16px 40px">
+<div style="display:flex;align-items:center;gap:10px;padding:18px 0 14px">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9a9da3" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+<h1 style="margin:0;font-size:22px;font-weight:600">Access</h1>
+</div>
+
+<section class="card">
+<h2 class="lab">Debug access for Claude</h2>
+<p class="meta">A time-boxed key for an assistant: prompts on your model, read-only SQL, logs, model routing.</p>
+<div style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c9a36a" stroke-width="2" style="flex:none;margin-top:2px" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+<p class="meta" style="color:#d8b98a">Reads health, finance and location data. Treat it like a password.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid #26282c">
+<input value="{{ label }}" onChange="{{ setLabel }}" placeholder="Name (Claude · Dec 22, 9:31 PM)" aria-label="Token name">
+<div style="display:flex;gap:8px">
+<fieldset class="segrow" style="margin:0;padding:0;flex:1" aria-label="Token lifetime">
+<sc-for list="{{ ttls }}" as="t" hint-placeholder-count="4">
+<button type="button" class="{{ t.cls }}" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button>
+</sc-for>
+</fieldset>
+<button type="button" class="btn" onClick="{{ mint }}">Mint</button>
+</div>
+</div>
+</section>
+
+<section class="card" style="padding-top:12px;padding-bottom:4px">
+<div style="display:flex;align-items:center;justify-content:space-between">
+<h2 class="lab" style="margin:0">On · {{ onCount }} &#160; Off · {{ offCount }}</h2>
+<button type="button" class="btn ghost" onClick="{{ revokeAll }}">{{ revokeAllLabel }}</button>
+</div>
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+<p class="meta" style="padding:12px 0">No live tokens. Nothing can reach the box with a debug key.</p>
+</sc-if>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+<div style="{{ r.wrapStyle }}">
+<div class="row" style="border-top:0">
+<button type="button" class="{{ r.swCls }}" role="switch" aria-checked="{{ r.on }}" aria-label="Token on" onClick="{{ r.toggle }}"><span class="knob"></span></button>
+<div style="flex:1;min-width:0">
+<div style="font-size:15px;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;{{ r.nameStyle }}">{{ r.name }}</div>
+<p class="meta">{{ r.when }}</p>
+</div>
+<button type="button" class="{{ r.xCls }}" aria-label="Revoke" onClick="{{ r.revoke }}">{{ r.xLabel }}</button>
+</div>
+<sc-if value="{{ r.isNew }}" hint-placeholder-val="{{ false }}">
+<div style="padding:0 0 12px">
+<p class="meta" style="color:#8fbc9a;margin-bottom:8px">New. Copy it now; it's shown once.</p>
+<div style="font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#c8cace;background:#1e2024;border:1px solid #26282c;border-radius:10px;padding:10px;word-break:break-all;line-height:1.5">eyJ2IjoxLCJ1IjoiaHR0cHM6Ly9vd25lci5qYnJhaW4uaG9tZS5hcnBhIiwi…</div>
+<div style="display:flex;gap:8px;margin-top:8px">
+<button type="button" class="btn" style="flex:1" onClick="{{ copy }}">{{ copyLabel }}</button>
+<a class="btn sec" style="flex:1" href="#">Open console</a>
+<button type="button" class="btn sec" onClick="{{ done }}">Hide</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</section>
+
+<section class="card">
+<h2 class="lab">Session</h2>
+<p class="meta" style="margin-bottom:12px">Pixel 9 · signed in Dec 2</p>
+<button type="button" class="btn danger" style="width:100%">Log out</button>
+<p class="meta" style="margin-top:12px;font-size:11px;color:#6b6e75">build 7f3c2a1 · Dec 22, 6:10 PM</p>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1240}}'>
+const SEED = [
+  {id:1,name:"Claude debug",sus:false,exp:"expires in 24h",used:"never used"},
+  {id:2,name:"Claude debug",sus:false,exp:"expires in 19h",used:"used 41 min ago"},
+  {id:3,name:"Claude debug",sus:false,exp:"expires in 14h",used:"used 7h ago"},
+  {id:4,name:"Claude debug",sus:false,exp:"expires in 13h",used:"never used"},
+  {id:5,name:"Claude debug",sus:true,exp:"expires in 12h",used:"used 12h ago"},
+  {id:6,name:"Claude debug",sus:false,exp:"expires in 10h",used:"used 14h ago"},
+  {id:7,name:"Claude debug",sus:false,exp:"expires in 6 days",used:"used yesterday"}
+];
+const INIT = {tokens:SEED, label:"", ttl:"24h", minted:null, copied:false, confirm:null, confirmAll:false, next:8};
+const TTL = [["1h","1h"],["24h","24h"],["7d","7 days"],["30d","30 days"]];
+class Component extends DCLogic {
+  renderVals() {
+    const s = {...INIT, ...(this.state||{})};
+    const ttls = TTL.map(([k]) => ({label:k, on:s.ttl===k, cls:"seg"+(s.ttl===k?" on":""), pick:()=>this.setState({ttl:k})}));
+    const rows = s.tokens.map((t,i) => ({
+      name:t.name, status:t.sus?"suspended":"active", pillCls:"pill"+(t.sus?" sus":""),
+      when: t.sus ? "off · "+t.exp : t.exp+" · "+t.used,
+      on: !t.sus, swCls: "sw"+(t.sus?"":" on"),
+      nameStyle: t.sus ? "color:#9a9da3" : "",
+      wrapStyle: (i===0 ? "" : "border-top:1px solid #26282c;") + (s.minted && s.mintedId===t.id ? "margin:0 -16px;padding:0 16px;background:rgba(143,188,154,.07)" : ""),
+      isNew: !!s.minted && s.mintedId===t.id,
+      xCls: "x"+(s.confirm===t.id?" armed":""), xLabel: s.confirm===t.id ? "Revoke?" : "✕",
+      toggleLabel: t.sus ? "Resume" : "Suspend",
+      toggle: ()=>this.setState({tokens:s.tokens.map(x=>x.id===t.id?{...x,sus:!x.sus}:x), confirm:null}),
+      revokeLabel: s.confirm===t.id ? "Confirm" : "Revoke",
+      revoke: ()=> s.confirm===t.id ? this.setState({tokens:s.tokens.filter(x=>x.id!==t.id),confirm:null}) : this.setState({confirm:t.id})
+    }));
+    return {
+      onCount: s.tokens.filter(t=>!t.sus).length, offCount: s.tokens.filter(t=>t.sus).length,
+      ttls, rows, label:s.label, count:s.tokens.length, empty:s.tokens.length===0,
+      showForm: !s.minted, hasMinted: !!s.minted, mintedName: s.minted||"",
+      copyLabel: s.copied ? "Copied" : "Copy",
+      revokeAllLabel: s.tokens.length===0 ? "" : (s.confirmAll ? "Tap to revoke all" : "Revoke all"),
+      setLabel: (e)=>this.setState({label:e.target.value}),
+      mint: ()=>{ const name = s.label.trim() || "Claude · Dec 22, 9:3"+(s.next%10)+" PM";
+        const exp = {"1h":"expires in 1h","24h":"expires in 24h","7d":"expires in 7 days","30d":"expires in 30 days"}[s.ttl];
+        this.setState({minted:name, mintedId:s.next, label:"", copied:false, next:s.next+1, tokens:[{id:s.next,name,sus:false,exp,used:"never used"},...s.tokens]}); },
+      copy: ()=>this.setState({copied:true}),
+      done: ()=>this.setState({minted:null}),
+      revokeAll: ()=> s.confirmAll ? this.setState({tokens:[],confirmAll:false}) : this.setState({confirmAll:true})
+    };
+  }
+}
+</script>
+</body>
+</html>

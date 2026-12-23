@@ -12,12 +12,14 @@ edge; the DB CHECKs are the backstop. The next-fire time is computed in the repo
 from datetime import datetime
 from typing import Annotated, Any, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from jbrain.agent.agents import OWNER_AGENTS
 from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.api.shared_pads import ensure_task_pad
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
 from jbrain.tasks.allowances import TaskAllowances
@@ -35,6 +37,7 @@ from jbrain.tasks.runner import TaskRunner
 from jbrain.tasks.schedule import FREQS, KINDS
 
 router = APIRouter(dependencies=[Depends(owner_only)])
+log = structlog.get_logger(__name__)
 
 OwnerDep = Annotated[PrincipalInfo, Depends(owner_only)]
 
@@ -92,13 +95,17 @@ class TaskBody(BaseModel):
     # mode, `docs/mocks/aprs/b-trigger-editor.html`).
     command_once: bool = False
     # What its runs may do without a card, and which tool groups are off (tasks/allowances.py).
-    # Absent on an edit keeps what the task has, so a client that predates them can't wipe them.
+    # Absent on an edit keeps what the task has, and so does a key left out of it, so a client
+    # that predates a key can't wipe it.
     allowances: dict[str, Any] | None = None
 
     @field_validator("allowances")
     @classmethod
     def _allowances(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
-        return None if v is None else validate_allowances(v).to_json()
+        if v is None:
+            return None
+        whole = validate_allowances(v).to_json()
+        return {k: whole[k] for k in v}
 
     @field_validator("agent")
     @classmethod
@@ -439,10 +446,14 @@ async def reorder_tasks(request: Request, principal: OwnerDep, body: ReorderBody
     return [TaskOut.of(t, latest.get(t.id), running=_running(request, t.id)) for t in moved]
 
 
-def _allowances_for(body: TaskBody) -> TaskAllowances:
+def _allowances_for(body: TaskBody, existing: TaskInfo | None = None) -> TaskAllowances:
     """Only jerv holds the tools these allow, so another agent's task stores none: switching
-    a task to the curator and back starts from nothing allowed, not from a forgotten grant."""
-    return parse_allowances(body.allowances) if body.agent == "jerv" else TaskAllowances()
+    a task to the curator and back starts from nothing allowed, not from a forgotten grant.
+    An edit of a jerv task keeps each key the body leaves out."""
+    if body.agent != "jerv":
+        return TaskAllowances()
+    kept = existing.allowances.to_json() if existing and existing.agent == "jerv" else {}
+    return parse_allowances({**kept, **(body.allowances or {})})
 
 
 @router.post("/tasks", status_code=201)
@@ -474,6 +485,7 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         command_once=body.command_once,
         allowances=_allowances_for(body),
     )
+    await _own_pad(request, principal, created)
     return TaskOut.of(created)
 
 
@@ -508,7 +520,7 @@ async def replace_task(
         command_until=body.command_until,
         command_once=body.command_once,
         **(
-            {"allowances": _allowances_for(body)}
+            {"allowances": _allowances_for(body, existing)}
             if body.allowances is not None or body.agent != "jerv"
             else {}
         ),
@@ -519,8 +531,19 @@ async def replace_task(
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="no such task")
+    await _own_pad(request, principal, updated)
     latest = await get_task_runs(request).latest_per_task(ctx, [updated.id])
     return TaskOut.of(updated, latest.get(updated.id), running=_running(request, updated.id))
+
+
+async def _own_pad(request: Request, principal: PrincipalInfo, task: TaskInfo) -> None:
+    """The task's own pad exists once its switch is on, so the owner can open it at once."""
+    if task.agent == "jerv" and task.allowances.task_pad:
+        # The task is saved by now; a pad not made here is made by its first run instead.
+        try:
+            await ensure_task_pad(request, principal, task.id, task.name)
+        except Exception:  # noqa: BLE001
+            log.warning("tasks.task_pad_failed", task_id=task.id, exc_info=True)
 
 
 @router.patch("/tasks/{task_id}")

@@ -35,7 +35,7 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
   `cast_to_tv artifact=att:<id>`, the picture tools, `find_artifacts`, `name_artifact`.
 - Kept artifacts (`agent/kept_artifacts.py`) already snapshot an artifact into a blob that
   outlives its chat. The picker reuses that snapshot code.
-- Shared pads (`SHARED_PADS_PLAN.md`) are being built now. Agreed with that thread on
+- Shared pads (`../archive/SHARED_PADS_PLAN.md`) shipped 2026-12-23. Agreed with that thread on
   2026-12-22: its S1 migration gives a pad an optional `task_id` (at most one per task, deleted
   with the task, outside the 12-pad cap, never granted to a chat), and its S4 builds the task
   pad's allowance, run grant and owner routes. That plan's text gains this when S1 lands.
