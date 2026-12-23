@@ -4606,7 +4606,8 @@ def test_a_new_comfyui_base_is_never_pulled_beside_gufo(
     out = _run_keep(
         tmp_path,
         "docker() {\n"
-        f'  case "$1" in image) return {present} ;; pull) echo pulled ;; esac\n'
+        f'  case "$1" in image) return {present} ;; pull) echo pulled ;;\n'
+        '  tag) echo "tag $3" ;; esac\n'
         "}\n"
         "take_engine_down() { echo down; }\n"
         f'JBRAIN_ENGINE_KEPT=1\n{block}\necho "kept:$JBRAIN_ENGINE_KEPT."',
@@ -4615,6 +4616,8 @@ def test_a_new_comfyui_base_is_never_pulled_beside_gufo(
     assert out.returncode == 0, out.stderr
     assert f"kept:{kept}." in out.stdout
     assert ("down\n" in out.stdout) is (not kept)
+    # Untagged, the update's own prune deletes it and every update finds a "new" base.
+    assert "tag jbrain2-comfyui-base:local" in out.stdout
 
 
 @pytest.mark.parametrize("stale", ["", "coder:", "coder-gw:", "coder-desktop:"])

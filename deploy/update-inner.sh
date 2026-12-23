@@ -831,8 +831,15 @@ if grep -q '^COMFYUI_ENABLED=true' .env; then
     JBRAIN_ENGINE_KEPT=""
     take_engine_down
   fi
-  [ -n "$_comfy_base" ] && { docker pull -q "$_comfy_base" >/dev/null \
-    || echo "[update] could not prefetch the ComfyUI base — the build will pull it"; }
+  # The tag keeps the prune at the end from deleting a base known only by digest, which would
+  # look like a new one to every update.
+  if [ -n "$_comfy_base" ]; then
+    if docker pull -q "$_comfy_base" >/dev/null; then
+      docker tag "$_comfy_base" jbrain2-comfyui-base:local || true
+    else
+      echo "[update] could not prefetch the ComfyUI base — the build will pull it"
+    fi
+  fi
 fi
 quiesce_stack
 keep_engine_or_take_it_down
