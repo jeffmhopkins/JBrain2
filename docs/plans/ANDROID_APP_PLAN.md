@@ -90,8 +90,8 @@ any owner session can fetch it.
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
    its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
    **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
-4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (jbrain.local, then the
-   last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
+4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (`HomePath`: IPv4 by
+   name or as the box last gave it, then IPv6, then the last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
    address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.
    Chat runs already resume (`/api/chat/runs/{id}/stream?after=`); check every other stream reconnects.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,

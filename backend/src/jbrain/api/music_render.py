@@ -29,7 +29,6 @@ from collections.abc import Awaitable
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.musicmaketools import music_view
 from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.api import jshare as jshare_api
+from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
@@ -255,7 +255,7 @@ async def list_generated_music(owner: OwnerDep, request: Request) -> list[Genera
 
 
 @list_router.get("/generated/{music_id}/audio")
-async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request) -> Response:
     """A track's bytes. RLS-scoped, so a row the owner can't see is a 404, never a 403. The type
     is the one the server wrote with the row (an MP3 render, a FLAC loop); nothing the client
     sent ever reaches it."""
@@ -264,15 +264,18 @@ async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request
         row = await _repo(request).get(session, music_id)
     if row is None or not await blobs.exists(row.blob_sha256):
         raise HTTPException(status_code=404, detail="track not found")
-    return FileResponse(
+    # A track's render is never replaced: a new take is a new row.
+    return blob_file(
+        request,
         blobs.path_for(row.blob_sha256),
+        row.blob_sha256,
         media_type=row.media_type,
-        headers={"X-Content-Type-Options": "nosniff"},
+        immutable=True,
     )
 
 
 @list_router.get("/generated/{music_id}/cover")
-async def serve_music_cover(music_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+async def serve_music_cover(music_id: str, owner: OwnerDep, request: Request) -> Response:
     """A track's cover art. RLS-scoped like the audio: a row the owner can't see, or one with
     no cover, is a 404."""
     blobs = _blobs(request)
@@ -280,10 +283,13 @@ async def serve_music_cover(music_id: str, owner: OwnerDep, request: Request) ->
         row = await _repo(request).get(session, music_id)
     if row is None or row.cover_sha256 is None or not await blobs.exists(row.cover_sha256):
         raise HTTPException(status_code=404, detail="no cover")
-    return FileResponse(
+    # A new cover can replace the old one under the same track id.
+    return blob_file(
+        request,
         blobs.path_for(row.cover_sha256),
+        row.cover_sha256,
         media_type="image/png",
-        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"},
+        immutable=False,
     )
 
 
@@ -659,9 +665,7 @@ async def get_stem_job(job_id: str, owner: OwnerDep, request: Request) -> StemJo
 
 
 @list_router.get("/generated/{music_id}/stems/{stem}")
-async def serve_music_stem(
-    music_id: str, stem: str, owner: OwnerDep, request: Request
-) -> FileResponse:
+async def serve_music_stem(music_id: str, stem: str, owner: OwnerDep, request: Request) -> Response:
     """One stem as the MP3 the Stems tab plays in its live mix. RLS-scoped like the audio."""
     if stem not in stems.STEMS:
         raise HTTPException(status_code=404, detail="no such stem")
@@ -670,9 +674,8 @@ async def serve_music_stem(
     blobs = _blobs(request)
     if not sha or not await blobs.exists(sha):
         raise HTTPException(status_code=404, detail="that track isn't split into stems")
-    return FileResponse(
-        blobs.path_for(sha), media_type="audio/mpeg", headers={"X-Content-Type-Options": "nosniff"}
-    )
+    # Splitting again can store new stems under the same track and stem name.
+    return blob_file(request, blobs.path_for(sha), sha, media_type="audio/mpeg", immutable=False)
 
 
 class MixRequest(_CamelModel):

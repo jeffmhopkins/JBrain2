@@ -124,7 +124,7 @@ def _request(repo: _Repo, render: _Render, blobs: _Blobs) -> Any:
     state = SimpleNamespace(
         generated_music_repo=repo, image_render=render, blob_store=blobs, session_maker=object()
     )
-    return SimpleNamespace(app=SimpleNamespace(state=state))
+    return SimpleNamespace(app=SimpleNamespace(state=state), headers={})
 
 
 @pytest.fixture(autouse=True)

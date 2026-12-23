@@ -35,6 +35,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
@@ -288,14 +289,20 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also { box = it }
 
-    override fun started(answer: StartPage.Answer) {
+    override fun started(answer: StartPage.Answer, homeAddress: String?) {
+        if (homeAddress != null && homeAddress != pairing.homeAddress) {
+            pairing.homeAddress = homeAddress
+            // The page would otherwise stay on the connection that asked, which may be over IPv6.
+            app.proxy.hangUp()
+        }
         when (answer) {
             StartPage.Answer.IN -> {
                 pairing.confirmed = true
                 notifications().cancel(WORDS_NOTE)
                 val page = page()
-                page.openApp()
                 show(page.web)
+                // Not before it has a size: the app would measure itself against a window of none.
+                page.web.doOnLayout { if (box === page) page.openApp() }
             }
             StartPage.Answer.WAITING -> {
                 pairing.confirmed = false
@@ -321,6 +328,8 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             askAgainSoon()
             return
         }
+        // It may be another machine's by now, which would keep the box's other addresses untried.
+        pairing.homeAddress = null
         closePage()
         if (networkRefused()) return showNetworkRefused { signIn() }
         show(
@@ -371,13 +380,12 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private val signInAgain = Runnable { signIn() }
 
+    /** Closes what is open and nothing more: with nothing left it does nothing, and the app is
+     * left by Home or the app switcher. */
     private fun back() {
         val page = box
-        when {
-            fullscreen != null -> page?.leaveFullscreen()
-            page != null && page.web.parent === root -> page.back { moveTaskToBack(true) }
-            else -> moveTaskToBack(true)
-        }
+        if (fullscreen != null) page?.leaveFullscreen()
+        else if (page != null && page.web.parent === root) page.back()
     }
 
     override fun openOutside(uri: Uri) {
