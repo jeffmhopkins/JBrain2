@@ -29665,6 +29665,12 @@ button.task-band:active {
   vector-effect: non-scaling-stroke;
 }
 
+/* The dashes' gaps would otherwise show the dark casing, so the running tail read as a
+   heavier, black-edged line than the settled one; a faint solid stroke fills them instead. */
+.stacked-plot .plot-line path.live-under {
+  stroke-opacity: 0.55;
+}
+
 .stacked-plot .plot-line path.live {
   stroke-dasharray: 3 3;
   stroke-linecap: butt;
