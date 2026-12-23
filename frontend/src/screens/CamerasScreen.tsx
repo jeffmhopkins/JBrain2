@@ -12,6 +12,10 @@
 //
 // Motion (CameraMotion.tsx) adds a page per camera for its detection settings, the zone
 // editor, and the event a motion alert opens; its events join Activity as a third kind of row.
+//
+// The front door (DoorPage.tsx, docs/plans/DOOR_TALK_PLAN.md A4) is a page per camera too: the
+// live view where the owner lets jerv answer or talks themselves. An alert whose camera has an
+// answer waiting or a conversation running opens it over the event; Visitors lists the past ones.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -69,6 +73,7 @@ import {
   ClockIcon,
   EyeIcon,
   HomeIcon,
+  MicIcon,
   MoreIcon,
   MoveIcon,
   PencilIcon,
@@ -91,14 +96,23 @@ import {
   NotWatching,
   ZoneEditor,
 } from "./CameraMotion";
+import { DoorPage } from "./DoorPage";
+import { DoorVisitors } from "./DoorVisitors";
 import "./cameras.css";
 import "./cameraMotion.css";
 
-type Tab = "cameras" | "activity";
-/** A page over the tabs: one camera's detection settings or zones, or one motion event. */
+type Tab = "cameras" | "activity" | "visitors";
+const TAB_LABEL: Record<Tab, string> = {
+  cameras: "Cameras",
+  activity: "Activity",
+  visitors: "Visitors",
+};
+/** A page over the tabs: one camera's detection settings, zones or front door, or one motion
+ *  event (`event` on a door page: the alert it was opened from). */
 type MotionPage =
   | { kind: "detection"; id: string }
   | { kind: "zones"; id: string }
+  | { kind: "door"; id: string; event?: string | null }
   | { kind: "event"; id: string };
 
 const NOTICE_MS = 3000;
@@ -194,6 +208,9 @@ export interface CamerasScreenProps {
   /** A motion notification's event, to open over the wall (the app hands it once). */
   openEvent?: string | null;
   onOpenEventDone?: () => void;
+  /** A door notification's camera, to open its live view (the app hands it once). */
+  openDoor?: string | null;
+  onOpenDoorDone?: () => void;
 }
 
 export function CamerasScreen({
@@ -202,6 +219,8 @@ export function CamerasScreen({
   onOpenSettings,
   openEvent = null,
   onOpenEventDone,
+  openDoor = null,
+  onOpenDoorDone,
 }: CamerasScreenProps) {
   const [tab, setTab] = useState<Tab>("cameras");
   // Pages stack: Zones opened from Detection goes back to Detection, not the wall.
@@ -309,7 +328,28 @@ export function CamerasScreen({
     if (!openEvent) return;
     setPages([{ kind: "event", id: openEvent }]);
     onOpenEventDone?.();
+    // Someone at the door: the alert opens the live view, with the event a page back. Not
+    // undone with the effect: the app clears `openEvent` as soon as it's handed over. The
+    // stack check is the guard instead: the owner moved on, and it changes nothing.
+    api
+      .motionEvent(openEvent)
+      .then(async (e) => {
+        const door = await api.doorState(e.camera_id);
+        if (!door.waiting && !door.talk_id) return;
+        setPages((p) =>
+          p.length === 1 && p[0]?.kind === "event" && p[0].id === openEvent
+            ? [...p, { kind: "door", id: e.camera_id, event: openEvent }]
+            : p,
+        );
+      })
+      .catch(() => {});
   }, [openEvent, onOpenEventDone]);
+
+  useEffect(() => {
+    if (!openDoor) return;
+    setPages([{ kind: "door", id: openDoor }]);
+    onOpenDoorDone?.();
+  }, [openDoor, onOpenDoorDone]);
 
   useEffect(() => {
     if (!notice) return;
@@ -506,6 +546,9 @@ export function CamerasScreen({
 
   if (page) {
     const back = () => setPages((p) => p.slice(0, -1));
+    const lookDoor = () => {
+      if (pageCam) void refresh(pageCam.id);
+    };
     return (
       <main className="screen-body cam-screen">
         {page.kind === "event" ? (
@@ -523,6 +566,15 @@ export function CamerasScreen({
           />
         ) : !pageCam ? (
           <p className="cam-empty">{cameras === null ? "Loading…" : "That camera is gone."}</p>
+        ) : page.kind === "door" ? (
+          <DoorPage
+            camera={pageCam}
+            eventId={page.event ?? null}
+            stillUrl={stills[pageCam.id]?.url ?? null}
+            onLook={lookDoor}
+            onBack={back}
+            onNotice={setNotice}
+          />
         ) : page.kind === "detection" ? (
           <DetectionPage
             camera={pageCam}
@@ -554,8 +606,8 @@ export function CamerasScreen({
     <main className="screen-body cam-screen">
       <div className="cam-head">
         <fieldset className="seg-row cam-seg" aria-label="Cameras">
-          {(["cameras", "activity"] as Tab[]).map((t) => {
-            const n = t === "cameras" ? (cameras?.length ?? 0) : today;
+          {(["cameras", "activity", "visitors"] as Tab[]).map((t) => {
+            const n = t === "cameras" ? (cameras?.length ?? 0) : t === "activity" ? today : 0;
             return (
               <button
                 key={t}
@@ -570,7 +622,7 @@ export function CamerasScreen({
                   }
                 }}
               >
-                {t === "cameras" ? "Cameras" : "Activity"}
+                {TAB_LABEL[t]}
                 {n > 0 && <span className="seg-n">{n}</span>}
               </button>
             );
@@ -610,6 +662,8 @@ export function CamerasScreen({
           onGoWatch={(c) => void goWatch(c)}
           onOpenSettings={onOpenSettings}
         />
+      ) : tab === "visitors" ? (
+        <DoorVisitors onOpenLive={(id) => openPage({ kind: "door", id })} />
       ) : (
         <ActivityTab
           cameras={cameras ?? []}
@@ -980,7 +1034,7 @@ function ActivityTab({
   );
 }
 
-type MenuPick = "detection" | "zones" | "events";
+type MenuPick = "detection" | "zones" | "events" | "door";
 
 /** The card's ⋯: the camera's motion pages. */
 function CameraMenu({
@@ -1012,6 +1066,12 @@ function CameraMenu({
       label: "Motion events",
       sub: `What ${camera.name} noticed`,
       icon: <ZapIcon size={20} />,
+    },
+    {
+      what: "door",
+      label: "Talk through it",
+      sub: "Jerv or you, through its speaker",
+      icon: <MicIcon size={20} />,
     },
   ];
   return (

@@ -136,6 +136,8 @@ class DoorTalks:
         self._closed = False
         # Answers waiting out the owner's chance to choose, by camera (A3b).
         self._waiting: dict[str, asyncio.Task[None]] = {}
+        # When each waiting answer is due, on `clock`, for the takeover screen's countdown.
+        self._due: dict[str, float] = {}
         self._held_until: dict[str, float] = {}
 
     def live_on(self, camera_id: str) -> Live | None:
@@ -429,6 +431,7 @@ class DoorTalks:
             return False
         task = asyncio.create_task(self._answer(ctx, camera, event_id, started_by, wait_s))
         self._waiting[camera.id] = task
+        self._due[camera.id] = self._clock() + wait_s
         task.add_done_callback(lambda t, cid=camera.id: self._unwait(cid, t))
         return True
 
@@ -436,14 +439,22 @@ class DoorTalks:
         # Only this task's own entry: one held and replaced since is another's.
         if self._waiting.get(camera_id) is task:
             del self._waiting[camera_id]
+            self._due.pop(camera_id, None)
 
     def waiting(self, camera_id: str) -> bool:
         return camera_id in self._waiting
+
+    def answers_in(self, camera_id: str) -> float | None:
+        """Seconds until the waiting answer is given, or None with none waiting."""
+        if camera_id not in self._waiting:
+            return None
+        return max(0.0, self._due.get(camera_id, 0.0) - self._clock())
 
     def hold(self, camera_id: str) -> bool:
         """The owner's *Leave it*: the waiting answer is not given."""
         self._held_until[camera_id] = self._clock() + HOLD_S
         task = self._waiting.pop(camera_id, None)
+        self._due.pop(camera_id, None)
         if task is None:
             return False
         task.cancel()

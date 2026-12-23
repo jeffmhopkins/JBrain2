@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b✅ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b✅ A4✅ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -288,10 +288,34 @@ Built:
 - `GET /api/cameras/{camera}/door` says whether an answer is waiting and which
   conversation is running: what the takeover screen (A4) opens on.
 
-### A4 — taking over ◻️
+### A4 — taking over ✅
 
-Mockups, then the takeover screen, hold-to-talk and the live transcript. The alert that opens
-it is the Android notifications thread's.
+The owner's pick is `docs/mocks/door-talk/mock.html` (screens 2-6). In the PWA:
+
+- **The live view** (`frontend/src/screens/DoorPage.tsx`), a page of the Cameras screen. Before
+  anyone answers: the camera's still (refreshed every 3 s), *Let jerv answer* (steel) and *Talk
+  myself* (green), and when an alert is waiting on the owner, jerv's countdown with *Don't
+  answer* (the hold). `GET /api/cameras/{camera}/door` now gives `answers_in_s`, the seconds
+  left (`DoorTalks.answers_in`). Someone else choosing first (jerv's own countdown, another
+  phone) is a 409 that just shows what's running.
+- **A conversation**: the transcript, read every second while the app is in front, with a
+  `rec m:ss` badge. While jerv talks, *Talk myself* takes over at once; while the owner talks,
+  a hold-to-talk button records the phone's microphone (`voiceMessage.startRecording`, 16 kHz,
+  at most 30 s), packs it as a WAV (`doorTalk.wavFromPcm16`) and posts it to the clip route,
+  a typed line is said in the house voice, and *Hand back to jerv* gives it back. *End* ends
+  either way. An ended conversation stays up with its summary.
+- **The door's settings** on the same page (hidden while someone talks): *Listen at the door*
+  (`listen`) and *Wait for me, then jerv answers* / *Jerv answers at once* / *Just alert me*
+  (`answer_door`, `answer_wait_s`). Which zones answer (`WatchRule.answer`) and the sound
+  classes in the zone editor are the camera screens' (`LAN_CAMERAS_PLAN.md`).
+- **Visitors**, a third tab of the Cameras screen (`DoorVisitors.tsx`): each conversation with
+  its summary, when, how long, who talked and how it ended; *Play* fetches the recording, and
+  *Transcript* opens the lines. One still running opens the live view.
+- **Getting there**: a camera's menu has *Talk through it*; a motion alert whose camera has an
+  answer waiting or a conversation running opens the live view over its event (back goes to
+  the event); a `door_talk` notification (`?notify=door_talk&ref=<camera>:<talk>`, or the
+  host's `window.__jbrainNotification`) opens its camera's live view. The phone app's own tap
+  hook is `OWNER_NOTIFICATIONS_PLAN.md` N4's.
 
 ### A5 — on the real camera ◻️
 

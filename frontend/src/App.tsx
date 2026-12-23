@@ -299,6 +299,9 @@ export function App() {
   // that is already showing the app; either is handled once signed in.
   const [cameraEvent, setCameraEvent] = useState<string | null>(null);
   const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
+  // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
+  const [cameraDoor, setCameraDoor] = useState<string | null>(null);
+  const clearCameraDoor = useCallback(() => setCameraDoor(null), []);
   const openNotification = useRef<(kind: string, ref: string) => boolean>(() => false);
   openNotification.current = (kind, ref) => {
     const to = notificationTarget(kind, ref);
@@ -306,6 +309,9 @@ export function App() {
     setSessionBackTo(null);
     if ("event" in to) {
       setCameraEvent(to.event);
+      applyNav({ card: "cameras", trail: [], launcher: false });
+    } else if ("door" in to) {
+      setCameraDoor(to.door);
       applyNav({ card: "cameras", trail: [], launcher: false });
     } else {
       dropToHome();
@@ -816,6 +822,8 @@ export function App() {
               <CamerasScreen
                 openEvent={cameraEvent}
                 onOpenEventDone={clearCameraEvent}
+                openDoor={cameraDoor}
+                onOpenDoorDone={clearCameraDoor}
                 onOpenSession={(sessionId) => {
                   // Only jerv steers the cameras, so every chat in the log is jerv's.
                   dropToHome();

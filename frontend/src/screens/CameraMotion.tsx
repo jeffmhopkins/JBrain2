@@ -90,7 +90,7 @@ function errorText(e: unknown): string {
 }
 
 /** A page inside the Cameras screen: its own header, and back closes it first. */
-function Page({
+export function Page({
   title,
   onBack,
   action,
@@ -116,7 +116,7 @@ function Page({
   );
 }
 
-function Switch({
+export function Switch({
   on,
   label,
   disabled,
