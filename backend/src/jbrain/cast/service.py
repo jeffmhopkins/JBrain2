@@ -25,6 +25,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.blob_refs import blob_referenced
+from jbrain.cameras.activity import ActivityEntry, ActivityLog, Actor
 from jbrain.cast import frame as F
 from jbrain.cast.screens import NOT_ON_NETWORK, UP, Screens, TvOutcome
 from jbrain.cast.sidecar import Sidecar
@@ -52,7 +53,13 @@ YOUTUBE_SECONDS_MAX = 12 * 3600
 #: own ceiling (deploy/cast/gate.py MAX_LIVE_S, LAN_CAMERAS_PLAN.md W3d).
 LIVE_SECONDS_MAX = 2 * 3600
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
-SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
+SENDER_LABELS = {
+    "owner": "Dad",
+    "jerv": "Jerv",
+    "ops": "Ops",
+    "debug": "jbrain test",
+    "motion": "The door",
+}
 
 
 async def meta_line(settings_store: Any, sender: str) -> str:
@@ -119,15 +126,32 @@ class NowUp:
     kind: str
 
 
+def sender_actor(sender: str) -> Actor:
+    """Who a cast's sender is, in the camera Activity's words: a workflow is a task, the
+    door's switch is the box's own motion, and a test or Ops cast was the owner's doing."""
+    if sender == "jerv":
+        return "jerv"
+    if sender == "motion":
+        return "motion"
+    return "task" if sender.startswith("workflow:") else "owner"
+
+
 def live_stream(camera_id: str) -> str:
     """The camera's go2rtc stream name (the camaudio restream's own naming)."""
     return f"cam_{camera_id}"
 
 
 class CastService:
-    def __init__(self, maker: async_sessionmaker, blobs: BlobStore, sidecar: Sidecar) -> None:
+    def __init__(
+        self,
+        maker: async_sessionmaker,
+        blobs: BlobStore,
+        sidecar: Sidecar,
+        activity: ActivityLog | None = None,
+    ) -> None:
         self._maker = maker
         self._blobs = blobs
+        self._activity = activity
         self.screens = Screens(sidecar)
         self._live: dict[str, LiveUp] = {}
         #: (notice, TV) pairs taken down one TV at a time: the notice stays open for the rest,
@@ -317,7 +341,36 @@ class CastService:
                 casts=up,
                 tv_names={t.tv_id: t.name for t in view.tvs if t.tv_id in up},
             )
+        await self._log_live(view, camera_id, camera_name, seconds, extend=old is not None)
         return view
+
+    async def _log_live(
+        self, view: CastView, camera_id: str, camera_name: str, seconds: int, *, extend: bool
+    ) -> None:
+        """Every live cast, by hand, by jerv or by the door's own switch, is a row in the
+        camera's Activity (the approved mock): the TVs it went up on, for how long, and the
+        ones that didn't take it. Never fails the cast."""
+        if self._activity is None:
+            return
+        up = [t.name for t in view.tvs if t.cast_id and t.outcome in UP]
+        missed = [f"{t.name}: {t.why or t.outcome}" for t in view.tvs if t.outcome not in UP]
+        mins = f"{seconds // 60}:{seconds % 60:02d}"
+        said = f"On {', '.join(up)} for {mins}" if up else "No TV took it"
+        try:
+            await self._activity.record(
+                _OWNER,
+                ActivityEntry(
+                    camera_id=camera_id,
+                    camera_name=camera_name,
+                    kind="cast",
+                    actor=sender_actor(view.sender),
+                    action="extend" if extend else "live",
+                    ok=bool(up),
+                    detail="; ".join([said, *missed])[:500],
+                ),
+            )
+        except Exception:  # noqa: BLE001 — the record never fails the cast
+            log.warning("cast.activity_failed", notice=view.id, exc_info=True)
 
     def _forget_live(self, tvs: set[str], keep: str) -> list[str]:
         """A cast that went up on a TV replaced whatever live picture the box had there

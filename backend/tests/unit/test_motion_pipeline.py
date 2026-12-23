@@ -430,3 +430,19 @@ async def test_the_pipeline_says_whether_a_camera_is_busy() -> None:
     assert rig.pipeline.detector is None and not rig.pipeline.busy("porch")
     rig.pipeline._busy.add("porch")
     assert rig.pipeline.busy("porch")
+
+
+async def test_every_verdict_reaches_the_hook_and_a_failing_hook_costs_nothing() -> None:
+    rig = Rig(FakeDetector([_person()]))
+    seen: list[tuple[str, str, bytes | None]] = []
+
+    def hook(_ctx: SessionContext, camera: CameraConfig, _s: Any, verdict: Any, frame: Any) -> None:
+        seen.append((camera.id, verdict.outcome, frame))
+        raise RuntimeError("the TV is on fire")
+
+    rig.pipeline._on_hit = hook
+    await rig.arm(rule=WatchRule(classes=["person"], action="notify"))
+    result = await rig.pipeline.trigger(CTX, PORCH, source="webhook", frame=jpeg())
+    assert result is not None and result.event is not None and result.event.outcome == "notify"
+    assert seen == [("porch", "notify", jpeg())]
+    # A stream drop the limit swallows is still seen first.

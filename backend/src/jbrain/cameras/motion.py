@@ -69,6 +69,10 @@ RETURN_TICK_S = 30.0
 STREAM_DROP_EVERY_S = 300.0
 
 
+# Every verdict the pipeline reaches, with the frame it judged (`door_cast.DoorCast.on_hit`).
+OnHit = Callable[[SessionContext, CameraConfig, DetectionSettings, Verdict, bytes | None], None]
+
+
 class MotionCamera(Protocol):
     """The driver calls the pipeline makes (`ThinginoCamera`, or a test double)."""
 
@@ -136,6 +140,7 @@ class MotionPipeline:
         timezone: Timezone | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         on_wake: Callable[[], None] | None = None,
+        on_hit: OnHit | None = None,
     ) -> None:
         self._settings = settings
         self._zones = zones
@@ -150,6 +155,7 @@ class MotionPipeline:
         self._timezone = timezone
         self._clock = clock
         self._on_wake = on_wake
+        self._on_hit = on_hit
         # The dwell clock per camera: what has stood in which zone since when. In memory,
         # so a restart starts it over; a dwell is seconds long.
         self._presence: dict[str, dict] = {}
@@ -305,6 +311,13 @@ class MotionPipeline:
         verdict: Verdict,
         frame: bytes | None,
     ) -> MotionResult:
+        # Before the stream's drop limit: a person not yet standing long enough is still a
+        # sighting that keeps a door cast up (`door_cast`).
+        if self._on_hit is not None:
+            try:
+                self._on_hit(ctx, camera, settings, verdict, frame)
+            except Exception:  # noqa: BLE001 — a hook never costs the event
+                log.warning("camera.motion_hook_failed", camera_id=camera.id, exc_info=True)
         if source == "stream" and verdict.outcome == "dropped":
             now = self._clock()
             key = (camera.id, verdict.reason or "")

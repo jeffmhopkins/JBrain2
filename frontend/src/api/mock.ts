@@ -4952,6 +4952,8 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    cast_live: false,
+    cast_tvs: [],
   },
   "cam-living": {
     enabled: false,
@@ -4964,6 +4966,8 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    cast_live: false,
+    cast_tvs: [],
   },
 };
 const MOCK_MOTION_HOOKS = new Set<string>(["cam-porch"]);

@@ -21,6 +21,8 @@ const SETTINGS: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  cast_live: false,
+  cast_tvs: [],
 };
 
 const PORCH: CameraStatus = {
@@ -99,6 +101,19 @@ beforeEach(() => {
   vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v-gate", zones: [PATH, STREET] });
   vi.spyOn(api, "motionCounts").mockResolvedValue({ timezone: "UTC", days: [] });
   vi.spyOn(api, "motionEvents").mockResolvedValue([ev()]);
+  vi.spyOn(api, "castTvs").mockResolvedValue({
+    tvs: [
+      {
+        id: "tv-living",
+        name: "Living room TV",
+        model: null,
+        state: "idle",
+        why: "",
+        castable: true,
+        reading: { app_id: null, display_name: null, connected: true },
+      },
+    ],
+  });
 });
 
 afterEach(() => {
@@ -139,6 +154,35 @@ describe("the detection settings page", () => {
     expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
       "porch",
       expect.objectContaining({ return_after_s: null }),
+    );
+  });
+
+  it("puts the door on the TVs picked, and keeps a gone TV listed to unpick", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, cast_tvs: ["tv-gone"] },
+      has_webhook: false,
+    });
+    detection();
+    const sw = await screen.findByRole("switch", { name: "Cast live when someone's at the door" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ cast_live: true, cast_tvs: ["tv-gone"] }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Living room TV/ }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ cast_tvs: ["tv-gone", "tv-living"] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /not on the network/ }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ cast_tvs: ["tv-living"] }),
     );
   });
 

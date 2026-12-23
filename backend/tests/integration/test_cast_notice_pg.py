@@ -874,3 +874,35 @@ def test_stopping_every_tv_one_by_one_closes_the_notice(box: Box) -> None:
     assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is not None
     box.client.app.state.cast_notices._ended.clear()  # type: ignore[attr-defined]
     assert box.as_owner().get("/api/cast/now").json()["casts"] == []
+
+
+def test_the_doors_own_cast_is_recorded_and_every_live_cast_is_camera_activity(box: Box) -> None:
+    """W3e: the door's switch casts as 'motion' (the column takes it now), and every live cast
+    writes a 'cast' row in that camera's Activity naming the TVs and how long, and the ones
+    that didn't take it."""
+    from jbrain.cameras.activity import CameraActivityRepo
+
+    activity = CameraActivityRepo(box.maker)
+    svc = CastService(
+        box.maker,
+        box.client.app.state.blob_store,  # type: ignore[attr-defined]
+        Sidecar(Secrets(), "http://cast.test"),  # type: ignore[arg-type]
+        activity=activity,
+    )
+    camera = "d00rcast0001"
+    view = asyncio.run(
+        svc.live(
+            sender="motion",
+            camera_id=camera,
+            camera_name="Porch",
+            poster=None,
+            seconds=180,
+            tv_ids=[IDLE, NETFLIX],
+        )
+    )
+    assert view.sender == "motion"
+    assert {t.tv_id: t.outcome for t in view.tvs} == {IDLE: "shown", NETFLIX: "skipped"}
+    (row,) = asyncio.run(activity.list(OWNER, camera_id=camera))
+    assert (row.kind, row.actor, row.action, row.ok) == ("cast", "motion", "live", True)
+    assert row.detail.startswith("On ") and "for 3:00" in row.detail
+    assert "; " in row.detail  # the busy TV is named as skipped

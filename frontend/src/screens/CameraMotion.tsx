@@ -14,6 +14,7 @@ import {
   type CameraStatus,
   type CameraZone,
   type CameraZones,
+  type CastTv,
   type DetectionSettings,
   type IgnoreRule,
   type MotionEvent,
@@ -69,6 +70,7 @@ import { PickOne, type PickOption } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   BotIcon,
+  CastIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -642,6 +644,8 @@ export function DetectionPage({
             </button>
           </section>
 
+          <DoorCast settings={s} onPatch={patch} />
+
           <h3 className="cam-sec">Limits</h3>
           <section className="cam-card mo-list">
             <div className="mo-row mo-col">
@@ -768,6 +772,100 @@ export function DetectionPage({
         </>
       )}
     </Page>
+  );
+}
+
+/** A person at the door goes live on the TVs picked here, with no card: the switch is the
+ *  owner's standing okay (LAN_CAMERAS_PLAN.md W3e; mock camera-screens/live-cast.html, 4). */
+function DoorCast({
+  settings: s,
+  onPatch,
+}: {
+  settings: DetectionSettings;
+  onPatch: (p: Partial<DetectionSettings>) => void;
+}) {
+  const [tvs, setTvs] = useState<CastTv[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .castTvs()
+      .then((out) => live && setTvs(out.tvs))
+      .catch(() => live && setTvs([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const picked = new Set(s.cast_tvs);
+  // A TV picked before that the finder can't see now stays listed, so it can be unpicked.
+  const rows = [
+    ...(tvs ?? []).map((t) => ({ id: t.id, name: t.name, away: false })),
+    ...s.cast_tvs
+      .filter((id) => tvs !== null && !tvs.some((t) => t.id === id))
+      .map((id) => ({ id, name: "A TV not on the network", away: true })),
+  ];
+  function toggle(id: string) {
+    onPatch({
+      cast_tvs: picked.has(id) ? s.cast_tvs.filter((t) => t !== id) : [...s.cast_tvs, id],
+    });
+  }
+  return (
+    <>
+      <h3 className="cam-sec">Put it on a TV</h3>
+      <section className="cam-card mo-list">
+        <div className="mo-row">
+          <span className="mo-ico">
+            <CastIcon size={20} />
+          </span>
+          <span className="cam-grow">
+            <span className="mo-row-t">Cast live when someone's at the door</span>
+            <span className="mo-row-s">
+              A person in a watch zone. No card: this switch is your okay.
+            </span>
+          </span>
+          <Switch
+            on={s.cast_live}
+            label="Cast live when someone's at the door"
+            onChange={(on) => onPatch({ cast_live: on })}
+          />
+        </div>
+        {tvs === null ? (
+          <div className="mo-row mo-note-row">
+            <span className="mo-row-s">Finding the TVs…</span>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="mo-row mo-note-row">
+            <span className="mo-row-s">No TVs found on the network.</span>
+          </div>
+        ) : (
+          rows.map((t) => {
+            const on = picked.has(t.id);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className="mo-row"
+                aria-pressed={on}
+                onClick={() => toggle(t.id)}
+              >
+                <span className={`cam-check${on ? " on" : ""}`} aria-hidden="true">
+                  {on && <CheckIcon size={14} />}
+                </span>
+                <span className="cam-grow">
+                  <span className="mo-row-t">{t.name}</span>
+                  {t.away && <span className="mo-row-s">Picked before; not seen now</span>}
+                </span>
+              </button>
+            );
+          })
+        )}
+        <div className="mo-row mo-note-row">
+          <span className="mo-row-s">
+            A TV that's already playing something is skipped, and your phone still gets the alert.
+            It comes off 30 s after nobody's seen, and never stays past 3 minutes.
+          </span>
+        </div>
+      </section>
+    </>
   );
 }
 

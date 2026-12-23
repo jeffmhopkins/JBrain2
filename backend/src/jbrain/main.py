@@ -273,6 +273,7 @@ from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
+from jbrain.cameras.door_cast import DoorCast
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
@@ -1954,6 +1955,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             app.state.blob_store,
             Sidecar(app.state.internal_secrets, settings.cast_url),
+            activity=app.state.camera_activity,
         )
         # The same way onto the TVs as every notice, with no record kept (pairing_tv.py).
         app.state.pairing_tv = PairingTv(app.state.cast_notices.screens)
@@ -2490,6 +2492,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+        app.state.door_cast = DoorCast(app.state.cast_notices, app.state.camera_activity)
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2504,6 +2507,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            # A person at the door goes live on the TVs its Detection settings pick (W3e).
+            on_hit=app.state.door_cast.on_hit,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's

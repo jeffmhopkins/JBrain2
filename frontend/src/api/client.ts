@@ -2206,6 +2206,9 @@ export interface DetectionSettings {
   keep_dropped_stills: boolean;
   history_days: number;
   return_after_s: number | null;
+  /** A person in a watch zone casts this camera live to `cast_tvs`, with no card (W3e). */
+  cast_live: boolean;
+  cast_tvs: string[];
 }
 
 export interface MotionSettingsOut {
