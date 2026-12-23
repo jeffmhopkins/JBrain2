@@ -190,3 +190,19 @@ def test_rate_limited_device_gets_429(client: tuple[TestClient, FakeLocationRepo
     cast(FastAPI, c.app).state.location_rate_limiter = TokenBucket(capacity=1, refill_per_sec=0.0)
     assert c.post("/api/owntracks", json=_loc(_now()), headers=_basic(_KEY)).status_code == 200
     assert c.post("/api/owntracks", json=_loc(_now()), headers=_basic(_KEY)).status_code == 429
+
+
+def test_a_fix_the_owners_switch_refuses_is_acked_but_not_stored(
+    client: tuple[TestClient, FakeLocationRepo], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, loc = client
+    asked: list[datetime] = []
+
+    async def paused(maker: object, auth: object, captured: datetime, now: datetime) -> bool:
+        asked.append(captured)
+        return False
+
+    monkeypatch.setattr("jbrain.api.owntracks.owner_allows", paused)
+    resp = c.post("/api/owntracks", json=[_loc(_now()), _loc(_now() - 5)], headers=_basic(_KEY))
+    assert resp.status_code == 200 and resp.json() == []
+    assert loc.calls == [] and len(asked) == 2

@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N◻️ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -13,14 +13,24 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - **H (home) ◻️** The new app with the PWA embedded, pairing by code, the direct connection at home,
   signed installs and updates from the box. The old app's code and the family map are deleted.
   Built: pairing, :8443, and the app itself (`android/README.md`); the old app's code is gone. Also built: the box's own
-  owner CA in the build, signed installs and updates. The family map's code and pages are gone too. Left: dropping its tables.
+  owner CA in the build, signed installs and updates. The family map's code, pages and tables are gone too.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
-- **N (notifications) ◻️** In detail in `OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
-  per-phone acks (built), channels and replies (built), the phone's own alarm system, and the
-  app's side. Battery and delay measured for a week.
+- **N (notifications) ✅** In detail in `archive/OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
+  per-phone acks, channels and replies, the phone's own alarm system, and the app's side, all
+  built. Battery and delay are still to be measured for a week.
 - **L (location) ◻️** Modes, pause, on-demand precise fixes, history switch, place reminders. Then
-  the last box support for the old app goes.
+  the last box support for the old app goes. Built on the box (owner 2026-12-23: "have this Android app as the location
+  source", "quickly set my location settings as available or not"): one switch, `app.location_sharing` (on, paused
+  until a time of at most 7 days, or off), read and set at `/api/locations/sharing` and by the phone at
+  `/api/locations/app/sharing`. The phone posts batches to `/api/locations/app/fixes`, which the owner-site guard's
+  confirmed key authenticates with no session. The answer carries the switch, and a fix captured while it was not on is
+  dropped, including one queued before a pause and sent after it. A paused or off switch also empties jerv's present: no
+  position or presence line reaches the turn, and the "now" tools (`current_location`, `nearby_places`, `where_was_i`,
+  `home_status`, `nearby_now`) say it is paused; past windows still answer. A phone links to the owner's existing location
+  subject, so its history continues the old phone's (`PUT /api/locations/app/phones/{id}/history` moves it).
+  `/api/locations/visits` turns fixes into stays and trips (`locations/visits.py`). Built in the app: the tracker service
+  (`android/README.md` "Location"), which follows the switch and pauses from its notification.
 
 ## Owner decisions (2026-12-22)
 
@@ -144,12 +154,8 @@ returns to the app).
 ## Removing the old app and the family map
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."
 
-**Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push.
-
-**Left: the tables.** `view_scope`, `family_group`, `place_share`, `fcm_token`, `view_audit`, and the functions
-`app.visible_subjects()` and `app.viewer_may_see()`. Nothing reads or writes them any more. First drop the two policies
-that call them: `location_fixes_view_scope` on `location_fixes` and `events_device_geofence_read` on `events`. The
-migration lands after the one from the location rebuild.
+**Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push; its tables, functions
+and the two policies that used them (migration 0370).
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
 phone may need until wave L. The map options and styles only the dashboard used (`leafletMap.ts` pins and selection,
@@ -170,7 +176,7 @@ touches the family tables; device keys for room panels (`api/endpoint.py`, `api/
 
 **History.** Dropping family code erases nothing in `location_fixes`. Deleting a phone does: `subjects` cascades to
 its fixes and geofence state. No migration or cleanup may delete a family subject. Erasing family history is a
-separate step that needs the owner's explicit yes. Dropping `view_audit` erases the who-looked-at-whom log; tell the owner.
+separate step that needs the owner's explicit yes. Dropping `view_audit` erased the who-looked-at-whom log; the owner was told first.
 Revoking (not deleting) a phone makes the old app clear its key and stop tracking at its next upload.
 
 ## Gates

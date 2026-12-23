@@ -44,11 +44,13 @@ from pydantic import BaseModel
 
 SCRATCH = Path(os.environ.get("VIDEORENDER_SCRATCH", "/scratch"))
 CLI = os.environ.get("VIDEORENDER_CLI", "/app/node_modules/.bin/hyperframes")
-WORKERS = int(os.environ.get("VIDEORENDER_WORKERS", "4"))
-# A caller may ask for more or fewer capture workers per job (V0 measures 4 against 8 on the
-# box without a .env edit); bounded so one job cannot start dozens of Chromes, nor more
+# A caller may ask for more or fewer capture workers per job (the debug probe measures them
+# on the box without a .env edit); bounded so one job cannot start dozens of Chromes, nor more
 # than the container has cores. 12 is mirrored in jbrain.api.debug_video.ProbeRequest.
 MAX_WORKERS = min(12, os.cpu_count() or 4)
+# 8, measured on the box (2026-12-23, 85 W): a 60 s draft took 25 s on 4 workers, 14 s on 8
+# and no less on 12.
+WORKERS = min(MAX_WORKERS, int(os.environ.get("VIDEORENDER_WORKERS", "8")))
 # The project as uploaded: pictures, audio and clips included.
 MAX_PROJECT_BYTES = int(os.environ.get("VIDEORENDER_MAX_PROJECT_MB", "1024")) * 1024 * 1024
 MAX_PROJECT_FILES = 2000
@@ -215,6 +217,15 @@ class Job:
     finished: float | None = None
     proc: asyncio.subprocess.Process | None = None
     log_tail: list[str] = field(default_factory=list)
+    timings: dict[str, float] = field(default_factory=dict)
+    stage_since: float = field(default_factory=time.monotonic)
+
+    def enter(self, stage: str) -> None:
+        """Move to `stage`, adding the time since the last move to the stage being left. A
+        stage the CLI comes back to (capture and encode overlap) accumulates."""
+        now = time.monotonic()
+        self.timings[self.stage] = self.timings.get(self.stage, 0.0) + now - self.stage_since
+        self.stage, self.stage_since = stage, now
 
     @property
     def output(self) -> Path:
@@ -243,6 +254,9 @@ class JobOut(BaseModel):
     # Set only when a full-quality original sits beside the streaming file.
     source_bytes: int | None = None
     has_source: bool = False
+    # Wall seconds in each stage so far, so a slow render says which part was slow: the frame
+    # capture and its encode run together, the delivery pass after them.
+    timings: dict[str, float] = {}
 
 
 log = logging.getLogger("videorender")
@@ -495,12 +509,14 @@ async def _run_job(job: Job) -> None:
         if job.state == "cancelled":
             return
         # The poster is a nicety; a video without one is still the video.
-        with contextlib.suppress(OSError, TimeoutError):
+        try:
             await asyncio.wait_for(_make_poster(job), timeout=60)
+        except (OSError, TimeoutError):
+            await _kill(job)
         if job.state == "cancelled":
             return
         job.state = "done"
-        job.stage = "done"
+        job.enter("done")
     except TimeoutError:
         await _kill(job)
         if job.state != "cancelled":
@@ -516,6 +532,8 @@ async def _run_job(job: Job) -> None:
             watchdog.cancel()
         job.finished = time.monotonic()
         for name in ("project", "tmp", "home"):
+            # Not in a thread: the state above already says the job ended, and awaiting here
+            # would let a caller see that while the owner's files are still on disk.
             _wipe(job.dir / name)
         if job.state == "cancelled":
             # The delete wiped it already, but it raced the dying group; this runs after.
@@ -538,15 +556,18 @@ async def _follow(job: Job) -> None:
 
 
 async def _watch_disk(job: Job) -> None:
-    """On a clock, not on output: ffmpeg's encode and a quiet Chrome write without printing."""
-    while job.proc is not None and job.proc.returncode is None:
+    """On a clock, not on output: ffmpeg's encode and a quiet Chrome write without printing.
+    It follows the process it started beside, so the render's watch ends with the render
+    rather than running on beside the delivery pass's own."""
+    proc = job.proc
+    while proc is not None and proc.returncode is None:
         try:
             free = shutil.disk_usage(SCRATCH).free
         except OSError:  # a failed read must not end the watch for the rest of the render
             free = MIN_FREE_BYTES
         if free < MIN_FREE_BYTES:
             job.error = f"stopped: under {MIN_FREE_BYTES // 1024**3} GB of disk left"
-            await _kill_group(job.proc)
+            await _kill_group(proc)
             return
         await asyncio.sleep(DISK_CHECK_SECONDS)
 
@@ -554,7 +575,7 @@ async def _watch_disk(job: Job) -> None:
 def _take_line(job: Job, line: str) -> None:
     progress = parse_progress(line)
     if progress is not None:
-        job.stage = progress[0]
+        job.enter(progress[0])
         # The api reads done and total as frames and the video's length from them; the last
         # stage, "assemble", counts seconds of audio instead, which made a 40 s video 40 frames.
         if progress[0] in FRAME_STAGES and progress[2] > 0:
@@ -690,7 +711,7 @@ async def _deliver(job: Job, *, deadline: float) -> None:
     cmd = delivery_command(info, job.output, target)
     if cmd is None:
         return
-    job.stage = "deliver"
+    job.enter("deliver")
     watchdog: asyncio.Task[None] | None = None
     why = ""
     try:
@@ -738,20 +759,43 @@ async def _deliver(job: Job, *, deadline: float) -> None:
 
 async def _make_poster(job: Job) -> None:
     """A still a third of the way in: past any fade from black, before any fade out."""
-    probe = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-        str(job.output), stdout=asyncio.subprocess.PIPE,
+    # Each is the job's current process, in its own group, so a cancel or the timeout ends it.
+    job.proc = await _spawn(
+        [
+            "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+            str(job.output),
+        ],
+        job.dir,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
     )  # fmt: skip
-    out, _ = await probe.communicate()
+    out, _ = await job.proc.communicate()
+    if job.state == "cancelled":
+        return
     try:
         at = max(0.0, float(out.decode().strip()) / 3)
     except ValueError:
         at = 0.0
-    grab = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-loglevel", "error", "-y", "-ss", f"{at:.3f}", "-i", str(job.output),
-        "-frames:v", "1", "-q:v", "3", str(job.poster),
+    job.proc = await _spawn(
+        [
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{at:.3f}",
+            "-i", str(job.output), "-frames:v", "1", "-q:v", "3", str(job.poster),
+        ],
+        job.dir,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
     )  # fmt: skip
-    await grab.wait()
+    if job.state == "cancelled":  # deleted while it was starting
+        await _kill(job)
+        return
+    await job.proc.wait()
+
+
+def _timings(job: Job, end: float) -> dict[str, float]:
+    spent = dict(job.timings)
+    if job.stage != "done":  # the stage it is in, or the one it stopped in
+        spent[job.stage] = spent.get(job.stage, 0.0) + max(0.0, end - job.stage_since)
+    return {stage: round(seconds, 1) for stage, seconds in spent.items()}
 
 
 def _out(job: Job) -> JobOut:
@@ -769,6 +813,7 @@ def _out(job: Job) -> JobOut:
         size_bytes=size,
         source_bytes=source,
         has_source=source is not None,
+        timings=_timings(job, end),
     )
 
 
@@ -799,7 +844,9 @@ async def start_job(
         )
         try:
             await _receive(request, job.dir / "project.tar")
-            unpack(job.dir / "project.tar", job.dir / "project")
+            # Off the event loop: a project can be 1 GB, and the loop is what drains a
+            # running CLI's output and answers its status.
+            await asyncio.to_thread(unpack, job.dir / "project.tar", job.dir / "project")
         except BaseException:
             # A refusal, a dropped upload or a full disk: none may leave the files behind.
             _wipe(job.dir)
@@ -881,7 +928,7 @@ async def _one_shot(
     proc: asyncio.subprocess.Process | None = None
     try:
         await _receive(request, work / "project.tar")
-        unpack(work / "project.tar", work / "project")
+        await asyncio.to_thread(unpack, work / "project.tar", work / "project")
         outs = []
         for tail in cmd_tails:
             cmd = ["nice", "-n", "10", CLI, tail[0], str(work / "project"), *tail[1:]]

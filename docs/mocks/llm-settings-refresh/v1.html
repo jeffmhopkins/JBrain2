@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Settings refresh</title>
+<meta name="claude:search" content="An interactive phone mockup of a redesigned LLM Settings screen for a self-hosted knowledge app. It merges the engine, its reasoning levels and the box's memory into one card, keeps image and music service controls in a second, and lists every model in one library where each row has the same switch, Download and Remove controls. Dark settings-screen look with a memory bar and bottom sheet.">
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#6c6f76;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);
+--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--violet:#a493c9;--violet-tint:rgba(164,147,201,.13);--teal:#6fb6b1;--teal-tint:rgba(111,182,177,.14);
+--steel-t:var(--steel);--green-t:var(--green);--amber-t:var(--amber);--rose-t:var(--rose);--violet-t:var(--violet);--teal-t:var(--teal);
+--r-card:16px;--r-input:12px;--r-pill:999px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root[data-theme=light]{color-scheme:light;--bg:#f7f7f5;--surface:#fff;--surface-2:#f0f0ee;--border:#e2e2df;--text:#1a1b1e;--text-2:#5c5f66;--text-3:#7d8087;
+--steel-t:color-mix(in srgb,var(--steel) 52%,var(--text));--green-t:color-mix(in srgb,var(--green) 46%,var(--text));--amber-t:color-mix(in srgb,var(--amber) 50%,var(--text));
+--rose-t:color-mix(in srgb,var(--rose) 54%,var(--text));--violet-t:color-mix(in srgb,var(--violet) 52%,var(--text));--teal-t:color-mix(in srgb,var(--teal) 50%,var(--text))}
+@media (prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#f7f7f5;--surface:#fff;--surface-2:#f0f0ee;--border:#e2e2df;--text:#1a1b1e;--text-2:#5c5f66;--text-3:#7d8087;
+--steel-t:color-mix(in srgb,var(--steel) 52%,var(--text));--green-t:color-mix(in srgb,var(--green) 46%,var(--text));--amber-t:color-mix(in srgb,var(--amber) 50%,var(--text));
+--rose-t:color-mix(in srgb,var(--rose) 54%,var(--text));--violet-t:color-mix(in srgb,var(--violet) 52%,var(--text));--teal-t:color-mix(in srgb,var(--teal) 50%,var(--text))}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.wrap{display:flex;flex-wrap:wrap;gap:32px;justify-content:center;padding:24px 12px 48px;max-width:1100px;margin:0 auto}
+.phone{width:100%;max-width:420px;flex:none}
+.notes{flex:1 1 320px;max-width:520px}
+.top{display:flex;align-items:center;gap:10px;padding:6px 4px 14px}
+.top h1{margin:0;font-size:22px;font-weight:600}
+.back{width:44px;height:44px;border:0;background:none;font-size:26px;line-height:1;color:var(--text-2);padding:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:16px;margin-bottom:14px}
+.ch{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ch h2{margin:0;font-size:18px;font-weight:600;flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px;border-radius:var(--r-pill);white-space:nowrap}
+.pill.ok{color:var(--green-t);background:var(--green-tint)}
+.pill.off{color:var(--text-2);background:var(--surface-2);border:1px solid var(--border)}
+.pill.warn{color:var(--amber-t);background:var(--amber-tint)}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.hero{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:var(--r-input);background:var(--surface-2)}
+.hero .m{flex:1}
+.lbl{font-size:13px;color:var(--text-2)}
+.hero .nm{font-weight:600;font-size:17px;margin:2px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:1px 9px;border-radius:var(--r-pill);white-space:nowrap}
+.c-text{color:var(--steel-t);background:var(--steel-tint)}
+.c-generate,.c-vision{color:var(--violet-t);background:var(--violet-tint)}
+.c-edit,.c-reasoning{color:var(--amber-t);background:var(--amber-tint)}
+.c-music{color:var(--teal-t);background:var(--teal-tint)}
+.c-tools{color:var(--steel-t);background:var(--steel-tint)}
+.btn{min-height:40px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--border);background:transparent;font-size:15px;white-space:nowrap}
+.btn.pri{border-color:var(--steel);color:var(--steel-t);background:var(--steel-tint)}
+.btn.dan{border-color:color-mix(in srgb,var(--rose) 55%,var(--border));color:var(--rose-t)}
+.btn.dan.armed{background:var(--rose-tint);border-color:var(--rose)}
+.btn:disabled{opacity:.45;cursor:default}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.mem{margin:14px 0 4px}
+.bar{display:flex;height:22px;border-radius:7px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border)}
+.seg{height:100%;transition:width .4s}
+.s-sys{background:color-mix(in srgb,var(--text-3) 55%,transparent)}
+.s-cache{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--text-3) 40%,transparent) 0 4px,transparent 4px 8px)}
+.s-llm{background:linear-gradient(90deg,hsl(124 34% 58%),hsl(152 34% 58%))}
+.s-img{background:linear-gradient(90deg,hsl(265 35% 64%),hsl(284 35% 64%))}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px;color:var(--text-2)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key b{width:10px;height:10px;border-radius:3px;display:inline-block}
+.key .tot{margin-left:auto}
+.sub{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.sub h3{margin:0 0 2px;font-size:15px;font-weight:600}
+.sub>p{margin:0 0 10px;font-size:13.5px;color:var(--text-2)}
+.set{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 0}
+.set .t{flex:1}
+.set .t div:first-child{font-size:15.5px}
+.set .h{font-size:13px;color:var(--text-2)}
+select{min-height:40px;border-radius:var(--r-input);border:1px solid var(--border);background:var(--surface-2);padding:0 30px 0 12px;font-size:15px;appearance:none;
+background-image:linear-gradient(45deg,transparent 50%,var(--text-2) 50%),linear-gradient(135deg,var(--text-2) 50%,transparent 50%);background-position:calc(100% - 16px) 17px,calc(100% - 11px) 17px;background-size:5px 5px;background-repeat:no-repeat}
+.sw{position:relative;width:50px;height:30px;flex:none;padding:0;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface-2);transition:background .15s,border-color .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text-2);transition:left .15s,background .15s}
+.sw[aria-checked=true]{background:var(--steel-tint);border-color:var(--steel)}
+.sw[aria-checked=true]::after{left:23px;background:var(--steel)}
+.sw:disabled{opacity:.5;cursor:default}
+.tier{border-top:1px solid var(--border)}
+.tier:first-of-type{border-top:0}
+.tier-h{display:flex;align-items:center;gap:10px;min-height:56px}
+.tier-n{flex:1;display:flex;align-items:center;gap:10px;border:0;background:none;padding:6px 0;text-align:left;min-height:44px}
+.tier-n .cv{color:var(--text-3);transition:transform .15s;font-size:18px}
+.tier.open .cv{transform:rotate(90deg)}
+.tier-n small{display:block;font-size:13px;color:var(--text-2)}
+.tasks{padding:0 0 10px 18px;border-left:2px solid var(--border);margin:0 0 8px 6px}
+.task{display:flex;align-items:center;gap:10px;min-height:48px}
+.task span{flex:1;font-size:14.5px}
+.task select{font-size:14px;min-height:36px}
+.task.setv span::after{content:" · set";color:var(--amber-t);font-size:12.5px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px}
+.seg2 button{min-height:40px;border:0;border-radius:10px;background:none;font-size:15px;color:var(--text-2)}
+.seg2 button[aria-selected=true]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 0 0 1px var(--border)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.filters button{min-height:36px;padding:0 14px;border-radius:var(--r-pill);border:1px solid var(--border);background:none;font-size:14px;color:var(--text-2)}
+.filters button[aria-pressed=true]{color:var(--text);border-color:var(--text-3);background:var(--surface-2)}
+.hint{font-size:13.5px;color:var(--text-2);margin:6px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--border)}
+.row:first-child{border-top:0}
+.row .nm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15.5px;font-weight:500}
+.row .mt{grid-column:1;font-size:13px;color:var(--text-2)}
+.row .ctl{grid-row:1/span 2;grid-column:2;display:flex;justify-content:flex-end;min-width:96px}
+.row .mt .now{color:var(--green-t)}
+.row .mt .bad{color:var(--rose-t)}
+.row.offrow .nm{color:var(--text-2)}
+.prog{grid-column:1/-1;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--steel);transition:width .3s}
+.banner{font-size:13.5px;padding:10px 12px;border-radius:var(--r-input);background:var(--amber-tint);color:var(--amber-t);margin-top:10px}
+.mini{display:flex;align-items:center;gap:12px;min-height:56px;border-top:1px solid var(--border);padding:4px 0}
+.mini:first-child{border-top:0}
+.mini .t{flex:1}
+.mini small{display:block;color:var(--text-2);font-size:13px}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.scrim.on{display:flex}
+.sheet{width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border);border-radius:20px 20px 0 0;padding:18px 16px 24px;max-height:85vh;overflow:auto}
+.sheet h2{margin:0 0 4px;font-size:18px}
+.sheet>p{margin:0 0 12px;font-size:14px;color:var(--text-2)}
+.opt{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:var(--r-input);margin-bottom:8px;cursor:pointer}
+.opt input{width:20px;height:20px;accent-color:var(--steel)}
+.opt .t{flex:1}
+.opt small{display:block;color:var(--text-2);font-size:13px}
+.opt.dis{opacity:.55;cursor:default}
+.steps{display:flex;gap:6px;margin:12px 0 4px}
+.steps span{flex:1;font-size:11.5px;text-align:center;color:var(--text-3);padding-top:8px;border-top:3px solid var(--border)}
+.steps span.done{color:var(--text-2);border-color:var(--steel)}
+.steps span.cur{color:var(--steel-t);border-color:var(--steel)}
+.notes h2{font-size:20px;margin:8px 0 10px}
+.notes h3{font-size:16px;margin:20px 0 6px}
+.notes ul{margin:0;padding-left:20px}
+.notes li{margin:6px 0;font-size:15px}
+.notes .small{font-size:13px;color:var(--text-2)}
+.sample{font-size:12.5px;color:var(--text-3);text-align:center;margin:4px 0 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="phone">
+  <div class="top"><button class="back" aria-label="Back">‹</button><h1>LLM Settings</h1></div>
+
+  <section class="card" aria-labelledby="eng-h">
+    <div class="ch"><h2 id="eng-h">Engine</h2><span id="eng-pill"></span></div>
+    <div class="hero">
+      <div class="m">
+        <div class="lbl">Gufo is serving every AI task on</div>
+        <div class="nm" id="eng-model"></div>
+        <div class="chips" id="eng-caps"></div>
+      </div>
+      <button class="btn pri" id="change">Change</button>
+    </div>
+    <div class="mem" aria-label="Memory in use">
+      <div class="bar" id="bar"></div>
+      <div class="key" id="key"></div>
+    </div>
+
+    <div class="sub">
+      <h3>How hard it thinks</h3>
+      <p>One level per group of tasks. Open a group to set a task on its own.</p>
+      <div id="tiers"></div>
+      <div class="set">
+        <div class="t"><div id="replay-l">Keep earlier thinking</div><div class="h" id="replay-h"></div></div>
+        <button class="sw" role="switch" aria-labelledby="replay-l" id="replay"></button>
+      </div>
+    </div>
+
+    <div class="sub">
+      <h3>Memory</h3>
+      <div class="set">
+        <div class="t"><div><label for="ram">Keep free before a load</label></div><div class="h">Lower fits more models at once. Higher keeps more room against a freeze.</div></div>
+        <select id="ram"></select>
+      </div>
+      <div class="set">
+        <div class="t"><div id="restore-l">Put models back after a turn</div><div class="h" id="restore-h"></div></div>
+        <button class="sw" role="switch" aria-labelledby="restore-l" id="restore"></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="img-h">
+    <div class="ch"><h2 id="img-h">Images and music</h2><span id="img-pill"></span></div>
+    <div class="mini">
+      <div class="t"><span id="img-hold"></span><small id="img-sub"></small></div>
+      <div class="btns" id="img-btns"></div>
+    </div>
+    <div class="mini">
+      <div class="t"><label for="warm">Keep loaded after a render</label></div>
+      <select id="warm"><option>Unload right away</option><option>2 minutes</option><option selected>5 minutes</option><option>10 minutes</option><option>30 minutes</option><option>1 hour</option><option>4 hours</option><option>Until freed</option></select>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="lib-h">
+    <div class="ch"><h2 id="lib-h">Models</h2></div>
+    <div class="seg2" role="tablist" aria-label="Models">
+      <button role="tab" id="tab-box" aria-selected="true">On the box</button>
+      <button role="tab" id="tab-cat" aria-selected="false">Catalog</button>
+    </div>
+    <div class="filters" id="filters"></div>
+    <p class="hint" id="lib-hint"></p>
+    <div id="rows"></div>
+    <div id="lib-banner"></div>
+  </section>
+
+  <section class="card">
+    <div class="mini"><div class="t">Code mode<small>Its model picks, as today</small></div><span aria-hidden="true" style="color:var(--text-3)">›</span></div>
+    <div class="mini"><div class="t">AI usage<small>As today</small></div><span aria-hidden="true" style="color:var(--text-3)">›</span></div>
+  </section>
+  <p class="sample">Sample numbers. Every control here works, nothing reaches the box.</p>
+</div>
+
+<div class="notes">
+  <h2>What changes</h2>
+  <ul>
+    <li><b>Engine and LLMs become one card.</b> Gufo serves one model, so the page says which, with a Change button (the same switch as Ops → Engine, brought here). The Resident, Available and Catalog tabs for LLMs go away.</li>
+    <li><b>One reasoning control.</b> The old tier cards each had a Provider picker and their own levels, and the Gufo card had a second set of levels on top. With cloud models gone and one model on the box, only Gufo's levels ever applied. Now there is one list.</li>
+    <li><b>Memory settings get plain names and real switches.</b> No more raw checkbox or hints wrapping into a column.</li>
+    <li><b>Every model, one row shape.</b> Name, a kind chip, one line of size, and the control on the right. On the box: a switch on every model. Catalog: Download or Remove on every model, with a second tap to confirm a Remove.</li>
+    <li><b>The 0 % in the header</b> is the box's GPU meter, idle. It isn't part of this page, and I've left it alone.</li>
+  </ul>
+  <h3>What the box has to learn</h3>
+  <ul>
+    <li>The on/off switch works for music models only today. Image and edit models would get one too.</li>
+    <li>Remove works only for opt-in models like YuE2. The FLUX and ACE-Step set is put back by Update, so Update would have to remember what you removed.</li>
+    <li>Switching off an LLM keeps it out of Change, and the model Gufo is serving can't be switched off or removed.</li>
+  </ul>
+  <p class="small">Try it: tap Change, flip a FLUX switch off, open Catalog and Remove something, or Download Qwen4 Q8 and then Change to it.</p>
+</div>
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="sh-h">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const M=[
+ {id:"q4e",name:"Qwen4 35B-A3B · Q8 engram",kind:"text",disk:54.9,mem:45,box:true,on:true,caps:["vision","reasoning","tools"]},
+ {id:"q4",name:"Qwen4 35B-A3B · Q8",kind:"text",disk:58.9,mem:48,box:false,on:true,caps:["vision","reasoning","tools"]},
+ {id:"fn",name:"Qwen3.8 Flash-Next",kind:"text",disk:107.1,mem:84,box:false,on:true,caps:["vision","reasoning","tools"]},
+ {id:"f4g",name:"FLUX.2 klein 4B",kind:"generate",disk:15,mem:16.5,box:true,on:true},
+ {id:"f4e",name:"FLUX.2 klein 4B",kind:"edit",disk:15,mem:16.5,box:true,on:true},
+ {id:"f9g",name:"FLUX.2 klein 9B",kind:"generate",disk:13.9,mem:15.5,box:true,on:true},
+ {id:"f9e",name:"FLUX.2 klein 9B",kind:"edit",disk:13.9,mem:15.5,box:true,on:true},
+ {id:"ace",name:"ACE-Step 1.5",kind:"music",disk:9.3,mem:9.5,box:true,on:true},
+ {id:"acex",name:"ACE-Step 1.5 XL",kind:"music",disk:18.5,mem:19,box:true,on:true},
+ {id:"yue",name:"YuE2 3B",kind:"music",disk:7.3,mem:10,box:true,on:true}
+];
+const TIERS=[
+ {id:"high",name:"Careful work",lvl:"high",tasks:["Integrate a note","Settle a fact","Ground the wiki","Find contradictions","Find stale pages"]},
+ {id:"medium",name:"Everyday",lvl:"medium",tasks:["Chat turns","Read a note","Read a correction","Summarize a video","Rewrite the wiki","Turn intake into notes"]},
+ {id:"low",name:"Quick one-shots",lvl:"low",tasks:["Tell entities apart","Sort incoming"]},
+ {id:"vision",name:"Pictures",lvl:"",tasks:["Read text in images","Caption images","Chat about images"]}
+];
+const LV={"":"Model default",none:"None",low:"Low",medium:"Medium",high:"High"};
+const S={serving:"q4e",engine:"running",img:"running",imgHeld:"f4g",replay:true,restore:false,ram:0.125,tab:"box",filter:"all",openTier:null,task:{},arm:null,job:{},sheetPick:null,sw:null};
+const RAM=[0.05,0.1,0.125,0.15,0.2,0.25,0.3];
+const pct=f=>+(f*100).toFixed(1)+"%";
+const byId=id=>M.find(m=>m.id===id);
+
+function eng(){
+  const m=byId(S.serving);
+  $("eng-pill").innerHTML=S.sw?'<span class="pill warn"><i></i>Switching</span>':'<span class="pill ok"><i></i>Running</span>';
+  $("eng-model").textContent=m.name;
+  $("eng-caps").innerHTML=m.caps.map(c=>`<span class="chip c-${c}">${c}</span>`).join("");
+  $("change").disabled=!!S.sw;
+  const sys=10,cache=8,llm=S.sw?0:m.mem,img=S.img==="running"&&S.imgHeld?byId(S.imgHeld).mem:0,tot=128;
+  const segs=[["s-sys",sys,"System"],["s-cache",cache,"Cache"],["s-llm",llm,m.name.split(" ")[0]],["s-img",img,img?byId(S.imgHeld).name.split(" ")[0]:""]];
+  $("bar").innerHTML=segs.filter(s=>s[1]).map(s=>`<div class="seg ${s[0]}" style="width:${s[1]/tot*100}%" title="${esc(s[2])} ${s[1]} GB"></div>`).join("");
+  $("key").innerHTML=segs.filter(s=>s[1]).map(s=>`<span><b class="${s[0]}"></b>${esc(s[2])} ${Math.round(s[1])} GB</span>`).join("")+`<span class="tot">${Math.round(sys+cache+llm+img)} of ${tot} GB</span>`;
+  $("tiers").innerHTML=TIERS.map(t=>{
+    const open=S.openTier===t.id,set=t.tasks.filter(k=>S.task[k]!==undefined).length;
+    const opts=Object.entries(LV).map(([v,l])=>`<option value="${v}"${v===t.lvl?" selected":""}>${l}</option>`).join("");
+    const tasks=open?`<div class="tasks">${t.tasks.map(k=>{const v=S.task[k];return `<div class="task${v!==undefined?" setv":""}"><span>${esc(k)}</span><select data-task="${esc(k)}" aria-label="${esc(k)}"><option value="__">Same as group (${LV[t.lvl]})</option>${Object.entries(LV).map(([x,l])=>`<option value="${x}"${x===v?" selected":""}>${l}</option>`).join("")}</select></div>`}).join("")}</div>`:"";
+    return `<div class="tier${open?" open":""}"><div class="tier-h"><button class="tier-n" data-tier="${t.id}" aria-expanded="${open}"><span class="cv" aria-hidden="true">›</span><span>${t.name}<small>${t.tasks.length} tasks${set?` · ${set} set on their own`:""}</small></span></button><select data-tlvl="${t.id}" aria-label="${t.name} level">${opts}</select></div>${tasks}</div>`;
+  }).join("");
+  $("replay").setAttribute("aria-checked",S.replay);
+  $("replay-h").textContent=S.replay?"It sees its own reasoning from earlier steps.":"Earlier steps go back without their thinking.";
+  $("ram").innerHTML=RAM.map(f=>`<option value="${f}"${f===S.ram?" selected":""}>${pct(f)}${f===0.125?" (default)":""}</option>`).join("");
+  $("restore").setAttribute("aria-checked",S.restore);
+  $("restore-h").textContent=S.restore?"After an image or a code session, the box reloads what it set aside.":"Off. Gufo's model stays loaded anyway, since it's the only one.";
+}
+
+function img(){
+  const run=S.img==="running";
+  $("img-pill").innerHTML=run?'<span class="pill ok"><i></i>Running</span>':'<span class="pill off">Stopped</span>';
+  const h=run&&S.imgHeld?byId(S.imgHeld):null;
+  $("img-hold").textContent=run?(h?"Holding "+h.name+" · "+h.kind:"Nothing loaded"):"ComfyUI is stopped";
+  $("img-sub").textContent=run?(h?`${h.mem} GB until it unloads`:"Loads a model on the next render"):"Renders start it again, or tap Start";
+  $("img-btns").innerHTML=run?`<button class="btn" id="free"${h?"":" disabled"}>Free</button><button class="btn dan" id="stop">Stop</button>`:`<button class="btn pri" id="start">Start</button>`;
+}
+
+function meta(m){
+  const j=S.job[m.id];
+  if(j)return j.kind==="rm"?`Removing… ${j.p}%`:`Downloading… ${(m.disk*j.p/100).toFixed(1)} of ${m.disk} GB`;
+  if(S.tab==="cat")return m.box?`${m.disk} GB on disk`:`About ${m.disk} GB to download`;
+  const parts=[`${m.disk} GB`,`~${m.mem} GB when loaded`];
+  if(m.id===S.serving)return `<span class="now">Serving now</span> · ${parts.join(" · ")}`;
+  if(m.id===S.imgHeld&&S.img==="running")return `<span class="now">Loaded</span> · ${parts.join(" · ")}`;
+  if(!m.on)return `Off · ${parts[0]} kept on disk`;
+  return parts.join(" · ");
+}
+
+function ctl(m){
+  const j=S.job[m.id];
+  if(j)return "";
+  if(S.tab==="box"){
+    const lock=m.id===S.serving;
+    return `<button class="sw" role="switch" aria-checked="${m.on}" aria-label="Use ${esc(m.name)} ${m.kind}" data-sw="${m.id}"${lock?' disabled title="Serving now: change the engine first"':""}></button>`;
+  }
+  if(!m.box)return `<button class="btn pri" data-dl="${m.id}">Download</button>`;
+  if(m.id===S.serving)return `<button class="btn dan" disabled title="Serving now">Remove</button>`;
+  const a=S.arm===m.id;
+  return `<button class="btn dan${a?" armed":""}" data-rm="${m.id}">${a?"Confirm?":"Remove"}</button>`;
+}
+
+function lib(){
+  $("tab-box").setAttribute("aria-selected",S.tab==="box");
+  $("tab-cat").setAttribute("aria-selected",S.tab==="cat");
+  const F=[["all","All"],["text","Text"],["image","Image"],["music","Music"]];
+  $("filters").innerHTML=F.map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.filter===k}">${l}</button>`).join("");
+  const fit=m=>S.filter==="all"||(S.filter==="image"?m.kind==="generate"||m.kind==="edit":m.kind===S.filter);
+  const list=M.filter(m=>fit(m)&&(S.tab==="cat"||m.box||S.job[m.id]));
+  $("lib-hint").textContent=S.tab==="box"?"Switch a model off to keep it out of every chat, render and song. Its files stay.":"Everything the box can run. Download pulls it in, Remove frees its disk.";
+  $("rows").innerHTML=list.length?list.map(m=>{const j=S.job[m.id];return `<div class="row${S.tab==="box"&&!m.on?" offrow":""}"><div class="nm">${esc(m.name)}<span class="chip c-${m.kind}">${m.kind}</span></div><div class="mt">${meta(m)}</div><div class="ctl">${ctl(m)}</div>${j?`<div class="prog"><i style="width:${j.p}%"></i></div>`:""}</div>`}).join(""):`<p class="hint">Nothing here. Catalog has the rest.</p>`;
+  const gen=M.some(m=>m.box&&m.on&&m.kind==="generate"),mus=M.some(m=>m.box&&m.on&&m.kind==="music");
+  const warn=[!gen&&"No image model is on, so pictures can't be made.",!mus&&"No music model is on, so songs can't be made."].filter(Boolean);
+  $("lib-banner").innerHTML=warn.map(w=>`<div class="banner">${w}</div>`).join("");
+}
+
+function all(){eng();img();lib()}
+
+function run(id,kind){
+  S.job[id]={kind,p:0};S.arm=null;lib();
+  const t=setInterval(()=>{const j=S.job[id];j.p=Math.min(100,j.p+(kind==="rm"?25:9));
+    if(j.p>=100){clearInterval(t);delete S.job[id];const m=byId(id);m.box=kind!=="rm";if(m.box)m.on=true;if(S.imgHeld===id&&!m.box)S.imgHeld=null;all();}else lib();},350);
+}
+
+function sheet(){
+  const boxText=M.filter(m=>m.kind==="text"),pick=S.sheetPick??S.serving;
+  if(S.sw){
+    const st=["Finishing turns","Stopping","Starting","Loading","Checking"];
+    $("sheet").innerHTML=`<h2 id="sh-h">Switching to ${esc(byId(S.sw.to).name)}</h2><p>Chats wait until it's up. If the new model fails its check, Gufo goes back to the old one.</p><div class="steps">${st.map((s,i)=>`<span class="${i<S.sw.i?"done":i===S.sw.i?"cur":""}">${s}</span>`).join("")}</div><div class="btns" style="margin-top:16px"><button class="btn" id="sh-close">Hide</button></div>`;
+    return;
+  }
+  $("sheet").innerHTML=`<h2 id="sh-h">Change the model</h2><p>Gufo serves one model at a time. Switching takes it down for a minute or two.</p>${boxText.map(m=>{const ok=m.box&&m.on;return `<label class="opt${ok?"":" dis"}"><input type="radio" name="pick" value="${m.id}"${m.id===pick?" checked":""}${ok?"":" disabled"}><span class="t">${esc(m.name)}<small>${m.box?(m.on?`~${m.mem} GB when loaded`:"Switched off in Models"):"Not on the box. Download it in Models → Catalog"}</small></span></label>`}).join("")}<div class="btns" style="margin-top:8px"><button class="btn pri" id="sh-go"${pick===S.serving?" disabled":""}>${pick===S.serving?"Serving now":"Switch to "+esc(byId(pick).name.replace("Qwen4 35B-A3B","Qwen4"))}</button><button class="btn" id="sh-close">Cancel</button></div>`;
+}
+function openSheet(){S.sheetPick=null;sheet();$("scrim").classList.add("on");($("sh-go")&&!$("sh-go").disabled?$("sh-go"):$("sh-close")).focus()}
+function closeSheet(){$("scrim").classList.remove("on");$("change").focus()}
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button,[data-tier]");if(!t)return;
+  if(t.id==="change")return openSheet();
+  if(t.id==="sh-close")return closeSheet();
+  if(t.id==="sh-go"){const to=S.sheetPick??S.serving;S.sw={to,i:0};sheet();eng();
+    const tk=setInterval(()=>{S.sw.i++;if(S.sw.i>=5){clearInterval(tk);S.serving=S.sw.to;S.sw=null;closeSheet();all();}else{sheet();}},900);return;}
+  if(t.id==="replay"){S.replay=!S.replay;return eng()}
+  if(t.id==="restore"){S.restore=!S.restore;return eng()}
+  if(t.id==="free"){S.imgHeld=null;return all()}
+  if(t.id==="stop"){S.img="stopped";return all()}
+  if(t.id==="start"){S.img="running";return all()}
+  if(t.id==="tab-box"||t.id==="tab-cat"){S.tab=t.id==="tab-box"?"box":"cat";S.arm=null;return lib()}
+  if(t.dataset.f){S.filter=t.dataset.f;return lib()}
+  if(t.dataset.tier){S.openTier=S.openTier===t.dataset.tier?null:t.dataset.tier;return eng()}
+  if(t.dataset.sw){const m=byId(t.dataset.sw);m.on=!m.on;if(!m.on&&S.imgHeld===m.id)S.imgHeld=null;return all()}
+  if(t.dataset.dl)return run(t.dataset.dl,"dl");
+  if(t.dataset.rm){const id=t.dataset.rm;if(S.arm===id)return run(id,"rm");S.arm=id;lib();setTimeout(()=>{if(S.arm===id){S.arm=null;lib()}},3000);return}
+});
+document.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.name==="pick"){S.sheetPick=t.value;return sheet()}
+  if(t.id==="ram"){S.ram=+t.value;return}
+  if(t.dataset.tlvl){TIERS.find(x=>x.id===t.dataset.tlvl).lvl=t.value;return eng()}
+  if(t.dataset.task){if(t.value==="__")delete S.task[t.dataset.task];else S.task[t.dataset.task]=t.value;return eng()}
+});
+$("scrim").addEventListener("click",e=>{if(e.target.id==="scrim"&&!S.sw)closeSheet()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("scrim").classList.contains("on"))closeSheet()});
+S.task["Chat turns"]="high";
+all();
+}
+</script>
+</body>
+</html>

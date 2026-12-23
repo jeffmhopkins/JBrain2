@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-23 — after goodnight the ear is off until the dream starts. Prior: Dave reads a book aloud in reading mode (`growbot-read.js`). Prior: he answers sooner: no long silence ahead of a line, a first piece, short answers at the first pause. Prior: after goodnight the ear is off until the dream starts. Prior: grown-up Dave sizes each answer to the question (a few words to ~120). Prior: dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-23
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -14,7 +14,6 @@ Here all of it runs on the box: this directory holds the app, the server that se
 | --- | --- |
 | `server/serve.py` | The sidecar: static app, `/api` shim, robot relay, ticket exchange. Stdlib only. |
 | `site/` | The web root it serves (built from upstream + patches; committed, so the box needs no build). |
-| `site/csp.json` | Hashes of the inline scripts the patched app still carries, read once at start for the CSP. |
 | `firmware/` | What PWA flashing writes to a robot: the pinned MicroPython UF2, the patched robot firmware, and `SHA256SUMS` over both (built). |
 | `sim/` | The Dave simulator: the real page against GrowBot_Training's MuJoCo sim body, no robot or phone ([sim/README.md](sim/README.md)). |
 
@@ -27,7 +26,7 @@ copy growbot.dev serves byte for byte when pinned. MediaPipe's non-SIMD wasm fal
 out (every phone browser the creature supports has SIMD), and so is meSpeak.
 `patches/apply.py` copies upstream's `app/` (minus the Custom-agent tab, the superseded face
 page and the feedback widget), applies exact replacements that each must match a stated number
-of times, adds `growbot-box.js`, writes the CSP hashes, and patches the firmware to dial the box
+of times, adds `growbot-box.js`, refuses an inline handler the CSP can't hash, and patches the firmware to dial the box
 with its key, pinning the box CA when `secrets.py` carries one (`GROWBOT_CA`, DER as a
 base64 string, since `wifi_store`'s restricted parser reads no bytes literal). A verified
 dial first sets the clock, because mbedTLS checks the certificate's dates against an RTC that
@@ -255,7 +254,7 @@ page, so getting it back is one scan.
   `gb_session` alone, or drops it, and never routes `/internal*`.
 - **No egress.** Every response carries a CSP of `'self'` for every fetch directive (`blob:` and
   `data:` where the app needs them, `'wasm-unsafe-eval'` for ONNX Runtime and MediaPipe, and
-  the inline-script hashes from `site/csp.json`, never `'unsafe-inline'` for scripts), with
+  the hashes of the pages' inline scripts, which `serve.py` works out at start, never `'unsafe-inline'` for scripts), with
   `frame-ancestors 'self'` plus the PWA's own origin (`GROWBOT_PWA_HOST`, the box's `JBRAIN_DOMAIN`, away; the
   site's name less `:8444` at home; never a wildcard, so a jcode preview cannot frame it: the GrowBot screen
   opens the creature in place, in a sandboxed frame with no top navigation), `base-uri 'self'`, `form-action 'self'` and `object-src 'none'`,

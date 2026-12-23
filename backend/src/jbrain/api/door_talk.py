@@ -165,6 +165,30 @@ async def start_talk(
     return await _start(request, ctx_for(principal), camera_id, body)
 
 
+class DoorOut(BaseModel):
+    # The door agent will answer an alert unless the owner chooses first (A3b).
+    waiting: bool
+    talk_id: str | None
+
+
+@router.get("/{camera_id}/door")
+async def door_state(camera_id: str, request: Request, principal: OwnerDep) -> DoorOut:
+    """What the takeover screen opens on: a conversation running, or an answer waiting."""
+    camera = await _camera(request, ctx_for(principal), camera_id)
+    talks = getattr(request.app.state, "door_talks", None)
+    if talks is None:
+        return DoorOut(waiting=False, talk_id=None)
+    live = talks.live_on(camera.id)
+    return DoorOut(waiting=talks.waiting(camera.id), talk_id=live.talk.id if live else None)
+
+
+@router.post("/{camera_id}/door/hold", status_code=204)
+async def hold_answer(camera_id: str, request: Request, principal: OwnerDep) -> None:
+    """*Leave it*: the waiting answer is not given."""
+    camera = await _camera(request, ctx_for(principal), camera_id)
+    _service(request).hold(camera.id)
+
+
 @router.get("/door-talks")
 async def list_talks(
     request: Request,

@@ -78,6 +78,10 @@ class ProbeJob(BaseModel):
     # Seconds of video per second of render: above 1 is faster than real time.
     realtime_factor: float | None = None
     size_bytes: int | None = None
+    # The render's own size when the delivery pass re-encoded it for streaming, else None.
+    source_bytes: int | None = None
+    # Wall seconds in each of the sidecar's stages (capture, encode, assemble, deliver, ...).
+    timings: dict[str, float] = Field(default_factory=dict)
     free_before_gb: float | None = None
     min_free_gb: float | None = None
     error: str | None = None
@@ -167,6 +171,7 @@ async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -
             await asyncio.sleep(_POLL_SECONDS)
             job = await client.status(job.id)
             probe.stage, probe.done, probe.total = job.stage, job.done, job.total
+            probe.timings = job.timings
             free = _free_gb()
             if free is not None and (probe.min_free_gb is None or free < probe.min_free_gb):
                 probe.min_free_gb = free
@@ -177,7 +182,7 @@ async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -
         if job.state != "done":
             probe.state, probe.error = "failed", job.error or job.state
             return
-        probe.size_bytes = job.size_bytes
+        probe.size_bytes, probe.source_bytes = job.size_bytes, job.source_bytes
         probe.realtime_factor = round(body.seconds / elapsed, 3) if elapsed > 0 else None
         probe.state = "done"
     except VideoRenderError as exc:

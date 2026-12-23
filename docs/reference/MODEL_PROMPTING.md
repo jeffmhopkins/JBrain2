@@ -1,8 +1,8 @@
 # Model prompting reference — gpt-oss-120b & Qwen3-VL-30B
 
-> **Status:** Living · **Last verified:** 2026-12-21 — `entity.disambiguate` moves to medium reasoning, and the vision tasks are sent the `low` level the screen always showed (a thinking vision model, Qwen4, ran them at its own default). Prior (2026-12-15): `agent.script_repair` (naming the word a stray foreign-script run in an answer meant) joins the low-reasoning one-shots. Prior (2026-12-14): `music.title` (naming a Music launcher track) joins the low-reasoning one-shots. Prior (2026-10-05): a `config: sampling:` block may set `reasoning_budget`, a per-request thinking cap for llama-server (`browse.prompt` uses it). Prior (2026-09-11): R4 deleted the `note.extract` and
-> `integrate.note` tasks with their prompts; the note conversation runs on `agent.turn` under
-> the `note_ingest` persona.
+> **Status:** Living · **Last verified:** 2026-12-23
+>
+> Changes up to 2026-12-23 are logged in `../archive/changelogs/MODEL_PROMPTING.md`; later ones are in git.
 
 > **Applied (2026-08-18):** the Qwen3.8 KV estimate is **8.0**, superseding the 2.0 note below —
 > which was the last word on the number here while the code served 8.0, i.e. this doc had a reader
@@ -150,6 +150,11 @@ reads as a deviation (the card shows "mixed"):
 | **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize`, `entity.disambiguate` |
 | **Low reasoning** · low | gpt-oss-120b | `research.title`, `music.title`, `agent.script_repair`, `triage.classify` |
 | **Vision** · low (dropped for a model with no thinking channel) | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `agent.vision` |
+
+**On the engine (Gufo, the only one since 2026-12-22) the buckets no longer set the level:**
+every task there runs at the engine's one thinking level, the model's own default unless the
+owner picks lighter (ANALYSIS.md "The engine's one reasoning level"; owner, 2026-12-23). The
+buckets below describe the Standard routing they were built for.
 
 The high/low buckets put their default effort on the wire; **Medium sends no
 explicit effort** (the model's own default is medium) — which also preserves the

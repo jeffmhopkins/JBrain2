@@ -62,16 +62,9 @@ from jbrain.llm.providers import (
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError
 from jbrain.llm.router import (
     _PRIMARY_MODEL_TASK,
-    CODE_TASKS,
-    CODE_TIER,
-    EFFORT_TIERS,
-    JCODE_EXECUTOR_TASK,
-    JCODE_PLANNER_TASK,
     TASK_DEFAULTS,
     TASK_REASONING_BUCKET,
-    TASK_REASONING_DEFAULTS,
     _split_spec,
-    task_tier,
 )
 from jbrain.settings_store import (
     JCODE_PLANNER_SAME,
@@ -143,11 +136,6 @@ _HIDDEN_TASKS: frozenset[str] = frozenset(
         "agent.tool_review",
     }
 )
-# Following agent.turn's MODEL does not make a task's reasoning LEVEL meaningless: the router
-# still applies a per-engine level to a followed task. So the browse step stays on the
-# per-engine reasoning list (named there, since no picker row names it) — its level sets how
-# long each click thinks.
-_EFFORT_HIDDEN_TASKS: frozenset[str] = _HIDDEN_TASKS - {"browse.step"}
 
 
 # Tasks that send image content to the model and so require a vision-capable provider:
@@ -233,57 +221,9 @@ class TaskInfo(BaseModel):
     remap_note: str | None = None
 
 
-# The screen's names for the role groups a per-engine level can be set on (router.EFFORT_TIERS).
-EFFORT_TIER_LABELS: dict[str, str] = {
-    "high": "High reasoning",
-    "medium": "Medium reasoning",
-    "low": "Low reasoning",
-    "vision": "Vision",
-    CODE_TIER: "Code mode",
-}
-
-# Code mode's roles are not router tasks, so the settings screen has no pick to read a name
-# from; the snapshot carries theirs.
-CODE_TASK_LABELS: dict[str, str] = {
-    JCODE_EXECUTOR_TASK: "Code mode — executor",
-    JCODE_PLANNER_TASK: "Code mode — planner",
-}
-
-
-class EngineEffortTierOut(BaseModel):
-    id: str
-    label: str
-    # The owner's level for this tier on the engine, or null (its tasks keep today's effort).
-    level: str | None
-    # What a task in this tier with no row of its own and no stored Standard effort runs at
-    # when `level` is null — the bucket default the router sends; null = no level is sent and
-    # the model uses its own default.
-    default: str | None
-
-
-class EngineEffortTaskOut(BaseModel):
-    id: str
-    tier: str | None
-    # The row's name, for a task the screen has no pick to name it from (code mode's roles);
-    # null for a routed task, named by its pick.
-    label: str | None = None
-    # The owner's level for this task on the engine, or null (it inherits).
-    level: str | None
-    # What it runs at while `level` is null: its tier's level, else today's Standard effort
-    # (the stored per-task effort, else the bucket default). Null = no level is sent.
-    fallback: str | None
-    fallback_source: Literal["tier", "standard"]
-    # `level` if set, else `fallback` — what a call on this engine carries absent a per-call
-    # override (an agent turn's picked level still wins).
-    effective: str | None
-    # Whether the task runs on this engine right now (it is active and the task's effective
-    # route is local; for code mode's roles, code mode is enabled).
-    applies: bool
-
-
 class EngineEffortOut(BaseModel):
-    """The owner's reasoning levels on one engine (jbrain.llm.engine_effort): per tier, and per
-    task overriding its tier. Independent of the Standard per-task efforts above."""
+    """The owner's one reasoning level on an engine (jbrain.llm.engine_effort), for every task on
+    it. Independent of the Standard per-task efforts above, which it replaces on this engine."""
 
     label: str
     # The catalog label of the one model the engine serves (Flash-Next or a Qwen4), so the
@@ -298,8 +238,11 @@ class EngineEffortOut(BaseModel):
     # template default applies (Flash-Next: thinking on, at our `high`). A null `effective`
     # below means this, not "low" or "off". Null when the catalog does not say.
     model_default: str | None = None
-    tiers: list[EngineEffortTierOut]
-    tasks: list[EngineEffortTaskOut]
+    # The owner's one level for every task on this engine, or null: the model's own default.
+    level: str | None = None
+    # What every call on this engine carries (`engine_effort.level_on`) absent a per-call
+    # override (an agent turn's picked level, GrowBot's dial).
+    effective: str | None = None
     # Whether the engine's model is shown its own earlier thinking on each step: the owner's
     # toggle, on unless turned off (PUT /settings/llm/engine-replay/{engine}).
     replay_reasoning: bool = True
@@ -625,8 +568,8 @@ class LlmSettingsOut(BaseModel):
     # with nothing saying the model was still working. An investigator has to be able to rule
     # that in or out before spending a day on the gateway.
     local_llm_timeout_s: float | None = None
-    # Per-engine reasoning levels, keyed by engine id — only engines whose sole model takes a
-    # level (today just "gufo"). Set with PUT/DELETE /settings/llm/engine-effort/….
+    # Each engine's one reasoning level, keyed by engine id — only engines whose sole model takes
+    # a level (today just "gufo"). Set with PUT /settings/llm/engine-thinking/{engine}.
     engine_efforts: dict[str, EngineEffortOut] = {}
 
 
@@ -791,99 +734,36 @@ async def _snapshot(
         auto_restore=auto_restore,
         jcode=await _jcode_info(settings, store, ctx, engine),
         local_llm_timeout_s=settings.local_llm_timeout,
-        engine_efforts=await _engine_efforts_info(settings, store, ctx, overrides, engine),
+        engine_efforts=await _engine_efforts_info(settings, store, ctx, engine),
     )
-
-
-def _standard_effort(task: str, overrides: dict[str, dict[str, str]]) -> str | None:
-    """The effort the router sends for `task` before any per-engine level — its stored Standard
-    effort, else its bucket default (`_resolve_live`'s fold; medium is sent as no level)."""
-    return (overrides.get(task) or {}).get("reasoning_effort") or TASK_REASONING_DEFAULTS.get(task)
 
 
 async def _engine_efforts_info(
     settings: Settings,
     store: SqlSettingsStore,
     ctx: SessionContext,
-    overrides: dict[str, dict[str, str]],
     active: engines.Engine,
 ) -> dict[str, EngineEffortOut]:
     stored = await store.llm_engine_efforts(ctx)
-    sent_defaults = set(TASK_REASONING_DEFAULTS.values())
     out: dict[str, EngineEffortOut] = {}
     for engine in engines.ENGINES:
         levels = engine_effort.levels_for(engine)
         # An engine that cannot be switched to, or whose model is not installed, gets no card
-        # unless it serves: its levels would set nothing the owner can see run.
+        # unless it serves: its level would set nothing the owner can see run.
         installed = any(
             m.id in (settings.local_models or []) for m in local_catalog.engine_models(engine)
         )
         if not levels or (engine != active and (engine not in engines.SELECTABLE or not installed)):
             continue
-        tiers = [
-            EngineEffortTierOut(
-                id=tier,
-                label=EFFORT_TIER_LABELS[tier],
-                level=stored.level(engine, "tier", tier),
-                # A bucket tier's own name is its level, except medium, which is sent as no
-                # level at all (TASK_REASONING_DEFAULTS); vision has no bucket but a default.
-                default=(
-                    REASONING_DEFAULT
-                    if tier == "vision"
-                    else tier
-                    if tier in sent_defaults
-                    else None
-                ),
-            )
-            for tier in EFFORT_TIERS
-        ]
-        tasks: list[EngineEffortTaskOut] = []
-        for task in TASK_DEFAULTS:
-            if task in _EFFORT_HIDDEN_TASKS:
-                continue
-            tier = task_tier(task)
-            tier_level = stored.level(engine, "tier", tier) if tier is not None else None
-            fallback = tier_level if tier_level is not None else _standard_effort(task, overrides)
-            level = stored.level(engine, "task", task)
-            runs = _effective(settings, task, overrides, active).effective_spec
-            tasks.append(
-                EngineEffortTaskOut(
-                    id=task,
-                    tier=tier,
-                    label=TASK_LABELS[task] if task in _HIDDEN_TASKS else None,
-                    level=level,
-                    fallback=fallback,
-                    fallback_source="tier" if tier_level is not None else "standard",
-                    effective=level if level is not None else fallback,
-                    applies=engine == active
-                    and runs.partition(":")[0] == local_catalog.LOCAL_PROVIDER,
-                )
-            )
-        # Code mode's roles have no Standard effort: with no row the proxy forwards whatever
-        # level grok sent, so their fallback is the tier's, else none (`standard`).
-        code_level = stored.level(engine, "tier", CODE_TIER)
-        for task in CODE_TASKS:
-            level = stored.level(engine, "task", task)
-            tasks.append(
-                EngineEffortTaskOut(
-                    id=task,
-                    tier=CODE_TIER,
-                    label=CODE_TASK_LABELS[task],
-                    level=level,
-                    fallback=code_level,
-                    fallback_source="tier" if code_level is not None else "standard",
-                    effective=level if level is not None else code_level,
-                    applies=engine == active and settings.jcode_enabled,
-                )
-            )
+        picked = stored.one(engine)
         out[engine] = EngineEffortOut(
             label=engines.LABEL[engine],
             model_label=sole.label if (sole := local_catalog.sole_model(engine)) else None,
             active=engine == active,
             levels=list(levels),
             model_default=engine_effort.model_default(engine),
-            tiers=tiers,
-            tasks=tasks,
+            level=picked if picked in levels else None,
+            effective=engine_effort.level_on(stored, engine),
             replay_reasoning=stored.replays(engine),
             replay_supported=engine_effort.replay_supported(engine),
         )
@@ -2068,10 +1948,21 @@ async def set_local_available(
     toggle that keeps the weights (unlike Uninstall). Unavailable models drop out of the
     Available/Resident tabs and can't be staged/loaded; making one unavailable also unloads
     it if resident, to free the memory. The weights stay on disk, so it flips back instantly.
-    404 for an unprovisioned id; 409 when hosting is off. No gateway re-stamp — the model
+    404 for an unprovisioned id; 409 when hosting is off, or to switch off the model the engine
+    serves (it would unload every task's model). No gateway re-stamp — the model
     stays a swap-group member; availability is an app-side roster filter."""
     model = _require_provisioned(settings, model_id)
     ctx = ctx_for(principal)
+    if not body.available:
+        # Off unloads it, and the engine serves this one model for every task.
+        served = local_catalog.served_gufo_model(
+            await store.llm_local_gufo_model(ctx), settings.local_models or []
+        )
+        if served is not None and served.id == model_id:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{model.label} is what the engine serves: Change to another model first",
+            )
     unavailable = await store.llm_local_unavailable(ctx)
     if body.available:
         unavailable = [u for u in unavailable if u != model_id]
@@ -2458,28 +2349,17 @@ async def apply_overrides(
     return await _snapshot(settings, store, ctx, gateway)
 
 
-class EngineEffortsPut(BaseModel):
-    """A batch of per-engine level changes, applied together. A level sets the row; null clears
-    it (the task falls back to its tier, the tier to today's effort). Keys absent are left."""
+class EngineThinkingIn(BaseModel):
+    """The one level for every task on an engine; null is the model's own default."""
 
     model_config = ConfigDict(extra="forbid")
 
-    tiers: dict[str, str | None] = {}
-    tasks: dict[str, str | None] = {}
+    level: str | None
 
 
-class EngineEffortIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    effort: str
-
-
-def validate_engine_efforts(
-    engine: str, body: EngineEffortsPut
-) -> dict[engine_effort.RowKey, str | None]:
-    """The rows `body` would write on `engine`, or a 422 for the first bad entry: an engine
-    without levels, an unknown tier or task (or the hidden title task, which follows the chat
-    model), or a level the engine's model does not honor. Writes nothing."""
+def validate_engine_thinking(engine: str, body: EngineThinkingIn) -> engines.Engine:
+    """`engine`, or a 422: an unknown engine, one without levels, or a level its model does not
+    honor. Writes nothing."""
     if engine not in engines.SELECTABLE:
         raise HTTPException(status_code=422, detail=f"unknown or retired engine: {engine}")
     target = cast(engines.Engine, engine)
@@ -2487,41 +2367,36 @@ def validate_engine_efforts(
     if not levels:
         raise HTTPException(
             status_code=422,
-            detail=f"the {engines.LABEL[target]} engine has no per-engine reasoning levels",
+            detail=f"the {engines.LABEL[target]} engine has no reasoning levels",
         )
-    changes: dict[engine_effort.RowKey, str | None] = {}
-    for scope, entries in (("tier", body.tiers), ("task", body.tasks)):
-        for key, level in entries.items():
-            if scope == "tier" and key not in EFFORT_TIERS:
-                raise HTTPException(status_code=422, detail=f"unknown tier: {key}")
-            if (
-                scope == "task"
-                and key not in CODE_TASKS
-                and (key not in TASK_DEFAULTS or key in _EFFORT_HIDDEN_TASKS)
-            ):
-                raise HTTPException(status_code=422, detail=f"unknown task: {key}")
-            if level is not None and level not in levels:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"{engines.LABEL[target]} takes {', '.join(levels)}; not {level!r}",
-                )
-            changes[(target, scope, key)] = level
-    return changes
+    if body.level is not None and body.level not in levels:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{engines.LABEL[target]} takes {', '.join(levels)}; not {body.level!r}",
+        )
+    return target
 
 
-async def apply_engine_efforts(
+async def apply_engine_thinking(
     engine: str,
-    body: EngineEffortsPut,
+    body: EngineThinkingIn,
     settings: Settings,
     store: SqlSettingsStore,
     ctx: SessionContext,
     gateway: LocalGatewayClient,
 ) -> LlmSettingsOut:
-    """Validate every change, then write them in one transaction and return the snapshot.
-    Shared by the owner routes and the debug console; a 422 writes nothing."""
-    changes = validate_engine_efforts(engine, body)
-    if changes:
-        await store.set_llm_engine_efforts(ctx, changes)
+    """Set the engine's one level and return the snapshot. The per-task and per-tier rows an
+    older screen wrote go in the same write: nothing reads them, and a row the owner cannot see
+    must not outlive the control that set it. Shared by the owner route and the debug console;
+    a 422 writes nothing."""
+    target = validate_engine_thinking(engine, body)
+    stored = await store.llm_engine_efforts(ctx)
+    one: engine_effort.RowKey = (target, "tier", engine_effort.ONE_LEVEL_KEY)
+    changes: dict[engine_effort.RowKey, str | None] = {
+        key: None for key in stored.rows if key[0] == target and key != one
+    }
+    changes[one] = body.level
+    await store.set_llm_engine_efforts(ctx, changes)
     return await _snapshot(settings, store, ctx, gateway)
 
 
@@ -2558,14 +2433,6 @@ async def apply_engine_replay(
     target = validate_engine_replay(engine)
     await store.set_llm_engine_replay(ctx, target, body.on)
     return await _snapshot(settings, store, ctx, gateway)
-
-
-def _one_engine_effort(scope: str, key: str, level: str | None) -> EngineEffortsPut:
-    if scope == "tier":
-        return EngineEffortsPut(tiers={key: level})
-    if scope == "task":
-        return EngineEffortsPut(tasks={key: level})
-    raise HTTPException(status_code=422, detail=f"unknown scope: {scope} (task or tier)")
 
 
 async def _refuse_off_engine(
@@ -2632,7 +2499,10 @@ async def _warm_effort(
     what a routed agent.turn would — else it primes a prefix no turn ever sends, at full
     prefill cost (observed live 2026-08-23)."""
     stored: str | None = None
-    engine_level: str | None = None
+    engine = local_catalog.engine_of(served_model)
+    engine_sets = bool(engine_effort.levels_for(engine))
+    # A failed read runs the model's default, as the router's does.
+    engine_level = engine_effort.level_on(None, engine)
     if settings_store is not None:
         with contextlib.suppress(Exception):
             entry = (await settings_store.llm_task_overrides(queue.SYSTEM_CTX)).get(
@@ -2643,13 +2513,9 @@ async def _warm_effort(
         # same leading tokens as the turn it warms for.
         with contextlib.suppress(Exception):
             efforts = await settings_store.llm_engine_efforts(queue.SYSTEM_CTX)
-            engine_level, _scope = efforts.resolve(
-                local_catalog.engine_of(served_model),
-                llm_router.AGENT_TURN_TASK,
-                task_tier(llm_router.AGENT_TURN_TASK),
-            )
+            engine_level = engine_effort.level_on(efforts, engine)
     return llm_router.warm_reasoning_effort(
-        llm_router.AGENT_TURN_TASK, served_model, stored, engine_level
+        llm_router.AGENT_TURN_TASK, served_model, stored, engine_level, engine_sets=engine_sets
     )
 
 
@@ -2957,17 +2823,17 @@ async def update_llm_settings(
     return await apply_overrides(body, settings, store, ctx_for(principal), gateway)
 
 
-@router.put("/settings/llm/engine-effort/{engine}")
-async def put_engine_efforts(
+@router.put("/settings/llm/engine-thinking/{engine}")
+async def put_engine_thinking(
     engine: str,
-    body: EngineEffortsPut,
+    body: EngineThinkingIn,
     principal: OwnerDep,
     settings: SettingsDep,
     store: SettingsStoreDep,
     gateway: LocalGatewayDep,
 ) -> LlmSettingsOut:
-    """Set and clear several tier/task levels on `engine` at once (null clears)."""
-    return await apply_engine_efforts(engine, body, settings, store, ctx_for(principal), gateway)
+    """Set the one reasoning level every task on `engine` runs at (null: the model's default)."""
+    return await apply_engine_thinking(engine, body, settings, store, ctx_for(principal), gateway)
 
 
 @router.put("/settings/llm/engine-replay/{engine}")
@@ -2981,34 +2847,3 @@ async def put_engine_replay(
 ) -> LlmSettingsOut:
     """Turn on or off showing `engine`'s model its own earlier thinking on each step."""
     return await apply_engine_replay(engine, body, settings, store, ctx_for(principal), gateway)
-
-
-@router.put("/settings/llm/engine-effort/{engine}/{scope}/{key}")
-async def put_engine_effort(
-    engine: str,
-    scope: str,
-    key: str,
-    body: EngineEffortIn,
-    principal: OwnerDep,
-    settings: SettingsDep,
-    store: SettingsStoreDep,
-    gateway: LocalGatewayDep,
-) -> LlmSettingsOut:
-    """Set one task's or tier's level on `engine` (scope `task` or `tier`)."""
-    one = _one_engine_effort(scope, key, body.effort)
-    return await apply_engine_efforts(engine, one, settings, store, ctx_for(principal), gateway)
-
-
-@router.delete("/settings/llm/engine-effort/{engine}/{scope}/{key}")
-async def delete_engine_effort(
-    engine: str,
-    scope: str,
-    key: str,
-    principal: OwnerDep,
-    settings: SettingsDep,
-    store: SettingsStoreDep,
-    gateway: LocalGatewayDep,
-) -> LlmSettingsOut:
-    """Clear one task's or tier's level on `engine`; clearing one that is not set is a no-op."""
-    one = _one_engine_effort(scope, key, None)
-    return await apply_engine_efforts(engine, one, settings, store, ctx_for(principal), gateway)

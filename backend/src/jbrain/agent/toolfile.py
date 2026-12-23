@@ -17,9 +17,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 from pydantic import ValidationError
 
+from jbrain import fastyaml
 from jbrain.agent.contracts import ToolSpec
 
 _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.DOTALL)
@@ -68,7 +68,7 @@ def load_tool(path: Path) -> ToolFile:
     match = _FRONTMATTER.match(raw)
     if match is None:
         raise ToolFileError(f"{path}: missing '---' YAML frontmatter block")
-    meta = yaml.safe_load(match.group(1)) or {}
+    meta = fastyaml.safe_load(match.group(1)) or {}
     if not isinstance(meta, dict):
         raise ToolFileError(f"{path}: frontmatter is not a mapping")
     # The single trailing newline is file hygiene, not part of the description.

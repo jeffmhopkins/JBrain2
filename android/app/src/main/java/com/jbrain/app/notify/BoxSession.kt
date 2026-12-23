@@ -1,0 +1,61 @@
+package com.jbrain.app.notify
+
+import java.io.Closeable
+import java.io.IOException
+
+/** The phone's signed-in session with the box: minted from its certificate at
+ * `POST /api/owner-devices/session`, kept in memory, minted again when the box says it lapsed.
+ * Shared by the notification stream and the alarms, so they sign in once between them. */
+class BoxSession(private val link: BoxSend) {
+    /** The box will not let this phone in: unconfirmed, removed, or no owner yet. */
+    class Refused(val status: Int) : IOException("refused: $status")
+
+    @Volatile private var cookie: String? = null
+
+    fun cookie(held: (Closeable) -> Unit = {}): String = cookie ?: signIn(held)
+
+    /** Unpaired: the next pairing signs in afresh. */
+    fun clear() {
+        cookie = null
+    }
+
+    /** The box said 401: the next [cookie] signs in again. */
+    fun lapsed(seen: String) {
+        if (cookie == seen) cookie = null
+    }
+
+    /** One small JSON call, signing in again once if the session had lapsed. */
+    fun call(method: String, path: String, json: String? = null): Pair<Int, String> {
+        repeat(2) {
+            val session = cookie()
+            val headers = buildMap {
+                put("Cookie", session)
+                put("Accept", "application/json")
+                if (json != null) put("Content-Type", "application/json")
+                if (json == null && method != "GET") put("Content-Length", "0")
+            }
+            link.send(method, path, headers, json?.toByteArray()).use { answer ->
+                if (answer.status == 401) {
+                    lapsed(session)
+                    return@repeat
+                }
+                return answer.status to answer.body.readNBytes(MAX_ANSWER).decodeToString()
+            }
+        }
+        throw IOException("session refused twice")
+    }
+
+    private fun signIn(held: (Closeable) -> Unit): String {
+        link.send("POST", PATH, mapOf("Content-Length" to "0"), held = held).use { answer ->
+            if (answer.status != 204) throw Refused(answer.status)
+            val pairs = answer.header("set-cookie").map { it.substringBefore(';').trim() }.filter { '=' in it }
+            if (pairs.isEmpty()) throw IOException("no session")
+            return pairs.joinToString("; ").also { cookie = it }
+        }
+    }
+
+    companion object {
+        const val PATH = "/api/owner-devices/session"
+        private const val MAX_ANSWER = 512 * 1024
+    }
+}

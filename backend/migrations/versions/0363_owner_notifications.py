@@ -1,6 +1,6 @@
 """The owner's notification outbox, and how far each phone has read it.
 
-docs/plans/OWNER_NOTIFICATIONS_PLAN.md N1. Until now a notification lived only in memory and
+docs/archive/OWNER_NOTIFICATIONS_PLAN.md N1. Until now a notification lived only in memory and
 was lost when no phone was connected. Each one is now a row, and a phone that reconnects asks
 for the rows after the last one it acknowledged.
 

@@ -50,6 +50,8 @@ export type Who = "jerv" | "task" | "you";
 
 export function whoOf(a: CameraActivity): Who {
   if (a.actor === "owner") return "you";
+  // The door's own switch is the owner's standing okay (W3e).
+  if (a.actor === "motion" && a.kind === "cast") return "you";
   if (a.actor === "task") return "task";
   return "jerv";
 }
@@ -58,6 +60,7 @@ export function whoOf(a: CameraActivity): Who {
 export function whoLabel(a: CameraActivity): string {
   const who = whoOf(a);
   if (who === "task") return a.task_name || "A task";
+  if (a.actor === "motion" && a.kind === "cast") return "door switch";
   return who;
 }
 
@@ -67,6 +70,13 @@ function pos(pan: number | null, tilt: number | null): string {
 
 /** A row's headline: the verb in bold, then the rest. */
 export function activityTitle(a: CameraActivity): { verb: string; rest: string } {
+  if (a.kind === "cast") {
+    // A live cast (W3d/W3e): put up, given more time, refused, or the door's own taken off.
+    if (a.action === "off") return { verb: "Took", rest: `${a.camera_name} off the TV` };
+    if (!a.ok) return { verb: "Couldn't cast", rest: `${a.camera_name} live` };
+    if (a.action === "extend") return { verb: "Kept", rest: `${a.camera_name} live on the TV` };
+    return { verb: "Cast", rest: `${a.camera_name} live` };
+  }
   if (a.kind === "look") {
     if (!a.ok) return { verb: "Couldn't look", rest: `· ${a.camera_name}` };
     return {
@@ -84,7 +94,8 @@ export function activityTitle(a: CameraActivity): { verb: string; rest: string }
  *  note, or why it failed). */
 export function activitySub(a: CameraActivity, zone?: string): string {
   const parts = [clock(a.created_at, zone)];
-  if (!a.ok && a.detail) parts.push(a.detail);
+  // A cast's detail is its TVs and how long, or how it came off: always worth the line.
+  if ((a.kind === "cast" || !a.ok) && a.detail) parts.push(a.detail);
   else if (a.session_title && whoOf(a) === "jerv") parts.push(`“${a.session_title}”`);
   else if (whoOf(a) === "task") parts.push("scheduled task");
   return parts.join(" · ");
@@ -103,8 +114,22 @@ export function cardLine(rows: readonly CameraActivity[], cameraId: string, zone
   const a = rows.find((r) => r.camera_id === cameraId && r.ok);
   if (!a) return null;
   const who = whoOf(a);
-  const verb = a.kind === "look" ? "looked" : "moved it";
-  const name = who === "task" ? `${whoLabel(a)} task` : who === "you" ? "You" : "jerv";
+  const verb =
+    a.kind === "look"
+      ? "looked"
+      : a.kind !== "cast"
+        ? "moved it"
+        : a.action === "off"
+          ? "took it off the TV"
+          : "cast it live";
+  const name =
+    who === "task"
+      ? `${whoLabel(a)} task`
+      : a.actor === "motion" && a.kind === "cast"
+        ? "The door switch"
+        : who === "you"
+          ? "You"
+          : "jerv";
   const said = who === "jerv" && a.session_title ? ` · “${a.session_title}”` : "";
   return `${name} ${verb} ${clock(a.created_at, zone)}${said}`;
 }

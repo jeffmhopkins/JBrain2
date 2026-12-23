@@ -485,9 +485,9 @@ async def pet_turn(
             # A local reasoning model (e.g. Qwen3.5-4B) emits ~1.2k tokens of thinking BEFORE the
             # closing JSON even at low effort; a tight cap truncates the reply mid-thought, so the
             # JSON never closes → invalid → the turn falls back to a canned line. Budget for the
-            # thinking + the JSON so the real answer actually lands. (Snappier still: route pet.turn
-            # at "none" reasoning, which drops the thinking entirely.)
-            max_tokens=2048,
+            # thinking + the JSON so the real answer actually lands: at the engine's one level that
+            # is the model's full thinking unless the owner set it lighter.
+            max_tokens=6144,
         )
     return _clean(result.parsed, state, objs)
 

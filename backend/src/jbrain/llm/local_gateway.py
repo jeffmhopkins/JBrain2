@@ -124,6 +124,9 @@ _FOOTPRINT_DRIFT_GB = 1.0
 # `stopped, starting, ready, stopping, shutdown` (`internal/process/process.go`), and
 # `/running` filters only the first and last — so `starting` and `stopping` both reach us
 # and neither is serving. Confirmed at the pin in `deploy/Dockerfile.local-llm`.
+# One token behind whatever the engine is already doing: long enough for a busy box, and an
+# engine that takes longer is treated as stuck.
+ANSWER_TIMEOUT_S = 60.0
 STATE_READY = "ready"  # llama-swap ProcessState; shared with residency so it is spelled once
 # The one that is NOT resident and NOT absent. A model llama-swap is stopping is still listed
 # by `/running`, so "in running()" reads it as up — and a health GET against it does not join
@@ -676,6 +679,33 @@ class LocalGatewayClient:
         model = local_catalog.get_by_served(served_model)
         if model is not None and model.engine == engines.GUFO:
             body["cache_ram"] = False
+
+    async def answers(self, served_model: str) -> bool:
+        """Whether a model generates right now, by asking it for one token. Its `/health` says
+        only that the process is alive, which a stuck GPU queue leaves true. Only for a model
+        the caller has just seen `ready`: through the passthrough, a stopped one would be
+        LOADED by the question. The session it takes is the first to be given up again."""
+        body: dict[str, object] = {
+            "model": served_model,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 1,
+            "stream": False,
+            "cache_persist": False,
+            "cache_sacrificial": True,
+        }
+        self._off_the_chats_cache(body, served_model)
+        openai_compat.apply_local_reasoning(body, "none")
+        try:
+            async with httpx.AsyncClient(
+                timeout=ANSWER_TIMEOUT_S, transport=self._transport
+            ) as client:
+                resp = await client.post(
+                    f"{self._root}/upstream/{served_model}/v1/chat/completions", json=body
+                )
+                resp.raise_for_status()
+                return bool(resp.json()["choices"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return False
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:
         """The engine's `/slots` for one RESIDENT model — per-slot state, and on a

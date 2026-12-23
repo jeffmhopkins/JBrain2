@@ -17,7 +17,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cast import service as cast_service
 from jbrain.cast import sidecar as cast_sidecar
 from jbrain.cast.service import CastService
 from jbrain.cast.sidecar import Sidecar
@@ -75,15 +76,21 @@ class FakeSidecar:
 
     casts: list[dict[str, Any]] = field(default_factory=list)
     stops: list[tuple[str, str]] = field(default_factory=list)
+    #: tv -> (on_screen, state) to report instead: by default each TV shows its last cast.
+    screen: dict[str, tuple[str | None, str]] = field(default_factory=dict)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer cast-tok"
         path = request.url.path
         if path == "/tvs":
-            tvs = [
-                {"id": k, "name": v, "state": "standby" if k == OFF else "idle"}
-                for k, v in NAMES.items()
-            ]
+            tvs = []
+            for k, v in NAMES.items():
+                last = [c for c in self.casts if c["tv"] == k]
+                on, state = self.screen.get(
+                    k,
+                    (f"cast-{k[-1]}" if last else None, "standby" if k == OFF else "idle"),
+                )
+                tvs.append({"id": k, "name": v, "state": state, "on_screen": on, "found_at": 0})
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
         if leaf == "play":
@@ -874,3 +881,67 @@ def test_stopping_every_tv_one_by_one_closes_the_notice(box: Box) -> None:
     assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is not None
     box.client.app.state.cast_notices._ended.clear()  # type: ignore[attr-defined]
     assert box.as_owner().get("/api/cast/now").json()["casts"] == []
+
+
+def test_the_doors_own_cast_is_recorded_and_every_live_cast_is_camera_activity(box: Box) -> None:
+    """W3e: the door's switch casts as 'motion' (the column takes it now), and every live cast
+    writes a 'cast' row in that camera's Activity naming the TVs and how long, and the ones
+    that didn't take it."""
+    from jbrain.cameras.activity import CameraActivityRepo
+
+    activity = CameraActivityRepo(box.maker)
+    svc = CastService(
+        box.maker,
+        box.client.app.state.blob_store,  # type: ignore[attr-defined]
+        Sidecar(Secrets(), "http://cast.test"),  # type: ignore[arg-type]
+        activity=activity,
+    )
+    camera = "d00rcast0001"
+    view = asyncio.run(
+        svc.live(
+            sender="motion",
+            camera_id=camera,
+            camera_name="Porch",
+            poster=None,
+            seconds=180,
+            tv_ids=[IDLE, NETFLIX],
+        )
+    )
+    assert view.sender == "motion"
+    assert {t.tv_id: t.outcome for t in view.tvs} == {IDLE: "shown", NETFLIX: "skipped"}
+    (row,) = asyncio.run(activity.list(OWNER, camera_id=camera))
+    assert (row.kind, row.actor, row.action, row.ok) == ("cast", "motion", "live", True)
+    assert row.detail.startswith("On ") and "for 3:00" in row.detail
+    assert "; " in row.detail  # the busy TV is named as skipped
+
+
+def test_now_ends_a_cast_the_remote_took_off_and_never_revives_it(
+    box: Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The floating button hides a row once `ended_at` is set: the sidecar no longer reads
+    our cast on that TV, here because somebody turned it off."""
+    box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time"})
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"], row["ended_why"]) == ("yes", None, None)
+
+    box.sidecar.screen[IDLE] = (None, "standby")
+    # One reading gone is not enough: an ad break or a reconnect reads so for a moment.
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("yes", None)
+    monkeypatch.setattr(cast_service, "END_AFTER", timedelta(0))
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert row["on_screen"] == "no" and row["ended_why"] == "turned off or closed"
+    ended = row["ended_at"]
+    assert ended is not None
+
+    # A reading that flickers back must not bring the row back.
+    del box.sidecar.screen[IDLE]
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("no", ended)
+
+
+def test_now_reads_a_tv_it_cannot_see_as_unknown_not_ended(box: Box) -> None:
+    box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time"})
+    box.sidecar.screen[IDLE] = ("unknown", "unknown")
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("unknown", None)

@@ -17,5 +17,5 @@
     "noEmit": true,
     "types": ["vite/client", "vite-plugin-pwa/client"]
   },
-  "include": ["src", "vite.config.ts", "vite.vnc.config.ts"]
+  "include": ["src", "vite.config.ts", "vite.vnc.config.ts", "vite.sw.config.ts"]
 }

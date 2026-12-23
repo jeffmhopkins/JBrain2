@@ -39,7 +39,7 @@ A wave is a set of tasks that can run mostly in parallel. For each wave:
   integration suites (which carry the `.prompt`/`.tool` digest-pin tests), the
   combined **80%** backend coverage gate, and `scripts/docs-freshness.sh` (the
   `docs` job — enforces `docs/DOC_LIFECYCLE.md`). PR runs are path-filtered by
-  the `changes` job — untouched areas post green in seconds; pushes to `main`
+  the `changes` job — an untouched area's jobs are skipped, which counts as passed; pushes to `main`
   run everything. Security-100% and `dev-setup.sh` currency are review-enforced
   standards, not CI jobs. CI must be green before merge.
 

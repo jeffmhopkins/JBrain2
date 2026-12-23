@@ -234,13 +234,13 @@ export function dismissEngineSwitch(id: string): void {
 export interface EngineNavigator {
   /** Open the Ops screen (where the Engine page lives). */
   ops: () => void;
-  /** Open LLM settings' On-box models, where Gufo's models are installed. */
+  /** Open LLM Settings, whose Models catalog downloads Gufo's models. */
   models: () => void;
 }
 
 let navigator_: EngineNavigator | null = null;
 
-/** The shell registers how to reach Ops and On-box models; the banner and the card are
+/** The shell registers how to reach Ops and LLM Settings; the banner and the card are
  *  rendered far from the router and have no other way there. */
 export function setEngineNavigator(nav: EngineNavigator | null): void {
   navigator_ = nav;

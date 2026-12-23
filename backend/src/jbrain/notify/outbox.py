@@ -1,6 +1,6 @@
 """The stored outbox behind the notification stream (migration 0358).
 
-docs/plans/OWNER_NOTIFICATIONS_PLAN.md N1. The bus writes each event here before fanning it
+docs/archive/OWNER_NOTIFICATIONS_PLAN.md N1. The bus writes each event here before fanning it
 out; a phone that reconnects reads the rows after its last acknowledged `seq`, so an event
 raised while it was out of reach still arrives. A week is kept: older catch-up is noise.
 

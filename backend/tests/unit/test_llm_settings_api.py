@@ -901,6 +901,8 @@ def test_set_available_toggles_the_roster_and_unloads_on_unavailable() -> None:
     # roster (available False), keeps it installed (enabled True), and unloads it from memory.
     gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"})
     c, store = _authed_client(_local_settings(), gw)
+    # The engine serves Flash-Next, so Qwen4 is free to switch off.
+    store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
     resp = c.put(
         "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/available", json={"available": False}
     )
@@ -920,6 +922,19 @@ def test_set_available_toggles_the_roster_and_unloads_on_unavailable() -> None:
         "available"
     ] is True
     assert store.values["llm_local_unavailable"] == []
+
+
+def test_the_model_the_engine_serves_cannot_be_switched_off() -> None:
+    """Off unloads it, and the engine serves that one model for every task."""
+    gw = FakeLocalGateway(running={"qwen3.8-flash-next-gufo"})
+    c, store = _authed_client(_local_settings(), gw)
+    store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
+    resp = c.put(
+        "/api/settings/llm/local-models/qwen3.8-flash-next-gufo/available",
+        json={"available": False},
+    )
+    assert resp.status_code == 409 and "Change to another model" in resp.json()["detail"]
+    assert "llm_local_unavailable" not in store.values and gw.unloaded == []
 
 
 def test_set_available_404_and_409() -> None:

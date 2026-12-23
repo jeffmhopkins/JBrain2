@@ -39,6 +39,10 @@ before any receiver opened while the TV still reads free. A cast the TV was ever
 resent. A receiver our cast left open
 with nothing in it is closed at the end, rather than left reading busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
+`GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
+`"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
+button when the remote took one off. A cast still loading counts as up for 47 s, and
+standby is never read for it: the house's Philips sets report standby while lit.
 
 | File | What it is |
 | --- | --- |

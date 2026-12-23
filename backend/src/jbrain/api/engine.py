@@ -102,6 +102,9 @@ class EngineModelOut(BaseModel):
     # Host memory the engine's prompt cache takes as served, GiB: on top of `load_gb` and never
     # GTT. Set for a model whose size is fixed too.
     cache_host_gb: float = 0.0
+    # Switched off in Settings (the model list's switch, `llm_local_unavailable`): installed but
+    # kept out of Change, and a switch to it is refused.
+    switched_off: bool = False
 
 
 class EngineServiceOut(BaseModel):
@@ -489,8 +492,11 @@ async def _engine_models(
 ) -> list[EngineModelOut]:
     windows: dict[str, int] = {}
     slots: dict[str, int] = {}
+    off: list[str] = []
     with contextlib.suppress(Exception):
         windows = await request.app.state.settings_store.llm_local_context_windows(ctx)
+    with contextlib.suppress(Exception):
+        off = await request.app.state.settings_store.llm_local_unavailable(ctx)
     with contextlib.suppress(Exception):
         slots = await request.app.state.settings_store.llm_local_parallel_slots(ctx)
     out: list[EngineModelOut] = []
@@ -540,6 +546,7 @@ async def _engine_models(
                     for gb in m.cache_ram_choices
                 ],
                 cache_host_gb=local_catalog.engine_cache_host_gb(m),
+                switched_off=m.id in off,
             )
         )
     return out
@@ -550,6 +557,27 @@ async def begin_switch(
 ) -> SwitchStatusOut:
     """Start (or refuse) a switch — the one entry both surfaces use. `fail_smoke` is the debug
     route's alone: the owner route has no way to set it."""
+    if body.model is not None:
+        store = request.app.state.settings_store
+        off: list[str] = []
+        with contextlib.suppress(Exception):
+            off = await store.llm_local_unavailable(ctx)
+        # The model already serving may still be re-Changed (a new pool): refusing it would
+        # strand a model switched off mid-switch, with no way back but another model.
+        served: str | None = None
+        if body.model in off:
+            with contextlib.suppress(Exception):
+                served = _served_id(
+                    engines.GUFO,
+                    await store.llm_local_engine_model(ctx, engines.GUFO),
+                    list(getattr(request.app.state.settings, "local_models", []) or []),
+                )
+        if body.model in off and body.model != served:
+            label = m.label if (m := local_catalog.get(body.model)) else body.model
+            raise HTTPException(
+                status_code=409,
+                detail=f"{label} is switched off in Settings: switch it on there first",
+            )
     try:
         status = await switcher(request).begin(
             switch_deps(request, ctx),

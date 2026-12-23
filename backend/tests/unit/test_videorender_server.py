@@ -9,9 +9,11 @@ browser. The real CLI is exercised by the image's build-time smoke render, which
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import io
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -189,6 +191,7 @@ def test_a_job_renders_reports_progress_and_serves_the_video(
     assert job["state"] == "done"
     assert (job["done"], job["total"]) == (3, 3)
     assert job["size_bytes"] and job["size_bytes"] > 0
+    assert set(job["timings"]) == {"starting", "capture"}
     video = client.get(f"/jobs/{job['id']}/output")
     assert video.status_code == 200
     assert video.headers["content-type"] == "video/mp4"
@@ -198,6 +201,38 @@ def test_a_job_renders_reports_progress_and_serves_the_video(
     job_dir = server.SCRATCH / job["id"]
     assert not (job_dir / "project").exists()
     assert not (job_dir / "tmp").exists()
+
+
+def test_a_job_that_reads_done_has_already_dropped_its_files(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wipe = server._wipe
+
+    def slow_wipe(path: Path) -> None:
+        time.sleep(0.2)
+        wipe(path)
+
+    monkeypatch.setattr(server, "_wipe", slow_wipe)
+    job = _wait(client, client.post("/jobs", content=_project()).json()["id"])
+    assert job["state"] == "done"
+    left = {p.name for p in (server.SCRATCH / job["id"]).iterdir()}
+    assert not left & {"project", "tmp", "home"}
+
+
+def test_a_job_says_how_long_each_stage_took(server: types.ModuleType, tmp_path: Path) -> None:
+    """Which part of a slow render was slow: capture and encode overlap, so a stage the CLI
+    comes back to adds up, and a job that stops mid-stage still counts that stage."""
+    job = server.Job(id="j", dir=tmp_path, fps=30, quality="standard")
+    job.stage_since = 100.0
+    clock = iter([101.0, 104.0, 105.0, 111.0])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(server.time, "monotonic", lambda: next(clock))
+        for stage in ("capture", "encode", "capture", "deliver"):
+            job.enter(stage)
+    job.state, job.finished = "failed", 113.0
+    assert server._out(job).timings == {
+        "starting": 1.0, "capture": 9.0, "encode": 1.0, "deliver": 2.0,
+    }  # fmt: skip
 
 
 _SIZED = (
@@ -746,7 +781,8 @@ def test_the_renderer_is_locked_down_at_the_container_level() -> None:
     assert spec["read_only"] is True
     assert spec["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in spec["security_opt"]
-    assert spec["pids_limit"] > 0
+    # Bounded, and above what 8 workers and two checks need (compose says how it was measured).
+    assert 1400 <= spec["pids_limit"] <= 4096
     assert any(mount.startswith("/tmp:") for mount in spec["tmpfs"])
 
 
@@ -760,6 +796,16 @@ def test_the_image_runs_as_a_non_root_user_with_telemetry_off() -> None:
     assert "\nUSER videorender" in dockerfile
     server = _SERVER.read_text()
     assert '"PRODUCER_RESTRICT_PAGE_NETWORK": "true"' in server
+
+
+def test_the_image_gives_each_capture_worker_its_own_mp4_encoder() -> None:
+    """One FFmpeg decodes every worker's frames on one thread, so without this patch extra
+    workers add nothing. The image build renders with it; this pins that it stays wired."""
+    dockerfile = (_DEPLOY / "Dockerfile.videorender").read_text()
+    assert 'args.outputFormat === "webm" || args.outputFormat === "mp4"' in dockerfile
+    assert 'sceneCutKeyframes: args.extension === "mp4"' in dockerfile
+    workers = _compose()["services"]["videorender"]["environment"]["VIDEORENDER_WORKERS"]
+    assert workers == "${VIDEORENDER_WORKERS:-8}"
 
 
 # --- The delivery pass ----------------------------------------------------------
@@ -1026,6 +1072,53 @@ def test_a_delivery_file_that_cannot_take_its_place_puts_the_render_back(
     assert job["state"] == "done" and job["has_source"] is False
     assert video == clips["heavy"].read_bytes()
     assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
+
+
+@needs_ffmpeg
+def test_the_poster_step_is_killable(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hung poster grab is the job's own process, so a cancel or its timeout ends it."""
+    slow = tmp_path / "bin" / "ffmpeg"
+    slow.parent.mkdir()
+    slow.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(60)\n")
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", str(slow.parent), prepend=os.pathsep)
+    job = server.Job(id="j", dir=tmp_path, fps=30, quality="standard")
+
+    async def go() -> None:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(server._make_poster(job), timeout=1)
+        assert job.proc is not None and job.proc.returncode is None
+        await server._kill(job)
+        assert job.proc.returncode is not None
+
+    asyncio.run(go())
+
+
+def test_the_default_worker_count_stays_within_the_cores(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
+    monkeypatch.delenv("VIDEORENDER_WORKERS", raising=False)
+    assert _load_server().WORKERS == 2
+
+
+def test_the_disk_watch_ends_with_the_process_it_started_beside(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The render's watch must not follow the job into its delivery pass, which has its own."""
+    monkeypatch.setattr(server, "DISK_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr(server, "MIN_FREE_BYTES", 0)
+    job = server.Job(id="j", dir=tmp_path, fps=30, quality="standard")
+    job.proc = types.SimpleNamespace(returncode=None)
+
+    async def go() -> None:
+        watch = asyncio.create_task(server._watch_disk(job))
+        await asyncio.sleep(0.03)
+        render, job.proc = job.proc, types.SimpleNamespace(returncode=None)
+        render.returncode = 0
+        await asyncio.wait_for(watch, timeout=2)
+
+    asyncio.run(go())
 
 
 def test_the_delivery_cap_scales_with_the_frame(server: types.ModuleType) -> None:

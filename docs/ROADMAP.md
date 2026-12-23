@@ -271,7 +271,7 @@ The location + family + intake slices shipped; build records are under
   (migrations 0067/0075). *Deferred:* the M7c ops runbook. (Push notifications
   shipped **self-hosted** over an SSE connection to `/api/notifications/stream`,
   now backed by a stored outbox with per-phone catch-up; the new app's side and the
-  phone's own alarms are `plans/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
+  phone's own alarms are `archive/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
   registration hardening" line is moot.)
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits
@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1, A1b, A2 and A3 shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1, A1b, A2, A3 and A3b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.
@@ -691,7 +691,7 @@ game chats join.
 
 **Shipped:** a chat's panel, tabbed (build record: `docs/archive/CHAT_PANEL_TABS_PLAN.md`) —
 Artifacts, Settings and Sub agents behind the left swipe, jerv's past-chats ask as an inline
-approval card, per-chat retention (default Forever) and *Never* for past-chat search, the 📌 Keep
+approval card, per-chat retention (new chats archive after 90 days unless the owner picks another default) and *Never* for past-chat search, the 📌 Keep
 tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and videos going with
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
@@ -715,7 +715,7 @@ between its runs, and use shared pads for 30 minutes from each run's start. Mock
 
 **In progress:** images, artifacts and long chats kept on the phone (build plan:
 `docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
-blob routes, and C2, small versions, are built) — small versions made on the box for every picture a chat or list shows, the
+blob routes, C2, small versions, and C3, the phone's own 2 GB cache, are built) — small versions made on the box for every picture a chat or list shows, the
 full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
 app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
 and long chats that open from a saved copy and fetch only new turns.

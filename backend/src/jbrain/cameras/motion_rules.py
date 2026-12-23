@@ -89,6 +89,8 @@ PRESENCE_GAP_S = 15.0
 _CLOCK = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 Pct = Annotated[float, Field(ge=0, le=100)]
+# A cast sidecar TV id (its Chromecast uuid), as the Cast sheet sends it.
+TvId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 
 
 class Hours(BaseModel):
@@ -128,6 +130,10 @@ class WatchRule(BaseModel):
     min_dwell_s: float = Field(default=0, ge=0, le=600)
     hours: Hours | None = None
     action: Action = "wake_jerv"
+    # An alert from this zone may have the door agent answer (DOOR_TALK_PLAN.md A3b), on a
+    # camera whose `answer_door` is on: a zone at the door, with a dwell so a quick drop-off
+    # that never knocks stays quiet.
+    answer: bool = False
 
 
 class IgnoreRule(BaseModel):
@@ -173,8 +179,17 @@ class DetectionSettings(BaseModel):
     # Listen at the door for a knock, a doorbell or speech (DOOR_TALK_PLAN.md A2): each one
     # goes through the zones like motion. Nothing heard is kept.
     listen: bool = False
+    # The door agent answers an alert from a zone that asks it to (`WatchRule.answer`): this
+    # is the camera's Outside switch (§6b). It waits `answer_wait_s` for the owner to choose
+    # (Let jerv answer, Talk myself) and then answers itself; 0 answers at once.
+    answer_door: bool = False
+    answer_wait_s: int = Field(default=20, ge=0, le=120)
     # Send the camera back to its watch view after this long without a move (None: never).
     return_after_s: int | None = Field(default=120, ge=30, le=3600)
+    # A person in a watch zone puts this camera live on these TVs, with no card: the switch
+    # is the owner's standing okay (LAN_CAMERAS_PLAN.md W3e, `cameras.door_cast`).
+    cast_live: bool = False
+    cast_tvs: list[TvId] = Field(default_factory=list, max_length=16)
 
     @property
     def min_confidence(self) -> float:

@@ -1,4 +1,4 @@
-"""The owner's phone alarms and timers (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N3).
+"""The owner's phone alarms and timers (docs/archive/OWNER_NOTIFICATIONS_PLAN.md N3).
 
 Two kinds of caller, both the owner:
 

@@ -69,6 +69,31 @@ RUN set -e; \
     sed -i 's/if (!input.outputResolution) return 1;/if (!input.outputResolution) return Number(process.env.JB_DRAFT_SCALE) || 1;/' "$files"; \
     grep -qF 'process.env.JB_DRAFT_SCALE' "$files"
 
+# One encoder per capture worker. HyperFrames feeds every worker's frames to one FFmpeg,
+# whose JPEG decoder is single-threaded: on the box that stopped at ~90 frames a second with
+# 4 workers or 8, most of the CPU idle. It already has a pool that gives each worker a
+# contiguous stretch of the video and its own encoder and joins the parts by copy, but only
+# for WebM; this opens it to MP4. Keyframes stay the encoder's choice (`sceneCutKeyframes`),
+# or each part would be one GOP and the video could not be seeked. As above, a release
+# without these exact lines fails the build.
+RUN python - <<'PATCH'
+import pathlib
+swaps = (
+    ('return args.outputFormat === "webm" && args.workerCount > 1',
+     'return (args.outputFormat === "webm" || args.outputFormat === "mp4") && args.workerCount > 1'),
+    ('softwareEncoderThreads: threads,\n    lockGopForChunkConcat: true,',
+     'softwareEncoderThreads: threads,\n    sceneCutKeyframes: args.extension === "mp4",\n'
+     '    lockGopForChunkConcat: true,'),
+)
+dist = pathlib.Path("node_modules/hyperframes/dist")
+for old, new in swaps:
+    hits = [f for f in dist.rglob("*.js") if old in f.read_text(errors="surrogateescape")]
+    assert len(hits) == 1, f"{old!r} is in {len(hits)} files"
+    text = hits[0].read_text(errors="surrogateescape")
+    assert text.count(old) == 1, f"{old!r} appears {text.count(old)} times"
+    hits[0].write_text(text.replace(old, new), errors="surrogateescape")
+PATCH
+
 RUN pip install --no-cache-dir \
       "fastapi==0.136.3" \
       "starlette==1.3.1" \
@@ -112,6 +137,21 @@ clean, thrown = run('/tmp/clean'), run('/tmp/throws'); \
 assert clean['errorCount'] == 0, clean; \
 assert any(f.get('code') == 'page_error' for f in thrown['findings']), thrown" \
     && rm -rf /tmp/clean /tmp/throws /tmp/.cache /tmp/.config
+# Two workers encode their own halves of an MP4 and the join is whole: all 60 frames, evenly
+# timed, and a keyframe where the second half starts (one encoder puts a single one at 0).
+RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
+      HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+      PRODUCER_RESTRICT_PAGE_NETWORK=true \
+      sh -c 'cp -r /app/smoke /tmp/parts \
+        && /app/node_modules/.bin/hyperframes render /tmp/parts -o /tmp/parts.mp4 \
+             --fps 30 --workers 2 --quality looks --strict --no-wait \
+        && ffprobe -v error -select_streams v -show_entries packet=pts_time,flags \
+             -of csv=p=0 /tmp/parts.mp4 > /tmp/parts.csv' \
+    && python -c "rows = [r.split(',') for r in open('/tmp/parts.csv').read().split()]; \
+times = sorted(float(r[0]) for r in rows); keys = [float(r[0]) for r in rows if 'K' in r[1]]; \
+assert len(times) == 60 and all(abs(t - i / 30) < 0.001 for i, t in enumerate(times)), times; \
+assert 1.0 in keys, keys" \
+    && rm -rf /tmp/parts /tmp/parts.mp4 /tmp/parts.csv /tmp/.cache /tmp/.config
 # A draft paints the same page at a third the scale: lint passes it under --strict, and the
 # frame comes out a third the size (640x360 -> 214x120).
 RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
