@@ -11,6 +11,7 @@ import { ApiError, type DeletePreview, api } from "../api/client";
 import { fmtContext } from "../components/ContextSheet";
 import { PickOne } from "../components/PickOne";
 import { ArtifactsPanel } from "./ArtifactsPanel";
+import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
@@ -355,6 +356,10 @@ function ChatSettings({
 
       {chat.agent === "jerv" && !chat.parent_session_id && (
         <SharedPadsSection sessionId={chat.id} publicLink={chat.shared ?? false} />
+      )}
+
+      {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
+        <ChatCamerasSection chatId={chat.id} />
       )}
 
       {setPolicy && !chat.parent_session_id && (
@@ -705,7 +710,7 @@ export function deleteNote(p: DeletePreview): string {
   const kept =
     p.kept > 0
       ? `${plural(p.kept, "kept artifact moves", "kept artifacts move")} to Kept.`
-      : "Tag an artifact 📌 Keep first to save it past this chat.";
+      : "Tag an artifact Keep first to save it past this chat.";
   const media = [
     p.images && plural(p.images, "picture", "pictures"),
     p.tracks && plural(p.tracks, "track", "tracks"),

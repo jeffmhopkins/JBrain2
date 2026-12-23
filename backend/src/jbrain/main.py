@@ -25,6 +25,7 @@ from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.camera_alerts import CameraAlertRunner, run_camera_alert_loop
 from jbrain.agent.cameraaudiotools import build_camera_audio_handlers
+from jbrain.agent.camerachat import ChatCameraGate
 from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
@@ -267,6 +268,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
 from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
+from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
@@ -380,6 +382,8 @@ from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
+from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
+from jbrain.notify.replies import ReplyNotifier
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
@@ -796,8 +800,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # notifier makes every crossing's poke a no-op.
         app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
-        # them locally (task-ready, ...). Always on — it's in-process, no external service.
-        app.state.notify_bus = NotifyBus()
+        # them locally (task-ready, ...). Each is stored first, so a phone that was out of
+        # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
+        app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
+        app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
@@ -888,6 +894,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The cameras' microphones and speakers (DOOR_TALK_PLAN.md A1), through the camaudio
         # sidecar; the grants say which chat holds each one.
         app.state.camera_talk_grants = TalkGrants()
+        # Which cameras each chat may use without asking (DOOR_TALK_PLAN.md A1b).
+        app.state.camera_chat_switches = ChatCameras()
 
         def _camaudio_token() -> str:
             raw = app.state.camaudio_secrets.read(internal_auth.CAMAUDIO)
@@ -1742,6 +1750,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             views=app.state.camera_views,
             activity=app.state.camera_activity,
+            gate=ChatCameraGate(
+                lambda: app.state.settings_store,
+                app.state.camera_chat_switches,
+                app.state.agent_proposals,
+            ),
         )
         if app.state.camera_audio is not None:
 
@@ -1930,12 +1943,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.panel_notices = NoticeService(
             maker, app.state.blob_store, tts_url=settings.brain_tts_url, voice=_notice_voice
         )
-        app.state.pairing_tv = PairingTv(Sidecar(app.state.internal_secrets, settings.cast_url))
         app.state.cast_notices = CastService(
             maker,
             app.state.blob_store,
             Sidecar(app.state.internal_secrets, settings.cast_url),
         )
+        # The same way onto the TVs as every notice, with no record kept (pairing_tv.py).
+        app.state.pairing_tv = PairingTv(app.state.cast_notices.screens)
         panel_handlers = build_panel_handlers(
             app.state.panel_notices,
             maker=maker,
@@ -2166,6 +2180,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
             ),
             pads=TaskPads(maker),
+            cameras=RunCameraOpener(
+                lambda: app.state.settings_store, app.state.camera_chat_switches
+            ),
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short
@@ -2555,6 +2572,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task = asyncio.create_task(
             run_announce_loop(maker, app.state.tool_review_repo, app.state.notify_bus)
         )
+        # The outbox writer, its weekly prune, and a ping for each finished turn in a chat the
+        # owner has written in (OWNER_NOTIFICATIONS_PLAN.md N1, N2).
+        notify_tasks = [
+            asyncio.create_task(app.state.notify_bus.run()),
+            asyncio.create_task(prune_loop(app.state.notify_outbox)),
+            asyncio.create_task(
+                ReplyNotifier(
+                    app.state.run_bus,
+                    maker,
+                    app.state.notify_bus,
+                    lambda: owner_principal_id(maker),
+                ).run()
+            ),
+        ]
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2710,6 +2741,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
+        # After the drains, which can still publish: a stopped writer sends straight out.
+        for task in notify_tasks:
+            task.cancel()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()

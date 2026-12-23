@@ -269,10 +269,10 @@ The location + family + intake slices shipped; build records are under
 - **Family tracker + app map** ✅ (`archive/PHASE7_FAMILY_TRACKER_PLAN.md`,
   `_APP_MAP_PLAN.md`) — MQTT ingest, pairing/view-scope, the live member map
   (migrations 0067/0075). *Deferred:* the M7c ops runbook. (Push notifications
-  shipped **self-hosted** — the Android owner app's `NotificationRelayService`
-  holds an SSE connection to `/api/notifications/stream`; there is no Firebase/FCM
-  in the codebase, so the earlier "Android FCM registration hardening" line is
-  moot.)
+  shipped **self-hosted** over an SSE connection to `/api/notifications/stream`,
+  now backed by a stored outbox with per-phone catch-up; the new app's side and the
+  phone's own alarms are `plans/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
+  registration hardening" line is moot.)
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits
   on the analytics tier).
@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1 building (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1 and A1b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.

@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from jbrain.api import client_ip
 from jbrain.api import endpoint as endpoint_api
 from jbrain.auth import service as auth_service
+from jbrain.cast.screens import Screens
 from jbrain.cast.sidecar import Sidecar
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
@@ -459,7 +460,7 @@ def box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Box]:
         app.state.enroll_secrets = _Secrets("wall-enroll", WALL_TOKEN)
         monkeypatch.setattr(pairing_tv, "CLEAR_AGAIN_S", 0.0)
         tv = _Sidecar()
-        app.state.pairing_tv = PairingTv(tv)
+        app.state.pairing_tv = PairingTv(Screens(tv))
         yield _Box(c, repo, phones, store, app, tv)
 
 

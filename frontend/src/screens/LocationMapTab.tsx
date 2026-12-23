@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type DeviceSummary, type LocationFix, type PlaceGeofence, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
+import { PlaceIcon } from "../components/icons";
 import type { LocationDeps } from "./LocationScreen";
 import {
   type LocationMapHandle,
@@ -288,7 +289,10 @@ export function LocationMapTab({ deps }: { deps: LocationDeps | undefined }) {
         <div className="loc-map-overlay loc-map-overlay-bottom" aria-live="polite">
           {address && points.length > 0 && (
             <p className="loc-map-address">
-              <span aria-hidden="true">📍</span> latest near {address}
+              <span className="ico-inline">
+                <PlaceIcon />
+              </span>
+              latest near {address}
             </p>
           )}
           {fixes.phase === "loading" && <p className="loc-map-note">loading fixes…</p>}
