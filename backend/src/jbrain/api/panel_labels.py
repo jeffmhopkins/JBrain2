@@ -301,6 +301,7 @@ ING: dict[str, str] = {
     "Noted": "Noting",
     "Observed": "Observing",
     "Painted": "Painting",
+    "Passed": "Passing",
     "Posted": "Posting",
     "Produced": "Producing",
     "Programmed": "Programming",
