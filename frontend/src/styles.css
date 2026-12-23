@@ -447,6 +447,7 @@ button.vitals:focus-visible {
   flex: 1;
   overflow-y: auto;
   padding: var(--top-h, 0px) 16px var(--dock-h, 0px);
+  scroll-padding: var(--top-h, 0px) 0 var(--dock-h, 0px);
   display: flex;
   flex-direction: column;
 }
@@ -10556,6 +10557,10 @@ button.small {
   padding-bottom: calc(4px * var(--font-scale) + var(--dock-h, 0px) + var(--status-room, 0px));
   /* Under a floating top bar: clear it too, unless a reminder strip already holds the top. */
   padding-top: calc(8px * var(--font-scale) + var(--chat-top, 0px));
+  /* Padding doesn't move where scrollIntoView lands a row; this keeps it out from under the
+     floating bars. */
+  scroll-padding-top: var(--chat-top, 0px);
+  scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--status-room, 0px));
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -14590,7 +14595,9 @@ button.small {
 .fb-shell .panel {
   position: absolute;
   inset: 0;
-  /* Stops at a floating box's top, where the chat area ended before the box floated. */
+  /* Stops at the floating bars' edges, where the chat area ended before they floated. The
+     full-height docks below override both. */
+  top: var(--top-h, 0px);
   bottom: var(--dock-h, 0px);
   background: var(--bg);
   z-index: 20;
