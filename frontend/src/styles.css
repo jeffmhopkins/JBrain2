@@ -404,6 +404,8 @@ button.vitals:focus-visible {
 }
 
 .screen-home {
+  /* The floating omnibox (.dock-float) pins to this box's bottom edge. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -425,7 +427,7 @@ button.vitals:focus-visible {
 .stream {
   flex: 1;
   overflow-y: auto;
-  padding: 0 16px;
+  padding: 0 16px var(--dock-h, 0px);
   display: flex;
   flex-direction: column;
 }
@@ -797,6 +799,43 @@ button.chip-ask {
   padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale))
     calc(10px * var(--font-scale) + env(safe-area-inset-bottom));
   background: var(--bg);
+}
+
+/* Home's omnibox floats over the chat instead of stacking under it (owner's pick,
+   docs/mocks/omnibox-float/): same spot, same gutters, but out of the flow, so the
+   content above runs to the screen's bottom and scrolls behind the box. The scrollers pad
+   themselves by --dock-h, which the Omnibox measures, so the last line still clears it. */
+.dock-float {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* Under the lateral panels' sheets (80) and the launcher (50); over the chat. */
+  z-index: 10;
+  background: none;
+  /* The gutters and the fade are see-through, so they must be tap-through too. */
+  pointer-events: none;
+}
+.dock-float > * {
+  pointer-events: auto;
+}
+/* The fade: what scrolls down dissolves into the page before it reaches the glass, rather
+   than meeting the box's top edge as a hard cut. It starts a little above the box so the
+   agent's status line, which floats just over it, sits on the fade too. */
+.dock-float::before {
+  content: "";
+  position: absolute;
+  inset: calc(-36px * var(--font-scale)) 0 0;
+  z-index: -1;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent) 55%);
+  pointer-events: none;
+}
+/* Frosted glass: blurred and dimmed enough that a bright video behind it never fights the
+   words being typed. --glass-dim brightens instead in the light theme. */
+.dock-float .omnibox {
+  background: color-mix(in srgb, var(--surface-composer) 62%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
+  backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
 }
 
 .omnibox {
@@ -10999,6 +11038,8 @@ button.small {
   overflow-y: auto;
   padding: calc(8px * var(--font-scale)) calc(16px * var(--font-scale))
     calc(4px * var(--font-scale));
+  /* Under a floating box: clear the box and the status line that floats over it. */
+  padding-bottom: calc(4px * var(--font-scale) + var(--dock-h, 0px) + var(--status-room, 0px));
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -14786,6 +14827,17 @@ button.small {
   font-weight: 500;
   color: var(--text-2);
 }
+/* With the box floating, the chat runs under it, so the live status floats too: pinned just
+   over the box's top, on its fade, where it sat in the flow before. */
+:has(> .dock-float) {
+  --status-room: calc(24px * var(--font-scale));
+}
+:has(> .dock-float) .fb-shell .fb-status {
+  position: absolute;
+  left: 0;
+  bottom: var(--dock-h, 0px);
+  z-index: 11;
+}
 .fb-shell .fb-status-mark {
   width: calc(7px * var(--font-scale));
   height: calc(7px * var(--font-scale));
@@ -15007,6 +15059,8 @@ button.small {
 .fb-shell .panel {
   position: absolute;
   inset: 0;
+  /* Stops at a floating box's top, where the chat area ended before the box floated. */
+  bottom: var(--dock-h, 0px);
   background: var(--bg);
   z-index: 20;
   display: flex;

@@ -606,6 +606,7 @@ export function HomeScreen({
         />
       )}
       <Omnibox
+        floating
         seg={seg}
         onSegChange={changeSeg}
         onSend={(input) => void notes.send(input)}

@@ -15,6 +15,8 @@
   --text-3: #5c5f66;
   /* The composer sits slightly below --surface so it reads as the floor. */
   --surface-composer: #141518;
+  /* The floating omnibox's glass: dims what shows through in dark, lifts it in light. */
+  --glass-dim: 0.72;
   /* Sheet/dialog scrim: --bg at 60% alpha (docs/reference/DESIGN.md "Modal system"). */
   --scrim: rgba(14, 15, 17, 0.6);
 
@@ -162,6 +164,7 @@
   --text-2: #5c5f66;
   --text-3: #9a9da3;
   --surface-composer: #ffffff;
+  --glass-dim: 1.06;
   --scrim: rgba(247, 247, 245, 0.6);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
   /* The muted accents sit near 2:1 on the light code surface — fine for a chip, too faint
