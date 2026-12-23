@@ -1298,14 +1298,15 @@ export function useFullBrain(
     // NAME the questions has nothing to do with whether the server files the reply.
     const shownText =
       answers.length > 0 || ask.questions.length > 0 ? ownerTurnText(text, asked, draft) : text;
-    // A deferred-outcome turn is driven by a server-authored system notice, not owner
-    // input — so it appends NO user bubble (the answer stands on its own after the analysis
-    // card). Rendering the notice as an owner bubble is the "guest blurb"; the server
-    // likewise persists this turn answer-only. Every other send shows the owner's message.
+    // A deferred-outcome or approval-outcome turn is driven by server-authored text, not
+    // owner input — so it appends NO user bubble (the answer stands on its own after the
+    // analysis card or the approval's receipt). Rendering it as an owner bubble is the "guest
+    // blurb" ("Enacted nothing … 0 approvals" in the owner's voice, 2026-12-23); the server
+    // likewise persists these turns answer-only. Every other send shows the owner's message.
     // The send instant anchors the turn's total ("Thought for …" once it settles).
     const sentAt = Date.now();
     setSessionMessages(turnSessionId, (ms) =>
-      opts?.deferredOutcome || chatSearchAsk
+      opts?.deferredOutcome || opts?.proposalOutcome || chatSearchAsk
         ? [...ms, streamingAssistant(sentAt)]
         : [
             ...ms,

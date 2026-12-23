@@ -677,6 +677,7 @@ async def _record_transcript(
     attachment_ids: list[str],
     reasoning: str = "",
     omit_user_turn: bool = False,
+    answer_outside: bool = True,
     wire: dict[str, Any] | None = None,
     shelved_ids: Sequence[str] = (),
 ) -> None:
@@ -701,7 +702,7 @@ async def _record_transcript(
                 reasoning=reasoning,
                 wire=wire,
                 # The finished analysis it answers from is a transcript or a page's text.
-                outside=True,
+                outside=answer_outside,
             )
             return
         user_turn_id = await transcript.record_exchange(
@@ -2080,7 +2081,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if "location" in session.domain_scopes:
         here, here_as_of = await _resolve_here(request, owner_ctx, here)
 
-    answer_only = body.deferred_outcome or body.chat_search_ask is not None
+    # An inline approval's outcome is server text too: recorded as the owner's turn it
+    # replayed as a bubble in his voice ("Enacted nothing … 0 approvals", owner 2026-12-23).
+    # The card's own receipt says what happened; the answer stands after it.
+    answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
+    # Only the two that carry read content mark the chat outside; an approval's outcome is the
+    # server's own report of what the owner tapped.
+    answer_outside = body.deferred_outcome or body.chat_search_ask is not None
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
@@ -2293,6 +2300,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     body.attachment_ids,
                     acc.reasoning_text,
                     omit_user_turn=answer_only,
+                    answer_outside=answer_outside,
                     shelved_ids=[a.id for a in shelved],
                     wire=await _wire_record(
                         request,
@@ -2404,6 +2412,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             body.attachment_ids,
                             acc.reasoning_text,
                             omit_user_turn=answer_only,
+                            answer_outside=answer_outside,
                             shelved_ids=[a.id for a in shelved],
                             wire=await _wire_record(
                                 request,

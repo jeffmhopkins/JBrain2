@@ -941,6 +941,9 @@ export type Decision = "approve" | "reject";
 export interface EnactResult {
   enacted: string[];
   held: string[];
+  /** Approved leaves that were tried and refused at enact (a TV that turned a cast away),
+   * each with why. Absent from an older box. */
+  failed?: { id: string; label: string; reason: string }[];
   /** A server-authored, DB-derived summary of what the enact did (approved /
    * corrected / declined-with-reason / held). The PWA sends it back to the assistant
    * as a data-framed turn so it follows up. "" when nothing ran. */

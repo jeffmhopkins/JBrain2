@@ -93,6 +93,11 @@ class EnactmentPlan:
 
     enactable: tuple[str, ...]
     held: tuple[str, ...]
+    # Leaves the owner approved that the executor then refused at enact, each with its
+    # reason. Kept apart from `held` (blocked by a declined prerequisite): a cast the TV
+    # turned away read "1 held, not run", so the owner thought his tap was lost and jerv
+    # told him nothing went to the TV (owner, 2026-12-23).
+    refused: tuple[tuple[str, str], ...] = ()
 
 
 def enactment_plan(nodes: Sequence[Node]) -> EnactmentPlan:
@@ -181,8 +186,8 @@ class LeafRefused(Exception):
     already has for "approved but not enacted, fail-closed", which is exactly what a
     refusal is. Any OTHER exception still propagates: that is a bug, not a decision.
 
-    `reason` is for the caller's outcome summary, so the owner is told which leaf did
-    not land and why rather than reading a silent count."""
+    `reason` rides `EnactmentPlan.refused` into the outcome summary and the card, so the
+    owner is told which leaf did not land and why rather than reading a silent count."""
 
     def __init__(self, reason: str = "") -> None:
         super().__init__(reason)
@@ -256,8 +261,10 @@ def enact_outcome_summary(
     assistant receives after an inline enact, so it is honest by construction."""
     leaves = [n for n in nodes if n.type == "leaf"]
     enactable, held = set(plan.enactable), set(plan.held)
+    why_refused = dict(plan.refused)
     enacted = [n for n in leaves if n.id in enactable]
     held_leaves = [n for n in leaves if n.id in held]
+    refused_leaves = [n for n in leaves if n.id in why_refused]
     declined = [n for n in leaves if n.status == "rejected"]
     # A leaf the owner never decided (still pending after enact) belongs in none of the
     # above — count it so the summary stays honest rather than silently dropping it.
@@ -268,7 +275,9 @@ def enact_outcome_summary(
     def short(n: NodeRow) -> str:
         return (n.label or n.op or "operation").strip()
 
-    if not enacted:
+    if not enacted and refused_leaves:
+        head = f"Approved “{proposal.title}”, but it didn't go through"
+    elif not enacted:
         head = f"Enacted nothing from “{proposal.title}”"
     else:
         parts: list[str] = []
@@ -283,6 +292,12 @@ def enact_outcome_summary(
             f"{short(n)}: {n.decision_note}" if n.decision_note else short(n) for n in declined
         )
         tail += f" · declined {len(declined)} ({items})"
+    if refused_leaves:
+        items = "; ".join(
+            f"{short(n)}: {why_refused[n.id]}" if why_refused[n.id] else short(n)
+            for n in refused_leaves
+        )
+        tail += f" · failed {len(refused_leaves)} ({items})"
     if held_leaves:
         tail += f" · {len(held_leaves)} held, not run"
     if untouched:
@@ -501,8 +516,8 @@ class ProposalRepo:
         held leaves held. Dependency-safe: a leaf with an unmet prerequisite is
         held, not enacted (#fail-closed).
 
-        A leaf whose executor raises `LeafRefused` moves from `enactable` to `held` in
-        the plan this returns, and is marked `held` rather than `enacted`. Without that
+        A leaf whose executor raises `LeafRefused` moves from `enactable` to `refused` (with
+        its reason) in the plan this returns, and is marked `held` rather than `enacted`. Without that
         every enactable leaf was marked enacted whatever the executor actually did, so a
         refused edit — a standing instruction whose rules moved under the approval —
         reported back as `enacted` on both the node and the proposal while the document
@@ -511,7 +526,7 @@ class ProposalRepo:
         plan = enactment_plan([n.to_node() for n in node_rows])
         by_id = {n.id: n for n in node_rows}
         enacted: list[str] = []
-        refused: list[str] = []
+        refused: list[tuple[str, str]] = []
         async with scoped_session(self._maker, ctx) as session:
             for leaf_id in plan.enactable:
                 try:
@@ -525,14 +540,14 @@ class ProposalRepo:
                         node_id=leaf_id,
                         reason=exc.reason,
                     )
-                    refused.append(leaf_id)
+                    refused.append((leaf_id, exc.reason))
                     continue
                 enacted.append(leaf_id)
             await self._apply(
                 session,
                 {
                     **{i: "enacted" for i in enacted},
-                    **{i: "held" for i in (*plan.held, *refused)},
+                    **{i: "held" for i in (*plan.held, *(r for r, _ in refused))},
                 },
             )
             # The proposal is enacted once at least one leaf ACTUALLY ran and none
@@ -557,7 +572,7 @@ class ProposalRepo:
                     ),
                     {"id": proposal_id, "status": settled},
                 )
-        return EnactmentPlan(tuple(enacted), (*plan.held, *refused))
+        return EnactmentPlan(tuple(enacted), plan.held, tuple(refused))
 
     async def patch_intake_config(self, ctx: SessionContext, node_id: str, fields: dict) -> bool:
         """Edit the constrained config of a STAGED intake-link mint node — the net-new

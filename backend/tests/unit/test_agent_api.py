@@ -210,6 +210,7 @@ class FakeRunLog:
 class FakeTranscript:
     def __init__(self) -> None:
         self.recorded: list[dict] = []
+        self.answers: list[dict] = []
         self.turns: dict[str, list[TurnRecord]] = {}
         # (turn content, images) pairs the carry window (recent_image_turns) should hand
         # back for a session; empty by default so the chat path never re-injects unless a
@@ -242,6 +243,22 @@ class FakeTranscript:
         )
         # Hand back a user-turn id so the endpoint can bind the turn's attachments.
         return f"turn-{len(self.recorded)}"
+
+    async def record_answer(  # type: ignore[no-untyped-def]
+        self,
+        ctx,
+        *,
+        session_id,
+        run_id,
+        assistant_text,
+        tools,
+        reasoning="",
+        wire=None,
+        outside=False,
+    ):
+        self.answers.append(
+            {"session_id": session_id, "assistant": assistant_text, "outside": outside}
+        )
 
     async def load(self, ctx, session_id, *, with_wire=False):  # type: ignore[no-untyped-def]
         return self.turns.get(session_id, [])
@@ -3093,6 +3110,26 @@ def test_server_written_text_never_names_a_chat(
 
     assert fake.calls == []
     assert sessions_store._by_id["sess-1"].title == ""
+
+
+def test_an_approval_outcome_is_recorded_as_the_answer_alone(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    """The outcome an approval card sends is the server's words: kept as a user turn it
+    replayed as a bubble in the owner's voice (owner, 2026-12-23). Nor does it mark the chat
+    as having read outside content."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "Enacted 1 of 1.", "proposal_outcome": True},
+    )
+    assert transcript.recorded == []
+    assert len(transcript.answers) == 1
+    assert transcript.answers[0]["outside"] is False
 
 
 def test_a_persona_whose_chats_are_not_named_makes_no_title_call(

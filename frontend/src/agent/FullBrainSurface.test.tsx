@@ -3651,9 +3651,9 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "note that" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    // The inline card mounts with the proposal title and an Enact control — no chip.
-    expect(await screen.findByText("Add note — HCTZ 12.5 mg")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Enact/ })).toBeInTheDocument();
+    // The inline card mounts with the proposal title and its Approve — no chip.
+    expect(await screen.findByText("Add note — HCTZ 12.5 mg?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Approve/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Review proposal/ })).not.toBeInTheDocument();
   });
 
@@ -3703,7 +3703,7 @@ describe("FullBrainSurface", () => {
 
     expect(await screen.findByLabelText("Proposal: Rosado's address")).toBeInTheDocument();
     expect(await screen.findByLabelText("Proposal: Barochia's address")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Enact/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Approve/ })).toHaveLength(2);
   });
 
   it("a [^1] citation in the answer opens the cited source note", async () => {
