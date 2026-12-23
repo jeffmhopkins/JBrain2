@@ -889,7 +889,8 @@ export function FullBrainSurface({
   const [artifactsSeen, setArtifactsSeen] = useState<string | null | undefined>(undefined);
   if (panel === "artifacts" && artifactsSeen !== activeId) setArtifactsSeen(activeId);
   // The session's name lives in the top bar (HomeScreen owns it); the panels are
-  // a swipe away on the omnibox — right for Sessions, left for Artifacts.
+  // a swipe away on the omnibox — right for Sessions, left for Artifacts. Both open
+  // full height, over the top bar and the omnibox, so only back closes them.
   return (
     <div className="fb-shell">
       {fb.active ? (
@@ -912,7 +913,7 @@ export function FullBrainSurface({
       />
 
       <aside
-        className={`panel left${panel === "sessions" ? " open" : ""}`}
+        className={`panel left dock${panel === "sessions" ? " open" : ""}`}
         aria-hidden={panel !== "sessions"}
       >
         <SessionsPanel
@@ -934,7 +935,7 @@ export function FullBrainSurface({
       </aside>
 
       <aside
-        className={`panel right${panel === "artifacts" ? " open" : ""}`}
+        className={`panel right dock${panel === "artifacts" ? " open" : ""}`}
         aria-hidden={panel !== "artifacts"}
       >
         {/* Mounted from the first open on, not before: a chat nobody looks at the shelf
