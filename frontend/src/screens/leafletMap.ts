@@ -357,6 +357,9 @@ export function createLocationMap(
       const focus = state.fitTo?.map((p) => L.latLng(p.lat, p.lon)) ?? [];
       const next = L.latLngBounds(focus.length > 0 ? focus : bounds).pad(0.2);
       if (!lastFit || !lastFit.equals(next)) {
+        // The map's height follows the content under it, which this same update may have
+        // just changed; measure now so the frame isn't fitted to the old height.
+        map.invalidateSize();
         map.fitBounds(next, { maxZoom: 16 });
         lastFit = next;
       }

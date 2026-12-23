@@ -4452,7 +4452,9 @@ through. `LocationScreen` is now one screen, top to bottom:
 - **Day · Week · Month** (the standard `.seg-row` pick-one bar) with the **sharing chip**
   beside it: a dot and *Sharing* (green), *Paused* (amber) or *Off* (gray). The chip is
   absent on a box without `GET /api/locations/sharing`.
-- **The map**, full width, sticky under the bar while the page scrolls. Nothing
+- **The map**, full width, sticky under the bar while the page scrolls. It takes all the
+  height the controls and stays below it leave (owner 2026-12-23), never less than
+  `max(240px, 38vh)`, so a quiet day is mostly map and a long day scrolls under it. Nothing
   translucent sits on it: one solid round **Map options** button (style Dark / Light, a
   *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
   line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
