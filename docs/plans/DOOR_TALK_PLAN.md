@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2◻️ A3✅ A3b◻️ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b◻️ A4◻️ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -219,10 +219,28 @@ A `camera_clip` tool takes a few seconds of the camera's stream as a chat video 
 camaudio's restream. Its storage and retention are shared with the motion clips the LAN
 cameras thread is building (`LAN_CAMERAS_PLAN.md`), so it lands after them.
 
-### A2 — the ear ◻️
+### A2 — the ear ✅
 
-The always-on listener, sound events into the motion pipeline (agreed with the LAN cameras
-thread, which owns that pipeline), and the switch in Settings → Cameras.
+Built (the shape agreed with the LAN cameras thread, which owns the pipeline):
+
+- `cameras/ear.py`: a camera is listened to while detection is on, its `listen` setting is
+  on (`DetectionSettings.listen`, off by default, set through the camera's detection
+  settings), and a watch zone on its watch view names a sound. Its audio is read from
+  camaudio as it plays (`CameraAudio.hear`), two seconds at a time; a window quieter than
+  -40 dBFS is never sent anywhere, a louder one goes to CED (`/tag`) beside the read, one at
+  a time, and a knock, doorbell or speech over its floor that a zone names runs the motion pipeline with `source="sound"`, at most once in 10 s
+  a camera. It holds off while the camera's speaker plays and while a door talk runs on it.
+  Nothing heard is kept: the event has the label and its score.
+- The rules (`motion_rules`): `knock`, `doorbell` and `speech` are classes a watch zone can
+  name (up to 8 classes a zone). A sound has no box: it matches only a watch zone naming
+  it, no ignore zone masks it, it has no dwell and the picture's confidence floor does not
+  apply (its own floor did). A camera aimed away from its watch view still drops it.
+- The pipeline (`trigger(heard=…)`) runs the zones on what was heard in place of the
+  detector, with the still as for motion, and records a dropped sound once a while, as the
+  stream does. Migration `0367_camera_sound_events.py` lets an event's `source` be `sound`.
+- jerv's wake brief says `heard: knock` (and that the microphone heard it), with the still;
+  the phone's line is "Knock at Front door". The wake turn's tools are unchanged: it does
+  not speak.
 
 ### A3 — the door conversation ✅
 

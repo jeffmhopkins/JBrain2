@@ -11,7 +11,7 @@ it serve an operator-sized shared K/V pool and the Q8_0 engram table.
  1 file changed, 24 insertions(+)
 
 diff --git a/src/models/qwen38_flash_next/extension.json b/src/models/qwen38_flash_next/extension.json
-index 7964f9ec..a2216c24 100644
+index eb6c2c1d..55e07ca3 100644
 --- a/src/models/qwen38_flash_next/extension.json
 +++ b/src/models/qwen38_flash_next/extension.json
 @@ -119,6 +119,30 @@
@@ -45,6 +45,3 @@ index 7964f9ec..a2216c24 100644
      }
    ],
    "targets": {
--- 
-2.43.0
-

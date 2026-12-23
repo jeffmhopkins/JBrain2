@@ -16,7 +16,7 @@ module enforces the fit three ways instead of making room:
      (Settings, default five minutes; "never" keeps it until freed, for an RPG session) so a
      batch of portraits loads it once, then ComfyUI's models are freed and their page cache
      dropped. A failed or floor-stopped render releases at once (owner, 2026-12-13). ComfyUI's
-     own free keeps the weights in its RAM on this box, so where the room is wanted (the idle
+     own free has not always given the memory back, so where the room is wanted (the idle
      unload, a render that would not fit, Settings "free memory") a ComfyUI still holding more
      than an idle one after its free is restarted (`comfyui_restart`).
 
@@ -197,11 +197,12 @@ _FREED_POLLS = 12
 # warm sung track measured 5.9 GB (2026-12-14) while its `coload_gb` sits ~1 GB over its
 # weights, so the coload-minus-weights difference alone would wave it through.
 _WARM_MIN_GB = 6.0
-# What ComfyUI's container may still hold after a free before it is restarted. Fresh it held
-# 0.7 GB; after an unload, 6.4-8.9 GB (2026-12-21), so this sits well clear of both.
+# What ComfyUI may still hold after a free, in its container's RAM or its GPU pool, before it is
+# restarted. Its container held 0.7 GB fresh and 6.4-8.9 GB after an unload (2026-12-21), 3.3 GB
+# at the least (2026-12-23).
 _COMFYUI_HELD_RESTART_GB = 3.0
 # ComfyUI acts on a free from its worker loop a moment after answering it: read its hold this
-# long after, and once more before restarting, so a slow offload is neither missed nor guessed.
+# long after, and once more before restarting, so a slow free is rarely mistaken for a short one.
 _COMFYUI_FREE_SETTLE_S = 2.0
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -1643,9 +1644,9 @@ class ImageRenderService:
             await _to_completion(self._restart_comfyui_if_held())
 
     async def _restart_comfyui_if_held(self) -> None:
-        """Under the lock, after a free: restart ComfyUI when its container still holds more
-        than an idle one, since its free moved the weights into its RAM rather than letting
-        them go. A stopped ComfyUI reads as nothing held, so this never starts one."""
+        """Under the lock, after a free: restart ComfyUI when it still holds more than an idle
+        one, in RAM or GPU memory: what a free leaves is room every later render lacks.
+        A stopped ComfyUI reads as nothing held, so this never starts one."""
         if self._comfyui_process is None:
             return
         held = 0.0

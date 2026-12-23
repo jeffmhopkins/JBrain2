@@ -1,0 +1,383 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 03:18:06 +0000
+Subject: [PATCH] perf(qwen4exp): keep a long conversation's pictures prepared
+
+Every request prepares its whole prompt before it is queued: each picture of
+the conversation goes through the 128 MiB LRU of decoded, resized pixels, in
+order. That holds about 20 pictures of 1920x1080. A conversation with more
+misses on every one of them, and decodes and resizes them all before every
+turn and every tool round: 4.3 s for 60 pictures, 10 s for 140. The 1M-token
+models take conversations that long, so their runner now keeps 1 GiB, about
+150 pictures, and the same 60 take 7 ms. Nothing is held until pictures arrive.
+
+A hit still hashed the pixels into the prompt's identity, 0.35 s for those 60.
+The identity now takes each picture's SHA-256, computed once when it is
+resized, and its version is v2.
+---
+ docs/internal/cache.md                        |  5 ++-
+ docs/internal/server.md                       | 16 ++++---
+ src/families/qwen/qwen4exp_engine/runner.cpp  |  3 +-
+ src/families/qwen/vision/image_cache.cpp      |  4 +-
+ src/families/qwen/vision/image_cache.hpp      | 12 +++--
+ src/families/qwen/vision/prompt.cpp           | 44 ++++++++++++-------
+ src/families/qwen/vision/prompt.hpp           | 15 ++++++-
+ src/models/qwen/tests/vision_cache_test.cpp   | 11 ++---
+ .../qwen/qwen4exp/image_context_test.cpp      | 39 +++++++++++++++-
+ 9 files changed, 110 insertions(+), 39 deletions(-)
+
+diff --git a/docs/internal/cache.md b/docs/internal/cache.md
+index 241435b9..8ee7dd8a 100644
+--- a/docs/internal/cache.md
++++ b/docs/internal/cache.md
+@@ -649,8 +649,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
+ matters only for many or very long conversations.
+ With the RAM cache off there is no allowance; see above.
+ The RAM cache budget excludes weights, execution states, request token
+-metadata, disk staging and Qwen's separate CPU image-preprocessing cache (up to 128 MiB
+-of retained encoded/RGB vectors plus bounded metadata). It also excludes temporary
++metadata, disk staging and Qwen's separate CPU image-preprocessing cache (up to
++128 MiB, or 1 GiB for Qwen4 and Flash-Next, of retained encoded/RGB vectors plus
++bounded metadata). It also excludes temporary
+ host buffers used to save checkpoints to disk; this is not a limit on total
+ server memory.
+ 
+diff --git a/docs/internal/server.md b/docs/internal/server.md
+index ec449ddb..44024f28 100644
+--- a/docs/internal/server.md
++++ b/docs/internal/server.md
+@@ -192,17 +192,19 @@ warning, and will be removed at the next breaking release.
+ Qwen image requests reuse decoded and resized RGB pixels using a fast lookup
+ hash and exact encoded-byte comparison under the preprocessing version and
+ whether the `low` dimension bound applies. `high`, `original`, and `auto` share
+-entries. Each loaded Qwen runner retains up to 128 MiB of encoded bytes and
+-resized pixel vectors combined, evicting least-recently-used images; entry
+-metadata is also bounded. `cache_prompt: false` bypasses this reuse as well as
+-continuation reuse.
++entries. Each loaded Qwen runner retains up to 128 MiB (Qwen4 and Flash-Next:
++1 GiB) of encoded bytes and resized pixel vectors combined, evicting
++least-recently-used images; entry metadata is also bounded. A request walks all
++of its conversation's images in order, so one that exceeds the budget decodes
++and resizes every one of them again, on every request. `cache_prompt: false`
++bypasses this reuse as well as continuation reuse.
+ Requests share immutable buffers, so eviction does not invalidate an in-flight
+ request. This CPU cache is separate from the snapshot budget below and is not
+ written to disk. A resized 1920×1080 screenshot takes about 6 MiB of RGB storage,
+ plus its encoded bytes. The compressible test screenshots fit 21 entries in
+-this budget; larger encoded files reduce that count. Warm history still pays
+-for prompt rendering, tokenization and the existing pixel/position identity
+-hash; a new screenshot still needs vision encoding and prefill. Debug logs
++128 MiB; larger encoded files reduce that count. Warm history still pays
++for prompt rendering and tokenization; its pixels are hashed once, when they
++are resized. A new screenshot still needs vision encoding and prefill. Debug logs
+ expose `event=image_cache` with whether reuse is enabled, entries, retained
+ pixel/encoded bytes, hits, misses and evictions.
+ 
+diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
+index 32fdd1d5..fe3fbc33 100644
+--- a/src/families/qwen/qwen4exp_engine/runner.cpp
++++ b/src/families/qwen/qwen4exp_engine/runner.cpp
+@@ -1096,7 +1096,8 @@ private:
+     return count;
+   }
+ 
+-  mutable models::qwen::vision::ImageCache image_cache_;
++  mutable models::qwen::vision::ImageCache image_cache_{
++      models::qwen::vision::ImageCache::kLongContextCapacityBytes};
+   std::shared_ptr<Qwen4expModel> model_;
+   hip::ResidentLoraFactors factors_;
+   std::uint32_t max_context_;
+diff --git a/src/families/qwen/vision/image_cache.cpp b/src/families/qwen/vision/image_cache.cpp
+index 962c0733..b319bde1 100644
+--- a/src/families/qwen/vision/image_cache.cpp
++++ b/src/families/qwen/vision/image_cache.cpp
+@@ -8,7 +8,7 @@
+ 
+ namespace gufo::models::qwen::vision {
+ 
+-std::shared_ptr<const core::Image> ImageCache::Get(
++std::shared_ptr<const ResizedImage> ImageCache::Get(
+     const std::shared_ptr<const std::vector<std::uint8_t>>& encoded,
+     tokenization::ChatMessage::ImageDetail detail) {
+   if (!encoded)
+@@ -33,7 +33,7 @@ std::shared_ptr<const core::Image> ImageCache::Get(
+   }
+   // Decode outside the lock so a new upload cannot block historical hits.
+   // A concurrent miss may duplicate work, but only one result is retained.
+-  auto image = std::make_shared<const core::Image>(
++  auto image = std::make_shared<const ResizedImage>(
+       ResizeImage(core::DecodeImage(*encoded), detail));
+   const auto pixels = image->pixels.capacity();
+   if (pixels > capacity_bytes_ ||
+diff --git a/src/families/qwen/vision/image_cache.hpp b/src/families/qwen/vision/image_cache.hpp
+index 52f67721..67db27ac 100644
+--- a/src/families/qwen/vision/image_cache.hpp
++++ b/src/families/qwen/vision/image_cache.hpp
+@@ -10,12 +10,13 @@
+ #include <vector>
+ 
+ #include "src/families/qwen/text/chat_template.hpp"
++#include "src/families/qwen/vision/prompt.hpp"
+ #include "src/formats/image/image.hpp"
+ 
+ namespace gufo::models::qwen::vision {
+ 
+ inline constexpr std::string_view kImagePreprocessingVersion =
+-    "qwen38-image-bicubic-rgb8-bf16-v1";
++    "qwen38-image-bicubic-rgb8-bf16-v2";
+ 
+ /// Backend-owned CPU preprocessing reuse, independent of continuation state.
+ /// Only the encoded bytes and the image detail affect the RGB pixels. The
+@@ -27,6 +28,11 @@ inline constexpr std::string_view kImagePreprocessingVersion =
+ class ImageCache {
+ public:
+   static constexpr std::size_t kDefaultCapacityBytes = 128 * 1024 * 1024;
++  /// For the 1M-token models. Every request walks all of its conversation's
++  /// images in order, so one over the budget misses on each of them, at tens
++  /// of milliseconds apiece, before every turn. This holds about 150 at
++  /// 1920x1080.
++  static constexpr std::size_t kLongContextCapacityBytes = 1024 * 1024 * 1024;
+   explicit ImageCache(std::size_t capacity_bytes = kDefaultCapacityBytes)
+       : capacity_bytes_(capacity_bytes) {}
+ 
+@@ -39,7 +45,7 @@ public:
+     std::size_t evictions{0};
+   };
+ 
+-  [[nodiscard]] std::shared_ptr<const core::Image> Get(
++  [[nodiscard]] std::shared_ptr<const ResizedImage> Get(
+       const std::shared_ptr<const std::vector<std::uint8_t>>& encoded,
+       tokenization::ChatMessage::ImageDetail detail);
+   [[nodiscard]] Stats GetStats() const;
+@@ -51,7 +57,7 @@ private:
+     // Exact comparison makes lookup-hash collisions harmless. Including these
+     // bytes in the budget bounds reuse even for poorly compressible uploads.
+     std::shared_ptr<const std::vector<std::uint8_t>> encoded;
+-    std::shared_ptr<const core::Image> image;
++    std::shared_ptr<const ResizedImage> image;
+   };
+ 
+   const std::size_t capacity_bytes_;
+diff --git a/src/families/qwen/vision/prompt.cpp b/src/families/qwen/vision/prompt.cpp
+index 246dc7bc..cbc48a40 100644
+--- a/src/families/qwen/vision/prompt.cpp
++++ b/src/families/qwen/vision/prompt.cpp
+@@ -118,15 +118,14 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
+ // equal, so it never collides with the same two frames sent as two images.
+ constexpr std::uint32_t kSecondFrameMark = 0xFFFFFFFF;
+ 
+-void HashImage(crypto::Sha256Hasher& identity, const ImageGrid& grid,
+-               const core::Image& pixels, const core::Image* second) {
+-  HashU32(identity, grid.offset);
+-  HashU32(identity, grid.height);
+-  HashU32(identity, grid.width);
+-  identity.Update(pixels.pixels);
+-  if (second != nullptr) {
++void HashImage(crypto::Sha256Hasher& identity, const PreparedImage& image) {
++  HashU32(identity, image.grid.offset);
++  HashU32(identity, image.grid.height);
++  HashU32(identity, image.grid.width);
++  identity.Update(image.pixels_digest);
++  if (image.second != nullptr) {
+     HashU32(identity, kSecondFrameMark);
+-    identity.Update(second->pixels);
++    identity.Update(image.second_digest);
+   }
+ }
+ 
+@@ -177,6 +176,13 @@ std::size_t LeadingSystemTokens(const tokenization::QwenTokenizer& tokenizer,
+ }
+ }  // namespace
+ 
++ResizedImage::ResizedImage(core::Image image)
++    : core::Image(std::move(image)), digest([this] {
++        crypto::Sha256Hasher hash;
++        hash.Update(pixels);
++        return hash.Finish();
++      }()) {}
++
+ std::array<std::int32_t, 3> RopeLayout::Position(std::uint32_t physical) const {
+   std::int64_t delta = 0;
+   for (const auto& image : images) {
+@@ -406,11 +412,11 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+           [&](const std::shared_ptr<const std::vector<std::uint8_t>>& bytes) {
+             return image_cache
+                        ? image_cache->Get(bytes, image.detail)
+-                       : std::make_shared<const core::Image>(ResizeImage(
++                       : std::make_shared<const ResizedImage>(ResizeImage(
+                              core::DecodeImage(*bytes), image.detail));
+           };
+       auto pixels = decode(image.bytes);
+-      std::shared_ptr<const core::Image> second;
++      std::shared_ptr<const ResizedImage> second;
+       if (image.second) {
+         second = decode(image.second);
+         if (second->width != pixels->width ||
+@@ -428,11 +434,15 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+                                   max_context == 0 ? 0 : max_context - 1,
+                                   "image tokens exceed model context");
+       }
+-      HashImage(identity, grid, *pixels, second.get());
+       prompt.tokens.insert(prompt.tokens.end(), count, kImageToken);
+       prompt.rope.images.push_back(grid);
+-      prompt.images.push_back(
+-          {std::move(pixels), grid, identity.Digest(), std::move(second)});
++      PreparedImage prepared{.pixels = pixels, .grid = grid, .second = second};
++      prepared.pixels_digest = pixels->digest;
++      if (second)
++        prepared.second_digest = second->digest;
++      HashImage(identity, prepared);
++      prepared.prefix_identity = identity.Digest();
++      prompt.images.push_back(std::move(prepared));
+       cursor = offsets[index++] + tokenization::kImagePad.size();
+     }
+   }
+@@ -490,10 +500,12 @@ std::optional<Prompt> Realign(const Prompt& prompt,
+     } else {
+       grid.offset = static_cast<std::uint32_t>(move(grid.offset));
+     }
+-    HashImage(identity, grid, *image.pixels, image.second.get());
++    auto moved = image;
++    moved.grid = grid;
++    HashImage(identity, moved);
++    moved.prefix_identity = identity.Digest();
+     out.rope.images.push_back(grid);
+-    out.images.push_back(
+-        {image.pixels, grid, identity.Digest(), image.second});
++    out.images.push_back(std::move(moved));
+   }
+   if (!out.images.empty()) {
+     const auto digest = identity.Finish();
+diff --git a/src/families/qwen/vision/prompt.hpp b/src/families/qwen/vision/prompt.hpp
+index 38bd2bcd..57a0073f 100644
+--- a/src/families/qwen/vision/prompt.hpp
++++ b/src/families/qwen/vision/prompt.hpp
+@@ -41,6 +41,13 @@ struct RopeLayout {
+   bool operator==(const RopeLayout&) const = default;
+ };
+ 
++/// Resized RGB8 with the SHA-256 of its pixels, which stands for them in
++/// prompt identities: a reused image is not hashed again on every request.
++struct ResizedImage : core::Image {
++  explicit ResizedImage(core::Image image);
++  std::array<std::uint8_t, 32> digest;
++};
++
+ struct PreparedImage {
+   /// Immutable resized RGB8 shared with CPU preprocessing reuse. Temporal
+   /// repetition happens on GPU; continuation snapshots do not retain pixels.
+@@ -51,6 +58,9 @@ struct PreparedImage {
+   /// the second temporal slot of each patch. Null for an image, whose pixels
+   /// fill both.
+   std::shared_ptr<const core::Image> second;
++  /// ResizedImage::digest of `pixels` and, for a pair, of `second`.
++  std::array<std::uint8_t, 32> pixels_digest{};
++  std::array<std::uint8_t, 32> second_digest{};
+ };
+ 
+ struct Prompt {
+@@ -61,8 +71,9 @@ struct Prompt {
+   std::size_t shared_prefix_tokens{0};
+   RopeLayout rope;
+   std::vector<PreparedImage> images;
+-  /// SHA-256 covers decoded pixels, grid placement, preprocessing version,
+-  /// and the model-specific encoder identity. Tokens remain a separate key.
++  /// SHA-256 covers digests of the decoded pixels, grid placement,
++  /// preprocessing version, and the model-specific encoder identity. Tokens
++  /// remain a separate key.
+   std::vector<std::uint8_t> cache_identity;
+   /// The encoder identity `cache_identity` starts with.
+   std::string encoder_identity;
+diff --git a/src/models/qwen/tests/vision_cache_test.cpp b/src/models/qwen/tests/vision_cache_test.cpp
+index 24fc184f..c5dd37c2 100644
+--- a/src/models/qwen/tests/vision_cache_test.cpp
++++ b/src/models/qwen/tests/vision_cache_test.cpp
+@@ -163,12 +163,13 @@ void TestPromptIdentities() {
+   const auto warm = prepare(&cache);
+   EqualPrompts(uncached, cold);
+   EqualPrompts(uncached, warm);
+-  // Independent Python hashlib fixture for the original v1 identity stream:
+-  // literal version + "encoder", LE32 grids (13,7,10)/(85,8,8), constant RGB.
++  // Independent Python hashlib fixture for the v2 identity stream: literal
++  // version + "encoder", then LE32 grids (13,7,10)/(85,8,8), each followed by
++  // the SHA-256 of its constant RGB.
+   const std::array<std::uint8_t, 32> golden{
+-      0x6b, 0x94, 0x89, 0x3a, 0xa0, 0xcc, 0x67, 0x94, 0x82, 0xf7, 0xb7,
+-      0xa6, 0x60, 0xf3, 0xf1, 0xa1, 0x8a, 0xaf, 0x7a, 0x69, 0xd2, 0x64,
+-      0x8b, 0x94, 0x29, 0x0b, 0xf9, 0x22, 0x6d, 0x41, 0xdb, 0x6b};
++      0x0c, 0xbe, 0x6e, 0x5f, 0xc8, 0xa6, 0x05, 0xc6, 0xb6, 0x6d, 0x78,
++      0xd9, 0xe0, 0x1e, 0x18, 0x2f, 0xf8, 0x3f, 0x26, 0x5a, 0x17, 0x86,
++      0xa7, 0x8c, 0x66, 0x82, 0x1e, 0x84, 0x74, 0xec, 0x08, 0xfe};
+   assert(std::ranges::equal(uncached.cache_identity, golden));
+   assert(cold.images[0].pixels == warm.images[0].pixels);
+   assert(warm.images[0].pixels->width == 320 &&
+diff --git a/tests/families/qwen/qwen4exp/image_context_test.cpp b/tests/families/qwen/qwen4exp/image_context_test.cpp
+index 5a963119..0571649b 100644
+--- a/tests/families/qwen/qwen4exp/image_context_test.cpp
++++ b/tests/families/qwen/qwen4exp/image_context_test.cpp
+@@ -1,6 +1,7 @@
+ // The image prompt context a TP2 peer receives: what rank 0 encodes, rank 1
+ // rebuilds exactly, and bytes that do not describe a consistent prompt are
+-// refused.
++// refused. And the preprocessing cache that spares a long conversation's
++// pictures being decoded again on every request.
+ 
+ #include "src/families/qwen/qwen4exp_engine/image_context.hpp"
+ 
+@@ -11,6 +12,9 @@
+ #include <string>
+ #include <vector>
+ 
++#include "src/families/qwen/vision/image_cache.hpp"
++#include "src/platform/crypto/sha256.hpp"
++
+ namespace qfn = gufo::models::qwen4exp;
+ namespace vision = gufo::models::qwen::vision;
+ 
+@@ -74,6 +78,38 @@ std::vector<std::uint8_t> WithU32(std::vector<std::uint8_t> bytes,
+   return bytes;
+ }
+ 
++/// A conversation of more pictures than the default budget holds misses on
++/// every one of them, every turn; the budget of the 1M-token models holds it.
++void RequireLongConversationReuse() {
++  constexpr std::uint32_t kSide = 1024;
++  constexpr std::size_t kImages =
++      vision::ImageCache::kDefaultCapacityBytes / (kSide * kSide * 3) + 1;
++  std::vector<std::shared_ptr<const std::vector<std::uint8_t>>> pictures;
++  for (std::size_t i = 0; i < kImages; ++i) {
++    const std::vector<std::uint8_t> rgba(std::size_t{kSide} * kSide * 4,
++                                         static_cast<std::uint8_t>(i));
++    pictures.push_back(std::make_shared<const std::vector<std::uint8_t>>(
++        gufo::core::EncodePngRgba(kSide, kSide, rgba)));
++  }
++  const auto hits = [&](std::size_t capacity) {
++    vision::ImageCache cache(capacity);
++    for (int turn = 0; turn < 2; ++turn) {
++      for (const auto& picture : pictures) {
++        const auto image = cache.Get(
++            picture, gufo::tokenization::ChatMessage::ImageDetail::kAuto);
++        gufo::crypto::Sha256Hasher hash;
++        hash.Update(image->pixels);
++        Require(image->digest == hash.Finish(), "the digest is the pixels'");
++      }
++    }
++    return cache.GetStats().hits;
++  };
++  Require(hits(vision::ImageCache::kDefaultCapacityBytes) == 0,
++          "the default budget keeps none of a longer conversation's pictures");
++  Require(hits(vision::ImageCache::kLongContextCapacityBytes) == kImages,
++          "the long-context budget decodes each picture once");
++}
++
+ }  // namespace
+ 
+ int main() {
+@@ -152,6 +188,7 @@ int main() {
+       refused = true;
+     }
+     Require(refused, "encoding refuses a context that is not a Qwen one");
++    RequireLongConversationReuse();
+   } catch (const std::exception& error) {
+     std::cerr << "FAIL: " << error.what() << '\n';
+     return 1;
