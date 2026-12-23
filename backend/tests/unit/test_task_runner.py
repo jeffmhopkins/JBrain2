@@ -453,9 +453,13 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
 class FakeCameras:
     def __init__(self) -> None:
         self.opened: list[tuple[str, float]] = []
+        self.closed: list[str] = []
 
     async def open_for_run(self, ctx, chat_id, seconds):  # type: ignore[no-untyped-def]
         self.opened.append((chat_id, seconds))
+
+    async def close_for_run(self, ctx, chat_id):  # type: ignore[no-untyped-def]
+        self.closed.append(chat_id)
 
 
 @pytest.mark.asyncio
@@ -471,9 +475,14 @@ async def test_a_task_with_cameras_on_switches_them_on_in_its_run_chat() -> None
     )
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert cameras.opened == [("sess-1", WINDOW_S)]
+    assert cameras.closed == ["sess-1"]
     off = _task(allowances=TaskAllowances(tools_off=("cameras",)))
     await runner.run(OWNER, off, trigger="manual")
     assert len(cameras.opened) == 1
+    # A late scheduled run loses its casts, not the cameras it never needed a card for.
+    late = datetime.now(UTC) - timedelta(seconds=WINDOW_S + 60)
+    await runner.run(OWNER, _allowing(next_run_at=late), trigger="schedule")
+    assert len(cameras.opened) == 2
 
 
 @pytest.mark.asyncio

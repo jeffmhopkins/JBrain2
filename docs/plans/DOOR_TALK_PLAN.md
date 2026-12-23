@@ -204,7 +204,9 @@ card above. Built (mock 8 in `../mocks/door-talk/mock.html`):
   microphone) and `PUT /api/cameras/chat/{chat}/{camera}`; switching off also takes back the
   microphone and speaker if this chat holds them.
 - A task whose Cameras group is on gets every camera switched on in its run's chat for the
-  run's window (`tasks.runner`, `RunCameraOpener`), so tasks behave as before.
+  run (`tasks.runner`, `RunCameraOpener`): from its start, late or not, until it ends (at most
+  `WINDOW_S`), so tasks behave as before. A switch the owner turns on mid-run stays. A task's
+  Cameras group is on unless the owner turns it off, as it was before this wave.
 - The PWA: *Cameras in this chat* and *Mic and speaker* in a jerv chat's Settings tab.
 
 Every chat that used to look through a camera without asking now asks once, on a card.

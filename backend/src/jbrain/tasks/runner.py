@@ -143,6 +143,8 @@ class RunCameras(Protocol):
 
     async def open_for_run(self, ctx: SessionContext, chat_id: str, seconds: float) -> None: ...
 
+    async def close_for_run(self, ctx: SessionContext, chat_id: str) -> None: ...
+
 
 @dataclass
 class LoopTurnExecutor:
@@ -367,6 +369,13 @@ class TaskRunner:
         an earlier task ran long) gets none: a morning routine that would cast at noon asks
         instead. The claim hands the runner the slot it claimed as `next_run_at`."""
         allow = task.allowances
+        # Before the late check: a look or move had no card before the chat switches, so a
+        # late run keeps them as it always had. The window closes when the run ends.
+        if self._cameras is not None and "cameras" not in allow.tools_off:
+            try:
+                await self._cameras.open_for_run(owner_ctx, chat_id, WINDOW_S)
+            except Exception:  # noqa: BLE001 — the run goes on; a look just asks
+                log.warning("task.camera_grant_failed", task_id=task.id, exc_info=True)
         slot = task.next_run_at
         late = slot is not None and (datetime.now(UTC) - slot).total_seconds() > WINDOW_S
         if trigger == "schedule" and late:
@@ -378,11 +387,6 @@ class TaskRunner:
                 await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
             except Exception:  # noqa: BLE001 — the run goes on; the tool just asks
                 log.warning("task.grant_failed", task_id=task.id, exc_info=True)
-        if self._cameras is not None and "cameras" not in allow.tools_off:
-            try:
-                await self._cameras.open_for_run(owner_ctx, chat_id, WINDOW_S)
-            except Exception:  # noqa: BLE001 — the run goes on; a look just asks
-                log.warning("task.camera_grant_failed", task_id=task.id, exc_info=True)
         if self._chat_search is None or not allow.search_chats or "chats" in allow.tools_off:
             return None
         try:
@@ -440,6 +444,13 @@ class TaskRunner:
                     await self._chat_search.stop(owner_ctx, session.id)
                 except Exception:  # noqa: BLE001 — the window still closes on its own
                     log.warning("task.chat_search_end_failed", task_id=task.id, exc_info=True)
+            # Likewise the cameras: a later turn in the run's chat (a relay, a continuation)
+            # asks again, as any chat does.
+            if self._cameras is not None:
+                try:
+                    await self._cameras.close_for_run(owner_ctx, session.id)
+                except Exception:  # noqa: BLE001 — the window still closes on its own
+                    log.warning("task.camera_close_failed", task_id=task.id, exc_info=True)
 
     async def _run_in(
         self,

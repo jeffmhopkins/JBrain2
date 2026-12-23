@@ -93,6 +93,19 @@ class ChatCameras:
                 rows.pop(chat_id, None)
             await store.upsert(ctx, CAMERA_CHAT_KEY, rows)
 
+    async def close_windows(self, store: CameraStore, ctx: SessionContext, chat_id: str) -> None:
+        """End every timed window in one chat, leaving a switch the owner turned on."""
+        async with self._write:
+            rows = await self._all(store, ctx)
+            chat = {c: u for c, u in rows.get(chat_id, {}).items() if u is None}
+            if chat == rows.get(chat_id, {}):
+                return
+            if chat:
+                rows[chat_id] = chat
+            else:
+                rows.pop(chat_id, None)
+            await store.upsert(ctx, CAMERA_CHAT_KEY, rows)
+
 
 class RunCameraOpener:
     """`tasks.runner.RunCameras`: a task whose Cameras group is on gets every camera
@@ -108,3 +121,6 @@ class RunCameraOpener:
             await self._switches.switch(
                 self._store(), ctx, chat_id, [c.id for c in cameras], on=True, seconds=seconds
             )
+
+    async def close_for_run(self, ctx: SessionContext, chat_id: str) -> None:
+        await self._switches.close_windows(self._store(), ctx, chat_id)

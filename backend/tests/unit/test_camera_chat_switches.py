@@ -216,6 +216,10 @@ async def test_a_task_run_gets_every_camera_for_its_window_only() -> None:
     sw = ChatCameras(clock=clock)
     await RunCameraOpener(lambda: store, sw).open_for_run(CTX, CHAT, 600)
     assert await sw.windows(store, CTX, CHAT) == {CAM.id: 1600.0, YARD: 1600.0}
+    await sw.switch(store, CTX, CHAT, [CAM.id], on=True)
+    await RunCameraOpener(lambda: store, sw).close_for_run(CTX, CHAT)
+    # The run's windows end; the switch the owner turned on mid-run stays.
+    assert await sw.windows(store, CTX, CHAT) == {CAM.id: None}
     empty = FakeSettingsStore()
     await RunCameraOpener(lambda: empty, sw).open_for_run(CTX, CHAT, 600)
     assert CAMERA_CHAT_KEY not in empty.values
