@@ -126,6 +126,10 @@ class NowUp:
     kind: str
 
 
+#: How many replaced live notices `handed_on` remembers: far more than are ever up at once.
+HANDED_KEPT = 64
+
+
 def sender_actor(sender: str) -> Actor:
     """Who a cast's sender is, in the camera Activity's words: a workflow is a task, the
     door's switch is the box's own motion, and a test or Ops cast was the owner's doing."""
@@ -157,6 +161,9 @@ class CastService:
         #: (notice, TV) pairs taken down one TV at a time: the notice stays open for the rest,
         #: so the record alone would still read them up. In memory like `_live`.
         self._ended: set[tuple[str, str]] = set()
+        #: Live notices another cast of ours took the place of on some TV, newest last: how a
+        #: door visit tells "handed on" from "taken off" (`cameras.door_cast`). In memory.
+        self._handed: dict[str, str] = {}
 
     async def tvs(self) -> dict[str, Any]:
         return await self.screens.list()
@@ -397,12 +404,19 @@ class CastService:
             if nid == keep or not (tvs & set(up.casts)):
                 continue
             left = {k: v for k, v in up.casts.items() if k not in tvs}
+            self._handed[nid] = keep
             if left:
                 self._live[nid] = dc_replace(up, casts=left)
             else:
                 del self._live[nid]
                 emptied.append(nid)
+        while len(self._handed) > HANDED_KEPT:
+            del self._handed[next(iter(self._handed))]
         return emptied
+
+    def handed_on(self, notice_id: str) -> bool:
+        """Whether another of our casts took this live one's place on a TV."""
+        return notice_id in self._handed
 
     def live_now(self, now: datetime | None = None) -> list[LiveUp]:
         """The live pictures still within their time, newest first. One the owner took down,

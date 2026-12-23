@@ -380,8 +380,13 @@ export function DetectionPage({
     }
   }
 
-  function patch(p: Partial<DetectionSettings>) {
-    if (shown.current) void save({ ...shown.current, ...p });
+  /** A change on top of what is shown now; a function reads that, so two quick taps
+   *  each build on the other rather than on the render they were drawn from. */
+  function patch(
+    p: Partial<DetectionSettings> | ((now: DetectionSettings) => Partial<DetectionSettings>),
+  ) {
+    const now = shown.current;
+    if (now) void save({ ...now, ...(typeof p === "function" ? p(now) : p) });
   }
 
   // The slider saves once it settles, not on every step of a drag, and then only its own
@@ -782,15 +787,22 @@ function DoorCast({
   onPatch,
 }: {
   settings: DetectionSettings;
-  onPatch: (p: Partial<DetectionSettings>) => void;
+  onPatch: (
+    p: Partial<DetectionSettings> | ((now: DetectionSettings) => Partial<DetectionSettings>),
+  ) => void;
 }) {
   const [tvs, setTvs] = useState<CastTv[] | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   useEffect(() => {
     let live = true;
     api
       .castTvs()
       .then((out) => live && setTvs(out.tvs))
-      .catch(() => live && setTvs([]));
+      .catch(() => {
+        if (!live) return;
+        setTvs([]);
+        setUnreachable(true);
+      });
     return () => {
       live = false;
     };
@@ -801,12 +813,18 @@ function DoorCast({
     ...(tvs ?? []).map((t) => ({ id: t.id, name: t.name, away: false })),
     ...s.cast_tvs
       .filter((id) => tvs !== null && !tvs.some((t) => t.id === id))
-      .map((id) => ({ id, name: "A TV not on the network", away: true })),
+      .map((id) => ({
+        id,
+        name: unreachable ? "A TV picked before" : "A TV not on the network",
+        away: true,
+      })),
   ];
   function toggle(id: string) {
-    onPatch({
-      cast_tvs: picked.has(id) ? s.cast_tvs.filter((t) => t !== id) : [...s.cast_tvs, id],
-    });
+    onPatch((now) => ({
+      cast_tvs: now.cast_tvs.includes(id)
+        ? now.cast_tvs.filter((t) => t !== id)
+        : [...now.cast_tvs, id],
+    }));
   }
   return (
     <>
@@ -839,7 +857,9 @@ function DoorCast({
           </div>
         ) : rows.length === 0 ? (
           <div className="mo-row mo-note-row">
-            <span className="mo-row-s">No TVs found on the network.</span>
+            <span className="mo-row-s">
+              {unreachable ? "Couldn't reach the TVs right now." : "No TVs found on the network."}
+            </span>
           </div>
         ) : (
           rows.map((t) => {
@@ -857,7 +877,13 @@ function DoorCast({
                 </span>
                 <span className="cam-grow">
                   <span className="mo-row-t">{t.name}</span>
-                  {t.away && <span className="mo-row-s">Picked before; not seen now</span>}
+                  {t.away && (
+                    <span className="mo-row-s">
+                      {unreachable
+                        ? "Couldn't reach the TVs to check"
+                        : "Picked before; not seen now"}
+                    </span>
+                  )}
                 </span>
               </button>
             );

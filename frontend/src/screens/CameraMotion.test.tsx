@@ -186,6 +186,24 @@ describe("the detection settings page", () => {
     );
   });
 
+  it("says when the TVs can't be reached, and still lets a picked one go", async () => {
+    vi.mocked(api.castTvs).mockRejectedValueOnce(new Error("no sidecar"));
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, cast_tvs: ["tv-a"] },
+      has_webhook: false,
+    });
+    detection();
+    expect(await screen.findByText("Couldn't reach the TVs to check")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /A TV picked before/ }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ cast_tvs: [] }),
+    );
+    expect(screen.getByText("Couldn't reach the TVs right now.")).toBeTruthy();
+  });
+
   it("puts a setting back when the box refuses it", async () => {
     vi.mocked(api.saveMotionSettings).mockRejectedValueOnce(new Error("down"));
     const { onNotice } = detection();

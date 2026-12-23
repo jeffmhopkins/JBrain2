@@ -35,6 +35,7 @@ import structlog
 from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.motion_rules import DetectionSettings, Verdict
+from jbrain.cast.screens import UP
 from jbrain.cast.service import CastRefused, CastView, LiveUp
 from jbrain.db.session import SessionContext
 
@@ -67,6 +68,8 @@ class LiveCasts(Protocol):
     ) -> dict[str, bool] | None: ...
 
     def live_now(self, now: datetime | None = None) -> list[LiveUp]: ...
+
+    def handed_on(self, notice_id: str) -> bool: ...
 
 
 @dataclass
@@ -180,11 +183,11 @@ class DoorCast:
                 # The cast's own Activity row is written only once something was cast.
                 await self._note(ctx, camera, "refused", False, f"Not cast: {exc.reason}")
                 return
-            if not any(t.cast_id and t.outcome in ("shown", "woke") for t in view.tvs):
+            if not any(t.cast_id and t.outcome in UP for t in view.tvs):
                 return
             visit.notice_id = view.id
             started = self._clock()
-            why = await self._hold(visit, view.id, camera.id)
+            why = await self._hold(visit, view.id)
             if why is not None:
                 ran = _mins((self._clock() - started).total_seconds())
                 await self._note(ctx, camera, "off", True, f"Off the TV after {ran}: {why}")
@@ -205,19 +208,18 @@ class DoorCast:
             tv_ids=tv_ids,
         )
 
-    async def _hold(self, visit: _Visit, notice_id: str, camera_id: str) -> str | None:
+    async def _hold(self, visit: _Visit, notice_id: str) -> str | None:
         """Keep it up while the person is seen; why it came off, or None when it was handed
         on (more time from the Cameras screen, or jerv's own cast over it) and is not off."""
         until: datetime | None = None
         while True:
             await self._sleep(POLL_S)
             now = self._clock()
-            live = self._casts.live_now(now)
-            up = next((v for v in live if v.notice_id == notice_id), None)
+            up = next((v for v in self._casts.live_now(now) if v.notice_id == notice_id), None)
             if up is None:
                 if until is not None and now >= until:
                     return "its 3 minutes were up"
-                if any(v.camera_id == camera_id for v in live):
+                if self._casts.handed_on(notice_id):
                     return None
                 return "taken off by hand"
             until = up.until

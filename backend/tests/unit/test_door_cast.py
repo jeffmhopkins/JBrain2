@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace as dc_replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -48,6 +49,7 @@ class FakeCasts:
         self.sent: list[dict[str, Any]] = []
         self.stopped: list[str] = []
         self.up: dict[str, LiveUp] = {}
+        self.handed: set[str] = set()
         self.outcome = "shown"
         self.refuse: str | None = None
         self.boom = False
@@ -83,6 +85,9 @@ class FakeCasts:
         self.stopped.append(notice_id)
         self.up.pop(notice_id, None)
         return {}
+
+    def handed_on(self, notice_id: str) -> bool:
+        return notice_id in self.handed
 
     def live_now(self, now: datetime | None = None) -> list[LiveUp]:
         at = now or self.clock()
@@ -314,8 +319,9 @@ async def test_handed_on_by_hand_or_by_jerv_is_not_called_off() -> None:
     def more_time() -> None:
         rig.door.on_hit(CTX, PORCH, ON, hit("logged"), None)
         if rig.now == NOW + timedelta(seconds=4):
-            old = rig.casts.up.pop("n1")
-            rig.casts.up["n9"] = LiveUp(**{**old.__dict__, "notice_id": "n9"})
+            # Mid-recast: the old record is gone and the new one not listed yet.
+            rig.casts.up.pop("n1")
+            rig.casts.handed.add("n1")
 
     rig.tick = more_time
     rig.door.on_hit(CTX, PORCH, ON, hit(), None)
@@ -347,3 +353,15 @@ async def test_the_owner_giving_the_door_more_time_is_the_owners_row() -> None:
     await svc._log_live(_view(up, "motion"), "porch", "Porch", 300, extend=True, actor="owner")
     (row,) = activity.entries
     assert (row.actor, row.action) == ("owner", "extend")
+
+
+def test_the_service_remembers_which_live_casts_were_handed_on() -> None:
+    svc = CastService(None, None, _Sidecar())  # type: ignore[arg-type]
+    up = LiveUp("n1", "porch", "Porch", "motion", NOW, {"a": "c1", "b": "c2"}, {})
+    svc._live["n1"] = up
+    assert svc._forget_live({"a"}, "n2") == [] and svc.handed_on("n1")
+    assert not svc.handed_on("n2")
+    for i in range(70):
+        svc._live[f"x{i}"] = dc_replace(up, notice_id=f"x{i}", casts={"z": "c"})
+        svc._forget_live({"z"}, f"y{i}")
+    assert not svc.handed_on("n1") and svc.handed_on("x69")
