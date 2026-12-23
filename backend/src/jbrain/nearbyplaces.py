@@ -1,10 +1,10 @@
 """Nearby businesses and amenities from OpenStreetMap, for jerv's `nearby_places`.
 
 The owner chose this source on 2026-12-23 ("OpenStreetMap, coarse area only"): the box
-asks a public Overpass server for everything of one kind inside a search square snapped
-outward to a fixed 0.05-degree grid, then ranks the answer by distance on the box. Every
-position inside the same run of grid cells sends the identical request, so what leaves
-the box says only which few-kilometre squares are being searched, never the fix itself.
+asks a public Overpass server for everything of one kind inside a square of whole cells of
+a fixed 0.05-degree grid, centred on the fix's own cell, then ranks the answer by distance
+on the box. Every position inside one cell sends the identical request for a given radius,
+so what leaves the box says only which cell (about 5 km) the owner is in.
 
 A kind the owner names ("gas station", "coffee") maps to OpenStreetMap tags here. Any
 other words are searched as a name ("Wawa", "Publix"), within the same square.
@@ -136,21 +136,20 @@ def resolve_kind(query: str) -> str | None:
 
 
 def search_area(lat: float, lon: float, radius_m: float) -> SearchArea:
-    """The square around the fix that covers `radius_m`, widened to whole grid cells."""
-    dlat = radius_m / _M_PER_DEG
-    dlon = radius_m / (_M_PER_DEG * max(math.cos(math.radians(lat)), 0.01))
-
-    def down(v: float) -> float:
-        return round(math.floor(v / GRID_DEG) * GRID_DEG, 6)
-
-    def up(v: float) -> float:
-        return round(math.ceil(v / GRID_DEG) * GRID_DEG, 6)
-
+    """The fix's own grid cell widened by whole cells on every side, enough to cover
+    `radius_m` from anywhere inside it. Built from the cell, never the fix, so asking
+    with several radii can't be combined to place the owner more finely than the cell."""
+    row, col = math.floor(lat / GRID_DEG), math.floor(lon / GRID_DEG)
+    cell_lat_m = GRID_DEG * _M_PER_DEG
+    # The cell's narrowest edge is at the latitude nearer a pole.
+    edge = max(abs(row), abs(row + 1)) * GRID_DEG
+    cell_lon_m = cell_lat_m * max(math.cos(math.radians(min(edge, 89.0))), 0.01)
+    rows, cols = math.ceil(radius_m / cell_lat_m), math.ceil(radius_m / cell_lon_m)
     return SearchArea(
-        south=max(down(lat - dlat), -90.0),
-        west=max(down(lon - dlon), -180.0),
-        north=min(up(lat + dlat), 90.0),
-        east=min(up(lon + dlon), 180.0),
+        south=max(round((row - rows) * GRID_DEG, 6), -90.0),
+        west=max(round((col - cols) * GRID_DEG, 6), -180.0),
+        north=min(round((row + 1 + rows) * GRID_DEG, 6), 90.0),
+        east=min(round((col + 1 + cols) * GRID_DEG, 6), 180.0),
     )
 
 
@@ -159,6 +158,7 @@ def clean_name(value: str) -> str:
     a few marks, with no digits, so no coordinate can ride a name search. Empty if
     nothing is left."""
     kept = re.sub(r"[^\w '&.-]|\d|_", "", value, flags=re.UNICODE)
+    kept = "".join(c for c in kept if not c.isnumeric())
     words = [w for w in kept.split() if any(c.isalpha() for c in w)]
     return " ".join(words)[:_MAX_NAME].strip()
 
@@ -203,10 +203,21 @@ def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> str:
     return _COMPASS[int((deg + 22.5) // 45) % 8]
 
 
+_MAX_FIELD = 80
+
+
+def _text(value: str | None) -> str | None:
+    """A tag as one short line: anyone can edit OSM, so a name can't add lines of its own."""
+    if not value:
+        return None
+    flat = " ".join(value.split())
+    return flat[:_MAX_FIELD] or None
+
+
 def _address(tags: dict[str, str]) -> str | None:
     street = " ".join(p for p in (tags.get("addr:housenumber"), tags.get("addr:street")) if p)
     parts = [p for p in (street, tags.get("addr:city")) if p]
-    return ", ".join(parts) or None
+    return _text(", ".join(parts))
 
 
 def _kind_label(tags: dict[str, str]) -> str | None:
@@ -236,17 +247,17 @@ def rank(
         d = haversine_m(lat, lon, plat, plon)
         if d > radius_m:
             continue
-        name = tags.get("name") or tags.get("brand") or tags.get("operator")
+        name = _text(tags.get("name") or tags.get("brand") or tags.get("operator"))
         out.append(
             Place(
                 name=name or "(unnamed)",
-                kind=_kind_label(tags),
+                kind=_text(_kind_label(tags)),
                 latitude=float(plat),
                 longitude=float(plon),
                 distance_m=d,
                 bearing=bearing(lat, lon, plat, plon),
                 address=_address(tags),
-                opening_hours=tags.get("opening_hours"),
+                opening_hours=_text(tags.get("opening_hours")),
             )
         )
     out.sort(key=lambda p: p.distance_m)

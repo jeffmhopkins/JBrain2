@@ -50,7 +50,7 @@ from jbrain.agent.contracts import (
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
 from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
-from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position
+from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position, guarded
 from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
@@ -1974,6 +1974,10 @@ class AgentLoop:
         live_q: asyncio.Queue[tuple[int, int, str | None, str | None] | ChatEvent | None] = (
             asyncio.Queue()
         )
+        if tree is not None and here is not None and tree.guard_here is None:
+            # The turn's helpers run with no position; the gate still checks their calls
+            # against the root's fix (agent/position_gate.py).
+            tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
             scopes=scopes,
@@ -2837,6 +2841,10 @@ class AgentLoop:
         tools = self._registry.schemas_for(scopes, tools_allow, extra_tools, hidden)
         allowed = self._registry.allowed_names(scopes, tools_allow, extra_tools, hidden)
         messages: list[LlmMessage] = list(conversation)
+        if tree is not None and here is not None and tree.guard_here is None:
+            # The turn's helpers run with no position; the gate still checks their calls
+            # against the root's fix (agent/position_gate.py).
+            tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
             scopes=scopes,
@@ -3190,7 +3198,7 @@ class AgentLoop:
             log.warning("agent.tool_refused", tool=call.name)
             self._log_call(call, ok=False, duration_ms=0, result_chars=0)
             return _Dispatched(err, (), None, (), None, None)
-        if call.name in EGRESS_TOOLS and carries_position(call.arguments, tool_ctx.here):
+        if call.name in EGRESS_TOOLS and carries_position(call.arguments, guarded(tool_ctx)):
             # The owner's fix never leaves the box in a query, however the model got there
             # (agent/position_gate.py).
             log.warning("agent.tool_refused_position", tool=call.name)

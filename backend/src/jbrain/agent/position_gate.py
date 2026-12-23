@@ -11,6 +11,7 @@ runs. One decimal (about 11 km) is city level, which the tools already share.
 
 import json
 import re
+from typing import Any
 from urllib.parse import unquote
 
 # Tools whose arguments leave the box, as a query, an address, code with network access,
@@ -56,6 +57,15 @@ REFUSAL = (
     " box. For places near the owner use nearby_places; otherwise search by the city name"
     " from current_location."
 )
+
+
+def guarded(ctx: Any) -> tuple[float, float] | None:
+    """The fix a call is checked against: the turn's own, else its tree root's."""
+    here = getattr(ctx, "here", None)
+    if here is not None:
+        return here
+    tree = getattr(ctx, "tree", None)
+    return getattr(tree, "guard_here", None) if tree is not None else None
 
 
 def _numbers(text: str) -> list[float]:

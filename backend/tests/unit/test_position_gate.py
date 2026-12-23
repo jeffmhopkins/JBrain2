@@ -30,3 +30,17 @@ def test_no_fix_means_nothing_to_guard() -> None:
 def test_the_web_tools_are_guarded() -> None:
     assert {"web_search", "web_fetch", "browse", "run_python", "spawn_subagent"} <= EGRESS_TOOLS
     assert {"nearby_places", "weather", "desktop", "jcontrol"} <= EGRESS_TOOLS
+
+
+def test_a_helper_is_checked_against_the_roots_fix() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.agent.position_gate import guarded
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.guard_here = HERE
+    helper = SimpleNamespace(here=None, tree=tree)
+    assert guarded(helper) == HERE
+    assert guarded(SimpleNamespace(here=(1.0, 2.0), tree=tree)) == (1.0, 2.0)
+    assert guarded(SimpleNamespace(here=None, tree=None)) is None
