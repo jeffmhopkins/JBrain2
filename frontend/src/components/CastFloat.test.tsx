@@ -103,6 +103,21 @@ describe("CastFloat", () => {
     expect(screen.queryByRole("button", { name: /^Casting to/ })).toBeNull();
   });
 
+  it("gives a row its Stop back when the stop never reached the box", async () => {
+    castNow.mockResolvedValue([row()]);
+    castStop.mockRejectedValueOnce(new Error("offline"));
+    render(<CastFloat />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
+    await settle();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop Starbase pad cam on Parents" }));
+    });
+    expect(castStop).toHaveBeenCalledWith("n1", ["parents"]);
+    expect(
+      screen.getByRole("button", { name: "Stop Starbase pad cam on Parents" }),
+    ).toBeInTheDocument();
+  });
+
   it("closes on Escape and on the scrim", async () => {
     castNow.mockResolvedValue([row()]);
     const { container } = render(<CastFloat />);

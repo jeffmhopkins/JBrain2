@@ -855,3 +855,19 @@ def test_now_reads_a_live_camera_as_live(box: Box) -> None:
     )
     (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
     assert (row["notice_id"], row["kind"], row["title"]) == (view.id, "live", "Porch · live")
+
+
+def test_stopping_every_tv_one_by_one_closes_the_notice(box: Box) -> None:
+    """The floating button always stops by TV; off every TV it reached, the notice is closed
+    in the record too, so Sent stops offering Take it down and a restart can't bring it back."""
+    notice = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE, OFF, NETFLIX], "title": "Bed time"})
+        .json()
+    )
+    box.as_owner().post(f"/api/cast/{notice['id']}/stop", json={"tv_ids": [IDLE]})
+    assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is None
+    box.as_owner().post(f"/api/cast/{notice['id']}/stop", json={"tv_ids": [OFF]})
+    assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is not None
+    box.client.app.state.cast_notices._ended.clear()  # type: ignore[attr-defined]
+    assert box.as_owner().get("/api/cast/now").json()["casts"] == []

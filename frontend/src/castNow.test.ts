@@ -24,7 +24,6 @@ describe("showing", () => {
       row(),
       row({ tv_id: "a", on_screen: "cast-1" }),
       row({ tv_id: "b", on_screen: "unknown" }),
-      row({ tv_id: "c", on_screen: null }),
       row({ tv_id: "d", ended_at: new Date(T0).toISOString() }),
       row({ tv_id: "e", until: new Date(T0 - 1).toISOString() }),
     ];

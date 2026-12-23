@@ -482,6 +482,11 @@ class CastService:
         if tv_ids is not None:
             # Quit or taken over since, it is no longer ours on that TV either way.
             self._ended.update((notice_id, t) for t in stopped)
+            # Stopped TV by TV off every TV it reached: closed, as one stop of them all would.
+            if all((notice_id, t.tv_id) in self._ended for t in view.tvs if t.cast_id):
+                self._live.pop(notice_id, None)
+                await self._mark_stopped(notice_id)
+                return stopped
             up = self._live.get(notice_id)
             if up is not None:
                 left = {k: v for k, v in up.casts.items() if k not in tv_ids}
@@ -508,13 +513,13 @@ class CastService:
                         FROM app.cast_notice n
                         JOIN app.cast_notice_tv t ON t.notice_id = n.id
                         WHERE t.cast_id IS NOT NULL AND t.outcome IN ('shown', 'woke')
-                        ORDER BY t.tv_id, n.created_at DESC
+                        ORDER BY t.tv_id, n.created_at DESC, n.id DESC
                         """
                     )
                 )
             ).all()
         at = datetime.now(UTC)
-        live = {k for k, v in self._live.items() if v.until > at}
+        live = {(k, tv) for k, v in self._live.items() if v.until > at for tv in v.casts}
         out = [
             NowUp(
                 notice_id=str(r.id),
@@ -524,7 +529,7 @@ class CastService:
                 title=r.title,
                 started_at=r.created_at,
                 until=r.until,
-                kind="live" if str(r.id) in live else "cast",
+                kind="live" if (str(r.id), r.tv_id) in live else "cast",
             )
             for r in rows
             if r.stopped_at is None and r.until > at and (str(r.id), r.tv_id) not in self._ended

@@ -1048,7 +1048,7 @@ export function App() {
           surface. Absent when there's no usable fix (the toast renders nothing). */}
       <PresenceToast key={session.principal.principal_id} onOpen={() => openCard("location")} />
 
-      <CastFloat />
+      {isOwner ? <CastFloat /> : null}
     </div>
   );
 }

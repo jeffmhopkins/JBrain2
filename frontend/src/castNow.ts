@@ -7,10 +7,11 @@ import { senderLabel } from "./cast";
 /** Inside this much time left, the row counts down instead of naming the time it comes down. */
 const COUNTDOWN_UNDER_MS = 5 * 60_000;
 
-/** The rows still worth showing: the box has not seen the cast leave the TV. A TV it can't
- *  reach stays listed, since the cast may well still be up there. */
+/** The rows still worth showing: the box has not seen the cast leave the TV (it stamps
+ *  `ended_at` when it does) and its time is not up. A TV it can't reach stays listed, since
+ *  the cast may well still be up there. */
 export function showing(rows: readonly CastNow[], now = Date.now()): CastNow[] {
-  return rows.filter((r) => r.on_screen !== null && !r.ended_at && Date.parse(r.until) > now);
+  return rows.filter((r) => !r.ended_at && Date.parse(r.until) > now);
 }
 
 /** Who put it up, under its title: the owner's own screens by name, anyone else by theirs. */

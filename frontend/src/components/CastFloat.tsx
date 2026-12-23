@@ -40,6 +40,10 @@ export function CastFloat(): ReactNode {
   }, []);
 
   const visible = showing(rows, now);
+  // The last cast ended with the panel open: the panel goes with the button.
+  useEffect(() => {
+    if (visible.length === 0) setOpen(false);
+  }, [visible.length]);
   const delay = open ? OPEN_POLL_MS : visible.length ? SHOWING_POLL_MS : IDLE_POLL_MS;
   useEffect(() => {
     if (!foreground) return;
@@ -79,15 +83,16 @@ export function CastFloat(): ReactNode {
   const stop = async (stops: Map<string, string[]>) => {
     const keys = [...stops].flatMap(([id, tvs]) => tvs.map((tv) => `${id}:${tv}`));
     setStopping((s) => new Set([...s, ...keys]));
-    await Promise.allSettled([...stops].map(([id, tvs]) => api.castStop(id, tvs)));
+    const out = await Promise.allSettled([...stops].map(([id, tvs]) => api.castStop(id, tvs)));
+    // A stop that never reached the box gives the row its Stop back to try again.
+    const failed = [...stops]
+      .filter((_, i) => out[i]?.status === "rejected")
+      .flatMap(([id, tvs]) => tvs.map((tv) => `${id}:${tv}`));
+    if (failed.length) setStopping((s) => new Set([...s].filter((k) => !failed.includes(k))));
     await load();
   };
 
-  if (visible.length === 0) {
-    // The last cast ended with the panel open: the panel goes with the button.
-    if (open) setOpen(false);
-    return null;
-  }
+  if (visible.length === 0) return null;
 
   const tvs = tvsWords(visible.length);
   return (
