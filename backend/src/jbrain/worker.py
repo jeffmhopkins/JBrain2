@@ -600,6 +600,9 @@ async def _run_jobs(
                 # themselves (settings_store GROWBOT_PRIORITY_KEY); it lapses minutes after
                 # the creature's last turn, and the paused work then runs.
                 held = held or await settings.growbot_awake(queue.SYSTEM_CTX)
+            with contextlib.suppress(Exception):
+                # So does a talk on the owner's watch (settings_store VOICE_AWAKE_UNTIL_KEY).
+                held = held or await settings.voice_awake(queue.SYSTEM_CTX)
         # Run the scheduler tick on its own cadence: claim due schedules and
         # enqueue their bound pipelines (workflow/scheduler.py). Cheap when idle
         # (a single indexed due-query) and rides the same loop as the job claim,

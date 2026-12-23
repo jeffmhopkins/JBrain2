@@ -393,6 +393,12 @@ CHAT_RETENTION_DEFAULT_KEY = "chat_retention_default"
 CHAT_RETENTION_DEFAULT = (90, "archive")
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
 GROWBOT_AWAKE_S = 180.0
+# A talk on the owner's watch holds the worker the same way (docs/plans/WATCH_APP_PLAN.md W1):
+# `api/watch_talk.py` stamps VOICE_AWAKE_UNTIL_KEY on each turn and clears it when the talk
+# ends, so jerv light's spoken turn has the GPU to itself. Shorter than GrowBot's: a talk is
+# over after half a minute of quiet, and a talk that ends without saying so lapses soon after.
+VOICE_AWAKE_UNTIL_KEY = "voice_awake_until"
+VOICE_AWAKE_S = 60.0
 # Whether Jerv may use JControl at all (owner, 2026-12-08: "keep it paired but disable tool
 # access"). Pairings live in the jcontrol sidecar and survive it being off. Absent is on;
 # only an explicit `true` keeps it on once set, so a junk value reads as off.
@@ -1282,6 +1288,20 @@ class SqlSettingsStore:
         await self.upsert(
             ctx, GROWBOT_AWAKE_UNTIL_KEY, (time.time() if now is None else now) + GROWBOT_AWAKE_S
         )
+
+    async def voice_awake(self, ctx: SessionContext, now: float | None = None) -> bool:
+        """Whether a talk on the watch is going on now (its last stamp has not run out)."""
+        until = await self.get(ctx, VOICE_AWAKE_UNTIL_KEY, 0)
+        if not isinstance(until, int | float) or isinstance(until, bool):
+            return False
+        return until > (time.time() if now is None else now)
+
+    async def mark_voice_awake(
+        self, ctx: SessionContext, now: float | None = None, *, awake: bool = True
+    ) -> None:
+        """Stamp a talk as going on for the next VOICE_AWAKE_S, or (`awake=False`) as over."""
+        until = ((time.time() if now is None else now) + VOICE_AWAKE_S) if awake else 0
+        await self.upsert(ctx, VOICE_AWAKE_UNTIL_KEY, until)
 
     async def notify_replies(self, ctx: SessionContext) -> bool:
         """Whether "jerv answered" notifications go to the phone. On until the owner turns

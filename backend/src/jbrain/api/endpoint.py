@@ -2343,6 +2343,9 @@ async def _panel_speech(
 #: The same synthesis for a stored answer the desk panel asks to hear again (Listen, 0.0.21,
 #: `panel_convo.speech`): one voice path for a reply and its replay.
 panel_speech = _panel_speech
+#: The same hearing and speaking for the watch's talk (`watch_talk`), which sends and plays the
+#: panel's 16 kHz s16le.
+panel_transcribe = _panel_transcribe
 
 
 # ---- Jerv on the owner's desk panel (firmware-c6, 0.0.10) --------------------------------
@@ -2608,8 +2611,7 @@ def _agent_stream(
     store = cast(SqlSettingsStore, request.app.state.settings_store)
 
     async def transcribe() -> str:
-        heard, _ctx = await _panel_transcribe(settings, audio)
-        return heard
+        return await _panel_transcribe(settings, audio)
 
     async def start(heard: str) -> panel_agent.Started:
         return await panel_agent.start_turn(request, principal, agent, heard, fresh=fresh)

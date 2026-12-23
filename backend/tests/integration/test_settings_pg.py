@@ -647,6 +647,23 @@ async def test_a_talking_creature_holds_the_worker_until_it_lapses_or_is_turned_
         assert await store.growbot_awake(OWNER, now=0.0) is False
 
 
+async def test_a_talk_on_the_watch_holds_the_worker_until_it_ends_or_lapses(
+    maker: async_sessionmaker[AsyncSession],
+) -> None:
+    from jbrain.settings_store import VOICE_AWAKE_S, VOICE_AWAKE_UNTIL_KEY
+
+    store = SqlSettingsStore(maker)
+    assert await store.voice_awake(OWNER) is False  # never stamped
+    await store.mark_voice_awake(OWNER, now=1000.0)
+    assert await store.voice_awake(OWNER, now=1000.0 + VOICE_AWAKE_S - 1) is True
+    assert await store.voice_awake(OWNER, now=1000.0 + VOICE_AWAKE_S + 1) is False
+    await store.mark_voice_awake(OWNER, now=1000.0, awake=False)
+    assert await store.voice_awake(OWNER, now=1000.0) is False
+    for junk in ("soon", True, None):
+        await store.upsert(OWNER, VOICE_AWAKE_UNTIL_KEY, junk)
+        assert await store.voice_awake(OWNER, now=0.0) is False
+
+
 async def test_the_owners_compaction_levels_round_trip_and_junk_keeps_the_default(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:

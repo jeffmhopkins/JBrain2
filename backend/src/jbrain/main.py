@@ -204,6 +204,7 @@ from jbrain.api import (
     sessions,
     tiles,
     videos,
+    watch_talk,
     wiki,
 )
 from jbrain.api import (
@@ -3107,6 +3108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(endpoint_api.router, prefix="/api")
     # The desk panel's reach into the real agents: the owner's switch and the siblings list.
     app.include_router(panel_agent.router, prefix="/api")
+    app.include_router(watch_talk.router, prefix="/api")
     # Its conversation switcher (0.0.15): Recent, switch, and a switched thread's last words.
     app.include_router(panel_convo.router, prefix="/api")
     # Its voice post with the twins' panels (0.0.16): a thread, play, played, send.

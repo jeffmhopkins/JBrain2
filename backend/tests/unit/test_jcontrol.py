@@ -815,7 +815,7 @@ def test_the_chat_lets_a_vision_route_see_tool_pictures() -> None:
 
     source = inspect.getsource(api_agent)
     at = source.index("loop.see_tool_images(can_see_images)")
-    assert 'can_see_images = await router.supports_vision("agent.turn"' in source[at - 400 : at]
+    assert "can_see_images = await router.supports_vision(task" in source[at - 400 : at]
 
 
 # ---- acting (J2): read and write, on a screenshot, with its guards ----
