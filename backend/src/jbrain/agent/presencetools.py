@@ -35,6 +35,7 @@ from jbrain.nearbyplaces import (
     MAX_RADIUS_M,
     OverpassClient,
     Place,
+    clean_name,
     overpass_query,
     rank,
     resolve_kind,
@@ -187,6 +188,12 @@ def build_presence_handlers(
         radius = _clamp(arguments.get("radius_m"), DEFAULT_RADIUS_M, 200.0, MAX_RADIUS_M)
         limit = int(_clamp(arguments.get("limit"), _DEFAULT_LIMIT, 1, _MAX_LIMIT))
         kind = resolve_kind(query)
+        if kind is None and not clean_name(query):
+            return ToolOutput(
+                'Say what to look for as words, a kind such as "gas station" or a business'
+                " name, never coordinates.",
+                result_brief="no usable query",
+            )
         elements = await overpass.elements(
             overpass_query(search_area(lat, lon, radius), kind, query)
         )

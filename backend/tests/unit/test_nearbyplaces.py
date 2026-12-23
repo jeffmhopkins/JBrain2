@@ -13,6 +13,7 @@ from jbrain.nearbyplaces import (
     GRID_DEG,
     OverpassClient,
     bearing,
+    clean_name,
     overpass_query,
     rank,
     resolve_kind,
@@ -46,10 +47,12 @@ def test_nearby_positions_send_the_same_request() -> None:
     assert "35.2271" not in q1 and "80.843" not in q1
 
 
-def test_a_name_query_is_escaped() -> None:
-    q = overpass_query(search_area(*HERE, 1000), None, 'Wa"wa"]; out; (')
-    assert '"Wawa' in q
-    assert "]; out;" not in q.split("nwr", 1)[1].split("];out", 1)[0].replace("][", "")
+def test_a_name_query_keeps_only_letters() -> None:
+    q = overpass_query(search_area(*HERE, 1000), None, 'Wa"wa"]; out; ( St. 35.2271 -80.8431')
+    name = q.split('"name"~"', 1)[1].split('"', 1)[0]
+    assert name == "Wawa out St[.]"
+    assert "35.2271" not in q and "80.8431" not in q
+    assert clean_name("12.5, -3") == ""
 
 
 def test_rank_orders_by_distance_dedups_and_drops_far_ones() -> None:
@@ -152,6 +155,9 @@ async def test_tool_without_a_fix_or_a_source_says_so() -> None:
     assert "turned off" in await _tool(None)({"what": "gas"}, _ctx(HERE))
     assert "turned off" in await _tool(OverpassClient(""))({"what": "gas"}, _ctx(HERE))
     assert "Say what" in await _tool(_client(_STATION, []))({}, _ctx(HERE))
+    seen: list[str] = []
+    coords = await _tool(_client(_STATION, seen))({"what": "35.2271, -80.8431"}, _ctx(HERE))
+    assert "never coordinates" in coords and seen == []
 
 
 @pytest.mark.asyncio

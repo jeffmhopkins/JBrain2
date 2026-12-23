@@ -154,10 +154,19 @@ def search_area(lat: float, lon: float, radius_m: float) -> SearchArea:
     )
 
 
-def _escape(value: str) -> str:
-    """A name made safe inside an Overpass regex in double quotes."""
-    cleaned = re.sub(r"[^\w '&.-]", "", value, flags=re.UNICODE)[:_MAX_NAME].strip()
-    return re.escape(cleaned).replace('"', "")
+def clean_name(value: str) -> str:
+    """A name as it may go into an Overpass regex in double quotes: letters, spaces and
+    a few marks, with no digits, so no coordinate can ride a name search. Empty if
+    nothing is left."""
+    kept = re.sub(r"[^\w '&.-]|\d|_", "", value, flags=re.UNICODE)
+    words = [w for w in kept.split() if any(c.isalpha() for c in w)]
+    return " ".join(words)[:_MAX_NAME].strip()
+
+
+def _pattern(name: str) -> str:
+    # The only regex metacharacter `clean_name` keeps; a bracket needs no backslash, which
+    # Overpass strings would read as their own escape.
+    return clean_name(name).replace(".", "[.]")
 
 
 def overpass_query(area: SearchArea, kind: str | None, name: str) -> str:
@@ -169,7 +178,7 @@ def overpass_query(area: SearchArea, kind: str | None, name: str) -> str:
             parts.append(f'nwr["{key}"="{value}"]{box};')
         body = "".join(parts)
     else:
-        pattern = _escape(name)
+        pattern = _pattern(name)
         keys = "^(amenity|shop|tourism|leisure|healthcare)$"
         body = f'nwr["name"~"{pattern}",i][~"{keys}"~"."]{box};'
     return f"[out:json][timeout:15];({body});out center tags {_MAX_ELEMENTS};"

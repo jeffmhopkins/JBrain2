@@ -142,6 +142,8 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "browse",
         "news",
         "news_briefing",
+        # Place names and hours anyone can edit on OpenStreetMap.
+        "nearby_places",
         "science_search",
         "image_search",
         "grokipedia",

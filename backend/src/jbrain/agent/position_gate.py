@@ -11,6 +11,7 @@ runs. One decimal (about 11 km) is city level, which the tools already share.
 
 import json
 import re
+from urllib.parse import unquote
 
 # Tools whose arguments leave the box, as a query, an address, code with network access,
 # or a task for a helper who can do any of those.
@@ -29,9 +30,17 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "research_report",
         "external_video",
         "run_python",
+        # Its own query takes a kind or a name; the fix it searches around is never one.
+        "nearby_places",
         "spawn_subagent",
         "message_helper",
         "tell_helper",
+        "weather",
+        "save_file",
+        "analyze_stream",
+        "desktop",
+        "jcontrol",
+        "moltbook",
         "moltbook_post",
         "moltbook_comment",
         "moltbook_profile_update",
@@ -39,7 +48,7 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
 )
 
 # Within this many degrees of the fix, a number counts as the owner's coordinate.
-_NEAR_DEG = 0.05
+_NEAR_DEG = 0.01
 _NUMBER = re.compile(r"(?<![\d.])(-?\d{1,3}\.(\d{2,}))")
 
 REFUSAL = (
@@ -61,6 +70,8 @@ def carries_position(arguments: object, here: tuple[float, float] | None) -> boo
         text = json.dumps(arguments, ensure_ascii=False)
     except (TypeError, ValueError):
         text = str(arguments)
+    # An address carries a query encoded (`%2C`, `%20`), which hides where a number starts.
+    text = unquote(unquote(text))
     lat, lon = here
     values = [abs(v) for v in _numbers(text)]
     near_lat = any(abs(v - abs(lat)) <= _NEAR_DEG for v in values)
