@@ -33,7 +33,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { faviconUrl } from "../api/client";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, PlaceIcon } from "../components/icons";
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  PlaceIcon,
+} from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -507,7 +514,7 @@ function FlagMark({ flag, ctx, fkey }: { flag: MdFlag; ctx: Ctx; fkey: string })
         title={FLAG_TITLE[flag.kind ?? "grounding"]}
         onClick={() => ctx.onFlag?.(flag.id)}
       >
-        ⚠
+        <AlertTriangleIcon size={10} />
       </button>
       {open && (
         <span className="md-flag-note" role="note">

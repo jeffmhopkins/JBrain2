@@ -12023,6 +12023,9 @@ button.small {
   white-space: nowrap;
 }
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   vertical-align: super;
   margin-left: calc(1px * var(--font-scale));
   font-size: calc(10px * var(--font-scale));
@@ -44204,12 +44207,25 @@ span.cm-link {
 }
 /* The Artifacts shelf's own uploads (owner 2026-12-22, artifact-upload mock): + Add leads the
    find row in steel, the Full Brain hue, and a file going up is a tile under a progress bar. */
+/* Add is a bare, subdued plus (owner 2026-12-23: "a subdued plus icon. Not a blue pill"):
+   no border or fill, only a finger-sized target around the mark. */
 .fb-shell .art-find-add {
-  min-height: calc(36px * var(--font-scale));
-  border-color: color-mix(in srgb, var(--steel) 45%, var(--border));
-  background: var(--steel-tint);
-  color: var(--steel-text);
-  font-weight: 600;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(40px * var(--font-scale));
+  height: calc(40px * var(--font-scale));
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.fb-shell .art-find-add:active {
+  background: var(--surface-2);
+  color: var(--text-2);
 }
 .fb-shell .art-upload {
   cursor: default;
@@ -44620,4 +44636,18 @@ span.cm-link {
 .vtp-result {
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* An outline icon set into a line of text, sized by that text so it scales with the
+   font-scale setting. The app's marks are monochrome strokes (DESIGN.md "Iconography"):
+   an emoji draws in its own colours and breaks that, so a label never carries one. */
+.ico-inline {
+  display: inline-flex;
+  flex: none;
+  vertical-align: -0.15em;
+  margin-right: 0.35em;
+}
+.ico-inline svg {
+  width: 1.1em;
+  height: 1.1em;
 }
