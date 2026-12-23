@@ -566,3 +566,26 @@ async def test_no_answer_waits_through_a_shutdown_or_a_live_talk() -> None:
     assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=0)
     await rig.talks.close()
     assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=0)
+
+
+async def test_leave_it_holds_a_while_and_a_held_wait_never_unhooks_the_next() -> None:
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    assert rig.talks.hold(CAM.id)
+    # The same visitor knocking again is left alone for a while...
+    assert not rig.talks.answer_later(CTX, CAM, event_id="e", started_by="sound", wait_s=20)
+    rig.now[0] = E.HOLD_S + 1
+    # ...then answered again; the held wait's late callback doesn't drop the new one.
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="sound", wait_s=20)
+    await _settle()
+    assert rig.talks.waiting(CAM.id) and rig.talks.hold(CAM.id)
+
+
+async def test_shutdown_cancels_a_waiting_answer() -> None:
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    await _settle()
+    await rig.talks.close()
+    go.set()
+    await _settle()
+    assert rig.repo.rows == {} and not rig.talks.waiting(CAM.id)

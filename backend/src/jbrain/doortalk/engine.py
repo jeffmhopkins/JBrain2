@@ -53,6 +53,8 @@ MAX_OWNER_S = 600.0
 WAIT_S = 8.0
 MAX_TURN_S = 20.0
 STILL_THERE = "Are you still there?"
+# The owner's *Leave it* holds for this long: the same visitor knocking again is not answered.
+HOLD_S = 300.0
 
 # Text to the camera's speaker, in the read-aloud voice: a WAV.
 Speak = Callable[[str], Awaitable[bytes]]
@@ -134,6 +136,7 @@ class DoorTalks:
         self._closed = False
         # Answers waiting out the owner's chance to choose, by camera (A3b).
         self._waiting: dict[str, asyncio.Task[None]] = {}
+        self._held_until: dict[str, float] = {}
 
     def live_on(self, camera_id: str) -> Live | None:
         return self._live.get(camera_id)
@@ -422,16 +425,24 @@ class DoorTalks:
         (`hold`). One wait per camera: a second alert while one waits changes nothing."""
         if self._closed or camera.id in self._live or camera.id in self._waiting:
             return False
+        if self._clock() < self._held_until.get(camera.id, float("-inf")):
+            return False
         task = asyncio.create_task(self._answer(ctx, camera, event_id, started_by, wait_s))
         self._waiting[camera.id] = task
-        task.add_done_callback(lambda _t: self._waiting.pop(camera.id, None))
+        task.add_done_callback(lambda t, cid=camera.id: self._unwait(cid, t))
         return True
+
+    def _unwait(self, camera_id: str, task: asyncio.Task[None]) -> None:
+        # Only this task's own entry: one held and replaced since is another's.
+        if self._waiting.get(camera_id) is task:
+            del self._waiting[camera_id]
 
     def waiting(self, camera_id: str) -> bool:
         return camera_id in self._waiting
 
     def hold(self, camera_id: str) -> bool:
         """The owner's *Leave it*: the waiting answer is not given."""
+        self._held_until[camera_id] = self._clock() + HOLD_S
         task = self._waiting.pop(camera_id, None)
         if task is None:
             return False
@@ -447,6 +458,8 @@ class DoorTalks:
         wait_s: float,
     ) -> None:
         await self._wait(wait_s)
+        # Past the owner's chance: a late *Leave it* no longer cuts the start in half.
+        self._unwait(camera.id, asyncio.current_task())  # type: ignore[arg-type]
         if camera.id in self._live or camera.id in self._starting or self._closed:
             return
         try:

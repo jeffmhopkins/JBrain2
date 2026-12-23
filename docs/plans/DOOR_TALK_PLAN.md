@@ -282,7 +282,8 @@ Built:
   apply as to any alert, and a hit only logged is never answered.
 - The engine (`DoorTalks.answer_later`): one wait per camera; it answers only if no
   conversation started meanwhile (the owner's *Let jerv answer* or *Talk myself*) and the
-  owner didn't say *Leave it* (`POST /api/cameras/{camera}/door/hold`). The conversation
+  owner didn't say *Leave it* (`POST /api/cameras/{camera}/door/hold`), which holds for
+  five minutes, so the same visitor knocking again is left alone too. The conversation
   records the event and `started_by` motion or sound.
 - `GET /api/cameras/{camera}/door` says whether an answer is waiting and which
   conversation is running: what the takeover screen (A4) opens on.
