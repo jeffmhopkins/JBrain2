@@ -21,6 +21,7 @@ from jbrain.image_gen.comfyui import (
 )
 from jbrain.image_gen.fake import FakeImageGen
 from jbrain.image_gen.render import (
+    _WARM_MIN_GB,
     EDIT_HD_MODEL,
     EDIT_MODEL,
     GEN_HD_MODEL,
@@ -1034,6 +1035,21 @@ async def test_cancelling_the_idle_unload_mid_restart_still_lets_the_restart_fin
     assert process.finished == 1 and not svc.busy()
 
 
+async def test_a_warm_picture_is_not_admitted_on_less_than_one_takes(tmp_path: Path) -> None:
+    """klein 4B's allowance sits 5.5 GB over its weights, and its warm renders have peaked just
+    under 7 GB: with 6 GB of room one would be stopped at the floor and saved nowhere."""
+    svc, gen, _, _ = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=_free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + 6.0),
+        idle_unload_s=600,
+        sleep=_IdleClock(600).sleep,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    with pytest.raises(NoRoomError, match="needs about 7 GB"):
+        await svc.generate(_OWNER, prompt="y", aspect="square", resolution="medium")
+
+
 async def test_a_warm_model_needs_only_the_room_beyond_its_weights(
     tmp_path: Path, drops: list[str]
 ) -> None:
@@ -1043,7 +1059,7 @@ async def test_a_warm_model_needs_only_the_room_beyond_its_weights(
     clock = _IdleClock(120.0)
     model = catalog.get(GEN_MODEL)
     assert model is not None
-    warm_room = model.coload_gb - model.vram_gb + 0.5
+    warm_room = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) + 0.5
     reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + warm_room)
     svc, _, _, gateway = _service(
         FakeImageGen(),
@@ -1061,7 +1077,7 @@ async def test_a_warm_model_needs_only_the_room_beyond_its_weights(
 async def test_a_cold_model_in_the_same_room_is_refused(tmp_path: Path, drops: list[str]) -> None:
     model = catalog.get(GEN_MODEL)
     assert model is not None
-    warm_room = model.coload_gb - model.vram_gb + 0.5
+    warm_room = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) + 0.5
     svc, _, _, _ = _service(
         FakeImageGen(), _provision(tmp_path), read_memory=_free(_FLOOR_GB + warm_room)
     )
@@ -1077,7 +1093,7 @@ async def test_marking_cold_cancels_the_timer_and_budgets_a_full_load(
     clock = _IdleClock(120.0)
     model = catalog.get(GEN_MODEL)
     assert model is not None
-    warm_room = model.coload_gb - model.vram_gb + 0.5
+    warm_room = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) + 0.5
     reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + warm_room)
     svc, _, _, _ = _service(
         FakeImageGen(),

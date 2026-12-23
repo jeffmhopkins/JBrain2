@@ -193,10 +193,11 @@ IDLE_UNLOAD_S = 300.0
 # After freeing a different warm model: how long to wait for its memory to come back, in steps.
 _FREED_POLL_S = 0.25
 _FREED_POLLS = 12
-# What a render still adds with its weights warm: activations and the decode. ACE-Step XL's
-# warm sung track measured 5.9 GB (2026-12-14), so a model whose `coload_gb` sits
-# closer than that to its weights would be waved through on the difference alone.
-_WARM_MIN_GB = 6.0
+# What a render still adds with its weights warm: activations and the decode. Warm klein 4B
+# pictures peaked under 7 GB (2026-12-13) and a sung ACE-Step XL track took 5.9 GB (2026-12-14).
+# A model whose `coload_gb` sits closer than this to its weights, as klein 4B's now does, would
+# be waved through on the difference alone.
+_WARM_MIN_GB = 7.0
 # What ComfyUI may still hold after a free, in its container's RAM or its GPU pool, before it is
 # restarted. Its container held 0.7 GB fresh and 6.4-8.9 GB after an unload (2026-12-21), 3.3 GB
 # at the least (2026-12-23).

@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -139,7 +139,7 @@ interrupt calls go to a different place.
 | Moment | ComfyUI models today | YuE2 under this plan |
 |---|---|---|
 | A render is asked for | `_budgeted` takes the lock. A different warm model is freed first (`_release`, then `_await_freed`) | Same. A warm ACE or klein model is freed through ComfyUI's `/free` before a YuE2 render, and a warm YuE2 is unloaded through llama-swap before an ACE or klein render. `_warm` now records which backend holds it |
-| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`, on a kernel without the eviction fixes) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
+| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 7 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`, on a kernel without the eviction fixes) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
 | Load | ComfyUI loads on the first node that needs the weights | llama-swap starts `gufo serve audio-generation` on the first `/upstream/yue2-3b/…` request and waits for its health check. The watchdog drops the load's page-cache copy every second, as it does now |
 | During | `_watch` samples free memory and interrupts at the floor | Same watchdog. For YuE2 the interrupt **is the unload**: one job runs per process, so killing the process stops it whether it is loading or rendering, frees its memory at once, and needs no job id in the core and no `DELETE` passthrough |
 | After success | Warm for keep-warm (Settings, default 5 min, "never" keeps it), then `_release` | Same timer and setting. `_release` calls llama-swap's unload for `yue2-3b`, so the process exits and returns its memory and GPU queues |
@@ -174,7 +174,7 @@ K/V cache covers a context of at most 24,576 tokens, and the FP32 VAE about 1 GB
 measured an 11.2 GiB peak on an RTX 4090 with full planning, and 14.1 GiB at the maximum
 context. The catalog starts at `vram_gb=11`, `coload_gb=16` (adding the transient page-cache
 copy) and `coload_gb_per_min=0.5`, so a 6 min song asks about 19 GB. That is close to ACE
-standard's measured 14 GB plus 1 GB a minute, and far below the room ACE XL already gets beside
+standard's then 14 GB plus 1 GB a minute, and far below the room ACE XL already gets beside
 the language model. Y1 has since replaced these figures with the debug probe's `peak_gb` (`vram_gb` 10, `coload_gb` 23, the per-minute term kept; see Y1's results), as
 `MUSIC_GEN_PLAN.md` did for ACE.
 

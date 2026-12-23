@@ -166,7 +166,7 @@ for 60 and 90 s sung, so length costs little once the decode is tiled. Now stand
 model is never admitted on less than 6 GB (`_WARM_MIN_GB`), since XL's coload sits barely
 over its weights while a warm render still measured 5.9 GB. (Raised on 2026-12-23: with
 ComfyUI's `--gpu-only`, cold 30 s tracks peaked at 17.2 and 26.9 GB, so standard is 18.5 GB and XL
-28 GB, plus the same 1 GB a minute.)
+28 GB, plus the same 1 GB a minute. The warm minimum is now 7 GB, for klein 4B.)
 
 **Borrowing the language model's memory (owner, 2026-12-14).** Full quality, not fp8: when a
 track won't fit, the launcher offers to unload the language model for that one render, with a
@@ -313,7 +313,7 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
   first, since the render needs none of its weights; see §7. Short of room with no warm model of
-  its own, it frees whatever ComfyUI and YuE2 hold and reads again before refusing. XL's budget is 20 GB plus 1 GB a
+  its own, it frees whatever ComfyUI and YuE2 hold and reads again before refusing. XL's budget is 28 GB plus 1 GB a
   minute, measured with the debug probe's `model` on the box (above).
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and

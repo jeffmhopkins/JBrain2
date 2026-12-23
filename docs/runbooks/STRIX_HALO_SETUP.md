@@ -1645,7 +1645,7 @@ margin.
 
 Measured 2026-12-13 beside Flash-Next (cold ComfyUI each time): peak 21.8 GB at `tiny` and
 23.0 GB at `large`, free memory never under 28 GB, 20 s and 43 s end to end; warm renders peak
-under 7 GB and take 10-20 s. `coload_gb` is that peak plus 2 GB. The unloaded-LLM half was
+under 7 GB and take 10-20 s. `coload_gb` was that peak plus 2 GB until 2026-12-23. The unloaded-LLM half was
 skipped: beside the LLM is the case the budget guards, and it left 22 GB above the floor.
 
 **The HD klein (FLUX.2 [klein] 9B).** A 9B transformer with a Qwen3-8B text encoder, the same
