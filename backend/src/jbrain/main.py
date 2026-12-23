@@ -383,6 +383,8 @@ from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
+from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
+from jbrain.notify.replies import ReplyNotifier
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
@@ -411,7 +413,14 @@ from jbrain.settings_store import (
     CoderSettings,
     SqlSettingsStore,
 )
-from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
+from jbrain.storage import (
+    DERIVED_DIR,
+    FsBackupShelf,
+    FsBlobStore,
+    FsDerivedStore,
+    FsInternalSecrets,
+    InternalSecrets,
+)
 from jbrain.stream import resolve_stream, ytdlp_available
 from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRepo
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
@@ -799,8 +808,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # notifier makes every crossing's poke a no-op.
         app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
-        # them locally (task-ready, ...). Always on — it's in-process, no external service.
-        app.state.notify_bus = NotifyBus()
+        # them locally (task-ready, ...). Each is stored first, so a phone that was out of
+        # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
+        app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
+        app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
@@ -849,6 +860,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        # Small versions of photos (api/small_versions.py), beside the blobs they come from,
+        # where `FsBlobStore.delete` removes them with their blob.
+        app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
         app.state.generated_image_repo = GeneratedImageRepo()
         # The agents' reader: blind to the retired NSFW klein's renders, so no tool can show,
         # edit or compose one, whatever id it is handed.
@@ -2591,6 +2605,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task = asyncio.create_task(
             run_announce_loop(maker, app.state.tool_review_repo, app.state.notify_bus)
         )
+        # The outbox writer, its weekly prune, and a ping for each finished turn in a chat the
+        # owner has written in (OWNER_NOTIFICATIONS_PLAN.md N1, N2).
+        notify_tasks = [
+            asyncio.create_task(app.state.notify_bus.run()),
+            asyncio.create_task(prune_loop(app.state.notify_outbox)),
+            asyncio.create_task(
+                ReplyNotifier(
+                    app.state.run_bus,
+                    maker,
+                    app.state.notify_bus,
+                    lambda: owner_principal_id(maker),
+                ).run()
+            ),
+        ]
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2748,6 +2776,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
+        # After the drains, which can still publish: a stopped writer sends straight out.
+        for task in notify_tasks:
+            task.cancel()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()

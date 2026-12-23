@@ -16,8 +16,9 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   owner CA in the build, signed installs and updates. Left: a run on a real phone, the family map.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
-- **N (notifications) ◻️** A stored outbox with per-phone acks, kinds, and the app's own
-  connection. Battery and delay measured for a week.
+- **N (notifications) ◻️** In detail in `OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
+  per-phone acks (built), channels and replies (built), the phone's own alarm system, and the
+  app's side. Battery and delay measured for a week.
 - **L (location) ◻️** Modes, pause, on-demand precise fixes, history switch, place reminders. Then
   the last box support for the old app goes.
 
@@ -136,7 +137,9 @@ any owner session can fetch it.
 File chooser and camera, microphone (dictation, voice messages), geolocation, downloads, fullscreen video,
 `window.open`, share out (the page falls back when `navigator.share` is missing, so the app must supply it), share in
 ("Send to panel"), external links and Gmail sign-in in the browser, haptics, back gesture (`window.__jbrainBack` and
-the `JBrainOwner` user-agent marker exist), jcode and jlaunch terminals.
+the `JBrainOwner` user-agent marker exist), jcode and jlaunch terminals, GrowBot's creature (a frame here gets no
+camera, so the page hands its away link to `window.__jbrainCreature` and the app opens it as its own page; Back
+returns to the app).
 
 ## Removing the old app and the family map
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."

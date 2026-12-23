@@ -22,22 +22,29 @@ import { createPortal } from "react-dom";
 import {
   type ArtifactLabel,
   api,
+  chatAttachmentSmallUrl,
   chatAttachmentThumbUrl,
   chatAttachmentUrl,
+  generatedImageSmallUrl,
   generatedImageUrl,
   generatedVideoPosterUrl,
 } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import {
   CheckSquareIcon,
+  DiamondIcon,
   FileIcon,
   ImageIcon,
   MicIcon,
   MusicIcon,
   NoteIcon,
   PersonSolidIcon,
+  PinIcon,
   PlaySolidIcon,
+  PlusIcon,
   SpeakerIcon,
+  StarIcon,
+  UsersIcon,
   VideoIcon,
 } from "../components/icons";
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
@@ -144,7 +151,7 @@ function LinkedShelf({
                 onClick={() => onOpenChat?.(maker.id)}
               >
                 <span className="art-linked-pv" aria-hidden="true">
-                  {img ? <img src={generatedImageUrl(img)} alt="" loading="lazy" /> : "↙"}
+                  {img ? <img src={generatedImageSmallUrl(img)} alt="" loading="lazy" /> : "↙"}
                 </span>
                 <span className="art-linked-m">
                   <b>{item.title || "Untitled"}</b>
@@ -180,6 +187,15 @@ function stillSrc(a: Artifact): string | null {
   return null;
 }
 
+// What a tile shows: the box's small version, so opening the dock fetches tens of KB a
+// picture rather than megabytes. The lightbox still opens `stillSrc`, the full file.
+function tileSrc(a: Artifact): string | null {
+  if (a.kind !== "image" || "view" in a) return null;
+  if (a.imageId) return generatedImageSmallUrl(a.imageId);
+  if (a.attachmentId) return chatAttachmentSmallUrl(a.attachmentId);
+  return null;
+}
+
 // A video's length as the payload states it, in seconds: a render's once it finished (a
 // card stored while it was still rendering has none), an analysis's always.
 function knownDuration(a: Artifact): number {
@@ -199,8 +215,10 @@ export function fmtLength(seconds: number): string {
 }
 
 // A video tile's picture: a rendered video's poster, an analysis's first sampled frame, or
-// for a bare upload (which has no served still) the clip itself, paused on an early frame.
-type VideoThumb = { img: string } | { clip: string };
+// for a bare upload the clip itself, paused on an early frame. The clip stays (its header
+// is the only place a bare upload's length is known) but wears the box's small first frame
+// as its poster, so the tile has a picture before the header arrives.
+type VideoThumb = { img: string } | { clip: string; poster: string };
 
 const thumbSrc = (t: VideoThumb): string => ("img" in t ? t.img : t.clip);
 
@@ -210,7 +228,11 @@ const RENDER_POLL_MS = 5000;
 /** `ready`: a render's poster exists only once it finished (the route 404s before). */
 function videoThumb(a: Artifact, ready: boolean): VideoThumb | null {
   if (a.kind !== "video") return null;
-  if (!("view" in a)) return { clip: `${chatAttachmentUrl(a.attachmentId)}#t=0.1` };
+  if (!("view" in a))
+    return {
+      clip: `${chatAttachmentUrl(a.attachmentId)}#t=0.1`,
+      poster: chatAttachmentSmallUrl(a.attachmentId),
+    };
   const d = a.view.data;
   if (a.view.view === "generated_video")
     return ready && typeof d.video_id === "string"
@@ -810,11 +832,11 @@ export function ArtifactsPanel({
                 2026-12-22): a long video to cast costs the conversation one line. */}
             <button
               type="button"
-              className="art-find-keep art-find-add"
+              className="art-find-add"
               aria-label="Add a file to Artifacts"
               onClick={() => pickRef.current?.click()}
             >
-              ＋ Add
+              <PlusIcon size={22} />
             </button>
             <input
               ref={pickRef}
@@ -845,7 +867,10 @@ export function ArtifactsPanel({
                   aria-pressed={roles.includes("final")}
                   onClick={() => toggleRole("final")}
                 >
-                  ★ Finals
+                  <span className="ico-inline">
+                    <StarIcon filled />
+                  </span>
+                  Finals
                 </button>
                 <button
                   type="button"
@@ -853,7 +878,10 @@ export function ArtifactsPanel({
                   aria-pressed={roles.includes("source")}
                   onClick={() => toggleRole("source")}
                 >
-                  ◆ Sources
+                  <span className="ico-inline">
+                    <DiamondIcon filled />
+                  </span>
+                  Sources
                 </button>
                 {hasCrew && (
                   <button
@@ -862,7 +890,10 @@ export function ArtifactsPanel({
                     aria-pressed={crewOnly}
                     onClick={() => setCrewOnly((on) => !on)}
                   >
-                    ▣ Crew
+                    <span className="ico-inline">
+                      <UsersIcon />
+                    </span>
+                    Crew
                   </button>
                 )}
               </>
@@ -875,10 +906,10 @@ export function ArtifactsPanel({
               ? "Nothing the crew made matches."
               : roles.length === 1 && !query
                 ? roles[0] === "final"
-                  ? "No finals yet. Tap ☆ Final on a finished piece to mark it."
-                  : "No sources yet. Tap ◇ Source on a part a final was built from."
+                  ? "No finals yet. Tap Final on a finished piece to mark it."
+                  : "No sources yet. Tap Source on a part a final was built from."
                 : roles.length === 2 && !query
-                  ? "No finals or sources yet. Tap ☆ Final or ◇ Source in a piece's viewer."
+                  ? "No finals or sources yet. Tap Final or Source in a piece's viewer."
                   : "Nothing matches."}
           </div>
         )}
@@ -891,7 +922,7 @@ export function ArtifactsPanel({
             <div className="panel-empty">
               Nothing here yet. Images, music, reports, documents, plans and the files you attach in
               this chat collect here.
-              {labelled && " ＋ Add puts a file here without sending it to jerv."}
+              {labelled && " Tap + to put a file here without sending it to jerv."}
             </div>
           )}
         {(artifacts.length > 0 || shelf.uploading.length > 0) && (
@@ -1006,7 +1037,10 @@ function ArtifactTile({
   /** The labels have been read, so a crew piece with no role is known to be a draft. */
   labelsLoaded?: boolean;
 }): ReactNode {
-  const src = stillSrc(a);
+  // The small version, or the full file once the small one failed (a GIF, which the box
+  // leaves whole, or a box too busy to make it): the tile never shows a broken picture.
+  const [smallFailed, setSmallFailed] = useState(false);
+  const src = smallFailed ? stillSrc(a) : tileSrc(a);
   // A render's card is stored when the render starts, so its payload may say "rendering"
   // with no length long after the video finished: ask the video's status, and keep asking
   // while it renders, so the tile gains its poster and length when the render lands.
@@ -1149,6 +1183,7 @@ function ArtifactTile({
       ) : (
         <video
           src={thumb.clip}
+          poster={thumb.poster}
           muted
           playsInline
           preload="metadata"
@@ -1177,6 +1212,7 @@ function ArtifactTile({
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
         if (w > 0 && h > 0) onRatio(w / h);
       }}
+      onError={() => setSmallFailed(true)}
     />
   ) : (
     <span className={`art-card art-${a.kind}`}>
@@ -1218,7 +1254,10 @@ function ArtifactTile({
       )}
       {mark?.kept && (
         <span className={`art-tile-kept${src && !thumb ? "" : " art-tile-kept-card"}`}>
-          📌 Kept
+          <span className="ico-inline">
+            <PinIcon />
+          </span>
+          Kept
         </span>
       )}
     </>

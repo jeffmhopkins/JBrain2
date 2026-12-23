@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-22 — Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-22 — dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -646,6 +646,11 @@ over, or a failed call. A creature on a local brain lane, which the box cannot r
 its soul on the phone hands nothing over and still dreams on open after 10 minutes
 (`gbOpenGap`, `DREAM_LATER_PATCHES`). A hand-over gives back the leave to sleep and any dream
 the visit owed, so a quick return still has them.
+
+A pause is a nap, not a dream: the screen says *napping* and nothing runs. The moon button and
+My thoughts' **dream now** used to refuse a paused creature as *"…already drifting"* (owner,
+2026-12-22, with no dream under way); now the press wakes him the way ▶ does and dreams (unless he is out of energy or dreamed in the last 30 s, when the nap stays and he says why), and
+*"…already drifting"* is said only while a dream really is under way.
 
 | Route | Answer |
 | --- | --- |

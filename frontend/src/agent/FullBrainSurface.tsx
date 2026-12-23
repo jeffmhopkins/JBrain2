@@ -885,11 +885,19 @@ export function FullBrainSurface({
   modelLoad,
 }: Props): ReactNode {
   const { panel, setPanel } = fb;
+  // A dock covers the omnibox, so a composer left focused would keep the keyboard up
+  // and take typing nobody can see.
+  useEffect(() => {
+    if (panel === "none") return;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.closest(".panel.dock") === null) el.blur();
+  }, [panel]);
   const activeId = fb.active?.id ?? null;
   const [artifactsSeen, setArtifactsSeen] = useState<string | null | undefined>(undefined);
   if (panel === "artifacts" && artifactsSeen !== activeId) setArtifactsSeen(activeId);
   // The session's name lives in the top bar (HomeScreen owns it); the panels are
-  // a swipe away on the omnibox — right for Sessions, left for Artifacts.
+  // a swipe away on the omnibox — right for Sessions, left for Artifacts. Both open
+  // full height, over the top bar and the omnibox, so only back closes them.
   return (
     <div className="fb-shell">
       {fb.active ? (
@@ -912,7 +920,7 @@ export function FullBrainSurface({
       />
 
       <aside
-        className={`panel left${panel === "sessions" ? " open" : ""}`}
+        className={`panel left dock${panel === "sessions" ? " open" : ""}`}
         aria-hidden={panel !== "sessions"}
       >
         <SessionsPanel
@@ -934,7 +942,7 @@ export function FullBrainSurface({
       </aside>
 
       <aside
-        className={`panel right${panel === "artifacts" ? " open" : ""}`}
+        className={`panel right dock${panel === "artifacts" ? " open" : ""}`}
         aria-hidden={panel !== "artifacts"}
       >
         {/* Mounted from the first open on, not before: a chat nobody looks at the shelf
@@ -1045,7 +1053,7 @@ export function PlanContinueDivider({
     <div className="fb-plan-continue">
       <span className="fb-plan-continue-lab">
         <span className="fb-plan-continue-mark" aria-hidden="true">
-          ▶
+          {"▶\uFE0E"}
         </span>
         Continuing plan · step {step} of {of}
       </span>

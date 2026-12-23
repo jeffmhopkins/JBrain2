@@ -10,6 +10,7 @@ the on-box SearXNG client and the URL fetcher; they surface no NoteSources (a we
 result is not an owner note).
 """
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit, urlunsplit
@@ -77,6 +78,9 @@ _ARTIFACT_FENCE = (
 # fetch. Injected (jbrain.web.youtube.youtube_page bound to the resolver + caption fetcher) so
 # webtools carries no yt-dlp/stream import weight and unit-tests with a plain fake.
 YoutubeFetch = Callable[[str], Awaitable[tuple[str, str] | None]]
+
+#: The most one web_fetch may take, every fallback tier included (see `web_fetch_tool`).
+WEB_FETCH_DEADLINE_S = 90.0
 
 
 def _fetch_key(url: str) -> str:
@@ -918,6 +922,29 @@ def build_web_handlers(
         return ToolOutput(rendered, web_sources=web_sources)
 
     async def web_fetch_tool(arguments: dict, ctx: ToolContext) -> str:
+        # One ceiling over the whole read, whichever tiers it climbs: a bot-walled page can walk
+        # direct → reader → solver → Tavily for minutes, and a turn that waits that long on one
+        # page reads to the owner as stuck. A plain answer the model can act on beats the wait.
+        deadline = asyncio.timeout(WEB_FETCH_DEADLINE_S)
+        try:
+            async with deadline:
+                return await _web_fetch(arguments, ctx)
+        except TimeoutError:
+            if not deadline.expired():
+                raise  # some other timeout inside the read, not this ceiling
+        url = str(arguments.get("url", "")).strip()
+        log.info("web_fetch.deadline", url=url, seconds=WEB_FETCH_DEADLINE_S)
+        # Remembered like any failed fetch, so a re-fetch this turn is refused at once.
+        ctx.failed_fetches[_fetch_key(url)] = 0
+        return ToolOutput(
+            f"web_fetch gave up after {WEB_FETCH_DEADLINE_S:g} s: {url} didn't load in time"
+            " (a slow site, or one that blocks automated readers). Don't fetch it again"
+            " this turn; use web_search for another source, or say the page wouldn't load.",
+            result_brief="timed out",
+            failed=True,
+        )
+
+    async def _web_fetch(arguments: dict, ctx: ToolContext) -> str:
         url = str(arguments.get("url", "")).strip()
         if not url:
             return "web_fetch needs a url."

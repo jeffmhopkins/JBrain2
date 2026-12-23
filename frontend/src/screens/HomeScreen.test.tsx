@@ -440,7 +440,7 @@ describe("HomeScreen mode scoping", () => {
     expect(document.querySelector(".panel.left.open")).toBeInTheDocument();
   });
 
-  it("shuttles the panels on an omnibox swipe but not on a chat-window swipe", async () => {
+  it("opens the panels on an omnibox swipe, not a chat-window swipe, and no swipe closes them", async () => {
     setup();
     fireEvent.click(screen.getByRole("tab", { name: "Brain" }));
     await waitFor(() => screen.getByLabelText("Conversation"));
@@ -454,14 +454,24 @@ describe("HomeScreen mode scoping", () => {
 
     // The same rightward swipe on the omnibox's segment row pulls the Sessions
     // panel in (gestures initiate from that row only, not the composer body).
+    // A focused composer lets go as the panel covers it, so the keyboard drops.
+    const composer = document.querySelector(".omnibox textarea") as HTMLElement;
+    composer.focus();
+    expect(document.activeElement).toBe(composer);
     const box = document.querySelector(".omnibox .seg-row") as Element;
     fireEvent.touchStart(box, { touches: [{ clientX: 20, clientY: 40 }] });
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 140, clientY: 44 }] });
     expect(document.querySelector(".panel.left.open")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(composer);
 
-    // The opposite (leftward) swipe sends it back out.
+    // The opposite (leftward) swipe no longer sends it back: the panel is full height
+    // and only back closes it — here its chevron.
     fireEvent.touchStart(box, { touches: [{ clientX: 200, clientY: 40 }] });
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 80, clientY: 44 }] });
+    expect(document.querySelector(".panel.left.open")).toBeInTheDocument();
+    expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
+    const back = document.querySelector(".panel.left.open .panel-bar .back") as HTMLElement;
+    fireEvent.click(back);
     expect(document.querySelector(".panel.left.open")).not.toBeInTheDocument();
 
     // A leftward swipe from rest pulls the chat's Artifacts panel in from the right.

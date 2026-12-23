@@ -5,7 +5,15 @@
 // is drawn: it opens from the top of the Chats list today and could move without a server change.
 
 import { type ReactNode, useEffect, useState } from "react";
-import { type KeptArtifact, api, generatedImageUrl, keptFileUrl } from "../api/client";
+import {
+  type KeptArtifact,
+  api,
+  generatedImageSmallUrl,
+  generatedImageUrl,
+  keptFileUrl,
+  keptSmallUrl,
+} from "../api/client";
+import { PinIcon } from "../components/icons";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
 import { ToolView } from "./views/registry";
@@ -23,7 +31,7 @@ const KIND: Record<KeptArtifact["kind"], string> = {
 const GLYPH: Record<KeptArtifact["kind"], string> = {
   image: "▧",
   audio: "♪",
-  video: "▶",
+  video: "▶\uFE0E",
   report: "⌕",
   document: "¶",
   plan: "☰",
@@ -34,12 +42,22 @@ const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" 
 
 /** The still a tile shows: a render by its own id (its row outlives the chat), or a kept
  * picture file from the shelf. */
-function stillOf(k: KeptArtifact): string | null {
+// The full file a tile falls back to when its small version fails (a GIF, kept whole).
+function fullStillOf(k: KeptArtifact): string | null {
   const id = k.view?.data?.image_id;
   if (k.view?.view === "generated_image" && typeof id === "string" && id) {
     return generatedImageUrl(id);
   }
   if (k.has_file && k.media_type.startsWith("image/")) return keptFileUrl(k.id);
+  return null;
+}
+
+function stillOf(k: KeptArtifact): string | null {
+  const id = k.view?.data?.image_id;
+  if (k.view?.view === "generated_image" && typeof id === "string" && id) {
+    return generatedImageSmallUrl(id);
+  }
+  if (k.has_file && k.media_type.startsWith("image/")) return keptSmallUrl(k.id);
   return null;
 }
 
@@ -97,7 +115,7 @@ export function KeptShelf({
           <p className="panel-empty">Loading…</p>
         ) : items.length === 0 ? (
           <p className="panel-empty">
-            Nothing kept yet. Tag an artifact 📌 Keep and it stays here when its chat is deleted.
+            Nothing kept yet. Tag an artifact Keep and it stays here when its chat is deleted.
           </p>
         ) : (
           <div className="art-grid kept-grid">
@@ -114,7 +132,17 @@ export function KeptShelf({
                   onClick={() => setOpen(k)}
                 >
                   {src ? (
-                    <img className="kept-pic" src={src} alt="" loading="lazy" />
+                    <img
+                      className="kept-pic"
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => {
+                        const full = fullStillOf(k);
+                        if (full && e.currentTarget.getAttribute("src") !== full)
+                          e.currentTarget.src = full;
+                      }}
+                    />
                   ) : (
                     <span className={`art-card art-${k.kind}`}>
                       <span className="art-card-ic" aria-hidden="true">
@@ -166,7 +194,10 @@ function KeptViewer({
       </div>
       <div className="panel-body art-viewer">
         <p className="kept-meta">
-          📌 Kept from <b>{k.chat_title || "a deleted chat"}</b> · {DAY.format(new Date(k.kept_at))}
+          <span className="ico-inline">
+            <PinIcon />
+          </span>
+          Kept from <b>{k.chat_title || "a deleted chat"}</b> · {DAY.format(new Date(k.kept_at))}
         </p>
         {k.note && <p className="art-label-text">{k.note}</p>}
         {/* A kept file plays from the shelf's own copy; its card would read the chat's. */}
