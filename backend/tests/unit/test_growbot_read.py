@@ -127,6 +127,32 @@ def test_a_turned_page_starts_over_but_the_old_page_shown_again_is_not_new() -> 
     assert got[2] == {"page": False, "say": []}
 
 
+def test_a_rhyme_and_a_refrain_on_the_same_page_are_each_read() -> None:
+    """Review: a near-match rule dropped "with a mouse" after "in a house", and every repeat of
+    a refrain. Only the start of an answer may repeat what was just read."""
+    got = _node(
+        "console.log(JSON.stringify([R.plan({cur:['Would you like them in a house?'],q:[],prev:[]},"
+        "{see:'text',sentences:['Would you like them in a house?',"
+        "'Would you like them with a mouse?',"
+        "'I do not like them, Sam-I-am.','Not in a box.','I do not like them, Sam-I-am.']})]))"
+    )
+    assert got[0]["say"] == [
+        "Would you like them with a mouse?",
+        "I do not like them, Sam-I-am.",
+        "Not in a box.",
+        "I do not like them, Sam-I-am.",
+    ]
+
+
+def test_a_cut_line_with_a_hyphen_keeps_every_word() -> None:
+    got = _node(
+        "console.log(JSON.stringify([R.rest('The cat sat on a well-known mat and then left.',"
+        "['The cat sat on a well-known']),R.rest('The fox ran \u2014 and ran home.',"
+        "['The fox ran \u2014'])]))"
+    )
+    assert got == ["mat and then left.", "The fox ran \u2014 and ran home."]
+
+
 def test_a_refrain_on_a_new_page_is_read_again() -> None:
     """A turned page's lines are its own: "Brown bear, brown bear" on every page is read every
     time."""
@@ -156,28 +182,37 @@ def test_an_odd_answer_reads_nothing_it_does_not_hold(answer: Any) -> None:
 @pytest.mark.parametrize(
     ("words", "stops"),
     [
-        ("Dave stop reading", True),
-        ("Dave, stop reading.", True),
-        ("okay that's enough reading for tonight", True),
-        ("stop", True),
-        ("Dave, stop!", True),
-        ("Stop it now.", True),
-        ("we're done reading", True),
-        ("keep reading", False),
-        ("read the next page", False),
-        ("don't stop", False),
-        ("stop the fox", False),
-        ("what does stop mean", False),
+        ("Dave stop reading", 1),
+        ("Dave, stop reading.", 1),
+        ("okay that's enough reading for tonight", 1),
+        ("stop", 1),
+        ("Dave, stop!", 1),
+        ("Stop it now.", 1),
+        ("we're done reading", 1),
+        ("we're done with reading", 1),
+        ("stop reading and tell me what happens next", 2),
+        ("keep reading", 0),
+        ("read the next page", 0),
+        ("don't stop", 0),
+        ("don't stop reading", 0),
+        ("Dave, don\u2019t stop reading", 0),
+        ("keep reading, don't stop", 0),
+        ("can you read it over again", 0),
+        ("I'm done, read the next page", 0),
+        ("I read that book over the summer", 0),
+        ("stop the fox", 0),
+        ("what does stop mean", 0),
     ],
 )
-def test_stop_reading_words(words: str, stops: bool) -> None:
-    assert _node(f"console.log(JSON.stringify(R.stopWords({json.dumps(words)})))") is stops
+def test_stop_reading_words(words: str, stops: int) -> None:
+    """1: a stop and nothing more; 2: a stop with an ask after it, which still gets its turn."""
+    assert _node(f"console.log(JSON.stringify(R.stopWords({json.dumps(words)})))") == stops
 
 
 def test_what_he_is_told_while_reading_and_after() -> None:
     got = _node(
         "const b={t:1e12,txt:'(started reading at 8:05 pm) Once upon a time. The fox was red.'};"
-        "const q='what color was the fox?';"
+        "const q='why was the fox red?';"
         "console.log(JSON.stringify([R.live(true,b,1e12,''),R.live(false,b,1e12+60*60000,q),"
         "R.live(false,b,1e12+60000,''),R.live(false,b,1e12+R.LIVE_MS+1,q),"
         "R.live(false,{t:1e12,txt:'(started reading at 8:05 pm)'},1e12,q),"
@@ -199,10 +234,11 @@ def test_what_he_is_told_while_reading_and_after() -> None:
 @pytest.mark.parametrize(
     ("words", "about"),
     [
-        ("what color was the fox?", True),
+        ("what color was the sad fox?", True),
         ("can you read it again", True),
         ("tell me about that story", True),
         ("why was the FOX sad", True),
+        ("was the fox nice", False),
         ("what is the weather like", False),
         ("what would you like to do", False),
         ("", False),
@@ -232,19 +268,22 @@ def test_reading_mode_reads_each_page_in_order_until_stop_reading() -> None:
         "G.holds('event',{recallFollow:true})];"
         "const visit=[];ctx.gbVisitKeep=(r)=>visit.push(r.txt);"
         "await run(12000);"
-        "const live=G.live('');const quiet=ctx._gbBrainQuiet===true;"
-        "const echo=G.heard('There was a fox.');"
+        "const live=G.live('');const quiet=[G.quiet(),G.quiet()];"
+        "ctx._voiceActive=true;const echo=G.heard('There was a fox.');"
+        "const late=(ctx._voiceActive=false,T+=5000,G.heard('There was a fox.'));"
         "const stopped=G.heard('Dave, stop reading');"
         "console.log(JSON.stringify({tickStart,started,holds,said,n:calls.length,"
         "slug:calls[0].slug,ask:calls[1].msgs[0].content[2].text,pic:calls[0].msgs[0].content[1].image_url.url,"
         "book:ctx._live.scratch.gbRead.txt,live,stopped,on:G.on(),sess:ctx._gbSess.map(r=>r.txt),"
-        "logs:logs.map(l=>l[0]),act:ctx.lastActT>1e12,quiet,echo,visit}));"
+        "logs:logs.map(l=>l[0]),act:ctx.lastActT>1e12,quiet,echo,late,visit}));"
     )
     # Reading is the visit going on: it keeps the idle dream away.
     assert got["act"] is True
     # A turn while he reads is quiet; his own line heard back is dropped, not a person's turn;
     # the dream hears only that a book was read, never its words.
-    assert got["quiet"] is True and got["echo"] is True
+    assert got["quiet"] == [True, False] and got["echo"] is True
+    # Only while his voice could be heard back: later, the same words are the person's.
+    assert got["late"] is False
     assert got["visit"] == ["you read a book aloud with your person"]
     assert got["tickStart"] is False and got["started"] is True
     assert got["holds"] == [True, False, False]
@@ -291,6 +330,27 @@ def test_a_talked_over_line_is_said_again_once_the_room_is_quiet() -> None:
     assert got["book"].endswith(") One. Two is longer.")
 
 
+def test_a_voice_that_never_ends_does_not_stop_the_book() -> None:
+    """Review: speechSynthesis can drop its end event; the line counts as said past its time."""
+    got = _page(
+        "answers.push({see:'text',sentences:['One.','Two.']});"
+        "G.reply({read:true},'event',{humanReq:{id:1}});"
+        "await run(20000,true);"
+        "console.log(JSON.stringify({said,lost:logs.filter(l=>l[0]==='read_lost').length}));"
+    )
+    assert got["said"] == ["One.", "Two."] and got["lost"] == 2
+
+
+def test_a_long_talk_mid_book_is_not_idle_time() -> None:
+    got = _page(
+        "G.reply({read:true},'event',{humanReq:{id:1}});"
+        "ctx.inFlight=true; await run(240000); ctx.inFlight=false;"
+        "answers.push({see:'text',sentences:['Back to it.']}); await run(3000);"
+        "console.log(JSON.stringify({on:G.on(),said}));"
+    )
+    assert got == {"on": True, "said": ["Back to it."]}
+
+
 def test_nothing_new_looks_again_slower_and_a_closed_eye_ends_it_with_a_word() -> None:
     got = _page(
         "G.reply({read:true},'event',{humanReq:{id:1}});"
@@ -333,5 +393,10 @@ def test_the_built_page_wires_reading_mode_in() -> None:
         " if(window.gbRead) _gbLive+=window.gbRead.live(_hreqAtIssue&&extra"
         '&&typeof extra.visualUser==="string"?extra.visualUser:"");'
     ) in page
+    assert " var _gbRdQ=!!(window.gbRead&&window.gbRead.quiet());" in page
+    assert page.index("if(_gbRdQ&&(") < page.index("if(o.scratchpad) soulReact(")
+    assert page.index("if(o.scratchpad) soulReact(") < page.index(
+        'if(typeof o.fact==="string"&&gbFactAdd(_live,o.fact))'
+    )
     assert '"read":"OMIT almost always. true when your person asks you to read a book' in prompts
     assert "explore-short-look2-read" in page

@@ -6021,6 +6021,25 @@ READ_PATCHES: list[tuple[str, str, str, int]] = [
         '&&typeof extra.visualUser==="string"?extra.visualUser:"");',
         1,
     ),
+    # A turn carrying the book's words keeps nothing that lasts from them (security review,
+    # 2026-12-22): printed words are anyone's. Its lookups stand.
+    (
+        "v3/next.html",
+        " var _gbQuiet=_gbBrainQuiet; _gbBrainQuiet=false;",
+        " var _gbQuiet=_gbBrainQuiet; _gbBrainQuiet=false;"
+        " var _gbRdQ=!!(window.gbRead&&window.gbRead.quiet());",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        "    if(_gbRdQ&&(o.scratchpad||o.reflex||o.goal||o.identity_proposal||o.name_proposal"
+        "||o.fact||o.log||o.glow||o.jot)){ logEv(\"read_quiet\",{});"
+        " o.scratchpad=o.reflex=o.goal=o.identity_proposal=o.name_proposal=o.fact=o.log=o.glow=o.jot"
+        "=undefined; }\n"
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        1,
+    ),
     (
         "v3/prompts.js",
         "    '\"where\":\"OMIT almost always.",
