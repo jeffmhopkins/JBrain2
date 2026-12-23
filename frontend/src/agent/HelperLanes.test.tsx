@@ -183,7 +183,9 @@ describe("the crew's desk", () => {
     render(
       <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
     );
-    const row = await screen.findByRole("button", { name: "Desk: specs.csv, by Specs. Read it" });
+    const row = await screen.findByRole("button", {
+      name: /^Desk: specs\.csv, by Specs, .+\. Read it$/,
+    });
     expect(row.textContent).toContain("Specs · ");
     expect(screen.getByRole("button", { name: "Desk, 3 files" }).textContent).toBe("+2 ›");
     // The newest opens straight in the sheet, which can still go back to the whole desk.

@@ -4898,17 +4898,19 @@ the lanes into view. It is drawn beside the chat rather than in it, since the ch
 by part of a pixel while a reply streams. It lets go when the reader scrolls back to the
 marker or lanes, or once the last helper ends, leaving the marker in the answer as it was.
 
-**The crew's desk** (`archive/BUILDER_AGENTS_PLAN.md` B1, mock 2 of `docs/mocks/builder-agents/`):
-once any file is on the desk (the chat's `desk/` pad files), the lanes gain one desk row under
-them (`.fb-hl-desk`, owner's pick B2 of `docs/mocks/desk-display/`, 2026-12-23, in place of an
-earlier floating pill): *DESK ▤ newest-file* in mono, then who saved it and its age in
-`--steel-text` (*Specs · 4m*), then **+N ›** (just **›** for one file) behind a hairline. Both
-halves keep the 44px tap floor. The row is re-read as a helper stashes and as jerv's own desk
-calls settle. The file half opens the **Desk** sheet on that file; **+N ›** opens its list: *N of 16 files · size*, one row a file with who
-saved it (a helper by its lane label, *shared by jerv*, *by you*), lines, size and version, then
-the one-writer rule as a `--text-3` foot. A tap reads the file with its versions (the Artifacts
-panel's file view), **‹ Desk** returning to the list; an open sheet stays while it is read. The
-Artifacts panel lists desk files under their own **Desk · N** heading below the pad's.
+**The crew's desk** (`archive/BUILDER_AGENTS_PLAN.md` B1, mock 2 of
+`docs/mocks/builder-agents/`): once any file is on the desk (the chat's `desk/` pad files), the
+lanes gain one desk row under them (`.fb-hl-desk`, owner's pick B2 of
+`docs/mocks/desk-display/`, 2026-12-23, in place of an earlier floating pill): a `--text-3`
+uppercase *DESK*, ▤ and the newest file's name in mono, then who saved it and its age in
+`--steel-text` (*Specs · 4m*, ticking each minute), then **+N ›** (just **›** for one file)
+behind a hairline. Both halves keep the 44px tap floor. The row is re-read as a helper stashes
+and as jerv's own desk calls settle. The file half opens the **Desk** sheet on that file; **+N
+›** opens its list: *N of 16 files · size*, one row a file with who saved it (a helper by its
+lane label, *shared by jerv*, *by you*), lines, size and version, then the one-writer rule as a
+`--text-3` foot. A tap reads the file with its versions (the Artifacts panel's file view), **‹
+Desk** returning to the list; an open sheet stays while it is read. The Artifacts panel lists
+desk files under their own **Desk · N** heading below the pad's.
 
 **Helpers and builders read apart** (`archive/BUILDER_AGENTS_PLAN.md` B3, mocks 1, 4 and 5 of
 `docs/mocks/builder-agents/`): each lane carries a role mark under its label (`.fb-hl-role`,

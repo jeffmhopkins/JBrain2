@@ -168,6 +168,12 @@ function DeskRow({
   const [files, reread] = usePadFiles(chatId, true, stamp);
   // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
   const [open, setOpen] = useState<string | null | undefined>(undefined);
+  // The row's age ("4m") goes stale once the turn stops repainting, so it re-renders each minute.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
   const desk = files.filter((f) => isDesk(f.name));
   // An open sheet stays while it is read, even once its last file is deleted from it.
@@ -178,15 +184,17 @@ function DeskRow({
     undefined,
   );
   const rest = desk.length - 1;
+  const who = (f: PadFile) =>
+    f.author === "owner" ? "You" : savedBy(f.author, labels).replace(/^by /, "");
   return (
-    <div className="fb-hl-desk">
+    <>
       {newest && (
-        <>
+        <div className="fb-hl-desk">
           <button
             type="button"
             className="fb-hl-desk-new"
             onClick={() => setOpen(newest.name)}
-            aria-label={`Desk: ${newest.name.slice(DESK.length)}, ${savedBy(newest.author, labels)}. Read it`}
+            aria-label={`Desk: ${newest.name.slice(DESK.length)}, ${savedBy(newest.author, labels)}, ${shortAgo(newest.updated_at)}. Read it`}
           >
             <span className="fb-hl-desk-lbl" aria-hidden="true">
               Desk
@@ -196,7 +204,7 @@ function DeskRow({
             </span>
             <span className="fb-hl-desk-nm">{newest.name.slice(DESK.length)}</span>
             <span className="fb-hl-desk-by" aria-hidden="true">
-              {savedBy(newest.author, labels).replace(/^by /, "")} · {shortAgo(newest.updated_at)}
+              {who(newest)} · {shortAgo(newest.updated_at)}
             </span>
           </button>
           <button
@@ -207,7 +215,7 @@ function DeskRow({
           >
             {rest > 0 ? `+${rest} ›` : "›"}
           </button>
-        </>
+        </div>
       )}
       {open !== undefined && (
         <DeskSheet
@@ -220,7 +228,7 @@ function DeskRow({
           onClose={() => setOpen(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }
 

@@ -1426,7 +1426,7 @@ function Bubble({
   onStop?: (() => void) | undefined;
   /** Open a sub-agent child's own session by id (from the fan's row). */
   onOpenSession?: ((sessionId: string) => void) | undefined;
-  /** This chat's id: its helpers' Desk button reads the desk from its pad. */
+  /** This chat's id: its helpers' desk row reads the desk from its pad. */
   chatId?: string | undefined;
   /** A deferred tool call's task_status card finished — send the auto-resume turn. */
   onDeferredComplete?: ((resumeMessage: string) => void) | undefined;
@@ -3312,7 +3312,7 @@ function ProposalChip({
 // (one per relationship edge), so a richly-connected entity turns the result into a
 // wall; the cap keeps the step calm on a phone with every entity still one tap away.
 // jerv's calls that change what is on the desk (BUILDER_AGENTS_PLAN B1): each settled one
-// re-reads the helpers' Desk pill.
+// re-reads the helpers' desk row.
 const DESK_TOOLS = new Set(["pad_write", "pad_edit", "pad_delete", "desk_share", "desk_handoff"]);
 
 const ENTITY_CHIP_CAP = 6;
