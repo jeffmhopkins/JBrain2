@@ -12,7 +12,14 @@ import pytest
 
 from jbrain.cameras.activity import ActivityEntry
 from jbrain.cameras.config import CameraConfig
-from jbrain.cameras.motion import MotionPipeline, local_midnight, run_return_loop, zone_of
+from jbrain.cameras.detect import DetectorUnavailable
+from jbrain.cameras.motion import (
+    STREAM_DROP_EVERY_S,
+    MotionPipeline,
+    local_midnight,
+    run_return_loop,
+    zone_of,
+)
 from jbrain.cameras.motion_rules import Box, Detection, DetectionSettings, IgnoreRule, WatchRule
 from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.db.session import SessionContext
@@ -249,15 +256,15 @@ async def test_the_stream_path_masks_motion_before_the_detector() -> None:
     rig = Rig(detector)
     await rig.arm(rule=WatchRule(classes=["person"]))
     finder = FakeMotionFinder([[Box(40, 10, 10, 10)], [Box(40, 60, 10, 10)]])
-    sky = finder.regions("porch", jpeg())
+    sky = finder.regions(None)
     result = await rig.pipeline.trigger(CTX, PORCH, source="stream", frame=jpeg(), regions=sky)
     assert result is not None and result.verdict.reason == "ignore_zone"
     assert detector.calls == []
-    ground = finder.regions("porch", jpeg())
+    ground = finder.regions(None)
     result = await rig.pipeline.trigger(CTX, PORCH, source="stream", frame=jpeg(), regions=ground)
     assert result is not None and result.verdict.outcome == "wake"
     assert detector.calls == [(jpeg(), ground)]
-    assert finder.regions("porch", jpeg()) == []
+    assert finder.regions(None) == []
 
 
 async def test_regions_without_a_detector_are_placed_motion() -> None:
@@ -355,3 +362,71 @@ def test_time_zone_helpers() -> None:
     assert zone_of(None) is UTC and zone_of("Not/AZone") is UTC
     ny = zone_of("America/New_York")
     assert local_midnight(NOW, ny).isoformat() == "2026-12-22T00:00:00-05:00"
+
+
+class _DownDetector(FakeDetector):
+    async def detect(self, frame: bytes, regions: Any = None) -> list[Detection]:
+        self.calls.append((frame, regions))
+        raise DetectorUnavailable("no sidecar")
+
+
+async def test_the_detector_switched_off_counts_plain_motion() -> None:
+    detector = FakeDetector([_person()])
+    rig = Rig(detector)
+    await rig.arm(detector=False)
+    result = await rig.pipeline.trigger(
+        CTX, PORCH, source="stream", frame=jpeg(), regions=[Box(40, 60, 10, 10)]
+    )
+    assert result is not None and result.verdict.outcome == "wake"
+    assert result.verdict.classes == ("motion",) and detector.calls == []
+
+
+async def test_a_detector_that_cannot_answer_falls_back_to_motion() -> None:
+    detector = _DownDetector()
+    rig = Rig(detector)
+    await rig.arm()
+    result = await rig.pipeline.trigger(
+        CTX, PORCH, source="stream", frame=jpeg(), regions=[Box(40, 60, 10, 10)]
+    )
+    assert result is not None and result.verdict.outcome == "wake"
+    assert result.verdict.classes == ("motion",) and len(detector.calls) == 1
+
+
+async def test_with_a_detector_a_motion_zone_still_hears_motion() -> None:
+    rig = Rig(FakeDetector([]))
+    await rig.arm()  # the Path zone watches "motion"
+    result = await rig.pipeline.trigger(
+        CTX, PORCH, source="stream", frame=jpeg(), regions=[Box(40, 60, 10, 10)]
+    )
+    assert result is not None and result.verdict.outcome == "wake"
+    rig2 = Rig(FakeDetector([]))
+    await rig2.arm(rule=WatchRule(classes=["person"]))
+    result = await rig2.pipeline.trigger(
+        CTX, PORCH, source="stream", frame=jpeg(), regions=[Box(40, 60, 10, 10)]
+    )
+    assert result is not None and result.verdict.reason == "nothing_found"
+
+
+async def test_a_stream_drop_is_recorded_once_per_reason_for_a_while() -> None:
+    rig = Rig(FakeDetector([]))
+    await rig.arm(rule=WatchRule(classes=["person"]))
+    region = [Box(40, 60, 10, 10)]
+    first = await rig.pipeline.trigger(CTX, PORCH, source="stream", frame=jpeg(), regions=region)
+    assert first is not None and first.event is not None
+    rig.now = NOW + timedelta(seconds=10)
+    again = await rig.pipeline.trigger(CTX, PORCH, source="stream", frame=jpeg(), regions=region)
+    assert again is not None and again.verdict.reason == "nothing_found" and again.event is None
+    # The camera's own alarm is always recorded.
+    hook = await rig.pipeline.trigger(CTX, PORCH, source="webhook", frame=jpeg())
+    assert hook is not None and hook.event is not None
+    rig.now = NOW + timedelta(seconds=STREAM_DROP_EVERY_S + 1)
+    later = await rig.pipeline.trigger(CTX, PORCH, source="stream", frame=jpeg(), regions=region)
+    assert later is not None and later.event is not None
+    assert len(rig.events.rows) == 3
+
+
+async def test_the_pipeline_says_whether_a_camera_is_busy() -> None:
+    rig = Rig()
+    assert rig.pipeline.detector is None and not rig.pipeline.busy("porch")
+    rig.pipeline._busy.add("porch")
+    assert rig.pipeline.busy("porch")

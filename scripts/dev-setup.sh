@@ -64,6 +64,30 @@ if ! command -v caddy >/dev/null 2>&1; then
   rm -f "$caddy_tgz"
 fi
 
+# --- YOLOX-nano (the cameras' object detector, LAN_CAMERAS_PLAN.md W3f) ---
+# The weights live in the rapidocr image (deploy/Dockerfile.rapidocr bakes them by the same
+# URL and sha256: bump both together), never in git. Fetched here only so the real-model
+# tests (backend/tests/unit/test_object_detector_model.py and the "real" case of
+# test_camera_watcher_stream.py) can run on a workstation; they also need onnxruntime, which
+# is the sidecar's and not the backend venv's:
+#   (cd backend && uv run --with onnxruntime==1.20.1 pytest tests/unit/test_object_detector_model.py)
+# Without either they skip. Never fatal.
+yolox_path="$HOME/.cache/jbrain/models/yolox_nano.onnx"
+yolox_sha=c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d
+if ! { [ -f "$yolox_path" ] && echo "${yolox_sha}  ${yolox_path}" | sha256sum -c - >/dev/null 2>&1; }; then
+  mkdir -p "$(dirname "$yolox_path")"
+  yolox_tmp="$(mktemp)"
+  if curl -fsSL --retry 3 -o "$yolox_tmp" \
+      "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx" \
+    && echo "${yolox_sha}  ${yolox_tmp}" | sha256sum -c - >/dev/null 2>&1; then
+    mv "$yolox_tmp" "$yolox_path"
+    log "fetched YOLOX-nano to ${yolox_path}"
+  else
+    rm -f "$yolox_tmp"
+    log "WARNING: could not fetch YOLOX-nano — the real-model camera tests will skip"
+  fi
+fi
+
 # --- direwolf (the APRS soft-TNC the sdr sidecar decodes with) ---
 # Only needed to REGENERATE the captured KISS fixture
 # (supervisor/tests/fixtures/aprs_kiss_frames.hex): the tests themselves parse that
@@ -421,8 +445,10 @@ fi
 # --- Camera audio / `camaudio` (stock stack, NOT bootstrapped here) ---
 # deploy/camaudio/ runs go2rtc from a digest-pinned image (deploy/Dockerfile.camaudio) for the
 # cameras' microphones and speakers; the api reaches it over HTTP and RTSP and its tests use a
-# fake, so nothing here installs go2rtc. Mentioned per rule #8; see
-# docs/plans/DOOR_TALK_PLAN.md §2.
+# fake, so nothing here installs go2rtc. The motion watcher reads each camera's substream
+# through it with the system ffmpeg (installed above); its stream test stands go2rtc in with
+# a second ffmpeg pushing over RTSP. Mentioned per rule #8; see docs/plans/DOOR_TALK_PLAN.md §2
+# and docs/plans/LAN_CAMERAS_PLAN.md W3f.
 
 # --- The house's DNS / `adguard` (stock stack, NOT bootstrapped here) ---
 # deploy/adguard/ runs AdGuard Home from a digest-pinned image (deploy/Dockerfile.adguard)

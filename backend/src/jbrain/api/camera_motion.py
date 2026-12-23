@@ -115,6 +115,18 @@ class SettingsOut(BaseModel):
     camera_id: str
     settings: DetectionSettings
     has_webhook: bool
+    # Whether the box's object detector answered its last call (None: not asked yet), so the
+    # settings screen can say the "detector" switch has nothing behind it.
+    detector_ready: bool | None = None
+
+
+def _detector_ready(request: Request) -> bool | None:
+    pipeline = getattr(request.app.state, "motion_pipeline", None)
+    detector = pipeline.detector if isinstance(pipeline, MotionPipeline) else None
+    if detector is None:
+        return False
+    ready = getattr(detector, "available", None)
+    return ready if isinstance(ready, bool) else None
 
 
 class TokenOut(BaseModel):
@@ -227,7 +239,11 @@ def _rule(kind: ZoneKind, raw: dict | None) -> WatchRule | IgnoreRule:
 
 @router.get("/{camera_id}/motion/settings")
 async def get_settings(
-    camera_id: str, principal: PrincipalDep, store: SettingsStoreDep, motion: SettingsDep
+    camera_id: str,
+    request: Request,
+    principal: PrincipalDep,
+    store: SettingsStoreDep,
+    motion: SettingsDep,
 ) -> SettingsOut:
     ctx = ctx_for(principal)
     camera = await _camera(store, ctx, camera_id)
@@ -235,6 +251,7 @@ async def get_settings(
         camera_id=camera.id,
         settings=await motion.get(ctx, camera.id),
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
+        detector_ready=_detector_ready(request),
     )
 
 
@@ -242,6 +259,7 @@ async def get_settings(
 async def put_settings(
     camera_id: str,
     body: DetectionSettings,
+    request: Request,
     principal: PrincipalDep,
     store: SettingsStoreDep,
     motion: SettingsDep,
@@ -253,6 +271,7 @@ async def put_settings(
         camera_id=camera.id,
         settings=saved,
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
+        detector_ready=_detector_ready(request),
     )
 
 

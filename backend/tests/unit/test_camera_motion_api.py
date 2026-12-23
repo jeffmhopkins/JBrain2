@@ -155,6 +155,21 @@ def test_settings_round_trip_and_are_validated(rig: Rig) -> None:
     assert rig.client.get("/api/cameras/nope/motion/settings").status_code == 404
 
 
+def test_settings_say_whether_the_detector_answers(rig: Rig) -> None:
+    from jbrain.cameras.objects import ObjectDetectClient
+
+    path = "/api/cameras/porch/motion/settings"
+    assert rig.client.get(path).json()["detector_ready"] is False  # this rig has none
+    detector = ObjectDetectClient("http://rapidocr:8000")
+    rig.app.state.motion_pipeline._detector = detector
+    got = rig.client.get(path).json()
+    assert got["detector_ready"] is None and got["settings"]["detector"] is True
+    detector.available = True
+    body = {**DetectionSettings().model_dump(), "detector": False}
+    put = rig.client.put(path, json=body).json()
+    assert put["detector_ready"] is True and put["settings"]["detector"] is False
+
+
 def test_the_webhook_token_is_shown_once_and_kept_hashed(rig: Rig) -> None:
     made = rig.client.post("/api/cameras/porch/motion/webhook").json()
     assert made["path"] == "/api/cameras/porch/motion-hook" and len(made["token"]) > 30
