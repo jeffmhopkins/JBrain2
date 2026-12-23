@@ -5762,7 +5762,7 @@ PATCHES += WOKE_PATCHES
 _GB_EARLY_JS = r'''var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
   GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
-/* Whole answers in one or two words, and two-word questions like "why not?". Left to the old silence: what a noise is
+/* Whole answers in one or two words, and a few set questions like "why not?". Left to the old silence: what a noise is
    often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
 var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
 var GB_SHORT_ASK_RE=/^(?:why not|how (?:come|so|much|many|long|far|old)|(?:what|who|where|when|how)['\u2019]s (?:that|this|it|there|he|she|up|new|next)|what (?:time|else|now|next|day)|who else|which one|where to)\?$/i;

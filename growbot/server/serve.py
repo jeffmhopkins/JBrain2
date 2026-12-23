@@ -169,13 +169,13 @@ GESTURES_MAX = 32
 # by then is busy or gone, and the api's own call to here is 5 s.
 MOVE_ACK_S = 3.0
 MODELS_CACHE_S = 30.0
-# The owner's pronunciation list: an edit in Settings reaches the creature's next line within
-# this; a failed read keeps the last good list and asks again after the retry.
 # Silence ahead of a spoken line, ms. tts-stt's own default (400) covers a wall display's cold
 # speaker, and was the last thing between a person and every reply. A line that follows another
 # (`cont`) keeps a pause between sentences.
 VOICE_LEAD_MS = 80
 VOICE_PAUSE_MS = 320
+# The owner's pronunciation list: an edit in Settings reaches the creature's next line within
+# this; a failed read keeps the last good list and asks again after the retry.
 LEXICON_CACHE_S = 30.0
 LEXICON_RETRY_S = 5.0
 LEXICON_TIMEOUT_S = 2.0
