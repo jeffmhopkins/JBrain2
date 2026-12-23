@@ -1,0 +1,162 @@
+"""The api's one way to put something on one of the house's TVs, and take it down.
+
+Every cast the api makes goes through `Screens`, over the sidecar's protocol (deploy/cast):
+a notice's frame, a clip, a YouTube video, a camera's live picture, and the pairing code.
+It records nothing. `CastService` keeps the week-long record of notices on top of it. The
+pairing code uses it bare, because its frame holds an enrollment code that must never be
+kept. So `Screens` never logs or stores what it casts, only the outcome.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import HTTPException
+
+from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
+
+#: A clip of hundreds of megabytes crosses to the sidecar in one request.
+CLIP_UPLOAD_TIMEOUT_S = 180.0
+#: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
+#: before it answers, and an off TV first has to wake.
+YOUTUBE_TIMEOUT_S = 90.0
+#: go2rtc answers a stream's first playlist only once it holds a segment, a few seconds in.
+LIVE_TIMEOUT_S = 30.0
+#: Said for a TV the sidecar can't see (a 404, or missing from its list).
+NOT_ON_NETWORK = "not on the network"
+
+
+@dataclass(frozen=True)
+class TvOutcome:
+    tv_id: str
+    name: str
+    outcome: str
+    why: str
+    cast_id: str | None = None
+
+
+#: The outcomes that mean the cast went up on that TV.
+UP = frozenset({"shown", "woke"})
+
+
+class Screens:
+    def __init__(self, sidecar: Sidecar) -> None:
+        self._sidecar = sidecar
+
+    async def list(self) -> dict[str, Any]:
+        return await self._sidecar.call("GET", "/tvs")
+
+    async def frame(
+        self, tv_id: str, name: str, png: bytes, seconds: int, title: str, replace: bool | str
+    ) -> TvOutcome:
+        """A still. `replace` lets it take the place of the box's own cast still on that TV,
+        or, given a cast id, only of that one."""
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/cast",
+                json={
+                    "image_b64": base64.b64encode(png).decode(),
+                    "seconds": seconds,
+                    "title": title,
+                    "replace": replace,
+                },
+                timeout_s=CAST_TIMEOUT_S,
+            ),
+        )
+
+    async def clip(
+        self, tv_id: str, name: str, clip: bytes, seconds: int, title: str, replace: bool
+    ) -> TvOutcome:
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/play",
+                params={
+                    "seconds": seconds,
+                    "title": title[:80],
+                    **({"replace": "1"} if replace else {}),
+                },
+                content=clip,
+                timeout_s=CLIP_UPLOAD_TIMEOUT_S,
+            ),
+        )
+
+    async def youtube(
+        self, tv_id: str, name: str, video_id: str, seconds: int, replace: bool
+    ) -> TvOutcome:
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/youtube",
+                json={"video_id": video_id, "seconds": seconds, "replace": replace},
+                timeout_s=YOUTUBE_TIMEOUT_S,
+            ),
+        )
+
+    async def live(
+        self,
+        tv_id: str,
+        name: str,
+        stream: str,
+        seconds: int,
+        title: str,
+        replace: str | bool | None,
+    ) -> TvOutcome:
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/live",
+                json={
+                    "src": stream,
+                    "seconds": seconds,
+                    "title": title[:80],
+                    **({"replace": replace} if replace else {}),
+                },
+                timeout_s=LIVE_TIMEOUT_S,
+            ),
+        )
+
+    async def stop(self, tv_id: str, cast_id: str) -> bool:
+        """Take that cast down, if it is still the one on the screen (the sidecar checks).
+        False when it was not, or the sidecar could not be reached."""
+        try:
+            out = await self._sidecar.call("POST", f"/tvs/{tv_id}/stop", json={"cast_id": cast_id})
+        except HTTPException:
+            return False
+        return bool(out.get("stopped"))
+
+    async def _outcome(self, tv_id: str, name: str, call: Awaitable[dict[str, Any]]) -> TvOutcome:
+        try:
+            out = await call
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {"error": exc.detail}
+            if exc.status_code == 409:
+                return TvOutcome(tv_id, name, "skipped", str(detail.get("why") or "in use"))
+            if exc.status_code == 404:
+                return TvOutcome(tv_id, name, "skipped", NOT_ON_NETWORK)
+            return TvOutcome(tv_id, name, "failed", str(detail.get("error") or detail)[:200])
+        woke = out.get("state_before") == "standby"
+        replaced = out.get("state_before") == "ours"
+        return TvOutcome(
+            tv_id,
+            name,
+            "woke" if woke else "shown",
+            "was off"
+            if woke
+            else "updated in place"
+            if replaced
+            else str(out.get("why_before") or ""),
+            str(out.get("cast_id") or "") or None,
+        )

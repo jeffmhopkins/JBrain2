@@ -1,26 +1,19 @@
 """The pairing QR on one of the house's TVs (docs/plans/ANDROID_APP_PLAN.md, "Pairing code from
 Settings").
 
-Apart from `cast.service` on purpose: a notice is kept a week, frame and all, and this frame
-holds the enrollment code. It is drawn in memory, handed to the cast sidecar and forgotten
-here; what is kept is which cast to take down. The sidecar drops its copy on that stop.
+It casts through `cast.screens`, the api's one way onto a TV, but not through `cast.service`:
+a notice is kept a week, frame and all, and this frame holds the enrollment code. It is drawn
+in memory, handed to the TV and forgotten here; what is kept is which cast to take down. The
+sidecar drops its copy on that stop.
 """
 
 import asyncio
-import base64
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-import structlog
-from fastapi import HTTPException
-
 from jbrain.cast import frame
-from jbrain.cast.sidecar import Sidecar
+from jbrain.cast.screens import NOT_ON_NETWORK, UP, Screens, TvOutcome
 
-log = structlog.get_logger()
-
-#: A TV that is off has to wake before the sidecar answers.
-CAST_TIMEOUT_S = 30.0
 TITLE = "Pair a phone"
 CLEAR_TRIES = 4
 CLEAR_AGAIN_S = 5.0
@@ -36,8 +29,8 @@ class PairingTv:
     always clears the first. The clearing itself runs outside the lock, by cast id: a TV that is
     slow to let go must not hold up the next code, though that TV may refuse one meanwhile."""
 
-    def __init__(self, sidecar: Sidecar) -> None:
-        self._sidecar = sidecar
+    def __init__(self, screens: Screens) -> None:
+        self._screens = screens
         self._lock = asyncio.Lock()
         self._up: tuple[str, str] | None = None
         # Held so a running take-down is not garbage collected.
@@ -62,23 +55,12 @@ class PairingTv:
                 replace = self._up[1]
             else:
                 self._clear_soon()
-            try:
-                out = await self._sidecar.call(
-                    "POST",
-                    f"/tvs/{tv_id}/cast",
-                    json={
-                        "image_b64": base64.b64encode(png).decode(),
-                        "seconds": seconds,
-                        "title": TITLE,
-                        "replace": replace,
-                    },
-                    timeout_s=CAST_TIMEOUT_S,
-                )
-            except HTTPException as exc:
+            out = await self._screens.frame(tv_id, "TV", png, seconds, TITLE, replace)
+            if out.outcome not in UP:
                 # Our last code on this TV, if there was one, died when this one was made.
                 self._clear_soon()
-                raise TvRefused(_why(exc)) from exc
-            self._up = (tv_id, str(out.get("cast_id") or ""))
+                raise TvRefused(_why(out))
+            self._up = (tv_id, out.cast_id or "")
 
     def take_down_soon(self) -> None:
         """In the background: the code is dead already, and a TV can take seconds to answer."""
@@ -99,14 +81,7 @@ class PairingTv:
         for attempt in range(CLEAR_TRIES):
             if attempt:
                 await asyncio.sleep(CLEAR_AGAIN_S)
-            try:
-                out = await self._sidecar.call(
-                    "POST", f"/tvs/{tv_id}/stop", json={"cast_id": cast_id}
-                )
-            except HTTPException as exc:
-                log.warning("pairing_tv.stop_failed", status=exc.status_code)
-                continue
-            if out.get("stopped"):
+            if await self._screens.stop(tv_id, cast_id):
                 return
 
     def _run(self, work: Coroutine[Any, Any, None]) -> None:
@@ -122,10 +97,9 @@ class PairingTv:
             await asyncio.sleep(0)
 
 
-def _why(exc: HTTPException) -> str:
-    detail = exc.detail if isinstance(exc.detail, dict) else {}
-    if exc.status_code == 409:
-        return f"That TV is in use: {detail.get('why') or 'something is playing'}."
-    if exc.status_code == 404:
+def _why(out: TvOutcome) -> str:
+    if out.outcome == "skipped" and out.why == NOT_ON_NETWORK:
         return "The box can't see that TV right now."
+    if out.outcome == "skipped":
+        return f"That TV is in use: {out.why or 'something is playing'}."
     return "The box couldn't reach that TV."
