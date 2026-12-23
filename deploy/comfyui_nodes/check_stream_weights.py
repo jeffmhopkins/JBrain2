@@ -4,6 +4,7 @@ Runs inside the ComfyUI image (Dockerfile.comfyui), with ComfyUI's real loader a
 and in inference mode, which is how ComfyUI runs its nodes.
 """
 
+import os
 import sys
 
 import comfy.cli_args
@@ -47,11 +48,19 @@ with torch.inference_mode():
     # The three over a megabyte, one of them a dtype conversion.
     assert len(reads) == 3, reads
 
-    # A tensor changed after the file was opened keeps the change.
+    # A tensor scaled after the file was opened keeps the change.
     sd = comfy.utils.load_torch_file(PATH)
     sd["big.weight"] *= 2
     net.load_state_dict(sd)
     assert torch.equal(net.big.weight, want["big.weight"] * 2)
+
+    # A file replaced after it was opened is not read again.
+    sd = comfy.utils.load_torch_file(PATH)
+    save_file({k: v * 2 for k, v in want.items()}, PATH + ".new")
+    os.replace(PATH + ".new", PATH)
+    net.load_state_dict(sd)
+    assert torch.equal(net.big.weight, want["big.weight"])
+    save_file(want, PATH)
 
     # A failed read loads the old way.
     def fail(*_):
@@ -61,4 +70,5 @@ with torch.inference_mode():
     net = Net()
     net.load_state_dict(comfy.utils.load_torch_file(PATH))
     assert torch.equal(net.big.weight, want["big.weight"])
+os.unlink(PATH)
 print("streamed weights match the file")

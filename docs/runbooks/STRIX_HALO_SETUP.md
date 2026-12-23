@@ -1539,9 +1539,9 @@ appears to pin the source of a copy for writing, which makes the kernel duplicat
 a time. klein 4B's text encoder loaded at about 330 MB/s, 25 s of a 45 s cold picture, and free
 memory fell by its 8 GB a second time (2026-12-23). The extension reads each tensor of a megabyte
 or more into a buffer of its own just before its copy to the GPU. If a read fails, that tensor
-loads the old way. The image build checks the loaded weights against the file, but it has no GPU,
-so the gain is not yet measured on the box. ComfyUI's log has a `stream-weights:` line per model
-with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected.
+loads the old way. The VAEs, small beside the rest, are built on the CPU and keep the old route. The image build checks the loaded weights against the file, but it has no GPU,
+so neither the gain nor a real copy to the GPU is tested yet. ComfyUI's log has a `stream-weights:`
+line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected.
 
 Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
