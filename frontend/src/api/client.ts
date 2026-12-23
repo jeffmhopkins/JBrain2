@@ -601,7 +601,57 @@ export interface DeviceSummary {
   /** Speed (m/s) of the device's latest fix; null until it reports one. */
   velocity_mps: number | null;
   fix_count: number;
+  /** "app" for the JBrain Android app, "owntracks" for a legacy tracker. Absent from a
+   * box that predates the app as a location source. */
+  source?: "app" | "owntracks";
+  /** The app phone's own report of whether it CAN track; null for a legacy tracker. */
+  app?: DeviceAppReport | null;
 }
+
+export interface DeviceAppReport {
+  background_ok: boolean;
+  precise_ok: boolean;
+  battery_saver: boolean;
+  /** Fixes the phone holds that have not reached the box yet. */
+  queued: number;
+  reported_at: string;
+}
+
+/** The owner's one location-sharing switch (GET/PUT /api/locations/sharing). Every app
+ * phone obeys it: paused and off stop the phone recording, and the box drops a fix
+ * captured while not "on". "paused" carries `until` and reads back as "on" after it. */
+export type SharingState = "on" | "paused" | "off";
+
+export interface LocationSharing {
+  state: SharingState;
+  until: string | null;
+  changed_at: string;
+}
+
+/** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
+ * stay is named by saved place first, else its street address; lat/lon are for drawing. */
+export type LocationVisit =
+  | {
+      kind: "stay";
+      started_at: string;
+      ended_at: string;
+      /** The saved place it was at, else the offline town lookup's "Cocoa, Florida, …". */
+      place_name: string | null;
+      place_entity_id?: string | null;
+      near: string | null;
+      lat: number;
+      lon: number;
+      radius_m: number;
+    }
+  | {
+      kind: "trip";
+      started_at: string;
+      ended_at: string;
+      distance_m: number;
+      max_speed_mps: number | null;
+      /** No fixes between the two stops, so the route is unknown. */
+      gap?: boolean;
+    };
 
 /** A minted pairing code (POST /api/pairing/codes). `payload` is the self-contained
  * string the phone scans/pastes — it embeds the server URL + the code, so the app
@@ -3489,6 +3539,85 @@ export interface MintedChatShare extends ChatShareLink {
   token: string;
 }
 
+// ===== Shared pads: named notes several chats share (docs/archive/SHARED_PADS_PLAN.md) =====
+
+/** One shared pad, as the All pads page lists it. */
+export interface SharedPad {
+  id: string;
+  name: string;
+  version: number;
+  size: number;
+  lines: number;
+  /** How many of its first lines load into each chat that may use it; 0 for none. */
+  top_lines: number;
+  updated_at: string;
+  deleted_at: string | null;
+  task_id: string | null;
+  /** "owner", or the id of the chat that made the last change. */
+  last_writer: string;
+  last_kind: string;
+  /** How many chats may use it. */
+  chats: number;
+  /** The last change's chat by title; empty for the owner or a chat deleted since. */
+  last_writer_title?: string;
+}
+
+export interface TaskPad {
+  on: boolean;
+  pad: SharedPad | null;
+}
+
+/** A source block: lines a chat wrote after reading outside text, 1-based and inclusive. */
+export interface SharedPadMark {
+  from: number;
+  to: number;
+  at: string;
+}
+
+export interface SharedPadText {
+  id: string;
+  version: number;
+  content: string;
+  /** Set when `content` is the unified diff from this version to `version`. */
+  diff_from?: number | null;
+  marks: SharedPadMark[];
+}
+
+export interface SharedPadVersion {
+  version: number;
+  writer: string;
+  kind: string;
+  note: string;
+  size: number;
+  created_at: string;
+  marked: boolean;
+  writer_title?: string;
+}
+
+export interface SharedPadChat {
+  id: string;
+  title: string;
+  mode: "read" | "edit";
+  /** Whether that chat's shared pads switch is on. */
+  on: boolean;
+}
+
+export type SharedPadMode = "off" | "read" | "edit";
+
+/** A chat's Shared pads section: its switch and each pad's mode there. */
+export interface ChatSharedPads {
+  on: boolean;
+  pads: {
+    id: string;
+    name: string;
+    size: number;
+    top_lines: number;
+    mode: SharedPadMode;
+    /** What its top costs this chat each turn, in characters; 0 when it loads none. */
+    top_chars?: number;
+  }[];
+}
+
 /** What a chat-share visitor reads: the header and every turn as of this load. */
 export interface SharedChat {
   title: string;
@@ -3822,6 +3951,10 @@ export interface TaskAllowances {
   cast_tvs: string[];
   /** Search past chats without the card, for the same window. */
   search_chats?: boolean;
+  /** Shared pads its runs may use, by pad id, for the same window. */
+  shared_pads?: Record<string, "read" | "edit">;
+  /** The task's own pad, which only its runs write, kept between runs. */
+  task_pad?: boolean;
   tools_off: (
     | "web"
     | "cast"
@@ -4537,6 +4670,22 @@ export function chatAttachmentUrl(id: string): string {
   return `/api/chat-attachments/${encodeURIComponent(id)}`;
 }
 
+/** The two widths the box makes small versions at: a list tile and a chat card. */
+export type SmallWidth = 640 | 1280;
+
+/** A photo or video upload's small WebP, made on the box (MEDIA_CACHE_PLAN C2); 404s for a
+ * file that isn't a picture. Lists and chats show this; the full file loads only on open. */
+export function chatAttachmentSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return chatAttachmentUrl(id);
+  return `/api/chat-attachments/${encodeURIComponent(id)}/small/${width}`;
+}
+
+/** A kept photo or video's small WebP, for the shelf's tile. */
+export function keptSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return keptFileUrl(id);
+  return `/api/kept/${encodeURIComponent(id)}/small/${width}`;
+}
+
 /** A frame thumbnail from a chat attachment's analyze_video result. The backend
  * validates `thumbId` against the attachment's stored frames under the firewall. */
 export function chatAttachmentThumbUrl(id: string, thumbId: string): string {
@@ -4718,6 +4867,13 @@ export function youtubeThumbUrl(id: string): string | null {
 export function generatedImageThumbUrl(id: string): string {
   if (MOCK_MODE) return generatedImageUrl(id);
   return `/api/images/generated/${encodeURIComponent(id)}/thumb`;
+}
+
+/** A generated image's whole, uncropped small WebP: what a chat card (1280) or the Artifacts
+ * dock and Kept shelf (640) show. The lightbox keeps the full `generatedImageUrl`. */
+export function generatedImageSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return generatedImageUrl(id);
+  return `/api/images/generated/${encodeURIComponent(id)}/small/${width}`;
 }
 
 /** Source ("before") URL for an edit: the original bytes the edit started from,
@@ -10378,6 +10534,113 @@ export const api = {
     return (await response.json()) as TranscriptTurn[];
   },
 
+  // ----- Shared pads (owner routes, api/shared_pads.py) -----
+
+  async sharedPads(deleted = false, tasks = false): Promise<SharedPad[]> {
+    const q = new URLSearchParams();
+    if (deleted) q.set("deleted", "true");
+    if (tasks) q.set("tasks", "true");
+    const qs = q.toString();
+    return (await (await request(`/api/shared-pads${qs ? `?${qs}` : ""}`)).json()) as SharedPad[];
+  },
+  /** A task's own pad and its switch; the pad is null until the switch was first saved on. */
+  async taskPad(taskId: string): Promise<TaskPad> {
+    return (await (
+      await request(`/api/tasks/${encodeURIComponent(taskId)}/pad`)
+    ).json()) as TaskPad;
+  },
+
+  async createSharedPad(name: string, body = ""): Promise<SharedPad> {
+    const init = jsonInit("POST", { name, body });
+    return (await (await request("/api/shared-pads", init)).json()) as SharedPad;
+  },
+
+  /** A pad as it stands, one kept `version`, or with `diff` what changed from that version. */
+  async readSharedPad(id: string, version?: number, diff?: number): Promise<SharedPadText> {
+    const q = new URLSearchParams();
+    if (version !== undefined) q.set("version", String(version));
+    if (diff !== undefined) q.set("diff", String(diff));
+    const query = q.toString();
+    const tail = query ? `?${query}` : "";
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}${tail}`)
+    ).json()) as SharedPadText;
+  },
+
+  /** The owner's own edit; 409 (ApiError) when the pad moved past `baseVersion`. */
+  async writeSharedPad(id: string, body: string, baseVersion: number): Promise<SharedPad> {
+    const init = jsonInit("PUT", { body, base_version: baseVersion });
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}`, init)
+    ).json()) as SharedPad;
+  },
+
+  async changeSharedPad(
+    id: string,
+    change: { name?: string; top_lines?: number },
+  ): Promise<SharedPad> {
+    const init = jsonInit("PATCH", change);
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}`, init)
+    ).json()) as SharedPad;
+  },
+
+  async deleteSharedPad(id: string): Promise<void> {
+    await request(`/api/shared-pads/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async undeleteSharedPad(id: string): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/undelete`;
+    return (await (await request(path, { method: "POST" })).json()) as SharedPad;
+  },
+
+  async sharedPadVersions(id: string): Promise<SharedPadVersion[]> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/versions`;
+    return (await (await request(path)).json()) as SharedPadVersion[];
+  },
+
+  async restoreSharedPad(id: string, version: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/restore`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as SharedPad;
+  },
+
+  /** A receipt's Undo: takes back that one version's change, keeping every later one. */
+  async undoSharedPad(id: string, version: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/undo`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as SharedPad;
+  },
+
+  async clearSharedPadMark(id: string, line: number, baseVersion: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/clear-mark`;
+    const init = jsonInit("POST", { line, base_version: baseVersion });
+    return (await (await request(path, init)).json()) as SharedPad;
+  },
+
+  async sharedPadChats(id: string): Promise<SharedPadChat[]> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/chats`;
+    return (await (await request(path)).json()) as SharedPadChat[];
+  },
+
+  async chatSharedPads(sessionId: string): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads`;
+    return (await (await request(path)).json()) as ChatSharedPads;
+  },
+
+  /** 409 (ApiError) for a chat that may not hold pads, such as one with a public link. */
+  async switchChatSharedPads(sessionId: string, on: boolean): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads`;
+    return (await (await request(path, jsonInit("PUT", { on }))).json()) as ChatSharedPads;
+  },
+
+  async setChatSharedPad(
+    sessionId: string,
+    padId: string,
+    mode: SharedPadMode,
+  ): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads/${encodeURIComponent(padId)}`;
+    return (await (await request(path, jsonInit("PUT", { mode }))).json()) as ChatSharedPads;
+  },
+
   /** Mint a public read link to a chat. The token is returned ONCE; build the URL with
    * `chatShareUrl`. */
   async mintChatShare(sessionId: string, confirmSensitive = false): Promise<MintedChatShare> {
@@ -11178,6 +11441,39 @@ export const api = {
   async locationPresence(): Promise<LocationPresence> {
     const response = await request("/api/locations/presence");
     return (await response.json()) as LocationPresence;
+  },
+
+  // The sharing switch. Null when the box predates it (404), so the screen hides the
+  // control instead of offering one that does nothing.
+  async getLocationSharing(): Promise<LocationSharing | null> {
+    try {
+      const response = await request("/api/locations/sharing");
+      return (await response.json()) as LocationSharing;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
+  async setLocationSharing(state: SharingState, until: string | null): Promise<LocationSharing> {
+    const response = await request(
+      "/api/locations/sharing",
+      jsonInit("PUT", until ? { state, until } : { state }),
+    );
+    return (await response.json()) as LocationSharing;
+  },
+
+  // Stops and trips for a window. Null when the box predates the endpoint (404); the
+  // screen then works them out from the fixes itself.
+  async listLocationVisits(since: string, until: string): Promise<LocationVisit[] | null> {
+    try {
+      const params = new URLSearchParams({ since, until });
+      const response = await request(`/api/locations/visits?${params}`);
+      return ((await response.json()) as { visits: LocationVisit[] }).visits;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
   },
 
   async reverseGeocode(lat: number, lon: number): Promise<string | null> {

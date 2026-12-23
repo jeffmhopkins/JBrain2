@@ -386,3 +386,26 @@ def test_thumb_of_undecodable_bytes_serves_the_original(
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "image/png"
     assert resp.content == PNG
+
+
+def test_small_is_owner_gated_uncropped_and_404s_like_the_full_image(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    client, repo, blobs = api
+    buf = io.BytesIO()
+    Image.new("RGB", (1024, 4096), (5, 5, 5)).save(buf, format="PNG")
+    repo.rows["tall"] = asyncio.run(blobs.put(buf.getvalue()))
+    got = client.get("/api/images/generated/tall/small/640")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/webp"
+    # The gallery's /thumb crops to 3:1; the chat's small version keeps the whole render.
+    with Image.open(io.BytesIO(got.content)) as img:
+        assert img.size == (640, 2560)
+    assert client.get("/api/images/generated/ghost/small/640").status_code == 404
+    app = cast(FastAPI, client.app)
+    app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
+        id="cap-1", kind="capability_token", label="agent"
+    )
+    try:
+        assert client.get("/api/images/generated/tall/small/640").status_code == 403
+    finally:
+        app.dependency_overrides.pop(current_principal, None)

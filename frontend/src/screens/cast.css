@@ -7,6 +7,12 @@
   gap: 12px;
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
+/* Every part keeps its natural height and overflows into .screen-body's scroller. A card is a
+   default flex-shrink:1 item, so a long Sent list otherwise squeezed into what was left of the
+   column, its rows clipped under the card's edge with nothing to scroll. */
+.cast-screen > * {
+  flex: none;
+}
 .cast-head {
   display: flex;
   align-items: center;
@@ -157,8 +163,78 @@
   display: flex;
   align-items: center;
 }
-.cast-sent-row + .cast-sent-row {
+.cast-sent-row + .cast-sent-row,
+.cast-day > * + * {
   border-top: 1px solid var(--border);
+}
+.cast-day-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text-2);
+  font: inherit;
+}
+.cast-day-head .cast-tv-name {
+  color: var(--text);
+}
+.cast-day-meta {
+  flex: none;
+}
+.cast-day-head > svg {
+  flex: none;
+  margin-left: auto;
+}
+.cast-day-strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  overflow: hidden;
+}
+.cast-day-strip img {
+  width: 36px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #0c0d10;
+  flex: none;
+}
+.cast-day-more {
+  width: 100%;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.cast-run-count {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+}
+.cast-run-sends {
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+.cast-run-sends .cast-sent {
+  min-height: 44px;
+  padding-left: 26px;
+}
+.cast-run-sends .cast-mini {
+  width: 44px;
 }
 .cast-sent-row .cast-sent {
   flex: 1;

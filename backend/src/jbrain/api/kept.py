@@ -16,6 +16,7 @@ from jbrain.api.blob_cache import blob_file
 from jbrain.api.chat_attachments import BlobStoreDep
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.api.small_versions import small_response
 
 router = APIRouter(prefix="/kept", dependencies=[Depends(owner_only)])
 
@@ -87,6 +88,22 @@ async def kept_file(
         # Always a name, so the file downloads rather than renders on the app's own origin.
         filename=k.filename or "kept-file",
     )
+
+
+@router.get("/{kept_id}/small/{width}")
+async def kept_small(
+    kept_id: str,
+    width: int,
+    request: Request,
+    principal: PrincipalDep,
+    repo: KeptDep,
+    blobs: BlobStoreDep,
+) -> Response:
+    """The shelf tile's small version of a kept photo or video."""
+    k = await _one(repo, principal, kept_id)
+    if not k.sha256:
+        raise HTTPException(status_code=404, detail="no file kept")
+    return await small_response(request, blobs, k.sha256, k.media_type, width)
 
 
 @router.delete("/{kept_id}", status_code=204)

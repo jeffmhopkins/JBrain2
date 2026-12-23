@@ -101,6 +101,7 @@ from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
+from jbrain.agent.task_pads import TaskPads
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
@@ -414,7 +415,14 @@ from jbrain.settings_store import (
     CoderSettings,
     SqlSettingsStore,
 )
-from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
+from jbrain.storage import (
+    DERIVED_DIR,
+    FsBackupShelf,
+    FsBlobStore,
+    FsDerivedStore,
+    FsInternalSecrets,
+    InternalSecrets,
+)
 from jbrain.stream import resolve_stream, ytdlp_available
 from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRepo
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
@@ -859,6 +867,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        # Small versions of photos (api/small_versions.py), beside the blobs they come from,
+        # where `FsBlobStore.delete` removes them with their blob.
+        app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
         app.state.generated_image_repo = GeneratedImageRepo()
         # The agents' reader: blind to the retired NSFW klein's renders, so no tool can show,
         # edit or compose one, whatever id it is handed.
@@ -2186,6 +2197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             files=RunFiles(
                 app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
             ),
+            pads=TaskPads(maker),
             cameras=RunCameraOpener(
                 lambda: app.state.settings_store, app.state.camera_chat_switches
             ),

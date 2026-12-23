@@ -1,5 +1,5 @@
 """The owner's shared pads routes: the All pads page, one pad's text and history, and a chat's
-Shared pads switch and per-pad modes (docs/plans/SHARED_PADS_PLAN.md S1, the binding mock
+Shared pads switch and per-pad modes (docs/archive/SHARED_PADS_PLAN.md S1, the binding mock
 `docs/mocks/shared-pads/`).
 
 Owner-only. Every route runs under `owner_pad_context`, the one context that reaches every pad
@@ -17,9 +17,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from jbrain.agent.sharedpadtools import MAX_TOP_CHARS
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
+from jbrain.models import pad_marks
 from jbrain.models.shared_pads import (
     MAX_PAD_BYTES,
     MAX_TOP_LINES,
@@ -50,10 +52,13 @@ class PadOut(BaseModel):
     last_writer: str
     last_kind: str
     chats: int
+    # The chat that made the last change, by title; empty for the owner or a deleted chat.
+    last_writer_title: str = ""
 
     @classmethod
-    def of(cls, p: SharedPad) -> PadOut:
+    def of(cls, p: SharedPad, titles: dict[str, str] | None = None) -> PadOut:
         return cls(
+            last_writer_title=(titles or {}).get(p.last_writer, ""),
             id=str(p.id),
             name=p.name,
             version=p.version,
@@ -94,10 +99,11 @@ class VersionOut(BaseModel):
     size: int
     created_at: datetime
     marked: bool = False
+    writer_title: str = ""
 
     @classmethod
-    def of(cls, v: PadVersion) -> VersionOut:
-        return cls(**v.__dict__)
+    def of(cls, v: PadVersion, titles: dict[str, str] | None = None) -> VersionOut:
+        return cls(**v.__dict__, writer_title=(titles or {}).get(v.writer, ""))
 
 
 class PadChatOut(BaseModel):
@@ -127,6 +133,10 @@ class PadRestore(BaseModel):
     version: int
 
 
+class PadUndo(BaseModel):
+    version: int = Field(ge=2)
+
+
 class PadClearMark(BaseModel):
     # Any line of the marked block to clear.
     line: int = Field(ge=1)
@@ -139,6 +149,8 @@ class ChatPadOut(BaseModel):
     size: int
     top_lines: int
     mode: Literal["off", "read", "edit"]
+    # What the top costs this chat each turn, in characters; 0 when it loads none.
+    top_chars: int = 0
 
 
 class ChatPadsOut(BaseModel):
@@ -197,7 +209,8 @@ async def list_pads(
         if deleted:
             await repo.purge_deleted(db)
         pads = await repo.list(db, deleted=deleted, tasks=tasks)
-    return [PadOut.of(p) for p in pads]
+        titles = await repo.writer_titles(db, [p.last_writer for p in pads])
+    return [PadOut.of(p, titles) for p in pads]
 
 
 @router.post("/shared-pads", status_code=201)
@@ -312,10 +325,27 @@ async def pad_versions(request: Request, principal: PrincipalDep, pad_id: str) -
     """A pad's kept versions, newest first, each naming who made it."""
     key = _key(pad_id, "pad")
     async with _db(request, principal) as db:
-        kept = await SharedPadRepo().history(db, key)
+        repo = SharedPadRepo()
+        kept = await repo.history(db, key)
+        titles = await repo.writer_titles(db, [v.writer for v in kept])
     if not kept:
         raise HTTPException(status_code=404, detail="no such pad")
-    return [VersionOut.of(v) for v in kept]
+    return [VersionOut.of(v, titles) for v in kept]
+
+
+@router.post("/shared-pads/{pad_id}/undo")
+async def undo_pad(request: Request, principal: PrincipalDep, pad_id: str, body: PadUndo) -> PadOut:
+    """A receipt's Undo: take back that one version's change, keeping every later one."""
+    key = _key(pad_id, "pad")
+    repo = SharedPadRepo()
+    async with _db(request, principal) as db:
+        try:
+            await repo.undo(db, key, body.version, writer=OWNER)
+        except SharedPadError as exc:
+            raise _refused(exc) from exc
+        pad = await repo.get(db, key)
+    assert pad is not None
+    return PadOut.of(pad)
 
 
 @router.post("/shared-pads/{pad_id}/restore")
@@ -369,6 +399,14 @@ async def _chat_pads(repo: SharedPadRepo, db, chat: uuid.UUID) -> ChatPadsOut:  
     if on is None:
         raise HTTPException(status_code=404, detail="no such chat")
     grants = await repo.grants(db, chat)
+    pads = await repo.list(db)
+    tops: dict[uuid.UUID, int] = {}
+    for p in pads:
+        if p.top_lines and grants.get(p.id, "off") != "off":
+            held = await repo.text(db, p.id)
+            if held is not None:
+                shown = pad_marks.top(held.body, held.marks, p.top_lines)
+                tops[p.id] = min(len(shown), MAX_TOP_CHARS)
     return ChatPadsOut(
         on=on,
         pads=[
@@ -378,8 +416,9 @@ async def _chat_pads(repo: SharedPadRepo, db, chat: uuid.UUID) -> ChatPadsOut:  
                 size=p.size,
                 top_lines=p.top_lines,
                 mode=grants.get(p.id, "off"),
+                top_chars=tops.get(p.id, 0),
             )
-            for p in await repo.list(db)
+            for p in pads
         ],
     )
 
@@ -426,3 +465,32 @@ async def set_chat_pad(
         except SharedPadError as exc:
             raise _refused(exc) from exc
         return await _chat_pads(repo, db, chat)
+
+
+class TaskPadOut(BaseModel):
+    on: bool
+    pad: PadOut | None
+
+
+async def ensure_task_pad(
+    request: Request, principal: PrincipalDep, task_id: str, title: str
+) -> None:
+    """Make a task's own pad the first time its switch is saved on; the tasks routes call this,
+    so the owner can open it before the task's first run."""
+    async with _db(request, principal) as db:
+        await SharedPadRepo().ensure_task_pad(db, _key(task_id, "task"), title)
+
+
+@router.get("/tasks/{task_id}/pad")
+async def task_pad(request: Request, principal: PrincipalDep, task_id: str) -> TaskPadOut:
+    """A task's own pad and its switch: the pad is null until the switch was first on, and
+    stays when it goes off. Its text, history and restore are the shared-pad routes by its id."""
+    key = _key(task_id, "task")
+    task = await request.app.state.task_repo.get(ctx_for(principal), task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no such task")
+    async with _db(request, principal) as db:
+        held = await SharedPadRepo().task_pad(db, key)
+    on = task.agent == "jerv" and task.allowances.task_pad
+    live = held is not None and held.deleted_at is None
+    return TaskPadOut(on=on, pad=PadOut.of(held) if live and held is not None else None)
