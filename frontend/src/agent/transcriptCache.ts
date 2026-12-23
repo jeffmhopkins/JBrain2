@@ -137,7 +137,19 @@ export async function saveTranscript(
     await store.remove(id);
     return;
   }
-  await store.put({ id, units: text.length, openedAt: now }, unchanged ? null : text);
+  // "Unchanged" only spares the write while the copy is still there: another chat's trim may
+  // have taken it since it was read.
+  const keep = unchanged && (await store.meta(id)) !== undefined ? null : text;
+  const meta = { id, units: text.length, openedAt: now };
+  try {
+    await store.put(meta, keep);
+  } catch {
+    // The browser's own quota, which can be well under ours (Safari): make room by dropping the
+    // older half and try once more, or a full store would refuse every save from then on.
+    const old = (await store.metas()).sort((a, b) => a.openedAt - b.openedAt);
+    for (const c of old.slice(0, Math.ceil(old.length / 2))) await store.remove(c.id);
+    await store.put(meta, text);
+  }
   const all = (await store.metas()).sort((a, b) => b.openedAt - a.openedAt);
   let total = 0;
   for (const [i, c] of all.entries()) {
@@ -161,19 +173,45 @@ function live(): TranscriptStore | null {
   }
 }
 
-// The copy last handed to the chat, by id: when the box's answer is the same text, the very
-// same array goes back, so the chat knows not to draw a long chat twice.
+// The text last seen for a chat, by id, with its parsed turns: when the box's answer is the
+// same text, the very same array goes back (the chat need not draw it twice) and nothing is
+// written. Only the few most recent chats, so long chats are not pinned in memory.
 const lastCopy = new Map<string, { text: string; turns: TranscriptTurn[] }>();
+const LAST_KEPT = 3;
+
+function remember(id: string, text: string, turns: TranscriptTurn[]): void {
+  lastCopy.delete(id);
+  lastCopy.set(id, { text, turns });
+  for (const k of lastCopy.keys()) {
+    if (lastCopy.size <= LAST_KEPT) break;
+    lastCopy.delete(k);
+  }
+}
+
+// Whose chats these are: copies are kept under the signed-in principal's id, so a different
+// one signing in on this device never sees them, even before the clear that follows.
+let owner: string | null = null;
+
+/** Set at sign-in (and cleared at sign-out) before any chat opens. */
+export function setTranscriptOwner(principalId: string | null): void {
+  if (principalId === owner) return;
+  owner = principalId;
+  lastCopy.clear();
+}
+
+const key = (id: string): string | null => (owner === null ? null : `${owner}:${id}`);
 
 /** The last copy of chat `id`, or null. Never throws: a missing copy just means a slower open. */
 export async function cachedTranscript(id: string): Promise<TranscriptTurn[] | null> {
   const s = live();
-  if (!s) return null;
+  const k = key(id);
+  if (!s || k === null) return null;
+  const gen = generation;
   try {
-    const text = await s.text(id);
-    if (text === undefined) return null;
+    const text = await s.text(k);
+    if (text === undefined || gen !== generation || key(id) !== k) return null;
     const turns = JSON.parse(text) as TranscriptTurn[];
-    lastCopy.set(id, { text, turns });
+    remember(id, text, turns);
     return turns;
   } catch {
     return null;
@@ -186,14 +224,16 @@ export function takeTranscript(id: string, text: string): TranscriptTurn[] {
   const prev = lastCopy.get(id);
   const unchanged = prev !== undefined && prev.text === text;
   const turns = unchanged ? prev.turns : (JSON.parse(text) as TranscriptTurn[]);
+  remember(id, text, turns);
   const s = live();
-  if (s) {
+  const k = key(id);
+  if (s && k !== null) {
     const gen = generation;
     void (async () => {
       if (gen !== generation) return;
-      await saveTranscript(s, id, text, Date.now(), unchanged);
+      await saveTranscript(s, k, text, Date.now(), unchanged);
       // Cleared while this was being written: take it back out.
-      if (gen !== generation) await s.remove(id);
+      if (gen !== generation) await s.remove(k);
     })().catch(() => {});
   }
   return turns;
@@ -201,8 +241,10 @@ export function takeTranscript(id: string, text: string): TranscriptTurn[] {
 
 export async function forgetTranscript(id: string): Promise<void> {
   lastCopy.delete(id);
+  const k = key(id);
+  if (k === null) return;
   await live()
-    ?.remove(id)
+    ?.remove(k)
     .catch(() => {});
 }
 

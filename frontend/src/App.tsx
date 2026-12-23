@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { setTranscriptOwner } from "./agent/transcriptCache";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
 import { notificationTarget } from "./cameraMotion";
@@ -300,6 +301,9 @@ export function App() {
   }, []);
 
   const principalId = session.status === "in" ? session.principal.principal_id : "";
+  // Before any child's effect opens a chat (they run before this component's own effects):
+  // saved chat copies are kept per principal, and none is read until one is known.
+  setTranscriptOwner(principalId || null);
   useEffect(() => {
     if (principalId) void mediaCacheSignedIn(principalId);
   }, [principalId]);

@@ -5,6 +5,7 @@
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import type {
   AgentSession,
   ChatEvent,
@@ -437,6 +438,56 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
       await sent;
     });
     expect(bodies[0]?.history).toHaveLength(2);
+  });
+
+  it("a send while the box has not answered yet stays in the box with a reason", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const getTranscript = vi.fn(() => new Promise<TranscriptTurn[]>(() => {}));
+      const cachedTranscript = vi.fn(
+        async (): Promise<TranscriptTurn[] | null> => [
+          { role: "user", content: "old question", tools: [] },
+        ],
+      );
+      const chat = vi.fn();
+      const listSessions = vi.fn(async () => [session({ id: "A" })]);
+      const d = deps({ getTranscript, cachedTranscript, listSessions, chat: chat as never });
+      const { result } = renderHook(() => useFullBrain("fullbrain", d));
+      await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+      let sent: Promise<boolean> = Promise.resolve(true);
+      act(() => {
+        sent = result.current.send("next");
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(await sent).toBe(false);
+      expect(chat).not.toHaveBeenCalled();
+      expect(result.current.refusal).toMatch(/Still loading/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a chat deleted elsewhere drops its saved copy from the screen", async () => {
+    let gone: () => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((_, reject) => {
+          gone = () => reject(new ApiError(404, "gone"));
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "old question", tools: [] },
+      ],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+    await act(async () => gone());
+    await waitFor(() => expect(result.current.messages).toHaveLength(0));
   });
 
   it("never lets a late saved copy land over the box's answer", async () => {

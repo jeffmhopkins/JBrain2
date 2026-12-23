@@ -23,6 +23,7 @@ import {
   unsent,
   userMessage,
 } from "./transcript";
+import { forgetTranscript } from "./transcriptCache";
 import type {
   AgentSession,
   ChatAttachment,
@@ -1050,7 +1051,6 @@ export function useFullBrain(
     let fresh = false;
     let copy: TranscriptTurn[] | null = null;
     const id = activeId;
-    copyShown.current.delete(id);
     cachedTranscript?.(id)
       .then((turns) => {
         if (!turns || fresh || stale || seq !== transcriptReadSeq.current) return;
@@ -1063,22 +1063,38 @@ export function useFullBrain(
         });
       })
       .catch(() => {});
-    const read = getTranscript(id).then((turns) => {
-      fresh = true;
-      // Unchanged since the copy on screen (the client hands back the very same array):
-      // a long chat is not rebuilt and drawn a second time.
-      const same = turns === copy;
-      const mapped = turns.map(fromTurn);
-      // A send that started meanwhile (a late mid-turn message) owns the buffer now.
-      if (!same && !stale && seq === transcriptReadSeq.current && !turnsRef.current.has(id))
-        setSessionMessages(id, (ms) => carryUnreadNotes(mapped, ms));
-      copyShown.current.delete(id);
-      return mapped;
-    });
-    openReads.current.set(
-      id,
-      read.catch(() => null),
+    const read = getTranscript(id).then(
+      (turns) => {
+        fresh = true;
+        const mapped = turns.map(fromTurn);
+        // A newer open of this chat owns the screen and its flag: this answer is only theirs
+        // to wait on, never to clear.
+        if (stale || seq !== transcriptReadSeq.current) return mapped;
+        // Unchanged since the copy on screen (the client hands back the very same array):
+        // a long chat is not rebuilt and drawn a second time.
+        // A send that started meanwhile (a late mid-turn message) owns the buffer now.
+        if (turns !== copy && !turnsRef.current.has(id))
+          setSessionMessages(id, (ms) => carryUnreadNotes(mapped, ms));
+        copyShown.current.delete(id);
+        return mapped;
+      },
+      (err: unknown) => {
+        fresh = true;
+        // Gone or not ours any more (deleted on another device): the copy goes too.
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          void forgetTranscript(id);
+          if (!stale && seq === transcriptReadSeq.current && copyShown.current.has(id)) {
+            copyShown.current.delete(id);
+            setSessionMessages(id, () => []);
+          }
+        }
+        return null;
+      },
     );
+    openReads.current.set(id, read);
+    void read.then(() => {
+      if (openReads.current.get(id) === read) openReads.current.delete(id);
+    });
     return () => {
       stale = true;
     };
@@ -1101,8 +1117,10 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
+        if (seq === transcriptReadSeq.current && !turnsRef.current.has(activeId)) {
+          copyShown.current.delete(activeId);
           setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
+        }
       })
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
@@ -1134,7 +1152,10 @@ export function useFullBrain(
       if (document.visibilityState !== "visible") return;
       if (turnsRef.current.has(activeId)) return;
       getTranscript(activeId)
-        .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
+        .then((turns) => {
+          copyShown.current.delete(activeId);
+          setSessionMessages(activeId, () => turns.map(fromTurn));
+        })
         .catch(() => {});
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -1274,7 +1295,16 @@ export function useFullBrain(
         openReads.current.get(activeId) ?? Promise.resolve(null),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), COPY_WAIT_MS)),
       ]);
-      if (fresh) current = fresh;
+      // Still not here: sending on a copy that may be turns behind would hand the model a
+      // stale history and the turn's recovery a wrong baseline. The words stay in the box.
+      if (!fresh) {
+        setRefused({
+          session: activeId,
+          text: "Still loading this chat from the box. Send again in a moment.",
+        });
+        return false;
+      }
+      current = fresh;
     }
     const text = textRaw.trim();
     const files = opts?.files ?? [];
@@ -1618,6 +1648,7 @@ export function useFullBrain(
           try {
             const turns = await getTranscript(turnSessionId);
             if (turns.length > baseline) {
+              copyShown.current.delete(turnSessionId);
               setSessionMessages(turnSessionId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
               recovered = true;
             }
@@ -1856,6 +1887,7 @@ export function useFullBrain(
     try {
       const turns = await getTranscript(turnSessionId);
       baseline = turns.length;
+      copyShown.current.delete(turnSessionId);
       setSessionMessages(turnSessionId, () => [...turns.map(fromTurn), ...asked, seed()]);
     } catch {
       setSessionMessages(turnSessionId, (ms) => [...ms, ...asked, seed()]);

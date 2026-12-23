@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_CHATS,
   MAX_UNITS,
@@ -7,6 +7,7 @@ import {
   createMemoryTranscripts,
   forgetTranscript,
   saveTranscript,
+  setTranscriptOwner,
   takeTranscript,
 } from "./transcriptCache";
 
@@ -26,6 +27,30 @@ describe("saveTranscript", () => {
     await saveTranscript(s, "c1", text("hi"), 9, true);
     expect((await s.meta("c1"))?.openedAt).toBe(9);
     expect(await s.text("c1")).toBe(text("hi"));
+  });
+
+  it("an unchanged answer still writes the text when a trim took the copy meanwhile", async () => {
+    const s = createMemoryTranscripts();
+    await saveTranscript(s, "c1", text("hi"), 9, true);
+    expect(await s.text("c1")).toBe(text("hi"));
+  });
+
+  it("a full browser store makes room and keeps the new copy", async () => {
+    const s = createMemoryTranscripts();
+    await saveTranscript(s, "old", text("a"), 1);
+    await saveTranscript(s, "older", text("b"), 0);
+    const put = s.put;
+    let refuse = true;
+    s.put = async (m, t) => {
+      if (refuse) {
+        refuse = false;
+        throw new Error("QuotaExceededError");
+      }
+      return put(m, t);
+    };
+    await saveTranscript(s, "new", text("c"), 2);
+    expect(await s.text("new")).toBe(text("c"));
+    expect(await s.meta("older")).toBeUndefined();
   });
 
   it("drops the least recently opened past the chat count", async () => {
@@ -50,7 +75,19 @@ describe("saveTranscript", () => {
 });
 
 describe("the live copy (memory-backed under jsdom)", () => {
+  beforeEach(() => setTranscriptOwner("p1"));
   afterEach(() => clearTranscripts());
+
+  it("keeps each principal's copies apart, and reads none before one is known", async () => {
+    takeTranscript("c1", text("mine"));
+    await new Promise((r) => setTimeout(r, 0));
+    setTranscriptOwner("p2");
+    expect(await cachedTranscript("c1")).toBeNull();
+    setTranscriptOwner(null);
+    expect(await cachedTranscript("c1")).toBeNull();
+    setTranscriptOwner("p1");
+    expect((await cachedTranscript("c1"))?.[0]?.content).toBe("mine");
+  });
 
   it("hands back the copy's own array when the box's answer is the same", async () => {
     takeTranscript("c1", text("hello"));
