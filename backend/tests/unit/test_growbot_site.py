@@ -1353,6 +1353,7 @@ def test_a_finished_sentence_is_asked_at_the_first_pause() -> None:
         "Hey, Dave?",
         "Can you?",
         "How about?",
+        "How can?",
         "",
     ],
 )
@@ -3824,7 +3825,8 @@ def test_halving_the_looks_pile_has_the_box_read_it_again_while_he_is_quiet() ->
     looks = (_SITE / "growbot-looks.js").read_text(encoding="utf-8")
     run = (
         "var module=undefined, seals=0, timers=[], n=0, window=globalThis;"
-        "globalThis.vadOn=true; globalThis._gbWarmBusy=false;"
+        "globalThis.talking=true; globalThis._personTalking=function(){ return talking; };"
+        "globalThis._gbWarmBusy=false;"
         "globalThis.gbSeal=function(){ seals++; _gbWarmBusy=true; };"
         "globalThis.setTimeout=function(f){ timers.push(f); };"
         "globalThis.__gbBoxSoul={persona:'p'}; globalThis._live={scratch:{}};"
@@ -3844,7 +3846,7 @@ def test_halving_the_looks_pile_has_the_box_read_it_again_while_he_is_quiet() ->
         "gbLooks.add({t:61000,j:'QQ=='},'f',61000,false);"
         "r.halved=[gbLooks.now().length,timers.length];"
         "function tick(){ timers.shift()(); }"
-        "tick(); r.talking=seals; vadOn=false; tick(); r.sent=[seals,timers.length];"
+        "tick(); r.talking=seals; talking=false; tick(); r.sent=[seals,timers.length];"
         " console.log(JSON.stringify(r));"
     )
     out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
@@ -7695,6 +7697,26 @@ def test_a_refused_move_follows_half_a_sentence_as_one() -> None:
     got = _brain_stream(_feed(say) + f"gbBrainRest({refused},{json.dumps(say)},'happy','en');")
     assert got["spoken"] == ["That sounds like fun to me,", "but I could not start that movement."]
     assert got["caption"] == "That sounds like fun to me, but I could not start that movement."
+    # A line that is no refusal is not told as one.
+    up = json.dumps("I'm getting up now.")
+    got = _brain_stream(_feed(say) + f"gbBrainRest({up},{json.dumps(say)},'happy','en');")
+    assert got["spoken"] == ["That sounds like fun to me,", "I'm getting up now."]
+
+
+def test_a_reply_that_dies_on_its_full_stop_still_says_its_second_half() -> None:
+    say = "I was thinking about the beach today, and how the waves sounded."
+    landed = json.dumps(say)
+    got = _brain_stream(
+        _feed(say, "")
+        + "if(!gbHalfSaid()) throw new Error('whole');"
+        + f"gbBrainRest({landed},{landed},'happy','en');"
+    )
+    assert got["spoken"] == [
+        "I was thinking about the beach today,",
+        "and how the waves sounded.",
+    ]
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "else if(_streamSaid&&said&&gbHalfSaid()) gbBrainRest(said,said," in page
 
 
 def test_a_reply_that_broke_off_after_its_first_piece_is_asked_again() -> None:

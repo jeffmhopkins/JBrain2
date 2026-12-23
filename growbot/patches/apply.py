@@ -5352,7 +5352,7 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
   var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
-  if(said!==original){ if(/[,;:]$/.test(spoke)) rest=said="but "+(/^I\b/.test(said)?said:said.charAt(0).toLowerCase()+said.slice(1));
+  if(said!==original){ if(/[,;:]$/.test(spoke)&&/^(?:i |my \w+ )?(?:could not|did not|can(?:not|['\u2019]t)|couldn['\u2019]t|didn['\u2019]t)\b/i.test(said)) rest=said="but "+(/^I\b/.test(said)?said:said.charAt(0).toLowerCase()+said.slice(1));
     all=(spoke+" "+said).trim(); }
   else { left=spoke; rest=gbSentences(flat(original)).map(function(x){
     if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return ""; }
@@ -5441,6 +5441,15 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "      var _gaveWords=!!(said||_streamSaid||phoneDir);",
         "      var _gaveWords=!!(said||(_streamSaid&&!gbHalfSaid())||phoneDir);",
+        1,
+    ),
+    # The stream only ends a sentence at the space after it, so one that dies on the full stop has its
+    # second half owed; without the get-up ability this branch only wrote the caption.
+    (
+        "v3/next.html",
+        "      else if(_streamSaid){ if(said){ $(\"say\").textContent=said; lastSpokeT=Date.now(); } }",
+        "      else if(_streamSaid&&said&&gbHalfSaid()) gbBrainRest(said,said,o.emotion,_replyLang);\n"
+        "      else if(_streamSaid){ if(said){ $(\"say\").textContent=said; lastSpokeT=Date.now(); } }",
         1,
     ),
     # The next sentence arrives while the first one plays, after _chainNext looked for one to
@@ -5748,7 +5757,7 @@ var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|whi
    often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
 var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
-  if(GB_SHORT_DONE_RE.test(t)||(/^(?:why|what|who|where|when|how)(?:['\u2019]\w+)? (?!about\b)\S+\?$/i.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
+  if(GB_SHORT_DONE_RE.test(t)||(/^(?:why|what|who|where|when|how)(?:['\u2019]\w+)? (?!(?:about|do|did|does|can|could|would|will|should|you|we|they|he|she)\b)\S+\?$/i.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
@@ -5875,7 +5884,14 @@ EARLY_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     # The wait a person feels, from their last sound to his first, in the diary: `ask` is the part
     # before the brain was asked. A typed turn has no last sound, hence the ten seconds; a turn
-    # asked over his last reply, or that ends unvoiced, is not counted.
+    # asked over his last reply, or that fails or ends unvoiced, is not counted.
+    (
+        "v3/next.html",
+        "  }).catch(function(e){ if(_gen!==_flightGen) return;      // abandoned flight: its failure is no longer news\n",
+        "  }).catch(function(e){ if(_gen!==_flightGen) return;      // abandoned flight: its failure is no longer news\n"
+        "    _gbWaitT=null;\n",
+        1,
+    ),
     (
         "v3/next.html",
         "saveSoul(_live); gbSealSoon();",

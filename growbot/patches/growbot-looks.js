@@ -227,7 +227,7 @@
   function sealSoon(tries) {
     setTimeout(function () {
       try {
-        if (!vadOn && !_gbWarmBusy) { gbSeal(); if (_gbWarmBusy) return; }
+        if (!_personTalking() && !_gbWarmBusy) { gbSeal(); if (_gbWarmBusy) return; }
       } catch (e) {}
       if (tries > 1) sealSoon(tries - 1);
     }, 2000);
