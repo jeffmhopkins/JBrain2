@@ -717,7 +717,7 @@ export function splitNames(names: string): string[] {
  *  the owner site's private name it would open refused or signed out. A subdomain PWA under
  *  the preview apex is let in by the creature, but the app can't tell that apex from here, so
  *  it opens a tab there (the stricter side). Never in the owner app: its WebView grants no
- *  camera or microphone to a frame. */
+ *  camera or microphone to a frame (`opensInApp` opens it there as its own page). */
 export function framesHere(
   url: string,
   here: Pick<Location, "hostname" | "port"> = window.location,
@@ -735,4 +735,29 @@ export function framesHere(
     (u.hostname === here.hostname && u.port === "8444") ||
     (u.hostname === `growbot.${here.hostname}` && u.port === "")
   );
+}
+
+declare global {
+  interface Window {
+    /** Set by the Android app (android PageBridge.kt) when it can open the creature as its own
+     *  page; an older app has none, and the link to tap stays. */
+    __jbrainCreature?: ((url: string) => void) | undefined;
+  }
+}
+
+/** Hand the creature's link to the Android app, which opens it in place of this page. False
+ *  outside the app, in an app too old to, or for a link the app wouldn't take (only the away
+ *  name: the app trusts no certificate of the box's LAN site). */
+export function opensInApp(url: string, here: Window = window): boolean {
+  const open = here.__jbrainCreature;
+  if (typeof open !== "function") return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.port !== "" || !u.hostname.startsWith("growbot.")) return false;
+  open(url);
+  return true;
 }
