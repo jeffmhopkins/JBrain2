@@ -20,7 +20,7 @@ from jbrain.agent.contracts import (
     ToolViewEvent,
 )
 from jbrain.agent.crew import HelperCrew, HelperLink
-from jbrain.agent.loop import AgentLoop, AgentResult, ToolContext, _Live, _with_live
+from jbrain.agent.loop import AgentLoop, AgentResult, ToolContext, ToolOutput, _Live, _with_live
 from jbrain.agent.spawn import SpawnService
 from jbrain.agent.tree import MAX_PARALLEL, TreeState
 from jbrain.llm import LlmTurn, LlmUsage, TextChunk, ToolCall, ToolResultMessage, UserMessage
@@ -858,8 +858,16 @@ async def test_message_helper_hands_a_builder_a_picture_and_no_helper_one(
     assert "Sent to Beta" in str(long)
     (note,) = crew.take_inbox("sess-2")
     assert all(k in note for k in keys) and note.count(keys[0]) == 1
+    # A plain helper reads nothing handed over, and the refusal names the role that would.
     alpha = await svc.message_helper(ctx, {"id": "Alpha", "text": "x", "handover": [img]})
-    assert str(alpha) == "Not sent: only a builder takes a `handover`."
+    assert str(alpha).startswith("Not sent: a helper cannot read what is handed over")
+    assert '"role": "reviewer"' in str(alpha)
+    assert isinstance(alpha, ToolOutput) and alpha.failed
+    # A reviewer takes the picture.
+    crew.roles["sess-1"] = "reviewer"
+    alpha = await svc.message_helper(ctx, {"id": "Alpha", "text": "x", "handover": [img]})
+    assert "Sent to Alpha" in str(alpha)
+    assert crew.take_inbox("sess-1") == [f"From jerv: (Handed to you by jerv: {img}.) x"]
     bad = await svc.message_helper(ctx, {"id": "Beta", "text": "x", "handover": ["img:0f0e"]})
     assert "is no handover key" in str(bad)
     assert crew.take_inbox("sess-2") == []

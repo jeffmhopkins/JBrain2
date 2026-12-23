@@ -9,6 +9,7 @@ from jbrain.agent.crewroles import (
     DESK_TOOLS,
     HELPER,
     NEVER_CREW_TOOLS,
+    REVIEWER,
     ROLES,
     role_for,
 )
@@ -87,6 +88,20 @@ def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> N
         "wait",
     }
     assert helper <= held
+
+
+def test_a_reviewer_is_a_helper_that_looks_and_only_reads_the_desk() -> None:
+    """The reviewer (owner 2026-12-23) holds a helper's tools plus the two picture reads, a
+    helper's caps, and of the desk only `pad_read`: a check can never change the work."""
+    held = effective_child_tools(REVIEWER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
+    helper = effective_child_tools(HELPER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
+    assert held - helper == {"view_images", "analyze_image"}
+    assert REVIEWER.desk_tools == {"pad_read"}
+    for effort in (None, "low", "medium", "high"):
+        assert REVIEWER.steps_for(effort) == HELPER.steps_for(effort)
+    assert REVIEWER.max_cost_tokens == HELPER.max_cost_tokens
+    assert REVIEWER.min_budget == HELPER.min_budget
+    assert role_for("reviewer") is REVIEWER
 
 
 def test_a_builder_has_more_room_but_fewer_run() -> None:

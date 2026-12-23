@@ -4922,7 +4922,7 @@ desk files under their own **Desk · N** heading below the pad's.
 
 **Helpers and builders read apart** (`archive/BUILDER_AGENTS_PLAN.md` B3, mocks 1, 4 and 5 of
 `docs/mocks/builder-agents/`): each lane carries a role mark under its label (`.fb-hl-role`,
-*helper* in violet, *builder* in amber, the one place the lanes take a non-semantic color), and a
+*helper* and *reviewer* in violet, *builder* in amber, the one place the lanes take a non-semantic color), and a
 builder's lane names the desk file it last wrote in amber mono (`.fb-hl-file`, `--warn-text`
 like the mark's words, `--violet-text` for a helper's), its step bar steel as ever and filled
 against a builder's default 112 steps. The lane's label reads

@@ -578,7 +578,7 @@ MINECRAFT_DAVE_INGAME_TOOLS = frozenset(
 # refused, never resolved to a knowledge agent.
 # The review and summarize personas went with the feeding waves (JERV_PLANS_AND_TASKS_PLAN
 # P4): a check or a condensation is the parent's own job now, not a second child.
-SUBAGENT_PERSONAS = frozenset({"research", "builder"})
+SUBAGENT_PERSONAS = frozenset({"research", "builder", "reviewer"})
 
 # research children: the internet tools and the dataless clock — and NO
 # `spawn_subagent`. A child is always a leaf: child-initiated nesting was removed
@@ -633,6 +633,14 @@ BUILD_TOOLS: frozenset[str] = frozenset(
     }
 )
 BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
+
+# A reviewer (owner 2026-12-23: "a dedicated review sub agent type ... pass an artifact and do
+# a review"): a helper that also looks at the pictures jerv hands it, so a check such as
+# proofreading a canvas render needs no builder. It makes and changes nothing: of the desk it
+# only reads (crewroles.REVIEWER), and its picture reads resolve within its crew's reach like
+# a builder's (`chat_images.crew_reach`).
+LOOK_TOOLS: frozenset[str] = frozenset({"view_images", "analyze_image"})
+REVIEW_TOOLS = RESEARCH_TOOLS | LOOK_TOOLS
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the
@@ -1031,6 +1039,14 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=False,
         budget_multiplier=2,
     ),
+    # The reviewer sub-agent jerv spawns to check one piece of work and report, never edit it.
+    "reviewer": _profile(
+        "reviewer",
+        "reviewer.prompt",
+        tools=REVIEW_TOOLS,
+        reads_knowledge_base=False,
+        budget_multiplier=2,
+    ),
     # The guided-intake interviewer (docs/archive/GUIDED_INTAKE_PLAN.md). A closed, capture-only
     # persona a non-owner stranger runs: empty tool allowlist, no knowledge base, and a 1x
     # budget — a short bounded interview, NOT the 4x many-tool chain jerv/archivist run
@@ -1140,13 +1156,15 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 # scopes, and refuses any. Engine-only also keeps it out of the re-scope route.
 #
 # `builder` is one because it only makes sense as jerv's child: its prompt works on jerv's desk
-# and hands its files back to jerv, so a chat an owner opened as it would have neither.
-ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder"})
+# and hands its files back to jerv, so a chat an owner opened as it would have neither. A
+# `reviewer` likewise checks work jerv hands it, so on its own it has nothing to check.
+ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder", "reviewer"})
 
 # Personas only jerv's crew runs: a session of one is a child's record, never a chat the owner
 # talks in. A builder's canvas refuses owner pictures by id only as a child (depth > 0), so a
-# root turn in its session would hold that reach with a web-steered context.
-CREW_ONLY_PERSONAS = frozenset({"builder"})
+# root turn in its session would hold that reach with a web-steered context. A reviewer's
+# `view_images` is the same: owner-wide at depth 0, its crew's reach only as a child.
+CREW_ONLY_PERSONAS = frozenset({"builder", "reviewer"})
 
 # Personas whose turns never run in the AgentLoop: the `/chat` route refuses them (the Coder
 # runner, C3, owns their turns), and only jerv's history is ever replayed, so none of them

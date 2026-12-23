@@ -1926,10 +1926,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v11: `handover` grants a child pictures by key (§4.3).
         # v12: and tracks (`music:<id>`), which a builder remixes and loops (B4b).
         # v13: five helpers run at once, not three (owner 2026-12-23).
+        # v14: the reviewer role, and which role takes which `handover` keys.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            13,
-            "3dc255afc9f18d3d214ac0c9ca67cb8080d191878890b3bac9a0066b837761c0",
+            14,
+            "41ae5d905b3b278d16b155cc07defd1d0e0e606b1a91022f561339432a8c1453",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

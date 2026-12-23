@@ -507,10 +507,37 @@ async def test_look_restates_boxes_in_canvas_pixels(monkeypatch) -> None:
         {"on_attachment_id": "att-1", "look": "where is the water bottle?"},
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
-    assert "In THIS figure's coordinates (4080x3072)" in out
+    assert "In THIS figure's PIXELS (4080x3072, the default units)" in out
     # 508/1000*4080 = 2072.6 -> 2073 ; 222/1000*3072 = 682 ; the box is 453x713 px.
     assert "bottle x=2073 y=682 w=453 h=713" in out
-    assert "Use these numbers directly in your ops" in out
+    # The same box on the 0-1000 scale, named as such, so neither number is a guess.
+    assert 'On the 0-1000 scale (units="norm1000") the same are: bottle x=508 y=222' in out
+
+
+@pytest.mark.asyncio
+async def test_a_long_look_comes_back_whole(monkeypatch) -> None:
+    """A proofread of a two-page spread came back cut mid-sentence at 600 characters on every
+    look, with nothing saying so (2026-12-23)."""
+    answer = "The left column ends mid-sentence. " * 40 + "The footer is fine."
+    router = _Router(answer)
+    handlers, _b, _a, _p = _build(monkeypatch, source=_photo(), router=router)
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "look": "proofread it"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert "The footer is fine." in out and "was cut" not in out
+
+
+@pytest.mark.asyncio
+async def test_a_look_past_the_cap_says_it_was_cut(monkeypatch) -> None:
+    router = _Router("A line about the page. " * 400)
+    handlers, _b, _a, _p = _build(monkeypatch, source=_photo(), router=router)
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "look": "proofread it"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert "the rest was cut: ask about one region" in out
+    assert "page. [The answer ran past" in out
 
 
 @pytest.mark.asyncio
@@ -524,7 +551,7 @@ async def test_a_look_with_no_boxes_just_answers(monkeypatch) -> None:
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "Yes, the red box contains" in out
-    assert "In THIS figure's coordinates" not in out
+    assert "In THIS figure's PIXELS" not in out
 
 
 @pytest.mark.asyncio
@@ -544,7 +571,7 @@ async def test_an_unqualified_vision_model_says_so_instead_of_passing_raw_number
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "could not convert those coordinates to pixels" in out
-    assert "In THIS figure's coordinates" not in out
+    assert "In THIS figure's PIXELS" not in out
 
 
 # --- chat pictures inside html blocks -----------------------------------------
