@@ -63,7 +63,10 @@ class AddWatchActivity : Activity() {
 
     /** Bumped whenever the screen moves on by the owner's hand, so work for an old step that ends late
      * changes nothing. */
-    private var turn = 0
+    @Volatile private var turn = 0
+
+    /** The connect address the owner typed, read on the main thread when the button is tapped. */
+    @Volatile private var typedAt: WatchLink.Endpoint? = null
 
     @Volatile private var pairAt: WatchLink.Endpoint? = null
     @Volatile private var connectAt: WatchLink.Endpoint? = null
@@ -144,6 +147,7 @@ class AddWatchActivity : Activity() {
             return set(walk.toUpdate())
         }
         val asOf = ++turn
+        typedAt = WatchLink.parse(address.text.toString())
         set(walk.working())
         when (walk.step) {
             Step.DEVELOPER -> settle(asOf) { it.passed() }
@@ -343,7 +347,7 @@ class AddWatchActivity : Activity() {
         settle(asOf) { if (seen) it.passed() else it.failed(Fix.NOT_HEARD) }
     }
 
-    private fun typed(): WatchLink.Endpoint? = WatchLink.parse(address.text.toString())
+    private fun typed(): WatchLink.Endpoint? = typedAt
 
     // ---- Finding the watch ----
 
