@@ -275,7 +275,7 @@ from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
-from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
@@ -2491,6 +2491,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+
+        # The door agent answering an alert (DOOR_TALK_PLAN.md A3b), once the conversation
+        # service is up (it is made below, with camera audio).
+        def _answer_door(
+            ctx: SessionContext, camera: CameraConfig, event: MotionEvent, wait_s: float
+        ) -> None:
+            talks = getattr(app.state, "door_talks", None)
+            if talks is not None:
+                talks.answer_later(
+                    ctx,
+                    camera,
+                    event_id=event.id,
+                    started_by="sound" if event.source == "sound" else "motion",
+                    wait_s=wait_s,
+                )
+
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2505,6 +2521,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            on_answer=_answer_door,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's

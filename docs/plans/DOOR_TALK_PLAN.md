@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b◻️ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2✅ A3✅ A3b✅ A4◻️ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -271,12 +271,21 @@ Built:
   `/api/debug/door-talk/` start, read and end one on a camera the owner has lent to a chat,
   so a session can try the real door with no terminal.
 
-### A3b — starting by itself ◻️
+### A3b — answering by itself ✅
 
-The start rules: the motion pipeline's *talk* action for a person who stays at the door, and
-A2's knock, doorbell and speech events, each calling the engine with `started_by` motion or
-sound; the front door's greet-at-once or wait setting (default: wait 20 seconds for the
-owner's choice, then jerv answers); a quick drop-off with no knock stays quiet.
+- A watch zone may ask for the door agent (`WatchRule.answer`), and a camera turns it on with
+  `answer_door`, its Outside switch (§6b). An alert (wake or notify) from such a zone, on
+  such a camera, has the agent answer after `answer_wait_s` (default 20 s, 0 at once), the
+  owner's chance to choose first. A person who stays (the zone's dwell), a knock, a doorbell
+  or speech (A2) can all be what alerted; a quick drop-off that never knocks and doesn't
+  stay is never an alert, so it stays quiet. Quiet hours, the repeat limit and the cap
+  apply as to any alert, and a hit only logged is never answered.
+- The engine (`DoorTalks.answer_later`): one wait per camera; it answers only if no
+  conversation started meanwhile (the owner's *Let jerv answer* or *Talk myself*) and the
+  owner didn't say *Leave it* (`POST /api/cameras/{camera}/door/hold`). The conversation
+  records the event and `started_by` motion or sound.
+- `GET /api/cameras/{camera}/door` says whether an answer is waiting and which
+  conversation is running: what the takeover screen (A4) opens on.
 
 ### A4 — taking over ◻️
 
