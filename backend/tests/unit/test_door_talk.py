@@ -274,7 +274,7 @@ async def test_jerv_greets_converses_and_keeps_the_record() -> None:
     assert rig.spoken[1:] == ["You can leave it by the door.", "Have a nice day!"]
     assert [x["who"] for x in talk.lines] == ["jerv", "visitor", "jerv", "visitor", "jerv"]
     assert talk.end_reason == "goodbye" and talk.state == "ended"
-    assert talk.summary == "A courier has a package."
+    assert talk.summary == "From the door: A courier has a package."
     # One WAV of both sides: the camera's three sayings and the visitor's two turns.
     assert talk.audio_sha256 == "a" * 64 and talk.audio_s is not None and talk.audio_s > 2
     assert rig.talks.live_on(CAM.id) is None
@@ -284,8 +284,8 @@ async def test_jerv_greets_converses_and_keeps_the_record() -> None:
     notes = _notes(rig)
     assert [n.body for n in notes] == [
         "Jerv is talking with someone at the door.",
-        "A courier has a package.",
-        "A courier has a package.",
+        "From the door: A courier has a package.",
+        "From the door: A courier has a package.",
     ]
     assert {n.kind for n in notes} == {E.NOTIFY_KIND}
     assert {n.ref for n in notes} == {f"{CAM.id}:{live.talk.id}"}
@@ -439,3 +439,65 @@ async def test_shutdown_stops_every_conversation_and_finishes_its_record() -> No
     talk = rig.repo.rows[live.talk.id]
     assert talk.state == "ended" and talk.end_reason == "stopped"
     assert rig.talks.live_on(CAM.id) is None
+
+
+async def test_two_starts_at_once_get_one_conversation() -> None:
+    rig = _rig(turns=["hold"])
+    results = await asyncio.gather(
+        rig.talks.start(CTX, CAM, started_by="owner"),
+        rig.talks.start(CTX, CAM, started_by="motion"),
+        return_exceptions=True,
+    )
+    lives = [r for r in results if isinstance(r, E.Live)]
+    assert len(lives) == 1 and sum(isinstance(r, E.DoorTalkBusy) for r in results) == 1
+    assert len(rig.repo.rows) == 1
+    await rig.talks.close()
+
+
+async def test_the_owner_speaking_cuts_a_listen_short_and_drops_it() -> None:
+    # The turn in flight would have heard the owner's own voice from the speaker: it is
+    # cut short, nothing is heard as the visitor, and listening starts again after.
+    rig = _rig(turns=["hold", "hold"])
+    live = await rig.talks.start(CTX, CAM, started_by="owner", owner_first=True)
+    await rig.audio.listening.wait()
+    rig.audio.listening.clear()
+    await rig.talks.owner_says(live.talk.id, text="One moment please")
+    await asyncio.wait_for(rig.audio.listening.wait(), 5)
+    assert [x.who for x in live.lines] == ["jerv", "owner"]
+    assert rig.talks.end(live.talk.id)
+    talk = await _done(rig, live)
+    assert talk.end_reason == "ended"
+
+
+async def test_ending_while_parakeet_hears_asks_the_agent_nothing() -> None:
+    rig = _rig(turns=[TURN], words=["hello"], replies=[_reply("hi")])
+    stt = rig.talks._stt
+    assert stt is not None
+    heard = stt.transcribe
+
+    async def slow(wav: bytes, **kw: Any) -> Any:
+        rig.talks.end(live.talk.id)
+        return await heard(wav, **kw)
+
+    stt.transcribe = slow  # type: ignore[method-assign]
+    live = await rig.talks.start(CTX, CAM, started_by="motion")
+    talk = await _done(rig, live)
+    assert talk.end_reason == "ended" and rig.router.calls == []
+
+
+async def test_handing_back_restarts_the_agents_own_clock() -> None:
+    rig = _rig(turns=[None, None, None], replies=[])
+    rig.audio.gated = True
+    live = await rig.talks.start(CTX, CAM, started_by="owner", owner_first=True)
+    await rig.audio.listening.wait()
+    rig.now[0] = E.MAX_AGENT_S + 30
+    assert rig.talks.hand_back(live.talk.id)
+    rig.audio.listening.clear()
+    rig.audio.next_turn.set()
+    await asyncio.wait_for(rig.audio.listening.wait(), 5)
+    # Past the agent's 3 minutes since the start, but its clock began at the hand-back:
+    # it asks if anyone is there rather than saying goodbye.
+    assert rig.spoken[-1] == E.STILL_THERE
+    rig.audio.next_turn.set()
+    talk = await _done(rig, live)
+    assert talk.end_reason == "silence"

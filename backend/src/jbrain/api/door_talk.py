@@ -118,7 +118,14 @@ async def _start(request: Request, ctx: SessionContext, camera_id: str, body: St
     camera = await _camera(request, ctx, camera_id)
     event = body.event_id
     if event is not None:
-        event = _id(event)
+        try:
+            event = str(uuid.UUID(event))
+        except ValueError:
+            raise HTTPException(422, "event_id is not an event id") from None
+        events = getattr(request.app.state, "camera_motion_events", None)
+        row = await events.get(ctx, event) if events is not None else None
+        if row is None or row.camera_id != camera.id:
+            raise HTTPException(404, "no such motion event on this camera")
     try:
         live = await service.start(
             ctx,
@@ -211,6 +218,10 @@ async def owner_say(talk_id: str, body: SayIn, request: Request, principal: Owne
 async def owner_clip(talk_id: str, request: Request, principal: OwnerDep) -> SaidOut:
     """The owner's own voice, held-to-talk in the PWA, as a WAV body."""
     talk_id = _live_only(request, talk_id)
+    # Refused on its declared length before the body is read, then held to it.
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_CLIP_BYTES:
+        raise HTTPException(413, "that clip is too long")
     wav = await request.body()
     if not wav or len(wav) > MAX_CLIP_BYTES:
         raise HTTPException(413, "that clip is empty or too long")
@@ -231,9 +242,15 @@ async def debug_start(
 
 @debug_router.get("/talks/{talk_id}")
 async def debug_get(talk_id: str, request: Request, _d: DebugDep, owner: DebugOwner) -> TalkOut:
-    return await _get(request, owner, talk_id)
+    talk = await _get(request, owner, talk_id)
+    await _lent(request, owner, talk.camera_id)
+    return talk
 
 
 @debug_router.post("/talks/{talk_id}/end", status_code=204)
 async def debug_end(talk_id: str, request: Request, _d: DebugDep, owner: DebugOwner) -> None:
-    _service(request).end(_live_only(request, talk_id))
+    talk_id = _live_only(request, talk_id)
+    live = _service(request).live(talk_id)
+    if live is not None:
+        await _lent(request, owner, live.camera.id)
+    _service(request).end(talk_id)

@@ -58,6 +58,12 @@ STILL_THERE = "Are you still there?"
 Speak = Callable[[str], Awaitable[bytes]]
 
 
+def _cancelling() -> bool:
+    """Whether this task itself is being cancelled (a shutdown), not only its listen."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 class DoorTalkBusy(Exception):
     """This camera is already in a conversation."""
 
@@ -72,7 +78,14 @@ class Live:
     tells: list[str] = field(default_factory=list)
     taken_over: bool = False
     ending: bool = False
+    # `born` bounds the whole conversation (the owner's cap); `started` the agent's own
+    # stretch, restarted when the owner hands it back.
+    born: float = 0.0
     started: float = 0.0
+    exchanges: int = 0
+    silences: int = 0
+    # The owner's speaking cut a listen short: that turn is dropped, not ended.
+    interrupted: bool = False
     task: asyncio.Task[None] | None = None
     # The listen in flight, so End doesn't wait out a visitor's turn.
     listening: asyncio.Task[bytes | None] | None = None
@@ -84,7 +97,7 @@ def summary_of(live: Live, reason: str) -> str:
     """One line for the phone and the record. The agent's own asks to tell the owner come
     first; otherwise what happened, plainly."""
     if live.tells:
-        return " ".join(live.tells)[:500]
+        return ("From the door: " + " ".join(live.tells))[:500]
     heard = sum(1 for x in live.lines if x.who == "visitor")
     who = "You talked" if live.taken_over else "Jerv talked"
     if heard == 0:
@@ -115,6 +128,7 @@ class DoorTalks:
         self._notify = notify
         self._clock = clock
         self._live: dict[str, Live] = {}
+        self._starting: set[str] = set()
 
     def live_on(self, camera_id: str) -> Live | None:
         return self._live.get(camera_id)
@@ -133,17 +147,23 @@ class DoorTalks:
     ) -> Live:
         """Start a conversation on `camera`. `owner_first` is the owner's *Talk myself*: the
         recording notice is still said, then the owner has the speaker."""
-        if camera.id in self._live:
+        # The camera is claimed before the first await, so two starts at once (a double tap,
+        # a tap racing motion) can't both get it.
+        if camera.id in self._live or camera.id in self._starting:
             raise DoorTalkBusy(camera.name)
-        talk = await self._repo.create(
-            ctx,
-            camera_id=camera.id,
-            camera_name=camera.name,
-            started_by=started_by,
-            event_id=event_id,
-        )
+        self._starting.add(camera.id)
+        try:
+            talk = await self._repo.create(
+                ctx,
+                camera_id=camera.id,
+                camera_name=camera.name,
+                started_by=started_by,
+                event_id=event_id,
+            )
+        finally:
+            self._starting.discard(camera.id)
         live = Live(talk=talk, camera=camera, ctx=ctx, taken_over=owner_first)
-        live.started = self._clock()
+        live.born = live.started = self._clock()
         self._live[camera.id] = live
         live.task = asyncio.create_task(self._run(live))
         self._note(
@@ -165,7 +185,10 @@ class DoorTalks:
         live = self.live(talk_id)
         if live is None:
             return False
-        live.taken_over = False
+        if live.taken_over:
+            live.taken_over = False
+            live.started = self._clock()
+            live.exchanges = live.silences = 0
         return True
 
     def end(self, talk_id: str) -> bool:
@@ -191,6 +214,11 @@ class DoorTalks:
         return said
 
     async def _play(self, live: Live, wav: bytes) -> float:
+        # The camera would hear its own speaker: a listen in flight is cut short and its
+        # audio dropped, and the next one waits for the speaker (`_converse`).
+        if live.listening is not None and not live.listening.done():
+            live.interrupted = True
+            live.listening.cancel()
         async with live.speaker:
             said = await self._audio.say(live.camera, wav)
         try:
@@ -223,15 +251,17 @@ class DoorTalks:
             return None
         return " ".join((out.text or "").split()) or None
 
-    def _over(self, live: Live, exchanges: int) -> str | None:
-        took = self._clock() - live.started
+    def _over(self, live: Live) -> str | None:
+        now = self._clock()
         if live.ending:
             return "ended"
+        if now - live.born >= MAX_OWNER_S:
+            return "time"
         if live.taken_over:
-            return "time" if took >= MAX_OWNER_S else None
-        if exchanges >= MAX_EXCHANGES:
+            return None
+        if live.exchanges >= MAX_EXCHANGES:
             return "exchanges"
-        return "time" if took >= MAX_AGENT_S else None
+        return "time" if now - live.started >= MAX_AGENT_S else None
 
     async def _run(self, live: Live) -> None:
         reason = "error"
@@ -246,38 +276,51 @@ class DoorTalks:
         except Exception:
             log.warning("door_talk.failed", talk_id=live.talk.id, exc_info=True)
         finally:
-            self._live.pop(live.camera.id, None)
-            await self._finish(live, reason)
+            if self._live.get(live.camera.id) is live:
+                del self._live[live.camera.id]
+            # Shielded: a shutdown's cancel landing mid-write must not leave the row live.
+            done = asyncio.ensure_future(self._finish(live, reason))
+            try:
+                await asyncio.shield(done)
+            except asyncio.CancelledError:
+                await done
+                raise
 
     async def _converse(self, live: Live) -> str:
         await self._say(live, GREETING)
         await self._save(live)
-        exchanges = silences = 0
-        while (reason := self._over(live, exchanges)) is None:
+        while (reason := self._over(live)) is None:
+            async with live.speaker:
+                pass
+            live.interrupted = False
             live.listening = asyncio.create_task(
                 self._audio.listen_turn(live.camera, wait_s=WAIT_S, max_s=MAX_TURN_S)
             )
             try:
                 pcm = await live.listening
             except asyncio.CancelledError:
-                if not live.ending:
+                if live.ending:
+                    return "ended"
+                if not live.interrupted or _cancelling():
                     raise
-                return "ended"
+                continue
             finally:
                 live.listening = None
             if live.ending:
                 return "ended"
             if pcm is None:
-                silences += 1
+                live.silences += 1
                 if live.taken_over:
                     continue
-                if silences >= 2:
+                if live.silences >= 2:
                     return "silence"
                 await self._say(live, STILL_THERE)
                 continue
-            silences = 0
+            live.silences = 0
             live.recording.append(pcm)
             words = await self._hear(pcm)
+            if live.ending:
+                return "ended"
             if words is None:
                 continue
             live.lines.append(Line("visitor", words))
@@ -291,7 +334,7 @@ class DoorTalks:
                 self._tell(live, reply.tell_owner)
             await self._say(live, reply.say)
             await self._save(live)
-            exchanges += 1
+            live.exchanges += 1
             if reply.end:
                 return "goodbye"
         if reason in ("exchanges", "time") and not live.taken_over:
@@ -306,8 +349,10 @@ class DoorTalks:
             return DoorReply("Sorry, could you say that again?", False, "")
 
     def _tell(self, live: Live, line: str) -> None:
+        # The agent's words, which a visitor can steer: said as relayed, so a planted
+        # "call this number" doesn't read as the box's own alert.
         live.tells.append(line)
-        self._note(live, line)
+        self._note(live, f"From the door: {line}")
 
     def _note(self, live: Live, body: str) -> None:
         """On the phone's camera channel; a tap opens the camera (the motion event's view
@@ -363,3 +408,7 @@ class DoorTalks:
             # Each has finished its own record; a cancelled task's error is expected here.
             with contextlib.suppress(BaseException):
                 await task
+        # A task cancelled before it first ran never reached its own finish.
+        for live in list(self._live.values()):
+            del self._live[live.camera.id]
+            await self._finish(live, "stopped")

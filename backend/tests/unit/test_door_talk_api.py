@@ -6,6 +6,7 @@ only on a camera the owner has lent to a chat; and no camera audio service is a 
 
 import asyncio
 import json
+import uuid
 from types import SimpleNamespace
 from typing import Any
 
@@ -56,15 +57,26 @@ def _request(turns: list[Any] | None = None, service: bool = True) -> Any:
         door_talks=talks if service else None,
         door_talk_repo=repo,
         blob_store=SimpleNamespace(get=_blob_get),
+        camera_motion_events=FakeEvents(),
         audio=audio,
     )
-    req = SimpleNamespace(app=SimpleNamespace(state=state), body_data=b"")
+    req = SimpleNamespace(app=SimpleNamespace(state=state), body_data=b"", headers={})
 
     async def body() -> bytes:
         return req.body_data
 
     req.body = body
     return req
+
+
+EVENT = "33333333-3333-3333-3333-333333333333"
+OTHER_EVENT = "44444444-4444-4444-4444-444444444444"
+
+
+class FakeEvents:
+    async def get(self, ctx: SessionContext, event_id: str) -> Any:
+        cams = {EVENT: CAM_ID, OTHER_EVENT: "ffffffffffff"}
+        return SimpleNamespace(camera_id=cams[event_id]) if event_id in cams else None
 
 
 async def _blob_get(sha: str) -> bytes:
@@ -132,9 +144,15 @@ async def test_a_clip_that_is_empty_or_too_big_is_refused() -> None:
     talk = await api.start_talk(CAM_ID, api.StartIn(), req, OWNER)
     for data in (b"", b"x" * (MAX_CLIP_BYTES + 1)):
         req.body_data = data
+        req.headers = {}
         with pytest.raises(HTTPException) as err:
             await api.owner_clip(talk.id, req, OWNER)
         assert err.value.status_code == 413
+    # A declared length past the cap is refused before the body is read.
+    req.body_data, req.headers = b"never read", {"content-length": str(MAX_CLIP_BYTES + 1)}
+    with pytest.raises(HTTPException) as err:
+        await api.owner_clip(talk.id, req, OWNER)
+    assert err.value.status_code == 413
     await req.app.state.door_talks.close()
 
 
@@ -150,9 +168,13 @@ async def test_unknown_ids_cameras_and_recordings_are_404() -> None:
     with pytest.raises(HTTPException) as err:
         await api.start_talk("nope", api.StartIn(), req, OWNER)
     assert err.value.status_code == 404
-    with pytest.raises(HTTPException) as err:
-        await api.start_talk(CAM_ID, api.StartIn(event_id="junk"), req, OWNER)
-    assert err.value.status_code == 404
+    for event, code in (("junk", 422), (OTHER_EVENT, 404), (str(uuid.uuid4()), 404)):
+        with pytest.raises(HTTPException) as err:
+            await api.start_talk(CAM_ID, api.StartIn(event_id=event), req, OWNER)
+        assert err.value.status_code == code, event
+    talk = await api.start_talk(CAM_ID, api.StartIn(event_id=EVENT), req, OWNER)
+    assert talk.event_id == EVENT
+    await req.app.state.door_talks.close()
 
 
 def test_only_the_two_modes_and_short_sayings_are_accepted() -> None:
@@ -170,11 +192,20 @@ async def test_no_camera_audio_service_is_503() -> None:
     assert (await api.list_talks(req, OWNER, camera_id=None, limit=5)).talks == []
 
 
-async def test_debug_starts_only_on_a_lent_camera() -> None:
+async def test_debug_reaches_only_a_lent_camera() -> None:
     req = _request()
     with pytest.raises(HTTPException) as err:
         await api.debug_start(CAM_ID, api.StartIn(), req, OWNER, CTX)
     assert err.value.status_code == 403
+    # One the owner started on a camera not lent: the debug token neither reads nor ends it.
+    owners = await api.start_talk(CAM_ID, api.StartIn(), req, OWNER)
+    with pytest.raises(HTTPException) as err:
+        await api.debug_get(owners.id, req, OWNER, CTX)
+    assert err.value.status_code == 403
+    with pytest.raises(HTTPException) as err:
+        await api.debug_end(owners.id, req, OWNER, CTX)
+    assert err.value.status_code == 403
+    await req.app.state.door_talks.close()
     state = req.app.state
     await state.camera_talk_grants.grant(state.settings_store, CTX, CAM_ID, "chat-1", 15)
     talk = await api.debug_start(CAM_ID, api.StartIn(), req, OWNER, CTX)

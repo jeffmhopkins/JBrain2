@@ -2546,6 +2546,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # the read-aloud voice, Parakeet, and the record of each one.
         app.state.door_talk_repo = DoorTalkRepo(maker)
         app.state.door_talks = None
+        # A restart left nothing talking, with camera audio or without: any row still live
+        # ends. A box whose database is not up yet keeps them until the next start.
+        with suppress(Exception):
+            door_owner = await owner_principal_id(maker)
+            if door_owner is not None:
+                await app.state.door_talk_repo.end_stale(
+                    SessionContext(principal_id=door_owner, principal_kind="owner")
+                )
         if app.state.camera_audio is not None:
 
             async def _door_voice(words: str) -> bytes:
@@ -2569,14 +2577,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 blobs=app.state.blob_store,
                 notify=app.state.notify_bus,
             )
-            # A restart left nothing talking: any row still live ends. A box whose database
-            # is not up yet keeps them live until the next start, which is harmless.
-            with suppress(Exception):
-                door_owner = await owner_principal_id(maker)
-                if door_owner is not None:
-                    await app.state.door_talk_repo.end_stale(
-                        SessionContext(principal_id=door_owner, principal_kind="owner")
-                    )
 
             async def _owner_cameras() -> list[CameraConfig]:
                 owner_id = await owner_principal_id(maker)
