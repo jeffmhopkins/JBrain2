@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
-import com.jbrain.app.alarms.Alarms
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.NotifyService
 import java.security.cert.X509Certificate
@@ -89,11 +88,9 @@ class App : Application() {
                 LocationService.start(this@App, fromForeground = true)
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
                 // the system ended it): opening the app is the one moment it may surely start.
-                // Not before the first unlock, when the pairing can't be read (the ring screen).
-                // And catch the alarms up: a timer set while the line was down reaches the phone now.
+                // Not before the first unlock, when the pairing can't be read.
                 if (getSystemService(UserManager::class.java).isUserUnlocked) {
                     runCatching { NotifyService.start(this@App, "opened") }
-                    if (pairing.confirmed) runCatching { Alarms.of(this@App).syncSoon() }
                     Trail.of(this@App).shipSoon()
                 }
             }
@@ -106,7 +103,7 @@ class App : Application() {
         })
     }
 
-    /** The app's own signed-in line to the box, for its notifications and alarms. */
+    /** The app's own signed-in line to the box, for its notifications. */
     val box: BoxSession by lazy {
         val trail = Trail.of(this)
         BoxSession(BoxLink({ path.dial() }, ::identity, ownerCa)) { event, fields ->

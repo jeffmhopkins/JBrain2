@@ -154,10 +154,6 @@ async def notifications_stream(
     )
 
 
-#: A test may land on any channel but the phone's own alarm one, which the box never rings.
-TEST_CHANNELS = tuple(c for c in CHANNELS if c != "alarms")
-
-
 class TestIn(BaseModel):
     channel: str = "replies"
 
@@ -172,8 +168,8 @@ class TestOut(BaseModel):
 def send_test(bus: NotifyBus, channel: str) -> TestOut:
     """One test notification down the stream real ones take, so a phone can be checked without
     jerv. Live only, never stored. A tap opens the app's front page."""
-    if channel not in TEST_CHANNELS:
-        raise HTTPException(422, f"channel must be one of {', '.join(TEST_CHANNELS)}")
+    if channel not in CHANNELS:
+        raise HTTPException(422, f"channel must be one of {', '.join(CHANNELS)}")
     bus.publish_live(
         Notification(
             kind="test",

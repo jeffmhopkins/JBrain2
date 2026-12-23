@@ -13,9 +13,8 @@ from typing import Final
 
 from jbrain.notify.bus import Notification
 
-#: Loudest first. `alarms` is the phone's own alarm system (N3); the box never rings it.
+#: Loudest first.
 CHANNELS: Final = (
-    "alarms",
     "needs_you",
     "camera",
     "replies",
@@ -52,7 +51,7 @@ _SCREEN_BY_KIND: Final[dict[str, str]] = {
 
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 #: The PWA screens a tap may open by name.
-SCREENS: Final = frozenset({"cameras", "jmolt", "ops", "growbot", "alarms"})
+SCREENS: Final = frozenset({"cameras", "jmolt", "ops", "growbot"})
 #: Every tap target the phone may hand the PWA's open hook. A closed list, never a URL, so no
 #: stored row can carry the phone to a page.
 _OPEN = re.compile(

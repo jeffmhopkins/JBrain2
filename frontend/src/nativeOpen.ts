@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-export const OPEN_SCREENS = ["alarms", "cameras", "growbot", "jmolt", "ops"] as const;
+export const OPEN_SCREENS = ["cameras", "growbot", "jmolt", "ops"] as const;
 export type OpenScreen = (typeof OPEN_SCREENS)[number];
 
 export type OpenTarget =

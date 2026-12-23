@@ -41,7 +41,6 @@ import { STEP_VIEWS } from "./views/registry";
 
 /** How long after a settled turn the PWA looks again for a chat title still being written. */
 const LATE_TITLE_MS = 6000;
-const CHIP_AFTER_DUE_MS = 5000;
 
 export type Panel = "none" | "sessions" | "artifacts";
 
@@ -1015,23 +1014,6 @@ export function useFullBrain(
       })
       .catch(() => {});
   }, [listSessions]);
-
-  // A chip's countdown stops at "now" and waits for a reload. A reminder coming due starts a
-  // turn, which brings one; a phone timer ringing starts nothing, so the list reads itself
-  // again just after the soonest time on any chip.
-  const nextChipAt = sessions.reduce<number | null>((soonest, s) => {
-    const at = s.next_reminder_at ? Date.parse(s.next_reminder_at) : Number.NaN;
-    // Kept through the grace after it, or a render then would drop it and cancel its reload.
-    return at + CHIP_AFTER_DUE_MS > Date.now() && (soonest === null || at < soonest) ? at : soonest;
-  }, null);
-  useEffect(() => {
-    if (!enabled || nextChipAt === null) return;
-    const id = window.setTimeout(
-      reloadSessions,
-      Math.max(0, Math.min(nextChipAt - Date.now() + CHIP_AFTER_DUE_MS, 2 ** 31 - 1)),
-    );
-    return () => window.clearTimeout(id);
-  }, [enabled, nextChipAt, reloadSessions]);
 
   // Reads of the active chat's stored transcript overlap (open, a settled helper's re-reads):
   // only the newest one applies, so an early empty answer can't land over a later full one.

@@ -22,7 +22,7 @@ class Listener(
      * stream stops here and the notes wait on the box rather than being acked unseen. */
     private val post: (Note) -> Boolean,
     private val session: BoxSession = BoxSession(link),
-    /** A hint for the app rather than a note for the owner (`alarms_changed`). */
+    /** A hint for the app rather than a note for the owner: never shown, whatever it says. */
     private val signal: (Note) -> Unit = {},
     /** The box answered: a moment to catch up on what a hint might have missed. */
     private val connected: () -> Unit = {},

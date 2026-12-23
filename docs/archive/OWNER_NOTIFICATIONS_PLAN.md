@@ -1,6 +1,10 @@
 # Phone notifications and the phone's own alarm system
 
 > **Status:** Shipped 2026-12 · migrations 0363 (outbox), 0366 (alarms)
+>
+> **Since:** the phone's alarms and timers (N3, the Alarms screen, the ring, the `alarm` tool)
+> were removed 2026-12-23 (owner: "Delete the alarms, yes"; migration 0373 drops the table). A
+> timer or a wake-up is a reminder. The rest of this plan still describes what runs.
 
 The owner, 2026-12-22: "when a turn from a session that I've initiated responds I should maybe get
 a notification … Same thing with like reminders and alarms." This plan is wave N of

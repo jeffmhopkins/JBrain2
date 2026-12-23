@@ -2573,13 +2573,8 @@ with a mono time-left chip (*1:58*, *39m*, *1h 51m*; amber on the next one, read
 *in 39 min*), a **pencil** and **✕** (cancel), both 44px targets, over a muted
 *N set in this chat* foot that a failed action replaces with what went wrong. The strip
 re-reads its list when a turn starts or ends, the moment a `reminder` call in the live turn
-(or an `alarm` call) lands (owner 2026-12-22: four set mid-reply only appeared once it ended), when the tab comes back, and a few seconds
+lands (owner 2026-12-22: four set mid-reply only appeared once it ended), when the tab comes back, and a few seconds
 after the soonest one is due; it renders nothing in a chat with no reminders.
-A timer or one-off alarm jerv set on the owner's phone from the chat (`alarm` tool,
-`alarms/tools.py`) is listed among them by time while it is still to ring, read from
-`GET /api/alarms`; its row has no pencil (a timer's end is fixed, an alarm changes on the
-Alarms screen) and its ✕ deletes it from the phone. A repeating alarm stays off the strip. The
-Chats list's timer chip counts both, from `GET /api/sessions`.
 Routes: `GET /api/sessions/{id}/reminders`, `POST …/reminders/{rid}/snooze`,
 `PATCH …/reminders/{rid}`, `DELETE …/reminders/{rid}`, on the chat's own artifact scope like
 its labels.

@@ -946,8 +946,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "news_briefing",
         # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
         "reminder",
-        # alarm is `web`-classed (jerv-only): the owner's phone alarms and timers.
-        "alarm",
         # future_task is `web`-classed (jerv-only): work booked for a later turn in the chat.
         "future_task",
     }
@@ -2048,22 +2046,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v6: work more than an hour out is a future task; past a day, a one-line prompt; the
         # owner's timers and alarms are the alarm tool's (OWNER_NOTIFICATIONS_PLAN N3).
         # v7: a phone timer pops up once when done; only an alarm rings until stopped.
+        # v8: the alarm tool is gone; a timer or a wake-up is a reminder (owner 2026-12-23).
         "reminder.tool": (
             "reminder",
-            7,
-            "baca93a054f1152807a5d4b8e1302e7fc86b689cc6874a5a232945f1e62c4205",
+            8,
+            "9aa877b00e5c818ce15f3ffe62b44ffc458f0fc7c044f3546edcef8dc6d46a9c",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
         "future_task.tool": (
             "future_task",
             1,
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
-        ),
-        # v2: a timer ends in one pop-up, not the ring screen (owner 2026-12-23).
-        "alarm.tool": (
-            "alarm",
-            2,
-            "03092d9e84c7300ee09b1aadbc4b8255964e1998737bba485cae06cfd612b96a",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

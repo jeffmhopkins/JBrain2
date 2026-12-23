@@ -2585,8 +2585,8 @@ async def phone_logs(
     since: dt.datetime | None = None,
     limit: Annotated[int, Query(ge=1, le=5000)] = 500,
 ) -> dict[str, object]:
-    """The Android app's own trail (`jbrain.phone_trail`): what its listening service, alarms
-    and tracker did, as the phone last sent it. `event` matches a prefix (`notify.`, `ring.`).
+    """The Android app's own trail (`jbrain.phone_trail`): what its listening service and tracker
+    did, as the phone last sent it. `event` matches a prefix (`notify.`, `location.`).
     `phones` says which phones have sent any, and how many lines each dropped before the box
     heard them. Empty after a box update: the phones keep only what the box has not had."""
     trail = cast(PhoneTrail, request.app.state.phone_trail)

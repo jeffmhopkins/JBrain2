@@ -120,8 +120,7 @@ def _inert(text: str) -> str:
 # Tools whose results carry only the box's own words and numbers, never text from outside
 # (a page, a mail, a note, a file, another chat, a helper's report). Any other call marks the
 # turn as having read outside text (`ToolContext.read_outside`). An allowlist, so a tool added
-# later counts as outside until someone says otherwise. `alarm` lists the box's own rows, with
-# labels cleaned and cut to 80 characters, and its own gate depends on this flag.
+# later counts as outside until someone says otherwise.
 INSIDE_TOOLS: frozenset[str] = frozenset(
     {
         "current_time",
@@ -131,7 +130,6 @@ INSIDE_TOOLS: frozenset[str] = frozenset(
         "reminder",
         "future_task",
         "ask_owner",
-        "alarm",
     }
 )
 

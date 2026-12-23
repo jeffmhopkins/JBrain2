@@ -1,6 +1,6 @@
 ---
 name: reminder
-version: 7
+version: 8
 permission: web
 side_effecting: true
 params:
@@ -11,8 +11,7 @@ params:
       enum: [set, list, cancel]
       description: >-
         set (the default) makes a reminder; list shows the ones still waiting in this chat;
-        cancel takes one back by its id. A timer ("12 minutes") or a wake-up alarm is the
-        alarm tool's, not this one.
+        cancel takes one back by its id.
     message:
       type: string
       description: >-
@@ -59,7 +58,9 @@ examples:
   - {action: list}
   - {action: cancel, id: "3f2a9c1e"}
 ---
-Set a reminder, at most 30 days ahead. When it goes off, the owner's phone shows
+Set a reminder, at most 30 days ahead. A timer ("set a timer for 12 minutes") and a wake-up
+("wake me at 6:30") are reminders too: set one with a short message such as "Timer: 12
+minutes" or "Time to get up". It pops up once on the phone's notifications; nothing rings. When it goes off, the owner's phone shows
 the message (tapping it opens this chat) and you get a new turn in this chat to act on your
 prompt; if a turn is already running here, yours starts when it ends. Use it when the owner
 says "remind me", "tell me in 20 minutes" or "ping me at 5", and to come back
@@ -75,7 +76,3 @@ A reminder is for telling the owner something at a time. For work to do more tha
 now (check back on something, redo a search, follow up on a job), use future_task instead: it
 runs in this chat, counts where the owner can see it, and tells the owner when it is done. A
 reminder more than a day out takes a prompt of one line at most.
-
-When the owner asks for a timer ("set a timer for 12 minutes") or an alarm ("wake me at
-6:30"), use the alarm tool: a timer counts down on the phone and pops up once when it is
-done, and an alarm rings until stopped. A reminder pops up once and gives you a turn.
