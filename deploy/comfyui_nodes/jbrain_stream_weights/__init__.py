@@ -8,8 +8,13 @@ its copy and let go after it, so a load holds one layer beside the GPU's copy.
 
 Only the bytes' route changes, and a tensor this can't read loads the way it always did. One that
 was edited between opening the file and loading it is caught by samples, so an edit to a few rows
-could be missed; no loader here makes one. GGUF files and VAEs (built on the CPU, then moved) keep
-their own route.
+could be missed; no loader here makes one. VAEs (built on the CPU, then moved) keep their own route.
+
+GGUF files (klein 9B) are mapped by the gguf package and ComfyUI-GGUF gives a layer the mapping
+itself as its weight, to be moved to the GPU later. The render's watchdog drops their page cache
+meanwhile, and one cold load read the diffusion file about twice (2026-12-23). Here each such weight
+goes from disk to the GPU as the model is assembled. The gguf reader is also quicker: it walked
+klein 9B's 300,000 tokenizer strings one numpy call at a time, for about 7 s of every cold load.
 """
 
 import json
@@ -19,6 +24,7 @@ import os
 import struct
 import sys
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 
 # Below this a tensor's page faults cost less than a buffer of its own.
@@ -96,6 +102,66 @@ def copied_to_gpu(param):
     return param.device.type == "cuda"
 
 
+def gguf_device():
+    """Where GGUF weights go as they load, or None to leave them mapped. Only when models live on
+    the GPU outright: else ComfyUI may mean to keep some of one in CPU memory."""
+    import comfy.cli_args
+    import comfy.model_management
+
+    if comfy.cli_args.args.gpu_only:
+        return comfy.model_management.get_torch_device()
+    return None
+
+
+class GgufMaps:
+    """The GGUF files mapped now, to find the file range under a tensor by its address."""
+
+    def __init__(self):
+        self._maps = []
+
+    def add(self, path, data):
+        # The mmap object, not the array: views of the array keep only the mmap alive.
+        self._maps = [m for m in self._maps if m[0]() is not None]
+        self._maps.append(
+            (weakref.ref(data._mmap), data.ctypes.data, data.nbytes, path, file_id(path))
+        )
+
+    def find(self, address, size):
+        for ref, base, length, path, opened in self._maps:
+            if ref() is not None and base <= address and address + size <= base + length:
+                return path, opened, address - base, size
+        return None
+
+
+def install_fast_gguf_strings(reader_class):
+    """Read an array of strings in one pass. The fields come out as the reader's own would."""
+    import numpy as np
+    from gguf import GGUFValueType
+
+    slow = reader_class._get_field_parts
+
+    def _get_field_parts(self, orig_offs, raw_type):
+        if raw_type != GGUFValueType.ARRAY or self.byte_order != "I" or sys.byteorder != "little":
+            return slow(self, orig_offs, raw_type)
+        kind, count = self._get(orig_offs, np.uint32), self._get(orig_offs + 4, np.uint64)
+        if kind[0] != GGUFValueType.STRING or count[0] == 0:
+            return slow(self, orig_offs, raw_type)
+        data, parts, at = self.data.view(np.ndarray), [kind, count], orig_offs + 12
+        length_at, end = struct.Struct("<Q").unpack_from, len(data)
+        for _ in range(int(count[0])):
+            text = at + 8
+            stop = text + length_at(data, at)[0]
+            if stop > end:
+                raise ValueError("a GGUF string runs past the end of the file")
+            parts.append(data[at:text].view(np.uint64))
+            parts.append(data[text:stop])
+            at = stop
+        types = [GGUFValueType.ARRAY, GGUFValueType.STRING]
+        return at - orig_offs, parts, list(range(3, len(parts), 2)), types
+
+    reader_class._get_field_parts = _get_field_parts
+
+
 def install():
     import comfy.memory_management
     import comfy.utils
@@ -105,6 +171,7 @@ def install():
     load_own = torch.nn.Module._load_from_state_dict
     load_all = torch.nn.Module.load_state_dict
     streamed = {"bytes": 0, "seconds": 0.0}
+    gguf_maps = GgufMaps()
 
     def load_torch_file(ckpt, *args, **kwargs):
         result = load_file(ckpt, *args, **kwargs)
@@ -135,8 +202,7 @@ def install():
         starts = [last * i // (SAMPLES - 1) for i in range(SAMPLES)]
         return all(torch.equal(a[s : s + 64], b[s : s + 64]) for s in starts)
 
-    def from_file(t):
-        tag = getattr(t, _TAG, None)
+    def from_file(t, tag):
         if tag is None or not t.is_contiguous():
             return None
         path, opened, offset, size = tag
@@ -162,7 +228,7 @@ def install():
             key = prefix + name
             if param is None or not copied_to_gpu(param) or key not in state_dict:
                 continue
-            fresh = from_file(state_dict[key])
+            fresh = from_file(state_dict[key], getattr(state_dict[key], _TAG, None))
             if fresh is not None:
                 mapped[key] = state_dict[key]
                 state_dict[key] = fresh
@@ -172,9 +238,29 @@ def install():
         finally:
             state_dict.update(mapped)
 
-    def load_state_dict(self, *args, **kwargs):
+    def gguf_on_device(t, device):
+        """A mapped GGUF weight as the same tensor on `device`, or the weight as it came."""
+        # ComfyUI-GGUF's tensor class reports the shape and dtype the weight dequantizes to.
+        raw = t.as_subclass(torch.Tensor)
+        if raw.device.type != "cpu" or raw.nbytes < MIN_TENSOR_BYTES:
+            return t
+        fresh = from_file(raw, gguf_maps.find(raw.data_ptr(), raw.nbytes))
+        if fresh is None:
+            return t
+        moved = fresh.to(device).as_subclass(type(t))
+        moved.__dict__.update(t.__dict__)
+        return moved
+
+    def load_state_dict(self, state_dict, *args, **kwargs):
         before, started = dict(streamed), time.perf_counter()
-        result = load_all(self, *args, **kwargs)
+        device = None if comfy.memory_management.aimdo_enabled else gguf_device()
+        # Rebuilt only for a GGUF model: any other keeps its own dict, metadata included.
+        if device is not None and any(hasattr(v, "tensor_type") for v in state_dict.values()):
+            state_dict = {
+                k: gguf_on_device(v, device) if hasattr(v, "tensor_type") else v
+                for k, v in state_dict.items()
+            }
+        result = load_all(self, state_dict, *args, **kwargs)
         size = streamed["bytes"] - before["bytes"]
         if size:
             logging.info(
@@ -189,6 +275,22 @@ def install():
     comfy.utils.load_torch_file = load_torch_file
     torch.nn.Module._load_from_state_dict = _load_from_state_dict
     torch.nn.Module.load_state_dict = load_state_dict
+
+    try:
+        from gguf import GGUFReader
+    except ImportError:
+        return
+    open_reader = GGUFReader.__init__
+
+    def __init__(self, path, *args, **kwargs):
+        open_reader(self, path, *args, **kwargs)
+        try:
+            gguf_maps.add(str(path), self.data)
+        except Exception:
+            logging.exception("stream-weights: %s loads through its mmap", path)
+
+    GGUFReader.__init__ = __init__
+    install_fast_gguf_strings(GGUFReader)
 
 
 # The unit tests import this without ComfyUI or torch.
