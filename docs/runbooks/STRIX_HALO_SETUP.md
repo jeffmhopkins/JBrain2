@@ -1473,7 +1473,8 @@ Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 ROCm treats the iGPU as gfx1151 — without it the stack silently CPU-falls-back.
 
 **The image is built on the box.** `jbrain2-comfyui:local` (`deploy/Dockerfile.comfyui`) is
-kyuz0's `amd-strix-halo-comfyui` pinned by digest, with one file replaced: its ROCm runtime
+kyuz0's `amd-strix-halo-comfyui` pinned by digest, with ComfyUI itself moved to a newer pinned
+release (below) and one library replaced: its ROCm runtime
 (`libhsa-runtime64`), rebuilt from the exact rocm-systems commit the base's TheRock manifest
 names, carrying Gufo's queue-residency patch (`deploy/patches/comfyui-rocr/`). Without it,
 host memory compaction moving ComfyUI's queue save areas evicts all of its GPU queues, and
@@ -1485,6 +1486,17 @@ onto the new image without starting if it was off. Ops → Rebuild refuses `comf
 reason. It narrows the two-ROCm-process exposure; the kernel's own eviction
 races need 6.18.68 / 7.3.8 or later.
 
+**ComfyUI is newer than the base's.** The base carries ComfyUI 0.31.0 (August 2026); the image
+checks out v0.49.3 over it (`COMFYUI_COMMIT`) with three of the five packages that release
+pins newer (`deploy/comfyui-requirements.txt`; the web UI's templates and docs stay), installed without dependencies so the base's ROCm torch is
+never touched. It is there for speed: the FLUX.2 VAE decode runs through comfy-kitchen's fused
+fp16 kernels on this chip (the gain is not yet measured). The build starts ComfyUI on the CPU
+and fails if it or any custom node does not load, and Update then keeps the previous image.
+It can't try the GPU kernels, so after an upgrade look at one picture and one edit per model and
+listen to a song; `COMFY_KITCHEN_DISABLE_HIP=1` in the compose service turns those kernels off. A
+seed repeats its picture exactly only within one ComfyUI version. `--gpu-only` also keeps its "dynamic VRAM" loader off, which newer ComfyUI turns on for this
+ROCm and which still has open hang and wrong-output reports on AMD (comfy-aimdo#131, #156).
+
 **Watching ComfyUI share the GPU with Gufo.** Ops' host-settings list now has rows for the
 kernel (whether it has the queue-eviction fixes: 6.18.68+, 7.3.8+ or 7.4+), the GPU scheduler
 (MES) firmware (not linux-firmware 20251125's `0x83`) and the BIOS carve-out (the smallest UMA
@@ -1495,31 +1507,33 @@ climbs during the render means host compaction evicted that process. ComfyUI run
 `GPU_MAX_HW_QUEUES=1` (2 of gfx1151's 8 compute queues), and Gufo gets no compose memory cap:
 a cgroup `memory.max` makes Gufo cap its budget at free GTT (gufo#2159).
 
-**ComfyUI runs without pinned memory** (`--disable-pinned-memory`). The pinned build pins host
+**ComfyUI runs without pinned memory** (`--disable-pinned-memory`). ComfyUI 0.31 pinned host
 RAM for offloaded weights even on an integrated GPU (it reported 111 GB), where the GPU's
 memory is host RAM anyway. When a long track's audio decoder loaded, ComfyUI partly unloaded
 ACE-Step into that pinned memory, the GPU faulted on a page there and ComfyUI aborted
-mid-render (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs by itself.
+mid-render (2026-12-21). The ComfyUI we ship now turns pinning off on
+integrated GPUs by itself; the flag stays so that does not depend on its detection.
 
-**ComfyUI keeps one copy of its weights** (`--gpu-only`, `GPU_PINNED_MIN_XFER_SIZE=65536`). Both
-come from GPU and CPU memory being the same RAM here:
+**ComfyUI keeps one copy of its weights** (`--gpu-only`), because GPU and CPU memory are the same
+RAM here. By default ComfyUI offloads models to the CPU, and here a free left 3-9 GB in its own RAM
+until a restart. With the flag there is no CPU copy to keep: after a klein 9B picture on 2026-12-23 a
+free gave its GPU memory back with no restart, which had cost 19 s of a model switch. The restart
+(`image_gen/comfyui_restart.py`) stays for a free that still leaves 3 GB or more, and reads
+ComfyUI's GPU pool as well as its container's RAM, since the container's figure leaves GPU memory
+out. The cost is that ComfyUI can no longer shed a model in the middle of a render, so a long
+ACE-Step XL track may be stopped at the memory floor. XL's 20 GB allowance is to be measured
+again: it rests on a cold peak (15.8 GB) below XL's own 18.5 GB of weights.
 
-- By default ComfyUI offloads models to the CPU, and here a free left 3-9 GB in its own RAM until
-  a restart. With `--gpu-only` there is no CPU copy to keep, which should let a free give the
-  memory back (not yet measured). The restart (`image_gen/comfyui_restart.py`) stays for a free
-  that still leaves 3 GB or more, and reads ComfyUI's GPU pool as well as its container's RAM,
-  since the container's figure leaves GPU memory out. The cost is that ComfyUI can no longer shed
-  a model in the middle of a render, so a long ACE-Step XL track may be stopped at the
-  memory floor. XL's 20 GB allowance is to be measured again: it rests on a cold peak (15.8 GB)
-  below XL's own 18.5 GB of weights.
-- This image's ROCm (July 2026) pins the host pages of any copy of 64 KiB or more; later ROCm
-  never pins on gfx1151, because its authors found the staged copy faster (ROCM-28901). The
-  variable (in MiB) sends every weight through the staging buffer. Drop it when the base image's
-  ROCm carries the change.
+**ROCm's pinned copies stay on.** Later ROCm never pins host pages to copy them on gfx1151, calling
+the staged copy faster (ROCM-28901). `GPU_PINNED_MIN_XFER_SIZE=65536` does the same on ours and was
+tried on 2026-12-23: a cold klein 4B picture took 109 s, against 44 and 45 s in two runs before it.
+Its text encoder came off the disk at about 100 MB/s instead of 320, probably because weights are
+read from disk as they are copied. That is one run, and `--gpu-only` landed with it, but ComfyUI's
+log had the encoder loading straight onto the GPU before too, and the disk was otherwise idle. A
+base image with that newer ROCm may bring the same slowdown, so time a cold picture on it.
 
-Before both, beside Gufo on 2026-12-23 at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking
-at 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB. Switching from the 9B to the
-4B took 67 s, 19 s of it a ComfyUI restart because 3.3 GB was still held.
+Before either change, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
+23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
 
 **Renders beside Gufo follow the kernel.** On a kernel with the fixes (Ops' `kernel` row green)
 renders run beside a loaded Gufo like any other engine: on 7.3.9 they ran clean with Gufo never

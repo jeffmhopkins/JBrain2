@@ -1,0 +1,6 @@
+# The packages ComfyUI v0.49.3 pins that the base image carries older (Dockerfile.comfyui). Each
+# version is the one in that release's requirements.txt; its workflow templates and docs are left
+# at the base's, since only the web UI shows them and it warns rather than fails.
+comfy-aimdo==0.6.2 --hash=sha256:57a56b334c269f9caada16317d464654b961f8f0b3d5e3216c30041f824d8829
+comfy-kitchen==0.2.44 --hash=sha256:13ea0b225527ff71e8c277c8552f6f14f0036363ed8f5854e3d19c03359e5115
+comfyui-frontend-package==1.61.21 --hash=sha256:1f5da5e18e4786fb09af453ea9224981744943834eb8ab42281ee7df81fccd2c

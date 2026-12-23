@@ -959,8 +959,8 @@ if ! docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build; then
   docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build
 fi
 
-# On-box image generation's image (Dockerfile.comfyui: kyuz0's ComfyUI with its ROCm runtime
-# patched, so a render beside Gufo keeps its GPU queues resident). Profile-gated, so the build
+# On-box image generation's image (Dockerfile.comfyui: kyuz0's image with a newer ComfyUI and its
+# ROCm runtime patched, so a render beside Gufo keeps its GPU queues resident). Profile-gated, so the build
 # above skips it. `up --no-start` then swaps the container onto the new image without starting
 # it: the quiesce restore starts it if it was running, and an owner who switched it off keeps
 # it off. Best-effort and bounded, since the stack is down meanwhile: a failed or stalled build
