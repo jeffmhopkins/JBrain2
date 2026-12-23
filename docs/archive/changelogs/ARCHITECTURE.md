@@ -4,9 +4,7 @@
 > `../../reference/ARCHITECTURE.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-the family map's tables are dropped (migration 0369)
-
-Prior: 2026-12-22 — Gufo is the only on-box LLM engine (`../../plans/GUFO_ONLY_ENGINE_PLAN.md`)
+The family map's tables are dropped (migration 0370).
 
 Prior: Gufo is the only on-box LLM engine (`../../plans/GUFO_ONLY_ENGINE_PLAN.md`).
 

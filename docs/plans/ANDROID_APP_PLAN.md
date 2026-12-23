@@ -155,7 +155,7 @@ returns to the app).
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."
 
 **Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push; its tables, functions
-and the two policies that used them (migration 0369).
+and the two policies that used them (migration 0370).
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
 phone may need until wave L. The map options and styles only the dashboard used (`leafletMap.ts` pins and selection,

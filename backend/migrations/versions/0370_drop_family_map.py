@@ -15,15 +15,15 @@ would erase location history. Nothing here is CASCADE, so an unknown dependent s
 
 The downgrade restores the empty structure as 0247 left it. The rows cannot come back.
 
-Revision ID: 0369
-Revises: 0368
+Revision ID: 0370
+Revises: 0369
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0369"
-down_revision = "0368"
+revision = "0370"
+down_revision = "0369"
 branch_labels = None
 depends_on = None
 

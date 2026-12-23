@@ -1,4 +1,4 @@
-"""The retired family map is gone from the database (0369), and location history is not."""
+"""The retired family map is gone from the database (0370), and location history is not."""
 
 import importlib.util
 from collections.abc import AsyncIterator
@@ -27,7 +27,7 @@ pytestmark = [
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
 ]
 
-_MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0369_drop_family_map.py"
+_MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0370_drop_family_map.py"
 _TABLES = {"view_scope", "family_group", "place_share", "fcm_token", "view_audit"}
 _FUNCTIONS = {"viewer_may_see", "visible_subjects"}
 _POLICIES = {"location_fixes_view_scope", "events_device_geofence_read"}
@@ -68,7 +68,7 @@ async def test_the_drop_keeps_location_history_and_can_be_undone(
             ),
             {"s": sid, "p": pid, "t": WHEN},
         )
-    spec = importlib.util.spec_from_file_location("migration_0369_pg", _MIGRATION)
+    spec = importlib.util.spec_from_file_location("migration_0370_pg", _MIGRATION)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
