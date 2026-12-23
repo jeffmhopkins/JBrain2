@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e✅(built; the first real visit is the test) W3f✅(built; tuning waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -310,13 +310,50 @@ Not yet: a live cast in the camera Activity log (its `kind` CHECK needs a migrat
 with W3e, after W3b's migration), and the measured delay on a real TV (go2rtc's HLS is a few
 seconds behind by design).
 
-### W3e — a door visit casts itself ◻️
+### W3e — a door visit casts itself ✅
 
 A person in the front door camera's watch zone puts that camera live on the TVs the owner
 picked in its Detection settings, with no card: the switch is his standing okay. Decided with
 the owner (2026-12-22): a busy TV is skipped (the phone still gets the alert), and it comes
-off 30 s after the last sighting, never past 3 minutes. Built on W3b's motion events once
-they land, with W3d's `CastService.live`.
+off 30 s after the last sighting, never past 3 minutes.
+
+- **The settings** are two more `DetectionSettings` fields, `cast_live` and `cast_tvs` (the
+  sidecar's TV ids), so JSON and no column. The PWA's Detection page has "Put it on a TV":
+  the switch and a check per TV the finder sees, plus any picked TV it can't see now, so it
+  can still be unpicked.
+- **What starts one** (`cameras/door_cast.py`): the pipeline hands every verdict to
+  `DoorCast.on_hit` (`MotionPipeline(on_hit=…)`, called before the stream's drop limit and
+  never allowed to fail the event). A visit starts on a person in a watch zone whose verdict
+  alerts (notify or wake), unless quiet hours sent it to jerv (quiet hours set to alert as
+  usual cast as usual). A sighting is any verdict naming a person in
+  a watch zone, whatever its outcome (held back by the repeat limit, or not stood long
+  enough yet), and only keeps one up. A sound event (the door talk's knock or doorbell) is
+  never a sighting. It does not touch the phone alert or jerv's wake, and it is not the door
+  talk's business: that takeover screen is on the phone or panel and talks through the
+  camera, never a TV (agreed with that thread, 2026-12-23).
+- **The cast** is `CastService.live`, sender `motion`, 180 s on the chosen TVs, the event's
+  still as its poster. It runs in its own task, so a TV slow to wake never holds the
+  camera's next trigger. The sidecar's gate skips a busy TV as it does every cast. Every two
+  seconds the visit checks that the person is still seen; 30 s without a sighting, it takes
+  the cast down. At 3 minutes the sidecar quits it on its own time, even after a restart
+  (the visit is in memory). Stopped or given more time from the Cameras screen, or covered
+  by jerv's own cast, it is no longer the visit's. Once its cast is over, for any reason,
+  the visit stays until the door has been empty 30 s, so a person still standing there
+  never brings it straight back after a Stop or the 3 minute cap. A still the frame code
+  can't read casts the plain card instead.
+- **Activity.** Every live cast (by hand, by jerv, or by this switch) writes a `cast` row in
+  the camera's Activity: the TVs it went up on, for how long, and the ones that didn't take
+  it, with the reason (`CastService._log_live`). More time from the Cameras screen is the
+  owner's row, even on the door's cast. The door's visit adds a row when it comes off,
+  saying after how long and why. The `door_cast` migration lets `cast_notice.sender` say `motion`
+  and `camera_activity.kind` say `cast`. A jerv cast's row doesn't link its chat yet:
+  `casttools` doesn't pass one.
+- **Known limits.** Only the verdict's own detection counts as a sighting: a car alerting
+  in one zone while a person stands in a log-only zone doesn't keep the cast up. The box
+  sees a person only when the frame differencer triggers, so
+  someone standing very still for 30 s can see the TV go off. The TV gets the camera's
+  sound too: a TV near the door while jerv talks through the camera could echo into its
+  mic.
 
 ### W3f — the box's own motion: the stream read, frame differencing and a CPU detector ✅
 

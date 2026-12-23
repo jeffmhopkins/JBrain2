@@ -138,7 +138,10 @@ def test_login_me_logout_roundtrip(client: TestClient, repo: FakeAuthRepo) -> No
     assert me.status_code == 200
     assert me.json()["kind"] == "owner"
 
-    assert client.delete("/api/auth/session").status_code == 204
+    out = client.delete("/api/auth/session")
+    assert out.status_code == 204
+    # Signing out takes the phone's cached photos and files with it.
+    assert out.headers["clear-site-data"] == '"cache"'
     assert client.get("/api/auth/me").status_code == 401
 
 

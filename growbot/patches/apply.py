@@ -11,9 +11,7 @@ GROWBOT_PLAN.md §2). The output is committed: the box serves it straight from t
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
-import html
 import json
 import re
 import shutil
@@ -6277,45 +6275,8 @@ FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 
-_SCRIPT = re.compile(r"<script(\s[^>]*)?>(.*?)</script>", re.S | re.I)
-_HTML_HANDLER = re.compile(r"\son[a-z]+=\"([^\"]*)\"", re.I)
-# Handlers written into innerHTML from a JS string: the attribute's value is the string's
-# text after JS unescaping, which is what the browser hashes.
-_JS_HANDLER = re.compile(r"\son[a-z]+=\"((?:[^\"\\]|\\.)*)\"", re.I)
-
-
 class PatchError(Exception):
     pass
-
-
-def _sha(data: bytes) -> str:
-    return "sha256-" + base64.b64encode(hashlib.sha256(data).digest()).decode()
-
-
-def _js_unescape(s: str) -> str:
-    return re.sub(r"\\(.)", r"\1", s)
-
-
-def csp_hashes(markup: str) -> tuple[set[str], bool]:
-    """The CSP hashes one HTML page needs, and whether it carries inline handlers."""
-    hashes: set[str] = set()
-    handlers = False
-    outside = _SCRIPT.sub(" ", markup)
-    for value in _HTML_HANDLER.findall(outside):
-        hashes.add(_sha(html.unescape(value).encode()))
-        handlers = True
-    for match in _SCRIPT.finditer(markup):
-        attrs, body = match.group(1) or "", match.group(2)
-        tag = "<script" + attrs + ">"
-        for value in _HTML_HANDLER.findall(tag):
-            hashes.add(_sha(html.unescape(value).encode()))
-            handlers = True
-        if re.search(r"\ssrc\s*=", attrs, re.I) is None:
-            hashes.add(_sha(body.encode()))
-            for value in _JS_HANDLER.findall(body):
-                hashes.add(_sha(_js_unescape(value).encode()))
-                handlers = True
-    return hashes, handlers
 
 
 # Upstream's fenced features that our own design replaces, cut before any patch runs. Each
@@ -6401,7 +6362,7 @@ def _pinned_commit(upstream: Path, commit: str) -> None:
 
 
 def _unsupported_handlers(markup: str) -> list[str]:
-    """Inline-handler shapes csp_hashes cannot hash: they would be silently CSP-blocked."""
+    """Inline-handler shapes serve.py's csp_hashes cannot hash: they would be silently CSP-blocked."""
     found = []
     if re.search(r"setAttribute\(\s*[\"']on[a-z]+", markup, re.I):
         found.append("setAttribute('on…')")
@@ -6492,18 +6453,10 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(_fetch(entry, cache))
 
-    hashes: set[str] = set()
-    handlers = False
     for page in sorted(site.rglob("*.html")):
-        markup = page.read_text(encoding="utf-8")
-        bad = _unsupported_handlers(markup)
+        bad = _unsupported_handlers(page.read_text(encoding="utf-8"))
         if bad:
             raise PatchError(f"{page.relative_to(site)}: unhashable inline handler {bad}")
-        page_hashes, page_handlers = csp_hashes(markup)
-        hashes |= page_hashes
-        handlers = handlers or page_handlers
-    csp = {"script_hashes": sorted(hashes), "unsafe_hashes": handlers}
-    (site / "csp.json").write_text(json.dumps(csp, indent=1) + "\n")
 
     firmware = stage / "firmware"
     firmware.mkdir(parents=True)

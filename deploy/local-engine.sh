@@ -16,14 +16,15 @@
 #
 # Every `up` carries --no-build: an implicit compose build of the Gufo image is a full Nix
 # build, and the model sync runs these helpers with the stack up and serving, unbounded. The
-# image is built in exactly two places, each bounded and each with the engine stopped:
+# image is built in exactly two places, each bounded and each with the engine stopped (an
+# update that leaves Gufo up, local_engine_keepable, builds no image for it):
 # update-inner.sh's quiesced window (local_engine_select) and an engine refresh/rebuild
 # (local_engine_rebuild). No image means no engine.
 #
 # POSIX sh: it runs inside the bash-less docker:cli updater. Every caller runs from the
 # install dir (docker-compose.yml + .env + ./src).
 
-# shellcheck disable=SC2034  # ENGINE, SELECTED_ENGINE, GUFO_READY, LOCAL_ENGINE_STARTED are read by the scripts that source this.
+# shellcheck disable=SC2034  # ENGINE, SELECTED_ENGINE, GUFO_READY, GUFO_BUILT, LOCAL_ENGINE_STARTED are read by the scripts that source this.
 
 local_engine_say() { printf '[local-engine] %s\n' "$*"; }
 
@@ -333,9 +334,106 @@ local_engine_rebuild() {
   return "$_le_brc"
 }
 
+# --- leaving Gufo up through an update ------------------------------------------------------
+#
+# Taking the engine down costs every open chat its session: it is read again from its first
+# token, minutes for a long one, and most updates change nothing Gufo runs. So an update whose
+# Gufo inputs are the ones the running container was built from leaves it up, provided enough
+# memory is free for the build beside it (update-inner.sh asks that again once the stack is
+# quiesced, and after the build). Any doubt takes it down, as every update used to.
+
+# What the running engine was built from and which image that is, written by an update that
+# finished everything it does to the engine (local_engine_record). An update deletes it as it
+# starts, so one that fails or is killed anywhere is followed by one that starts clean.
+LOCAL_ENGINE_KEEP_STATE="${LOCAL_ENGINE_KEEP_STATE:-.jbrain-gufo-built}"
+# Set by the model sync while an MTP graft is owed: it only runs with the engine down.
+LOCAL_ENGINE_GRAFT_OWED="${LOCAL_ENGINE_GRAFT_OWED:-.jbrain-gufo-graft-owed}"
+# GB that must be free, with the stack quiesced and the page cache dropped, to build images
+# beside a loaded Gufo. Enough that a build has no reason to reclaim. A Gufo that dies or
+# reloads meanwhile is loaded again only through the api's own admission, which wants its
+# whole footprint free first. A kept Gufo can still fill more of its K/V pool as chats go on
+# (about 1.6 GB for a 128k-token chat), which the 30 leaves room for but nothing bounds.
+LOCAL_ENGINE_KEEP_MIN_GB="${LOCAL_ENGINE_KEEP_MIN_GB:-30}"
+# Everything that decides what Gufo is and how it is launched: its image's sources, the MTP
+# graft on its weights, and the catalog and launch line its config is rendered from.
+LOCAL_ENGINE_INPUTS="deploy/Dockerfile.gufo deploy/gufo deploy/patches/gufo deploy/mtpgraft
+  backend/src/jbrain/llm/local_catalog.py backend/src/jbrain/llm/llama_swap_config.py
+  backend/src/jbrain/llm/launch_flags.py backend/src/jbrain/llm/slot_roles.py"
+
+# One hash over those inputs in the checked-out source and the service as compose resolves it,
+# build section and networks included (`config --hash` leaves both out). Fails, printing
+# nothing, when any part cannot be read.
+local_engine_inputs() {
+  _le_in=''
+  for _le_path in $LOCAL_ENGINE_INPUTS; do
+    _le_obj="$(git -C src rev-parse --verify -q "HEAD:$_le_path")" || return 1
+    _le_in="$_le_in $_le_obj"
+  done
+  _le_obj="$(docker compose --profile "$LOCAL_ENGINE_SERVICE" config "$LOCAL_ENGINE_SERVICE" 2>/dev/null)" \
+    || return 1
+  [ -n "$_le_obj" ] || return 1
+  printf '%s %s' "$_le_in" "$_le_obj" | sha256sum | cut -d' ' -f1
+}
+
+# "<inputs> <image>" for the engine that is up. Fails when none is, or when its container is
+# not running the image on disk.
+_le_running_build() {
+  _le_cid="$(docker compose --profile "$LOCAL_ENGINE_SERVICE" ps -q --status running \
+    "$LOCAL_ENGINE_SERVICE" 2>/dev/null)" || return 1
+  [ -n "$_le_cid" ] || return 1
+  _le_img="$(docker image inspect -f '{{.Id}}' "$LOCAL_ENGINE_GUFO_IMAGE" 2>/dev/null)" || return 1
+  [ -n "$_le_img" ] || return 1
+  [ "$(docker inspect -f '{{.Image}}' "$_le_cid" 2>/dev/null)" = "$_le_img" ] || return 1
+  _le_src="$(local_engine_inputs)" || return 1
+  echo "$_le_src $_le_img"
+}
+
+# Record the engine now up as one the next update may keep. The image is part of it because an
+# engine refresh or rebuild replaces the image outside an update.
+local_engine_record() {
+  _le_built="$(_le_running_build)" || return 0
+  printf '%s\n' "$_le_built" > "$LOCAL_ENGINE_KEEP_STATE" 2>/dev/null || rm -f "$LOCAL_ENGINE_KEEP_STATE"
+}
+
+# Succeeds when this update can leave Gufo up, memory aside. Consumes the record.
+local_engine_keepable() {
+  _le_was_built="$(cat "$LOCAL_ENGINE_KEEP_STATE" 2>/dev/null || true)"
+  rm -f "$LOCAL_ENGINE_KEEP_STATE"
+  [ -n "$_le_was_built" ] || return 1
+  if [ -e "$LOCAL_ENGINE_GRAFT_OWED" ]; then
+    local_engine_say "an MTP graft is owed; Gufo is unloaded for it"
+    return 1
+  fi
+  _le_built="$(_le_running_build)" || return 1
+  if [ "$_le_was_built" != "$_le_built" ]; then
+    local_engine_say "Gufo or its settings changed since the last update; it is unloaded and rebuilt"
+    return 1
+  fi
+  # Asked of the running api, which knows the queues and the gateway, and which waits for
+  # Coder completions in flight: the api is recreated either way, and that cuts them. An api
+  # from before this command exits 2.
+  # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
+  $LOCAL_ENGINE_CODER_UNLOAD_RUNNER docker compose exec -T api \
+    python -m jbrain.cli local-llm-keep || return 1
+}
+
+# Memory really free, as jbrain.host_metrics.read_memory_gb counts it. Not MemAvailable: that
+# includes the weights Gufo has mapped, which no cache drop returns while it runs.
+_le_mem_free_kb() {
+  awk '/^MemFree:/ || /^SReclaimable:/ { kb += $2 } END { print kb + 0 }' \
+    "${LOCAL_ENGINE_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0
+}
+
+# Whether enough memory is free to go on with Gufo loaded.
+local_engine_keep_room() {
+  _le_kb="$(_le_mem_free_kb)"
+  [ "${_le_kb:-0}" -ge $((LOCAL_ENGINE_KEEP_MIN_GB * 1048576)) ]
+}
+
 # The update's engine decision, run once after the image build (update-inner.sh). Sets:
 #   SELECTED_ENGINE, ENGINE  gufo, the only engine
 #   GUFO_READY               "1" when a Gufo model is installed and its image exists
+#   GUFO_BUILT               "1" when the image was built here, so it holds this source
 #
 # The image is BUILT here, bounded, only when a Gufo model is installed (LOCAL_MODELS) or queued
 # for install and not queued for removal — a box that never provisions it never builds it, and
@@ -346,6 +444,7 @@ local_engine_select() {
   SELECTED_ENGINE="$(local_engine_read)"
   ENGINE=gufo
   GUFO_READY=''
+  GUFO_BUILT=''
   # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
   _le_queued="$($LOCAL_ENGINE_RUNNER docker compose run --rm --no-deps -T api \
     python -m jbrain.cli local-provision-ids 2>/dev/null || true)"
@@ -364,6 +463,7 @@ local_engine_select() {
       local_engine_say "a Gufo model is installed or queued — building the gufo engine image"
       # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
       $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile "$LOCAL_ENGINE_SERVICE" build "$LOCAL_ENGINE_SERVICE" \
+        && GUFO_BUILT=1 \
         || local_engine_say "WARNING: the gufo image did not build — keeping its previous image, if any"
       GUFO_READY="$(local_engine_ready)"
       ;;

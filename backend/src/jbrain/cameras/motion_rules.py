@@ -89,6 +89,8 @@ PRESENCE_GAP_S = 15.0
 _CLOCK = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 Pct = Annotated[float, Field(ge=0, le=100)]
+# A cast sidecar TV id (its Chromecast uuid), as the Cast sheet sends it.
+TvId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 
 
 class Hours(BaseModel):
@@ -184,6 +186,10 @@ class DetectionSettings(BaseModel):
     answer_wait_s: int = Field(default=20, ge=0, le=120)
     # Send the camera back to its watch view after this long without a move (None: never).
     return_after_s: int | None = Field(default=120, ge=30, le=3600)
+    # A person in a watch zone puts this camera live on these TVs, with no card: the switch
+    # is the owner's standing okay (LAN_CAMERAS_PLAN.md W3e, `cameras.door_cast`).
+    cast_live: bool = False
+    cast_tvs: list[TvId] = Field(default_factory=list, max_length=16)
 
     @property
     def min_confidence(self) -> float:

@@ -20,8 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from jbrain import fastyaml
 from jbrain.llm.types import Sampling
 
 # Capability tiers a prompt may request; jbrain.llm.router maps each to a
@@ -79,7 +78,7 @@ def load_prompt(path: Path) -> PromptFile:
     match = _FRONTMATTER.match(raw)
     if match is None:
         raise PromptError(f"{path}: missing '---' YAML frontmatter block")
-    meta = yaml.safe_load(match.group(1)) or {}
+    meta = fastyaml.safe_load(match.group(1)) or {}
     # The single trailing newline is file hygiene (every editor adds one), not
     # part of the prompt; a prompt that truly needs a final blank line adds two.
     body = match.group(2)

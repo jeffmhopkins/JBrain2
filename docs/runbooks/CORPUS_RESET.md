@@ -1,6 +1,6 @@
 # Resetting the note corpus
 
-> **Status:** Living · **Last verified:** 2026-09-16
+> **Status:** Living · **Last verified:** 2026-12-23
 
 Wiping the notes, the graph they derive, the wiki and the fact projections, while
 keeping everything that is not derived from a note. The owner has asked for this
@@ -21,7 +21,7 @@ the appointments also": they are a projection of facts, and nothing else would
 take a calendar row whose note is gone.
 
 The authoritative list is `_WIPE` in each reset migration
-(`backend/migrations/versions/*_reset_note_corpus*.py`). Three tables that stay
+(`backend/migrations/versions/*_reset_note_corpus*.py`). Two tables that stay
 reach INTO that set, and they are why the migration uses `DELETE` and not
 `TRUNCATE ... CASCADE` — TRUNCATE is structural and would empty them regardless
 of what their keys declare:
@@ -30,7 +30,6 @@ of what their keys declare:
 |---|---|---|
 | `list_items.source_note_id` | the shopping list | **SET NULL** — a list outlives the note that spawned it |
 | `agent_episode_refs` | a memory's citation | CASCADE |
-| `place_share` | a share of a place entity | CASCADE |
 
 His CHAT stays; a note's **ingestion thread** does not. That split is the one
 statement that must run *first*, while `note_conversations` still exists to name

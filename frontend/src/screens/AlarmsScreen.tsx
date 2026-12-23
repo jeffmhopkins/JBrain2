@@ -1,7 +1,7 @@
 // The phone's own alarms and timers (docs/mocks/phone-alarms/alarms-a-list, the owner's pick):
 // the next alarm on top, Alarm and Timer buttons, running timers with a countdown and a
 // cancel, then every alarm as a row with its switch. A tap opens the edit sheet. The phone
-// rings them from its own clock (docs/plans/OWNER_NOTIFICATIONS_PLAN.md wave N5); the desk
+// rings them from its own clock (docs/archive/OWNER_NOTIFICATIONS_PLAN.md wave N5); the desk
 // panel keeps its own alarms, apart from these (owner, 2026-12-22).
 
 import { useCallback, useEffect, useState } from "react";

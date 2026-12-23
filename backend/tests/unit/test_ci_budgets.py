@@ -11,6 +11,8 @@ of cause is a declared ceiling on every job, and a test that refuses to let a ne
 without one -- a policy nobody has to remember.
 """
 
+import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -94,3 +96,98 @@ def test_ffmpeg_is_installed_from_one_shared_action() -> None:
         "broken dpkg database"
     )
     assert "actions/cache" in body, "the .deb cache is gone; every run pays the mirror again"
+
+
+def test_an_unchanged_areas_job_is_skipped_not_started_to_do_nothing() -> None:
+    """A started job holds a runner slot even if every step is gated off. Nine of those per
+    pull request is what kept the jobs with real work queueing."""
+    jobs = _workflows()["ci.yml"]["jobs"]
+    waits = {name for name, spec in jobs.items() if spec.get("needs") == "changes"}
+    assert "backend-integration" in waits and "supervisor" in waits
+    for name in waits:
+        assert "needs.changes.outputs.full == 'true'" in str(jobs[name].get("if")), name
+
+
+def _backend_gate(**results: str) -> int:
+    gate = _workflows()["ci.yml"]["jobs"]["backend"]["steps"][0]
+    env = {"PATH": "/usr/bin:/bin", "CHANGES": "success", "WANTED": "true"}
+    env |= {"CHECKS": "success", "UNIT": "success", "INTEGRATION": "success"} | results
+    assert set(gate["env"]) <= set(env)
+    return subprocess.run(["bash", "-e", "-c", gate["run"]], env=env, check=False).returncode
+
+
+def test_the_backend_gate_runs_whatever_happened_and_fails_on_anything_missing() -> None:
+    """A skipped job reads as passed, so `backend` must run when a job it needs failed, and
+    must tell a skip the path filter meant from one it did not."""
+    backend = _workflows()["ci.yml"]["jobs"]["backend"]
+    assert backend["if"] == "${{ !cancelled() }}"
+    needed = {f"needs.{job}.result" for job in backend["needs"]}
+    assert needed == {
+        found
+        for value in backend["steps"][0]["env"].values()
+        for found in re.findall(r"needs\.[a-z-]+\.result", value)
+    }
+
+    assert _backend_gate() == 0
+    skipped = {"CHECKS": "skipped", "UNIT": "skipped", "INTEGRATION": "skipped"}
+    assert _backend_gate(WANTED="false", **skipped) == 0
+    for job in skipped:
+        for bad in ("failure", "skipped", "cancelled", ""):
+            assert _backend_gate(**{job: bad}) != 0, (job, bad)
+    assert _backend_gate(WANTED="false", CHANGES="failure", **skipped) != 0
+    assert _backend_gate(WANTED="", CHANGES="failure", **skipped) != 0
+
+
+def test_the_shards_between_them_run_every_test_file() -> None:
+    """The backend's two test jobs each list one folder and deal its files out. A test file
+    anywhere else, or a shard count that disagrees with the matrix, would run nowhere and
+    say nothing."""
+    tests = Path(__file__).resolve().parents[1]
+    stray = [
+        str(f.relative_to(tests))
+        for f in tests.rglob("test_*.py")
+        if f.parent not in (tests / "unit", tests / "integration")
+    ]
+    assert not stray, f"no CI shard lists these: {stray}"
+    misplaced = [
+        f.name
+        for f in (tests / "unit").glob("test_*.py")
+        if re.search(r"^\s*(pytestmark.*|@)?pytest\.mark\.integration", f.read_text(), re.M)
+    ]
+    assert not misplaced, f"integration tests backend-unit would deselect: {misplaced}"
+    unmarked = [
+        f.name
+        for f in (tests / "integration").glob("test_*.py")
+        if "pytest.mark.integration" not in f.read_text()
+    ]
+    assert not unmarked, f"backend-integration would deselect these: {unmarked}"
+
+    jobs = _workflows()["ci.yml"]["jobs"]
+    for name, folder in (("backend-unit", "unit"), ("backend-integration", "integration")):
+        spec = jobs[name]
+        shards = spec["strategy"]["matrix"]["shard"]
+        assert shards == list(range(int(spec["env"]["SHARDS"]))), name
+        (run,) = [
+            s["run"] for s in spec["steps"] if "pytest" in s.get("run", "") and "SHARD" in s["run"]
+        ]
+        assert f"ls tests/{folder}/test_*.py" in run, name
+        # Dealt out for real, by the workflow's own loop, with pytest swapped for a listing.
+        loop = run[: run.index("echo ")] + 'printf "%s\\n" "${shard[@]}"\n'
+        dealt: list[str] = []
+        for shard in shards:
+            env = {"PATH": "/usr/bin:/bin", "SHARD": str(shard), "SHARDS": str(len(shards))}
+            done = subprocess.run(
+                ["bash", "-e", "-c", loop],
+                env=env,
+                cwd=tests.parent,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            dealt += done.stdout.split()
+        assert spec["env"].get("JBRAIN_REQUIRE_DOCKER") == (
+            "1" if folder == "integration" else None
+        )
+        assert sorted(dealt) == sorted(
+            str(f.relative_to(tests.parent)) for f in (tests / folder).glob("test_*.py")
+        ), name

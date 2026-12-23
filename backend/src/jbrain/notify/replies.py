@@ -1,6 +1,6 @@
 """A notification for every finished turn in a chat the owner has written in.
 
-docs/plans/OWNER_NOTIFICATIONS_PLAN.md N2. Owner, 2026-12-22: "Only from a session in which
+docs/archive/OWNER_NOTIFICATIONS_PLAN.md N2. Owner, 2026-12-22: "Only from a session in which
 I've actually responded in. And then immediately." Every path that runs a turn already
 announces its end on the run bus (`agent.run_bus`) for the open PWA, so this listens there
 rather than in each turn path, and a new turn path is covered the day it announces.
