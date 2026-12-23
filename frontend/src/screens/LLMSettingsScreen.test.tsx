@@ -1340,6 +1340,50 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() => expect(keep.value).toBe("-1"));
   });
 
+  it("offers no whole-set download for a model the owner removed", async () => {
+    // Update leaves a removed model out on purpose, so Settings must not nag to fetch it back.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const img = {
+      enabled: true,
+      reachable: true,
+      models: [
+        {
+          id: "flux2-klein-9b",
+          label: "FLUX.2 klein 9B · generate",
+          kind: "generate",
+          enabled: false,
+          recommended: true,
+          removed: true,
+          size_gb: 14,
+          disk_gb: null,
+          vram_gb: 15.5,
+          note: "",
+        },
+      ],
+      memory: null,
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp({ state: "none" });
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    expect(await screen.findByText("Image · ComfyUI")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download image model" })).toBeNull();
+  });
+
   it("downloads a missing image model from Settings and starts ComfyUI", async () => {
     // No terminal on the box (CLAUDE.md #10): the image model must never wait on an update.
     const s = initialSettings();

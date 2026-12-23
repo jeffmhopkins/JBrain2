@@ -597,7 +597,7 @@ _IMAGE_MODEL_ID = r"^[a-z0-9][a-z0-9.\-]{0,63}$"
 
 class ImageProvisionRequest(BaseModel):
     # Empty: the whole recommended set, then ComfyUI up (the Settings "Download image
-    # model"). Named: only these opt-in models, installed, or removed with `remove`.
+    # model"). Named: only these models, installed, or removed with `remove`.
     ids: list[Annotated[str, Field(pattern=_IMAGE_MODEL_ID)]] = Field(
         default_factory=list, max_length=8
     )

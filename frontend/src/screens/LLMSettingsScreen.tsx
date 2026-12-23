@@ -3095,8 +3095,10 @@ function ImageServiceRow({
 }) {
   // `enabled` is "every file on disk"; disk_gb is set by the first file alone, which would
   // hide this row halfway through a download. Only the recommended set counts: an opt-in
-  // model (YuE2) has its own Download on its row, and this one never fetches it.
-  const missing = image.enabled && image.models.some((m) => m.recommended && !m.enabled);
+  // model (YuE2) has its own Download on its row, and this one never fetches it, nor a model the
+  // owner removed on purpose.
+  const missing =
+    image.enabled && image.models.some((m) => m.recommended && !m.enabled && !m.removed);
   const state = image.reachable ? "running" : image.enabled ? "stopped" : "off";
   return (
     <div className={`onbox-svc llm-img llm-img-${state}`}>

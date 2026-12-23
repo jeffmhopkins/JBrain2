@@ -74,10 +74,13 @@ class ImageModelInfo(BaseModel):
     # that its beat holds; the song page hides *Redo this part* until then.
     redo_part: bool = False
     # Switched off by the owner in Settings: installed or not, no render uses it, and the Music
-    # screen and jerv pass it over. Music models only, for now (`SWITCHABLE_KINDS`).
+    # screen and jerv pass it over. An image model off gives way to the other of its kind.
     off: bool = False
-    # Whether the owner may switch it off here.
+    # Whether the owner may switch it off here (`SWITCHABLE_KINDS`).
     switchable: bool = False
+    # A recommended model the owner removed, which Update then leaves out until it is
+    # downloaded again by name.
+    removed: bool = False
 
 
 class ImageMemory(BaseModel):
@@ -106,13 +109,17 @@ def _enabled(settings: Settings) -> bool:
     return bool(settings.comfyui_url)
 
 
-# The kinds the owner can switch off: the music models (owner, 2026-12-20). An image model off
-# would need a fallback for every picture caller (covers, the RPG, avatars) first.
-SWITCHABLE_KINDS = frozenset({"music"})
+# The kinds the owner can switch off: every one (owner, 2026-12-20 for music, 2026-12-22 for the
+# rest). A picture caller (covers, the RPG, avatars) names no model or the 4B, so an image model
+# off gives way to the other of its kind in the render (`ImageRenderService.image_model`).
+SWITCHABLE_KINDS = frozenset({"generate", "edit", "music"})
 
 
 def _model_info(
-    settings: Settings, m: catalog.ImageModel, off: frozenset[str] = frozenset()
+    settings: Settings,
+    m: catalog.ImageModel,
+    off: frozenset[str] = frozenset(),
+    removed: frozenset[str] = frozenset(),
 ) -> ImageModelInfo:
     enabled = _enabled(settings) and weights.is_provisioned(settings.comfyui_models_dir, m)
     disk = weights.weights_size_gb(settings.comfyui_models_dir, m) if _enabled(settings) else None
@@ -130,6 +137,7 @@ def _model_info(
         redo_part=m.id == YUE2_MODEL and YUE2_BEAT_CHECKED,
         off=m.id in off,
         switchable=m.kind in SWITCHABLE_KINDS,
+        removed=m.recommended and m.id in removed,
     )
 
 
@@ -138,6 +146,7 @@ async def _snapshot(
 ) -> ImageSettingsOut:
     status = await gateway.status() if (gateway and _enabled(settings)) else None
     off = await _models_off(request)
+    removed = weights.owner_removed(settings.comfyui_models_dir)
     memory = (
         ImageMemory(
             total_gb=status.vram_total_gb,
@@ -150,7 +159,7 @@ async def _snapshot(
     return ImageSettingsOut(
         enabled=_enabled(settings),
         reachable=bool(status and status.reachable),
-        models=[_model_info(settings, m, off) for m in catalog.CATALOG],
+        models=[_model_info(settings, m, off, removed) for m in catalog.CATALOG],
         memory=memory,
     )
 
@@ -355,26 +364,22 @@ async def image_provision_status(request: Request, settings: SettingsDep) -> dic
     return await provision_status(request, settings)
 
 
-def opt_in_model(model_id: str) -> catalog.ImageModel:
-    """The catalog's opt-in model by id, or the refusal: 404 unknown, 409 a recommended one,
-    which the whole-set Download installs and Update keeps (removed, it would come back)."""
+def catalog_model(model_id: str) -> catalog.ImageModel:
+    """The catalog's model by id, or a 404. Any model may be downloaded or removed by itself
+    (owner, 2026-12-22): the sync keeps a file another installed model still reads, and writes a
+    removed recommended model down so Update leaves it out."""
     model = catalog.get(model_id)
     if model is None:
         raise HTTPException(status_code=404, detail=f"no image model {model_id!r}")
-    if model.recommended:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{model.label} is part of the standard set: use Download image model",
-        )
     return model
 
 
-async def change_opt_in_model(
+async def change_model(
     request: Request, settings: Settings, model_id: str, *, remove: bool
 ) -> dict[str, object]:
-    """Download or remove one opt-in model through the image-provision one-shot. Its status
-    names the run (`target`), so the model's row follows only its own."""
-    model = opt_in_model(model_id)
+    """Download or remove one model through the image-provision one-shot. Its status names the
+    run (`target`), so the model's row follows only its own."""
+    model = catalog_model(model_id)
     if not _enabled(settings):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     # A supervisor from before per-model runs ignores the ids and would run the whole-set
@@ -392,17 +397,11 @@ async def change_opt_in_model(
             status_code=409, detail="another image-model download or removal is running"
         )
     render = getattr(request.app.state, "image_render", None)
-    # A song in flight or a warm YuE2 lets go of its files before they are deleted. A ComfyUI
-    # model's removal stops nothing: no image render loads an opt-in model's files.
-    if (
-        remove
-        and render is not None
-        and model.backend == GUFO_BACKEND
-        and not await render.free_for_settings()
-    ):
+    # A render in flight or a warm model lets go of its files before they are deleted.
+    if remove and render is not None and not await render.free_for_settings():
         raise HTTPException(
             status_code=409,
-            detail="a song is still stopping: try the removal again in a moment",
+            detail="a render is still stopping: try the removal again in a moment",
         )
     return await start_provision(request, settings, [model.id], remove=remove)
 
@@ -411,17 +410,19 @@ async def change_opt_in_model(
 async def download_image_model(
     model_id: str, request: Request, settings: SettingsDep
 ) -> dict[str, object]:
-    """Download one opt-in model (YuE2), which the recommended-set Download and Update never
-    fetch unasked. Poll `GET /provision/status`."""
-    return await change_opt_in_model(request, settings, model_id, remove=False)
+    """Download one model: an opt-in one (YuE2), which Update never fetches unasked, or a
+    recommended one the owner removed, which comes off the removed list. Poll
+    `GET /provision/status`."""
+    return await change_model(request, settings, model_id, remove=False)
 
 
 @router.post("/models/{model_id}/remove", status_code=202)
 async def remove_image_model(
     model_id: str, request: Request, settings: SettingsDep
 ) -> dict[str, object]:
-    """Delete one opt-in model's files. Poll `GET /provision/status`."""
-    return await change_opt_in_model(request, settings, model_id, remove=True)
+    """Delete one model's files, keeping any another installed model reads. Poll
+    `GET /provision/status`."""
+    return await change_model(request, settings, model_id, remove=True)
 
 
 class ModelSwitchIn(BaseModel):

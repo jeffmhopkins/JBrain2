@@ -13,6 +13,7 @@ this model needs on disk", not a deduplicated total.
 
 from __future__ import annotations
 
+import json
 import os
 
 from jbrain.image_gen.catalog import ImageFile, ImageModel
@@ -35,6 +36,24 @@ def weights_size_gb(models_dir: str, model: ImageModel) -> float | None:
         except OSError:
             continue
     return round(total / _BYTES_PER_GIB, 1) if found else None
+
+
+# The recommended models the owner removed in Settings, which the update's sync then leaves out
+# (deploy/image-models-sync.sh keeps the list, a JSON array of catalog ids).
+OWNER_REMOVED = ".owner-removed"
+
+
+def owner_removed(models_dir: str) -> frozenset[str]:
+    """The ids on the owner's removed list; none when it is missing or unreadable, as the sync
+    reads it."""
+    if not models_dir:
+        return frozenset()
+    try:
+        with open(os.path.join(models_dir, OWNER_REMOVED)) as fh:
+            ids = json.load(fh)
+    except (OSError, ValueError):
+        return frozenset()
+    return frozenset(i for i in ids if isinstance(i, str)) if isinstance(ids, list) else frozenset()
 
 
 # The sync's per-folder record of the repo revision a pinned folder holds
