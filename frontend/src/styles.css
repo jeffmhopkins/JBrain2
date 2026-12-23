@@ -18757,10 +18757,6 @@ button.small {
 .fb-shell .tv-genimg-seg {
   display: inline-flex;
   flex-shrink: 0;
-  /* A <fieldset>: without this its own padding insets the picked button's fill. */
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   overflow: hidden;
