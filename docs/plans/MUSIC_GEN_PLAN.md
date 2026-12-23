@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-22 (a chat track's card names its stage: the load, ACE-Step's planner with its token count, YuE2's phases, the decode; earlier: jerv's tracks render beside the turn, followed by `music_status`, stopped by `stop_music` or the card's Stop; jerv's renders checked for silence, `track_levels`, and tracks analyzed in `run_python`; a render short of room frees what ComfyUI and YuE2 hold before refusing; YuE2 points to its own plan; generate_music waits for its lyric check and tells jerv which lines were skipped; the lyric check's chip and timed lyric sheet on the card and the launcher; a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a chat track's card names its stage: the load, ACE-Step's planner with its token count, YuE2's phases, the decode; earlier: jerv's tracks render beside the turn, followed by `music_status`, stopped by `stop_music` or the card's Stop; jerv's renders checked for silence, `track_levels`, and tracks analyzed in `run_python`; a render short of room frees what ComfyUI and YuE2 hold before refusing; YuE2 points to its own plan; generate_music waits for its lyric check and tells jerv which lines were skipped; the lyric check's chip and timed lyric sheet on the card and the launcher; a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -70,7 +70,7 @@ Then, on the owner's word the same evening:
   (migration 0304), so Reuse and New seed sing the same song.
 - **XL as a switch, not a replacement** (owner: "keep it as an option so I can switch"):
   `ace-step-1.5-xl-turbo` is a second recommended music entry (the 4B DiT with the 4B planner,
-  ~18.5 GB, `coload_gb` 20, measured below), picked per render by a Standard | XL row; the request's
+  ~18.5 GB, `coload_gb` 28, measured below), picked per render by a Standard | XL row; the request's
   `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
 - **Presets rewritten from ACE-Step's own prompting guide** (below).
 - **No swipe-down close** on the Music screen (its scrubber drags).
@@ -164,7 +164,9 @@ debug probe beside the LLM, tiled decode: standard peaked at 12.5 GB cold for 30
 for 60 and 90 s sung, so length costs little once the decode is tiled. Now standard is 14 GB
 + 1 GB a minute and XL 20 GB + 1 GB a minute (3 min XL asks 23 GB, 8 min 28 GB). A warm
 model is never admitted on less than 6 GB (`_WARM_MIN_GB`), since XL's coload sits barely
-over its weights while a warm render still measured 5.9 GB.
+over its weights while a warm render still measured 5.9 GB. (Raised on 2026-12-23: with
+ComfyUI's `--gpu-only`, cold 30 s tracks peaked at 17.2 and 26.9 GB, so standard is 18.5 GB and XL
+28 GB, plus the same 1 GB a minute. The warm minimum is now 7 GB, for klein 4B.)
 
 **Borrowing the language model's memory (owner, 2026-12-14).** Full quality, not fp8: when a
 track won't fit, the launcher offers to unload the language model for that one render, with a
@@ -311,7 +313,7 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
   first, since the render needs none of its weights; see §7. Short of room with no warm model of
-  its own, it frees whatever ComfyUI and YuE2 hold and reads again before refusing. XL's budget is 20 GB plus 1 GB a
+  its own, it frees whatever ComfyUI and YuE2 hold and reads again before refusing. XL's budget is 28 GB plus 1 GB a
   minute, measured with the debug probe's `model` on the box (above).
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and

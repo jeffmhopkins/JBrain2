@@ -1522,8 +1522,10 @@ free gave its GPU memory back with no restart, which had cost 19 s of a model sw
 (`image_gen/comfyui_restart.py`) stays for a free that still leaves 3 GB or more, and reads
 ComfyUI's GPU pool as well as its container's RAM, since the container's figure leaves GPU memory
 out. The cost is that ComfyUI can no longer shed a model in the middle of a render, so a long
-ACE-Step XL track may be stopped at the memory floor. XL's 20 GB allowance is to be measured
-again: it rests on a cold peak (15.8 GB) below XL's own 18.5 GB of weights.
+ACE-Step XL track may be stopped at the memory floor. Songs therefore cost more than before it: a
+cold 30 s track peaked at 17.2 GB on the standard model (12.5 before) and 26.9 GB on XL (15.8
+before), and the allowances are 18.5 and 28 GB plus 1 GB a minute (`image_gen/catalog.py`). About
+5 GB of that is RAM in ComfyUI's container that appears while a song is made, cause unknown.
 
 **ROCm's pinned copies stay on.** Later ROCm never pins host pages to copy them on gfx1151, calling
 the staged copy faster (ROCM-28901). `GPU_PINNED_MIN_XFER_SIZE=65536` does the same on ours and was
@@ -1539,9 +1541,12 @@ appears to pin the source of a copy for writing, which makes the kernel duplicat
 a time. klein 4B's text encoder loaded at about 330 MB/s, 25 s of a 45 s cold picture, and free
 memory fell by its 8 GB a second time (2026-12-23). The extension reads each tensor of a megabyte
 or more into a buffer of its own just before its copy to the GPU. If a read fails, that tensor
-loads the old way. The VAEs, small beside the rest, are built on the CPU and keep the old route. The image build checks the loaded weights against the file, but it has no GPU,
-so neither the gain nor a real copy to the GPU is tested yet. ComfyUI's log has a `stream-weights:`
-line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected.
+loads the old way. The VAEs, small beside the rest, are built on the CPU and keep the old route. The image build checks the loaded weights against the file.
+On the box beside Gufo (one run, 2026-12-23) a cold klein 4B picture took 25.6 s instead of 45 and
+peaked at 15.1 GB instead of 21.5-23, its encoder loading in 5.1 s. The picture was byte for byte
+the one made before the change. ComfyUI's log has a `stream-weights:`
+line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected: a cold 9B picture took 61 s in that round and 47 s in
+the one before, with the disk reading its diffusion file about twice over. Why is not known yet.
 
 Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
@@ -1616,7 +1621,8 @@ it (the request fails with "Nothing was saved"). After a successful render the m
 warm for the **keep-warm** time (Settings → Image models, default 5 minutes; `0` frees it at
 once, **Never** holds it until Free, Stop or a shorter time, for an RPG session's scene art),
 so a run of portraits pays the ~16 GB load once. A change applies to a model already warm.
-`coload_gb` is 25 GB, from the on-box test below.
+`coload_gb` is 22 GB: a cold picture peaked at 15.1 GB on 2026-12-23, and the rest is for edits
+and larger sizes, which were not measured cold.
 
 **Resolution is part of every request.** Four presets, the same pixel count whichever way an
 image is made: `tiny` (512² ≈ 0.26 MP, portraits and quick scene art; nothing smaller, since
@@ -1639,7 +1645,7 @@ margin.
 
 Measured 2026-12-13 beside Flash-Next (cold ComfyUI each time): peak 21.8 GB at `tiny` and
 23.0 GB at `large`, free memory never under 28 GB, 20 s and 43 s end to end; warm renders peak
-under 7 GB and take 10-20 s. `coload_gb` is that peak plus 2 GB. The unloaded-LLM half was
+under 7 GB and take 10-20 s. `coload_gb` was that peak plus 2 GB until 2026-12-23. The unloaded-LLM half was
 skipped: beside the LLM is the case the budget guards, and it left 22 GB above the floor.
 
 **The HD klein (FLUX.2 [klein] 9B).** A 9B transformer with a Qwen3-8B text encoder, the same
@@ -1656,9 +1662,8 @@ recommended, so Ops → Update downloads them:
 | `Qwen3-8B-Q6_K.gguf` (`unsloth/Qwen3-8B-GGUF`) | `text_encoders` | 6.73 GB |
 | `flux2-vae.safetensors` (shared with the 4B) | `vae` | 0.34 GB |
 
-Its `coload_gb` (26 GB) is an **estimate** until measured: run the probe with
-`scripts/debug-connect.sh image-probe --model flux2-klein-9b --resolution tiny` up to `large`
-beside the LLM and set it from the peak plus 2 GB, as for the 4B. A render that still won't fit
+Its `coload_gb` is 26 GB: cold 1024x1024 pictures peaked at 20.1-21.3 GB (2026-12-23), and edits
+and the largest size are not measured yet. A render that still won't fit
 is refused like any other, and the Image screen then offers **unload the language model and
 render** (the Music screen's confirm, `image_gen/llm_lend.py`); the language model reloads on its
 own when that render ends. Switching between 4B and 9B frees the other warm model first.
