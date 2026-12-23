@@ -1,645 +1,1107 @@
-// The owner's location surface — Phones / Timeline / Map tabs. Owner-eyes only:
-// the family's phones write fixes via the JBrain360 app; this reads the slice
-// back and manages the paired phones.
+// The owner's location screen: replay a day (docs/mocks/location-redesign/c-day-replay.html,
+// the owner's pick of 2026-12-22). Day / Week / Month across the top with the sharing chip;
+// the map under it with nothing laid over it but one solid button; then, for a day, a
+// slider across the day's place band that moves a dot along the trail, and the day's stops
+// and trips. Week and Month swap the trail for the heat map and where the time went.
 //
-// The Phones tab (docs/mocks/phone-management/b-swipe-rail.html) is a swipe-rail
-// list with an Active / Revoked filter: tap a phone, or swipe it left, for re-pair ·
-// rename · revoke · delete. "Re-pair" rolls a fresh pairing code (rotating the phone's
-// key when it redeems) — the only way to rotate a paired phone's credential. The
-// location domain stays on --steel.
-//
-// PHONES ONLY, and it took a while to become true. Panels are the same `Subject(kind='device')`
-// substrate, so this list showed every one ever flashed — one row per flash, each rendering a
-// status line (last fix, battery, speed) that a panel structurally never produces, and the two
-// the owner needed to revoke buried among thirteen identical rows. `/api/locations/devices` now
-// asks for `scope="phones"` (migration 0211); panels are managed on the jpanel screen.
+// The phone is the JBrain Android app. It pairs in Settings -> Devices, so this screen no
+// longer mints pairing codes; older trackers fold into one row of the sharing sheet.
+// Owner-eyes only, and the location domain stays on --steel.
 
-import { QRCodeSVG } from "qrcode.react";
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type DeviceSummary,
-  type LocationDigest,
   type LocationFix,
-  type PairingCode,
+  type LocationSharing,
+  type LocationVisit,
   type PlaceGeofence,
-  type TimelineEntry,
+  type SharingState,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
-import { PencilIcon, RefreshIcon, TrashIcon, XIcon } from "../components/icons";
-import { type Drag, RAIL_WIDTH, beginDrag, endDrag, moveDrag } from "../notes/swipe";
-import { LocationDigestPanel } from "./LocationDigestPanel";
-import { LocationMapTab, type PlaceNoteInput } from "./LocationMapTab";
-import { travelingSpeedMph } from "./speed";
-
-type Tab = "devices" | "timeline" | "map";
-
-const TAB_LABEL: Record<Tab, string> = {
-  devices: "Phones",
-  timeline: "Timeline",
-  map: "Map",
-};
+import {
+  AlertTriangleIcon,
+  CalendarIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  LayersIcon,
+  PinIcon,
+  SmartphoneIcon,
+} from "../components/icons";
+import {
+  PlaceEditor,
+  type PlaceNoteInput,
+  PlacesSheet,
+  defaultFilePlaceNote,
+} from "./LocationPlaces";
+import {
+  type LocationMapHandle,
+  type TileScheme,
+  createLocationMap,
+  readTileScheme,
+  writeTileScheme,
+} from "./leafletMap";
+import {
+  type Stay,
+  type Visit,
+  colorSlots,
+  computeVisits,
+  dayWindow,
+  fromApi,
+  isDrive,
+  positionAt,
+  stayName,
+  summarize,
+  visitAt,
+} from "./locationVisits";
 
 export interface LocationDeps {
   listDevices: () => Promise<DeviceSummary[]>;
-  mintPairingCode: (label: string, monitoring?: number, deviceId?: string) => Promise<PairingCode>;
   renameDevice: (id: string, label: string) => Promise<void>;
   revokeDevice: (id: string) => Promise<void>;
   deleteDevice: (id: string) => Promise<void>;
-  listTimeline: () => Promise<TimelineEntry[]>;
   listPlaces: () => Promise<PlaceGeofence[]>;
   listFixes: (subjectId: string, since: string, until: string) => Promise<LocationFix[]>;
+  listVisits: (since: string, until: string) => Promise<LocationVisit[] | null>;
+  getSharing: () => Promise<LocationSharing | null>;
+  setSharing: (state: SharingState, until: string | null) => Promise<LocationSharing>;
   filePlaceNote: (place: PlaceNoteInput) => Promise<void>;
   reverseGeocode: (lat: number, lon: number) => Promise<string | null>;
-  loadDigest: (period: "week" | "night") => Promise<LocationDigest>;
+  now: () => number;
 }
 
-interface LocationScreenProps {
-  /** Injectable for tests; defaults to the live API client. */
-  deps?: LocationDeps;
+const LIVE: LocationDeps = {
+  listDevices: api.listLocationDevices,
+  renameDevice: api.renameDevice,
+  revokeDevice: api.revokeDevice,
+  deleteDevice: api.deleteDevice,
+  listPlaces: api.listLocationPlaces,
+  listFixes: api.listLocationFixes,
+  listVisits: api.listLocationVisits,
+  getSharing: api.getLocationSharing,
+  setSharing: api.setLocationSharing,
+  filePlaceNote: defaultFilePlaceNote,
+  reverseGeocode: api.reverseGeocode,
+  now: () => Date.now(),
+};
+
+type Span = "day" | "week" | "month";
+const SPAN_LABEL: Record<Span, string> = { day: "Day", week: "Week", month: "Month" };
+const SPAN_DAYS: Record<Exclude<Span, "day">, number> = { week: 7, month: 30 };
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const MI = 1609.344;
+// Past this, a gap between fixes is "no signal" on the slider rather than a guess.
+const NO_SIGNAL_MS = 20 * MINUTE;
+// Unnamed stops are looked up on the box's own geocoder, a few per view.
+const GEOCODE_MAX = 8;
+
+type Load<T> = { phase: "loading" } | { phase: "error" } | { phase: "done"; value: T };
+
+interface Range {
+  since: number;
+  until: number;
 }
 
-export function LocationScreen({ deps }: LocationScreenProps) {
-  // The map is the landing tab — it's the surface the owner reaches for most;
-  // Devices/Timeline are a tap away.
-  const [tab, setTab] = useState<Tab>("map");
+// The fixes endpoint's page size. It returns oldest first, so a window that fills it is
+// cut short at its newest end.
+const FIX_PAGE = 20_000;
+const NONE: never[] = [];
+
+const heardLast = (a: DeviceSummary, b: DeviceSummary) =>
+  new Date(b.last_seen ?? 0).getTime() - new Date(a.last_seen ?? 0).getTime();
+
+/** The phone this screen follows: the app phone heard from last (one that has reported
+ * before one that hasn't), else the tracker heard from last. */
+export function pickDevice(devices: DeviceSummary[]): DeviceSummary | null {
+  const live = devices.filter((d) => !d.revoked).sort(heardLast);
+  const apps = live.filter((d) => d.source === "app");
+  return (
+    apps.find((d) => d.last_seen !== null) ??
+    live.find((d) => d.last_seen !== null) ??
+    apps[0] ??
+    live[0] ??
+    null
+  );
+}
+
+export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
+  const d = useMemo(() => ({ ...LIVE, ...deps }), [deps]);
+
+  const [span, setSpan] = useState<Span>("day");
+  const [day, setDay] = useState<Date>(() => new Date(d.now()));
+  const [meta, setMeta] = useState<Load<{ devices: DeviceSummary[]; places: PlaceGeofence[] }>>({
+    phase: "loading",
+  });
+  const [data, setData] = useState<Load<{ fixes: LocationFix[]; visits: Visit[]; range: Range }>>({
+    phase: "loading",
+  });
+  const [sharing, setSharing] = useState<LocationSharing | null>(null);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [names, setNames] = useState<Map<string, string>>(() => new Map());
+  const [sheet, setSheet] = useState<"share" | "layers" | "places" | "trackers" | null>(null);
+  const [editing, setEditing] = useState<PlaceGeofence | "new" | null>(null);
+  const [tileScheme, setTileScheme] = useState<TileScheme>(() => readTileScheme());
+  const [showPlaces, setShowPlaces] = useState(true);
+  const [reload, setReload] = useState(0);
+  // An older tracker picked from its sheet, to replay its history instead.
+  const [followId, setFollowId] = useState<string | null>(null);
+  // A tapped stop or trip stays framed while the slider moves through it.
+  const [frame, setFrame] = useState<{ lat: number; lon: number }[] | null>(null);
+  const geocoded = useRef(new Set<string>());
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-reads the trackers after one changes
+  useEffect(() => {
+    let stale = false;
+    Promise.all([d.listDevices(), d.listPlaces()])
+      .then(([devices, places]) => {
+        if (!stale) setMeta({ phase: "done", value: { devices, places } });
+      })
+      .catch(() => {
+        if (!stale) setMeta({ phase: "error" });
+      });
+    // The switch is optional: a box without it (or a failed read) just shows no chip.
+    d.getSharing()
+      .then((s) => {
+        if (!stale) setSharing(s);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [d, reload]);
+
+  const devices = meta.phase === "done" ? meta.value.devices : [];
+  const places = meta.phase === "done" ? meta.value.places : [];
+  const phone = pickDevice(devices);
+  const followed = devices.find((x) => x.id === followId) ?? phone;
+  const phoneId = followed?.id ?? null;
+  // The box's visits are the owner's, not one tracker's: an older tracker's replay works
+  // its stops out from its own fixes.
+  const useBoxVisits = followed?.id === phone?.id;
+
+  // A pause that runs out turns the chip back to Sharing without waiting for a render.
+  const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-arms a pause longer than one timer can wait
+  useEffect(() => {
+    if (sharing?.state !== "paused" || !sharing.until) return;
+    const wait = new Date(sharing.until).getTime() - d.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(wait + 500, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [sharing, d, tick]);
+
+  const range: Range = useMemo(() => {
+    const now = d.now();
+    if (span === "day") return dayWindow(day, now);
+    return { since: now - SPAN_DAYS[span] * DAY, until: now };
+  }, [span, day, d]);
+
+  const placesLoaded = meta.phase === "done" ? meta.value.places : null;
+  useEffect(() => {
+    if (!phoneId || !placesLoaded) return;
+    let stale = false;
+    setData({ phase: "loading" });
+    setSel(null);
+    setFrame(null);
+    setScrub(null);
+    const since = new Date(range.since).toISOString();
+    const until = new Date(range.until).toISOString();
+    const boxVisits = useBoxVisits ? d.listVisits(since, until).catch(() => null) : null;
+    Promise.all([d.listFixes(phoneId, since, until), boxVisits])
+      .then(([fixes, rows]) => {
+        if (stale) return;
+        const visits = rows ? fromApi(rows) : computeVisits(fixes, placesLoaded);
+        setData({ phase: "done", value: { fixes, visits, range } });
+      })
+      .catch(() => {
+        if (!stale) setData({ phase: "error" });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [phoneId, useBoxVisits, range, d, placesLoaded]);
+
+  const visits: Visit[] = data.phase === "done" ? data.value.visits : NONE;
+  const fixes: LocationFix[] = data.phase === "done" ? data.value.fixes : NONE;
+
+  // Name a day's unnamed stops from the box's geocoder, best-effort and a few per load:
+  // each stop is asked once, so a week of new street corners can't fan out into calls.
+  useEffect(() => {
+    if (span !== "day") return;
+    const unnamed = visits
+      .filter((v): v is Stay => v.kind === "stay" && v.name === null)
+      .filter((s) => !geocoded.current.has(nameKey(s)))
+      .slice(0, GEOCODE_MAX);
+    if (unnamed.length === 0) return;
+    for (const s of unnamed) geocoded.current.add(nameKey(s));
+    // No stale guard: answers are keyed by stop, so one landing after the view moved on
+    // still names that stop, and a stop asked once is never left unnamed.
+    Promise.all(
+      unnamed.map((s) =>
+        d
+          .reverseGeocode(s.lat, s.lon)
+          .then((a) => [nameKey(s), a] as const)
+          .catch(() => [nameKey(s), null] as const),
+      ),
+    ).then((found) => {
+      setNames((prev) => {
+        const next = new Map(prev);
+        for (const [k, a] of found) next.set(k, a ?? "");
+        return next;
+      });
+    });
+  }, [visits, span, d]);
+
+  const named = useMemo(
+    () =>
+      visits.map((v) =>
+        v.kind === "stay" && v.name === null ? { ...v, name: names.get(nameKey(v)) || null } : v,
+      ),
+    [visits, names],
+  );
+
+  const scrubAt = scrub ?? range.until;
+  const dot = useMemo(() => {
+    const at = span === "day" ? positionAt(fixes, scrubAt) : null;
+    return at ? { ...at, label: clock(scrubAt), color: steel() } : null;
+  }, [span, fixes, scrubAt]);
+  const shownPlaces = showPlaces ? places : NONE;
+
+  function pickVisit(i: number): void {
+    if (sel === i) {
+      setSel(null);
+      setFrame(null);
+      return;
+    }
+    const v = named[i];
+    if (!v) return;
+    setSel(i);
+    setFrame(framePoints(v, fixes));
+    setScrub(
+      v.kind === "stay" ? Math.min(v.end, v.start + (v.end - v.start) / 2) : (v.start + v.end) / 2,
+    );
+  }
+
+  if (meta.phase === "loading")
+    return (
+      <main className="screen-body lr">
+        <p className="analysis-quiet">loading…</p>
+      </main>
+    );
+  if (meta.phase === "error") {
+    return (
+      <main className="screen-body lr">
+        <p className="analysis-quiet">couldn't load your location. Check the connection.</p>
+      </main>
+    );
+  }
 
   return (
-    <main className="screen-body location-screen">
-      <div className="seg-row" role="tablist" aria-label="Location views">
-        {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
+    <main className="screen-body lr">
+      <div className="lr-top">
+        <PickOne
+          label="Span"
+          className="lr-span"
+          repick
+          options={(Object.keys(SPAN_LABEL) as Span[]).map((s) => ({
+            key: s,
+            label: SPAN_LABEL[s],
+          }))}
+          value={span}
+          onPick={(s) => {
+            setSpan(s);
+            if (s === "day") setDay(new Date(d.now()));
+          }}
+        />
+        {sharing && (
           <button
-            key={t}
             type="button"
-            role="tab"
-            aria-selected={tab === t}
-            className={`seg${tab === t ? " seg-on" : ""}`}
-            onClick={() => setTab(t)}
+            className="lr-chip"
+            aria-label={`Location sharing: ${CHIP_LABEL[effectiveState(sharing, d.now())]}`}
+            onClick={() => setSheet("share")}
           >
-            {TAB_LABEL[t]}
+            <span className={`lr-dot lr-dot-${effectiveState(sharing, d.now())}`} />
+            {CHIP_LABEL[effectiveState(sharing, d.now())]}
           </button>
-        ))}
+        )}
       </div>
 
-      {tab === "devices" && <DevicesTab deps={deps} />}
-      {tab === "timeline" && <TimelineTab deps={deps} />}
-      {tab === "map" && (
-        <>
-          {/* L7a: the place digest sits inline ABOVE the map (no extra tab). */}
-          <LocationDigestPanel deps={deps ? { loadDigest: deps.loadDigest } : undefined} />
-          <LocationMapTab deps={deps} />
-        </>
+      <div className="lr-map">
+        <LeafletMap
+          mode={span === "day" ? "trail" : "heat"}
+          fixes={fixes}
+          places={shownPlaces}
+          tileScheme={tileScheme}
+          selected={dot}
+          fitTo={frame}
+        />
+        <button
+          type="button"
+          className="lr-mbtn"
+          aria-label="Map options"
+          onClick={() => setSheet("layers")}
+        >
+          <LayersIcon size={20} />
+        </button>
+      </div>
+
+      <div className="lr-below">
+        {followed && phone && followed.id !== phone.id && (
+          <div className="lr-row lr-follow">
+            <span className="lr-grow">Replaying {followed.label}</span>
+            <button type="button" className="lr-btn" onClick={() => setFollowId(null)}>
+              Back to {phone.label}
+            </button>
+          </div>
+        )}
+        {fixes.length >= FIX_PAGE && (
+          <p className="loc-sheet-note">
+            Too many fixes for one view, so this stops at{" "}
+            {new Date(fixes[fixes.length - 1]?.captured_at ?? range.until).toLocaleDateString()}.
+          </p>
+        )}
+        {!followed ? (
+          <p className="analysis-quiet">
+            No phone is sending your location yet. Pair the JBrain app in Settings, Devices.
+          </p>
+        ) : data.phase === "loading" ? (
+          <p className="analysis-quiet">loading…</p>
+        ) : data.phase === "error" ? (
+          <p className="analysis-quiet">couldn't load this range. Check the connection.</p>
+        ) : span === "day" ? (
+          <DayView
+            day={day}
+            now={d.now()}
+            range={range}
+            fixes={fixes}
+            visits={named}
+            scrub={scrubAt}
+            sel={sel}
+            onDay={(next) => setDay(next)}
+            onScrub={(t) => {
+              setScrub(t);
+              setSel(null);
+            }}
+            onPick={pickVisit}
+          />
+        ) : (
+          <SpanView span={span} visits={named} range={range} />
+        )}
+      </div>
+
+      {sheet === "share" && sharing && (
+        <SharingSheet
+          sharing={sharing}
+          now={d.now()}
+          phone={phone}
+          others={devices.filter((x) => x.id !== phone?.id).length}
+          onSet={async (state, until) => setSharing(await d.setSharing(state, until))}
+          onTrackers={() => setSheet("trackers")}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === "trackers" && (
+        <TrackersSheet
+          devices={devices.filter((x) => x.id !== phone?.id)}
+          deps={d}
+          onChanged={() => setReload((n) => n + 1)}
+          onReplay={(id) => {
+            setFollowId(id);
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === "layers" && (
+        <Sheet title="Map" onClose={() => setSheet(null)}>
+          <span className="lr-lab">Map style</span>
+          <PickOne
+            label="Map style"
+            options={[
+              { key: "dark" as TileScheme, label: "Dark" },
+              { key: "light" as TileScheme, label: "Light" },
+            ]}
+            value={tileScheme}
+            onPick={(s) => {
+              setTileScheme(s);
+              writeTileScheme(s);
+            }}
+          />
+          <div className="lr-row">
+            <span className="lr-grow">Show saved places</span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Show saved places"
+              aria-checked={showPlaces}
+              className={`settings-switch${showPlaces ? " on" : ""}`}
+              onClick={() => setShowPlaces(!showPlaces)}
+            >
+              <span className="knob" />
+            </button>
+          </div>
+          <button type="button" className="lr-btn lr-btn-row" onClick={() => setSheet("places")}>
+            <PinIcon size={18} />
+            <span className="lr-grow">Saved places</span>
+            <span className="lr-dim">{places.length}</span>
+            <ChevronRightIcon size={18} />
+          </button>
+          <p className="loc-sheet-note">
+            Tiles come from your box, so no map company sees where your phone is.
+          </p>
+        </Sheet>
+      )}
+      {sheet === "places" && (
+        <PlacesSheet
+          places={places}
+          onClose={() => setSheet(null)}
+          onEdit={(p) => {
+            setSheet(null);
+            setEditing(p);
+          }}
+        />
+      )}
+      {editing && (
+        <PlaceEditor
+          place={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onFile={d.filePlaceNote}
+        />
       )}
     </main>
   );
 }
 
-// --- Phones tab -----------------------------------------------------------
+// --- Day ------------------------------------------------------------------
 
-type State =
-  | { phase: "loading" }
-  | { phase: "error" }
-  | { phase: "done"; devices: DeviceSummary[] };
-
-type DeviceFilter = "active" | "revoked";
-
-function DevicesTab({ deps }: { deps: LocationDeps | undefined }) {
-  const list = deps?.listDevices ?? api.listLocationDevices;
-  const mintCode = deps?.mintPairingCode ?? api.mintPairingCode;
-  const rename = deps?.renameDevice ?? api.renameDevice;
-  const revoke = deps?.revokeDevice ?? api.revokeDevice;
-  const remove = deps?.deleteDevice ?? api.deleteDevice;
-
-  const [state, setState] = useState<State>({ phase: "loading" });
-  const [filter, setFilter] = useState<DeviceFilter>("active");
-  const [pairing, setPairing] = useState(false);
-  const [pairCode, setPairCode] = useState<PairingCode | null>(null);
-  // Only one row's swipe rail is open at a time.
-  const [openRailId, setOpenRailId] = useState<string | null>(null);
-
-  async function refresh(): Promise<void> {
-    try {
-      setState({ phase: "done", devices: await list() });
-    } catch {
-      setState({ phase: "error" });
-    }
-  }
-
-  useEffect(() => {
-    let stale = false;
-    list()
-      .then((devices) => {
-        if (!stale) setState({ phase: "done", devices });
-      })
-      .catch(() => {
-        if (!stale) setState({ phase: "error" });
-      });
-    return () => {
-      stale = true;
-    };
-  }, [list]);
-
-  // Re-pair / restore: mint a code BOUND to this phone — redeeming it rotates the
-  // phone's key in place. This is the one credential-rotation path for a phone.
-  async function doRepair(d: DeviceSummary): Promise<void> {
-    setOpenRailId(null);
-    setPairCode(await mintCode(d.label, 1, d.id));
-    await refresh();
-  }
-  async function doRename(id: string, label: string): Promise<void> {
-    await rename(id, label);
-    await refresh();
-  }
-  async function doRevoke(id: string): Promise<void> {
-    await revoke(id);
-    await refresh();
-  }
-  async function doDelete(id: string): Promise<void> {
-    await remove(id);
-    await refresh();
-  }
-
-  const devices = state.phase === "done" ? state.devices : [];
-  const active = devices.filter((d) => !d.revoked);
-  const revoked = devices.filter((d) => d.revoked);
-  const shown = filter === "active" ? active : revoked;
+function DayView({
+  day,
+  now,
+  range,
+  fixes,
+  visits,
+  scrub,
+  sel,
+  onDay,
+  onScrub,
+  onPick,
+}: {
+  day: Date;
+  now: number;
+  range: Range;
+  fixes: LocationFix[];
+  visits: Visit[];
+  scrub: number;
+  sel: number | null;
+  onDay: (d: Date) => void;
+  onScrub: (t: number) => void;
+  onPick: (i: number) => void;
+}) {
+  const today = new Date(now);
+  const strip = Array.from({ length: 7 }, (_, i) => {
+    const x = new Date(today);
+    x.setDate(today.getDate() - 6 + i);
+    return x;
+  });
+  const isToday = sameDay(day, today);
+  const dayStart = dayWindow(day, now).since;
+  // The next local midnight, so a 23- or 25-hour day keeps its real length.
+  const dayEnd = nextMidnight(dayStart);
+  const slots = colorSlots(visits);
+  const where = whereAt(visits, fixes, scrub);
 
   return (
     <>
-      <button type="button" className="list-new" onClick={() => setPairing(true)}>
-        ＋ Pair a phone
-      </button>
+      <fieldset className="lr-days" aria-label="Day">
+        {strip.map((x) => {
+          const on = sameDay(x, day);
+          return (
+            <button
+              key={x.toDateString()}
+              type="button"
+              className={`lr-day${on ? " on" : ""}`}
+              aria-pressed={on}
+              onClick={() => onDay(x)}
+            >
+              <span>
+                {sameDay(x, today) ? "Today" : x.toLocaleDateString([], { weekday: "short" })}
+              </span>
+              <b>{x.getDate()}</b>
+            </button>
+          );
+        })}
+        <label className="lr-day lr-day-pick" aria-label="Pick a date">
+          <CalendarIcon size={18} />
+          <input
+            type="date"
+            max={isoDate(today)}
+            value={isoDate(day)}
+            onChange={(e) => {
+              const [y, m, dd] = e.target.value.split("-").map(Number);
+              // A typed date can pass the picker's max; a day to come has nothing to show.
+              if (y && m && dd) onDay(new Date(Math.min(new Date(y, m - 1, dd).getTime(), now)));
+            }}
+          />
+        </label>
+      </fieldset>
 
-      {state.phase === "loading" && <p className="analysis-quiet">loading phones…</p>}
-      {state.phase === "error" && (
-        <p className="analysis-quiet">couldn't load phones — check the connection.</p>
-      )}
-
-      {state.phase === "done" && devices.length === 0 && (
-        <p className="analysis-quiet">no phones yet — pair one to start tracking.</p>
-      )}
-
-      {state.phase === "done" && devices.length > 0 && (
+      {fixes.length === 0 ? (
+        <p className="analysis-quiet">No fixes on this day.</p>
+      ) : (
         <>
-          <div className="loc-filter" role="tablist" aria-label="Phone status">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === "active"}
-              className={`loc-filter-chip${filter === "active" ? " on" : ""}`}
-              onClick={() => {
-                setFilter("active");
-                setOpenRailId(null);
-              }}
-            >
-              Active <span className="loc-filter-count">{active.length}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === "revoked"}
-              className={`loc-filter-chip${filter === "revoked" ? " on" : ""}`}
-              onClick={() => {
-                setFilter("revoked");
-                setOpenRailId(null);
-              }}
-            >
-              Revoked <span className="loc-filter-count">{revoked.length}</span>
-            </button>
+          <div className="lr-when" aria-live="polite">
+            {clock(scrub)} · {where}
           </div>
-
-          {/* IT SAID "SWIPE" AND ONLY "SWIPE". The row is a button — a tap opens the same rail —
-              but the hint named the gesture that is hard to discover and hard to land, and the
-              owner went looking for an action he was standing on top of. Tap first, because it
-              is the one that always works. */}
-          <p className="loc-swipe-hint">Tap a phone for actions, or swipe it left.</p>
-
-          {shown.length === 0 ? (
-            <p className="analysis-quiet">
-              {filter === "active" ? "no active phones." : "no revoked phones."}
-            </p>
-          ) : (
-            <div className="loc-phone-list">
-              {shown.map((d) => (
-                <PhoneRow
-                  key={d.id}
-                  device={d}
-                  railOpen={openRailId === d.id}
-                  onRailChange={(open) => setOpenRailId(open ? d.id : null)}
-                  onRepair={() => void doRepair(d)}
-                  onRename={(label) => void doRename(d.id, label)}
-                  onRevoke={() => void doRevoke(d.id)}
-                  onDelete={() => void doDelete(d.id)}
+          <div className="lr-scrub">
+            <div className="lr-band" aria-hidden="true">
+              {visits.map((v) => (
+                <i
+                  key={`${v.kind}-${v.start}`}
+                  className={v.kind === "stay" ? `lr-c${slots.get(stayName(v)) ?? 0}` : "lr-trip"}
+                  style={{
+                    left: `${((Math.max(v.start, dayStart) - dayStart) / (dayEnd - dayStart)) * 100}%`,
+                    width: `${((Math.min(v.end, dayEnd) - Math.max(v.start, dayStart)) / (dayEnd - dayStart)) * 100}%`,
+                  }}
                 />
               ))}
             </div>
-          )}
+            <input
+              type="range"
+              aria-label="Time of day"
+              aria-valuetext={`${clock(scrub)}, ${where}`}
+              min={dayStart}
+              max={dayEnd}
+              step={MINUTE}
+              value={scrub}
+              onChange={(e) => onScrub(Math.min(Number(e.target.value), range.until))}
+            />
+          </div>
+          <div className="lr-axis" aria-hidden="true">
+            <span>12 AM</span>
+            <span>Noon</span>
+            <span>{isToday ? "" : "12 AM"}</span>
+          </div>
+          <div className="lr-visits">
+            {visits.map((v, i) => (
+              <VisitRow
+                key={`${v.kind}-${v.start}`}
+                v={v}
+                first={i === 0}
+                last={i === visits.length - 1}
+                ongoing={isToday && i === visits.length - 1 && now - v.end < NO_SIGNAL_MS}
+                dayStart={dayStart}
+                on={sel === i}
+                onPick={() => onPick(i)}
+              />
+            ))}
+          </div>
         </>
       )}
-
-      {pairing && (
-        <PairPhoneSheet
-          mintCode={mintCode}
-          onClose={() => setPairing(false)}
-          onCreated={(c) => {
-            setPairing(false);
-            setPairCode(c);
-            void refresh();
-          }}
-        />
-      )}
-
-      {pairCode && <PairCodeSheet code={pairCode} onClose={() => setPairCode(null)} />}
     </>
   );
 }
 
-// One phone as a swipe-left rail row (reuses the home-note / chats swipe paradigm
-// and its rail buttons). Tapping a closed row also opens the rail, so the actions
-// are reachable without the gesture. Active rows carry re-pair · rename · revoke ·
-// delete; a revoked row carries only restore · delete.
-function PhoneRow({
+function VisitRow({
+  v,
+  first,
+  last,
+  ongoing,
+  dayStart,
+  on,
+  onPick,
+}: {
+  v: Visit;
+  first: boolean;
+  last: boolean;
+  ongoing: boolean;
+  dayStart: number;
+  on: boolean;
+  onPick: () => void;
+}) {
+  if (v.kind === "trip") {
+    return (
+      <button
+        type="button"
+        className={`lr-visit lr-visit-trip${on ? " on" : ""}`}
+        aria-pressed={on}
+        onClick={onPick}
+      >
+        <span className="lr-rail" aria-hidden="true">
+          <i />
+          <b />
+          <i />
+        </span>
+        <span className="lr-vtext">
+          {v.gap
+            ? `No signal · ${duration(v.end - v.start)}`
+            : `${isDrive(v) ? "Drive" : "Walk"} · ${miles(v.distanceM)} · ${duration(v.end - v.start)}`}
+        </span>
+      </button>
+    );
+  }
+  const from = v.start <= dayStart ? "Since midnight" : clock(v.start);
+  return (
+    <button
+      type="button"
+      className={`lr-visit${on ? " on" : ""}${ongoing ? " now" : ""}`}
+      aria-pressed={on}
+      onClick={onPick}
+    >
+      <span className="lr-rail" aria-hidden="true">
+        <i style={first ? { visibility: "hidden" } : undefined} />
+        <b />
+        <i style={last ? { visibility: "hidden" } : undefined} />
+      </span>
+      <span className="lr-vtext">
+        <span className="lr-vname">{stayName(v)}</span>
+        <span className="lr-vtime">
+          {from} – {ongoing ? "now" : clock(v.end)}
+        </span>
+      </span>
+      <span className="lr-vdur">{duration(v.end - v.start)}</span>
+    </button>
+  );
+}
+
+// --- Week / Month ---------------------------------------------------------
+
+function SpanView({ span, visits, range }: { span: Span; visits: Visit[]; range: Range }) {
+  const s = summarize(visits, range.since, range.until);
+  const top = s.places.slice(0, 8);
+  const max = top[0]?.hours ?? 1;
+  const slots = colorSlots(visits);
+  if (visits.length === 0) {
+    return (
+      <p className="analysis-quiet">No stops in the last {span === "week" ? "7" : "30"} days.</p>
+    );
+  }
+  return (
+    <>
+      <div className="lr-stats">
+        <div>
+          <span>Nights home</span>
+          <b>
+            {s.nightsHome} of {s.nights}
+          </b>
+        </div>
+        <div>
+          <span>Places</span>
+          <b>{s.places.length}</b>
+        </div>
+        <div>
+          <span>Driven</span>
+          <b>{miles(s.drivenM)}</b>
+        </div>
+      </div>
+      <span className="lr-lab">Where the time went</span>
+      <div className="lr-bars">
+        {top.map((p) => (
+          <div key={p.name} className="lr-bar">
+            <span className="lr-bar-name">{p.name}</span>
+            <span className="lr-bar-track">
+              <i
+                className={`lr-c${slots.get(p.name) ?? 0}`}
+                style={{ width: `${(p.hours / max) * 100}%` }}
+              />
+            </span>
+            <span className="lr-bar-h">{hours(p.hours)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="lr-legend" aria-hidden="true">
+        Map: less
+        <span className="lr-ramp" />
+        more time
+      </div>
+    </>
+  );
+}
+
+// --- Sharing --------------------------------------------------------------
+
+const CHIP_LABEL: Record<SharingState, string> = { on: "Sharing", paused: "Paused", off: "Off" };
+
+/** A pause that has run out reads as on, as the box does on read. */
+export function effectiveState(s: LocationSharing, now: number): SharingState {
+  if (s.state === "paused" && s.until && new Date(s.until).getTime() <= now) return "on";
+  return s.state;
+}
+
+type PauseFor = "1h" | "3h" | "morning";
+
+export function pauseUntil(choice: PauseFor, now: number): string {
+  if (choice === "1h") return new Date(now + HOUR).toISOString();
+  if (choice === "3h") return new Date(now + 3 * HOUR).toISOString();
+  const m = new Date(now);
+  m.setHours(7, 0, 0, 0);
+  if (m.getTime() <= now) m.setDate(m.getDate() + 1);
+  return m.toISOString();
+}
+
+function SharingSheet({
+  sharing,
+  now,
+  phone,
+  others,
+  onSet,
+  onTrackers,
+  onClose,
+}: {
+  sharing: LocationSharing;
+  now: number;
+  phone: DeviceSummary | null;
+  others: number;
+  onSet: (state: SharingState, until: string | null) => Promise<void>;
+  onTrackers: () => void;
+  onClose: () => void;
+}) {
+  const state = effectiveState(sharing, now);
+  const [pauseFor, setPauseFor] = useState<PauseFor>("1h");
+  const [failed, setFailed] = useState(false);
+
+  async function set(next: SharingState, until: string | null): Promise<void> {
+    setFailed(false);
+    try {
+      await onSet(next, until);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  const line =
+    state === "on"
+      ? "Your phone is recording. jerv can see where you are."
+      : state === "paused"
+        ? `Your phone stops recording until ${clock(new Date(sharing.until ?? now).getTime())}, then turns back on by itself. jerv says your location is paused.`
+        : "Your phone records nothing until you turn this back on. Your past history stays.";
+
+  return (
+    <Sheet title="Location sharing" onClose={onClose}>
+      <PickOne
+        label="Location sharing"
+        options={(["on", "paused", "off"] as SharingState[]).map((s) => ({
+          key: s,
+          label: CHIP_LABEL[s],
+        }))}
+        value={state}
+        onPick={(s) => void set(s, s === "paused" ? pauseUntil(pauseFor, now) : null)}
+      />
+      {state === "paused" && (
+        <PickOne
+          label="Pause for"
+          className="lr-seg-sm"
+          repick
+          options={[
+            { key: "1h" as PauseFor, label: "For 1 hour" },
+            { key: "3h" as PauseFor, label: "For 3 hours" },
+            { key: "morning" as PauseFor, label: "Until morning" },
+          ]}
+          value={pauseFor}
+          onPick={(k) => {
+            setPauseFor(k);
+            void set("paused", pauseUntil(k, now));
+          }}
+        />
+      )}
+      <p className="loc-sheet-note">{line}</p>
+      {failed && <p className="loc-sheet-error">couldn't change it. Try again.</p>}
+      {phone && <PhoneCard phone={phone} now={now} />}
+      {others > 0 && (
+        <button type="button" className="lr-btn lr-btn-row" onClick={onTrackers}>
+          <span className="lr-grow">Older trackers</span>
+          <span className="lr-dim">{others}</span>
+          <ChevronRightIcon size={18} />
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
+function PhoneCard({ phone, now }: { phone: DeviceSummary; now: number }) {
+  const app = phone.app ?? null;
+  return (
+    <div className="lr-card">
+      <div className="lr-row">
+        <SmartphoneIcon size={20} />
+        <span className="lr-grow">
+          <span className="lr-vname">{phone.label}</span>
+          <span className="lr-vtime">
+            {phone.source === "app" ? "JBrain app" : "Tracker"}
+            {phone.last_seen
+              ? ` · last fix ${relativeTime(phone.last_seen, now)}`
+              : " · no fixes yet"}
+          </span>
+        </span>
+        {phone.battery_pct !== null && <span className="lr-dim">{phone.battery_pct}%</span>}
+      </div>
+      {phone.silent && (
+        <div className="lr-row lr-warn">
+          <AlertTriangleIcon size={18} />
+          <span>Not heard from lately. Open the app on the phone to wake it.</span>
+        </div>
+      )}
+      {app && (
+        <>
+          <Check
+            label="Location in the background"
+            ok={app.background_ok}
+            yes="Allowed"
+            no="Not allowed"
+          />
+          <Check label="Precise location" ok={app.precise_ok} yes="On" no="Off" />
+          <div className="lr-row lr-line">
+            <span className="lr-grow">Battery saver</span>
+            <span className={app.battery_saver ? "lr-warn" : "lr-dim"}>
+              {app.battery_saver ? "On" : "Off"}
+            </span>
+          </div>
+          <div className="lr-row lr-line">
+            <span className="lr-grow">Waiting to send</span>
+            <span className="lr-dim">
+              {app.queued} {app.queued === 1 ? "fix" : "fixes"}
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Check({ label, ok, yes, no }: { label: string; ok: boolean; yes: string; no: string }) {
+  return (
+    <div className="lr-row lr-line">
+      <span className="lr-grow">{label}</span>
+      <span className={`lr-row ${ok ? "lr-ok" : "lr-warn"}`}>
+        {ok ? <CheckIcon size={16} /> : <AlertTriangleIcon size={16} />}
+        {ok ? yes : no}
+      </span>
+    </div>
+  );
+}
+
+// --- Older trackers -------------------------------------------------------
+
+function TrackersSheet({
+  devices,
+  deps,
+  onChanged,
+  onReplay,
+  onClose,
+}: {
+  devices: DeviceSummary[];
+  deps: LocationDeps;
+  onChanged: () => void;
+  onReplay: (id: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet title="Older trackers" onClose={onClose}>
+      <p className="loc-sheet-note">
+        Trackers from before the JBrain app. Replay one to see its own history on the map.
+      </p>
+      {devices.map((x) => (
+        <TrackerRow
+          key={x.id}
+          device={x}
+          deps={deps}
+          onChanged={onChanged}
+          onReplay={() => onReplay(x.id)}
+        />
+      ))}
+    </Sheet>
+  );
+}
+
+function TrackerRow({
   device,
-  railOpen,
-  onRailChange,
-  onRepair,
-  onRename,
-  onRevoke,
-  onDelete,
+  deps,
+  onChanged,
+  onReplay,
 }: {
   device: DeviceSummary;
-  railOpen: boolean;
-  onRailChange: (open: boolean) => void;
-  onRepair: () => void;
-  onRename: (label: string) => void;
-  onRevoke: () => void;
-  onDelete: () => void;
+  deps: LocationDeps;
+  onChanged: () => void;
+  onReplay: () => void;
 }) {
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const dragged = useRef(false);
-  const renameRef = useRef<HTMLInputElement>(null);
   const [arming, setArming] = useState<"revoke" | "delete" | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(device.label);
-
-  // Closing the rail disarms any pending tap-again confirm.
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!railOpen) setArming(null);
-  }, [railOpen]);
-  useEffect(() => {
-    if (renaming) renameRef.current?.focus();
+    if (renaming) input.current?.focus();
   }, [renaming]);
 
-  const dragging = drag !== null && drag.axis === "h";
-  const offset = renaming ? 0 : dragging ? drag.offset : railOpen ? -RAIL_WIDTH : 0;
-
-  function onTouchStart(event: TouchEvent): void {
-    if (renaming) return;
-    event.stopPropagation();
-    dragged.current = false;
-    const t = event.touches[0];
-    if (t) setDrag(beginDrag(t.clientX, t.clientY, railOpen));
-  }
-  function onTouchMove(event: TouchEvent): void {
-    if (drag === null) return;
-    event.stopPropagation();
-    const t = event.touches[0];
-    if (!t) return;
-    const next = moveDrag(drag, t.clientX, t.clientY);
-    if (next.axis === "v") {
-      setDrag(null);
-      return;
-    }
-    setDrag(next);
-  }
-  function onTouchEnd(event: TouchEvent): void {
-    if (drag === null) return;
-    event.stopPropagation();
-    if (drag.axis === "h") {
-      dragged.current = true;
-      onRailChange(endDrag(drag));
-    }
-    setDrag(null);
-  }
-
-  function onTap(): void {
-    if (dragged.current) {
-      dragged.current = false;
-      return;
-    }
-    onRailChange(!railOpen);
-  }
-
-  function submitRename(): void {
-    const label = draft.trim();
-    setRenaming(false);
-    onRailChange(false);
-    if (label && label !== device.label) onRename(label);
+  async function act(fn: () => Promise<void>): Promise<void> {
+    setArming(null);
+    await fn().catch(() => undefined);
+    onChanged();
   }
 
   return (
-    <div className={`loc-phone-wrap${device.revoked ? " loc-phone-revoked" : ""}`}>
-      {!renaming && offset < 0 && (
-        <div className={`loc-phone-rail ${device.revoked ? "rail-2" : "rail-4"}`}>
-          <button
-            type="button"
-            className="rail-btn rail-repair"
-            onClick={() => {
-              onRailChange(false);
-              onRepair();
-            }}
-          >
-            <RefreshIcon size={18} />
-            {device.revoked ? "restore" : "re-pair"}
-          </button>
-          {!device.revoked && (
-            <button
-              type="button"
-              className="rail-btn rail-edit"
-              onClick={() => {
-                setDraft(device.label);
-                setRenaming(true);
-              }}
-            >
-              <PencilIcon size={18} />
-              rename
-            </button>
-          )}
-          {!device.revoked && (
-            <button
-              type="button"
-              className={`rail-btn rail-revoke${arming === "revoke" ? " rail-armed" : ""}`}
-              onClick={() => {
-                if (arming !== "revoke") {
-                  setArming("revoke");
-                  return;
-                }
-                onRailChange(false);
-                onRevoke();
-              }}
-            >
-              {arming === "revoke" ? (
-                "tap again"
-              ) : (
-                <>
-                  <XIcon size={18} />
-                  revoke
-                </>
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            className={`rail-btn rail-delete${arming === "delete" ? " rail-armed" : ""}`}
-            onClick={() => {
-              if (arming !== "delete") {
-                setArming("delete");
-                return;
-              }
-              onRailChange(false);
-              onDelete();
-            }}
-          >
-            {arming === "delete" ? (
-              "tap again"
-            ) : (
-              <>
-                <TrashIcon size={18} />
-                delete
-              </>
-            )}
-          </button>
-        </div>
+    <div className="lr-card">
+      {renaming ? (
+        <input
+          ref={input}
+          aria-label="Tracker name"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") setRenaming(false);
+          }}
+          onBlur={() => {
+            setRenaming(false);
+            const label = draft.trim();
+            if (label && label !== device.label)
+              void act(() => deps.renameDevice(device.id, label));
+          }}
+        />
+      ) : (
+        <span className="lr-vname">
+          {device.label}
+          {device.revoked && <span className="loc-badge">revoked</span>}
+        </span>
       )}
-      <div
-        className="loc-phone-slide"
-        style={{ transform: `translateX(${offset}px)` }}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-      >
-        {renaming ? (
-          <input
-            ref={renameRef}
-            className="loc-phone-rename"
-            aria-label="Phone name"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={submitRename}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submitRename();
-              if (e.key === "Escape") {
-                setRenaming(false);
-                onRailChange(false);
-              }
-            }}
-          />
-        ) : (
-          <button type="button" className="loc-phone-face" onClick={onTap}>
-            <span className="loc-phone-name">
-              {device.label}
-              {device.revoked && <span className="loc-badge">revoked</span>}
-              {!device.revoked && device.silent && (
-                <span className="loc-badge loc-badge-silent">silent</span>
-              )}
-            </span>
-            <span className="loc-phone-meta">{deviceStatus(device)}</span>
+      <span className="lr-vtime">{deviceStatus(device, deps.now())}</span>
+      <div className="lr-actions">
+        {device.fix_count > 0 && (
+          <button type="button" className="lr-btn" onClick={onReplay}>
+            Replay
           </button>
         )}
+        {!device.revoked && (
+          <button type="button" className="lr-btn" onClick={() => setRenaming(true)}>
+            Rename
+          </button>
+        )}
+        {!device.revoked && (
+          <button
+            type="button"
+            className="lr-btn"
+            onClick={() =>
+              arming === "revoke"
+                ? void act(() => deps.revokeDevice(device.id))
+                : setArming("revoke")
+            }
+          >
+            {arming === "revoke" ? "Tap again" : "Revoke"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="lr-btn lr-danger"
+          onClick={() =>
+            arming === "delete" ? void act(() => deps.deleteDevice(device.id)) : setArming("delete")
+          }
+        >
+          {arming === "delete" ? "Tap again" : "Delete"}
+        </button>
       </div>
     </div>
   );
 }
 
-// --- Pair a phone (JBrain360 app) -----------------------------------------
+// --- the map --------------------------------------------------------------
 
-function PairPhoneSheet({
-  mintCode,
-  onClose,
-  onCreated,
+function LeafletMap({
+  mode,
+  fixes,
+  places,
+  tileScheme,
+  selected,
+  fitTo,
 }: {
-  mintCode: (label: string) => Promise<PairingCode>;
-  onClose: () => void;
-  onCreated: (code: PairingCode) => void;
+  mode: "trail" | "heat";
+  fixes: LocationFix[];
+  places: PlaceGeofence[];
+  tileScheme: TileScheme;
+  selected: { lat: number; lon: number; label: string; color: string } | null;
+  fitTo: { lat: number; lon: number }[] | null;
 }) {
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function submit(): Promise<void> {
-    const l = label.trim();
-    if (!l || busy) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      onCreated(await mintCode(l));
-    } catch {
-      setFailed(true);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet title="Pair a phone" onClose={onClose}>
-      <p className="loc-sheet-note">
-        Creates a one-time code for the JBrain360 app. Open the app on the phone and scan or paste
-        it — no setup needed.
-      </p>
-      <input
-        // biome-ignore lint/a11y/noAutofocus: a deliberately-summoned sheet form
-        autoFocus
-        aria-label="Phone name"
-        placeholder="phone name (e.g. Jeff's phone)…"
-        value={label}
-        onChange={(e) => setLabel(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void submit();
-        }}
-      />
-      {failed && <p className="loc-sheet-error">couldn't create the code — try again.</p>}
-      <div className="loc-sheet-actions">
-        <button type="button" className="ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={!label.trim() || busy}
-          onClick={() => void submit()}
-        >
-          {busy ? "Creating…" : "Create code"}
-        </button>
-      </div>
-    </Sheet>
-  );
-}
-
-function PairCodeSheet({ code, onClose }: { code: PairingCode; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Sheet title="Scan to pair" onClose={onClose}>
-      <p className="loc-sheet-note">
-        In the JBrain360 app, scan this code — or copy it and paste. It carries the server, so the
-        phone needs no setup. One-time use.
-      </p>
-      {/* QR must stay high-contrast black-on-white to scan in any theme. */}
-      <div className="loc-qr">
-        <QRCodeSVG value={code.payload} size={208} bgColor="#ffffff" fgColor="#000000" />
-      </div>
-      <code className="loc-pair-payload">{code.payload}</code>
-      <div className="loc-sheet-actions">
-        <button
-          type="button"
-          className="ghost"
-          onClick={() => {
-            void navigator.clipboard?.writeText(code.payload);
-            setCopied(true);
-          }}
-        >
-          {copied ? "Copied" : "Copy code"}
-        </button>
-        <button type="button" className="primary" onClick={onClose}>
-          Done
-        </button>
-      </div>
-    </Sheet>
-  );
-}
-
-// --- Timeline tab ---------------------------------------------------------
-
-type FeedState =
-  | { phase: "loading" }
-  | { phase: "error" }
-  | { phase: "done"; entries: TimelineEntry[]; labels: Map<string, string> };
-
-function TimelineTab({ deps }: { deps: LocationDeps | undefined }) {
-  const listTimeline = deps?.listTimeline ?? api.listLocationTimeline;
-  const listDevices = deps?.listDevices ?? api.listLocationDevices;
-  const [state, setState] = useState<FeedState>({ phase: "loading" });
+  const ref = useRef<HTMLDivElement>(null);
+  const handle = useRef<LocationMapHandle | null>(null);
 
   useEffect(() => {
-    let stale = false;
-    // The feed names the device (the "who"), so it joins the crossings to the
-    // device list for labels — subject ids never read as sentences.
-    Promise.all([listTimeline(), listDevices()])
-      .then(([entries, devices]) => {
-        if (stale) return;
-        const labels = new Map(devices.map((d) => [d.id, d.label]));
-        setState({ phase: "done", entries, labels });
-      })
-      .catch(() => {
-        if (!stale) setState({ phase: "error" });
-      });
+    if (!ref.current) return;
+    handle.current = createLocationMap(ref.current);
     return () => {
-      stale = true;
+      handle.current?.destroy();
+      handle.current = null;
     };
-  }, [listTimeline, listDevices]);
+  }, []);
 
-  if (state.phase === "loading") return <p className="analysis-quiet">loading timeline…</p>;
-  if (state.phase === "error") {
-    return <p className="analysis-quiet">couldn't load the timeline — check the connection.</p>;
-  }
-  if (state.entries.length === 0) {
-    return (
-      <p className="analysis-quiet">
-        no movement yet — crossings show here once a device enters or leaves a place.
-      </p>
-    );
-  }
+  // The slider's dot moves on its own layer; the trail redraws only when its data does.
+  const latest = useRef(selected);
+  latest.current = selected;
+  useEffect(() => {
+    handle.current?.update({
+      mode,
+      fixes,
+      places,
+      heatRadius: 25,
+      selected: latest.current,
+      fitTo,
+    });
+  }, [mode, fixes, places, fitTo]);
 
-  return (
-    <div className="loc-feed">
-      {groupByDay(state.entries).map((g) => (
-        <section key={g.day} className="loc-feed-day">
-          <h3 className="loc-feed-head">{g.day}</h3>
-          {g.entries.map((e, i) => (
-            <div key={`${e.occurred_at}-${e.subject_id}-${i}`} className="loc-feed-row">
-              <span className="loc-feed-time">{timeOfDay(e.occurred_at)}</span>
-              <span className="loc-feed-text">{sentence(e, state.labels)}</span>
-            </div>
-          ))}
-        </section>
-      ))}
-    </div>
-  );
+  useEffect(() => {
+    handle.current?.select(selected);
+  }, [selected]);
+
+  useEffect(() => {
+    handle.current?.setScheme(tileScheme);
+  }, [tileScheme]);
+
+  return <div ref={ref} className="lr-canvas" aria-label="Location map" />;
 }
 
-/** A crossing as a plain sentence: "Jeff's phone left Office" / "… arrived at
- * Mom's house". The verb carries the meaning — no color codes. */
-function sentence(e: TimelineEntry, labels: Map<string, string>): string {
-  const who = labels.get(e.subject_id) ?? "A device";
-  const verb = e.transition === "enter" ? "arrived at" : "left";
-  return `${who} ${verb} ${e.place_name}`;
+// --- helpers --------------------------------------------------------------
+
+// Leaflet writes the color into an SVG attribute, where a CSS variable doesn't resolve.
+function steel(): string {
+  const v = getComputedStyle(document.documentElement).getPropertyValue("--steel").trim();
+  return v || "#7fa7c9";
 }
 
-function timeOfDay(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function nameKey(s: Stay): string {
+  return `${s.lat.toFixed(4)},${s.lon.toFixed(4)}`;
 }
 
-function groupByDay(entries: TimelineEntry[]): { day: string; entries: TimelineEntry[] }[] {
-  // Entries arrive newest-first; consecutive same-day rows fold under one header.
-  const groups: { day: string; entries: TimelineEntry[] }[] = [];
-  for (const e of entries) {
-    const day = dayLabel(e.occurred_at);
-    const last = groups[groups.length - 1];
-    if (last && last.day === day) last.entries.push(e);
-    else groups.push({ day, entries: [e] });
-  }
-  return groups;
+/** What the slider reads out: the stop, the kind of trip, or a gap with no fixes. */
+function whereAt(visits: Visit[], fixes: LocationFix[], t: number): string {
+  // Past the last fix of a stop that is still going (the phone rests between fixes), the
+  // stop still holds.
+  const v =
+    visitAt(visits, t) ??
+    [...visits].reverse().find((x) => x.end <= t && t - x.end < NO_SIGNAL_MS) ??
+    null;
+  if (v?.kind === "stay") return stayName(v);
+  if (v?.kind === "trip") return v.gap ? "No signal" : isDrive(v) ? "Driving" : "Walking";
+  const near = fixes.some((f) => Math.abs(new Date(f.captured_at).getTime() - t) < NO_SIGNAL_MS);
+  return near ? "Moving" : "No signal";
 }
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Unknown";
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (sameDay(d, today)) return "Today";
-  if (sameDay(d, yesterday)) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+/** The points to frame for a tapped stop or trip. */
+function framePoints(v: Visit, fixes: LocationFix[]): { lat: number; lon: number }[] {
+  if (v.kind === "stay") return [{ lat: v.lat, lon: v.lon }];
+  return fixes
+    .filter((f) => {
+      const t = new Date(f.captured_at).getTime();
+      return t >= v.start && t <= v.end;
+    })
+    .map((f) => ({ lat: f.latitude, lon: f.longitude }));
+}
+
+function nextMidnight(t: number): number {
+  const x = new Date(t);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() + 1);
+  return x.getTime();
 }
 
 function sameDay(a: Date, b: Date): boolean {
@@ -650,35 +1112,50 @@ function sameDay(a: Date, b: Date): boolean {
   );
 }
 
-// --- formatting -----------------------------------------------------------
+function isoDate(x: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+}
 
-function deviceStatus(d: DeviceSummary): string {
-  if (d.last_seen === null) {
-    return d.revoked ? "revoked — never reported" : "no fixes yet";
-  }
-  const parts = [`last seen ${relativeTime(d.last_seen)}`];
-  if (d.battery_pct !== null) parts.push(`${d.battery_pct}% battery`);
-  const speed = travelingSpeedMph(d.velocity_mps);
-  if (speed !== null) parts.push(speed);
-  if (d.connection) parts.push(d.connection);
-  parts.push(`${d.fix_count.toLocaleString()} ${d.fix_count === 1 ? "fix" : "fixes"}`);
+export function clock(t: number): string {
+  return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function duration(ms: number): string {
+  const min = Math.max(1, Math.round(ms / MINUTE));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+export function miles(m: number): string {
+  const mi = m / MI;
+  if (mi < 0.1) return "under 0.1 mi";
+  return `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} mi`;
+}
+
+function hours(h: number): string {
+  return h < 1
+    ? `${Math.max(1, Math.round(h * 60))} min`
+    : `${h < 10 ? h.toFixed(1) : Math.round(h)} h`;
+}
+
+function deviceStatus(x: DeviceSummary, now: number): string {
+  if (x.last_seen === null) return x.revoked ? "revoked, never reported" : "no fixes yet";
+  const parts = [`last seen ${relativeTime(x.last_seen, now)}`];
+  if (x.battery_pct !== null) parts.push(`${x.battery_pct}% battery`);
+  parts.push(`${x.fix_count.toLocaleString()} ${x.fix_count === 1 ? "fix" : "fixes"}`);
   return parts.join(" · ");
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-function relativeTime(iso: string): string {
+export function relativeTime(iso: string, now: number = Date.now()): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "unknown";
-  const delta = Date.now() - then;
+  const delta = now - then;
   if (delta < MINUTE) return "just now";
-  if (delta < HOUR) return `${Math.floor(delta / MINUTE)}m ago`;
-  if (delta < DAY) return `${Math.floor(delta / HOUR)}h ago`;
-  if (delta < 7 * DAY) return `${Math.floor(delta / DAY)}d ago`;
+  if (delta < HOUR) return `${Math.floor(delta / MINUTE)} min ago`;
+  if (delta < DAY) return `${Math.floor(delta / HOUR)} h ago`;
+  if (delta < 7 * DAY) return `${Math.floor(delta / DAY)} d ago`;
   return new Date(iso).toLocaleDateString();
 }
-
-// Exported for direct unit testing: the time buckets and the crossing sentence.
-export { relativeTime, sentence };
