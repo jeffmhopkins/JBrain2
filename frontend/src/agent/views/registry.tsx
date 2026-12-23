@@ -26,6 +26,7 @@ import {
   attachmentUrl,
   chatAttachmentThumbUrl,
   chatAttachmentUrl,
+  generatedImageSmallUrl,
   generatedImageSourceUrl,
   generatedImageUrl,
   keptFileUrl,
@@ -903,12 +904,15 @@ export function EditCompare({
 // result + gallery lightbox (same reuse note as EditCompare).
 export function ImageFrame({
   src,
+  fullSrc,
   alt,
   width,
   height,
   placeholder = "",
 }: {
   src: string;
+  /** What the full-screen viewer opens, when the frame shows a small version of it. */
+  fullSrc?: string | undefined;
   alt: string;
   width: number;
   height: number;
@@ -974,7 +978,7 @@ export function ImageFrame({
           </svg>
         </span>
       </button>
-      {zoom && <Lightbox src={src} alt={alt} onClose={() => setZoom(false)} />}
+      {zoom && <Lightbox src={fullSrc ?? src} alt={alt} onClose={() => setZoom(false)} />}
     </>
   );
 }
@@ -1032,7 +1036,8 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
 
   return (
     <GenerateImage
-      src={generatedImageUrl(imageId)}
+      src={generatedImageSmallUrl(imageId, 1280)}
+      fullSrc={generatedImageUrl(imageId)}
       alt={alt}
       meta={meta}
       data={data}
@@ -1218,12 +1223,14 @@ function TaskStatusView({ data, onDeferredComplete }: ViewProps): ReactNode {
 
 function GenerateImage({
   src,
+  fullSrc,
   alt,
   meta,
   data,
   action = null,
 }: {
   src: string;
+  fullSrc?: string | undefined;
   alt: string;
   meta: string;
   data: Record<string, unknown>;
@@ -1239,6 +1246,7 @@ function GenerateImage({
     <div className="tv-genimg">
       <ImageFrame
         src={src}
+        fullSrc={fullSrc}
         alt={alt}
         width={asDim(data.width)}
         height={asDim(data.height)}

@@ -1557,11 +1557,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v13: one sentence on reading a public GitHub repo/folder/file from a snapshot
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.
-        # v16: trimmed by half (tool catalog T1); every rule kept, said once.
+        # v16: trimmed by half (tool catalog T1); every rule kept, said once. v17: a channel page
+        # lists its streams, and a read gives up after 90 s.
         "web_fetch.tool": (
             "web_fetch",
-            16,
-            "4f334afcf089e05bc7a8113bf806a68f4386dee6e6af3da60e14b3070761dae9",
+            17,
+            "cc55c0ce2550636592cd775e5b71156fdb939115fc28b23c74db749dd660ae0e",
         ),
         "portal_search.tool": (
             "portal_search",
@@ -2379,11 +2380,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
         # played in the TV's own YouTube app. v6: a picture under `say` stays up for
         # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
-        # 5 s before `say` starts. v8: `camera`, a house camera live on the TV.
+        # 5 s before `say` starts. v8: `camera`, a house camera live on the TV. v9: `youtube`
+        # takes a channel (what it has live now) or words (the live streams that match).
         "cast_to_tv.tool": (
             "cast_to_tv",
-            8,
-            "2cac36ae44fd0bc8c9fe2965e930a2c547a139dcd240a0c7141c0219b4ad0234",
+            9,
+            "693f27b2e34747d201fc0cb7c6e91fb9edc04d77101b42568a6c2d66e4abd3cc",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

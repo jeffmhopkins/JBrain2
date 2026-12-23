@@ -19,6 +19,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -40,7 +41,14 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         fun fullscreen(view: View?)
     }
 
-    private val bridge = PageBridge(web, host)
+    private val bridge = PageBridge(web, host, ::openCreature)
+
+    /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
+     * page may become, until the box's page is back. It needs the camera and microphone, which a
+     * frame here never gets. */
+    // Written here, read on the WebView's own thread by shouldInterceptRequest.
+    @Volatile private var guest: String? = null
+    @Volatile private var returnTo = "$OWNER_ORIGIN/"
     private val checkSession = Runnable {
         if (view().let { isBox(it) && it.path != StartPage.PATH }) web.evaluateJavascript("fetch('$ME').then(() => 0)", null)
     }
@@ -96,8 +104,27 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         web.loadUrl("$OWNER_ORIGIN/")
     }
 
+    private fun openCreature(url: String) {
+        val origin = NavigationPolicy.creatureOrigin(url) ?: return
+        if (!isBox(view())) return
+        returnTo = web.url ?: "$OWNER_ORIGIN/"
+        guest = origin
+        web.loadUrl(url)
+    }
+
+    /** Back to the box page that opened the creature. Not by history: the creature's way in is a
+     * one-time link, spent by now. */
+    private fun leaveCreature() = web.loadUrl(returnTo)
+
+    /** The page let go of its own view when it handed the link over, so only the app can say. */
+    private fun creatureFailed() {
+        Toast.makeText(web.context, R.string.creature_failed, Toast.LENGTH_LONG).show()
+        leaveCreature()
+    }
+
     /** Lets the page close its top layer, if it has one open. */
     fun back() {
+        if (isGuest(view())) return leaveCreature()
         web.evaluateJavascript("window.__jbrainBack ? window.__jbrainBack() === true : null") { closed ->
             // Not the app's own page: a file it opened in its place.
             if (closed == "null" && web.canGoBack()) web.goBack()
@@ -120,9 +147,17 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     private fun isBox(uri: Uri) = NavigationPolicy.sameOrigin(OWNER_ORIGIN, uri.toString())
 
+    private fun isGuest(uri: Uri) = guest?.let { NavigationPolicy.sameOrigin(it, uri.toString()) } == true
+
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (isBox(request.url)) return false
+            // The creature may leave for the box only by the way it came: it must not pick which
+            // of the box's pages loads with the app's key and bridge.
+            if (isBox(request.url) && request.isForMainFrame && isGuest(view())) {
+                leaveCreature()
+                return true
+            }
+            if (isBox(request.url) || isGuest(request.url)) return false
             // A frame may show what the page's own policy lets it; only the page itself is held.
             if (!request.isForMainFrame) return false
             host.openOutside(request.url)
@@ -132,7 +167,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             // A form's POST gets past shouldOverrideUrlLoading, and would put a stranger's page
             // where the owner expects this app.
-            if (!isBox(request.url)) return if (request.isForMainFrame) nothing() else null
+            if (!isBox(request.url)) return if (request.isForMainFrame && !isGuest(request.url)) nothing() else null
             // Signing out ends the session without an error, and the page's own sign-in can't
             // work on this site.
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
@@ -151,7 +186,9 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             opening = false
             bridge.reset()
             // Whatever got past the checks above, a POST's redirect say, ends here.
-            if (!isBox(Uri.parse(url)) && !url.startsWith("blob:$OWNER_ORIGIN/")) openApp()
+            val uri = Uri.parse(url)
+            if (isBox(uri)) guest = null
+            else if (!isGuest(uri) && !url.startsWith("blob:$OWNER_ORIGIN/")) openApp()
         }
 
         override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
@@ -171,11 +208,13 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
             // Cancelled, the page is dropped without another word.
-            if (opening) host.lost()
+            if (opening) host.lost() else if (isGuest(Uri.parse(error.url))) creatureFailed()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) host.lost()
+            if (!request.isForMainFrame) return
+            // The creature not opening says nothing about the box: back to the page that asked.
+            if (isGuest(request.url)) creatureFailed() else host.lost()
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -213,7 +252,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
                     else -> null
                 }
             }
-            if (!isBox(request.origin) || wanted.isEmpty()) return request.deny()
+            if (!(isBox(request.origin) || isGuest(request.origin)) || wanted.isEmpty()) return request.deny()
             host.ask(wanted.map { it.second }) { granted ->
                 val given = wanted.filter { it.second in granted }.map { it.first }
                 // All or nothing: a page told yes to both would find one of them silent.

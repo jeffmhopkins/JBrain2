@@ -1,6 +1,8 @@
 package com.jbrain.app
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +33,23 @@ class NavigationPolicyTest {
         assertFalse(NavigationPolicy.sameOrigin(base, "javascript:alert(1)"))
         assertFalse(NavigationPolicy.sameOrigin(base, "intent://evil#Intent;end"))
         assertFalse(NavigationPolicy.sameOrigin(base, "not a url"))
+    }
+
+    @Test
+    fun takesOnlyACreatureLink() {
+        val ok = "https://growbot.example.com/open?ticket=t&id=r1"
+        assertEquals("https://growbot.example.com", NavigationPolicy.creatureOrigin(ok))
+        assertEquals("https://growbot.example.com", NavigationPolicy.creatureOrigin("https://GrowBot.example.com:443/open"))
+        listOf(
+            "http://growbot.example.com/open",
+            "https://growbot.example.com:8444/open",
+            "https://jbrain.local:8444/open?ticket=t",
+            "https://example.com/open",
+            "https://growbot./open",
+            "https://growbot.example.com/elsewhere",
+            "https://user@growbot.example.com/open",
+            "javascript:alert(1)",
+            "not a url",
+        ).forEach { assertNull(it, NavigationPolicy.creatureOrigin(it)) }
     }
 }

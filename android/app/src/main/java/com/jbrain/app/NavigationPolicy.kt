@@ -15,6 +15,22 @@ object NavigationPolicy {
         return b == t
     }
 
+    /** The origin of GrowBot's creature for a link the box page asked the app to open, or null.
+     * Only the creature's away name (`growbot.<base>`, a public certificate) and only its one-time
+     * `/open` link: the page asks, but the app holds to what a creature link looks like, since
+     * this is the one stranger it will let take the page's place. */
+    fun creatureOrigin(url: String): String? {
+        val u = try {
+            URI(url)
+        } catch (e: Exception) {
+            return null
+        }
+        val host = u.host?.lowercase() ?: return null
+        val fine = u.scheme == "https" && u.rawUserInfo == null && u.port in setOf(-1, 443) &&
+            host.startsWith("growbot.") && host.length > "growbot.".length && u.path == "/open"
+        return if (fine) "https://$host" else null
+    }
+
     private fun origin(url: String): String? {
         return try {
             val u = URI(url)

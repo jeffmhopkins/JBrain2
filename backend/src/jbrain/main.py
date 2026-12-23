@@ -412,7 +412,14 @@ from jbrain.settings_store import (
     CoderSettings,
     SqlSettingsStore,
 )
-from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
+from jbrain.storage import (
+    DERIVED_DIR,
+    FsBackupShelf,
+    FsBlobStore,
+    FsDerivedStore,
+    FsInternalSecrets,
+    InternalSecrets,
+)
 from jbrain.stream import resolve_stream, ytdlp_available
 from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRepo
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
@@ -852,6 +859,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        # Small versions of photos (api/small_versions.py), beside the blobs they come from,
+        # where `FsBlobStore.delete` removes them with their blob.
+        app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
         app.state.generated_image_repo = GeneratedImageRepo()
         # The agents' reader: blind to the retired NSFW klein's renders, so no tool can show,
         # edit or compose one, whatever id it is handed.
