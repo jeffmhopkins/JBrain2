@@ -29,6 +29,7 @@ describe("the location map's credit", () => {
     expect(credit?.classList.contains("lr-credit-folded")).toBe(false);
     vi.advanceTimersByTime(CREDIT_SHOW_MS);
     expect(credit?.classList.contains("lr-credit-folded")).toBe(true);
+    expect(credit?.getAttribute("aria-expanded")).toBe("false");
     credit?.click();
     expect(credit?.classList.contains("lr-credit-folded")).toBe(false);
     map.destroy();

@@ -22225,7 +22225,8 @@ button.auto-sect[aria-expanded="true"] > svg {
   overflow: hidden;
 }
 .lr-canvas .leaflet-bar a,
-.lr-canvas .leaflet-bar a:hover {
+.lr-canvas .leaflet-bar a:hover,
+.lr-canvas .leaflet-bar a:focus {
   background: var(--surface);
   color: var(--text);
   border-bottom-color: var(--border);
@@ -22251,8 +22252,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   padding: 0;
   border: 1px solid var(--border);
   font-size: 0;
-  display: grid;
-  place-items: center;
+  /* Flex, not grid: the zero-size credit text would take a grid row and lift the "i". */
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .lr-canvas .leaflet-control-attribution.lr-credit-folded::before {
   content: "i";

@@ -130,9 +130,6 @@ function drawMetricTrail(
   flush();
 }
 
-/** `onSelect` fires when a person pin is tapped (the switcher follows a map tap);
- * `onPointSelect` fires with the nearest fix when the trail is tapped, or with null
- * when empty map is tapped (so a tap off the trail deselects the inspected point). */
 /** How long the map's credit shows before it folds into its "i". */
 export const CREDIT_SHOW_MS = 5000;
 
@@ -150,8 +147,13 @@ function addQuietCredit(map: L.Map): void {
   box.setAttribute("role", "button");
   box.setAttribute("tabindex", "0");
   box.setAttribute("aria-label", `Map credit: ${MAP_CREDIT}`);
+  box.setAttribute("aria-expanded", "true");
+  const setFolded = (folded: boolean) => {
+    box.classList.toggle("lr-credit-folded", folded);
+    box.setAttribute("aria-expanded", String(!folded));
+  };
   L.DomEvent.disableClickPropagation(box);
-  const toggle = () => box.classList.toggle("lr-credit-folded");
+  const toggle = () => setFolded(!box.classList.contains("lr-credit-folded"));
   box.addEventListener("click", toggle);
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -159,10 +161,13 @@ function addQuietCredit(map: L.Map): void {
       toggle();
     }
   });
-  const fold = setTimeout(() => box.classList.add("lr-credit-folded"), CREDIT_SHOW_MS);
+  const fold = setTimeout(() => setFolded(true), CREDIT_SHOW_MS);
   map.on("unload", () => clearTimeout(fold));
 }
 
+/** `onSelect` fires when a person pin is tapped (the switcher follows a map tap);
+ * `onPointSelect` fires with the nearest fix when the trail is tapped, or with null
+ * when empty map is tapped (so a tap off the trail deselects the inspected point). */
 export function createLocationMap(
   container: HTMLElement,
   onSelect?: (subjectId: string) => void,
