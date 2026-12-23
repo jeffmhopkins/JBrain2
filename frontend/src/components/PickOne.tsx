@@ -25,6 +25,7 @@ export function PickOne<K extends string>({
   value,
   onPick,
   className,
+  repick = false,
 }: {
   /** The group's accessible name: what is being picked. */
   label: string;
@@ -32,6 +33,9 @@ export function PickOne<K extends string>({
   value: K | null;
   onPick: (key: K) => void;
   className?: string;
+  /** Let a tap on the picked option reach onPick too, for a caller where it still acts
+   * (it picks the model a pool belongs to, or clears an override back to the default). */
+  repick?: boolean;
 }): ReactNode {
   const grid = options.length > ONE_ROW_MAX;
   return (
@@ -50,7 +54,7 @@ export function PickOne<K extends string>({
             disabled={o.disabled}
             title={o.title}
             onClick={() => {
-              if (!on) onPick(o.key);
+              if (!on || repick) onPick(o.key);
             }}
           >
             <span className="pick-one-label">{o.label}</span>

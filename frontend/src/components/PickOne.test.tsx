@@ -30,6 +30,13 @@ describe("PickOne", () => {
     expect(onPick).toHaveBeenCalledWith("low");
   });
 
+  it("passes a tap on the picked option through when asked to", () => {
+    const onPick = vi.fn();
+    render(<PickOne label="Pool" options={LEVELS} value="high" onPick={onPick} repick />);
+    fireEvent.click(screen.getByRole("button", { name: "High (default)" }));
+    expect(onPick).toHaveBeenCalledWith("high");
+  });
+
   it("stays one bar up to five options and folds into rows past that", () => {
     const opts = (n: number) =>
       Array.from({ length: n }, (_, i) => ({ key: String(i), label: `Option ${i}` }));

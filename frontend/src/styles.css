@@ -971,6 +971,12 @@ button.chip-ask {
   cursor: pointer;
 }
 
+/* A long value with no spaces (a review card's enum) breaks inside its segment rather than
+   running under the bar's clipped edge. */
+.pick-one-label {
+  overflow-wrap: anywhere;
+}
+
 .pick-one .seg:disabled {
   opacity: 0.45;
   cursor: default;

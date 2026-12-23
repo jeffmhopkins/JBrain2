@@ -98,6 +98,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
             }))}
             value={effort ?? defaultLevel}
             onPick={armEffort}
+            repick
           />
           <p className="cp-note">
             How hard the model thinks in this chat. Only this chat, until the app reloads.

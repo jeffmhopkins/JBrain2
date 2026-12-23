@@ -2257,7 +2257,7 @@ from the last message; once a limit is set, *Archive it* · *Delete it*, the del
 on, and a *Next* row with when it acts), **Context** (the last turn's fill of its window), then
 **Archive now** and **Delete chat**, which asks for a second tap. The choices are `PickOne` bars
 ("Pick-one control"), *Delete it* tinted rose when picked. Settings → Assistant → *Keep new chats* is the same
-choice for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
+choice, in Settings' own matching `.theme-picker` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
 *📌 Kept · N* row under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
 named with its chat at the foot, opening the card or file with *Kept from <chat> · date* and a

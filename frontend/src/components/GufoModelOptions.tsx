@@ -94,6 +94,7 @@ export function GufoModelOptions({
                   label={`${shortModelLabel(m.label)} pool`}
                   options={m.pool_choices.map((c) => ({ key: String(c), label: poolLabel(c) }))}
                   value={String(cells)}
+                  repick={!sel}
                   onPick={(c) => {
                     onPick(m.id);
                     onPool(m.id, Number(c));
