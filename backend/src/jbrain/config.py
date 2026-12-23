@@ -448,6 +448,9 @@ class Settings(BaseSettings):
     # off-box geocoding path at all. When set, a lookup still leaves the box only on
     # an owner-approved egress Proposal (coordinates only — no free-text slot).
     external_geocoder_url: str = ""
+    # jerv's nearby_places (owner, 2026-12-23: "OpenStreetMap, coarse area only"). Only a
+    # grid-snapped search square is sent (jbrain/nearbyplaces.py). Empty turns it off.
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
     # Cookies require HTTPS in production; tests and local dev run plain HTTP.
     secure_cookies: bool = True
     # With secure_cookies on, the session cookie is `__Host-<session_cookie>`; a request still

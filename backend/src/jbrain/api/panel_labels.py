@@ -122,6 +122,7 @@ STEP_LABELS: dict[str, str] = {
     "name_artifact": "Labeled an artifact",
     "find_artifacts": "Searched the chat's artifacts",
     "current_location": "Checked your location",
+    "nearby_places": "Looked up places nearby",
     "current_time": "Checked the clock",
     "wait": "Waited",
     "reminder": "Set a reminder",

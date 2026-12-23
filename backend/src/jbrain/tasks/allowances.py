@@ -50,6 +50,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "public_records",
             "portal_search",
             "weather",
+            "nearby_places",
             "research_report",
             "save_file",
             "analyze_stream",

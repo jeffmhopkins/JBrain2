@@ -143,6 +143,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # (agent/futuretasktools.py, FUTURE_TASKS_PLAN.md).
         "future_task",
         "current_location",
+        # Businesses and amenities near the owner from OpenStreetMap, in one step, so
+        # "nearest gas station" is not a minute of map-site scraping (owner, 2026-12-23).
+        "nearby_places",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
         "analyze_image",

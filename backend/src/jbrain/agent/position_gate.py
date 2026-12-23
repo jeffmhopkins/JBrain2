@@ -1,0 +1,68 @@
+"""Keeps the owner's precise position out of anything a tool sends off the box.
+
+The `current_location` prose told jerv never to web-search raw coordinates, and on
+2026-12-23 it reasoned past that and searched the fix itself. The owner had just
+chosen how much of their position may leave the box for a nearby lookup ("OpenStreetMap,
+coarse area only"), so the same line is held here, in code, for every tool that carries
+its arguments to the outside: a call whose arguments hold a coordinate pair near this
+turn's fix, to two or more decimals (about a kilometre or finer), is refused before it
+runs. One decimal (about 11 km) is city level, which the tools already share.
+"""
+
+import json
+import re
+
+# Tools whose arguments leave the box, as a query, an address, code with network access,
+# or a task for a helper who can do any of those.
+EGRESS_TOOLS: frozenset[str] = frozenset(
+    {
+        "web_search",
+        "web_fetch",
+        "browse",
+        "news",
+        "science_search",
+        "image_search",
+        "fetch_image",
+        "grokipedia",
+        "public_records",
+        "portal_search",
+        "research_report",
+        "external_video",
+        "run_python",
+        "spawn_subagent",
+        "message_helper",
+        "tell_helper",
+        "moltbook_post",
+        "moltbook_comment",
+        "moltbook_profile_update",
+    }
+)
+
+# Within this many degrees of the fix, a number counts as the owner's coordinate.
+_NEAR_DEG = 0.05
+_NUMBER = re.compile(r"(?<![\d.])(-?\d{1,3}\.(\d{2,}))")
+
+REFUSAL = (
+    "Refused: these arguments contain the owner's precise coordinates, which never leave the"
+    " box. For places near the owner use nearby_places; otherwise search by the city name"
+    " from current_location."
+)
+
+
+def _numbers(text: str) -> list[float]:
+    return [float(m.group(1)) for m in _NUMBER.finditer(text)]
+
+
+def carries_position(arguments: object, here: tuple[float, float] | None) -> bool:
+    """True when the arguments hold both halves of the fix to about a kilometre."""
+    if here is None:
+        return False
+    try:
+        text = json.dumps(arguments, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = str(arguments)
+    lat, lon = here
+    values = [abs(v) for v in _numbers(text)]
+    near_lat = any(abs(v - abs(lat)) <= _NEAR_DEG for v in values)
+    near_lon = any(abs(v - abs(lon)) <= _NEAR_DEG for v in values)
+    return near_lat and near_lon

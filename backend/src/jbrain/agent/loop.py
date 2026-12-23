@@ -50,6 +50,8 @@ from jbrain.agent.contracts import (
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
 from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
+from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position
+from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -3185,6 +3187,13 @@ class AgentLoop:
             # worth investigating, and neither is visible if a refusal leaves no line.
             log.warning("agent.tool_refused", tool=call.name)
             self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            return _Dispatched(err, (), None, (), None, None)
+        if call.name in EGRESS_TOOLS and carries_position(call.arguments, tool_ctx.here):
+            # The owner's fix never leaves the box in a query, however the model got there
+            # (agent/position_gate.py).
+            log.warning("agent.tool_refused_position", tool=call.name)
+            self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            err = ToolResult(tool_call_id=call.id, content=POSITION_REFUSAL, is_error=True)
             return _Dispatched(err, (), None, (), None, None)
         tool = self._registry.get(call.name)
         started = time.monotonic()

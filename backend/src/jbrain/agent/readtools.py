@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
     from jbrain.geocode import NominatimReverseClient
     from jbrain.llm.router import LlmRouter
+    from jbrain.nearbyplaces import OverpassClient
     from jbrain.settings_store import SqlSettingsStore
     from jbrain.web.feeds import FeedClient
     from jbrain.web.fetch import WebFetcher
@@ -1251,6 +1252,7 @@ def build_registry(
     city_geocoder: "CityGeocoder",
     maker: "async_sessionmaker[AsyncSession]",
     external_reverse: "NominatimReverseClient | None" = None,
+    overpass: "OverpassClient | None" = None,
     router: "LlmRouter | None" = None,
     settings: "SqlSettingsStore | None" = None,
     feeds: "FeedClient | None" = None,
@@ -1330,7 +1332,7 @@ def build_registry(
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),
             # escalating to the external geocoder only for a requested street address.
-            **build_presence_handlers(city_geocoder, external_reverse),
+            **build_presence_handlers(city_geocoder, external_reverse, overpass),
             **build_wiki_handlers(wiki),
             # The owner-only host-telemetry read (query_server_metrics): RLS-gated
             # by the metrics tables' owner policy, so a non-owner session sees nothing.

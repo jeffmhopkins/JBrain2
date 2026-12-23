@@ -216,6 +216,7 @@ _AUTHORS_BRIEF = {
     "create_list",
     "crop_regions",
     "current_location",
+    "nearby_places",
     "current_time",
     "wait",
     "reminder",
