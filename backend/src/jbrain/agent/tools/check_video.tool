@@ -68,6 +68,11 @@ A script that throws stops there, so every tween after it never plays and the vi
 where it should fade; check_video reports it as a `page_error`. Ids hold no dots (a start time
 like 12.97 makes `#cd12.97` a bad selector): number them, or use `getElementById`. A tween's
 duration is a length (end minus start), never an end time.
+A look over the whole frame goes on the root, never drawn in the page: `data-finish='{"grade":
+"teal-orange", "grain": 0.3, "vignette": 0.4}'` is added as the frames are encoded, at almost no
+cost, where an in-page grade, grain or vignette slows every frame. grade is a preset (neutral,
+warm, cool, teal-orange, mono, faded, punchy) or {preset?, contrast, saturation, brightness,
+warmth, tint, lift, gamma, gain}, lift/gamma/gain also as [r, g, b]; grain and vignette 0-1.
 Fonts "Noto Sans", "DejaVu Sans", "DejaVu Serif" ("Noto Serif" fails). Assets only as
 `assets/<name>` from video_assets. Audio plays only from an `<audio>` inside the root:
 `<audio id="track" src="assets/<track>" data-start="0" data-duration="S" data-volume="1">`.

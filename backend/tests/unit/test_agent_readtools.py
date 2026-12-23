@@ -1710,10 +1710,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # starts, and points at video_status. v6: a draft is a third the size and much
         # faster, offered first for a long video's review. v7: every recipe's params in full,
         # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
+        # v8: every recipe takes `finish`, the grade, grain and vignette added at the encode.
         "make_video.tool": (
             "make_video",
-            7,
-            "69baa9e1a0a6ea3f91363ac3a75a1c72bb2a857474b68bafae286e07a6ecd33e",
+            8,
+            "ac05fa65fc3c0051c73c8c8152a87a161fdd14881c194b566f21e0e9bac270b7",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1748,8 +1749,9 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (and a length's `dur` takes `duration`), and transition names are forgiving (an
         # explicit hard `cut`).
         # v24: the JBFX catalogue moved to `reference=true` (helper names only here), a
-        # page's unknown options and names come back as `JBFX issues`, and a draft follows
-        # its pad file, its one copy: draft_id alone checks the file again, edits saved to it.
+        # page's unknown options and names come back as `JBFX issues`, a draft follows its pad
+        # file, its one copy, and a whole-frame grade, grain or vignette is the root's
+        # data-finish, applied as the frames are encoded.
         "check_video.tool": (
             "check_video",
             24,

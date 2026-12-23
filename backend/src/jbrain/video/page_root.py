@@ -204,13 +204,14 @@ def _number(value: float) -> str:
     return f"{value:.3f}".rstrip("0").rstrip(".")
 
 
-_CANONICAL = ("data-composition-id", "data-duration", "data-width", "data-height")
+_CANONICAL = ("data-composition-id", "data-duration", "data-width", "data-height", "data-finish")
 
 
 def canonical_root(page: str) -> str:
-    """`page` with its root's id, length and size written double-quoted, the rest as written.
-    The sidecar reads the length for its timeout and its 900 s cap with a double-quote-only
-    pattern, so a page that wrote `data-duration='600'` would get a one-minute timeout there."""
+    """`page` with its root's id, length, size and finish written double-quoted, the rest as
+    written. The sidecar reads the length for its timeout and its 900 s cap with a
+    double-quote-only pattern, so a page that wrote `data-duration='600'` would get a
+    one-minute timeout there; its finish reader is as plain."""
     root = find_root(page)
     if root is None:
         return page

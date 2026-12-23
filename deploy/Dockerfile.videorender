@@ -94,6 +94,29 @@ for old, new in swaps:
     hits[0].write_text(text.replace(old, new), errors="surrogateescape")
 PATCH
 
+# The page's finish (server.finish_env): JB_FINISH_RGB goes ahead of the encoder's conversion
+# from the captured RGB to BT.709 and JB_FINISH_YUV after it, in every encoder the render
+# starts. The direct path that overlays a clip already in BT.709 YUV skips that conversion, so
+# it is off while a finish is set, or a page with a clip would lose its grade there.
+RUN python - <<'PATCH'
+import pathlib
+swaps = (
+    ('var SDR_RGB_TO_TAGGED_BT709_FILTER = `${SDR_RGB_TO_BT709_FILTER},${SDR_BT709_TV_SETPARAMS_FILTER}`;',
+     'var SDR_RGB_TO_TAGGED_BT709_FILTER = [process.env.JB_FINISH_RGB, SDR_RGB_TO_BT709_FILTER, '
+     'process.env.JB_FINISH_YUV, SDR_BT709_TV_SETPARAMS_FILTER].filter(Boolean).join(",");'),
+    ('if (options.videoLayer.directYuv420 && pixelFormat === "yuv420p" && evenCanvas) {',
+     'if (!process.env.JB_FINISH_RGB && !process.env.JB_FINISH_YUV && '
+     'options.videoLayer.directYuv420 && pixelFormat === "yuv420p" && evenCanvas) {'),
+)
+dist = pathlib.Path("node_modules/hyperframes/dist")
+for old, new in swaps:
+    hits = [f for f in dist.rglob("*.js") if old in f.read_text(errors="surrogateescape")]
+    assert len(hits) == 1, f"{old!r} is in {len(hits)} files"
+    text = hits[0].read_text(errors="surrogateescape")
+    assert text.count(old) == 1, f"{old!r} appears {text.count(old)} times"
+    hits[0].write_text(text.replace(old, new), errors="surrogateescape")
+PATCH
+
 RUN pip install --no-cache-dir \
       "fastapi==0.136.3" \
       "starlette==1.3.1" \
@@ -152,6 +175,20 @@ times = sorted(float(r[0]) for r in rows); keys = [float(r[0]) for r in rows if 
 assert len(times) == 60 and all(abs(t - i / 30) < 0.001 for i, t in enumerate(times)), times; \
 assert 1.0 in keys, keys" \
     && rm -rf /tmp/parts /tmp/parts.mp4 /tmp/parts.csv /tmp/.cache /tmp/.config
+# The finish reaches every worker's encoder: the smoke page (a teal dot) declared mono comes
+# out with no colour left in any frame of either half.
+RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
+      HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+      PRODUCER_RESTRICT_PAGE_NETWORK=true \
+      python -c "import os, shutil, subprocess, server; \
+shutil.copytree('/app/smoke', '/tmp/finish'); page = '/tmp/finish/index.html'; \
+html = open(page).read().replace('data-composition-id', 'data-finish=\'{\"grade\":\"mono\"}\' data-composition-id', 1); \
+open(page, 'w').write(html); env = {**os.environ, **server.finish_env(html, None)}; \
+subprocess.run(['/app/node_modules/.bin/hyperframes', 'render', '/tmp/finish', '-o', '/tmp/finish.mp4', '--workers', '2', '--quality', 'draft', '--strict', '--no-wait', '--sdr'], env=env, check=True, timeout=300); \
+rgb = subprocess.run(['ffmpeg', '-v', 'error', '-i', '/tmp/finish.mp4', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout; \
+spread = max(max(rgb[i:i + 3]) - min(rgb[i:i + 3]) for i in range(0, len(rgb), 3)); \
+assert rgb and spread <= 8, spread" \
+    && rm -rf /tmp/finish /tmp/finish.mp4 /tmp/.cache /tmp/.config
 # A draft paints the same page at a third the scale: lint passes it under --strict, and the
 # frame comes out a third the size (640x360 -> 214x120).
 RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
