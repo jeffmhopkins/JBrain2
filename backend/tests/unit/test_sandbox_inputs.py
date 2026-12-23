@@ -406,6 +406,20 @@ async def test_a_crew_member_loads_its_crews_videos_and_what_jerv_handed_it() ->
     assert "has no finished file yet (rendering)" in str(unready)
 
 
+async def test_a_reviewer_loads_no_video_or_narration_however_the_turn_handed_them() -> None:
+    """The handover set is the turn's: a reviewer's view_images must not open a builder's
+    handed video or narration to its run_python."""
+    from dataclasses import replace
+
+    handed = _child({f"genvideo:{VID}", f"narr:{MANIFEST}"})
+    reviewer = replace(handed, agent_tools=frozenset({"view_images", "run_python"}))
+    fetch = _crew_fetch_all()
+    for ref in (f"video:{VID}", f"genvideo:{VID}", str(VID), "genvideo:cccccccc"):
+        out = str(await fetch(reviewer, ref, BIG))
+        assert out.startswith("artifacts:") and "mp4" not in out
+    assert "no tool that works with narr" in str(await fetch(reviewer, f"narr:{MANIFEST}", BIG))
+
+
 async def test_a_crew_member_loads_jervs_narration_only_by_hand_over() -> None:
     fetch = _crew_fetch_all()
     assert "crew made or jerv handed over" in str(await fetch(_child(), f"narr:{MANIFEST}", BIG))

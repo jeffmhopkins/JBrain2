@@ -229,7 +229,10 @@ def artifact_inputs(
                 if track is not None:
                     data = await read(track.blob_sha256, limit)
                     return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
-            if kind in ("", "genvideo", "video") and reach.chat is not None:
+            # Each kind only for a role that holds a tool for it, as for tracks: a reviewer's
+            # view_images must not open the turn's handed videos to its run_python.
+            videos_held = bool(KIND_TOOLS["video"] & held)
+            if kind in ("", "genvideo", "video") and reach.chat is not None and videos_held:
                 async with scoped_session(maker, ctx.session) as session:
                     video = await videos.get_in_crew(
                         session, prefix, chat=reach.chat, granted=reach.videos
@@ -239,7 +242,7 @@ def artifact_inputs(
                         return f"artifacts: video {ref} has no finished file yet ({video.status})."
                     data = await read(video.blob_sha256, limit)
                     return [(f"video-{str(video.id)[:8]}.mp4", data)]
-            if kind == "narr" and reach.chat is not None:
+            if kind == "narr" and reach.chat is not None and KIND_TOOLS["narr"] & held:
                 whole = len(prefix) == 36
                 if whole and uuid.UUID(prefix) in reach.narration:
                     async with scoped_session(maker, ctx.session) as session:

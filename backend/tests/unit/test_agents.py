@@ -893,7 +893,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # by key, and jerv's documents by the desk.
         "builder": (
             "agent-builder-v11",
-            "86b237cbcbaa2728de7c79887c3df9af50385114a21885a5f83fd764d3b82596",
+            "2ac3fee1a26f7c21bee4258b7f10da5c35d59b9a97e23f7ae0f74c09dda32bbc",
         ),
         "intake": (
             "agent-intake-v2",
