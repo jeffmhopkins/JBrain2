@@ -179,6 +179,11 @@ class FakeVideos:
     async def rendering(self, session: Any) -> list[GeneratedVideo]:
         return [r for r in await self.recent(session, limit=1000) if r.status == "rendering"]
 
+    async def in_chat(self, session: Any, chat: uuid.UUID, *, limit: int) -> list[GeneratedVideo]:
+        """Newest first, as the repo orders them: the dict holds them oldest first."""
+        mine = [r for r in await self.recent(session, limit=1000) if r.agent_session_id == chat]
+        return mine[::-1][:limit]
+
     async def update_outcome(self, session: Any, video_id: Any, **values: Any) -> Any:
         row = await self.get(session, video_id)
         if row is not None:

@@ -162,7 +162,24 @@ RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CH
            /app/node_modules/.bin/hyperframes render /tmp/draft -o /tmp/draft.mp4 \
              --workers 1 --quality draft --strict --no-wait \
         && test \"\$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 /tmp/draft.mp4)\" = 214,120" \
-    && rm -rf /tmp/draft /tmp/draft.mp4 /tmp/.cache /tmp/.config \
+    && rm -rf /tmp/draft /tmp/draft.mp4 /tmp/.cache /tmp/.config
+# A span render (server "Span renders") is one second of the page, its own keyframe first,
+# encoded as a full render is: the splice joins the two by copy and refuses them otherwise.
+RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
+      HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+      PRODUCER_RESTRICT_PAGE_NETWORK=true \
+      sh -c 'cp -r /app/smoke /tmp/span \
+        && /app/node_modules/.bin/hyperframes render /tmp/span -o /tmp/full.mp4 \
+             --fps 30 --workers 2 --quality looks --strict --no-wait \
+        && /app/node_modules/.bin/hyperframes render /tmp/span -o /tmp/span.mp4 \
+             --fps 30 --workers 1 --quality looks --strict --no-wait --start 1 --end 2 --sdr' \
+    && python -c "import subprocess, server; \
+read = lambda cmd: subprocess.run(cmd, capture_output=True, check=True).stdout; \
+full, span = (server.read_streams(read(server._streams_cmd(p))) for p in ('/tmp/full.mp4', '/tmp/span.mp4')); \
+frames, keys = server.read_keyframes(read(server._packets_cmd('/tmp/span.mp4')), span['time_base'], span['fps']); \
+assert frames == 30 and 0 in keys, (frames, keys); \
+assert span['extradata'] == full['extradata'], 'a span is encoded unlike a full render'" \
+    && rm -rf /tmp/span /tmp/full.mp4 /tmp/span.mp4 /tmp/.cache /tmp/.config \
     && python -c "import server; \
 files = server.bundled_files(); \
 want = [server.GSAP_PATH, server.D3_PATH] + [f'vendor/gsap/{p}.min.js' for p in server.GSAP_PLUGINS]; \

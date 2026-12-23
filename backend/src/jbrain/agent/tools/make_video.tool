@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 7
+version: 8
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -24,6 +24,13 @@ params:
     quality:
       type: string
       description: "standard (the default) or draft: the same page laid out exactly as the full render, painted a third the size each way (640x360 for 1080p), same frames and sound, in about 40% of the time. For the owner to review a long video before its full render; its card offers Render full quality."
+    span:
+      type: array
+      items: {type: number}
+      description: "With draft_id: [from_s, to_s], the only seconds your revision changed. At standard quality just that part is rendered and spliced into a copy of the chat's earlier full-quality video of this page; as a draft it renders that part alone as a short clip."
+    into_video_id:
+      type: string
+      description: With span, the earlier full-quality video to splice into (default the chat's newest one of the same size and length).
     title:
       type: string
       description: The video's name as the card shows it (default the recipe's title, else "Video").
@@ -32,6 +39,7 @@ examples:
   - {recipe: "slideshow", params: {transition: "push", cut_on: "beat", title: "Beach Day"}, title: "Beach Day"}
   - {recipe: "title_card", params: {title: "Summer 2026", style: "cinematic"}, aspect: "portrait"}
   - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", quality: "draft"}
+  - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", span: [20, 30]}
 ---
 Render a video on the owner's box and show it in the chat as a player card. It uses the
 pictures, clips, track and narration `video_assets` gathered in this chat.
@@ -48,3 +56,11 @@ owner can watch it and ask for changes; the full render comes from the card's Re
 quality, or make_video again once they approve. The tool returns as soon as it starts: the
 card follows the render and becomes the player, and the owner is notified when it is done.
 Do other work meanwhile, and check on it with `video_status`.
+
+After a full-quality video is made, a revision that changes only part of the page need not
+render it all again: pass `span=[from_s, to_s]` covering every second your edits touched,
+and only that part is rendered (widened to the nearest keyframes, a few seconds) and spliced
+into a copy of the earlier video, which becomes a new video and card. Give the whole changed
+stretch: anything outside the span keeps the earlier video's frames and sound. When nothing
+fits (another size or length, a replaced picture or track), it renders whole and says why. With
+`quality="draft"`, the span renders alone as a short clip, to check one section's motion.

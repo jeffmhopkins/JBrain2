@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a revision that changed only part of a page renders that span alone and splices it into the earlier full-quality video, or as a draft is a short clip of it, §Span renders; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -177,6 +177,8 @@ receives owner images", and V0 corrects them. The network fence is why this is a
   `GET /jobs/{id}/source` the render's own file when the delivery pass re-encoded it
   (`has_source` in the job).
 - `DELETE /jobs/{id}` stops a job and wipes it.
+- `POST /jobs?start_s=&end_s=` renders only that span: spliced into the earlier render the
+  tarball carries at `_jb_base.mp4`, or with none as a clip of its own (§Span renders).
 - `POST /lint` and `POST /snapshots` answer in one call each.
 
 **Output encoding.** H.264 High, yuv420p, BT.709 tags, AAC 192k and `+faststart`, so iOS
@@ -578,6 +580,48 @@ busy:
   sandbox). 21 of the last 100 renders needed it. The chip's hardware encoder would save most
   of that, but it means giving a GPU device to the container that runs model-written pages.
 - The job's `timings` and the probe's give the wall seconds of each stage.
+
+**Span renders (2026-12-23).** A page's frames are a function of time, so a revision that
+changed one part of a video renders that part again and splices it into the earlier render.
+`make_video` takes `span=[from_s, to_s]` with a `draft_id` (and `into_video_id` to name the
+earlier video); Jerv knows what it edited, so nothing is guessed from the page.
+
+- **Which earlier video.** The chat's newest ready full-quality video of the page's size, frame
+  rate and length (to half a frame), whose every asset is still the same bytes under its name
+  and whose track is the same track (`render.assets_kept`; a new picture is fine). Its own file
+  (`source_sha256` when the delivery pass re-encoded it, else the video) goes in the project
+  tarball. None that fits, or one over the 1 GB project cap with it, renders the page whole,
+  and the tool's answer says why. The result is a new video and card, as Render full quality
+  makes one; the earlier video is untouched. No migration: the span lives on the in-memory
+  render, not the row.
+- **The sidecar.** HyperFrames' own `--start`/`--end` render the span (they round to the nearest
+  frame, and turn off the streaming encoder, so a span takes the disk route with one encoder).
+  The span is widened to the base's keyframes on each side, read with ffprobe, so the base is
+  cut by copy: FFmpeg's concat demuxer takes the base up to the keyframe's decoding time, the
+  span, and the base from the next keyframe, each stretch stating its length so B-frames shift
+  nothing. The span renders `--sdr`, and a base that is not 8-bit H.264, or not the page's size,
+  rate and frame count, renders whole (`span_note`). A span encoded unlike the base (its
+  avcC differs) fails the job rather than join badly, as does a joined file whose frame count
+  is not the base's. The sound is cut at the same frame times and encoded once over the whole
+  video (AAC 192k), a side without sound filled with silence. The delivery pass and poster run
+  on the joined file as on any render.
+- **Measured (4-core sandbox, a 60 s 1080p30 GSAP page with a stereo track, 4 workers).** A full
+  render took 123-137 s; the span 20-30 s, widened to 15-30 s by the base's keyframes, took
+  46-48 s in all (probe 3.5 s, capture and encode 36 s, splice 4.5 s). Every frame outside the
+  span was bit-identical to the earlier video; against a full render of the revised page the
+  whole video measured PSNR 64 dB (two encodes of one capture), and the sound differed only by
+  AAC's re-encode, with nothing at the seams. As a draft, the 10 s clip took 18 s against 55 s
+  for the whole page's draft.
+- **Keyframes set the cost.** With 8 workers each encoding its own stretch, a 60 s video has a
+  keyframe at least every 7.5 s (8.3 s, x264's default interval, within a stretch), so a span
+  can grow by that much on each side. `--keyframe-interval 2` did not change the keyframes on
+  the per-worker path, so renders were left as they are.
+- **A draft span** (`quality="draft"`) renders the span alone as a short clip, at a third the
+  size, to check one section's motion; its card is a video of that length. The card's stills
+  are of the span, timed from its start.
+- The image's build renders one second of the smoke page with `--start 1 --end 2` and checks
+  that it starts on a keyframe and is encoded as a full render is, so a CLI pin that breaks
+  splicing fails the build.
 
 V0 is done (2026-12-15): the owner gave the go and skipped the 8-workers-against-4 and
 carved-narration checks; both move to V3 tuning.

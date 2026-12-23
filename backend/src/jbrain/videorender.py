@@ -35,6 +35,9 @@ QUALITIES = frozenset({"draft", "standard"})
 # A draft renders at a third of the page's size each way, sides rounded to even; mirrors the
 # sidecar's `draft_page` and the PWA's video card.
 DRAFT_DIVISOR = 3
+# The earlier render a span is spliced into travels in the project tarball under this name;
+# mirrors the sidecar's own.
+SPLICE_BASE = "_jb_base.mp4"
 
 
 def draft_size(width: int, height: int) -> tuple[int, int]:
@@ -77,6 +80,11 @@ class RenderJob:
     source_bytes: int | None = None
     # Wall seconds in each of the sidecar's stages.
     timings: dict[str, float] = field(default_factory=dict)
+    # A span job's rendered seconds once snapped to keyframes, whether they were spliced
+    # into the earlier video, and why the page was rendered whole instead.
+    span: tuple[float, float] | None = None
+    spliced: bool = False
+    span_note: str = ""
 
 
 def remote_references(html: str) -> list[str]:
@@ -110,6 +118,7 @@ def _job(data: dict[str, object]) -> RenderJob:
     size = data.get("size_bytes")
     source = data.get("source_bytes") if data.get("has_source") else None
     timings = data.get("timings")
+    span = data.get("span")
     return RenderJob(
         id=str(data["id"]),
         state=str(data["state"]),
@@ -123,6 +132,13 @@ def _job(data: dict[str, object]) -> RenderJob:
         timings=(
             {str(k): float(str(v)) for k, v in timings.items()} if isinstance(timings, dict) else {}
         ),
+        span=(
+            (float(str(span[0])), float(str(span[1])))
+            if isinstance(span, list) and len(span) == 2
+            else None
+        ),
+        spliced=data.get("spliced") is True,
+        span_note=str(data.get("span_note") or ""),
     )
 
 
@@ -164,12 +180,17 @@ class VideoRenderClient:
         fps: int = 30,
         quality: str = "standard",
         workers: int | None = None,
+        span: tuple[float, float] | None = None,
     ) -> RenderJob:
+        """`span` renders only those seconds: spliced into the earlier render when the project
+        carries one at SPLICE_BASE, else as a clip of its own."""
         if quality not in QUALITIES:
             raise VideoRenderError(f"quality must be one of {sorted(QUALITIES)}")
-        params: dict[str, str | int] = {"fps": fps, "quality": quality}
+        params: dict[str, str | int | float] = {"fps": fps, "quality": quality}
         if workers is not None:
             params["workers"] = workers
+        if span is not None:
+            params["start_s"], params["end_s"] = span
         resp = await self._call(
             "POST",
             "/jobs",
