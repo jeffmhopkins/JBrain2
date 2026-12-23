@@ -43878,3 +43878,43 @@ span.cm-link {
 .llm-card-pool {
   padding: 0 16px 8px;
 }
+
+/* A surface holding its first paint until its rows' reads are in (components/Settle.tsx), so
+   it appears whole instead of rows arriving late and shoving the rest down. Opacity, not
+   visibility, keeps it measurable and in the accessibility tree while it waits. */
+.settle {
+  transition: opacity 120ms ease-out;
+}
+.settle.settling {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+/* Nothing inside takes a tap while hidden, a dock or button that sets its own included. */
+.settle.settling * {
+  pointer-events: none !important;
+}
+/* The subscreen's body under its top bar: the screen inside fills it as it filled the layer. */
+.settle-fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settle {
+    transition: none;
+  }
+}
+/* A full-screen overlay (Tasks, Automations, Music…) held whole, its own back bar with it: the
+   wrapper takes no box, the layer itself goes see-through and its slide-in waits at its first
+   frame, then plays once the layer shows. Its root still catches taps, so none fall through to the
+   screen beneath while it waits, and none reaches a hidden button inside it. */
+.settle-layer {
+  display: contents;
+}
+.settle-layer.settling > * {
+  opacity: 0;
+  animation-play-state: paused;
+  pointer-events: auto !important;
+}

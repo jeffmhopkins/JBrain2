@@ -5,6 +5,7 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import { useBackLayer } from "../backLayers";
+import { Settle } from "./Settle";
 import { ChevronLeftIcon } from "./icons";
 
 export function PageLayer({
@@ -31,7 +32,10 @@ export function PageLayer({
           <span className="screen-title">{title}</span>
         </button>
       </header>
-      <div className={`screen-body${bodyClassName ? ` ${bodyClassName}` : ""}`}>{children}</div>
+      {/* The back bar shows at once; the page once the reads its rows start are in. */}
+      <Settle className={`screen-body${bodyClassName ? ` ${bodyClassName}` : ""}`}>
+        {children}
+      </Settle>
     </div>
   );
 }

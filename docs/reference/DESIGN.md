@@ -2955,6 +2955,15 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   primary action; longer flows are full screens.
 - Dialogs are for confirmation only: one sentence of consequence, two
   buttons max (destructive variant on the right), no scrolling content.
+- **A surface opens whole, never row by row** (owner 2026-12-23: menus "populate from
+  values ... always refreshing at first load"). Every `Sheet` body, `PageLayer` page, card
+  screen under its top bar, full-screen overlay (Tasks, Automations, Music, Radio…) and the
+  chat panel's Settings tab sits in the shared **`<Settle>`** (`components/Settle.tsx`): it
+  stays see-through until the reads its rows started on opening have answered (counted by
+  `api/inflight.ts`, a round at a time for a row that reads twice), then fades in over
+  120ms. A slow box never holds it past 450ms; then the late rows arrive as before. A
+  surface with nothing to read shows at once. New surfaces compose these shells and get
+  it free; a row that loads its own value needs nothing more.
 
 ### The "entities modified" step rung (build plan `docs/plans/AGENT_INGEST_CONVERSATION_PLAN.md` D3)
 

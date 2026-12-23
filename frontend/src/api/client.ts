@@ -69,6 +69,7 @@ import type {
   PublicJlaunchRun,
 } from "../jlaunch/types";
 import { clearMediaCache, forgetCached } from "../mediaCacheClient";
+import { track } from "./inflight";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
@@ -4784,7 +4785,22 @@ function abortAfter(ms: number): AbortSignal {
   return ctl.signal;
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+function request(path: string, init?: RequestInit): Promise<Response> {
+  // The body read counts too: on a slow link a big JSON body lands well after its headers,
+  // and a surface waiting on its rows' reads must wait for the data, not the status line.
+  return track(
+    send(path, init).then((response) => {
+      for (const read of ["json", "text", "blob"] as const) {
+        if (typeof response[read] !== "function") continue;
+        const own = response[read].bind(response) as () => Promise<unknown>;
+        Object.defineProperty(response, read, { value: () => track(own()) });
+      }
+      return response;
+    }),
+  );
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const transport = await getTransport();
   const response = await transport(path, { credentials: "same-origin", ...init });
   if (response.status === 401) {

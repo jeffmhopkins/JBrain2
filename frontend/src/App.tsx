@@ -8,6 +8,7 @@ import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
+import { Settle } from "./components/Settle";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
@@ -832,192 +833,224 @@ export function App() {
               syncStatus={notes.syncStatus}
               onOpenVitals={card === "vitals" ? undefined : () => openCard("vitals")}
             />
-            {card === "ops" && (
-              <main className="screen-body">
-                <OpsScreen
-                  onOpenMinecraft={() => openCard("minecraft")}
-                  onOpenGrowbot={() => openCard("growbot")}
+            {/* The top bar shows at once; the screen under it once its first reads are in,
+                so it doesn't draw half a menu and then shove rows down as values land. */}
+            <Settle key={card} className="settle-fill">
+              {card === "ops" && (
+                <main className="screen-body">
+                  <OpsScreen
+                    onOpenMinecraft={() => openCard("minecraft")}
+                    onOpenGrowbot={() => openCard("growbot")}
+                  />
+                </main>
+              )}
+              {card === "vitals" && (
+                <VitalsScreen selectedTurnId={vitalsTurn} onSelectTurn={setVitalsTurn} />
+              )}
+              {card === "settings" && (
+                <SettingsScreen
+                  initialCategory={settingsCategory}
+                  deviceLabel={session.principal.label}
+                  onLogout={() => void logout()}
                 />
-              </main>
-            )}
-            {card === "vitals" && (
-              <VitalsScreen selectedTurnId={vitalsTurn} onSelectTurn={setVitalsTurn} />
-            )}
-            {card === "settings" && (
-              <SettingsScreen
-                initialCategory={settingsCategory}
-                deviceLabel={session.principal.label}
-                onLogout={() => void logout()}
-              />
-            )}
-            {card === "llm-settings" && <LLMSettingsScreen />}
-            {card === "data" && <DataScreen />}
-            {card === "cast" && <CastScreen />}
-            {card === "homenet" && <HomeNetworkScreen />}
-            {card === "cameras" && (
-              <CamerasScreen
-                openEvent={cameraEvent}
-                onOpenEventDone={clearCameraEvent}
-                openPackage={cameraPackage}
-                onOpenPackageDone={clearCameraPackage}
-                openDoor={cameraDoor}
-                onOpenDoorDone={clearCameraDoor}
-                onOpenSession={(sessionId) => {
-                  // Only jerv steers the cameras, so every chat in the log is jerv's.
-                  dropToHome();
-                  setSessionBackTo("cameras");
-                  setOpenSession({ id: sessionId, agent: "jerv" });
-                }}
-                onOpenTasks={() => openCard("tasks")}
-                onOpenSettings={() => {
-                  setSettingsCategory("devices");
-                  openCard("settings");
-                }}
-              />
-            )}
-            {card === "drills" && <DrillsScreen onOpenModels={() => openCard("llm-settings")} />}
-            {card === "rpg" && (
-              <Suspense fallback={null}>
-                <RpgScreen />
-              </Suspense>
-            )}
-            {card === "growbot" && (
-              <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
-            )}
-            {card === "minecraft" && (
-              <MinecraftScreen
-                openMap={minecraftMap}
-                onOpenMapConsumed={clearMinecraftMap}
-                onOpenSession={(sessionId, agent) => {
-                  // Reveal the chat (not the launcher) and leave a return marker, so the
-                  // back gesture climbs back to Minecraft — the Tasks handoff's shape.
-                  dropToHome();
-                  setSessionBackTo("minecraft");
-                  setOpenSession({ id: sessionId, agent });
-                }}
-              />
-            )}
-            {card === "search" && (
-              <SearchScreen onOpenResult={openNoteFromSearch} onOpenWiki={setWikiArticle} />
-            )}
-            {/* The Research Library list; a row/⋯-View opens the detail layer above. */}
-            {card === "research" && (
-              <ResearchScreen
-                onOpen={(kind, id) => setResearchDetail({ kind, id })}
-                onOpenInJerv={openInJerv}
-              />
-            )}
-            {/* The wiki landing: search-first rails over the article set; a row
+              )}
+              {card === "llm-settings" && <LLMSettingsScreen />}
+              {card === "data" && <DataScreen />}
+              {card === "cast" && <CastScreen />}
+              {card === "homenet" && <HomeNetworkScreen />}
+              {card === "cameras" && (
+                <CamerasScreen
+                  openEvent={cameraEvent}
+                  onOpenEventDone={clearCameraEvent}
+                  openPackage={cameraPackage}
+                  onOpenPackageDone={clearCameraPackage}
+                  openDoor={cameraDoor}
+                  onOpenDoorDone={clearCameraDoor}
+                  onOpenSession={(sessionId) => {
+                    // Only jerv steers the cameras, so every chat in the log is jerv's.
+                    dropToHome();
+                    setSessionBackTo("cameras");
+                    setOpenSession({ id: sessionId, agent: "jerv" });
+                  }}
+                  onOpenTasks={() => openCard("tasks")}
+                  onOpenSettings={() => {
+                    setSettingsCategory("devices");
+                    openCard("settings");
+                  }}
+                />
+              )}
+              {card === "drills" && <DrillsScreen onOpenModels={() => openCard("llm-settings")} />}
+              {card === "rpg" && (
+                <Suspense fallback={null}>
+                  <RpgScreen />
+                </Suspense>
+              )}
+              {card === "growbot" && (
+                <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
+              )}
+              {card === "minecraft" && (
+                <MinecraftScreen
+                  openMap={minecraftMap}
+                  onOpenMapConsumed={clearMinecraftMap}
+                  onOpenSession={(sessionId, agent) => {
+                    // Reveal the chat (not the launcher) and leave a return marker, so the
+                    // back gesture climbs back to Minecraft — the Tasks handoff's shape.
+                    dropToHome();
+                    setSessionBackTo("minecraft");
+                    setOpenSession({ id: sessionId, agent });
+                  }}
+                />
+              )}
+              {card === "search" && (
+                <SearchScreen onOpenResult={openNoteFromSearch} onOpenWiki={setWikiArticle} />
+              )}
+              {/* The Research Library list; a row/⋯-View opens the detail layer above. */}
+              {card === "research" && (
+                <ResearchScreen
+                  onOpen={(kind, id) => setResearchDetail({ kind, id })}
+                  onOpenInJerv={openInJerv}
+                />
+              )}
+              {/* The wiki landing: search-first rails over the article set; a row
               opens the reader layer above. */}
-            {card === "wiki" && <WikiLandingScreen onOpenArticle={setWikiArticle} />}
-            {card === "calendar" && (
-              <CalendarScreen
-                onOpenNote={(noteId) => void openNoteById(noteId)}
-                onCompose={(text, appt) => {
-                  dropToHome();
-                  setCompose({ text, appt });
-                }}
-              />
-            )}
-            {/* A notes-tab row REDIRECTS into its conversation (D4). ⟲ A row about a NOTE
+              {card === "wiki" && <WikiLandingScreen onOpenArticle={setWikiArticle} />}
+              {card === "calendar" && (
+                <CalendarScreen
+                  onOpenNote={(noteId) => void openNoteById(noteId)}
+                  onCompose={(text, appt) => {
+                    dropToHome();
+                    setCompose({ text, appt });
+                  }}
+                />
+              )}
+              {/* A notes-tab row REDIRECTS into its conversation (D4). ⟲ A row about a NOTE
               loads that note's conversation on the ENTRY surface (the owner's ruling of
               2026-09-14), so the card and launcher drop to reveal it. A row about no note
               (a staged `owner_prefs` approval) keeps the session handoff, leaving a return
               marker for the back gesture. */}
-            {card === "review" && (
-              <ReviewScreen
-                onOpenNote={openNoteConversation}
-                onOpenConversation={(sessionId, agent) => {
-                  dropToHome();
-                  setSessionBackTo("review");
-                  setOpenSession({ id: sessionId, agent });
-                }}
-              />
-            )}
-            {card === "intake" && <IntakeLinksScreen />}
-            {/* Rows open the same entity layer the analysis chips use. */}
-            {card === "entities" && <EntityListScreen onOpenEntity={setEntityView} />}
-            {/* The graph Map drills into focus in place; the sheet opens the entity layer. */}
-            {card === "graph" && <GraphScreen onOpenEntity={setEntityView} />}
-            {/* Cards open the list detail layer; listsKey remounts on its close. */}
-            {card === "lists" && <ListsScreen key={listsKey} onOpenList={setListView} />}
-            {/* Owner-only location surface: Devices / Timeline / Map. */}
-            {card === "location" && <LocationScreen />}
-            {/* jmolt's own screen: account, review queue, nightly schedule. */}
-            {card === "jmolt" && <JmoltScreen />}
-            {/* Public share links for uploaded files. */}
-            {card === "jshare" && <JShareScreen />}
+              {card === "review" && (
+                <ReviewScreen
+                  onOpenNote={openNoteConversation}
+                  onOpenConversation={(sessionId, agent) => {
+                    dropToHome();
+                    setSessionBackTo("review");
+                    setOpenSession({ id: sessionId, agent });
+                  }}
+                />
+              )}
+              {card === "intake" && <IntakeLinksScreen />}
+              {/* Rows open the same entity layer the analysis chips use. */}
+              {card === "entities" && <EntityListScreen onOpenEntity={setEntityView} />}
+              {/* The graph Map drills into focus in place; the sheet opens the entity layer. */}
+              {card === "graph" && <GraphScreen onOpenEntity={setEntityView} />}
+              {/* Cards open the list detail layer; listsKey remounts on its close. */}
+              {card === "lists" && <ListsScreen key={listsKey} onOpenList={setListView} />}
+              {/* Owner-only location surface: Devices / Timeline / Map. */}
+              {card === "location" && <LocationScreen />}
+              {/* jmolt's own screen: account, review queue, nightly schedule. */}
+              {card === "jmolt" && <JmoltScreen />}
+              {/* Public share links for uploaded files. */}
+              {card === "jshare" && <JShareScreen />}
+            </Settle>
           </div>
         )}
 
       {/* The Workflow launcher card opens Automations as a top-level surface; its
           "All runs" drill-through raises the Runs surface one layer above. */}
       {card === "automations" && (
-        <AutomationsScreen onClose={closeAutomations} onOpenRuns={() => setRunsOpen(true)} />
+        <Settle className="settle-layer">
+          <AutomationsScreen onClose={closeAutomations} onOpenRuns={() => setRunsOpen(true)} />
+        </Settle>
       )}
-      {runsOpen && <RunsScreen onClose={() => setRunsOpen(false)} />}
+      {runsOpen && (
+        <Settle className="settle-layer">
+          <RunsScreen onClose={() => setRunsOpen(false)} />
+        </Settle>
+      )}
 
       {/* The image launcher is a self-contained full-screen overlay (its own tab strip
           under a back bar the shared TopBar can't carry), so it renders outside the shared
           subscreen wrapper. */}
       {card === "image" && (
-        <ImageScreen
-          onClose={climbFromCard}
-          onOpenVitals={() => openCard("vitals")}
-          syncStatus={notes.syncStatus}
-        />
+        <Settle className="settle-layer">
+          <ImageScreen
+            onClose={climbFromCard}
+            onOpenVitals={() => openCard("vitals")}
+            syncStatus={notes.syncStatus}
+          />
+        </Settle>
       )}
       {/* Music is the image launcher's sibling: the same self-contained overlay. */}
       {card === "music" && (
-        <MusicScreen
-          onClose={climbFromCard}
-          openSong={musicSong}
-          onOpenSongConsumed={clearMusicSong}
-          onOpenModels={() => openCard("llm-settings")}
-          onOpenVitals={() => openCard("vitals")}
-          syncStatus={notes.syncStatus}
-        />
+        <Settle className="settle-layer">
+          <MusicScreen
+            onClose={climbFromCard}
+            openSong={musicSong}
+            onOpenSongConsumed={clearMusicSong}
+            onOpenModels={() => openCard("llm-settings")}
+            onOpenVitals={() => openCard("vitals")}
+            syncStatus={notes.syncStatus}
+          />
+        </Settle>
       )}
-      {card === "radio" && <RadioScreen onClose={climbFromCard} />}
+      {card === "radio" && (
+        <Settle className="settle-layer">
+          <RadioScreen onClose={climbFromCard} />
+        </Settle>
+      )}
 
       {/* Tasks is a self-contained full-screen overlay (its own back bar), like
           Automations — so it renders outside the shared subscreen TopBar wrapper. */}
       {card === "tasks" && (
-        <TasksScreen
-          onClose={climbFromCard}
-          onOpenSession={(sessionId, agent) => {
-            // Drop both the Tasks card AND the launcher beneath it, so home/Full
-            // Brain is revealed (not the launcher) to receive the session handoff.
-            // Leave a return marker so the back gesture climbs back to Tasks.
-            dropToHome();
-            setSessionBackTo("tasks");
-            setOpenSession({ id: sessionId, agent });
-          }}
-        />
+        <Settle className="settle-layer">
+          <TasksScreen
+            onClose={climbFromCard}
+            onOpenSession={(sessionId, agent) => {
+              // Drop both the Tasks card AND the launcher beneath it, so home/Full
+              // Brain is revealed (not the launcher) to receive the session handoff.
+              // Leave a return marker so the back gesture climbs back to Tasks.
+              dropToHome();
+              setSessionBackTo("tasks");
+              setOpenSession({ id: sessionId, agent });
+            }}
+          />
+        </Settle>
       )}
 
       {card === "coder" && (
-        <CoderScreen
-          onClose={climbFromCard}
-          onOpenVitals={() => openCard("vitals")}
-          syncStatus={notes.syncStatus}
-        />
+        <Settle className="settle-layer">
+          <CoderScreen
+            onClose={climbFromCard}
+            onOpenVitals={() => openCard("vitals")}
+            syncStatus={notes.syncStatus}
+          />
+        </Settle>
       )}
-      {card === "jlaunch" && <JlaunchScreen onClose={climbFromCard} />}
-      {card === "petcontrol" && <ControlScreen onClose={climbFromCard} />}
+      {card === "jlaunch" && (
+        <Settle className="settle-layer">
+          <JlaunchScreen onClose={climbFromCard} />
+        </Settle>
+      )}
+      {card === "petcontrol" && (
+        <Settle className="settle-layer">
+          <ControlScreen onClose={climbFromCard} />
+        </Settle>
+      )}
       {/* One surface, two doors: the jpanel tile opens it on Messages, the Endpoints tile
           opens the same screen on its Flash tab. The flasher is no longer a screen of its
           own — it is jpanel's second tab (docs/plans/JPANEL_PLAN.md). */}
       {(card === "jpanel" || card === "endpoints") && (
-        <JpanelScreen
-          initialTab={card === "endpoints" ? "flash" : "messages"}
-          send={card === "jpanel" ? panelSend : undefined}
-          onClose={climbFromCard}
-          onOpenGrowbot={() => {
-            setGrowbotAdd(true);
-            openCard("growbot");
-          }}
-        />
+        <Settle className="settle-layer">
+          <JpanelScreen
+            initialTab={card === "endpoints" ? "flash" : "messages"}
+            send={card === "jpanel" ? panelSend : undefined}
+            onClose={climbFromCard}
+            onOpenGrowbot={() => {
+              setGrowbotAdd(true);
+              openCard("growbot");
+            }}
+          />
+        </Settle>
       )}
 
       {/* The wiki reader brings its own subscreen + TopBar (like the entity
