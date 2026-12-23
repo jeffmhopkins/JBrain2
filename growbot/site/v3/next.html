@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1684ecf6c2d7"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -1992,13 +1992,13 @@ function fishFail(){
   if(fishFails>=3){ fishDead=true; fishToast('the box voice is unavailable right now'); }
 }
 
-function fishFetch(t,emo,pre,vc){   // pre: 1 = called by fishPrefetch (1022, the fish_fail row says which lane failed)
+function fishFetch(t,emo,pre,vc,cont){   // pre: 1 = called by fishPrefetch (1022, the fish_fail row says which lane failed)
   var cg=fishCfgGen, ck=vtFish.key;   // 1022 review: the settings this request went out with
   function seen(s){ if(cg===fishCfgGen) fishSeen(s); }   // an answer about a key, voice or model since replaced never reaches the status line
   return fetch('/api/fish-tts',{
     method:'POST',
     headers:{'content-type':'application/json','x-fish-key':vtFish.key},
-    body:JSON.stringify((vc?_vcFish:Object)({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',model:vtFish.model||'s2.1-pro-free',speed:fishSpeed(emo)},vc))
+    body:JSON.stringify((vc?_vcFish:Object)({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',model:vtFish.model||'s2.1-pro-free',speed:fishSpeed(emo),cont:pre||cont?1:0},vc))
   }).then(function(r){
     if(r.status===200){ fishFails=0; seen(200); return r.blob(); }
     if(r.status===401 || r.status===402){ fishDead=true; fishToast('the box voice is unavailable right now'); }
@@ -2011,8 +2011,8 @@ function fishFetch(t,emo,pre,vc){   // pre: 1 = called by fishPrefetch (1022, th
 }
 
 var _fishPend={};
-function gbFishGet(t,emo,k,vc){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo,0,vc);
-  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k); if(!u) return fishFetch(t,emo,0,vc);
+function gbFishGet(t,emo,k,vc,cont){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo,0,vc,cont);
+  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k); if(!u) return fishFetch(t,emo,0,vc,cont);
     delete fishCache[k]; if(i!==-1) fishCacheOrder.splice(i,1); fishCacheN--; return u; }); }
 function fishPrefetch(t,emo,vc){
   if(!fishConfigured()) return;
@@ -2073,7 +2073,7 @@ function fishSpeak(t,emo,onDone,first,vc){
     var idx=fishCacheOrder.indexOf(k); if(idx!==-1) fishCacheOrder.splice(idx,1); fishCacheN--;
     play(url); return true;
   }
-  _fishHit=0; if(first) _fishWait=Date.now(); var g=fishGen; gbFishGet(t,emo,k,vc).then(function(url){ if(g!==fishGen){ try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; } play(url); }).catch(callDone);   // a stop while the fetch was in flight retires this utterance — never play a stale sentence over the next voice (K3 0720 Bug C)
+  _fishHit=0; if(first) _fishWait=Date.now(); var g=fishGen; gbFishGet(t,emo,k,vc,!first).then(function(url){ if(g!==fishGen){ try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; } play(url); }).catch(callDone);   // a stop while the fetch was in flight retires this utterance — never play a stale sentence over the next voice (K3 0720 Bug C)
   return true;
 }
 
@@ -8547,7 +8547,8 @@ var _chainSU=0;   /* 0928 THE MIC-RETURN GAP (a tester, iPhone, 0928: with the F
    over a streaming reply: the stale-cut solo, or one that lands in a mid-reply stall (the chain has freed the floor, so it goes
    straight to speakNow). Parity, not new: 0d4b6bd reached the same cut through the stale-cut branch (0928 recheck Mode C). */
 var _sayCap=0,_fishHit=-1,_sayLag={n:0,ms:[],hit:[],est:[]};   /* 0902 F-17 CAPTION-BEFORE-VOICE INSTRUMENT (public promise, Brit in #general 0901 15:54Z; instrument only, no fix). _sayCap = when the caption for the sentence about to play was written (streaming: the queue item carries it; buffered: speakNow entry, the caption write is the same tick). _sayStart(hit) runs at the moment the ENGINE actually starts (fish: play() resolved; device: onstart; meSpeak: at the call — it has no start event) and records the lag; hit = fish cache 1/0, -1 for the other engines. ONE say_lag row per reply, flushed by _drainSay (both lanes end there), arrays capped at 8 — never a row per sentence (ring law). */
-function _sayStart(hit,est){ _voiceNote(est?"engine_requested":"started"); try{ if(typeof _ysVoice==="function") _ysVoice(); }catch(_ys){} if(est){ try{ if(typeof _msAudCall==="function") _msAudCall(); }catch(_ma){} } try{ var lag=_sayCap?Math.max(0,Date.now()-_sayCap):-1; _sayLag.n++; if(_sayLag.ms.length<8){ _sayLag.ms.push(lag); _sayLag.hit.push(hit); _sayLag.est.push(est?1:0); } }catch(e){} }   /* 0903 F-17 est: 1 = this stamp is the moment we CALLED the engine, not the moment audio began, i.e. a LOWER BOUND. Only meSpeak needs it: its playWebSound starts the source inside an async decodeAudioData callback (v2/mespeak.js:109-111) and exposes no start hook, so synthesis+decode time is invisible to us and that time is exactly what a slow phone spends. fish (its play() promise) and the device synth (onstart) both report REAL audio start and pass 0. 0903 measurement: 624 of 898 field rows were the meSpeak lane, so WITHOUT this flag 69% of the corpus was a lower bound being averaged with real starts, and any single fleet number was fiction. NEVER average est:1 with est:0. */
+var _gbWaitT=null;
+function _sayStart(hit,est){ if(_gbWaitT){ var _gw=_gbWaitT; _gbWaitT=null; try{ logEv("voice_wait",{ms:Date.now()-_gw.v,ask:_gw.ask}); }catch(e){} } _voiceNote(est?"engine_requested":"started"); try{ if(typeof _ysVoice==="function") _ysVoice(); }catch(_ys){} if(est){ try{ if(typeof _msAudCall==="function") _msAudCall(); }catch(_ma){} } try{ var lag=_sayCap?Math.max(0,Date.now()-_sayCap):-1; _sayLag.n++; if(_sayLag.ms.length<8){ _sayLag.ms.push(lag); _sayLag.hit.push(hit); _sayLag.est.push(est?1:0); } }catch(e){} }   /* 0903 F-17 est: 1 = this stamp is the moment we CALLED the engine, not the moment audio began, i.e. a LOWER BOUND. Only meSpeak needs it: its playWebSound starts the source inside an async decodeAudioData callback (v2/mespeak.js:109-111) and exposes no start hook, so synthesis+decode time is invisible to us and that time is exactly what a slow phone spends. fish (its play() promise) and the device synth (onstart) both report REAL audio start and pass 0. 0903 measurement: 624 of 898 field rows were the meSpeak lane, so WITHOUT this flag 69% of the corpus was a lower bound being averaged with real starts, and any single fleet number was fiction. NEVER average est:1 with est:0. */
 function _sayFlush(){ try{ if(_sayLag.n){ var _sr={n:_sayLag.n,ms:_sayLag.ms,hit:_sayLag.hit,est:_sayLag.est,eng:vtEngine,vol:(typeof GB_VOL==="number")?Math.round(GB_VOL*100):-1,str:_streamSaid?1:0,plat:String((navigator&&navigator.platform)||"").slice(0,24)}; try{ if(typeof _msAudRow==="function") _msAudRow(_sr); }catch(_ma){} logEv("say_lag",_sr); } }catch(e){} _sayLag={n:0,ms:[],hit:[],est:[]}; }   /* 0903: plat rides the row because caption-before-voice is a PHONE promise and the 0902 corpus was not phones — 71% of the device-lane rows were three macOS Firefox sessions. A fleet median over that says nothing about the thing Brit promised to fix in #general. Filter to phones before quoting any number. */
 var _msAud={s:[],d:[],e:[],m:[]}, _msPend=null;   /* 1129 T-11 ROBOT VOICE AUDIO STAMPS (log only; growbot/ops/latency-1109/TURN-LATENCY-MAP.md T-11: the robot voice's real start was invisible, so its say_lag ms is a lower bound, est 1). meSpeak starts its sound inside an async decode callback (mespeak.js playWebSound: source.start(0)) and has no start hook, so the page wraps createBufferSource on meSpeak's OWN context (_msCtx, the one handle the page already holds, never born here) once: the node it returns calls the real start unchanged, and the call is stamped first. Per robot sentence (cap 8 per reply, on that reply's say_lag row): as = ms from the engine call (_sayStart est 1) to the real audio start (synthesis + decode + resume), ad = the decoded audio length, ae = ms from the real start to the node's ended event (under ad = cut short by a stop; far over ad = started on a suspended context), am = the mic floor set for that line (speakingUntil at the call) minus the real end: how much of the post-speech pad was really needed, so the 1,200 ms pad can be tightened later without self-echo. A buffer under 50 ms is not a sentence and is not stamped. Nothing here changes what is said, when, or the floor. */
 function _msAudHook(){ var c=(typeof _msCtx!=="undefined")?_msCtx:null; if(!c||c.__gbAud||typeof c.createBufferSource!=="function") return; var mk=c.createBufferSource; c.__gbAud=1; c.createBufferSource=function(){ var n=mk.apply(c,arguments); try{ var go=n.start; if(typeof go==="function") n.start=function(){ try{ _msAudGo(n); }catch(e){} return go.apply(n,arguments); }; }catch(e){} return n; }; }
@@ -8587,6 +8588,19 @@ function speakStream(text,emo,replyLang){ if(window._wakeGateUp||MUTED){_voiceNo
   if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;
   _voiceNote("queued"); _chainQ.push({t:t,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now(),vc:arguments[3]}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
 var _gbBrainQ=null, _gbBrainHeld=false;
+/* Where his first breath may end: the first comma, semicolon or colon with four words before it and
+   two whole ones after, so a long opening sentence is heard from its first clause. 0 = none. A line
+   the scene-repeat guard judges is judged whole. */
+function gbFirstPiece(v){ if(GB_SCENE.test(v)) return 0; var re=/[,;:]\s/g, x;
+  while((x=re.exec(v))){ var a=v.slice(0,x.index), b=v.slice(x.index+1);
+    if(/[.!?\u2026]\s/.test(a)) return 0;
+    if(a.trim().split(/\s+/).length>=4&&/^\s+[^\s.!?\u2026]+\s+[^\s.!?\u2026]+\s/.test(b)) return x.index+1; }
+  return 0; }
+// How much of a reply still being written may be said now: whole sentences, after a first piece.
+function gbSayUpto(s){ return s.closed?s.value.length:lastSentenceEnd(s.value)||(_streamSpoke?0:gbFirstPiece(s.value)); }
+/* The scene-repeat guard reads whole sentences: the rest of one begun in the first piece is kept. */
+function gbNewWords(t){ if(!/[,;:]\s*$/.test(_streamSpoke)) return gbNoRepeat(t);
+  var x=gbSentences(t)[0]||"", rest=t.slice(x.length).trim(); return (x+" "+(rest?gbNoRepeat(rest):"")).trim(); }
 var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
 var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
   +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
@@ -8598,7 +8612,7 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
   if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
   if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
   var s=extractSayPartial(full); if(!s) return false;
-  var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
+  var upto=gbSayUpto(s);
   if(gbClaimsMove(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
   return true; }
 /* The landing's words when some were already said: only what is still owed, sentence by sentence
@@ -8608,16 +8622,19 @@ function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
   var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
   if(said!==original) all=(spoke+" "+said).trim();
-  else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
-    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
-    return !left||spoke.indexOf(x)<0; }).join(" "); }
+  else { left=spoke; rest=gbSentences(flat(original)).map(function(x){
+    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return ""; }
+    if(left&&x.indexOf(left)===0){ x=x.slice(left.length).trim(); left=""; return x; }   // begun in the first piece
+    return !left||spoke.indexOf(x)<0?x:""; }).filter(Boolean).join(" "); }
   $("say").textContent=all; lastSpokeT=Date.now();
   if(!rest) return all;
   if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut&&_streamSaid?spoke:all; }
   if(!_streamSaid&&_speechBusy()) silence();
   // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all. Each
   // is noted as onSayStream notes one, so talking over him leaves his memory with what was heard.
-  var at=all.length-rest.length; gbSentences(rest).forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
+  var at=all.length-rest.length; var bits=gbSentences(rest), cut=_streamSaid||!bits.length?0:gbFirstPiece(bits[0]);
+  if(cut) bits.splice(0,1,bits[0].slice(0,cut),bits[0].slice(cut).trim());
+  bits.forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
     var b=_bgSnap(); if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang);
     if(!MUTED){ _streamSaid=true; _streamVoiced=all.slice(0,at); } _bgVoiced(b,all.slice(0,at)); });
   if(window.gbTalk) gbTalk.upto=-1;
@@ -8629,9 +8646,9 @@ function onSayStream(full,replyLang){ if(typeof _erFeed==="function") _erFeed(_e
   if(paused||(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn&&!gbBrainStreams(full))||(typeof _imitationSpeechTurn!=="undefined"&&_imitationSpeechTurn)||(typeof _recoverySpeechTurn!=="undefined"&&_recoverySpeechTurn)||(typeof _expressionBench!=="undefined"&&_expressionBench)) return; // Body expressions settle admission before words. Sound-only bench keeps ordinary streaming; final sound yields to streamed words.
   if(gbRecallStreaming(full)) return;
   var s=extractSayPartial(full); if(!s) return; var v=s.value;
-  var upto = s.closed ? v.length : lastSentenceEnd(v);                                  // while open, only voice COMPLETE sentences; on close, flush the remainder
+  var upto = gbSayUpto(s);                                  // while open, only voice COMPLETE sentences; on close, flush the remainder
   if(upto<=_streamSpoke.length) return;
-  var chunk=gbNoRepeat(v.slice(_streamSpoke.length,upto).trim());
+  var chunk=gbNewWords(v.slice(_streamSpoke.length,upto).trim());
   if(chunk&&gbEarlyBack()) return;
   _streamSpoke=v.slice(0,upto);
   var em=(/"emotion"\s*:\s*"(calm|curious|happy|alert|scared)"/.exec(full)||[])[1]||emotion;   // THIS reply's emotion once it has streamed in (it follows say in the schema) — else the previous think's (review: streamed voice wore last turn's mood)
@@ -9470,7 +9487,11 @@ function* _earPrepSteps(u,rate,tailMs,noise,listen){
 var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
   GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
+/* Whole answers in one or two words, and two-word questions. Left to the old silence: what a noise is
+   often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
+var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
+  if(GB_SHORT_DONE_RE.test(t)||(/^\S+ \S+\?$/.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
@@ -15871,6 +15892,7 @@ function _humanAsk(t,auto){
   /* Self-sufficient on purpose: this is the one dispatch for an accepted human request and several
      harnesses slice it, or its callers, on their own. It must never throw for a missing neighbour. */
   if(typeof _humanReqN!=="number") _humanReqN=0;
+  _gbWaitT=typeof vadVoiceT==="number"&&Date.now()-vadVoiceT<10000?{v:vadVoiceT,ask:Date.now()-vadVoiceT}:null;
   _humanReqN++; _humanReq={id:_humanReqN,text:t}; if(typeof getupNamedOn==="function"&&getupNamedOn())_wireAskAt=Date.now();
   if(!auto){ try{ if(typeof _bkTurn==="function") _bkTurn(); }catch(_bk){} }   // 1020 SOUL BACKUP NUDGE: one person turn (an automatic retry is not one)
   if(auto) _humanReq.auto=1;   // 0925 (round 3, session nx-mu5ra) R3: this request IS the automatic retry (drainUser says so), so a transport failure of it offers "try again"
