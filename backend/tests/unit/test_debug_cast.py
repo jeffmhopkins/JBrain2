@@ -125,3 +125,12 @@ async def test_unreachable_and_unconfigured_read_as_states(monkeypatch) -> None:
     with pytest.raises(HTTPException) as err:
         await debug_cast.cast_tvs(_request(), NO_SIDECAR, PRINCIPAL)
     assert err.value.status_code == 503
+
+
+async def test_a_test_cast_waits_out_the_sidecars_reconnect(sidecar) -> None:
+    """The sidecar may first reconnect to a TV whose connection died (tvs.py), which can
+    take longer than the default timeout: the cast is given CAST_TIMEOUT_S."""
+    seen, replies = sidecar
+    replies[f"/tvs/{TV}/test"] = httpx.Response(202, json={"id": TV})
+    await debug_cast.cast_test(_request(), SETTINGS, PRINCIPAL, TV, debug_cast.CastTestIn())
+    assert seen[0].extensions["timeout"]["read"] == cast_sidecar.CAST_TIMEOUT_S

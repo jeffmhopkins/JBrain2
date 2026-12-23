@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -65,6 +65,11 @@ What that settles, and what it corrects:
   layouts: words alone, a picture split beside the words, or a picture whole with its title over
   it. The sender and time sit on top ("Dad · via jbrain · 18:30"). The sidecar serves the PNG
   under a one-time name for as long as it is up, the same way it serves the test card.
+- One way onto a TV: every cast the api makes (notices, clips, YouTube, a camera's live picture,
+  the pairing code) goes through `jbrain.cast.screens.Screens`, which speaks the sidecar's
+  protocol and records nothing; `cast.service` keeps the notice record on top of it. Before any
+  cast the sidecar asks the TV for its status and reconnects one that doesn't answer, so a first
+  cast to a TV left sitting on is no longer lost into a dead connection (deploy/cast/README.md).
 - Fan-out: the sidecar's `POST /tvs/<id>/cast` re-checks each TV's gate at the instant of
   casting. `idle` casts, `standby` wakes and casts, anything else comes back skipped with its
   reason. After `seconds` (5–300) the box quits the receiver, but only if its own cast is still
