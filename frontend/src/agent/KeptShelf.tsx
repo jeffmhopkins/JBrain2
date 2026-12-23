@@ -7,6 +7,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { type KeptArtifact, api, generatedImageUrl, keptFileUrl } from "../api/client";
 import { PinIcon } from "../components/icons";
+import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
 import { ToolView } from "./views/registry";
 
@@ -153,6 +154,7 @@ function KeptViewer({
 }): ReactNode {
   const [armed, setArmed] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [zoom, setZoom] = useState(false);
   const file = k.has_file ? keptFileUrl(k.id) : null;
   return (
     <section className="panel-content" aria-label={nameOf(k)}>
@@ -182,7 +184,15 @@ function KeptViewer({
         ) : !file && k.view ? (
           <ToolView payload={k.view} />
         ) : file && k.media_type.startsWith("image/") ? (
-          <img className="kept-full" src={file} alt={nameOf(k)} />
+          // The panel scrolls, so the still zooms in the full-screen viewer, not in place.
+          <button
+            type="button"
+            className="kept-full-open"
+            aria-label={`Zoom ${nameOf(k)}`}
+            onClick={() => setZoom(true)}
+          >
+            <img className="kept-full" src={file} alt={nameOf(k)} />
+          </button>
         ) : file && k.media_type.startsWith("audio/") ? (
           // biome-ignore lint/a11y/useMediaCaption: the owner's own recording has no captions
           <audio controls src={file} />
@@ -194,6 +204,7 @@ function KeptViewer({
             Open {k.filename || "file"}
           </a>
         ) : null}
+        {zoom && file && <Lightbox src={file} alt={nameOf(k)} onClose={() => setZoom(false)} />}
         <div className="cp-danger">
           <button
             type="button"

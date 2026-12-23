@@ -266,10 +266,14 @@ async def camera_activity(
     activity: ActivityDep,
     camera_id: str | None = Query(default=None, max_length=64),
     before: datetime | None = None,
+    before_id: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=MAX_PAGE),
 ) -> ActivityListOut:
-    """The looks and moves, newest first; page with `before` (the last row's created_at)."""
-    rows = await activity.list(ctx_for(principal), camera_id=camera_id, before=before, limit=limit)
+    """The looks and moves, newest first; page with the last row's `created_at` and `id` as
+    `before` and `before_id`, so rows written in the same instant are never skipped."""
+    rows = await activity.list(
+        ctx_for(principal), camera_id=camera_id, before=before, before_id=before_id, limit=limit
+    )
     return ActivityListOut(items=[ActivityOut.of(r) for r in rows])
 
 
