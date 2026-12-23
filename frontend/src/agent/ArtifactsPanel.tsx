@@ -342,9 +342,6 @@ function emptyLabel(key: string): ArtifactLabel {
   return { key, name: "", note: "", role: "", source_for: "", kept: false };
 }
 
-/** Whether the box can keep this past its chat (`kept_artifacts.can_keep`): a narration plays
- * from its chat's manifest, a plan card reads the chat's plan, and a crop set its source
- * picture through the chat, and all three go with the chat. */
 /** What a task can hold: the kinds the box copies (`tasks/attachments.py` COPYABLE_PREFIXES),
  *  and never a file the task itself handed the run. */
 const TASK_COPYABLE = ["att:", "img:", "music:", "genvideo:", "doc:", "report:", "video:"];
@@ -354,6 +351,9 @@ export function canAddToTask(a: Artifact): boolean {
   return TASK_COPYABLE.some((p) => a.key.startsWith(p));
 }
 
+/** Whether the box can keep this past its chat (`kept_artifacts.can_keep`): a narration plays
+ * from its chat's manifest, a plan card reads the chat's plan, and a crop set its source
+ * picture through the chat, and all three go with the chat. */
 export function canKeep(key: string): boolean {
   return !["narr:", "plan:", "crops:"].some((p) => key.startsWith(p));
 }
@@ -557,7 +557,17 @@ export function ArtifactsPanel({
   const [menu, setMenu] = useState<Artifact | null>(null);
   // A task's run chat offers *Add to the task* in that menu (TASK_ATTACHMENTS_PLAN A3).
   const [chatTask, setChatTask] = useState<ChatTask | null>(null);
-  const [adding, setAdding] = useState<{ key: string; note: string } | null>(null);
+  const [adding, setAdding] = useState<{
+    key: string;
+    note: string;
+    state: "busy" | "done" | "error";
+  } | null>(null);
+  // Another chat's task never carries over: the panel stays mounted as the chat changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new chat
+  useEffect(() => {
+    setChatTask(null);
+    setAdding(null);
+  }, [sessionId]);
   useEffect(() => {
     if (!sessionId || !shown) return;
     let live = true;
@@ -570,16 +580,22 @@ export function ArtifactsPanel({
   }, [sessionId, shown]);
   async function addToTask(a: Artifact): Promise<void> {
     if (!sessionId || !chatTask) return;
-    setAdding({ key: a.key, note: "Adding…" });
+    const task = chatTask;
+    setAdding({ key: a.key, note: "Adding…", state: "busy" });
     try {
       await api.addToTask(sessionId, a.key);
-      setChatTask({ ...chatTask, count: chatTask.count + 1 });
+      setChatTask((t) => (t && t.task_id === task.task_id ? { ...t, count: t.count + 1 } : t));
       setAdding({
         key: a.key,
-        note: `Added to “${chatTask.name}”. Every run gets it from now on.`,
+        note: `Added to “${task.name}”. Every run gets it from now on.`,
+        state: "done",
       });
     } catch (err) {
-      setAdding({ key: a.key, note: err instanceof Error ? err.message : String(err) });
+      setAdding({
+        key: a.key,
+        note: err instanceof Error ? err.message : String(err),
+        state: "error",
+      });
     }
   }
   // Uploads' shapes, learned as their pictures load (the payload carries none).
@@ -681,7 +697,10 @@ export function ArtifactsPanel({
                 <button
                   type="button"
                   className="sheet-action"
-                  disabled={adding?.key === menu.key || chatTask.count >= MAX_TASK_ATTACHMENTS}
+                  disabled={
+                    (adding?.key === menu.key && adding.state !== "error") ||
+                    chatTask.count >= MAX_TASK_ATTACHMENTS
+                  }
                   onClick={() => void addToTask(menu)}
                 >
                   Add to the task

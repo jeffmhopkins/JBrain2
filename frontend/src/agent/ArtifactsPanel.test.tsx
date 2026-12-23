@@ -487,6 +487,26 @@ describe("ArtifactsPanel", () => {
     expect(await screen.findByText(/Added to “Morning TV”/)).toBeInTheDocument();
   });
 
+  it("drops the task's action when the panel moves to a chat no task ran", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    vi.spyOn(api, "pendingShelf").mockResolvedValue([]);
+    vi.spyOn(api, "chatTask").mockImplementation(async (sid) =>
+      sid === "s1" ? { task_id: "t1", name: "Morning TV", count: 2 } : null,
+    );
+    const { rerender } = render(
+      <ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />,
+    );
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /^a fox · / }));
+    expect(await screen.findByRole("button", { name: "Add to the task" })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    rerender(<ArtifactsPanel messages={messages} sessionId="s2" onClose={vi.fn()} />);
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /^a fox · / }));
+    expect(await screen.findByRole("button", { name: "Open" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Add to the task" })).toBeNull(),
+    );
+  });
+
   it("offers Add to the task only in a task's run chat", async () => {
     vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
     vi.spyOn(api, "pendingShelf").mockResolvedValue([]);

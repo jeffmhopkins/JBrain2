@@ -157,6 +157,10 @@ both rows.
   built the run shelf's *Add to the task*: in a task run's chat, a long-pressed artifact's menu
   copies it into the task that ran it (`GET /api/sessions/{id}/task`,
   `POST /api/sessions/{id}/add-to-task`), by the picker's rules.
+  Open (security review, low, shared with the picker): a document card is stamped from its
+  chat's scopes *now*, so a knowledge-base run chat the owner re-scopes from health to general
+  would stamp its earlier health documents general. Stamping from the turn that made the card
+  closes it.
 - **A4 · On-box sign-off.** The owner attaches a guide and a template to a real task, turns
   its pad on, runs it twice, and checks the second run read the guide and the first run's pad
   lines.
