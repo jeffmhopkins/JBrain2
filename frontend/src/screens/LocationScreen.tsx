@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  type DeviceAppReport,
   type DeviceSummary,
   type LocationFix,
   type LocationSharing,
@@ -123,6 +124,9 @@ const DAY = 24 * HOUR;
 const MI = 1609.344;
 // Past this, a gap between fixes is "no signal" on the slider rather than a guess.
 const NO_SIGNAL_MS = 20 * MINUTE;
+/** How long after asking the app to track before re-reading its report: long enough for
+ * the permission prompts and the phone's next report to the box. */
+export const TRACK_RECHECK_MS = 15_000;
 // Unnamed stops are looked up on the box's own geocoder, a few per view.
 const GEOCODE_MAX = 8;
 
@@ -201,6 +205,33 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       stale = true;
     };
   }, [d, reload]);
+
+  // After asking the app to track, the row steps aside until the phone's next report
+  // is read back, so a stale "Stopped" doesn't sit beside "Your phone is recording".
+  const [starting, setStarting] = useState(false);
+  const recheck = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (recheck.current) clearTimeout(recheck.current);
+    },
+    [],
+  );
+  function startTracker(): void {
+    nudgeTracker(d);
+    if (d.appTracker() === null) return;
+    setStarting(true);
+    if (recheck.current) clearTimeout(recheck.current);
+    recheck.current = setTimeout(() => {
+      d.listDevices()
+        .then((fresh) =>
+          setMeta((m) =>
+            m.phase === "done" ? { phase: "done", value: { ...m.value, devices: fresh } } : m,
+          ),
+        )
+        .catch(() => undefined)
+        .finally(() => setStarting(false));
+    }, TRACK_RECHECK_MS);
+  }
 
   const devices = meta.phase === "done" ? meta.value.devices : [];
   const places = meta.phase === "done" ? meta.value.places : [];
@@ -428,11 +459,13 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           phone={phone}
           others={devices.filter((x) => x.id !== phone?.id).length}
           canTrack={d.appTracker() !== null}
-          onTrack={() => nudgeTracker(d)}
+          starting={starting}
+          appPhones={devices.filter((x) => x.source === "app" && !x.revoked).length}
+          onTrack={startTracker}
           onSet={async (state, until) => {
             setSharing(await d.setSharing(state, until));
             // A phone whose switch was off has stopped listening and waits to be told.
-            if (state === "on") nudgeTracker(d);
+            if (state === "on") startTracker();
           }}
           onTrackers={() => setSheet("trackers")}
           onClose={() => setSheet(null)}
@@ -782,6 +815,8 @@ function SharingSheet({
   phone,
   others,
   canTrack,
+  starting,
+  appPhones,
   onTrack,
   onSet,
   onTrackers,
@@ -792,6 +827,10 @@ function SharingSheet({
   phone: DeviceSummary | null;
   others: number;
   canTrack: boolean;
+  starting: boolean;
+  /** With more than one app phone the report may be another phone's, so the row can't
+   * trust it: it shows plainly and lets the app decide. */
+  appPhones: number;
   onTrack: () => void;
   onSet: (state: SharingState, until: string | null) => Promise<void>;
   onTrackers: () => void;
@@ -847,13 +886,21 @@ function SharingSheet({
       )}
       <p className="loc-sheet-note">{line}</p>
       {failed && <p className="loc-sheet-error">couldn't change it. Try again.</p>}
-      {canTrack && state === "on" && phone?.app?.tracking !== "on" && (
-        <button type="button" className="lr-btn lr-btn-row" onClick={onTrack}>
-          <SmartphoneIcon size={18} />
-          <span className="lr-grow">Track this phone</span>
-          <span className="lr-dim">{trackingNote(phone?.app?.tracking ?? null)}</span>
-        </button>
+      {canTrack && state === "on" && starting && (
+        <p className="loc-sheet-note">Starting this phone's tracker…</p>
       )}
+      {canTrack &&
+        state === "on" &&
+        !starting &&
+        (appPhones > 1 || phone?.app?.tracking !== "on") && (
+          <button type="button" className="lr-btn lr-btn-row" onClick={onTrack}>
+            <SmartphoneIcon size={18} />
+            <span className="lr-grow">Track this phone</span>
+            {appPhones <= 1 && (
+              <span className="lr-dim">{trackingNote(phone?.app?.tracking ?? null)}</span>
+            )}
+          </button>
+        )}
       {phone && <PhoneCard phone={phone} now={now} />}
       {others > 0 && (
         <button type="button" className="lr-btn lr-btn-row" onClick={onTrackers}>
@@ -866,7 +913,7 @@ function SharingSheet({
   );
 }
 
-function trackingNote(tracking: string | null): string {
+function trackingNote(tracking: DeviceAppReport["tracking"]): string {
   if (tracking === "no_permission") return "Needs location leave";
   if (tracking === "paused") return "Paused on the phone";
   if (tracking === "off") return "Stopped";

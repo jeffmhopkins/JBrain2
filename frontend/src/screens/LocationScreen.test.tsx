@@ -1,11 +1,18 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeviceSummary, LocationFix, LocationSharing, PlaceGeofence } from "../api/client";
+import type {
+  DeviceAppReport,
+  DeviceSummary,
+  LocationFix,
+  LocationSharing,
+  PlaceGeofence,
+} from "../api/client";
 import { placeNoteBody } from "./LocationPlaces";
 import {
   type LocationDeps,
   LocationScreen,
+  TRACK_RECHECK_MS,
   duration,
   effectiveState,
   miles,
@@ -469,7 +476,7 @@ describe("LocationScreen, sharing", () => {
 });
 
 describe("LocationScreen, the app's tracker", () => {
-  const stopped = (tracking: string | null) =>
+  const stopped = (tracking: DeviceAppReport["tracking"]) =>
     device({
       app: {
         background_ok: null,
@@ -485,16 +492,73 @@ describe("LocationScreen, the app's tracker", () => {
   it("offers Track this phone inside the app when the phone isn't tracking", async () => {
     const track = vi.fn();
     const d = deps({
-      listDevices: vi.fn(async () => [stopped("no_permission")]),
+      // The first read says it needs leave; the re-read after the tap says it tracks.
+      listDevices: vi
+        .fn<() => Promise<DeviceSummary[]>>()
+        .mockResolvedValueOnce([stopped("no_permission")])
+        .mockResolvedValue([device()]),
       appTracker: () => track,
     });
     render(<LocationScreen deps={d} />);
     fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     // An older app's report leaves its rows out rather than guessing.
     expect(screen.queryByText("Location in the background")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Track this phone/ }));
-    expect(track).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Needs location leave")).toBeInTheDocument();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /Track this phone/ }));
+      expect(track).toHaveBeenCalledTimes(1);
+      // The row steps aside until the phone's next report is read back.
+      expect(screen.getByText(/Starting this phone's tracker/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Track this phone/ })).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(TRACK_RECHECK_MS);
+      });
+      await waitFor(() => expect(screen.queryByText(/Starting this phone's tracker/)).toBeNull());
+      expect(d.listDevices).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("button", { name: /Track this phone/ })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says Not started for a phone with no report yet", async () => {
+    const d = deps({
+      listDevices: vi.fn(async () => [device({ app: null })]),
+      appTracker: () => vi.fn(),
+    });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    expect(screen.getByText("Not started")).toBeInTheDocument();
+  });
+
+  it("with two app phones, offers a plain Track this phone without either one's note", async () => {
+    const d = deps({
+      listDevices: vi.fn(async () => [device(), stopped("off")]),
+      appTracker: () => vi.fn(),
+    });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    expect(screen.getByRole("button", { name: "Track this phone" })).toBeInTheDocument();
+    expect(screen.queryByText("Stopped")).toBeNull();
+  });
+
+  it("hides it while paused, and pausing doesn't wake the tracker", async () => {
+    const track = vi.fn();
+    const d = deps({ listDevices: vi.fn(async () => [stopped("off")]), appTracker: () => track });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    expect(screen.getByRole("button", { name: /Track this phone/ })).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Location sharing" })).getByRole("button", {
+        name: "Paused",
+      }),
+    );
+    await waitFor(() => expect(d.setSharing).toHaveBeenCalledWith("paused", expect.any(String)));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Track this phone/ })).toBeNull(),
+    );
+    expect(track).not.toHaveBeenCalled();
   });
 
   it("hides it outside the app, and when the phone already tracks", async () => {

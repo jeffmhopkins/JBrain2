@@ -715,8 +715,8 @@ export interface DeviceAppReport {
   background_ok: boolean | null;
   precise_ok: boolean | null;
   battery_saver: boolean | null;
-  /** What the tracker is doing: "on", "paused", "off" or "no_permission". */
-  tracking: string | null;
+  /** What the tracker is doing, as the app reports it. */
+  tracking: "on" | "paused" | "off" | "no_permission" | null;
   /** Fixes the phone holds that have not reached the box yet. */
   queued: number | null;
   app_version: number | null;
