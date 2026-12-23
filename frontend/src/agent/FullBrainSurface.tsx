@@ -885,6 +885,13 @@ export function FullBrainSurface({
   modelLoad,
 }: Props): ReactNode {
   const { panel, setPanel } = fb;
+  // A dock covers the omnibox, so a composer left focused would keep the keyboard up
+  // and take typing nobody can see.
+  useEffect(() => {
+    if (panel === "none") return;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.closest(".panel.dock") === null) el.blur();
+  }, [panel]);
   const activeId = fb.active?.id ?? null;
   const [artifactsSeen, setArtifactsSeen] = useState<string | null | undefined>(undefined);
   if (panel === "artifacts" && artifactsSeen !== activeId) setArtifactsSeen(activeId);

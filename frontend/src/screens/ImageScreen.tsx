@@ -15,6 +15,7 @@
 
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Lightbox } from "../agent/views/Lightbox";
+import { ZoomableImage } from "../agent/views/ZoomableImage";
 import { EditCompare, ImageFrame, useRetryingImage } from "../agent/views/registry";
 import {
   ApiError,
@@ -1071,9 +1072,13 @@ function LightboxCard({
   const deleteArmed = armed === "delete";
   return (
     <div className="imglb" aria-label="Render detail">
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the close + card buttons cover keyboard; the backdrop tap is a pointer convenience */}
-      <div className="imglb-top" onClick={onClose}>
-        <img src={generatedImageUrl(image.id)} alt={image.prompt || "render"} />
+      <div className="imglb-top">
+        {/* Pinch, pan and double-tap zoom in place; a plain tap still closes. */}
+        <ZoomableImage
+          src={generatedImageUrl(image.id)}
+          alt={image.prompt || "render"}
+          onTap={onClose}
+        />
       </div>
       <div className="imglb-card">
         <span className="imglb-grip" aria-hidden="true" />

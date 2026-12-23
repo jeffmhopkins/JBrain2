@@ -21,6 +21,7 @@ import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
 import { placePhrase } from "../dictation";
+import { useGrowBox } from "../growBox";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
 import { useDictation } from "../useDictation";
@@ -124,10 +125,10 @@ interface OmniboxProps {
    * area; its id rides the next Full Brain send so the agent resolves it. */
   apptRef?: AppointmentRef | null;
   onClearApptRef?: () => void;
-  /** Full Brain only: a committed horizontal swipe across the box shuttles the
-   * lateral panels (`dx` is the signed travel — right opens Sessions, left opens
-   * Artifacts; the opposite swipe sends the open one back). Absent elsewhere, so
-   * the gesture is inert outside the conversation surface. */
+  /** Full Brain only: a committed horizontal swipe across the box opens a lateral
+   * panel (`dx` is the signed travel — right opens Sessions, left opens Artifacts).
+   * The panels cover this box, so back closes them, not a swipe. Absent elsewhere,
+   * so the gesture is inert outside the conversation surface. */
   onLateralSwipe?: ((dx: number) => void) | undefined;
   /** Whether the attach paperclip is offered. Capture modes always allow it (note
    * attachments). A conversation mode allows it only when the agent's model is
@@ -339,17 +340,8 @@ export function Omnibox({
     }
   }, [draft, onConsumeDraft]);
 
-  // Grow the box with the text: collapse to the CSS min (two lines), then take
-  // the content height. `text` and `seg.mode` are deliberate triggers — the
-  // content height is read off the DOM, which only reflects them after a render,
-  // so they don't appear in the closure for the linter to credit.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure on text/mode change
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text, seg.mode]);
+  // The mode too: each has its own placeholder, and an empty box is as tall as that needs.
+  useGrowBox(inputRef, `${seg.mode}\n${text}`);
 
   // Entering edit mode loads the note body; leaving it restores blank capture.
   const meta = MODES[seg.mode];

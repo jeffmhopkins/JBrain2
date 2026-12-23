@@ -454,10 +454,15 @@ describe("HomeScreen mode scoping", () => {
 
     // The same rightward swipe on the omnibox's segment row pulls the Sessions
     // panel in (gestures initiate from that row only, not the composer body).
+    // A focused composer lets go as the panel covers it, so the keyboard drops.
+    const composer = document.querySelector(".omnibox textarea") as HTMLElement;
+    composer.focus();
+    expect(document.activeElement).toBe(composer);
     const box = document.querySelector(".omnibox .seg-row") as Element;
     fireEvent.touchStart(box, { touches: [{ clientX: 20, clientY: 40 }] });
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 140, clientY: 44 }] });
     expect(document.querySelector(".panel.left.open")).toBeInTheDocument();
+    expect(document.activeElement).not.toBe(composer);
 
     // The opposite (leftward) swipe no longer sends it back: the panel is full height
     // and only back closes it — here its chevron.
