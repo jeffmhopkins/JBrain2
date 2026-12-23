@@ -1502,7 +1502,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
-                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                # ComfyUI's free can leave gigabytes held here: a restart gives them back.
                 comfyui_process=SupervisorComfyUi(
                     lambda: getattr(app.state, "supervisor_client", None),
                     settings.supervisor_token,
