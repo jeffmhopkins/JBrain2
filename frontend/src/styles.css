@@ -14320,7 +14320,7 @@ button.small {
 /* With the box floating, the chat runs under it, so the live status floats too: pinned just
    over the box's top, on its fade, where it sat in the flow before. */
 :has(> .dock-float) {
-  --status-room: calc(30px * var(--font-scale));
+  --status-room: calc(32px * var(--font-scale));
 }
 /* Over a picture the bare line was unreadable, so it gets a frosted pill of its own. The
    pill's left edge plus its padding keeps the text where it sat before, 16px in. */
@@ -14328,6 +14328,7 @@ button.small {
   position: absolute;
   left: calc(6px * var(--font-scale));
   bottom: calc(var(--dock-h, 0px) + 4px * var(--font-scale));
+  max-width: calc(100% - 12px * var(--font-scale));
   z-index: 11;
   padding: calc(3px * var(--font-scale)) calc(10px * var(--font-scale));
   border-radius: var(--r-pill);
