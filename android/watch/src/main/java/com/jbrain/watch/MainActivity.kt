@@ -1,6 +1,7 @@
 package com.jbrain.watch
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -16,10 +17,12 @@ import androidx.compose.runtime.setValue
 import com.jbrain.boxlink.Enrollment
 import kotlin.concurrent.thread
 
-/** The one screen. Opened from the launcher, the complication or the tile, a paired watch starts
- * talking at once ("you tap … and just start talking"); an unpaired one shows the pairing. */
+/** The one screen. Opened from the complication or the tile, a paired watch starts talking at once
+ * ("you tap … and just start talking"); from the launcher, or by anything else, it shows the talk
+ * screen and waits for the owner's tap ([Launch]). An unpaired one shows the pairing. */
 class MainActivity : ComponentActivity() {
     private val box by lazy { WatchBox.of(this) }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
 
     private sealed interface Shown {
         data object Talk : Shown
@@ -29,6 +32,8 @@ class MainActivity : ComponentActivity() {
         data class Words(val words: List<String>) : Shown
         data class Problem(val text: String, val again: Boolean) : Shown
         data object NeedsMic : Shown
+        data object NoLock : Shown
+        data object Locked : Shown
     }
 
     private var shown by mutableStateOf<Shown>(Shown.Unpaired)
@@ -58,6 +63,13 @@ class MainActivity : ComponentActivity() {
                 }
                 is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
                 Shown.NeedsMic -> Message("jerv needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
+                Shown.NoLock -> Message(
+                    "Set a screen lock",
+                    "This watch's key to your box works only while the watch is unlocked, so it needs a screen lock first.",
+                    "Try again",
+                    problem = true,
+                ) { route(talkNow = false) }
+                Shown.Locked -> Message("Locked", "Unlock the watch to talk to jerv.", "Talk") { startTalk() }
             }
             LaunchedEffect(ui.notLetIn) {
                 if (ui.notLetIn) {
@@ -66,21 +78,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        route()
+        // A screen rebuilt (turned, or the process back) is not a new tap on the tile.
+        route(talkNow = savedInstanceState == null && marked(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        route()
+        route(talkNow = marked(intent))
     }
 
-    /** Where to begin: the words not yet looked at, a talk, or the pairing. */
-    private fun route() {
+    private fun marked(intent: Intent) = Launch.talkNow(intent.getStringExtra(Launch.EXTRA), box.launchToken)
+
+    /** Where to begin: the words not yet looked at, the talk screen (talking at once when [talkNow]),
+     * or the pairing. */
+    private fun route(talkNow: Boolean) {
         val pairing = box.pairing
         shown = when {
+            pairing.paired && !keyguard.isDeviceSecure -> Shown.NoLock
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
-            pairing.paired -> Shown.Talk.also { if (!TalkService.talking) ask(mic = true, then = ::startTalk) }
-            Handover.file(filesDir).exists() -> Shown.CanJoin
+            pairing.paired -> Shown.Talk.also { if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk) }
+            Handover.live(filesDir) != null -> Shown.CanJoin
             else -> Shown.Unpaired
         }
     }
@@ -88,12 +105,27 @@ class MainActivity : ComponentActivity() {
     private fun tapped() = if (TalkService.talking) TalkService.stop(this) else ask(mic = true, then = ::startTalk)
 
     private fun startTalk() {
-        shown = Shown.Talk
-        TalkService.start(this)
+        when {
+            !keyguard.isDeviceSecure -> shown = Shown.NoLock
+            keyguard.isDeviceLocked -> shown = Shown.Locked
+            else -> {
+                shown = Shown.Talk
+                TalkService.start(this)
+            }
+        }
     }
 
     private fun join() {
+        // The key it makes is held to an unlocked watch, which means nothing on a watch with no lock.
+        if (!keyguard.isDeviceSecure) {
+            shown = Shown.Problem("Set a screen lock on the watch first: its key to your box works only while the watch is unlocked.", again = true)
+            return
+        }
         ask(mic = false) {
+            if (!has(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+                shown = Shown.Problem(LOCAL_NETWORK_DENIED, again = true)
+                return@ask
+            }
             shown = Shown.Joining
             thread(name = "join") {
                 val next = try {
@@ -101,7 +133,7 @@ class MainActivity : ComponentActivity() {
                 } catch (e: Enrollment.Refused) {
                     Shown.Problem(problem(e.problem), again = e.problem == Enrollment.Problem.UNREACHABLE)
                 } catch (e: Exception) {
-                    Shown.Problem("Something went wrong making this watch's key.", again = true)
+                    Shown.Problem("Something went wrong making this watch's key. Start Add a watch again on the phone.", again = false)
                 }
                 runOnUiThread { shown = next }
             }
@@ -138,5 +170,9 @@ class MainActivity : ComponentActivity() {
     private companion object {
         /** From the Wear OS network guide. */
         const val ADD_NETWORK = "com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"
+
+        const val LOCAL_NETWORK_DENIED =
+            "Joining talks to the box on your home network, which needs the local network permission. " +
+                "Allow it for JBrain (Settings → Apps → JBrain → Permissions), then try again."
     }
 }

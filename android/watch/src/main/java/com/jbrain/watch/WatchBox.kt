@@ -22,6 +22,13 @@ class WatchBox private constructor(context: Context) {
     val pairing = WatchPairing(app)
     val appFiles: java.io.File get() = app.filesDir
 
+    /** The marker the tile and the complication put on their launches ([Launch]). Apart from the
+     * pairing's, which a new pairing clears, so a tile already drawn keeps working. */
+    val launchToken: String by lazy {
+        val prefs = app.getSharedPreferences("launch", Context.MODE_PRIVATE)
+        prefs.getString("token", null) ?: Launch.newToken().also { prefs.edit().putString("token", it).commit() }
+    }
+
     val ownerCa: X509Certificate by lazy {
         app.resources.openRawResource(com.jbrain.boxlink.R.raw.owner_ca).use {
             Enrollment.certificate(it.readBytes().decodeToString())

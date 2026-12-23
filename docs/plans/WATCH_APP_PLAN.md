@@ -48,8 +48,14 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   end, Wi-Fi asked for at the tap with the Add network screen offered when it never comes, each turn's
   line bound to its network and resumed on a new one with `X-Talk-Id`, and REMINDER chips when the box
   sends them. It pairs from a code the phone app leaves through its `HandoverDrop` provider
-  (`content write`, the code on standard input) and shows the six words. A complication and a tile start
-  a talk; a Wear Widget waits until a tile is not enough. The phone's half of the hand-over is one call
+  (`content write`, the code on standard input), deleted once joined, once refused and after the box's
+  five-minute window, and shows the six words. A complication and a tile start a talk, by a per-install
+  marker in their own launches; opened from the launcher (or by any other app) it shows the talk screen
+  and waits for a tap. The stranger guard as built: joining is refused without a screen lock, the
+  watch's key signs only while the watch is unlocked (`setUnlockedDeviceRequired`), a talk will not
+  start while it is locked and stops within a second when it locks, and stops at once when the
+  low-latency off-body sensor (where the watch has one) says it came off the wrist; past that, v1
+  relies on Wear OS's own lock when it leaves the wrist. A Wear Widget waits until a tile is not enough. The phone's half of the hand-over is one call
   (`WatchHandOver`) for W3's walkthrough to make.
 - **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (mock D's
   one step per screen), CI building the watch app and the box signing it, and the watch's own updates from the box
@@ -135,7 +141,7 @@ The watch listens, plays and holds its own connection to the box. The box does t
 | --- | --- | --- |
 | The watch won’t install its own updates | Wear OS often hides “install unknown apps”, and no Android doc promises a granted watch app can install its own builds | Grant the right once over wireless debugging and test it first; if refused, each update goes through the phone app’s wireless-debugging install |
 | Wireless debugging is fiddly | It needs ADB debugging on too, pairing and connecting use different ports, and it needs reconnecting after a restart or a Wi-Fi change | The phone app finds the ports itself and walks you through one screen; it is needed once if self-updates work |
-| A stranger with your watch | A stranger could, through jerv light or the hand-off, reach your rough location, reminders, scheduled tasks and the web | jerv light and the hand-off work only while the watch is on a wrist and unlocked; pairing requires a screen lock on the watch; nothing is approved from the watch; revoke it in Settings → Devices |
+| A stranger with your watch | A stranger could, through jerv light or the hand-off, reach your rough location, reminders, scheduled tasks and the web | jerv light and the hand-off work only while the watch is unlocked (its key signs nothing while locked, and a talk stops when it locks or the off-body sensor fires); Wear OS locks a watch taken off the wrist; pairing requires a screen lock on the watch; nothing is approved from the watch; revoke it in Settings → Devices |
 | Battery | Wi-Fi uses more power than Bluetooth, and an open mic and the speaker add to it | Wi-Fi only for the length of a talk; talks end on 20 s of quiet; the watch sends only speech; measure a week of use |
 | Wi-Fi takes a moment to come up | It may be off while Bluetooth is connected, and never comes up with no saved network in range | Ask for it at the tap and keep asking; start on the tunnel over Bluetooth, hold heard speech until connected, move to Wi-Fi at the next turn |
 | Delay | A web look-up or hand-off adds a full model call on top of the \~2 s target | Own voice role with a warm slot and primed prompt, background work paused, time and reminders as reply fields; stream everything; speak the first clause early as GrowBot does; log each turn’s wait by road, like GrowBot’s `voice_wait` |

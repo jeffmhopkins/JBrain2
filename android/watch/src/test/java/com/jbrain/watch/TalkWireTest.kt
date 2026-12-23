@@ -63,4 +63,26 @@ class TalkWireTest {
         val cutHead = TalkWire.readHead(cut)
         assertThrows(IOException::class.java) { TalkWire.body(cut, cutHead).readBytes() }
     }
+
+    @Test
+    fun `a refusal before the speech is read is the box's answer, not a lost road`() {
+        val input = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".byteInputStream()
+        val head = TalkWire.answer(input) { throw IOException("broken pipe") }
+        assertEquals(403, head?.status)
+    }
+
+    @Test
+    fun `an upload that failed with no answer is the road's failure`() {
+        val failed = IOException("reset")
+        val thrown = assertThrows(IOException::class.java) { TalkWire.answer("".byteInputStream()) { throw failed } }
+        assertEquals(failed, thrown)
+    }
+
+    @Test
+    fun `the answer is read once all the speech is up, and not for speech dropped`() {
+        val input = "HTTP/1.1 204 No Content\r\n\r\n".byteInputStream()
+        assertEquals(204, TalkWire.answer(input) { true }?.status)
+        assertNull(TalkWire.answer("".byteInputStream()) { false })
+    }
 }
+

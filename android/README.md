@@ -84,14 +84,14 @@ Compose for Wear OS, Wear OS 7 (API 37) only. Its screen is mock D (`docs/mocks/
 logo (`Logo`, the favicon's shape; `res/drawable/jbrain_logo.xml` for the icon, complication and tile) listens in
 steel, thinks in amber, speaks in green and is rose offline, with the road under it and the talk as captions.
 
-- **A talk.** Opening the app (the launcher, the `TalkComplication` on the watch face, or the `TalkTile`) starts one at
-  once in `TalkService`, a while-in-use foreground service for the mic and the speaker, so a lowered wrist keeps it
+- **A talk.** The `TalkComplication` on the watch face or the `TalkTile` starts one at once (by a per-install marker in
+  their launches, `Launch`; the launcher, or any other app, opens the screen and waits for a tap) in `TalkService`, a while-in-use foreground service for the mic and the speaker, so a lowered wrist keeps it
   going. `Endpointer` finds speech on the watch by its loudness against the room it learns (an energy endpointer:
   Silero would bring ONNX Runtime's native code); only speech goes up. Each thing said is one
   `POST /api/watch/talk` (`TalkWire`: chunked 16 kHz PCM up, the JT2 stream back, read by `Jt2Reader`), sent as it is
   heard and held (`Utterance`) so a line that fails before the answer is dialed again and the speech re-sent; the
   talk's `X-Talk-Id` carries it on over any new line. The mic is muted from the end of a question until jerv stops
-  speaking. 20 s of quiet, "thanks" on its own, or a tap ends it, with a `DELETE` to the box.
+  speaking, and only that question's turn (`Ear`) unmutes it. 20 s of quiet, "thanks" on its own, or a tap ends it, with a `DELETE` to the box.
 - **The road.** At the tap `WatchNet` asks for Wi-Fi and keeps asking until the talk ends; until it comes the talk goes
   through the tunnel over the phone's Bluetooth. `BoxPath` then picks home `:8443` or the tunnel, as on the phone,
   for each turn, and every line is bound to its network. Wi-Fi that hasn't come after 15 s offers the watch's own Add
@@ -99,8 +99,10 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
 - **Pairing.** The watch has no camera. The phone app runs `content write --uri content://com.jbrain.watch.handover/qr`
   over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`; the Add a
   watch walkthrough that calls it is wave 3), and `HandoverDrop`, which takes writes from the debugging shell alone,
-  puts them in the app's private files. The watch then checks them against the owner CA, makes its own P-384 key,
-  enrolls exactly as a phone does over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words.
+  puts them in the app's private files (gone after the box's five-minute window). The watch then checks them against the
+  owner CA, makes its own P-384 key, one that signs only while the watch is unlocked, enrolls exactly as a phone does
+  over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. It refuses to join without a screen lock,
+  and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
 
 Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, and how the endpointer's
 levels suit the Pixel Watch's mic. The release build is shrunk (R8); most of what is left is Conscrypt's native code.

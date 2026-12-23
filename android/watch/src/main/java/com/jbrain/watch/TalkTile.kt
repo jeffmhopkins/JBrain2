@@ -26,6 +26,10 @@ class TalkTile : TileService() {
                 ActionBuilders.AndroidActivity.Builder()
                     .setPackageName(packageName)
                     .setClassName(MainActivity::class.java.name)
+                    .addKeyToExtraMapping(
+                        Launch.EXTRA,
+                        ActionBuilders.AndroidStringExtra.Builder().setValue(WatchBox.of(this).launchToken).build(),
+                    )
                     .build(),
             )
             .build()

@@ -47,4 +47,25 @@ class UtteranceTest {
         u.add(shortArrayOf(2))
         assertNull(u.reader()())
     }
+
+    @Test
+    fun `a reader stops waiting on speech nobody finishes`() {
+        val u = Utterance(idleMs = 50)
+        u.add(shortArrayOf(1))
+        val all = CompletableFuture.supplyAsync { drain(u.reader()).size }
+        assertEquals(1, all.get(2, TimeUnit.SECONDS))
+        assertEquals(true, u.isDropped)
+    }
+
+    @Test
+    fun `speech that keeps coming is waited for past the bound`() {
+        val u = Utterance(idleMs = 200)
+        val all = CompletableFuture.supplyAsync { drain(u.reader()).size }
+        repeat(5) {
+            Thread.sleep(60)
+            u.add(shortArrayOf(1))
+        }
+        u.finish()
+        assertEquals(5, all.get(2, TimeUnit.SECONDS))
+    }
 }

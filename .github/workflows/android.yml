@@ -61,9 +61,10 @@ jobs:
       - run: ./gradlew assembleRelease --no-daemon
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
-      # `source` is what the app is made of, the watch app it will carry (wave 3) included.
-      # Publishing only when it changes is what keeps a change to its tests, docs or CI from
-      # asking the owner to install the same app again.
+      # `source` is what the phone app is made of, boxlink included. Publishing only when it changes
+      # is what keeps a change to its tests, docs or CI from asking the owner to install the same
+      # app again. Not the watch app: the phone APK carries it only from WATCH_APP_PLAN.md wave 3,
+      # when its paths join this list.
       - name: Set the build aside with its description
         id: aside
         working-directory: .
@@ -71,7 +72,7 @@ jobs:
           mkdir out
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jbrain-unsigned.apk
           source=$(git ls-tree -r HEAD android/app/src/main android/app/build.gradle.kts android/watch-spike android/settings.gradle.kts \
-            android/boxlink/src/main android/boxlink/build.gradle.kts android/watch/src/main android/watch/build.gradle.kts \
+            android/boxlink/src/main android/boxlink/build.gradle.kts \
             android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
           printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
             "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json

@@ -31,6 +31,8 @@
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
 
+        <!-- Exported as the launcher's; an open by another app shows it and never starts the mic
+             (Launch.kt). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -47,12 +49,14 @@
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
 
-        <!-- Exported for the debugging shell alone, which HandoverDrop checks for itself: the shell
-             can hold no permission of this app's to be asked for. -->
+        <!-- Exported for the debugging shell alone, which HandoverDrop checks for itself by uid: the
+             shell holds no signature permission of this app's, so a writePermission would shut it
+             out too. No URI grants, so no app the code reached can pass the way in on. -->
         <provider
             android:name=".HandoverDrop"
             android:authorities="com.jbrain.watch.handover"
-            android:exported="true" />
+            android:exported="true"
+            android:grantUriPermissions="false" />
 
         <service
             android:name=".TalkComplication"

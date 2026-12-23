@@ -25,8 +25,9 @@ class WatchNet(private val system: ConnectivityManager, private val changed: () 
 
     @Synchronized
     fun ask() {
-        if (asking != null) return
+        // A new talk may come while the last one's request is still open: its wait starts now.
         askedAt = SystemClock.elapsedRealtime()
+        if (asking != null) return
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

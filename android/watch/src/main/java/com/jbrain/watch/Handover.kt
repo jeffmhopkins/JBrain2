@@ -13,7 +13,25 @@ object Handover {
     /** A QR is a few hundred bytes; a file much larger is not one. */
     const val MAX_BYTES = 8 * 1024
 
+    /** The box's enrollment window (`owner_tunnel/enrollment.py` WINDOW): a code older is spent. */
+    const val LIFETIME_MS = 5 * 60_000L
+
     fun file(filesDir: File) = File(filesDir, FILE)
+
+    /** The code handed over, unless it has outlived the box's window, when it is deleted: a pairing
+     * code is no thing to keep lying about once it can do nothing. */
+    fun live(filesDir: File, nowMs: Long = System.currentTimeMillis()): File? {
+        val file = file(filesDir)
+        if (!file.exists()) return null
+        if (stale(file.lastModified(), nowMs)) {
+            file.delete()
+            return null
+        }
+        return file
+    }
+
+    /** A clock set back makes a fresh file look as if from the future, which is no better. */
+    fun stale(modifiedMs: Long, nowMs: Long) = nowMs - modifiedMs !in 0..LIFETIME_MS
 
     /** The code in [text], if it is this box's; null for anything that is no pairing code at all.
      * Throws [Enrollment.Refused] for another box's. */

@@ -55,6 +55,19 @@ object TalkWire {
         return Head(status, headers)
     }
 
+    /** The box's answer to a turn, after [send] has put the speech up. The box answers 403 or 410
+     * before it reads speech it will not take, and closes; the upload then fails on the next write,
+     * but its answer is there to read, and a refused watch must hear it as refused, not as a road
+     * that failed. Null when [send] ended early without sending all of it (the speech was dropped). */
+    fun answer(input: InputStream, send: () -> Boolean): Head? {
+        val sent = try {
+            send()
+        } catch (e: IOException) {
+            return runCatching { readHead(input) }.getOrNull() ?: throw e
+        }
+        return if (sent) readHead(input) else null
+    }
+
     /** The body after [head], unwrapped from its chunks when it came in them. */
     fun body(input: InputStream, head: Head): InputStream = when {
         head.header("transfer-encoding")?.lowercase()?.contains("chunked") == true -> Chunked(input)

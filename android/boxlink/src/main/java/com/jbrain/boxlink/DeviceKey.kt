@@ -31,14 +31,24 @@ class DeviceKey private constructor(val alias: String) {
 
         /** A new key, under a name of its own: every scan enrolls a fresh one, and the phone's
          * working key must survive a pairing that fails. */
-        fun create(): DeviceKey {
+        fun create(): DeviceKey = make(unlockedOnly = false)
+
+        /** The watch's key, which signs nothing while the watch is locked: a watch off its owner's
+         * wrist locks, and then it is no way into the box. The phone's key is not made so, as its
+         * location tracker and notifications reach the box from a phone in a pocket. */
+        fun createUnlockedOnly(): DeviceKey = make(unlockedOnly = true)
+
+        private fun make(unlockedOnly: Boolean): DeviceKey {
             val alias = PREFIX + UUID.randomUUID()
             KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {
                 initialize(
                     KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
                         .setAlgorithmParameterSpec(ECGenParameterSpec("secp384r1"))
-                        // NONE for a WebView that hands over the digest already made.
+                        // NONE for a WebView that hands over the digest already made, and for the
+                        // bundled Conscrypt, whose TLS client signature is NONEwithECDSA over the
+                        // digest BoringSSL made (CryptoUpcalls): so the watch's key needs it too.
                         .setDigests(KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_NONE)
+                        .setUnlockedDeviceRequired(unlockedOnly)
                         .build(),
                 )
                 generateKeyPair()

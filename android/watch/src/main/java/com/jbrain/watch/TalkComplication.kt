@@ -15,7 +15,7 @@ import androidx.wear.watchface.complications.data.SmallImageType
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 
-/** The JBrain logo on the watch face: one tap opens the talk. It shows nothing that changes, so the
+/** The JBrain logo on the watch face: one tap opens the talk and starts it ([Launch]). It shows nothing that changes, so the
  * watch face never has to ask again. */
 class TalkComplication : SuspendingComplicationDataSourceService() {
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? = data(request.complicationType)
@@ -28,7 +28,10 @@ class TalkComplication : SuspendingComplicationDataSourceService() {
         val tap = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, MainActivity::class.java)
+                .setAction(Launch.ACTION)
+                .putExtra(Launch.EXTRA, WatchBox.of(this).launchToken)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return when (type) {

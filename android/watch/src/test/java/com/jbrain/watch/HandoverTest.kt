@@ -46,4 +46,26 @@ class HandoverTest {
         assertTrue(phone.contains("content://\$WATCH_PACKAGE.handover/qr"))
         assertTrue(phone.contains("WATCH_PACKAGE = \"com.jbrain.watch\""))
     }
+
+    @Test
+    fun `a code outlives the box's window and is then deleted`() {
+        val dir = java.nio.file.Files.createTempDirectory("handover").toFile()
+        try {
+            val file = Handover.file(dir).apply { writeText(qr) }
+            val now = file.lastModified()
+            assertEquals(file, Handover.live(dir, now + Handover.LIFETIME_MS))
+            assertNull(Handover.live(dir, now + Handover.LIFETIME_MS + 1))
+            assertTrue(!file.exists())
+            assertNull(Handover.live(dir, now))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a file from the future is no fresher`() {
+        assertTrue(Handover.stale(modifiedMs = 10_000, nowMs = 0))
+        assertTrue(!Handover.stale(modifiedMs = 0, nowMs = 0))
+    }
 }
+
