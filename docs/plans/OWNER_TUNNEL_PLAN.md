@@ -1,6 +1,6 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A✅ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** S0✅ A✅ E◻️ F◻️
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
 flavor of the old, pairing codes may be shown on a TV, and `:8443` is published on the LAN for
@@ -130,35 +130,38 @@ downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 doe
   other site.
 - The api trusts both headers only when the TCP peer is the `proxy` container (the rule
   `api/client_ip.py` applies to `X-Real-IP`).
-- **Real client address:** every tunneled request reaches Caddy from the api's gateway, so
-  `X-Real-IP` would be the api for all of them and every per-client limit one bucket. The
-  gateway writes a PROXY-protocol v2 header with the outer `client_ip()`, to a listener of its
-  own that is not published. Never to `:8443`, which is on the LAN, where any device could
-  forge one (`ANDROID_APP_PLAN.md`, item 3).
+- **Client address:** every tunneled request reaches Caddy from the api's gateway, so
+  `X-Real-IP` is the api for all of them (§3.3). `:8443` never accepts a PROXY header: it is on
+  the LAN, where any device could forge one.
 - CI renders the full Caddyfile from each entrypoint script and runs `caddy validate`, and a
   test against real Caddy (a testcontainer beside Postgres) proves a client-sent
   `X-JBrain-Ingress`/`X-JBrain-Device` never reaches the api on any site.
 
-### 3.3 The tunnel gateway (api)
+### 3.3 The tunnel gateway (api). Built.
 
-`GET /api/owner-tunnel` (WebSocket), routed by the existing `/api/*` handler on every site.
+`GET /api/owner-tunnel` (WebSocket, `api/owner_tunnel.py`), on the public site only.
 Caddy, not the api, terminates the inner TLS: the SPA is served by Caddy's `file_server`, and
 ending TLS in the api would mean in-process TLS, re-dispatch and static serving on one loop.
 
-- **Outer auth, anti-relay only.** The server sends a fresh nonce (short expiry, single use);
-  the app signs it with its device key; the api checks the key against `owner_devices`. An
-  unknown caller is closed before any byte is pumped, so the internet cannot use the box as a
-  relay. This is not a confidentiality boundary: after a genuine device authenticates,
-  Cloudflare could inject bytes into the stream, which only reach `:8443`'s TLS handshake.
-- **Byte pump** to the gateway's own listener on the proxy, one WebSocket per proxied connection (HTTP/2 keeps them few),
-  awaiting drain in both directions, keepalive pings well under Cloudflare's ~100 s WebSocket
-  idle cutoff, bounded per device.
-- **Revocation kicks live tunnels at once** through an in-process registry like
-  `panel_ws.disconnect`, plus the `ws_reauth` tick.
+- **Outer auth, anti-relay only.** The server sends a fresh nonce; the app answers with its public
+  key and a signature over a label and that nonce; the api checks the key against
+  `owner_devices`. An unknown, pending or removed phone is closed before any byte is pumped, so the
+  internet cannot use the box as a relay. This is not a confidentiality boundary: after a genuine
+  device authenticates, Cloudflare could inject bytes into the stream, which only reach
+  `:8443`'s TLS handshake.
+- **Byte pump** to the proxy's `:8443`, one WebSocket per proxied connection (HTTP/2 keeps them few),
+  awaiting drain in both directions, 96 at once per phone, new ones limited per client address.
+  uvicorn's pings keep it under Cloudflare's ~100 s idle cutoff, and the app pings after 45 s of silence.
+- **No PROXY header, so no listener of its own.** An earlier draft passed the phone's outer address on
+  that way. Without it Caddy sees the api's address, which is on a container network: `from_home`
+  refuses it, and there is nothing to forge. The cost is that phones away from home share one
+  per-address limit bucket on the owner site, where every caller is a phone the owner let in.
+- **Revocation kicks live tunnels at once** through the device guard's registry (`guard.watching`),
+  plus a periodic re-check.
 - **Load:** the api runs one uvicorn worker, and each owner request now crosses its loop twice
-  (gateway, then api). S0 and B measure throughput on uploads and exports; if it hurts, the pump
-  moves to its own small container with the same auth.
-- Counters and errors are visible through the debug API.
+  (gateway, then api). In the test the pump carries 24 MB each way whole; on a development machine 50 MB
+  each way took under half a second, far past a phone's uplink, so it stays in the api.
+- Each pipe's bytes and length, and a site that would not answer, are in the api's log (`owner_tunnel.*`).
 
 ### 3.4 Device identity and sessions (api)
 
@@ -394,8 +397,7 @@ cookie).
   fallback; the Gmail redirect, debug-token payload, external-LLM URL, JShare links and the
   QR use it, and the PWA's share builders use `publicOrigin()`). The box backup and restore
   carry both CAs (§3.1), which closes the wave.
-- **B — box: the tunnel gateway (moved to `ANDROID_APP_PLAN.md`).** §3.3 with nonce auth, drain and keepalive, the kick
-  registry, limits, debug-API counters, a throughput check. Tests with a fake device key
+- **B — box: the tunnel gateway ✅ (as wave T of `ANDROID_APP_PLAN.md`).** §3.3, tested with a device key
   against real Caddy.
 - **C — Android: owner flavor, tunnel service, trust, release signing (moved to `ANDROID_APP_PLAN.md`).** Everything in §3.6.
   JVM tests for the reverse-bypass rule, the proxy's host gate and credential, the QR payload,
@@ -452,8 +454,7 @@ home subnet and the retirement toggle (#10).
 - ~~StrongBox handshake latency on the owner's phone.~~ StrongBox present; 67 ms per client-cert
   handshake (S0). Superseded by the move to P-384 (§3.1): the key now lives in the TEE, whose
   handshake latency Wave C measures.
-- Is the single uvicorn worker enough for the doubled hop, or does the pump get its own
-  container?
+- ~~Is the single uvicorn worker enough for the doubled hop?~~ Yes (§3.3).
 
 ## 9. Review record
 

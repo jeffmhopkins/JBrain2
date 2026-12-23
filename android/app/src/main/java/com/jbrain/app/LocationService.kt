@@ -166,7 +166,7 @@ class LocationService : Service() {
         work.execute { queue.enqueue(report) }
         val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time)
         if (wanted != listening) listen(wanted)
-        // Away from home each try costs a lookup and a timeout, so a fix waits out the backoff too.
+        // With the box out of reach each try costs a lookup and a timeout, so a fix waits out the backoff too.
         if (now >= nextFlushAtMs) flushNow()
     }
 

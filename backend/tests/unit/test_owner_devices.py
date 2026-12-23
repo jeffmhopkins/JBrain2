@@ -741,4 +741,10 @@ def test_the_app_learns_where_to_dial_the_box_at_home(
     path = "/api/owner-devices/home-address"
     assert client.get(path).status_code == 401
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
-    assert client.get(path).json() == {"address": "192.168.4.2"}
+    assert client.get(path).json() == {"address": "192.168.4.2", "public_url": None}
+    # And where to find it from outside: the domain it was installed under, or the owner's own.
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.public_domain = "brain.example"
+    assert client.get(path).json()["public_url"] == "https://brain.example"
+    settings.public_base_url = "https://other.example"
+    assert client.get(path).json()["public_url"] == "https://other.example"

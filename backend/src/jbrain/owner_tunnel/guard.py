@@ -20,6 +20,7 @@ tunnel, and refusing it at this one sink covers routes added later too.
 
 import asyncio
 import contextlib
+from collections.abc import Iterator
 from typing import Any, cast
 
 from starlette.requests import HTTPConnection
@@ -53,6 +54,20 @@ def kick_device(app: Any, device_id: str) -> None:
     """Re-check now every request this process is serving for the phone `device_id`."""
     for woken in list(_watchers(app).get(device_id, ())):
         woken.set()
+
+
+@contextlib.contextmanager
+def watching(app: Any, device_id: str) -> Iterator[asyncio.Event]:
+    """An event `kick_device` sets for as long as this is held."""
+    woken = asyncio.Event()
+    peers = _watchers(app).setdefault(device_id, set())
+    peers.add(woken)
+    try:
+        yield woken
+    finally:
+        peers.discard(woken)
+        if not peers and _watchers(app).get(device_id) is peers:
+            del _watchers(app)[device_id]
 
 
 def _passes(device: OwnerDeviceInfo | None) -> bool:
@@ -146,44 +161,41 @@ class OwnerDeviceGuard:
             closed = closed or message["type"] == "websocket.close"
             await send(message)
 
-        woken = asyncio.Event()
-        peers = _watchers(app).setdefault(device.id, set())
-        peers.add(woken)
-        task = asyncio.ensure_future(self.app(scope, receive, tracked))
-        failures = 0
-        try:
-            while True:
-                wake = asyncio.ensure_future(woken.wait())
-                await asyncio.wait({task, wake}, timeout=interval, return_when="FIRST_COMPLETED")
-                wake.cancel()
-                if task.done():
-                    break
-                woken.clear()
-                try:
-                    enrolled = _passes(await repo.touch_active(key, OWNER_INGRESS))
-                    failures = 0
-                except Exception:
-                    # A DB blip must not cut the owner off; a check that keeps failing must.
-                    failures += 1
-                    enrolled = failures < MAX_CHECK_FAILURES
-                if enrolled:
-                    continue
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-                if not started:
-                    await _refuse(scope, send)
-                elif scope["type"] == "websocket" and not closed:
-                    await send({"type": "websocket.close", "code": 4403, "reason": ""})
-                # An HTTP response already under way is cut short: the server closes the
-                # connection when the app returns without finishing it.
-                return
-            await task
-        finally:
-            if not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-            peers.discard(woken)
-            if not peers:
-                _watchers(app).pop(device.id, None)
+        with watching(app, device.id) as woken:
+            task = asyncio.ensure_future(self.app(scope, receive, tracked))
+            failures = 0
+            try:
+                while True:
+                    wake = asyncio.ensure_future(woken.wait())
+                    await asyncio.wait(
+                        {task, wake}, timeout=interval, return_when="FIRST_COMPLETED"
+                    )
+                    wake.cancel()
+                    if task.done():
+                        break
+                    woken.clear()
+                    try:
+                        enrolled = _passes(await repo.touch_active(key, OWNER_INGRESS))
+                        failures = 0
+                    except Exception:
+                        # A DB blip must not cut the owner off; a check that keeps failing must.
+                        failures += 1
+                        enrolled = failures < MAX_CHECK_FAILURES
+                    if enrolled:
+                        continue
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+                    if not started:
+                        await _refuse(scope, send)
+                    elif scope["type"] == "websocket" and not closed:
+                        await send({"type": "websocket.close", "code": 4403, "reason": ""})
+                    # An HTTP response already under way is cut short: the server closes the
+                    # connection when the app returns without finishing it.
+                    return
+                await task
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task

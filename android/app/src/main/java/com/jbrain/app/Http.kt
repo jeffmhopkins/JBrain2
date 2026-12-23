@@ -67,7 +67,7 @@ object Http {
         return read
     }
 
-    private fun line(input: InputStream): String {
+    internal fun line(input: InputStream): String {
         val out = ByteArrayOutputStream()
         while (true) {
             val b = input.read()

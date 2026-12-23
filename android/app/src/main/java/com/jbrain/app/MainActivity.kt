@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
                 val result = runCatching {
                     val key = DeviceKey.create()
                     val (paired, cert) = BoxClient.pair(BoxClient(), qr, key, Build.MODEL, app.ownerCa)
-                    pairing.save(paired, cert, key, java.net.URI(qr.lan).host)
+                    pairing.save(paired, cert, key, java.net.URI(qr.lan).host, qr.away)
                 }
                 runOnUiThread { if (!isDestroyed) paired(text, result.exceptionOrNull()) }
             }
@@ -306,12 +306,14 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also { box = it }
 
-    override fun started(answer: StartPage.Answer, homeAddress: String?) {
+    override fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?) {
         if (homeAddress != null && homeAddress != pairing.homeAddress) {
             pairing.homeAddress = homeAddress
             // The page would otherwise stay on the connection that asked, which may be over IPv6.
+            app.path.reset()
             app.proxy.hangUp()
         }
+        if (awayUrl != null) pairing.awayUrl = awayUrl
         when (answer) {
             StartPage.Answer.IN -> {
                 pairing.confirmed = true
@@ -353,14 +355,12 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             askAgainSoon()
             return
         }
-        // It may be another machine's by now, which would keep the box's other addresses untried.
-        pairing.homeAddress = null
         closePage()
         if (networkRefused()) return showNetworkRefused { signIn() }
         show(
             screens.message(
                 R.string.unreachable_title,
-                R.string.lost_body,
+                if (pairing.awayUrl == null) R.string.lost_home else R.string.lost_body,
                 Screens.Action(R.string.retry) { signIn() },
                 Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
             ),

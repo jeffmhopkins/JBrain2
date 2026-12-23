@@ -80,6 +80,25 @@ class BoxProxyTest {
     }
 
     @Test
+    fun `moving to another road waits for what is under way`() {
+        ask("CONNECT box.test:443 HTTP/1.1").use { busy ->
+            line(busy)
+            ask("CONNECT box.test:443 HTTP/1.1").use { idle ->
+                line(idle)
+                proxy.moveOver(quietMs = 400)
+                val until = System.nanoTime() + 1_200_000_000
+                while (System.nanoTime() < until) {
+                    busy.getOutputStream().write(1)
+                    assertEquals(1, busy.getInputStream().read())
+                    Thread.sleep(50)
+                }
+                assertEquals(-1, idle.getInputStream().read())
+            }
+            assertEquals(-1, busy.getInputStream().read())
+        }
+    }
+
+    @Test
     fun `another app on the phone gets nowhere`() {
         for (password in listOf(null, "", "guess")) {
             ask("CONNECT box.test:443 HTTP/1.1", password).use { s ->

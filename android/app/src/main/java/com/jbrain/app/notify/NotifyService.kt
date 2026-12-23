@@ -43,7 +43,7 @@ class NotifyService : Service() {
         }
         val alarms = Alarms.of(this)
         listener = Listener(
-            BoxLink(app.home::dial, app::identity, app.ownerCa),
+            BoxLink({ app.path.dial() }, app::identity, app.ownerCa),
             PrefsMark(this, app.pairing.keyAlias.orEmpty()),
             post = { Channels.post(this, it) },
             session = app.box,
