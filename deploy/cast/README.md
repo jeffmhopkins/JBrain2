@@ -19,7 +19,13 @@ A YouTube video is the one cast the box does not serve (`POST /tvs/<id>/youtube`
 id alone): the TV's own YouTube app plays it, live streams included, launched through
 PyChromecast's `YouTubeController` and YouTube's lounge API, so this sidecar reaches youtube.com.
 Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
-on the screen. Every cast first asks the TV for its status and waits up to 3 s for the answer.
+on the screen. A cast opens its app (the Default Media Receiver, or YouTube) and waits up to
+10 s for it to say it speaks what the cast needs before sending anything. Measured
+2026-12-22 on the Parents set waking from off, each app was first reported up with only the
+Cast framework's namespaces. The load sent at once failed, and the TV closed the app half a
+second after it opened: the first cast failed and the second, to a warm app, worked. The TV
+shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
+Every cast also first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.
 So a TV that doesn't answer is reconnected and waited on for up to 12 s, outside the TV's

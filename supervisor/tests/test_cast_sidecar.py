@@ -388,6 +388,12 @@ def test_stop_names_the_cast() -> None:
     assert _route("POST", f"/tvs/{TV}/stop", body=b"{}")[0] == 400
 
 
+_SPEAKS = {
+    tvs.APP_MEDIA_RECEIVER: tvs.MEDIA_NAMESPACE,
+    tvs.APP_YOUTUBE: tvs.YOUTUBE_NAMESPACE,
+}
+
+
 class FakeReceiver:
     """pychromecast's receiver controller, as far as asking for a status goes: a TV
     that answers calls back at once; one whose connection is dead never does."""
@@ -424,8 +430,32 @@ class FakeCc:
         self.media_controller.play_media = self._play
         self.receiver = FakeReceiver()
         self.socket_client = SimpleNamespace(
-            receiver_controller=self.receiver, _force_recon=False
+            receiver_controller=self.receiver, _force_recon=False, app_namespaces=[]
         )
+        #: How many asks for a status an app takes to list its own namespace.
+        self.ready_after = 0
+
+    def start_app(self, app_id: str, timeout: float) -> None:
+        # As pychromecast does without force_launch: an app already up is left be.
+        if self.status.app_id != app_id:
+            self.status.app_id = app_id
+            self.media_controller.status.player_state = None
+            self.socket_client.app_namespaces = ["urn:x-cast:com.google.cast.cac"]
+            pending = self.ready_after
+            ask = self.receiver.update_status
+
+            def later(callback_function: Any) -> None:
+                nonlocal pending
+                if pending:
+                    pending -= 1
+                if not pending:
+                    self.socket_client.app_namespaces = [_SPEAKS[app_id]]
+                ask(callback_function)
+
+            if pending:
+                self.receiver.update_status = later
+            else:
+                self.socket_client.app_namespaces = [_SPEAKS[app_id]]
 
     def _play(self, url: str, _mime: str, title: str, **kw: Any) -> None:
         self.played.append((url, title))
@@ -885,13 +915,6 @@ def _youtube_fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
     cc.register_handler = cc.handlers.append
     cc.socket_client.unregister_handler = cc.handlers.remove
 
-    def start_app(app_id: str, timeout: float) -> None:
-        # As pychromecast does without force_launch: an app already up is left be.
-        if cc.status.app_id != app_id:
-            cc.status.app_id = app_id
-            cc.media_controller.status.player_state = None
-
-    cc.start_app = start_app
     FakeYouTube.cc, FakeYouTube.fail = cc, False
     return fleet, cc
 
@@ -1689,3 +1712,115 @@ def test_a_tv_turned_off_after_an_idle_cast_is_never_woken_again(
 
     fleet, cc = _ended(monkeypatch, off, off)
     assert len(cc.played) == 1 and "notice_resent" not in _events(fleet)
+
+
+def _quick_apps(monkeypatch: pytest.MonkeyPatch) -> None:
+    _quick_reconnect(monkeypatch)
+    monkeypatch.setattr(tvs, "APP_READY_S", 0.2)
+    monkeypatch.setattr(tvs, "APP_READY_POLL_S", 0.0)
+
+
+def test_a_cast_waits_for_a_waking_receiver_to_list_its_media_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Measured on the Parents set waking from off: the receiver is reported up before
+    it speaks media, and a load sent then made the TV close it half a second later."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    cc.status.app_id = None
+    cc.ready_after = 2
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert [u for u, _ in cc.played] == ["http://x/1.png"]
+    assert "app_ready_after_wait" in _events(fleet)
+
+
+def test_a_receiver_that_never_speaks_media_is_closed_not_left_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    cc.status.app_id = None
+    cc.ready_after = 10**6
+    with pytest.raises(tvs.AppNotReady):
+        fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert cc.played == [] and cc.quits == 1
+    assert {"app_not_ready", "receiver_closed"} <= set(_events(fleet))
+    assert fleet._get(TV).casting is None
+
+
+def test_youtube_waits_for_its_app_to_speak_youtube_before_the_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failed first cast to the Parents TV, 2026-12-22: UnsupportedNamespace."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    cc.ready_after = 2
+    fleet.youtube(TV, "abcdefghijk", 600)
+    assert cc.media_controller.status.content_id == "abcdefghijk"
+
+
+def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:
+    import importlib
+
+    lounge = importlib.import_module("casttube.YouTubeSession")
+    assert lounge.BIND_DATA["name"] == "JBrain"
+
+
+def test_a_cast_seen_in_the_player_counts_as_opened() -> None:
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("c1", "http://x/1.png", tvs.APP_MEDIA_RECEIVER)
+    cc.media_controller.status.content_id = "http://x/1.png"
+    tvs._Listen(lambda: None, tv).new_media_status(cc.media_controller.status)
+    assert tv.opened == "c1"
+
+
+def test_only_a_live_connection_going_down_reads_as_a_fresh_drop() -> None:
+    """pychromecast retries a TV gone for hours forever, each try reporting a failure:
+    none of those may make a cast wait on it."""
+    fleet, _ = _fleet_with_tv()
+    tv = fleet._get(TV)
+    listen = tvs._Listen(lambda: None, tv)
+    tv.connected = False
+    for status in ("CONNECTING", "FAILED", "CONNECTING", "FAILED"):
+        listen.new_connection_status(SimpleNamespace(status=status))
+    assert tv.lost_at is None
+    listen.new_connection_status(SimpleNamespace(status="CONNECTED"))
+    listen.new_connection_status(SimpleNamespace(status="LOST"))
+    assert tv.lost_at is not None
+
+
+def test_a_second_cast_while_the_first_still_loads_is_refused_not_swapped_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    answer = cc.receiver.update_status
+
+    def meanwhile(callback_function: Any) -> None:
+        # Another cast went up while this one asked the TV, not yet seen open.
+        tv.casting = ("other", "http://x/0.png", tvs.APP_MEDIA_RECEIVER)
+        answer(callback_function)
+
+    cc.receiver.update_status = meanwhile
+    with pytest.raises(gate.Refused) as refused:
+        fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert refused.value.why == "another cast is starting"
+    assert tv.casting[0] == "other" and cc.played == []
+
+
+def test_a_stop_that_came_while_the_cast_loaded_takes_it_down_at_the_next_look(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, cc = _fleet_with_tv()
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    # The stop found nothing up: the receiver was still opening.
+    fleet._get(TV).stopped.append(out["cast_id"])
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: _shown(cc))
+    timers[0]["target"](*timers[0]["args"])
+    assert cc.quits == 1 and len(cc.played) == 1

@@ -25,11 +25,15 @@ log = structlog.get_logger()
 
 #: A clip of hundreds of megabytes crosses to the sidecar in one request.
 CLIP_UPLOAD_TIMEOUT_S = 180.0
-#: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
-#: before it answers, and an off TV first has to wake.
-YOUTUBE_TIMEOUT_S = 90.0
-#: go2rtc answers a stream's first playlist only once it holds a segment, a few seconds in.
-LIVE_TIMEOUT_S = 30.0
+#: The sidecar launches the TV's YouTube app (up to 45 s from off), waits for it to speak
+#: YouTube, and hands it the video over YouTube's lounge API before it answers, after the
+#: same connection check as any cast.
+YOUTUBE_TIMEOUT_S = 120.0
+#: A live cast opens the receiver like a still does.
+LIVE_TIMEOUT_S = CAST_TIMEOUT_S
+#: A take-down waits on the TV's lock, which a YouTube launch holds up to 45 s
+#: (deploy/cast/tvs.py YOUTUBE_LAUNCH_S).
+STOP_TIMEOUT_S = 60.0
 #: Said for a TV the sidecar can't see (a 404, or missing from its list).
 NOT_ON_NETWORK = "not on the network"
 
@@ -141,8 +145,7 @@ class Screens:
                 "POST",
                 f"/tvs/{tv_id}/stop",
                 json={"cast_id": cast_id},
-                # It may wait on a cast to that TV still reconnecting.
-                timeout_s=CAST_TIMEOUT_S,
+                timeout_s=STOP_TIMEOUT_S,
             )
         except HTTPException as exc:
             # The status alone: never what was cast.

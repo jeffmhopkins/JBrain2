@@ -71,7 +71,7 @@ async def test_a_take_down_says_whether_it_stopped_and_never_raises() -> None:
     assert await S.Screens(_Sidecar(HTTPException(503, "down"))).stop(TV, "c1") is False
 
 
-async def test_a_take_down_may_wait_on_a_reconnect_like_a_cast() -> None:
+async def test_a_take_down_may_wait_out_a_youtube_launch_on_that_tv() -> None:
     side = _Sidecar({"stopped": True})
     await S.Screens(side).stop(TV, "c1")
-    assert side.calls[0]["timeout_s"] == CAST_TIMEOUT_S
+    assert side.calls[0]["timeout_s"] == S.STOP_TIMEOUT_S
