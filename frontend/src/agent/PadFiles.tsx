@@ -8,7 +8,7 @@
 //
 // The desk (docs/archive/BUILDER_AGENTS_PLAN.md B1) is the part of the pad jerv's helpers reach:
 // files named `desk/<name>`, each saved by jerv or by one helper. They list under their own
-// heading with who saved each, and the crew's Desk button opens the same files in a sheet.
+// heading with who saved each, and the crew's desk row opens the same files in a sheet.
 //
 // SAFETY: the text is the model's, so it reaches the DOM only as text, through the same
 // hast-to-React walk the chat's code blocks use (`codeBlock.tsx`), never innerHTML.
@@ -140,13 +140,15 @@ export function PadShelf({
   );
 }
 
-/** The desk in a sheet, from the crew's Desk button: every file the crew passes around, who
- * saved it, its size and version; a tap reads one, with its versions. */
+/** The desk in a sheet, from the crew's desk row: every file the crew passes around, who
+ * saved it, its size and version; a tap reads one, with its versions. `initial` opens on
+ * one file (the row's newest), **‹ Desk** still returning to the list. */
 export function DeskSheet({
   sessionId,
   files,
   labels,
   stamp = 0,
+  initial = null,
   onChanged,
   onClose,
 }: {
@@ -154,10 +156,11 @@ export function DeskSheet({
   files: readonly PadFile[];
   labels?: ReadonlyMap<string, string> | undefined;
   stamp?: number;
+  initial?: string | null;
   onChanged?: (() => void) | undefined;
   onClose: () => void;
 }): ReactNode {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(initial);
   const desk = files.filter((f) => isDesk(f.name));
   const total = desk.reduce((n, f) => n + f.size, 0);
   return (

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import {
@@ -8,6 +8,7 @@ import {
   isCrewFan,
   laneFile,
   laneLine,
+  shortAgo,
 } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -144,16 +145,16 @@ describe("HelperLanes", () => {
 
 describe("the crew's desk", () => {
   afterEach(() => vi.restoreAllMocks());
-  const desk = (name: string, author: string) => ({
+  const desk = (name: string, author: string, updated_at = "2026-12-21T05:00:00Z") => ({
     name,
     size: 1200,
     lines: 3,
     version: 1,
-    updated_at: "2026-12-21T05:00:00Z",
+    updated_at,
     author,
   });
 
-  it("shows no Desk button until something is on the desk", async () => {
+  it("shows no desk row until something is on the desk", async () => {
     const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("notes.md", "jerv")]);
     render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
     await waitFor(() => expect(list).toHaveBeenCalledWith("chat1"));
@@ -167,6 +168,38 @@ describe("the crew's desk", () => {
     await screen.findByRole("button", { name: "Desk, 1 file" });
     rerender(<HelperLanes fan={kids} running chatId="chat1" deskMoved={1} />);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("rows the newest desk file with who saved it, and +N for the rest", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      desk("desk/brief.md", "jerv", "2026-12-21T05:00:00Z"),
+      desk("desk/specs.csv", "helper:a", "2026-12-21T05:09:00Z"),
+      desk("desk/old.md", "jerv", "2026-12-21T04:00:00Z"),
+    ]);
+    vi.spyOn(api, "padVersions").mockResolvedValue([desk("desk/specs.csv", "helper:a")]);
+    const read = vi
+      .spyOn(api, "readPad")
+      .mockResolvedValue({ name: "desk/specs.csv", version: 1, content: "bike,torque\n" });
+    render(
+      <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
+    );
+    const row = await screen.findByRole("button", { name: "Desk: specs.csv, by Specs. Read it" });
+    expect(row.textContent).toContain("Specs · ");
+    expect(screen.getByRole("button", { name: "Desk, 3 files" }).textContent).toBe("+2 ›");
+    // The newest opens straight in the sheet, which can still go back to the whole desk.
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "‹ Desk" }));
+    expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
+  });
+
+  it("shows only a chevron to the sheet when one file is on the desk", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
+    render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
+    expect((await screen.findByRole("button", { name: "Desk, 1 file" })).textContent).toBe("›");
+    expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -188,10 +221,19 @@ describe("the crew's desk", () => {
     expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
     // jerv's own pad files never show on the desk.
     expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("specs.csv"));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Desk" })).getByText("specs.csv"));
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
     );
+  });
+
+  it("ages a file in a few characters", () => {
+    const now = Date.parse("2026-12-21T12:00:00Z");
+    expect(shortAgo("2026-12-21T11:59:40Z", now)).toBe("now");
+    expect(shortAgo("2026-12-21T11:56:00Z", now)).toBe("4m");
+    expect(shortAgo("2026-12-21T09:00:00Z", now)).toBe("3h");
+    expect(shortAgo("2026-12-18T12:00:00Z", now)).toBe("3d");
+    expect(shortAgo("not a time", now)).toBe("now");
   });
 });
 

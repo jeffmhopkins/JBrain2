@@ -4899,9 +4899,12 @@ by part of a pixel while a reply streams. It lets go when the reader scrolls bac
 marker or lanes, or once the last helper ends, leaving the marker in the answer as it was.
 
 **The crew's desk** (`archive/BUILDER_AGENTS_PLAN.md` B1, mock 2 of `docs/mocks/builder-agents/`):
-once any file is on the desk (the chat's `desk/` pad files), the lanes gain a **▤ Desk · N**
-pill above them (`.fb-hl-desk`, a 44px tap floor), re-read as a helper stashes and as jerv's own
-desk calls settle. It opens the **Desk** sheet: *N of 16 files · size*, one row a file with who
+once any file is on the desk (the chat's `desk/` pad files), the lanes gain one desk row under
+them (`.fb-hl-desk`, owner's pick B2 of `docs/mocks/desk-display/`, 2026-12-23, in place of an
+earlier floating pill): *DESK ▤ newest-file* in mono, then who saved it and its age in
+`--steel-text` (*Specs · 4m*), then **+N ›** (just **›** for one file) behind a hairline. Both
+halves keep the 44px tap floor. The row is re-read as a helper stashes and as jerv's own desk
+calls settle. The file half opens the **Desk** sheet on that file; **+N ›** opens its list: *N of 16 files · size*, one row a file with who
 saved it (a helper by its lane label, *shared by jerv*, *by you*), lines, size and version, then
 the one-writer rule as a `--text-3` foot. A tap reads the file with its versions (the Artifacts
 panel's file view), **‹ Desk** returning to the list; an open sheet stays while it is read. The

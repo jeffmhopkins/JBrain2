@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { DeskSheet, isDesk, usePadFiles } from "./PadFiles";
+import type { PadFile } from "../api/client";
+import { DESK, DeskSheet, isDesk, savedBy, usePadFiles } from "./PadFiles";
 import { SubagentFan } from "./SubagentFan";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -141,8 +142,19 @@ function deskStamp(children: readonly SubagentChild[]): number {
   return n;
 }
 
-/** The crew's Desk button and its sheet, shown once anything is on the desk. */
-function DeskButton({
+/** A file's age in the row's few characters: "now", "4m", "2h", "3d". */
+export function shortAgo(iso: string, now: number = Date.now()): string {
+  const mins = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (!(mins >= 1)) return "now";
+  if (mins < 60) return `${mins}m`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h`;
+  return `${Math.floor(mins / 1440)}d`;
+}
+
+/** The crew's desk as one row under the lanes (owner's pick B2 of `docs/mocks/desk-display/`,
+ * 2026-12-23, in place of a floating pill): the newest file and who saved it, a tap to read
+ * it, and *+N ›* to the Desk sheet for the rest. Shown once anything is on the desk. */
+function DeskRow({
   chatId,
   crew,
   moved,
@@ -154,32 +166,58 @@ function DeskButton({
   const children = crew;
   const stamp = deskStamp(children) + moved;
   const [files, reread] = usePadFiles(chatId, true, stamp);
-  const [open, setOpen] = useState(false);
+  // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
   const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
   const desk = files.filter((f) => isDesk(f.name));
   // An open sheet stays while it is read, even once its last file is deleted from it.
-  if (desk.length === 0 && !open) return null;
+  if (desk.length === 0 && open === undefined) return null;
+  // ISO stamps from one clock sort as text; the pad lists by name, so the newest is picked here.
+  const newest = desk.reduce<PadFile | undefined>(
+    (best, f) => (!best || f.updated_at > best.updated_at ? f : best),
+    undefined,
+  );
+  const rest = desk.length - 1;
   return (
-    <div className="fb-hl-head">
-      <button
-        type="button"
-        className="fb-hl-desk"
-        onClick={() => setOpen(true)}
-        aria-label={`Desk, ${desk.length} file${desk.length === 1 ? "" : "s"}`}
-      >
-        <span className="fb-hl-desk-ic" aria-hidden="true">
-          ▤
-        </span>{" "}
-        Desk · {desk.length}
-      </button>
-      {open && (
+    <div className="fb-hl-desk">
+      {newest && (
+        <>
+          <button
+            type="button"
+            className="fb-hl-desk-new"
+            onClick={() => setOpen(newest.name)}
+            aria-label={`Desk: ${newest.name.slice(DESK.length)}, ${savedBy(newest.author, labels)}. Read it`}
+          >
+            <span className="fb-hl-desk-lbl" aria-hidden="true">
+              Desk
+            </span>
+            <span className="fb-hl-desk-ic" aria-hidden="true">
+              ▤
+            </span>
+            <span className="fb-hl-desk-nm">{newest.name.slice(DESK.length)}</span>
+            <span className="fb-hl-desk-by" aria-hidden="true">
+              {savedBy(newest.author, labels).replace(/^by /, "")} · {shortAgo(newest.updated_at)}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="fb-hl-desk-all"
+            onClick={() => setOpen(null)}
+            aria-label={`Desk, ${desk.length} file${desk.length === 1 ? "" : "s"}`}
+          >
+            {rest > 0 ? `+${rest} ›` : "›"}
+          </button>
+        </>
+      )}
+      {open !== undefined && (
         <DeskSheet
           sessionId={chatId}
           files={files}
           labels={labels}
           stamp={stamp}
+          initial={open}
           onChanged={reread}
-          onClose={() => setOpen(false)}
+          onClose={() => setOpen(undefined)}
         />
       )}
     </div>
@@ -341,7 +379,7 @@ export function HelperLanes({
   running: boolean;
   onStop?: (() => void) | undefined;
   onOpen?: ((sessionId: string) => void) | undefined;
-  /** jerv's chat, whose pad holds the desk the crew shares; absent, no Desk button. */
+  /** jerv's chat, whose pad holds the desk the crew shares; absent, no desk row. */
   chatId?: string | undefined;
   /** How many of jerv's own pad and desk calls this turn has settled: the desk is read
    * again when jerv shares, hands over or deletes a file, not only when a helper stashes. */
@@ -362,7 +400,6 @@ export function HelperLanes({
   const live = children.filter((c) => c.status === "running").length;
   return (
     <section className="fb-hl" id={anchor} aria-label="Helpers">
-      {chatId && <DeskButton chatId={chatId} crew={children} moved={deskMoved} />}
       <output className="fb-hl-sr">
         {live > 0
           ? `${live} helper${live === 1 ? "" : "s"} running`
@@ -402,6 +439,7 @@ export function HelperLanes({
           );
         })}
       </div>
+      {chatId && <DeskRow chatId={chatId} crew={children} moved={deskMoved} />}
     </section>
   );
 }
