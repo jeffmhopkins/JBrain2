@@ -59,8 +59,9 @@ class Tunnel(
     /** A pipe whose other end is the box's owner site. */
     fun dial(): Pipe {
         val uri = URI(origin)
-        val line = connect(uri.host, if (uri.port == -1) 443 else uri.port)
+        var line: Socket? = null
         try {
+            line = connect(uri.host, if (uri.port == -1) 443 else uri.port)
             line.soTimeout = GREET_MS
             val input = BufferedInputStream(line.getInputStream(), 64 * 1024)
             val ws = greet(line, input, uri.rawAuthority)
@@ -68,7 +69,7 @@ class Tunnel(
             val (caller, ours) = pair()
             return Pipe(caller, listOf(ours, line)).also { carry(ws, ours, it) }
         } catch (e: Exception) {
-            runCatching { line.close() }
+            runCatching { line?.close() }
             throw e as? IOException ?: IOException(e)
         }
     }
@@ -146,8 +147,18 @@ class Tunnel(
         fun origin(text: String): String? {
             val uri = runCatching { URI(text) }.getOrNull() ?: return null
             val plain = uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
-                uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null
+                uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null &&
+                (uri.port == -1 || uri.port in 1..65535)
             return text.takeIf { plain }
+        }
+
+        /** The same from what a person types or pastes: a bare name, or a whole link to the web app. */
+        fun typed(text: String): String? {
+            val link = text.trim().let { if ("://" in it) it else "https://$it" }
+            val uri = runCatching { URI(link) }.getOrNull() ?: return null
+            val host = uri.host?.lowercase()?.takeIf { '.' in it } ?: return null
+            return origin("https://$host" + if (uri.port == -1) "" else ":${uri.port}")
+                .takeIf { uri.scheme.equals("https", true) && uri.rawUserInfo == null }
         }
 
         private fun secure(host: String, port: Int): Socket {

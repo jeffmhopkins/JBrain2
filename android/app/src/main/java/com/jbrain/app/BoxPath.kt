@@ -45,6 +45,7 @@ class BoxPath(
     @Synchronized
     fun reset() {
         search = null
+        refused = false
         // What is open dials nothing by itself, so nothing else would begin the search for it.
         if (pipes.any { it.open }) lan()?.let(::look)
     }

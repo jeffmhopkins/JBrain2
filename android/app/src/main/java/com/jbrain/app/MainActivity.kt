@@ -359,19 +359,29 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         // by now, which would keep the box's other addresses untried.
         if (pairing.awayUrl == null) pairing.homeAddress = null
         closePage()
-        if (networkRefused()) return showNetworkRefused { signIn() }
-        show(
-            screens.message(
-                R.string.unreachable_title,
-                when {
-                    pairing.awayUrl == null -> R.string.lost_home
-                    app.path.refused -> R.string.lost_refused
-                    else -> R.string.lost_body
-                },
-                Screens.Action(R.string.retry) { signIn() },
-                Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
-            ),
-        )
+        // Nothing may take the screen away while an address is being typed on it.
+        main.removeCallbacks(signInAgain)
+        val away = pairing.awayUrl
+        val blocked = networkRefused()
+        val body = when {
+            blocked -> R.string.lost_network
+            away == null -> R.string.lost_home
+            app.path.refused -> R.string.lost_refused
+            else -> R.string.lost_body
+        }
+        val fix = if (blocked) Screens.Action(R.string.settings, quiet = true) { appSettings() }
+        else Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        val known = away?.removePrefix("https://").orEmpty()
+        show(screens.address(R.string.unreachable_title, body, known, R.string.connect, ::goAway, fix))
+    }
+
+    /** Tries the public address the owner typed; left empty, it is one more try at home. */
+    internal fun goAway(text: String) {
+        if (text.isNotBlank()) {
+            pairing.awayUrl = Tunnel.typed(text) ?: return toast(R.string.address_wrong)
+            app.path.reset()
+        }
+        signIn()
     }
 
     private fun networkRefused() = Build.VERSION.SDK_INT >= 37 && !has(Manifest.permission.ACCESS_LOCAL_NETWORK)

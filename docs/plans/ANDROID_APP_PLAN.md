@@ -17,7 +17,7 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - **T (tunnel) ✅** Away from home the app reaches the box through Cloudflare: the gateway of
   `OWNER_TUNNEL_PLAN.md` §3.3 and, in the app, `Tunnel` and `BoxPath` (item 4). It needs nothing set at
   Cloudflare. A phone paired before this learns the box's public address the first time the new app opens at
-  home. Still to see on the real phone: moving between Wi-Fi and mobile data, and the battery.
+  home, or from the owner typing it once when the app can't find the box. Still to see on the real phone: moving between Wi-Fi and mobile data, and the battery.
 - **N (notifications) ✅** In detail in `archive/OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
   per-phone acks, channels and replies, the phone's own alarm system, and the app's side, all
   built. Battery and delay are still to be measured for a week.

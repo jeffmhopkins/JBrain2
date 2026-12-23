@@ -31,7 +31,7 @@ class Pairing(context: Context) {
         get() = prefs.getString("home4", null)
         set(value) = prefs.edit { putString("home4", value) }
 
-    /** The box's public address, for when the phone is away; null until the box has given one. */
+    /** The box's public address, for when the phone is away; null until the box or the owner has given one. */
     var awayUrl: String?
         get() = prefs.getString("away", null)
         set(value) = prefs.edit { putString("away", value) }

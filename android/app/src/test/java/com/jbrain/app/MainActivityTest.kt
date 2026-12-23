@@ -10,6 +10,8 @@ import android.widget.TextView
 import androidx.camera.view.PreviewView
 import androidx.core.content.edit
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,5 +133,24 @@ class MainActivityTest {
         val retry = Screens.Action(R.string.retry) {}
         activity.setContentView(Screens(activity).message(R.string.unreachable_title, R.string.lost_body, retry))
         activity.shows(R.string.unreachable_title, "lost")
+    }
+
+    @Test
+    fun `a paired phone asks for the public address it lacks, and lets one be corrected`() {
+        app.webViewReady = { true }
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open { activity ->
+            app.pairing.confirmed = true
+            activity.lost()
+            activity.shows(R.string.lost_home, "lost-address")
+            activity.goAway("nonsense")
+            assertNull(app.pairing.awayUrl)
+            // The page it opens next needs a WebView no JVM has.
+            runCatching { activity.goAway("box.example") }
+            assertEquals("https://box.example", app.pairing.awayUrl)
+            activity.lost()
+            activity.shows(R.string.lost_body, "lost-typed")
+            assertTrue("box.example" in texts(activity.findViewById(android.R.id.content)))
+        }
     }
 }
