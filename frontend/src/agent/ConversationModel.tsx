@@ -1,5 +1,5 @@
-// The chat's reasoning level, in its panel's Settings tab (long-pressing the omnibox's Research /
-// Full Brain tab opens it there). The model list that sat above it is gone (owner 2026-12-22: a
+// The chat's reasoning level: a row of its panel's Settings tab whose sheet holds the pick
+// (long-pressing the omnibox's Research / Full Brain tab opens the tab). The model list that sat above it is gone (owner 2026-12-22: a
 // chat runs on the default route), so this is the one per-chat pick. It rides every turn of the
 // open chat (useFullBrain's per-session override) and clears on reload; it never changes the
 // global task routing in Settings.
@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { ReasoningEffort } from "../api/client";
 import { api } from "../api/client";
 import { PickOne } from "../components/PickOne";
+import { SettingRow, SettingSheet } from "./SettingRow";
 
 interface Props {
   /** The open chat's current reasoning override, or null when it runs at the route's
@@ -42,6 +43,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
   // The levels the turn's model honors: an engine's model offers its own subset (Qwen4 has
   // two thinking levels), so a level that would run exactly like another is not offered.
   const [levels, setLevels] = useState<ReasoningEffort[]>(EFFORTS);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let stale = false;
@@ -85,11 +87,22 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
     onChooseEffort(level === defaultLevel ? null : level);
   }
 
+  if (!routeReasons) return null;
+  const picked = effort ?? defaultLevel;
   return (
     <>
-      {routeReasons && (
-        <>
-          <p className="cp-sec">Reasoning</p>
+      <SettingRow
+        title="Reasoning"
+        value={EFFORT_LABEL[picked]}
+        changed={picked !== defaultLevel}
+        onOpen={() => setOpen(true)}
+      />
+      {open && (
+        <SettingSheet
+          title="Reasoning"
+          hint="How hard the model thinks in this chat. Only this chat, until the app reloads."
+          onClose={() => setOpen(false)}
+        >
           <PickOne
             label="Reasoning level"
             options={offered.map((e) => ({
@@ -97,14 +110,11 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
               label: EFFORT_LABEL[e],
               sub: e === defaultLevel ? "(default)" : undefined,
             }))}
-            value={effort ?? defaultLevel}
+            value={picked}
             onPick={armEffort}
             repick
           />
-          <p className="cp-note">
-            How hard the model thinks in this chat. Only this chat, until the app reloads.
-          </p>
-        </>
+        </SettingSheet>
       )}
     </>
   );

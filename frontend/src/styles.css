@@ -42001,8 +42001,15 @@ button.lyc-pill {
 
 /* The chat's tabbed left-swipe panel (agent/ChatPanel.tsx; docs/mocks/chat-panel-tabs/): the tab
    row under the bar, and the Settings and Sub agents tabs' grouped rows. */
+/* The tab row ends in a hairline with room under it, so a scrolled tab's content is cut at a
+   clear edge instead of a section heading peeking out half-hidden right under the tabs. */
 .fb-shell .cp-tabs {
   margin: calc(10px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+}
+.fb-shell .cp-tabs + .cp-pane,
+.fb-shell .cp-pane + .cp-pane {
+  border-top: 1px solid var(--border);
+  margin-top: calc(10px * var(--font-scale));
 }
 .fb-shell .cp-pane {
   flex: 1;
@@ -42017,11 +42024,9 @@ button.lyc-pill {
   gap: 0;
 }
 .fb-shell .cp-sec {
-  margin: calc(16px * var(--font-scale)) calc(4px * var(--font-scale)) calc(6px * var(--font-scale));
-  font-size: var(--fs-micro);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  margin: calc(18px * var(--font-scale)) calc(4px * var(--font-scale)) calc(6px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
 }
 .fb-shell .cp-group {
   background: var(--surface);
@@ -42046,6 +42051,101 @@ button.lyc-pill {
 }
 .fb-shell .cp-group > * + * {
   border-top: 1px solid var(--border);
+}
+/* A card whose rows all had nothing to show (no cameras, a route that doesn't reason) and
+   its heading go with it. */
+.fb-shell .cp-group:empty,
+.fb-shell .cp-sec:has(+ .cp-group:empty) {
+  display: none;
+}
+/* One line per setting (agent/SettingRow.tsx): its name, its value, a chevron to its sheet. */
+.fb-shell .cp-line {
+  cursor: pointer;
+}
+.fb-shell .cp-line-t {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+}
+.fb-shell .cp-line-v {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-note);
+  color: var(--text-2);
+}
+.fb-shell .cp-line-v.changed {
+  color: var(--steel-text);
+  font-weight: 600;
+}
+/* The hero card's memory line: the composer meter's figure over a thin bar. */
+.fb-shell .cp-mem {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--font-scale));
+  padding: 0 calc(14px * var(--font-scale)) calc(14px * var(--font-scale));
+}
+.fb-shell .cp-group > .cp-hero + .cp-mem {
+  border-top: 0;
+}
+.fb-shell .cp-mem-l {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(10px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.fb-shell .cp-mem-bar {
+  display: block;
+  height: calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+.fb-shell .cp-mem-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+/* A setting's sheet: its controls, then what the current choice means. */
+.cp-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+  padding-bottom: calc(8px * var(--font-scale));
+}
+.cp-sheet-label {
+  margin: calc(6px * var(--font-scale)) 0 0;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  color: var(--text);
+}
+.cp-sheet-hint {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+/* A switch row in a sheet or a card: one title colour for every row, and no stray bottom
+   margin under its words, so the row's padding is even. */
+.cp-sheet .settings-meta,
+.fb-shell .cp-group .settings-meta {
+  margin: 0;
+}
+.cp-sheet .settings-meta b,
+.fb-shell .cp-group .settings-meta b {
+  color: var(--text);
+  font-weight: 600;
+}
+.fb-shell .cp-sheet > .settings-switch-row {
+  margin: 0;
+  padding: calc(4px * var(--font-scale)) 0;
+}
+.cp-sheet > .plan-mini {
+  align-self: flex-start;
+  min-height: 44px;
 }
 .fb-shell .cp-hero {
   min-height: calc(64px * var(--font-scale));

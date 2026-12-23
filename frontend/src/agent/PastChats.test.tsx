@@ -187,6 +187,11 @@ async function panelTab(name: string): Promise<HTMLElement> {
   return document.querySelector(".panel.right .cp") as HTMLElement;
 }
 
+/** Each setting is one row of the tab; its controls sit in the sheet the row opens. */
+function openRow(tab: HTMLElement, name: RegExp): void {
+  fireEvent.click(within(tab).getByRole("button", { name, hidden: true }));
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
@@ -363,6 +368,7 @@ describe("asking to search past chats", () => {
     b.setChat({ shared: true, past_chats_allowed: false });
     // Anything that reads the session list again, here the searchable switch, brings the news.
     const tab = await panelTab("Settings");
+    openRow(tab, /^Other chats can search this/);
     fireEvent.click(
       within(tab).getByRole("switch", { hidden: true, name: "Future chats can search this one" }),
     );
@@ -377,6 +383,7 @@ describe("asking to search past chats", () => {
     b.setAsk({ answer: "chat", state: "ready" });
     b.setChat({ past_chats_allowed: true });
     const tab = await panelTab("Settings");
+    openRow(tab, /^Other chats can search this/);
     fireEvent.click(
       within(tab).getByRole("switch", { hidden: true, name: "Future chats can search this one" }),
     );
@@ -390,6 +397,7 @@ describe("asking to search past chats", () => {
     b.open();
     await receipt(/Allowed for the rest of this chat/);
     const tab = await panelTab("Settings");
+    openRow(tab, /^Search your past chats/);
     fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
     expect(await within(tab).findByText("the box is restarting")).toBeInTheDocument();
   });
@@ -411,9 +419,10 @@ describe("the chat panel's Settings tab", () => {
       }),
     ).toBeInTheDocument();
     const tab = await panelTab("Settings");
+    openRow(tab, /^Search your past chats/);
     fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
     await waitFor(() =>
-      expect(within(tab).getByText("Asks first", { selector: "output" })).toBeInTheDocument(),
+      expect(within(tab).getByText("Asks first", { selector: ".cp-line-v" })).toBeInTheDocument(),
     );
     expect(b.stop).toHaveBeenCalledWith("s1");
     expect(await receipt(/then stopped/)).toBeInTheDocument();
@@ -424,6 +433,7 @@ describe("the chat panel's Settings tab", () => {
     b.open();
     await screen.findByText("I need your OK first.");
     const tab = await panelTab("Settings");
+    openRow(tab, /^Other chats can search this/);
     const sw = within(tab).getByRole("switch", {
       hidden: true,
       name: "Future chats can search this one",
@@ -441,17 +451,20 @@ describe("the chat panel's Settings tab", () => {
     await screen.findByText("I need your OK first.");
     const tab = await panelTab("Settings");
     expect(
-      within(tab).queryByRole("switch", { hidden: true, name: "Future chats can search this one" }),
+      within(tab).queryByRole("button", { hidden: true, name: /^Other chats can search this/ }),
     ).not.toBeInTheDocument();
-    expect(within(tab).getByText("Jerv searching your past chats")).toBeInTheDocument();
+    expect(within(tab).getByText("Search your past chats")).toBeInTheDocument();
   });
 
   it("says a chat with a public link can't search", async () => {
     box({ chat: { shared: true }, ask: { state: "done" } }).open();
     await screen.findByText("I need your OK first.");
     const tab = await panelTab("Settings");
+    expect(
+      within(tab).getByRole("button", { name: /^Public link/, hidden: true }),
+    ).toHaveTextContent("On");
+    openRow(tab, /^Search your past chats/);
     expect(within(tab).getByText(/Off while this chat has a public link/)).toBeInTheDocument();
-    expect(within(tab).getByRole("button", { name: "Manage", hidden: true })).toBeInTheDocument();
   });
 });
 

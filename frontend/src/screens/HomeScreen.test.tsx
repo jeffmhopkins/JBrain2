@@ -348,7 +348,8 @@ describe("HomeScreen mode scoping", () => {
       ),
     );
     expect(screen.queryByRole("dialog", { name: "Conversation model" })).not.toBeInTheDocument();
-    // No model list; a level picked there shows in the composer.
+    // No model list; a level picked in the Reasoning row's sheet shows in the composer.
+    fireEvent.click(await screen.findByRole("button", { name: /^Reasoning/ }));
     fireEvent.click(await screen.findByRole("button", { name: "High" }));
     expect(screen.queryByText("GPT-OSS 120B")).not.toBeInTheDocument();
     await waitFor(() =>

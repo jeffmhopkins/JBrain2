@@ -30,7 +30,12 @@ function cams(over: Partial<ChatCameras> = {}): ChatCameras {
   };
 }
 
-function setup(state: ChatCameras = cams()) {
+/** The switches sit in the sheet the Cameras row opens. */
+async function openRow() {
+  fireEvent.click(await screen.findByRole("button", { name: /^Cameras/ }));
+}
+
+async function setup(state: ChatCameras = cams()) {
   const load = vi.fn(async () => state);
   const switchCamera = vi.fn(async () => undefined);
   const release = vi.fn(async () => undefined);
@@ -43,12 +48,18 @@ function setup(state: ChatCameras = cams()) {
       now={() => NOW}
     />,
   );
+  await openRow();
   return { load, switchCamera, release };
 }
 
 describe("a chat's cameras", () => {
+  it("says on its row how many cameras skip the ask", async () => {
+    render(<ChatCamerasSection chatId="c" load={async () => cams()} />);
+    expect(await screen.findByRole("button", { name: /^Cameras/ })).toHaveTextContent("1 of 2 on");
+  });
+
   it("shows a switch per camera, by name, and who holds the mic", async () => {
-    setup();
+    await setup();
     const porch = await screen.findByRole("switch", { name: "Camera Porch in this chat" });
     expect(porch).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("switch", { name: "Camera Living room in this chat" })).toHaveAttribute(
@@ -61,14 +72,14 @@ describe("a chat's cameras", () => {
   });
 
   it("switches a camera and reloads", async () => {
-    const { switchCamera, load } = setup();
+    const { switchCamera, load } = await setup();
     fireEvent.click(await screen.findByRole("switch", { name: "Camera Living room in this chat" }));
     await waitFor(() => expect(switchCamera).toHaveBeenCalledWith("chat-1", "l", true));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   });
 
   it("stops this chat holding a camera's mic and speaker", async () => {
-    const { release } = setup();
+    const { release } = await setup();
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Stop this chat using camera Porch's mic and speaker",
@@ -81,10 +92,11 @@ describe("a chat's cameras", () => {
     const { unmount } = render(
       <ChatCamerasSection chatId="c" load={async () => cams({ audio: false })} />,
     );
-    await screen.findByText("Cameras in this chat");
+    await openRow();
+    expect(screen.getByText("Cameras in this chat")).toBeInTheDocument();
     expect(screen.queryByText("Mic and speaker")).toBeNull();
     unmount();
     render(<ChatCamerasSection chatId="c" load={async () => ({ audio: true, cameras: [] })} />);
-    await waitFor(() => expect(screen.queryByText("Cameras in this chat")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Cameras/ })).toBeNull());
   });
 });

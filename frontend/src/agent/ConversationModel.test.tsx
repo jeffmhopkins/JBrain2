@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ConversationModel } from "./ConversationModel";
@@ -20,9 +21,15 @@ vi.mock("../api/client", () => ({
 
 const noop = () => {};
 
+// The level sits in the sheet the Reasoning row opens, so a test opens it first.
+async function renderOpen(ui: ReactElement) {
+  render(ui);
+  fireEvent.click(await screen.findByRole("button", { name: /^Reasoning/ }));
+}
+
 describe("ConversationModel", () => {
   it("lists no models: a chat runs on the default route", async () => {
-    render(<ConversationModel effort={null} onChooseEffort={noop} />);
+    await renderOpen(<ConversationModel effort={null} onChooseEffort={noop} />);
     await screen.findByRole("button", { name: /\(default\)/ });
     expect(screen.queryByText("GPT-OSS 120B")).not.toBeInTheDocument();
     expect(screen.queryByText("Automatic")).not.toBeInTheDocument();
@@ -40,20 +47,21 @@ describe("ConversationModel", () => {
   });
 
   it("marks the route's default level and selects it absent an override", async () => {
-    render(<ConversationModel effort={null} onChooseEffort={noop} />);
+    await renderOpen(<ConversationModel effort={null} onChooseEffort={noop} />);
     await screen.findByRole("button", { name: /\(default\)/ });
 
     // agent.turn's effective effort (medium) carries the "(default)" marker and reads as
     // the pressed pill while no override is set; there is no "Auto" pill.
     expect(screen.queryByRole("button", { name: "Auto" })).not.toBeInTheDocument();
-    const def = screen.getByRole("button", { name: /Medium/ });
+    const pick = screen.getByRole("group", { name: "Reasoning level" });
+    const def = within(pick).getByRole("button", { name: /Medium/ });
     expect(def).toHaveTextContent("(default)");
     expect(def).toHaveAttribute("aria-pressed", "true");
   });
 
   it("sets a reasoning level for the chat", async () => {
     const onChooseEffort = vi.fn();
-    render(<ConversationModel effort={null} onChooseEffort={onChooseEffort} />);
+    await renderOpen(<ConversationModel effort={null} onChooseEffort={onChooseEffort} />);
     await screen.findByRole("button", { name: /\(default\)/ });
 
     fireEvent.click(screen.getByRole("button", { name: "High" }));
@@ -62,7 +70,7 @@ describe("ConversationModel", () => {
 
   it("reflects the active effort and clears it via the (default) pill", async () => {
     const onChooseEffort = vi.fn();
-    render(<ConversationModel effort="high" onChooseEffort={onChooseEffort} />);
+    await renderOpen(<ConversationModel effort="high" onChooseEffort={onChooseEffort} />);
     await screen.findByRole("button", { name: /\(default\)/ });
     // The active override reads as pressed.
     expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
@@ -73,6 +81,13 @@ describe("ConversationModel", () => {
     expect(onChooseEffort).toHaveBeenCalledWith("low");
     fireEvent.click(screen.getByRole("button", { name: /Medium/ }));
     expect(onChooseEffort).toHaveBeenLastCalledWith(null);
+  });
+
+  it("shows the picked level on its row, in the accent when it isn't the default", async () => {
+    render(<ConversationModel effort="high" onChooseEffort={noop} />);
+    const row = await screen.findByRole("button", { name: /^Reasoning/ });
+    expect(row).toHaveTextContent("High");
+    expect(row.querySelector(".cp-line-v")).toHaveClass("changed");
   });
 
   describe("while Gufo serves", () => {
@@ -104,7 +119,7 @@ describe("ConversationModel", () => {
 
     async function markedPill(settings: unknown) {
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
-      render(<ConversationModel effort={null} onChooseEffort={noop} />);
+      await renderOpen(<ConversationModel effort={null} onChooseEffort={noop} />);
       await screen.findByRole("button", { name: /\(default\)/ });
       return screen.getByRole("button", { name: /\(default\)/ });
     }
@@ -141,7 +156,7 @@ describe("ConversationModel", () => {
       const settings = gufoSettings(null, "medium");
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
-      render(<ConversationModel effort="high" onChooseEffort={noop} />);
+      await renderOpen(<ConversationModel effort="high" onChooseEffort={noop} />);
       await screen.findByRole("button", { name: /\(default\)/ });
       expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
     });

@@ -8,6 +8,7 @@ import { ApiError, type ChatReminder, type FutureTaskState, api } from "../api/c
 import { PickOne } from "../components/PickOne";
 import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { CoderAskContext } from "./CoderAskCard";
+import { SettingRow, SettingSheet } from "./SettingRow";
 import { OpenChatContext } from "./openChat";
 import type { AgentSession, FutureTasksPolicy, SessionPolicy } from "./types";
 import type { ViewProps } from "./views/registry";
@@ -614,8 +615,14 @@ const POLICY_HINT: Record<FutureTasksPolicy, string> = {
   never: "Never: jerv can’t book work in this chat. What is booked still runs.",
 };
 
-/** The Settings tab's *Future tasks* section (mock G): this chat's future tasks with cancel, who
- * may book them, and whether they show on Tasks. Shown for jerv chats only. */
+const POLICY_VALUE: Record<FutureTasksPolicy, string> = {
+  yes: "When you ask",
+  ask: "Asks first",
+  never: "Never",
+};
+
+/** The Settings tab's *Future tasks* row (mock G): its sheet holds this chat's future tasks with
+ * cancel, who may book them, and whether they show on Tasks. Shown for jerv chats only. */
 export function FutureTasksSection({
   chat,
   setPolicy,
@@ -626,6 +633,7 @@ export function FutureTasksSection({
   const [rows, setRows] = useState<ChatReminder[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const chatId = chat.id;
   const jerv = chat.agent === "jerv";
   const reload = useCallback(async () => {
@@ -662,89 +670,96 @@ export function FutureTasksSection({
 
   return (
     <>
-      <p className="cp-sec">Future tasks</p>
-      <div className="cp-group ft-set">
-        {list.map((r) => {
-          const at = new Date(r.fire_at);
-          const runs =
-            r.every_minutes && r.repeat_count
-              ? `${cadence(r.every_minutes)} · ${r.repeat_count - (r.repeat_index ?? 0)} of ${r.repeat_count} left`
-              : null;
-          return (
-            <div key={r.id} className="ft-row">
-              <DateBlock iso={r.fire_at} now={now} />
-              <span className="ft-m">
-                <span className="ft-t">{r.title || r.message}</span>
-                <span className="ft-sub">
-                  {runs && (
-                    <span className="ft-rg" aria-label="Repeats">
-                      ↻
+      <SettingRow
+        title="Future tasks"
+        value={list.length ? `${list.length} set · ${POLICY_VALUE[policy]}` : POLICY_VALUE[policy]}
+        changed={policy !== "yes"}
+        onOpen={() => setOpen(true)}
+      />
+      {open && (
+        <SettingSheet
+          title="Future tasks"
+          hint={`${list.length} of ${CHAT_MAX} this chat can hold. Each run is one turn, in this chat. A repeat counts as one.`}
+          onClose={() => setOpen(false)}
+        >
+          {list.length > 0 && (
+            <div className="cp-group ft-set">
+              {list.map((r) => {
+                const at = new Date(r.fire_at);
+                const runs =
+                  r.every_minutes && r.repeat_count
+                    ? `${cadence(r.every_minutes)} · ${r.repeat_count - (r.repeat_index ?? 0)} of ${r.repeat_count} left`
+                    : null;
+                return (
+                  <div key={r.id} className="ft-row">
+                    <DateBlock iso={r.fire_at} now={now} />
+                    <span className="ft-m">
+                      <span className="ft-t">{r.title || r.message}</span>
+                      <span className="ft-sub">
+                        {runs && (
+                          <span className="ft-rg" aria-label="Repeats">
+                            ↻
+                          </span>
+                        )}
+                        {runs ? `${runs} · ${timeOf(at)}` : timeOf(at)}
+                        {r.awaiting_approval ? " · needs your OK" : ""}
+                      </span>
                     </span>
-                  )}
-                  {runs ? `${runs} · ${timeOf(at)}` : timeOf(at)}
-                  {r.awaiting_approval ? " · needs your OK" : ""}
-                </span>
-              </span>
-              <button
-                type="button"
-                className="ft-x"
-                aria-label={`Cancel ${r.title || "future task"}`}
-                disabled={busy}
-                onClick={() => void cancel(r.id)}
-              >
-                ✕
-              </button>
+                    <button
+                      type="button"
+                      className="ft-x"
+                      aria-label={`Cancel ${r.title || "future task"}`}
+                      disabled={busy}
+                      onClick={() => void cancel(r.id)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
-        <div className="cp-row">
-          <span className="cp-meta">
-            <b>Jerv can schedule work here</b>
-            <small>{POLICY_HINT[policy]}</small>
-          </span>
-        </div>
-        <PickOne<FutureTasksPolicy>
-          label="Jerv can schedule work here"
-          options={(
-            [
-              ["ask", "Ask first"],
-              ["yes", "Yes"],
-              ["never", "Never"],
-            ] as const
-          ).map(([key, label]) => ({ key, label, disabled: !setPolicy }))}
-          value={policy}
-          onPick={(key) => setPolicy?.(chatId, { future_tasks_policy: key })}
-        />
-        <div className="settings-switch-row cp-switch">
-          <span className="settings-meta">
-            <b>Show on the Tasks page</b>
-            <br />
-            {listed
-              ? "On: its future tasks show under Upcoming on Tasks."
-              : "Off: they still run and still count. Tasks says one is hidden, with Show."}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-label="Show on the Tasks page"
-            aria-checked={listed}
-            disabled={!setPolicy}
-            className={`settings-switch${listed ? " on" : ""}`}
-            onClick={() => setPolicy?.(chatId, { future_tasks_listed: !listed })}
-          >
-            <span className="knob" />
-          </button>
-        </div>
-        {error && (
-          <p className="pc-error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-      <p className="cp-note">
-        {list.length} of {CHAT_MAX} this chat can hold. Each run is one turn, in this chat. A repeat
-        counts as one.
-      </p>
+          )}
+          <p className="cp-sheet-label">Jerv can schedule work here</p>
+          <PickOne<FutureTasksPolicy>
+            label="Jerv can schedule work here"
+            options={(
+              [
+                ["ask", "Ask first"],
+                ["yes", "Yes"],
+                ["never", "Never"],
+              ] as const
+            ).map(([key, label]) => ({ key, label, disabled: !setPolicy }))}
+            value={policy}
+            onPick={(key) => setPolicy?.(chatId, { future_tasks_policy: key })}
+          />
+          <p className="cp-sheet-hint">{POLICY_HINT[policy]}</p>
+          <div className="settings-switch-row cp-switch">
+            <span className="settings-meta">
+              <b>Show on the Tasks page</b>
+              <br />
+              {listed
+                ? "On: its future tasks show under Upcoming on Tasks."
+                : "Off: they still run and still count. Tasks says one is hidden, with Show."}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Show on the Tasks page"
+              aria-checked={listed}
+              disabled={!setPolicy}
+              className={`settings-switch${listed ? " on" : ""}`}
+              onClick={() => setPolicy?.(chatId, { future_tasks_listed: !listed })}
+            >
+              <span className="knob" />
+            </button>
+          </div>
+          {error && (
+            <p className="pc-error" role="alert">
+              {error}
+            </p>
+          )}
+        </SettingSheet>
+      )}
     </>
   );
 }
