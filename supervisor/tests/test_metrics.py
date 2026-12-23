@@ -437,6 +437,11 @@ def test_processes_route(client: TestClient) -> None:
         ('x {"password":"s3cr3t","a":1}', 'x {"password":"[hidden]","a":1}'),
         ("x Authorization: Bearer s3cr3t -v", "x Authorization: [hidden] -v"),
         ("curl -u me:s3cr3t u", "curl -u me:[hidden] u"),
+        ("curl -ume:s3cr3t u", "curl -ume:[hidden] u"),
+        ("curl --cookie a=s3cr3t u", "curl --cookie [hidden] u"),
+        ("x -H X-Auth: Bearer s3cr3tabc", "x -H X-Auth: Bearer [hidden]"),
+        ("env MASTER_KEY=s3cr3t x", "env MASTER_KEY=[hidden] x"),
+        ("env DBPASS=s3cr3t x", "env DBPASS=[hidden] x"),
         ("redis --requirepass s3cr3t", "redis --requirepass [hidden]"),
         ("env PGPASSWORD=s3cr3t psql", "env PGPASSWORD=[hidden] psql"),
         ("x authToken=s3cr3t&b=1", "x authToken=[hidden]&b=1"),
@@ -461,6 +466,7 @@ def test_secrets_on_a_command_line_are_hidden(command: str, shown: str | None) -
         "gufo serve llm --shared-state-tokens 2097152 --kv-type q8_fit",
         "chrome --password-store=basic --use-mock-keychain",
         "docker run -u 1000:1000 alpine",
+        "python3 -u main.py --listen 0.0.0.0:8188",
         "x --bypass 4 compass=north",
         "uvicorn jbrain.main:app --host 0.0.0.0 --port 8000",
         "postgres: jbrain_app jbrain 172.21.0.10(34760) idle",
@@ -471,12 +477,15 @@ def test_an_ordinary_command_line_is_left_alone(command: str) -> None:
     assert redact_command(command) == command
 
 
-@pytest.mark.parametrize("unit", ["-", "-a", "-token", "a", "token ", "x://", "pass"])
+@pytest.mark.parametrize(
+    "unit",
+    ["-", "-a", "-token", "a", "token ", "x://", "-u=", "/-u=", "--user=", "-u ", " "],
+)
 def test_a_hostile_command_line_does_not_stall_the_supervisor(unit: str) -> None:
     long = unit * (120_000 // len(unit))
     start = time.monotonic()
     redact_command(long)
-    # Quadratic took minutes at this size, holding the GIL; linear is far under a second.
+    # Quadratic took minutes at this size, holding the GIL; linear is well under 1 s.
     assert time.monotonic() - start < 5
 
 

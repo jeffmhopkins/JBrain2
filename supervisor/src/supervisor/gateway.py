@@ -355,18 +355,25 @@ class ContainerMemory:
 # What a secret is called, at the END of a flag, variable or parameter name, so
 # `--max-tokens 4096` and `--password-store=basic` stay readable.
 _SECRET_NAME = (
-    r"(?:token|passw(?:or)?d|passphrase|requirepass|(?<![a-z])(?:pass|pwd)"
-    r"|secret|credentials?|(?:api|access|private|secret|auth)[-_]?key|bearer)"
+    r"(?:token|passw(?:or)?d|passphrase|requirepass|(?<![a-z])pass|dbpass"
+    r"|secret|credentials?|bearer"
+    r"|(?:api|access|private|secret|auth|encryption|master|signing)[-_]?key)"
 )
 # Best effort: `ps` drops the quoting, so a secret with a space in it is only half hidden.
 _COMMAND_SECRETS = (
     # Whole header values, up to the next flag.
-    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"),
+    re.compile(
+        r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"
+    ),
+    re.compile(r"(?i)((?<![\w=-])(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
+    re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=))\S+"),
     # --token X, --api-key=X. Anchored at the flag's start: free to begin at any dash it
     # is quadratic, and a sandbox can put 100 KB of dashes on a command line.
     re.compile(rf"(?i)((?<![\w-])--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
     # -u name:X, but not docker's -u 1000:1000
-    re.compile(r"((?<![\w-])(?:-u|--user)(?:\s+|=)(?!\d+:\d+(?:\s|$))[^\s:]+:)\S+"),
+    re.compile(
+        r"((?<!\S)(?:-u\s*|--user(?:\s+|=))(?!\d+:\d+(?:\s|$))[^\s:]+:)(?!//)\S+"
+    ),
     # TUNNEL_TOKEN=X, ?password=X, X-Api-Key: X, "secret":"X"
     re.compile(rf"(?i)({_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?)[^\s&\"']+"),
     # rtsp://user:pass@host. To the last @ before the path: a password may hold one.
