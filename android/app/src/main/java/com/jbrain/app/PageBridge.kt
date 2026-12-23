@@ -8,9 +8,10 @@ import androidx.webkit.WebViewCompat
 import org.json.JSONException
 import org.json.JSONObject
 
-/** What the box's pages may ask of the phone: say how signing in went, open the share sheet, and
- * save a file. Only the box's own origin, and only its main frame; anything else is dropped. */
-class PageBridge(private val web: WebView, private val host: Host) {
+/** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
+ * a file, and open GrowBot's creature in the page's place. Only the box's own origin, and only its
+ * main frame; anything else is dropped. */
+class PageBridge(private val web: WebView, private val host: Host, private val creature: (String) -> Unit) {
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?)
         fun share(title: String?, text: String)
@@ -59,6 +60,7 @@ class PageBridge(private val web: WebView, private val host: Host) {
                 val text = listOf("text", "url").map(o::optString).filter(String::isNotEmpty).joinToString("\n")
                 if (text.isNotEmpty()) host.share(o.optString("title").ifEmpty { null }, text)
             }
+            "creature" -> creature(o.optString("url"))
             "save" -> {
                 reset()
                 name = o.optString("name")
@@ -103,6 +105,8 @@ class PageBridge(private val web: WebView, private val host: Host) {
                 if (size > 50_000) throw new DOMException("too long", "DataError");
                 tell({ do: "share", title: d.title, text: d.text, url: d.url && new URL(d.url, location.href).href });
               };
+              // GrowBot can't run in a frame here, which gets no camera; the app opens it instead.
+              window.__jbrainCreature = (url) => tell({ do: "creature", url: String(url) });
               const answer = () => new Promise((done, stop) => {
                 app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));
               });

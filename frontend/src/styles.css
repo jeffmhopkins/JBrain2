@@ -22329,42 +22329,468 @@ button.auto-sect[aria-expanded="true"] > svg {
   margin-top: 1px;
 }
 
-/* --- Location screen (Phase 7 Wave 5b): Devices / Timeline / Map --------- */
-/* A flex column so the Map tab can stretch its map to fill the viewport. */
-.location-screen {
+/* --- Location screen: replay a day (docs/mocks/location-redesign/c-day-replay.html) ---
+   Nothing translucent sits on the map: the one map button is a solid surface, and every
+   control lives above or below it. The map sticks under the span bar while the stops
+   scroll, so the trail stays in view. */
+.lr {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
 }
-.location-screen > .seg-row {
-  flex: none;
-  margin-bottom: 14px;
-}
-.loc-soon {
-  margin-top: 24px;
-  text-align: center;
-}
-.loc-card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-.loc-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  padding: 13px 15px;
-}
-.loc-card-revoked {
-  opacity: 0.55;
-}
-.loc-card-head {
+.lr-top {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.loc-card-name {
-  font-weight: 600;
+.lr-span {
+  flex: 1;
+  min-width: 0;
+}
+.lr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
   color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lr-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--green);
+}
+.lr-dot-paused {
+  background: var(--amber);
+}
+.lr-dot-off {
+  background: var(--text-3);
+}
+.lr-map {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  height: max(240px, 38vh);
+  margin: 0 -16px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.lr-canvas {
+  position: absolute;
+  inset: 0;
+}
+.lr-canvas .leaflet-container {
+  background: var(--surface);
+  font: inherit;
+  height: 100%;
+}
+.lr-mbtn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1000;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.lr-below {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lr-days {
+  display: flex;
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.lr-day {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.lr-day b {
+  font-size: var(--fs-note);
+  font-weight: 500;
+  color: var(--text);
+}
+.lr-day.on {
+  background: var(--surface-2);
+  border-color: var(--text-3);
+}
+.lr-day.on b {
+  font-weight: 700;
+}
+.lr-day-pick {
+  flex: none;
+  width: 44px;
+}
+/* The native date picker opens from a tap anywhere on the calendar cell. */
+.lr-day-pick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.lr-when {
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.lr-scrub {
+  position: relative;
+  height: 36px;
+}
+.lr-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 13px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.lr-band i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  opacity: 0.85;
+}
+.lr-band .lr-trip {
+  background: var(--text-3);
+  opacity: 0.5;
+}
+.lr-c0 {
+  background: var(--steel);
+}
+.lr-c1 {
+  background: var(--violet);
+}
+.lr-c2 {
+  background: var(--green);
+}
+.lr-c3 {
+  background: var(--amber);
+}
+.lr-c4 {
+  background: var(--rose);
+}
+.lr-scrub input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  cursor: pointer;
+}
+.lr-scrub input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
+.lr-scrub input::-moz-range-thumb {
+  width: 8px;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
+.lr-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-top: -6px;
+}
+.lr-visits {
+  display: flex;
+  flex-direction: column;
+}
+.lr-visit {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lr-rail {
+  width: 22px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.lr-rail i {
+  width: 2px;
+  flex: 1;
+  min-height: 4px;
+  background: var(--border);
+}
+.lr-rail b {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--steel);
+  background: var(--bg);
+}
+.lr-visit-trip .lr-rail b {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--text-3);
+}
+.lr-visit.on .lr-rail b {
+  background: var(--steel);
+}
+.lr-visit.now .lr-rail b {
+  border-color: var(--green);
+  background: var(--green);
+}
+.lr-vtext {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 0 10px;
+}
+.lr-visit-trip .lr-vtext {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.lr-vname {
+  font-size: var(--fs-note);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lr-visit.on .lr-vname {
+  color: var(--steel-text);
+}
+.lr-vtime {
+  display: block;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.lr-vdur {
+  flex: none;
+  padding-top: 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.lr-stats {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.lr-stats > div {
+  flex: 1;
+  padding: 12px 14px;
+}
+.lr-stats > div + div {
+  border-left: 1px solid var(--border);
+}
+.lr-stats span {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.lr-stats b {
+  display: block;
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.lr-lab {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.lr-bars {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  padding: 2px 16px;
+}
+.lr-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.lr-bar + .lr-bar {
+  border-top: 1px solid var(--border);
+}
+.lr-bar-name {
+  width: 38%;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lr-bar-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.lr-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+.lr-bar-h {
+  width: 56px;
+  flex: none;
+  text-align: right;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.lr-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+/* leaflet.heat's own ramp, so the legend matches the map. */
+.lr-ramp {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, blue, cyan, lime, yellow, red);
+  opacity: 0.8;
+}
+.lr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.lr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lr-line {
+  min-height: 44px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+}
+.lr-grow {
+  flex: 1;
+  min-width: 0;
+}
+.lr-dim {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.lr-ok {
+  color: var(--ok-text);
+  gap: 4px;
+}
+.lr-warn {
+  color: var(--warn-text);
+  gap: 6px;
+  font-size: var(--fs-secondary);
+}
+.lr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.lr-btn-row {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  background: none;
+}
+.lr-danger {
+  color: var(--danger-text);
+}
+.lr-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.lr-actions .lr-btn {
+  flex: 1;
+}
+.lr-follow {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+}
+.lr-seg-sm .seg {
+  font-size: var(--fs-secondary);
 }
 .loc-badge {
   font-size: var(--fs-micro);
@@ -22373,21 +22799,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   border-radius: var(--r-pill);
   padding: 2px 8px;
 }
-/* A device that has gone dark (not revoked) — amber, a caution rather than a failure. */
-.loc-badge-silent {
-  color: var(--amber);
-  background: var(--amber-tint);
-}
-.loc-card-meta {
-  margin-top: 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.loc-card-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 11px;
-}
+
 .loc-card-actions button,
 .loc-sheet-actions button {
   font: inherit;
@@ -22403,9 +22815,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   background: var(--surface-2);
   color: var(--text-2);
 }
-.loc-card-actions .loc-danger {
-  color: var(--danger);
-}
+
 .loc-sheet-actions {
   display: flex;
   justify-content: flex-end;
@@ -22424,76 +22834,13 @@ button.auto-sect[aria-expanded="true"] > svg {
   font-size: var(--fs-body);
   margin: 10px 0;
 }
-.loc-sheet-warn {
-  color: var(--warn);
-  background: var(--amber-tint);
-  border-radius: var(--r-input);
-  padding: 10px 12px;
-  font-size: var(--fs-body);
-  margin: 4px 0 12px;
-}
+
 .loc-sheet-error {
   color: var(--danger);
   font-size: var(--fs-micro);
   margin: 8px 0 0;
 }
-.loc-keyline {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
-  border-top: 1px solid var(--border);
-}
-.loc-keyline-label {
-  flex: none;
-  width: 84px;
-  color: var(--text-3);
-  font-size: var(--fs-micro);
-}
-.loc-keyline-value {
-  font-family: ui-monospace, monospace;
-  font-size: 13px;
-  color: var(--text);
-  word-break: break-all;
-}
 
-/* --- Phones tab — Active/Revoked filter + swipe-rail rows
-   (docs/mocks/phone-management/b-swipe-rail.html). Reuses the home-note rail
-   buttons (.rail-btn / .rail-edit / .rail-delete / .rail-armed). --------- */
-.loc-filter {
-  margin: 4px 0 0;
-  --mode: var(--steel);
-  --mode-tint: var(--steel-tint);
-}
-.loc-swipe-hint {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin: 10px 0 6px;
-}
-.loc-phone-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.loc-phone-wrap {
-  position: relative;
-  border-radius: var(--r-card);
-  overflow: hidden;
-  background: var(--surface-2);
-}
-.loc-phone-rail {
-  position: absolute;
-  inset: 0 0 0 auto;
-  display: flex;
-  overflow: hidden;
-}
-/* Four / two actions split the same RAIL_WIDTH (192px), like the chats rail. */
-.loc-phone-rail.rail-4 .rail-btn {
-  width: 48px;
-}
-.loc-phone-rail.rail-2 .rail-btn {
-  width: 96px;
-}
 .rail-repair {
   background: var(--steel-tint);
   color: var(--steel);
@@ -22501,86 +22848,6 @@ button.auto-sect[aria-expanded="true"] > svg {
 .rail-revoke {
   background: var(--amber-tint);
   color: var(--amber);
-}
-.loc-phone-slide {
-  position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  transition: transform 150ms ease-out;
-}
-.loc-phone-revoked .loc-phone-slide {
-  opacity: 0.62;
-}
-@media (prefers-reduced-motion: reduce) {
-  .loc-phone-slide {
-    transition: none;
-  }
-}
-.loc-phone-face {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  padding: 13px 15px;
-  cursor: pointer;
-  font: inherit;
-}
-.loc-phone-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: var(--text);
-}
-.loc-phone-meta {
-  display: block;
-  margin-top: 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.loc-phone-rename {
-  width: 100%;
-  font: inherit;
-  font-size: var(--fs-body);
-  padding: 12px 15px;
-  background: var(--surface);
-  border: 1px solid var(--steel);
-  border-radius: var(--r-card);
-  color: var(--text);
-  outline: none;
-}
-
-/* --- Location Timeline tab (Phase 7 Wave 5c) ---------------------------- */
-.loc-feed {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.loc-feed-head {
-  font-size: var(--fs-head);
-  color: var(--text-3);
-  font-weight: 600;
-  margin: 0 0 6px;
-}
-.loc-feed-row {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-  padding: 6px 0;
-}
-.loc-feed-time {
-  flex: none;
-  width: 74px;
-  color: var(--text-3);
-  font-size: var(--fs-micro);
-  font-variant-numeric: tabular-nums;
-}
-.loc-feed-text {
-  color: var(--text);
-  font-size: var(--fs-body);
-  line-height: 1.35;
 }
 
 /* --- Location Map tab (Phase 7 Wave 5d) --------------------------------- */
@@ -22591,15 +22858,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   display: flex;
   flex-direction: column;
 }
-.loc-map-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  border-radius: var(--r-card);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  background: var(--surface);
-}
+
 .loc-map-canvas {
   position: absolute;
   inset: 0;
@@ -22621,99 +22880,6 @@ button.auto-sect[aria-expanded="true"] > svg {
 .loc-map-overlay > * {
   pointer-events: auto;
 }
-.loc-map-overlay-top {
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: var(--r-card);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
-}
-.loc-map-overlay-top .seg-row {
-  margin: 0;
-  pointer-events: auto;
-}
-.loc-map-device,
-.loc-map-range input {
-  font: inherit;
-  font-size: var(--fs-body);
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-  padding: 8px 10px;
-}
-.loc-map-range {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.loc-map-range input {
-  flex: 1;
-  min-width: 0;
-}
-.loc-map-range-sep {
-  color: var(--text-3);
-}
-.loc-map-heat-ctl {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--fs-head);
-  color: var(--text-2);
-}
-.loc-map-heat-ctl input[type="range"] {
-  flex: 1;
-  accent-color: var(--steel);
-}
-
-/* The status line (latest address / fix notes) floats at the bottom-center and
-   never blocks map drags. */
-.loc-map-overlay-bottom {
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  pointer-events: none;
-}
-.loc-map-overlay-bottom > * {
-  pointer-events: none;
-  margin: 0;
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
-  font-size: var(--fs-head);
-}
-.loc-map-note {
-  color: var(--text-2);
-  text-align: center;
-}
-.loc-map-places-btn {
-  position: absolute;
-  z-index: 1000;
-  left: 12px;
-  bottom: 12px;
-  font: inherit;
-  font-size: var(--fs-head);
-  font-weight: 600;
-  color: var(--steel);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 8px 16px;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-}
 
 .loc-lf-fence {
   fill: var(--steel-tint);
@@ -22721,10 +22887,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
 }
-.loc-lf-trail {
-  stroke: var(--steel);
-  stroke-width: 3;
-}
+
 /* Speed-tinted trail: the stroke color is set inline per segment (the speed ramp),
    so this carries only the width/round-caps — never a `stroke` color, or it would
    override the inline value. */
@@ -22763,20 +22926,6 @@ button.auto-sect[aria-expanded="true"] > svg {
   stroke-width: 2;
 }
 
-/* --- Location geofence editor (Phase 7 Wave 5d) ------------------------- */
-.loc-places-add {
-  align-self: flex-start;
-  font: inherit;
-  font-size: var(--fs-head);
-  font-weight: 600;
-  color: var(--steel);
-  background: var(--steel-tint);
-  border: none;
-  border-radius: var(--r-pill);
-  padding: 6px 14px;
-  margin-bottom: 4px;
-  cursor: pointer;
-}
 .loc-places-list {
   display: flex;
   flex-direction: column;
@@ -22815,240 +22964,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   min-width: 0;
 }
 
-/* --- Location map address caption (Phase 7 Wave 4c) --------------------- */
-.loc-map-address {
-  color: var(--text-2);
-  text-align: center;
-}
-
-/* ===== L7a — the inline place-digest panel (above the Map) ===== */
-/* Option C — week timeline track. Teal = --location; amber = --warn for gaps.
-   Names + times only — no coordinate appears, so no basemap is needed. */
-
-.loc-digest {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  overflow: hidden;
-  margin-bottom: 12px;
-}
-
-.loc-digest-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 13px 14px;
-  background: none;
-  border: none;
-  text-align: left;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.loc-digest-icon {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--location-tint);
-  color: var(--location);
-  font-size: 13px;
-}
-
-.loc-digest-title {
-  flex: 1;
-  min-width: 0;
-}
-
-.loc-digest-t {
-  display: block;
-  font-size: var(--fs-body);
-  font-weight: 600;
-}
-
-.loc-digest-s {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  margin-top: 1px;
-}
-
-.loc-digest-chev {
-  color: var(--text-3);
-  transition: transform 0.18s ease-out;
-}
-
-.loc-digest-collapsed .loc-digest-chev {
-  transform: rotate(-90deg);
-}
-
-.loc-digest-body {
-  border-top: 1px solid var(--border);
-  padding: 12px 14px 14px;
-}
-
-.loc-digest-ctl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-/* The shared .seg-row in the location teal, taking the row's width beside the recompute. */
-.loc-digest-toggle {
-  --mode: var(--location);
-  --mode-tint: var(--location-tint);
-  flex: 1;
-}
-
-.loc-digest-recompute {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.loc-digest-recompute span {
-  color: var(--location);
-}
-
-.loc-digest-recompute.spin span {
-  animation: loc-digest-spin 0.7s linear;
-}
-
 @keyframes loc-digest-spin {
   to {
     transform: rotate(360deg);
   }
-}
-
-.loc-digest-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-
-.loc-digest-legend i {
-  width: 18px;
-  height: 8px;
-  border-radius: 3px;
-  display: inline-block;
-  margin-right: 5px;
-  vertical-align: middle;
-}
-
-.loc-digest-legend .lg-home i {
-  background: var(--location-tint);
-  border: 1px solid var(--location);
-}
-
-.loc-digest-legend .lg-place i {
-  background: rgba(127, 167, 201, 0.28);
-  border: 1px solid var(--steel);
-}
-
-.loc-digest-legend .lg-out i {
-  background: var(--surface-2);
-  border: 1px dashed var(--border);
-}
-
-.loc-digest-legend .lg-gap i {
-  background: repeating-linear-gradient(90deg, var(--warn) 0 4px, transparent 4px 8px);
-}
-
-.loc-digest-week {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.loc-digest-drow {
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  align-items: center;
-  gap: 9px;
-}
-
-.loc-digest-dl {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-.loc-digest-drow.today .loc-digest-dl {
-  color: var(--location);
-  font-weight: 700;
-}
-
-.loc-digest-track {
-  height: 18px;
-  border-radius: 6px;
-  overflow: hidden;
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
-
-.loc-digest-seg {
-  height: 100%;
-}
-
-.loc-digest-seg.home {
-  background: var(--location-tint);
-}
-
-.loc-digest-seg.place {
-  background: rgba(127, 167, 201, 0.28);
-}
-
-.loc-digest-seg.out {
-  background: transparent;
-}
-
-.loc-digest-seg.gap {
-  background: repeating-linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--warn) 45%, transparent) 0 4px,
-    transparent 4px 8px
-  );
-}
-
-.loc-digest-seen {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  line-height: 1.6;
-}
-
-.loc-digest-seen b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.loc-digest-owner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-
-.loc-digest-owner span {
-  color: var(--location);
 }
 
 /* ===== L7b — the app-open presence toast (corner, self-dismissing) ===== */

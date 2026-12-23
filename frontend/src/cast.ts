@@ -129,19 +129,120 @@ export function resultTitle(n: CastNotice): string {
 /** One Sent row's line: when, from whom unless the owner, where it landed and what was
  *  skipped. */
 export function sentSummary(n: CastNotice, zone?: string): string {
-  const at = new Date(n.created_at).toLocaleTimeString([], {
+  return [clock(n.created_at, zone), ...whoAndWhere([n])].join(" · ");
+}
+
+function clock(iso: string, zone?: string): string {
+  return new Date(iso).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
     ...(zone ? { timeZone: zone } : {}),
   });
-  const parts = [at];
-  if (n.sender !== "owner") parts.push(`from ${senderLabel(n.sender)}`);
-  const shown = n.tvs.filter((t) => t.outcome === "shown" || t.outcome === "woke");
-  parts.push(shown.length ? shown.map((t) => t.name).join(", ") : "on no TV");
-  const missed = n.tvs.length - shown.length;
+}
+
+/** Who sent a run and where it landed: every TV any of its sends showed on, then how many
+ *  sends-to-a-TV were skipped across all of them. */
+function whoAndWhere(ns: CastNotice[], withSender = true): string[] {
+  const parts: string[] = [];
+  const sender = ns[0]?.sender ?? "owner";
+  if (withSender && sender !== "owner") parts.push(`from ${senderLabel(sender)}`);
+  const shown = new Set<string>();
+  let missed = 0;
+  for (const n of ns) {
+    for (const t of n.tvs) {
+      if (t.outcome === "shown" || t.outcome === "woke") shown.add(t.name);
+      else missed += 1;
+    }
+  }
+  parts.push(shown.size ? [...shown].join(", ") : "on no TV");
   if (missed > 0) parts.push(`${missed} skipped`);
-  return parts.join(" · ");
+  return parts;
+}
+
+/** Sends of the same thing this close together are one row, e.g. a schedule that re-casts. */
+export const RUN_GAP_MS = 60 * 60 * 1000;
+/** Rows a day shows before "N more". */
+export const DAY_ROWS = 8;
+
+/** One row of Sent: a single send, or a run of the same title and words from the same sender, newest
+ *  first, each no more than RUN_GAP_MS from the one after it. */
+export interface SentRun {
+  key: string;
+  notices: CastNotice[];
+}
+
+export interface SentDay {
+  /** The local calendar day, YYYY-MM-DD. */
+  key: string;
+  label: string;
+  count: number;
+  runs: SentRun[];
+}
+
+function dayKey(d: Date, zone?: string): string {
+  // en-CA writes a date as YYYY-MM-DD.
+  return d.toLocaleDateString("en-CA", zone ? { timeZone: zone } : {});
+}
+
+function dayLabel(key: string, now: Date, zone?: string): string {
+  if (key === dayKey(now, zone)) return "Today";
+  // A calendar day back, not 24 hours: across a DST change the two differ for an hour.
+  const today = new Date(`${dayKey(now, zone)}T12:00:00Z`);
+  if (key === new Date(today.getTime() - 86_400_000).toISOString().slice(0, 10)) return "Yesterday";
+  // Noon UTC of that date reads as the same date in every zone a house is in.
+  return new Date(`${key}T12:00:00Z`).toLocaleDateString([], {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+/** Sent, newest first, as days, each day's sends folded into runs. */
+export function sentDays(notices: CastNotice[], now = new Date(), zone?: string): SentDay[] {
+  const days: SentDay[] = [];
+  for (const n of notices) {
+    const at = new Date(n.created_at);
+    const key = dayKey(at, zone);
+    let day = days[days.length - 1];
+    if (day?.key !== key) {
+      day = { key, label: dayLabel(key, now, zone), count: 0, runs: [] };
+      days.push(day);
+    }
+    day.count += 1;
+    const run = day.runs[day.runs.length - 1];
+    const last = run?.notices[run.notices.length - 1];
+    if (
+      run &&
+      last &&
+      last.title === n.title &&
+      last.body === n.body &&
+      last.sender === n.sender &&
+      new Date(last.created_at).getTime() - at.getTime() <= RUN_GAP_MS
+    ) {
+      run.notices.push(n);
+    } else {
+      day.runs.push({ key: n.id, notices: [n] });
+    }
+  }
+  return days;
+}
+
+/** One send inside an opened run, whose row already says who sent it. */
+export function runSendSummary(n: CastNotice, zone?: string): string {
+  return [clock(n.created_at, zone), ...whoAndWhere([n], false)].join(" · ");
+}
+
+/** A run's line: its span of times, who sent it, and where it landed. */
+export function runSummary(run: SentRun, zone?: string): string {
+  const ns = run.notices;
+  const newest = ns[0];
+  const oldest = ns[ns.length - 1];
+  if (!newest || !oldest) return "";
+  if (ns.length === 1) return sentSummary(newest, zone);
+  const span = `${clock(oldest.created_at, zone)} – ${clock(newest.created_at, zone)}`;
+  return [span, ...whoAndWhere(ns)].join(" · ");
 }
 
 export function senderLabel(sender: string): string {
