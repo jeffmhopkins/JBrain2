@@ -3929,6 +3929,35 @@ composer foot to reopen it (`docs/mocks/chat-search/`, now the record only).
   returns here. On a share
   page, or once that chat is gone, it is the bare title. Copy takes only the title.
 
+### Shared pads (plan: `docs/archive/SHARED_PADS_PLAN.md` S3 — binding mock: `docs/mocks/shared-pads/`)
+
+Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
+
+- **A chat's section.** A root Jerv chat's Settings tab has *Shared pads*: a switch, off by
+  default and disabled under a public link. On, a row per pad gives its initial, size and an
+  **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
+  (Edit green, Read steel, Off muted), then *All pads · Open*.
+- **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*, and
+  from a receipt. The list shows *N of 12*, then a row per pad: name, size, chats, *loads its
+  top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
+  deleted*, which has *Bring back*.
+- **One pad.** A pad has **Text · History · Chats** tabs.
+  - *Text* is the monospace listing. A green rule marks the lines of the top. A marked block
+    is an amber box headed *From outside · date* with *Clear mark*. Below are Edit (a
+    textarea saved against the version read), Rename, a two-tap Delete, and *Load the top into
+    chats* with − and + for its length.
+  - *History* lists each version and who made it. Tapping one shows its diff, or its text
+    when no earlier version is kept, and offers *Restore*.
+  - *Chats* lists the chats that may use the pad and their mode.
+- **Receipt** (`shared_pad_receipt`, withheld from shared chats). It shows the pad's initial,
+  *what name*, then detail, a *marked as from outside* note when it applies, and the version.
+  It has **View** and **Undo**. A pad Jerv just made offers **Rename** instead of View, and
+  its Undo deletes the pad.
+- **Context sheet.** Under the live view, *Shared pads, every turn* lists the pad list and
+  each loaded top with about how many tokens it costs.
+
+Pad text reaches the DOM as text only.
+
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 
 jerv's per-conversation **plan** — the surface for planning-and-auto-resume. jerv writes a
@@ -4602,6 +4631,15 @@ showing its current value and opening the shared `Sheet` with that setting's con
 - **Tools** (jerv only) — a switch per tool group (web, casting, past chats, making, reminders,
   radio, PC, helpers), shown as *All tools* or *7 of 8 groups*. A group that's off is never
   offered to that task's runs.
+- **Pads** (jerv only; `docs/archive/SHARED_PADS_PLAN.md` S4) — first an *Its own pad* switch
+  (a pad only this task's runs write, kept from one run to the next), with *Open <name>*
+  once the pad exists, opening the shared-pads sheet on it without its Chats tab; a switch on
+  before the first save says saving makes it. Then *Shared pads*: a row per pad with its
+  initial and an **Off · Read · Edit** `PickOne` bar, as a chat's Settings section has, a pad picked
+  and deleted since listed as *A deleted pad* so it can be set Off. The same amber note says
+  the 30-minute limit and that a run changes what a pad says but never makes, renames, merges
+  or deletes one. The own pad's sheet has no Delete: its switch is the off. The value reads *Its own
+  pad, 2 shared*, or *None*.
 - **Attachments** (`screens/TaskAttachments.tsx`, binding mock `docs/mocks/task-attachments/`,
   `../plans/TASK_ATTACHMENTS_PLAN.md`) — the files every run gets, read only, shown as *None*,
   *3* or *3 · 1 read at start* (*Save the task first* on a new one). Its sheet lists each with

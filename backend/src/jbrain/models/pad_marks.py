@@ -1,5 +1,5 @@
 """Source blocks in a shared pad: which lines came from a chat that had read outside text
-(docs/plans/SHARED_PADS_PLAN.md "Source blocks").
+(docs/archive/SHARED_PADS_PLAN.md "Source blocks").
 
 Summarizing does not wash out a planted instruction, since the model doing the summary is the
 one the page was steering, so the box records where a line came from and the model can't

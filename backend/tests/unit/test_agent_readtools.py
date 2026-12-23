@@ -1411,7 +1411,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "6aa7a489c0c9fe2219783413cb6d35ec9d5bd5011bc3d2b8999d85ba018992af",
         ),
         # pad_read/write/edit/delete v+1: a `shared:<pad>` name works on a shared pad
-        # (docs/plans/SHARED_PADS_PLAN.md S2).
+        # (docs/archive/SHARED_PADS_PLAN.md S2).
         "shared_pads.tool": (
             "shared_pads",
             1,

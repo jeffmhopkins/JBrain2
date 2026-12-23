@@ -413,7 +413,105 @@ describe("TasksScreen", () => {
       cast_tvs: ["kitchen"],
       search_chats: false,
       tools_off: ["radio"],
+      shared_pads: {},
+      task_pad: false,
     });
+  });
+
+  const PADS = [
+    { id: "p1", name: "House projects", task_id: null },
+    { id: "p2", name: "Gift ideas", task_id: null },
+  ] as unknown as Awaited<ReturnType<typeof api.sharedPads>>;
+
+  it("picks the shared pads a task's runs may use and turns its own pad on", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    vi.spyOn(api, "sharedPads").mockResolvedValue(PADS);
+    vi.spyOn(api, "taskPad").mockResolvedValue({ on: false, pad: null });
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount();
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.getByRole("button", { name: /^Pads/ })).toHaveTextContent("None");
+    openRow("Pads");
+    const house = await screen.findByRole("group", { name: "House projects on this task's runs" });
+    fireEvent.click(within(house).getByRole("button", { name: "Read" }));
+    const gifts = screen.getByRole("group", { name: "Gift ideas on this task's runs" });
+    fireEvent.click(within(gifts).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(gifts).getByRole("button", { name: "Off" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Its own pad" }));
+    expect(screen.getByText(/Saving the task makes the pad/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Pads/ })).toHaveTextContent(
+      "Its own pad, 1 shared",
+    );
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances).toMatchObject({
+      shared_pads: { p1: "read" },
+      task_pad: true,
+    });
+  });
+
+  it("keeps a picked pad deleted since, so it can be set Off, and opens the task's own pad", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    vi.spyOn(api, "sharedPads").mockResolvedValue(PADS);
+    const own = {
+      id: "tp",
+      name: "Morning brief",
+      version: 1,
+      size: 0,
+      lines: 0,
+      top_lines: 0,
+      updated_at: "2026-12-22T12:00:00Z",
+      deleted_at: null,
+      task_id: GROUPED.id,
+      last_writer: "owner",
+      last_kind: "create",
+      chats: 0,
+    } as unknown as (typeof PADS)[number];
+    vi.mocked(api.sharedPads).mockImplementation(async (_deleted, tasks) => (tasks ? [own] : PADS));
+    vi.spyOn(api, "taskPad").mockResolvedValue({ on: true, pad: own });
+    vi.spyOn(api, "sharedPadVersions").mockResolvedValue([]);
+    vi.spyOn(api, "readSharedPad").mockResolvedValue({
+      id: "tp",
+      version: 1,
+      content: "",
+      marks: [],
+    });
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    const held = {
+      ...GROUPED,
+      allowances: {
+        cast_tvs: [],
+        tools_off: [],
+        shared_pads: { gone: "edit" as const },
+        task_pad: true,
+      },
+    };
+    mount([held, UNGROUPED_TASK]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Pads");
+    const gone = await screen.findByRole("group", { name: "A deleted pad on this task's runs" });
+    expect(within(gone).getByRole("button", { name: "Edit" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(gone).getByRole("button", { name: "Off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances?.shared_pads).toEqual({});
+
+    // The own pad opens in the pads sheet, read from the tasks' pads, with no Chats tab.
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Pads");
+    fireEvent.click(await screen.findByRole("button", { name: "Open Morning brief" }));
+    await waitFor(() => expect(api.sharedPads).toHaveBeenCalledWith(false, true));
+    expect(await screen.findByRole("tab", { name: /History/ })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /Chats/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Rename" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("counts a task's attachments on its Edit row and opens them in a sheet", async () => {
