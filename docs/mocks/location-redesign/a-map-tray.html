@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Location A · Map with a tray</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="loc.css">
+<style>
+.stage { flex: 1; position: relative; min-height: 0; }
+.stage .map { position: absolute; inset: 0; }
+.tray { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 20px 20px 0 0; z-index: 5; display: flex; flex-direction: column; padding: 0 16px 18px; gap: 10px; }
+.tray.high { top: 30%; }
+.tray-scroll { overflow-y: auto; flex: 1; min-height: 0; scrollbar-width: none; margin: 0 -4px; padding: 2px 4px 0; }
+.sum { display: flex; align-items: center; gap: 8px; font-size: var(--fs-secondary); color: var(--text-2); }
+.sum b { color: var(--text); font-weight: 500; }
+</style></head><body>
+<p class="dir">Location A · The map fills the screen, the controls sit in a solid tray</p>
+<p class="dirsub">One screen instead of three tabs. The map runs edge to edge with nothing on top of it except two small solid buttons. Every control lives in a tray along the bottom that is a solid card, so you never read through it. Pull the tray up (or tap <i>Today's stops</i>) and the day's visits slide up over the bottom half, with the map still showing above. The sharing switch is the chip in the header: tap it for Sharing, Paused or Off, and to see whether the phone can track. Map style and saved places moved into the layers button. Try: switch Live / Trail / Heat, pick a range, pull the tray up and tap a visit, tap the chip, drag the map.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark · Trail, today</b> · what opens from the launcher.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light · Heat, last 7 days</b> · where the week was spent.</p><div class="phone" data-theme="light" data-mock data-state='{"mode":"heat","range":"7d"}'></div></div>
+  <div><p class="cap"><b>Tray up</b> · today's visits; lunch is tapped, so the map frames it.</p><div class="phone" data-theme="dark" data-mock data-state='{"tray":"high","sel":6}'></div></div>
+  <div><p class="cap"><b>Sharing chip tapped</b> · paused until 9 PM, with what the phone reports.</p><div class="phone" data-theme="dark" data-mock data-state='{"share":"paused","open":"share"}'></div></div>
+</div>
+<script src="loc.js"></script>
+<script>
+LocMock.boot((st, a) => {
+  const { icon, pick } = a;
+  const ranges = st.mode === 'heat' ? [['24h', '24h'], ['7d', '7 days'], ['30d', '30 days'], ['cal', '', 'cal']] : [['today', 'Today'], ['yday', 'Yesterday'], ['7d', '7 days'], ['cal', '', 'cal']];
+  if (st.mode === 'heat' && st.range === 'today') st.range = '7d';
+  if (st.mode !== 'heat' && st.range === '24h') st.range = 'today';
+  const sum = st.mode === 'heat' ? `<b>Last 7 days</b> · mostly Home and Office · 6 places` : st.mode === 'live' ? `<span class="dot ${st.share}"></span><b>Home</b> · since 7:02 PM · ±8 m` : `<b>Today</b> · 7 stops · ${a.totalMi.toFixed(1)} mi`;
+  const high = st.tray === 'high';
+  return `
+  <div class="topbar"><button class="ibtn" aria-label="Back">${icon('back')}</button><span class="ttl">Location</span>${a.shareChip(st)}<button class="ibtn" data-open="layers" aria-label="Map layers">${icon('layers')}</button></div>
+  <div class="stage">
+    <div class="map" data-inset="${high ? 560 : 196}"></div>
+    ${high ? '' : `<button class="mbtn" style="right:12px;bottom:212px" aria-label="Center on me">${icon('locate')}</button>
+    <button class="mbtn" style="right:12px;bottom:264px" data-open="places" aria-label="Saved places">${icon('pin')}</button>`}
+    <div class="tray ${high ? 'high' : ''}">
+      <div class="grab" data-tray="${high ? 'low' : 'high'}"></div>
+      ${pick('mode', [['live', 'Live', 'live'], ['trail', 'Trail', 'trail'], ['heat', 'Heat', 'heat']], st.mode)}
+      ${st.mode === 'live' ? '' : pick('range', ranges, st.range)}
+      <div class="sum"><span class="grow row" style="gap:8px">${sum}</span>${st.mode === 'trail' ? `<button class="btn quiet" style="min-height:36px" data-tray="${high ? 'low' : 'high'}">${high ? 'Hide stops' : "Today's stops"}${icon(high ? 'chevd' : 'chev')}</button>` : ''}</div>
+      ${st.mode === 'heat' ? `<div class="legend">Less<span class="ramp" style="background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 30%,transparent),var(--amber),var(--rose))"></span>More time</div>` : ''}
+      ${high ? `<div class="tray-scroll">${a.visits(st)}</div>` : ''}
+    </div>
+  </div>
+  <div class="scrim" data-close></div>
+  ${a.sheet('share', 'Location sharing', a.shareBody(st))}
+  ${a.sheet('layers', 'Map', a.layersBody(st))}
+  ${a.sheet('places', 'Saved places', a.placesBody())}`;
+});
+</script></body></html>

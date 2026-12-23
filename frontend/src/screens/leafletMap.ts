@@ -58,6 +58,9 @@ export interface MapState {
   // sets it false when focused on one person, so a redraw (live fix, mode/window
   // change) doesn't fight the centerOn / the user's pan.
   autoFit?: boolean;
+  // Frame these points instead of all the data (a tapped stop or trip on the replay
+  // screen). Absent or empty frames everything.
+  fitTo?: { lat: number; lon: number }[] | null;
 }
 
 export interface LocationMapHandle {
@@ -306,7 +309,8 @@ export function createLocationMap(
       // Auto-fit only when the framed area actually changes (new device, range,
       // or fixes). A redraw from a control tweak — the heat spot-size slider, a
       // mode switch — must keep the owner's current zoom/pan.
-      const next = L.latLngBounds(bounds).pad(0.2);
+      const focus = state.fitTo?.map((p) => L.latLng(p.lat, p.lon)) ?? [];
+      const next = L.latLngBounds(focus.length > 0 ? focus : bounds).pad(0.2);
       if (!lastFit || !lastFit.equals(next)) {
         map.fitBounds(next, { maxZoom: 16 });
         lastFit = next;
