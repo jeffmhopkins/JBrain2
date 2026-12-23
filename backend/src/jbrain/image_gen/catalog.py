@@ -154,8 +154,9 @@ _KLEIN_9B_FILES = (
 )
 _KLEIN_9B_SIZE_GB = 14.9
 _KLEIN_9B_RESIDENT_GB = 15.5
-# Three cold 1024 pictures beside Gufo on 2026-12-23 peaked at 20.1-21.3 GB (debug image-probe).
-# Edits and 1280 are unmeasured, so the first estimate stays.
+# Cold 1024 pictures beside Gufo on 2026-12-23 peaked at 20.1-21.3 GB (debug image-probe), then at
+# 17.2 and 13.5 GB once its weights loaded straight to the GPU. Edits and 1280 are not measured
+# cold, so the first estimate stays.
 _KLEIN_9B_COLOAD_GB = 26.0
 
 
