@@ -260,18 +260,18 @@ export function JcodeScreen({ onClose }: { onClose: () => void }) {
 
           {/* Today · Older · Archived — swipe a row left for rename/archive/delete,
               mirroring the agent-sessions manager. */}
-          <div className="jcode-buckets" role="tablist" aria-label="Sessions">
+          <div className="seg-row jcode-buckets" role="tablist" aria-label="Sessions">
             {(["today", "older", "archived"] as const).map((b) => (
               <button
                 key={b}
                 type="button"
                 role="tab"
                 aria-selected={bucket === b}
-                className={`jcode-bk${bucket === b ? " on" : ""}`}
+                className={`seg${bucket === b ? " seg-on" : ""}`}
                 onClick={() => setBucket(b)}
               >
                 {b === "today" ? "Today" : b === "older" ? "Older" : "Archived"}
-                <span className="jcode-bkpill">{counts[b]}</span>
+                <span className="seg-n">{counts[b]}</span>
               </button>
             ))}
           </div>

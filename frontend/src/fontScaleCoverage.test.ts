@@ -57,7 +57,7 @@ const SCOPED =
  *  - `.onbox-*`, `.molt-*`, `.location-screen` and the settings segment rows reuse
  *    `.seg`/`.seg-row` on other screens that this pass did not cover. */
 const EXEMPT =
-  /(tv-wx|tv-hu|tv-cc|tv-bar|tv-plot|loc-map|mc-map|loc-pc|session-tap|chat-search|fb-lightbox-close|fb-sr-only|onbox|molt-|llm-member-seg|seg-count|location-screen)/;
+  /(tv-wx|tv-hu|tv-cc|tv-bar|tv-plot|loc-map|mc-map|loc-pc|session-tap|chat-search|fb-lightbox-close|fb-sr-only|onbox|molt-|llm-member-seg|location-screen)/;
 
 /** A hairline and the 44px tap-target floor stay put at every scale. */
 const ABSOLUTE = new Set(["1px", "44px"]);

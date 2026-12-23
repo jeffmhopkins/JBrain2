@@ -534,34 +534,13 @@
 .ic-fixed-k {
   color: var(--text-3);
 }
-.ic-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow: hidden;
+.ic-pick {
   margin-bottom: 13px;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
-.ic-seg:last-child {
+.ic-pick:last-child {
   margin-bottom: 0;
-}
-.ic-seg button {
-  flex: 1;
-  padding: 0.7em 0;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.ic-seg button + button {
-  border-left: 1px solid var(--border);
-}
-.ic-seg button.on {
-  color: var(--text);
-  font-weight: 600;
-  background: var(--steel-tint);
 }
 .ic-two {
   display: flex;

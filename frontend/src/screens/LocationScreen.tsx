@@ -181,30 +181,30 @@ function DevicesTab({ deps }: { deps: LocationDeps | undefined }) {
 
       {state.phase === "done" && devices.length > 0 && (
         <>
-          <div className="loc-filter" role="tablist" aria-label="Phone status">
+          <div className="seg-row loc-filter" role="tablist" aria-label="Phone status">
             <button
               type="button"
               role="tab"
               aria-selected={filter === "active"}
-              className={`loc-filter-chip${filter === "active" ? " on" : ""}`}
+              className={`seg${filter === "active" ? " seg-on" : ""}`}
               onClick={() => {
                 setFilter("active");
                 setOpenRailId(null);
               }}
             >
-              Active <span className="loc-filter-count">{active.length}</span>
+              Active <span className="seg-n">{active.length}</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={filter === "revoked"}
-              className={`loc-filter-chip${filter === "revoked" ? " on" : ""}`}
+              className={`seg${filter === "revoked" ? " seg-on" : ""}`}
               onClick={() => {
                 setFilter("revoked");
                 setOpenRailId(null);
               }}
             >
-              Revoked <span className="loc-filter-count">{revoked.length}</span>
+              Revoked <span className="seg-n">{revoked.length}</span>
             </button>
           </div>
 

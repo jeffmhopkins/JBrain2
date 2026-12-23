@@ -548,21 +548,21 @@ export function ReviewScreen({
     <main className="screen-body review-body">
       {detailItem === null ? (
         <>
-          <div className="review-segs" role="tablist">
+          <div className="seg-row review-segs" role="tablist" aria-label="Inbox">
             {(["notes", "wiki"] as InboxTab[]).map((t) => (
               <button
                 key={t}
                 type="button"
                 role="tab"
                 aria-selected={tab === t}
-                className={`review-seg${tab === t ? " seg-active" : ""}`}
+                className={`seg${tab === t ? " seg-on" : ""}`}
                 onClick={() => {
                   setTab(t);
                   setFilter("pending");
                 }}
               >
                 {t}
-                {counts[t] !== undefined && <span className="seg-count">{counts[t]}</span>}
+                {counts[t] !== undefined && <span className="seg-n">{counts[t]}</span>}
               </button>
             ))}
           </div>
