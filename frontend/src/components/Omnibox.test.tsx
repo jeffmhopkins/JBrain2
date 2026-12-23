@@ -35,6 +35,7 @@ describe("Omnibox", () => {
           seg={{ row: "main", mode: "entry" }}
           onSegChange={vi.fn()}
           onSend={vi.fn()}
+          onConversation={vi.fn()}
           onOpenLauncher={vi.fn()}
         />
       </div>,

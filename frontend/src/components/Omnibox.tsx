@@ -711,15 +711,22 @@ export function Omnibox({
 
           {/* Vision off on a conversation mode just hides the paperclip — no stand-in
             line (capture modes always keep their attach). */}
-          {contextUsage && slotsOpen && contextSessionId && (
-            <ContextSheet
-              sessionId={contextSessionId}
-              usage={contextUsage}
-              onClose={() => setSlotsOpen(false)}
-              compactRequested={compactRequested}
-              onCompactRequest={onCompactRequest}
-            />
-          )}
+          {contextUsage &&
+            slotsOpen &&
+            contextSessionId &&
+            // Out of the box, like ShelveChoice: the floating box's backdrop-filter makes it
+            // the containing block for anything fixed inside it, which squashed the sheet's
+            // scrim into the composer.
+            createPortal(
+              <ContextSheet
+                sessionId={contextSessionId}
+                usage={contextUsage}
+                onClose={() => setSlotsOpen(false)}
+                compactRequested={compactRequested}
+                onCompactRequest={onCompactRequest}
+              />,
+              document.body,
+            )}
           <div className="composer-foot">
             {contextUsage && (
               <ContextMeter
