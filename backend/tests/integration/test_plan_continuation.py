@@ -309,6 +309,7 @@ class _FakeExecutor:
                 "sid": kwargs["agent_session_id"],
                 "pid_type": type(pid).__name__,
                 "supervised": kwargs.get("supervised"),
+                "owners_work": kwargs.get("owners_work"),
             }
         )
         return _FakeExecuted()
@@ -574,6 +575,8 @@ async def test_continuation_unsupervised_when_presence_is_stale(
     await runner.tick()
 
     assert executor.calls[0]["supervised"] is False
+    # Still the owner's own work: its output keeps their chat turn's room (2026-12-23).
+    assert executor.calls[0]["owners_work"] is True
 
 
 class _StreamEvent:

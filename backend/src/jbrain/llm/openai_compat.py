@@ -623,7 +623,11 @@ class OpenAiCompatClient:
                 return
             except LlmEngineBusyError as exc:
                 if spoke:
-                    raise
+                    # Refused after it began: the same cut a dropped stream is, which a caller
+                    # with nothing shown yet re-asks whole (the router), so it is told as one.
+                    raise LlmStreamTruncatedError(
+                        f"{self.provider} stream refused partway ({exc.code})"
+                    ) from exc
                 wait = next(waits, None)
                 if wait is not None:
                     log.warning("llm.engine_busy_retry", model=model, code=exc.code, wait_s=wait)

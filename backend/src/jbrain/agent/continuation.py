@@ -622,6 +622,7 @@ class PlanContinuationRunner:
                         acc=acc,
                         on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
                         supervised=supervised,
+                        owners_work=True,
                         root_tree=True,
                         seen_sites=transcript_sites(turns) if turns is not None else None,
                     )

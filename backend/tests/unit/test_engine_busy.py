@@ -135,3 +135,22 @@ async def test_any_other_error_frame_keeps_the_cut_stream_handling() -> None:
             model="m", system="s", messages=[UserMessage(text="hi")]
         )
     assert waits == []
+
+
+async def test_a_refusal_after_the_model_began_reads_as_a_cut_stream() -> None:
+    # The router re-asks a cut stream whole when no answer text has shown, which a busy error
+    # would skip; after the first token the adapter may not re-ask it itself.
+    def handle(req: httpx.Request) -> httpx.Response:
+        frames = [
+            {"choices": [{"delta": {"reasoning_content": "thinking"}}]},
+            {"error": {"message": "no room", "type": "server_error", "code": "memory_pressure"}},
+        ]
+        body = "".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n"
+        return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+
+    client = openai_compat.OpenAiCompatClient(
+        "http://local-llm:8080/v1", "", provider="local", transport=httpx.MockTransport(handle)
+    )
+    with pytest.raises(LlmStreamTruncatedError):
+        async for _ in client.converse_stream(model="m", system="s", messages=[UserMessage("hi")]):
+            pass

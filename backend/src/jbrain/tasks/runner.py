@@ -108,6 +108,7 @@ class TurnExecutor(Protocol):
         acc: TranscriptAccumulator | None = None,
         on_event: Callable[[ChatEvent], None] | None = None,
         supervised: bool = False,
+        owners_work: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
         hidden_tools: frozenset[str] = frozenset(),
@@ -189,6 +190,7 @@ class LoopTurnExecutor:
         acc: TranscriptAccumulator | None = None,
         on_event: Callable[[ChatEvent], None] | None = None,
         supervised: bool = False,
+        owners_work: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
         hidden_tools: frozenset[str] = frozenset(),
@@ -227,7 +229,11 @@ class LoopTurnExecutor:
             # tool array once per turn, so this is the one place they can be left out.
             hidden_tools_provider=compose_hidden_tools(canvas_hidden | hidden_tools),
             slot_role=self.slot_role,
-            owner_watching=supervised,
+            # A step of a plan the owner approved in chat is their own work, watched or not: it
+            # gets the room their chat turn would (`router._output_budget`). A 16k cap cut a
+            # figure step off mid-think, unwatched only because the app had not polled in the
+            # 15s before it fired, and the plan began the step again (2026-12-23).
+            owner_watching=supervised or owners_work,
         )
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that watches video), and the pictures

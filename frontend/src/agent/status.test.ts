@@ -366,6 +366,7 @@ describe("stopNote", () => {
   it("names a failure the turn ended on, so the turn itself can say it", () => {
     expect(stopNote("kv_pool_busy")).toMatch(/memory is busy/);
     expect(stopNote("error")).toBe("Something went wrong");
+    expect(stopNote("turn_timeout")).toMatch(/time limit/);
   });
 
   it("says nothing for a finish, a Stop, or a loop its own note reports", () => {
