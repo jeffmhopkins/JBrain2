@@ -74,6 +74,8 @@ class _Fake(BaseHTTPRequestHandler):
     stt_status = 200
     root_cert: bytes = b"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
     tts_status = 200
+    # The owner's pronunciation list: (status, body) for GET /internal/growbot/pronunciation.
+    lexicon_reply: tuple[int, bytes] = (404, b"{}")
     llm_status = 200
     # How long a buffered chat completion takes to answer.
     llm_sleep = 0.0
@@ -133,6 +135,11 @@ class _Fake(BaseHTTPRequestHandler):
                 self._reply(401, b"{}")
                 return
             self._reply(200, json.dumps({"data": _Fake.models}).encode())
+        elif path == "/internal/growbot/pronunciation":
+            if self.headers.get("Authorization") != f"Bearer {_TOKEN}":
+                self._reply(401, b"{}")
+                return
+            self._reply(*_Fake.lexicon_reply)
         elif path.startswith("/internal/growbot/body/"):
             if not authed_get(self) or _Fake.body_status != 200:
                 self._reply(_Fake.body_status if authed_get(self) else 401, b"{}")
@@ -364,6 +371,7 @@ def fake() -> Iterator[str]:
     _Fake.stt_status = 200
     _Fake.tag_reply = (404, b"{}")
     _Fake.tts_status = 200
+    _Fake.lexicon_reply = (404, b"{}")
     _Fake.llm_status = 200
     _Fake.llm_sleep = 0.0
     _Fake.riders = {}
@@ -1677,6 +1685,43 @@ def test_fish_tts_speaks_through_kokoro(run: _Running) -> None:
         )
         assert "voice" not in query
         assert query["speed"] == ["2.000"] and query["pitch"] == ["-2.000"]
+
+
+def _spoken(run: _Running, text: str) -> str:
+    body = json.dumps({"text": text}).encode()
+    resp = run.request("POST", "/api/fish-tts", body)
+    assert resp.status == 200
+    return urllib.parse.parse_qs(resp.read()[4:].decode())["text"][0]
+
+
+def test_fish_tts_says_the_owners_respellings(run: _Running) -> None:
+    lexicon = {"Bluey": "Blue ee", "Merritt": "Mare it", "Merritt Island": "Mare it Isle and"}
+    _Fake.lexicon_reply = (200, json.dumps({"lexicon": lexicon}).encode())
+    assert _spoken(run, "Bluey and bluey's mate, not Blueys") == (
+        "Blue ee and Blue ee's mate, not Blueys"
+    )
+    assert _spoken(run, "Merritt Island, Merritt") == "Mare it Isle and, Mare it"
+    asked = [s for s in _Fake.seen if s["path"] == "/internal/growbot/pronunciation"]
+    # Cached: one api read for every line in the window, on the sidecar's token.
+    assert len(asked) == 1 and asked[0]["auth"] == f"Bearer {_TOKEN}"
+    rows = _logged("tts", 2)
+    assert rows[0]["text"] == "Bluey and bluey's mate, not Blueys"
+    assert rows[0]["detail"]["said"] == "Blue ee and Blue ee's mate, not Blueys"
+
+
+def test_fish_tts_keeps_the_last_good_respellings_through_an_api_blip(run: _Running) -> None:
+    _Fake.lexicon_reply = (200, b'{"lexicon": {"Bluey": "Blue ee", "": "x", "Bingo": 3}}')
+    assert _spoken(run, "Bluey Bingo") == "Blue ee Bingo"
+    for broken in ((503, b"{}"), (200, b"not json"), (200, b'{"lexicon": []}')):
+        _Fake.lexicon_reply = broken
+        run.app._lexicon_at = -math.inf
+        assert _spoken(run, "Bluey") == "Blue ee"
+
+
+def test_fish_tts_speaks_plain_when_there_is_no_list(run: _Running) -> None:
+    assert _spoken(run, "Bluey") == "Bluey"
+    (row,) = _logged("tts")
+    assert "said" not in row["detail"]
 
 
 def test_fish_tts_down_is_503_never_401_or_402(run: _Running) -> None:
@@ -4644,3 +4689,11 @@ def test_the_body_test_log_wants_a_session_a_post_and_a_bounded_body(
         f"Content-Length: {gb.MAX_BODYTEST_BODY + 1}\r\nExpect: 100-continue\r\n\r\n"
     )
     assert _raw(run, head.encode()).startswith(b"HTTP/1.1 413")
+
+
+def test_the_sidecar_respells_by_the_boxs_rule(gb: types.ModuleType) -> None:
+    from jbrain.api.brain import apply_pronunciation
+
+    lexicon = {"Bluey": "Blue ee", "C++": "see plus plus", "Zoë": "Zo ee", "Merritt": "Mare it"}
+    for text in ("Bluey, BLUEY! Blueys", "C++ and c++x", "Zoë's Zoëy", "Merritt-Island", ""):
+        assert gb.apply_pronunciation(text, lexicon) == apply_pronunciation(text, lexicon)
