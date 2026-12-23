@@ -22,6 +22,7 @@ class App : Application() {
     val proxy: BoxProxy by lazy {
         val home = HomePath(
             name = { pairing.homeHost },
+            address = { pairing.homeAddress },
             last = { pairing.lastAddress },
             remember = { pairing.lastAddress = it },
         )

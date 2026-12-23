@@ -53,6 +53,9 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
+            // The app has its own text size (Settings), which the phone's would multiply; the
+            // browser leaves that one out too.
+            textZoom = 100
             // Tells the page its back key is this app's (frontend/src/useBackGesture.ts), and which
             // version to offer an update to (DevicesSettings.tsx).
             userAgentString = "$userAgentString JBrainOwner/${BuildConfig.VERSION_CODE}"
@@ -84,17 +87,20 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
     }
 
-    fun openApp() = web.loadUrl("$OWNER_ORIGIN/")
+    /** Between asking for the app and its page arriving. The WebView's own URL can't tell: it names
+     * the page asked for from the start. */
+    private var opening = false
 
-    /** Lets the page close its top layer; [none] runs when it had nothing open. */
-    fun back(none: () -> Unit) {
+    fun openApp() {
+        opening = true
+        web.loadUrl("$OWNER_ORIGIN/")
+    }
+
+    /** Lets the page close its top layer, if it has one open. */
+    fun back() {
         web.evaluateJavascript("window.__jbrainBack ? window.__jbrainBack() === true : null") { closed ->
-            when {
-                closed == "true" -> Unit
-                // Not the app's own page: a file it opened in its place.
-                closed == "null" && web.canGoBack() -> web.goBack()
-                else -> none()
-            }
+            // Not the app's own page: a file it opened in its place.
+            if (closed == "null" && web.canGoBack()) web.goBack()
         }
     }
 
@@ -142,6 +148,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            opening = false
             bridge.reset()
             // Whatever got past the checks above, a POST's redirect say, ends here.
             if (!isBox(Uri.parse(url)) && !url.startsWith("blob:$OWNER_ORIGIN/")) openApp()
@@ -161,7 +168,11 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         }
 
         // Whatever is wrong with it, it is not the box: there is no "proceed anyway".
-        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            // Cancelled, the page is dropped without another word.
+            if (opening) host.lost()
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) host.lost()
