@@ -240,8 +240,15 @@ incomplete_ids() {
 # Only while no engine runs: a live engine has the shard mapped, and a PWA install runs
 # this sync without the update's engine stop, so that path leaves it to the next Ops → Update.
 # Best-effort: a refusal is logged and the head on disk keeps serving.
+#
+# An update that left Gufo up (JBRAIN_ENGINE_KEPT) owes no graft, or it would not have. One
+# that is owed is recorded, so the next update takes the engine down for it.
 graft_mtp() {
-  case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
+  [ -z "${JBRAIN_ENGINE_KEPT:-}" ] || return 0
+  case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;;
+    *) rm -f "$LOCAL_ENGINE_GRAFT_OWED"; return 0 ;;
+  esac
+  touch "$LOCAL_ENGINE_GRAFT_OWED" 2>/dev/null || true
   # By label, not `compose ps`: the engine sits behind a profile, which `ps` may not see, and
   # a retired engine left on the box has no compose service at all. One query per service,
   # because docker ANDs label filters. Gufo maps q8e's shard 1 through its link.
@@ -255,7 +262,9 @@ graft_mtp() {
   docker run --rm --name jbrain-mtp-graft -e MANIFEST="$manifest" \
     -v "$PWD/local-models:/models" -v "$PWD/src/deploy/mtpgraft:/graft:ro" \
     python:3.11-slim python -I /graft/graft.py /models \
-    || say "MTP graft did not finish (any refusal is logged above); the next update retries"
+    || { say "MTP graft did not finish (any refusal is logged above); the next update retries"
+      return 0; }
+  rm -f "$LOCAL_ENGINE_GRAFT_OWED"
 }
 
 if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_ids" ]; then

@@ -1,6 +1,6 @@
 """`owner_alarms`: the alarms and timers the owner's phone rings from its own clock.
 
-docs/plans/OWNER_NOTIFICATIONS_PLAN.md N3. Owner, 2026-12-22: jbrain's own alarm system on the
+docs/archive/OWNER_NOTIFICATIONS_PLAN.md N3. Owner, 2026-12-22: jbrain's own alarm system on the
 phone, not the phone's Clock app, and separate from the desk panel's alarms (0236). The box
 holds the list; the phone keeps a synced copy and rings from it, so an alarm goes off with the
 box out of reach.

@@ -432,6 +432,21 @@ async def test_the_pipeline_says_whether_a_camera_is_busy() -> None:
     assert rig.pipeline.busy("porch")
 
 
+async def test_every_verdict_reaches_the_hook_and_a_failing_hook_costs_nothing() -> None:
+    rig = Rig(FakeDetector([_person()]))
+    seen: list[tuple[str, str, bytes | None]] = []
+
+    def hook(_ctx: SessionContext, camera: CameraConfig, _s: Any, verdict: Any, frame: Any) -> None:
+        seen.append((camera.id, verdict.outcome, frame))
+        raise RuntimeError("the TV is on fire")
+
+    rig.pipeline._on_hit = hook
+    await rig.arm(rule=WatchRule(classes=["person"], action="notify"))
+    result = await rig.pipeline.trigger(CTX, PORCH, source="webhook", frame=jpeg())
+    assert result is not None and result.event is not None and result.event.outcome == "notify"
+    assert seen == [("porch", "notify", jpeg())]
+
+
 async def test_a_heard_knock_runs_the_zones_with_a_still_and_skips_the_detector() -> None:
     detector = FakeDetector([_person()])
     rig = Rig(detector)

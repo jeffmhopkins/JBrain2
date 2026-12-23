@@ -98,6 +98,8 @@ const DETECT: DetectionSettings = {
     still_out_after_h: null,
     tell_taken: false,
   },
+  cast_live: false,
+  cast_tvs: [],
 };
 
 function ev(over: Partial<MotionEvent> = {}): MotionEvent {

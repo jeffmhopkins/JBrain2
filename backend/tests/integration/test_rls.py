@@ -120,6 +120,10 @@ def _provision() -> _Cluster:
         # template (and the clones): it would otherwise hold connections that
         # race `CREATE DATABASE ... TEMPLATE`. Tests need no background jobs.
         conn.execute(text("ALTER SYSTEM SET timescaledb.max_background_workers = 0"))
+        # Do not wait for a disk this database never needs to survive a crash on. It changes
+        # no visibility, locking or RLS behavior, only when bytes reach storage.
+        for setting in ("fsync", "synchronous_commit", "full_page_writes"):
+            conn.execute(text(f"ALTER SYSTEM SET {setting} = off"))
         conn.execute(text("SELECT pg_reload_conf()"))
         conn.execute(text(f"CREATE ROLE jbrain_app LOGIN PASSWORD '{APP_PASSWORD}'"))
         conn.execute(text(f'CREATE DATABASE "{TEMPLATE_DB}"'))

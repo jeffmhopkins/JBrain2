@@ -532,7 +532,9 @@ async def _run_job(job: Job) -> None:
             watchdog.cancel()
         job.finished = time.monotonic()
         for name in ("project", "tmp", "home"):
-            await asyncio.to_thread(_wipe, job.dir / name)
+            # Not in a thread: the state above already says the job ended, and awaiting here
+            # would let a caller see that while the owner's files are still on disk.
+            _wipe(job.dir / name)
         if job.state == "cancelled":
             # The delete wiped it already, but it raced the dying group; this runs after.
             _wipe(job.dir)

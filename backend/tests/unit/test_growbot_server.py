@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import concurrent.futures
+import hashlib
 import html
 import http.client
 import importlib.util
@@ -37,7 +38,6 @@ _ROOT = Path(__file__).resolve().parents[3]
 _SERVE = _ROOT / "growbot" / "server" / "serve.py"
 _DEPLOY = _ROOT / "deploy"
 _TOKEN = "growbot-token-" + "b2" * 16
-_HASH = "sha256-" + base64.b64encode(b"x" * 32).decode()
 _PERSONA = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
 _PHONE = "phone-" + "a" * 20
 _NEW_PHONE = "phone-" + "n" * 20
@@ -346,7 +346,7 @@ def site(tmp_path: Path) -> Path:
     (root / "ml" / "ort.wasm").write_bytes(b"\0asm" + b"\0" * 300_000)
     (root / "ml" / "vad.onnx").write_bytes(b"onnx")
     (root / ".hidden").write_text("dotfile")
-    (root / "csp.json").write_text(json.dumps({"script_hashes": [_HASH], "unsafe_hashes": True}))
+    (root / "parts.json").write_text("{}")
     (root / "icons").mkdir()
     for name in (
         "manifest.webmanifest",
@@ -433,24 +433,55 @@ def test_a_session_carries_its_robot_under_the_mac(gb: types.ModuleType) -> None
         sessions.mint(robot="gb-x.y")
 
 
-def test_the_csp_takes_the_sites_hashes_and_never_unsafe_inline(
+def _script_src(csp: str) -> list[str]:
+    (found,) = [d for d in csp.split("; ") if d.startswith("script-src ")]
+    return found.split()[1:]
+
+
+def _csp_hash(code: str) -> str:
+    return f"'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'"
+
+
+def test_the_csp_hashes_the_pages_inline_code_and_never_takes_unsafe_inline(
     gb: types.ModuleType, site: Path
 ) -> None:
     csp = gb.build_csp(site)
-    script = next(d for d in csp.split("; ") if d.startswith("script-src "))
-    assert script == f"script-src 'self' 'wasm-unsafe-eval' '{_HASH}' 'unsafe-hashes'"
+    assert _script_src(csp) == ["'self'", "'wasm-unsafe-eval'"]
     assert "connect-src 'self' blob:" in csp and "default-src 'self'" in csp
     assert "font-src 'self' data:" in csp
     assert "form-action 'self'" in csp and "object-src 'none'" in csp
     assert "style-src 'self' 'unsafe-inline'" in csp
-    (site / "csp.json").write_text(
-        json.dumps({"script_hashes": ["'unsafe-inline'", "sha256-ok="], "unsafe_hashes": "yes"})
+
+    (site / "index.html").write_text("<script>one()</script><script src='/x.js'></script>")
+    assert _script_src(gb.build_csp(site))[2:] == [_csp_hash("one()")]
+    (site / "v3" / "next.html").write_text('<p onclick="two()">t</p>')
+    got = _script_src(gb.build_csp(site))[2:]
+    assert sorted(got) == sorted([_csp_hash("one()"), _csp_hash("two()"), "'unsafe-hashes'"])
+    # A page that can't be read adds nothing, and the others still work.
+    (site / "v3" / "next.html").write_bytes(b"<script>\xff</script>")
+    assert _script_src(gb.build_csp(site))[2:] == [_csp_hash("one()")]
+
+
+def test_csp_hashes_cover_tags_handlers_and_innerhtml_handlers(gb: types.ModuleType) -> None:
+    page = (
+        '<p onclick="a(&quot;x&quot;)">t</p>'
+        '<script src="/x.js" onerror="e()"></script>'
+        "<script>h('<b onclick=\"f(\\'y\\')\">');</script>"
     )
-    script = next(d for d in gb.build_csp(site).split("; ") if d.startswith("script-src "))
-    assert script == "script-src 'self' 'wasm-unsafe-eval' 'sha256-ok='"
-    (site / "csp.json").unlink()
-    script = next(d for d in gb.build_csp(site).split("; ") if d.startswith("script-src "))
-    assert script == "script-src 'self' 'wasm-unsafe-eval'"
+    hashes, handlers = gb.csp_hashes(page)
+    assert handlers is True
+    code = ('a("x")', "e()", "f('y')", "h('<b onclick=\"f(\\'y\\')\">');")
+    assert {f"'{h}'" for h in hashes} == {_csp_hash(c) for c in code}
+
+
+def test_the_shipped_pages_all_get_their_inline_code_into_the_csp(gb: types.ModuleType) -> None:
+    shipped = _ROOT / "growbot" / "site"
+    allowed = _script_src(gb.build_csp(shipped))
+    assert "'unsafe-inline'" not in allowed and "'unsafe-hashes'" in allowed
+    inline = re.compile(r"<script(?![^>]*\ssrc\s*=)[^>]*>(.*?)</script>", re.S | re.I)
+    bodies = [b for p in shipped.rglob("*.html") for b in inline.findall(p.read_text("utf-8"))]
+    assert bodies and all(_csp_hash(b) in allowed for b in bodies)
+    assert not (shipped / "csp.json").exists()
 
 
 @pytest.mark.parametrize(
@@ -871,7 +902,7 @@ def test_backoff_window(gb: types.ModuleType) -> None:
         ("/v3/mod.mjs", "text/javascript; charset=utf-8"),
         ("/ml/ort.wasm", "application/wasm"),
         ("/ml/vad.onnx", "application/octet-stream"),
-        ("/csp.json", "application/json"),
+        ("/parts.json", "application/json"),
         ("/", "text/html; charset=utf-8"),
     ],
 )

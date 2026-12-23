@@ -1189,3 +1189,23 @@ async def test_slots_if_ready_surfaces_a_failed_read_as_a_gateway_error() -> Non
     gw = _client(lambda req: httpx.Response(502))
     with pytest.raises(local_gateway.LocalGatewayError):
         await gw.slots_if_ready("qwen", {"qwen": "ready"})
+
+
+@pytest.mark.parametrize(
+    ("status", "answers"), [(200, True), (200, False), (503, False), (None, False)]
+)
+async def test_answers_wants_a_token_not_a_health_check(status: int | None, answers: bool) -> None:
+    """`/health` stays 200 on a process whose GPU queue is stuck."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        assert json.loads(request.content)["max_tokens"] == 1
+        if status is None:
+            raise httpx.ReadTimeout("hung")
+        return httpx.Response(status, json={"choices": [{}] if answers else []})
+
+    gateway = LocalGatewayClient("http://local-llm:8080/v1", transport=httpx.MockTransport(handler))
+
+    assert await gateway.answers("gufo-a") is answers
+    assert asked == ["/upstream/gufo-a/v1/chat/completions"]

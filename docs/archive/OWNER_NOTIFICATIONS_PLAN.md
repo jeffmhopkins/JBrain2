@@ -1,6 +1,6 @@
-# Phone notifications and the phone's own alarm system (in progress)
+# Phone notifications and the phone's own alarm system
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** N1✅ N2✅ N3✅ N4◻️ N5◻️
+> **Status:** Shipped 2026-12 · migrations 0363 (outbox), 0366 (alarms)
 
 The owner, 2026-12-22: "when a turn from a session that I've initiated responds I should maybe get
 a notification … Same thing with like reminders and alarms." This plan is wave N of
@@ -50,15 +50,23 @@ notifications proposal".
   reminder. The PWA's **Alarms** screen (launcher tile) is the owner's pick, mock A
   (`docs/mocks/phone-alarms/`): next alarm, Alarm and Timer buttons, running timers with a
   countdown and cancel, alarm rows with switches, and the edit sheet.
-- **N4 (the app's notifications) ◻️** In `com.jbrain.app.notify`: a `specialUse` foreground
-  service holding the stream on its own mutual-TLS connection (behind `BoxProxy`'s dial function,
-  so the tunnel wave carries it away from home), the seven channels below, catch-up and acks,
-  collapse, private on the lock screen, a tap that opens its target through the native bridge,
-  inline reply, and silence when that chat is on screen. The PWA gains the open hook.
-- **N5 (the app's alarms) ◻️** In `com.jbrain.app.alarms`: the synced copy, `setAlarmClock` for
-  each enabled alarm, re-armed on boot, time change and update; the full-screen ring screen
-  (Stop, Snooze), the live timer countdown, 10 minutes then missed, and Stop or Snooze reported
-  back. The ring screen is the owner's pick, mock B, slide to stop (`docs/mocks/phone-alarms/`).
+- **N4 (the app's notifications) ✅** In `com.jbrain.app.notify`: a `specialUse` foreground
+  service (`NotifyService`) holding the stream on its own mutual-TLS connection (`BoxLink`, through
+  `HomePath`'s dial, so the tunnel wave carries it away from home), with catch-up from the last
+  acked seq and backoff, started on boot and update (`BootReceiver`) and stopped on unpair. The
+  seven channels below plus the link, ringing and timers channels, private on the lock screen. A
+  tap opens its chat or screen through the PWA's `#open=` hook (`nativeOpen.ts`), held until
+  sign-in. After sign-in the app asks for notifications, then once for the battery exemption and
+  for full-screen alarms. Approvals open the chat; there are no action buttons (owner, 2026-12-22).
+- **N5 (the app's alarms) ✅** In `com.jbrain.app.alarms`: the synced copy (`Book`, in
+  device-protected storage, keyed to the pairing, started over when the box's `head` falls behind),
+  `setAlarmClock` for each next ring, re-armed on boot (before the first unlock too), time and zone
+  change and update; a ring due while the phone was off rings late within 10 minutes and is
+  reported missed after. The full-screen ring screen is the owner's pick, mock B, slide to stop
+  (`docs/mocks/phone-alarms/`), with Snooze, Open chat when jerv set it, and a TalkBack Stop. It
+  rings at alarm volume (fallback sounds, then vibration alone) for 10 minutes, then leaves a
+  missed note; timers count down in a note with Cancel. Every ring, stop, snooze and miss is
+  reported back.
 
 ## Channels
 
@@ -79,5 +87,8 @@ The app's own foreground-service notification is a further, minimised channel on
 - Publishers that hold pings in memory while no phone is connected (the reminder runner's
   `delivered=False`, future tasks' resend) predate the outbox; the phone now gets those on
   reconnect, so they can just publish.
+
+- Not built from N4's sketch: inline reply, grouping per chat, and silence while that chat is on
+  screen. Add them if the owner misses them.
 
 - Battery and delay measured for a week once N4 runs (from `ANDROID_APP_PLAN.md`).

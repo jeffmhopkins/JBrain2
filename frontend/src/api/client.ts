@@ -77,6 +77,7 @@ import type {
   JlaunchSpec,
   PublicJlaunchRun,
 } from "../jlaunch/types";
+import { clearMediaCache, forgetCached } from "../mediaCacheClient";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
@@ -2227,6 +2228,9 @@ export interface DetectionSettings {
   history_days: number;
   return_after_s: number | null;
   packages: PackageRule;
+  /** A person in a watch zone casts this camera live to `cast_tvs`, with no card (W3e). */
+  cast_live: boolean;
+  cast_tvs: string[];
 }
 
 export interface MotionSettingsOut {
@@ -2714,6 +2718,9 @@ export interface GufoModel {
   /** System memory the engine's prompt cache takes as served, on top of `load_gb` and never GTT;
    * set where the size is fixed too. A choice's `host_gb` is what it would take. */
   cache_host_gb?: number | undefined;
+  /** Switched off in LLM Settings: installed, but kept out of Change (a switch to it is a 409).
+   * Absent from an older server. */
+  switched_off?: boolean | undefined;
 }
 
 export interface EngineState {
@@ -7884,7 +7891,14 @@ export const api = {
   },
 
   async logout(): Promise<void> {
-    await request("/api/auth/session", { method: "DELETE" });
+    // Cleared before and after: a save still in flight as the first clear runs is dropped by
+    // the second, and a failed sign-out still ends this device's copies.
+    await clearMediaCache();
+    try {
+      await request("/api/auth/session", { method: "DELETE" });
+    } finally {
+      await clearMediaCache();
+    }
   },
 
   /** Stop the in-flight image render (the chat "Stop render" control). Best-effort:
@@ -8788,11 +8802,6 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  async updateLlmSettings(patch: LlmSettingsPatch): Promise<LlmSettings> {
-    const response = await request("/api/settings/llm", jsonInit("PUT", patch));
-    return (await response.json()) as LlmSettings;
-  },
-
   /** Set the one reasoning level every task on `engine` runs at (null: the model's own
    * default); returns the snapshot. 422 (the detail as the ApiError message) for a level the
    * engine's model does not honor. */
@@ -8844,24 +8853,6 @@ export const api = {
     }
   },
 
-  /** Evict one local model from the gateway's memory; returns what's still resident. */
-  async unloadLocalModel(id: string): Promise<LoadedLocalModels> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/unload`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadedLocalModels;
-  },
-
-  /** Warm one local model into memory; returns what's resident after. */
-  async loadLocalModel(id: string): Promise<LoadedLocalModels> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/load`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadedLocalModels;
-  },
-
   /** Set (or clear, with null) one model's context window; returns the full snapshot. */
   async setLocalContextWindow(id: string, window: number | null): Promise<LlmSettings> {
     const response = await request(
@@ -8887,30 +8878,6 @@ export const api = {
     const response = await request(
       `/api/settings/llm/local-models/${encodeURIComponent(id)}/cache-ram`,
       jsonInit("PUT", { gb }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Set (or clear, with null) the model's `--image-min-tokens` floor — how much of an image
-   * the model actually sees. Raise it when small text comes back garbled (a curved label, a
-   * receipt); the cost is prefill and KV, not weights, so it does not move the load footprint.
-   * Returns the full snapshot; the model unloads so its next request reloads with the new
-   * floor. 422 on a model with no projector. */
-  async setLocalImageMinTokens(id: string, tokens: number | null): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/image-min-tokens`,
-      jsonInit("PUT", { image_min_tokens: tokens }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Pin (or unpin) a model as keep-resident, so the evictor takes it LAST. Loads and
-   * unloads nothing — this is about the ORDER victims are chosen in, not residency now.
-   * Returns the full snapshot. */
-  async setLocalKeepLoaded(id: string, keep: boolean): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/keep-loaded`,
-      jsonInit("PUT", { keep }),
     );
     return (await response.json()) as LlmSettings;
   },
@@ -8955,16 +8922,6 @@ export const api = {
       jsonInit("PUT", { available }),
     );
     return (await response.json()) as LlmSettings;
-  },
-
-  /** Dry-run the "stage" preview: what loading this model would evict right now (no side
-   * effects). The Load button then commits it. */
-  async planLoadLocalModel(id: string): Promise<LoadPlan> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/plan-load`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadPlan;
   },
 
   /** Queue / unqueue an un-provisioned model for install on the next update;
@@ -10794,6 +10751,7 @@ export const api = {
 
   async removeKept(id: string): Promise<void> {
     await request(`/api/kept/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/kept/${encodeURIComponent(id)}`);
   },
 
   /** Set the fields given on one artifact's label; the rest keep their value. A label
@@ -11963,6 +11921,7 @@ export const api = {
   // (possibly shared by another render or an edit's source), so it stays.
   async deleteGeneratedImage(id: string): Promise<void> {
     await request(`/api/images/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/images/generated/${encodeURIComponent(id)}`);
   },
 
   // --- Music launcher. A render runs as a background job the screen polls (tens of
@@ -12208,6 +12167,7 @@ export const api = {
 
   async deleteGeneratedMusic(id: string): Promise<void> {
     await request(`/api/music/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/music/generated/${encodeURIComponent(id)}`);
   },
 
   // Fetched whole as a Blob (played from an object URL) rather than pointed at by an

@@ -1,6 +1,8 @@
 # Watching YouTube channels into the video corpus
 
-> **Status:** Living · **Last verified:** 2026-12-19 (A video whose captions fail (YouTube often answers the caption fetch 429) is transcribed on the box again: YouTube offers no combined audio+video format, so the resolve picks a video and an audio leg and the audio pass reads the audio one; before this every such video came back with no transcript. Prior: `check_channel` is now `external_video(action=channel)`, TOOL_CATALOG_PLAN.md T1; a saved Task that still says `check_channel` is told the new call and works, one round later, but rewording it saves that round. Prior: check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
+> **Status:** Living · **Last verified:** 2026-12-19
+>
+> Changes up to 2026-12-19 are logged in `../archive/changelogs/EXTERNAL_VIDEO_WATCH.md`; later ones are in git.
 
 How to set up automatic nightly ingestion of a YouTube channel's new videos into the
 external-source corpus, using a recurring **Jerv Task** (the shipped Tasks feature) — no

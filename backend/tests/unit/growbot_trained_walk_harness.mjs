@@ -153,4 +153,5 @@ if (process.env.GB_REC) {
 }
 const screen = shown.length ? shown[shown.length - 1].innerHTML : "";
 console.log(JSON.stringify({ go: go && { state: go.state, mv: go.mv, why: go._gbGo }, goCalls, goAsk, tele, screen, logs: logs.map((l) => l[0]), ends: logs.filter((l) => l[0] === "walk_end").map((l) => l[1]), accepted, steered, estopped, estopAt, files: fed.map((f) => f.file), cmds: fed.map((f) => f.cmd), reports, walkLog: g._walkLog, fed: fed.slice(0, 3), tail: fed.slice(-2), n: fed.length, poses: poses.slice(0, 2), allPoses: process.env.GB_HELD || process.env.GB_SIMMATCH ? poses : undefined, lastTele: g._motion && g._motion.tele, at: process.env.GB_SIMMATCH ? [0, 1.5, 2, 9, 14.5, 28.5, 1e3].map((t) => g.gbSimMatchAt(t)) : undefined, rec, last: poses[poses.length - 1], errs }));
-if (FOLLOW || process.env.GB_SIMMATCH) process.exit(0);
+// The result is out: the page's own timers (an idle check, a watchdog) would only hold node open.
+process.exit(0);

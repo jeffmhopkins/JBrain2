@@ -1078,7 +1078,13 @@ function Thumb({ a }: { a: CameraActivity }) {
   }
   return (
     <span className="cam-thumb none" aria-hidden="true">
-      {a.kind === "move" ? <MoveIcon size={18} /> : <EyeIcon size={18} />}
+      {a.kind === "move" ? (
+        <MoveIcon size={18} />
+      ) : a.kind === "cast" ? (
+        <CastIcon size={18} />
+      ) : (
+        <EyeIcon size={18} />
+      )}
     </span>
   );
 }

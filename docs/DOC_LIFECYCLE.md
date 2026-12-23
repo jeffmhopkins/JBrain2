@@ -106,6 +106,13 @@ Rules for the header:
   header: `✅` done, `◻️` not done, `⏸️` on hold (an owner pause; it counts as not
   done, so it keeps the plan open). `Waves:` mirrors the body's wave sections;
   when a body wave flips to ✅, the header marker flips in the same edit.
+- **The line ends there (only a plan adds `Waves:`): no note on what changed.** Git holds that, and the rules in
+  the body say how things are now. The header used to carry a running log ("Prior: …"),
+  so every PR that touched a doc rewrote the same line, and the second to merge always
+  conflicted. In December 2026, 109 of 207 conflicted merges into PR branches conflicted
+  on header lines alone, and each cost another CI run. With only a date there, two PRs of
+  the same day merge clean. A caveat a reader needs before the body goes in the body, or
+  in its own quoted paragraph under the header. The old logs are in `archive/changelogs/`.
 - `Last verified` is bumped by whoever last confirmed the doc matches reality,
   in the PR that made it match.
 
@@ -175,7 +182,8 @@ Each rule targets a failure this cleanup actually found.
   prose. This single pattern produced the most stale lines in the repo. The
   script guards the root `CLAUDE.md` against it too, not just `docs/`.
 - **R2 — One status block, at the top.** A doc that self-reports its status in
-  two places will eventually disagree with itself.
+  two places will eventually disagree with itself. And one line that every PR
+  rewrites conflicts on every merge, so it holds the status and the date, nothing else.
 - **R3 — Dates are `Last verified`, never identity.** A section titled
   "Where the project is (2026-06)" is a lie by July. "Last verified 2026-06-29"
   is honest forever — it says when, not that it's current now.
@@ -197,6 +205,8 @@ Rules without teeth rot too. Two mechanisms:
    - *(error)* volatile migration-head prose outside `archive/` (R1);
    - *(error)* a plan doc in `docs/` whose header `Waves:` are all ✅ but whose
      status is not `Shipped`/archived (R4);
+   - *(error)* a `reference/` or `runbooks/` doc with anything after the date on its
+     header line, or with a second status line near the top (R2);
    - *(warn)* a non-archived doc missing a freshness header (R2/R3);
    - *(warn)* a `README.md` index that omits a file in its folder (homes);
    - *(warn)* a doc that links to a `docs/…md` path that doesn't exist (keeps the

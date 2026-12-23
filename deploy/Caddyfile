@@ -113,7 +113,7 @@
 		# The PWA's update entrypoints must always revalidate, while Vite's
 		# hash-named assets are immutable — this pair is what makes every
 		# launch pick up a new deploy.
-		@entry path / /index.html /debug-console.html /sw.js /manifest.webmanifest /registerSW.js /panel-share-sw.js
+		@entry path / /index.html /debug-console.html /sw.js /manifest.webmanifest /registerSW.js /panel-share-sw.js /media-cache-sw.js
 		header @entry Cache-Control "no-cache"
 		@hashed path /assets/* /workbox-*.js
 		header @hashed Cache-Control "public, max-age=31536000, immutable"

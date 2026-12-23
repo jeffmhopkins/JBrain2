@@ -14,15 +14,15 @@ column is added.
 
 Owner-only, and refused to jmolt, like 0362's tables.
 
-Revision ID: 0369
-Revises: 0368
+Revision ID: 0371
+Revises: 0370
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0369"
-down_revision = "0368"
+revision = "0371"
+down_revision = "0370"
 branch_labels = None
 depends_on = None
 
