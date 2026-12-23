@@ -27,33 +27,47 @@ function appVersion(): number | null {
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
  *  file to Android's installer (android Updater.kt). */
 function AppLink() {
-  const [app, setApp] = useState<OwnerApp | null | undefined>(undefined);
+  const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
   useEffect(() => {
     let live = true;
     api
       .ownerApp()
       .then((a) => live && setApp(a))
-      .catch(() => {});
+      .catch(() => live && setApp("failed"));
     return () => {
       live = false;
     };
   }, []);
-  if (app === undefined) return null;
   const mine = appVersion();
-  if (app === null) {
-    return <p className="settings-meta">The box has no app yet. Ops → Update makes one.</p>;
-  }
-  if (mine !== null && mine >= app.version) {
-    return <p className="settings-meta">This app is up to date · version {mine}</p>;
-  }
+  // Drawn before the answer, so that nothing below moves under a finger when it comes.
+  const offer = app !== null && typeof app === "object" ? app : null;
+  const current = offer !== null && mine !== null && mine >= offer.version;
   return (
-    <p className="settings-meta">
-      <a className="devices-app" href={APP_URL} download="jbrain.apk">
-        {mine === null ? "Get the Android app" : "Update this app"}
-      </a>{" "}
-      · version {app.version} · {Math.max(1, Math.round(app.size / 1_000_000))} MB
-      {mine !== null && ". It closes when it's done; open it again."}
-    </p>
+    <div className="devices-app">
+      <div className="devices-row-main">
+        <span className="devices-name">Android app</span>
+        <p className="settings-meta">
+          {app === "asking" && "Checking…"}
+          {app === "failed" && "The box didn't say. Open this page again."}
+          {app === null && "The box has none yet. Ops → Update makes one."}
+          {offer &&
+            (current
+              ? `Up to date · version ${mine}`
+              : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
+          {offer && !current && mine !== null && ". It closes when it's done; open it again."}
+        </p>
+      </div>
+      {offer && !current && (
+        <a
+          className="devices-app-get"
+          href={APP_URL}
+          download="jbrain.apk"
+          aria-label={mine === null ? "Get the Android app" : "Update this app"}
+        >
+          {mine === null ? "Get" : "Update"}
+        </a>
+      )}
+    </div>
   );
 }
 
@@ -386,6 +400,8 @@ export function DevicesSettings() {
         ) : (
           <>
             <h2 className="settings-label">Add a phone</h2>
+            {/* First, because the app has to be there before it can scan. */}
+            <AppLink />
             <p className="settings-meta">
               Show a code, then scan it with the JBrain app on your home Wi-Fi.
             </p>
@@ -410,7 +426,6 @@ export function DevicesSettings() {
             <button type="button" className="devices-primary" disabled={showing} onClick={show}>
               {showing ? "Showing it…" : "Show the code for 5 minutes"}
             </button>
-            <AppLink />
           </>
         )}
         {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}
