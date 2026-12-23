@@ -989,6 +989,22 @@ export const StarIcon = ({ size = 20, filled = false }: IconProps & { filled?: b
   </svg>
 );
 
+// The Source mark: a diamond beside Final's star, filled once the role is set.
+export const DiamondIcon = ({ size = 20, filled = false }: IconProps & { filled?: boolean }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill={filled ? "currentColor" : "none"}
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3.5 20.5 12 12 20.5 3.5 12Z" />
+  </svg>
+);
+
 export const TagIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z" />

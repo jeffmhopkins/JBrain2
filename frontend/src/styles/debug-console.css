@@ -382,3 +382,17 @@ textarea.dbg-input {
 .dbg-error {
   color: var(--danger);
 }
+
+/* As in styles.css: an outline icon set into a line of text, sized by that text so it scales with the
+   font-scale setting. The app's marks are monochrome strokes (DESIGN.md "Iconography"):
+   an emoji draws in its own colours and breaks that, so a label never carries one. */
+.ico-inline {
+  display: inline-flex;
+  flex: none;
+  vertical-align: -0.15em;
+  margin-right: 0.35em;
+}
+.ico-inline svg {
+  width: 1.1em;
+  height: 1.1em;
+}

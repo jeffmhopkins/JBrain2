@@ -63,3 +63,28 @@ async def test_unsubscribes_even_if_the_consumer_aborts() -> None:
     assert bus.subscriber_count == 1
     await gen.aclose()  # consumer goes away mid-stream
     assert bus.subscriber_count == 0
+
+
+def test_a_stored_event_carries_its_seq_as_the_sse_id() -> None:
+    frame = sse_event(Notification(kind="reply", title="t", body="b", seq=42, id="x")).decode()
+    assert frame.startswith("id: 42\ndata: ")
+    assert '"channel": "replies"' in frame
+
+
+@pytest.mark.asyncio
+async def test_replays_the_backlog_then_skips_live_events_it_already_sent() -> None:
+    bus = NotifyBus()
+    old = Notification(kind="task_run", title="old", body="", seq=7)
+    again = Notification(kind="task_run", title="old", body="", seq=7)
+    new = Notification(kind="task_run", title="new", body="", seq=8)
+
+    async def replay() -> list[Notification]:
+        return [old]
+
+    gen = stream_notifications(bus, _disconnect_after(2), keepalive_s=5.0, replay=replay)
+    assert await gen.__anext__() == b": connected\n\n"
+    assert await gen.__anext__() == sse_event(old)
+    bus.publish(again)  # raced the replay: already sent
+    bus.publish(new)
+    assert await gen.__anext__() == sse_event(new)
+    await gen.aclose()
