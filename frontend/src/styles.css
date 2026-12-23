@@ -11527,7 +11527,7 @@ button.small {
   font-weight: 600;
   line-height: 1;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite a {
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11539,6 +11539,10 @@ button.small {
   background: var(--steel-tint);
   color: var(--steel);
   text-decoration: none;
+  cursor: pointer;
+}
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite-btn-on {
+  background: var(--accent-tint);
 }
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite-n {
   font-variant-numeric: tabular-nums;

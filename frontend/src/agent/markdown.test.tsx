@@ -421,24 +421,63 @@ describe("Markdown", () => {
     expect(document.body.textContent).not.toContain("410");
   });
 
-  it("renders [^n] as a tappable favicon + number pill when the cite target is a web source", () => {
+  it("renders [^n] as a favicon + number pill whose tap opens the Open/Copy box", () => {
     // jerv cites a web claim with [^n]; the target resolves to the source URL, so the
-    // marker becomes a combined pill — the favicon opens the page (served on-box, not
-    // the host) and the footnote number rides alongside it so the source stays nameable.
+    // marker becomes a combined pill (favicon served on-box, never by the host) with the
+    // footnote number alongside. Like a short link, the first tap only opens the box.
     const { container } = render(
       <Markdown
         text="Bluey: The Videogame released in 2023.[^1]"
         cites={[{ kind: "web", url: "https://www.xbox.com/games/store/bluey/9N2", title: "Xbox" }]}
       />,
     );
-    const link = container.querySelector("a.md-link, .md-webcite a") as HTMLAnchorElement;
-    expect(link?.getAttribute("href")).toBe("https://www.xbox.com/games/store/bluey/9N2");
-    expect(link?.getAttribute("target")).toBe("_blank");
-    const img = link?.querySelector("img.md-favicon") as HTMLImageElement;
-    // The favicon is fetched from our own API by the source host — never the host itself.
+    const pill = container.querySelector(".md-webcite .md-webcite-btn") as HTMLElement;
+    expect(container.querySelector(".md-webcite a")).toBeNull();
+    const img = pill.querySelector("img.md-favicon") as HTMLImageElement;
     expect(img?.getAttribute("src")).toBe("/api/agent/favicon?host=www.xbox.com");
-    // The footnote number renders alongside the favicon (no longer favicon-only).
-    expect(link?.querySelector(".md-cite-n")?.textContent).toBe("1");
+    expect(pill.querySelector(".md-cite-n")?.textContent).toBe("1");
+    expect(pill.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(pill);
+    expect(pill.getAttribute("aria-expanded")).toBe("true");
+    expect(pill.classList.contains("md-webcite-btn-on")).toBe(true);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.querySelector(".md-linkpop-host")?.textContent).toBe("xbox.com");
+    expect(pop.querySelector(".md-linkpop-label")?.textContent).toBe("Xbox");
+    expect(pop.querySelector(".md-linkpop-url")?.textContent).toBe(
+      "https://www.xbox.com/games/store/bluey/9N2",
+    );
+    const go = pop.querySelector("a.md-linkpop-go") as HTMLAnchorElement;
+    expect(go.getAttribute("href")).toBe("https://www.xbox.com/games/store/bluey/9N2");
+    expect(go.getAttribute("target")).toBe("_blank");
+    fireEvent.click(pill);
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+  });
+
+  it("opens a web pill's box from the keyboard and names the source", () => {
+    const { container } = render(
+      <Markdown
+        text="Claim.[^1]"
+        cites={[{ kind: "web", url: "https://example.org/a", title: "Ex" }]}
+      />,
+    );
+    const pill = container.querySelector(".md-webcite-btn") as HTMLElement;
+    expect(pill.getAttribute("aria-label")).toBe("Source: Ex");
+    expect(pill.getAttribute("title")).toBe("Ex");
+    fireEvent.keyDown(pill, { key: "Enter" });
+    expect(document.querySelector(".md-linkpop")).not.toBeNull();
+  });
+
+  it("leaves a web pill with no title without a label line in its box", () => {
+    const { container } = render(
+      <Markdown
+        text="Claim.[^1]"
+        cites={[{ kind: "web", url: "https://example.org/a", title: "" }]}
+      />,
+    );
+    fireEvent.click(container.querySelector(".md-webcite-btn") as HTMLElement);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.querySelector(".md-linkpop-label")).toBeNull();
+    expect(pop.querySelector(".md-linkpop-url")?.textContent).toBe("https://example.org/a");
   });
 
   it("keeps the numbered chip (onCite) when the cite target is a note", () => {
