@@ -519,11 +519,13 @@ describe("Cast", () => {
   });
 
   it("shows a busy day's first rows, then the rest on asking", async () => {
+    // One instant for all, so they share a day however close it is to midnight.
+    const now = new Date().toISOString();
     const notices = Array.from({ length: 11 }, (_, i) =>
       sent({
         id: `n${i}`,
         title: `Cast ${i}`,
-        created_at: new Date(Date.now() - i * 1000).toISOString(),
+        created_at: now,
       }),
     );
     vi.spyOn(api, "castSent").mockResolvedValue({ notices, kept_s: 604800 });

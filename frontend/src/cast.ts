@@ -165,7 +165,7 @@ export const RUN_GAP_MS = 60 * 60 * 1000;
 /** Rows a day shows before "N more". */
 export const DAY_ROWS = 8;
 
-/** One row of Sent: a single send, or a run of the same title from the same sender, newest
+/** One row of Sent: a single send, or a run of the same title and words from the same sender, newest
  *  first, each no more than RUN_GAP_MS from the one after it. */
 export interface SentRun {
   key: string;
@@ -187,7 +187,9 @@ function dayKey(d: Date, zone?: string): string {
 
 function dayLabel(key: string, now: Date, zone?: string): string {
   if (key === dayKey(now, zone)) return "Today";
-  if (key === dayKey(new Date(now.getTime() - 86_400_000), zone)) return "Yesterday";
+  // A calendar day back, not 24 hours: across a DST change the two differ for an hour.
+  const today = new Date(`${dayKey(now, zone)}T12:00:00Z`);
+  if (key === new Date(today.getTime() - 86_400_000).toISOString().slice(0, 10)) return "Yesterday";
   // Noon UTC of that date reads as the same date in every zone a house is in.
   return new Date(`${key}T12:00:00Z`).toLocaleDateString([], {
     weekday: "short",
@@ -215,6 +217,7 @@ export function sentDays(notices: CastNotice[], now = new Date(), zone?: string)
       run &&
       last &&
       last.title === n.title &&
+      last.body === n.body &&
       last.sender === n.sender &&
       new Date(last.created_at).getTime() - at.getTime() <= RUN_GAP_MS
     ) {

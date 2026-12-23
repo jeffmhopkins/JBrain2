@@ -251,6 +251,22 @@ describe("Sent by day", () => {
     ]);
   });
 
+  it("names yesterday by the calendar, also just after a short DST day", () => {
+    // 00:30 in New York on 9 Mar 2026; 8 Mar was 23 hours long.
+    const after = new Date("2026-03-09T04:30:00Z");
+    const days = sentDays([at("a", "2026-03-08T16:00:00Z")], after, "America/New_York");
+    expect(days[0]?.label).toBe("Yesterday");
+  });
+
+  it("keeps sends with the same title but different words apart", () => {
+    const days = sentDays(
+      [at("a", "2026-12-22T10:00:00Z", { body: "one" }), at("b", "2026-12-22T09:59:00Z")],
+      now,
+      "UTC",
+    );
+    expect(days[0]?.runs).toHaveLength(2);
+  });
+
   it("never runs a send across midnight", () => {
     const days = sentDays(
       [at("a", "2026-12-22T00:10:00Z"), at("b", "2026-12-21T23:50:00Z")],

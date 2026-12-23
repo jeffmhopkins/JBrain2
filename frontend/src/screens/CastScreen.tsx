@@ -1011,8 +1011,9 @@ function tvCount(n: number): string {
 
 /** How many sends Sent asks for: the whole kept week (SENT_MAX, jbrain/api/cast_notices.py). */
 const SENT_LIMIT = 500;
-/** Thumbnails on a folded day's line. */
-const STRIP_MAX = 6;
+/** Thumbnails on a folded day's line: each is a whole frame, and every folded line is on
+ *  screen at once, so lazy loading saves none of them. */
+const STRIP_MAX = 3;
 
 function SentTab({
   onOpen,
