@@ -299,6 +299,8 @@ export function App() {
   // that is already showing the app; either is handled once signed in.
   const [cameraEvent, setCameraEvent] = useState<string | null>(null);
   const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
+  const [cameraPackage, setCameraPackage] = useState<string | null>(null);
+  const clearCameraPackage = useCallback(() => setCameraPackage(null), []);
   const openNotification = useRef<(kind: string, ref: string) => boolean>(() => false);
   openNotification.current = (kind, ref) => {
     const to = notificationTarget(kind, ref);
@@ -306,6 +308,9 @@ export function App() {
     setSessionBackTo(null);
     if ("event" in to) {
       setCameraEvent(to.event);
+      applyNav({ card: "cameras", trail: [], launcher: false });
+    } else if ("package" in to) {
+      setCameraPackage(to.package);
       applyNav({ card: "cameras", trail: [], launcher: false });
     } else {
       dropToHome();
@@ -816,6 +821,8 @@ export function App() {
               <CamerasScreen
                 openEvent={cameraEvent}
                 onOpenEventDone={clearCameraEvent}
+                openPackage={cameraPackage}
+                onOpenPackageDone={clearCameraPackage}
                 onOpenSession={(sessionId) => {
                   // Only jerv steers the cameras, so every chat in the log is jerv's.
                   dropToHome();

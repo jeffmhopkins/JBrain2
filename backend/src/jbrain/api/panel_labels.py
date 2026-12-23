@@ -145,6 +145,7 @@ STEP_LABELS: dict[str, str] = {
     "panel_notify": "Posted to your panel",
     "cast_to_tv": "Cast to a TV",
     "camera_look": "Looked through a camera",
+    "camera_events": "Looked over camera motion",
     "camera_move": "Moved a camera",
     "camera_say": "Spoke through a camera",
     "camera_listen": "Listened through a camera",

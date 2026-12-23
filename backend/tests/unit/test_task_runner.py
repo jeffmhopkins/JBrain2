@@ -671,3 +671,49 @@ async def test_a_task_without_pads_runs_with_none_and_closes_nothing() -> None:
     pads, executor = FakePads(None), PadsExecutor()
     await _pads_runner(pads, executor).run(OWNER, _task(), trigger="manual")
     assert executor.passes == [None] and pads.closed == []
+
+
+def _answering(text: str) -> FakeExecutor:
+    return FakeExecutor(
+        ExecutedTurn(result=AgentResult(text=text, stop_reason="end_turn", steps=1, cost_tokens=1))
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_answers_quiet_tells_nobody() -> None:
+    # The hourly camera review (LAN_CAMERAS_PLAN.md W3g): "tell me only if something needs me".
+    for text in ("QUIET: nothing at the doors this hour.", "**QUIET**\nAll calm.", "quiet"):
+        bus = NotifyBus()
+        q = bus.subscribe()
+        runner = _runner(notify=bus, executor=_answering(text))
+        run = await runner.run(OWNER, _task(notify_push=True), trigger="schedule")
+        assert run.status == "done" and run.summary == text[:240]
+        assert q.empty(), text
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_answers_tell_is_told_without_the_word() -> None:
+    for text, body in [
+        (
+            "TELL: A person at the side gate at 14:12.\nDetails…",
+            "A person at the side gate at 14:12.",
+        ),
+        ("TELL:\nSomeone tried the garage door.", "Someone tried the garage door."),
+        ("Quiet day: nothing to report.", "Quiet day: nothing to report."),
+    ]:
+        bus = NotifyBus()
+        q = bus.subscribe()
+        await _runner(notify=bus, executor=_answering(text)).run(
+            OWNER, _task(notify_push=True), trigger="schedule"
+        )
+        assert q.get_nowait().body == body
+
+
+@pytest.mark.asyncio
+async def test_a_failed_run_is_told_even_if_its_task_says_quiet() -> None:
+    bus = NotifyBus()
+    q = bus.subscribe()
+    await _runner(notify=bus, executor=FakeExecutor(boom=True)).run(
+        OWNER, _task(notify_push=True), trigger="schedule"
+    )
+    assert "model exploded" in q.get_nowait().body

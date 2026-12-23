@@ -41,6 +41,7 @@ from jbrain.cameras.framediff import FrameDiff, mask_of, to_gray
 from jbrain.cameras.motion import MotionPipeline
 from jbrain.cameras.motion_rules import IgnoreRule
 from jbrain.cameras.motion_store import MotionSettingsStore, ZoneStore
+from jbrain.cameras.packages import PackageWatch
 from jbrain.cameras.views import CameraViewStore
 from jbrain.db.session import SessionContext
 
@@ -168,6 +169,8 @@ class _Watched:
     task: asyncio.Task[None] | None = None
     last_trigger: float = field(default=-1e9)
     pending: set[asyncio.Task[object]] = field(default_factory=set)
+    # The camera's package rule is on: its quiet frames are kept as "before" stills.
+    packages: bool = False
 
 
 class MotionWatcher:
@@ -186,7 +189,9 @@ class MotionWatcher:
         source: FrameSource | None = None,
         clock: Callable[[], float] | None = None,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+        packages: PackageWatch | None = None,
     ) -> None:
+        self._packages = packages
         self._pipeline = pipeline
         self._settings = settings
         self._zones = zones
@@ -206,7 +211,7 @@ class MotionWatcher:
     async def refresh(self) -> None:
         """Start reading the cameras that could alert, with their current sensitivity and
         mask, and stop reading the rest."""
-        want: dict[str, tuple[CameraConfig, int, np.ndarray | None]] = {}
+        want: dict[str, tuple[CameraConfig, int, np.ndarray | None, bool]] = {}
         for camera in await self._cameras(self._ctx):
             try:
                 armed = await self._armed(camera)
@@ -217,7 +222,7 @@ class MotionWatcher:
                 want[camera.id] = (camera, *armed)
         for camera_id in [c for c in self._watched if c not in want]:
             await self._stop(camera_id)
-        for camera_id, (camera, sensitivity, mask) in want.items():
+        for camera_id, (camera, sensitivity, mask, packages) in want.items():
             watched = self._watched.get(camera_id)
             if watched is not None and watched.camera != camera:
                 await self._stop(camera_id)
@@ -229,8 +234,9 @@ class MotionWatcher:
             else:
                 watched.diff.sensitivity = sensitivity
                 watched.diff.mask = mask
+            watched.packages = packages
 
-    async def _armed(self, camera: CameraConfig) -> tuple[int, np.ndarray | None] | None:
+    async def _armed(self, camera: CameraConfig) -> tuple[int, np.ndarray | None, bool] | None:
         settings = await self._settings.get(self._ctx, camera.id)
         if not settings.enabled:
             return None
@@ -245,7 +251,7 @@ class MotionWatcher:
             for z in zones
             if z.kind == "ignore" and isinstance(z.rule, IgnoreRule) and z.rule.classes is None
         ]
-        return settings.sensitivity, mask_of(masks)
+        return settings.sensitivity, mask_of(masks), settings.packages.enabled
 
     async def _stop(self, camera_id: str) -> None:
         watched = self._watched.pop(camera_id, None)
@@ -291,6 +297,9 @@ class MotionWatcher:
         is due one. The run is its own task, so frames keep being read meanwhile."""
         regions = watched.diff.regions(to_gray(rgb))
         if not regions:
+            if watched.packages and watched.diff.settled and self._packages is not None:
+                # A quiet frame: the "before" a package check compares with (W3g).
+                self._packages.calm(watched.camera.id, lambda: jpeg(rgb))
             return
         now = self._clock()
         camera = watched.camera

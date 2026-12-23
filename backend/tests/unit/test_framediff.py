@@ -13,6 +13,7 @@ from jbrain.cameras.framediff import (
     WORK_H,
     WORK_W,
     FrameDiff,
+    changed_between,
     mask_of,
     min_cells,
     threshold,
@@ -132,3 +133,28 @@ def test_frames_are_shrunk_to_the_work_size() -> None:
     assert gray[:, :150].max() == 0 and gray[:, 170:].min() > 250
     odd = to_gray(np.full((480, 640, 3), 128, np.uint8))
     assert odd.shape == (WORK_H, WORK_W) and abs(float(odd.mean()) - 128) < 1
+
+
+def test_two_stills_compared_once_place_what_was_left() -> None:
+    before, after = _scene(), _scene((150, 120, 30, 30), level=40.0)
+    share, boxes = changed_between(before, after, 50)
+    assert boxes and 0 < share < 0.05
+    assert 45 <= boxes[0].x <= 48 and 64 <= boxes[0].y <= 68
+    # Only the area counts; and a picture brighter all over matches itself.
+    sky = mask_of([[(0, 0), (100, 0), (100, 30), (0, 30)]])
+    assert changed_between(before, after, 50, sky) == (0.0, [])
+    assert changed_between(before, before + 40.0, 50) == (0.0, [])
+    assert changed_between(before, after, 50, np.zeros_like(sky)) == (0.0, [])
+
+
+def test_settled_says_when_a_quiet_frame_is_a_real_one() -> None:
+    diff = FrameDiff()
+    for _ in range(WARMUP):
+        diff.regions(_scene())
+        assert not diff.settled
+    diff.regions(_scene())
+    assert diff.settled
+    diff.regions(np.full((WORK_H, WORK_W), 250.0, np.float32))  # The lights went on.
+    assert not diff.settled
+    diff.reset()
+    assert not diff.settled

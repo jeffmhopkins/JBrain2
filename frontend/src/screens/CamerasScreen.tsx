@@ -89,6 +89,7 @@ import {
   EventPage,
   MotionRow,
   NotWatching,
+  PackagePage,
   ZoneEditor,
 } from "./CameraMotion";
 import "./cameras.css";
@@ -99,7 +100,8 @@ type Tab = "cameras" | "activity";
 type MotionPage =
   | { kind: "detection"; id: string }
   | { kind: "zones"; id: string }
-  | { kind: "event"; id: string };
+  | { kind: "event"; id: string }
+  | { kind: "package"; id: string };
 
 const NOTICE_MS = 3000;
 const ACTIVITY_PAGE = 50;
@@ -194,6 +196,9 @@ export interface CamerasScreenProps {
   /** A motion notification's event, to open over the wall (the app hands it once). */
   openEvent?: string | null;
   onOpenEventDone?: () => void;
+  /** A package alert's visit, to open over the wall (the app hands it once). */
+  openPackage?: string | null;
+  onOpenPackageDone?: () => void;
 }
 
 export function CamerasScreen({
@@ -202,6 +207,8 @@ export function CamerasScreen({
   onOpenSettings,
   openEvent = null,
   onOpenEventDone,
+  openPackage = null,
+  onOpenPackageDone,
 }: CamerasScreenProps) {
   const [tab, setTab] = useState<Tab>("cameras");
   // Pages stack: Zones opened from Detection goes back to Detection, not the wall.
@@ -310,6 +317,12 @@ export function CamerasScreen({
     setPages([{ kind: "event", id: openEvent }]);
     onOpenEventDone?.();
   }, [openEvent, onOpenEventDone]);
+
+  useEffect(() => {
+    if (!openPackage) return;
+    setPages([{ kind: "package", id: openPackage }]);
+    onOpenPackageDone?.();
+  }, [openPackage, onOpenPackageDone]);
 
   useEffect(() => {
     if (!notice) return;
@@ -431,7 +444,10 @@ export function CamerasScreen({
   const aimCam = cameras?.find((c) => c.id === aimId) ?? null;
   const castCam = cameras?.find((c) => c.id === castId) ?? null;
   const menuCam = cameras?.find((c) => c.id === menuId) ?? null;
-  const pageCam = page && page.kind !== "event" ? cameras?.find((c) => c.id === page.id) : null;
+  const pageCam =
+    page && page.kind !== "event" && page.kind !== "package"
+      ? cameras?.find((c) => c.id === page.id)
+      : null;
   // Activity's count is today's looks and moves, and the motion that got past the rules.
   const today =
     (activity ?? []).filter((a) => dayLabel(a.created_at, now) === "Today").length +
@@ -508,7 +524,18 @@ export function CamerasScreen({
     const back = () => setPages((p) => p.slice(0, -1));
     return (
       <main className="screen-body cam-screen">
-        {page.kind === "event" ? (
+        {page.kind === "package" ? (
+          <PackagePage
+            packageId={page.id}
+            onBack={back}
+            onOpenSession={onOpenSession}
+            onAim={(id) => {
+              setPages([]);
+              setTab("cameras");
+              setAimId(id);
+            }}
+          />
+        ) : page.kind === "event" ? (
           <EventPage
             eventId={page.id}
             onBack={back}

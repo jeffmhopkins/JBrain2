@@ -322,6 +322,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # card of its own: it only changes where the lens points and the next move undoes it.
         "camera_look",
         "camera_move",
+        # The motion the cameras recorded, and a few of its stills (agent/cameraeventtools.py):
+        # what an hourly review task reads. Gated by the same per-chat camera switch.
+        "camera_events",
         # Speaking and hearing through a camera (agent/cameraaudiotools.py,
         # DOOR_TALK_PLAN.md): only in a chat the owner has lent the camera, on a timed card.
         "camera_say",

@@ -307,6 +307,22 @@ class LoopTurnExecutor:
         )
 
 
+def quiet_answer(text: str) -> tuple[bool, str]:
+    """Whether a run asked to stay quiet, and the line to tell otherwise. A task's prompt can
+    say "start with QUIET: when nothing needs me" (the hourly camera review does): a
+    finished run whose answer opens with `QUIET` sends no notification, and one that opens
+    with `TELL:` is told without the word. Any other answer is told as before."""
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    head, sep, rest = (lines[0] if lines else "").strip("`*").strip().partition(":")
+    word = head.strip("`* ").upper()
+    if word == "QUIET":
+        return True, ""
+    if word == "TELL" and sep:
+        line = rest.strip("`* ").strip()
+        return False, line or (lines[1] if len(lines) > 1 else "")
+    return False, text
+
+
 class _Stopped(Exception):
     """A Stop ended the turn; caught in `TaskRunner.run`, never raised past it."""
 
@@ -627,11 +643,15 @@ class TaskRunner:
         with contextlib.suppress(Exception):
             await self._sessions.touch(owner_ctx, session.id)
 
+        # A finished run that answered QUIET asked for no notification at all.
+        quiet, told = quiet_answer(summary) if status == "done" else (False, summary)
+        notify = task.notify_push and not quiet
+
         # Self-hosted delivery: publish a task-ready notification to the owner's connected
         # devices (the native app's SSE stream renders it locally). Content-carrying — it's
         # the owner's own server and device — and best-effort, never breaking the run.
-        if task.notify_push:
-            summary_line = summary[:_SUMMARY_LEN].strip() if status == "done" else (error or "")
+        if notify:
+            summary_line = told[:_SUMMARY_LEN].strip() if status == "done" else (error or "")
             notify_owner(
                 self._notify,
                 Notification(

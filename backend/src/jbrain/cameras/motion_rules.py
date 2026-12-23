@@ -150,6 +150,25 @@ class IgnoreRule(BaseModel):
         return value
 
 
+class PackageRule(BaseModel):
+    """Package drop-offs at one camera's door (W3g): when a visit ends (no person seen for
+    `gone_after_s`), a still from before it is compared with one from after, over the door
+    area, and jerv confirms a package from the pair. Off until the owner turns it on."""
+
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    # The saved view the door is seen from; None: the camera's watch view.
+    view_id: str | None = Field(default=None, max_length=64)
+    # The zone on that view that is the door area; None: every watch zone on it (or, with
+    # none, the whole picture).
+    zone_id: str | None = Field(default=None, max_length=64)
+    gone_after_s: int = Field(default=60, ge=15, le=900)
+    # Tell again if a package is still there after this many hours (None: never).
+    still_out_after_h: int | None = Field(default=None, ge=1, le=24)
+    # Tell when a later look finds it gone.
+    tell_taken: bool = False
+
+
 class DetectionSettings(BaseModel):
     """One camera's detection settings. Everything the PWA's settings page sets."""
 
@@ -184,6 +203,7 @@ class DetectionSettings(BaseModel):
     answer_wait_s: int = Field(default=20, ge=0, le=120)
     # Send the camera back to its watch view after this long without a move (None: never).
     return_after_s: int | None = Field(default=120, ge=30, le=3600)
+    packages: PackageRule = Field(default_factory=PackageRule)
 
     @property
     def min_confidence(self) -> float:

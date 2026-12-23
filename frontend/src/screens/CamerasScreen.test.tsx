@@ -89,6 +89,15 @@ const DETECT: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
 };
 
 function ev(over: Partial<MotionEvent> = {}): MotionEvent {
@@ -140,6 +149,7 @@ beforeEach(() => {
     camera_id: id,
     settings: { ...DETECT, enabled: false },
     has_webhook: false,
+    detector_ready: true,
   }));
   vi.spyOn(api, "motionEvents").mockResolvedValue([]);
   vi.spyOn(api, "motionCounts").mockResolvedValue({ timezone: "UTC", days: [] });
@@ -831,6 +841,7 @@ describe("motion", () => {
       camera_id: id,
       settings: DETECT,
       has_webhook: false,
+      detector_ready: true,
     }));
     vi.spyOn(api, "moveCamera").mockResolvedValue({
       ok: true,

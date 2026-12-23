@@ -42,6 +42,14 @@ class ChatCameraGate:
         self._switches = switches
         self._proposals = proposals
 
+    async def on_in(self, ctx: ToolContext) -> set[str] | None:
+        """The cameras this chat may use now, without a card; None for a turn with no chat,
+        which every camera passes (see `check`)."""
+        chat = ctx.agent_session_id
+        if not chat:
+            return None
+        return await self._switches.on_in(self._store(), ctx.session, chat)
+
     async def check(self, camera: CameraConfig, ctx: ToolContext) -> ToolOutput | str | None:
         """None when this chat may use the camera now; otherwise the card asking for it."""
         chat = ctx.agent_session_id

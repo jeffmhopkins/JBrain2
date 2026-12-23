@@ -2,11 +2,12 @@
 the camera log, the camera stills themselves (docs/plans/LAN_CAMERAS_PLAN.md W3b), and door
 conversations with their recordings (DOOR_TALK_PLAN.md §8).
 
-Each camera's detection settings say how long (`retention_days` for events,
-`history_days` for its looks, moves and stills); a camera with no settings row, or one
-since removed, gets the defaults. A dropped motion's still is kept one day, so a miss can
+Each camera's detection settings say how long (`retention_days` for events and package
+visits, `history_days` for its looks, moves and stills); a camera with no settings row, or
+one since removed, gets the defaults. A dropped motion's still is kept one day, so a miss can
 be checked, then unlinked from its event and deleted in the same pass. A camera still goes
-once its camera's history time is up, unless an event still holds it or the owner kept it
+once its camera's history time is up, unless an event or a package visit holds it, or the
+owner kept it
 (📌 Keep, or the Kept shelf). A still that only an old chat's turn still shows is not
 spared: the chat shows it as gone, by design (LAN_CAMERAS_PLAN.md).
 
@@ -46,9 +47,11 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 _PER_CAMERA = "(camera_id = :cid OR (CAST(:cid AS text) IS NULL AND NOT (camera_id = ANY(:known))))"
 
-# A camera still nothing keeps: no event holds it and the owner did not keep it.
+# A camera still nothing keeps: no event or package visit holds it, and the owner kept none.
 _SPARED = """
           AND NOT EXISTS (SELECT 1 FROM app.camera_motion_events e WHERE e.image_id = g2.id)
+          AND NOT EXISTS (SELECT 1 FROM app.camera_packages p
+                          WHERE p.before_image_id = g2.id OR p.after_image_id = g2.id)
           AND NOT EXISTS (SELECT 1 FROM app.artifact_labels l
                           WHERE l.artifact_key = 'img:' || g2.id::text AND l.kept)
           AND NOT EXISTS (SELECT 1 FROM app.kept_artifacts k
@@ -123,6 +126,7 @@ async def sweep_cameras(
     per_camera[None] = DetectionSettings()
     counts = {
         "events": 0,
+        "packages": 0,
         "dropped_stills": 0,
         "activity": 0,
         "door_talks": 0,
@@ -165,6 +169,18 @@ async def sweep_cameras(
                 {**params, "days": s.retention_days},
             )
             counts["events"] += int(gone.rowcount)  # type: ignore[attr-defined]
+            # A package visit goes with the events, once nothing is following it.
+            gone = await session.execute(
+                text(
+                    "DELETE FROM app.camera_packages WHERE "
+                    + _PER_CAMERA
+                    + " AND created_at < now() - make_interval(days => :days)"
+                    " AND (closed_at IS NOT NULL OR state NOT IN"
+                    " ('visit', 'pending', 'running', 'left'))"
+                ),
+                {**params, "days": s.retention_days},
+            )
+            counts["packages"] += int(gone.rowcount)  # type: ignore[attr-defined]
             gone = await session.execute(
                 text(
                     "DELETE FROM app.camera_activity WHERE "

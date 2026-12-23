@@ -6,9 +6,17 @@ import {
   type CameraZone,
   type DetectionSettings,
   type MotionEvent,
+  type PackageVisit,
   api,
 } from "../api/client";
-import { DetectionPage, DroppedSheet, EventPage, ZoneEditor, ZoneRulesSheet } from "./CameraMotion";
+import {
+  DetectionPage,
+  DroppedSheet,
+  EventPage,
+  PackagePage,
+  ZoneEditor,
+  ZoneRulesSheet,
+} from "./CameraMotion";
 
 const SETTINGS: DetectionSettings = {
   enabled: true,
@@ -21,6 +29,15 @@ const SETTINGS: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
 };
 
 const PORCH: CameraStatus = {
@@ -90,11 +107,13 @@ beforeEach(() => {
     camera_id: "porch",
     settings: SETTINGS,
     has_webhook: false,
+    detector_ready: true,
   });
   vi.spyOn(api, "saveMotionSettings").mockImplementation(async (_id, s) => ({
     camera_id: "porch",
     settings: s,
     has_webhook: false,
+    detector_ready: true,
   }));
   vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v-gate", zones: [PATH, STREET] });
   vi.spyOn(api, "motionCounts").mockResolvedValue({ timezone: "UTC", days: [] });
@@ -231,7 +250,9 @@ describe("the detection settings page", () => {
     vi.mocked(api.saveMotionSettings).mockImplementation(
       (_id, s) =>
         new Promise((done) => {
-          answers.push(() => done({ camera_id: "porch", settings: s, has_webhook: false }));
+          answers.push(() =>
+            done({ camera_id: "porch", settings: s, has_webhook: false, detector_ready: true }),
+          );
         }),
     );
     const { onSettings } = detection();
@@ -260,7 +281,8 @@ describe("the detection settings page", () => {
       (_id, s) =>
         new Promise((ok, no) => {
           answers.push({
-            ok: () => ok({ camera_id: "porch", settings: s, has_webhook: false }),
+            ok: () =>
+              ok({ camera_id: "porch", settings: s, has_webhook: false, detector_ready: true }),
             no,
           });
         }),
@@ -327,6 +349,7 @@ describe("the detection settings page", () => {
       camera_id: "porch",
       settings: SETTINGS,
       has_webhook: true,
+      detector_ready: true,
     });
     vi.spyOn(api, "mintMotionWebhook").mockResolvedValue({ token: "t2", path: "/p" });
     vi.spyOn(api, "clearMotionWebhook").mockResolvedValue();
@@ -744,5 +767,140 @@ describe("the Dropped sheet", () => {
     expect(onOpen).toHaveBeenCalledWith(drops[0]);
     fireEvent.click(screen.getByRole("button", { name: /Edit Porch's zones/ }));
     expect(onZones).toHaveBeenCalledWith("porch");
+  });
+});
+
+describe("the object model and packages at the door", () => {
+  const DOOR = {
+    id: "v-door",
+    camera_id: "porch",
+    name: "Door",
+    pan_pct: 10,
+    tilt_pct: 30,
+    is_watch: false,
+  };
+  const STEP: CameraZone = { ...PATH, id: "z-step", view_id: "v-door", name: "Step" };
+
+  beforeEach(() => {
+    vi.spyOn(api, "cameraViews").mockResolvedValue([
+      { ...DOOR, id: "v-gate", name: "Gate", is_watch: true },
+      DOOR,
+    ]);
+  });
+
+  it("switches the object model off, and says when it isn't answering", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: SETTINGS,
+      has_webhook: false,
+      detector_ready: false,
+    });
+    detection();
+    const model = await screen.findByRole("switch", { name: "Object model" });
+    expect(screen.getByText(/^Not answering/)).toBeTruthy();
+    fireEvent.click(model);
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenCalledWith(
+      "porch",
+      expect.objectContaining({ detector: false }),
+    );
+  });
+
+  it("turns package alerts on and picks a door view, then an area on it", async () => {
+    vi.mocked(api.cameraZones).mockImplementation(async (_id, view) =>
+      view === "v-door"
+        ? { view_id: "v-door", zones: [STEP] }
+        : { view_id: "v-gate", zones: [PATH, STREET] },
+    );
+    detection();
+    expect(screen.queryByRole("group", { name: "Door view" })).toBeNull();
+    fireEvent.click(await screen.findByRole("switch", { name: "Package alerts" }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ packages: expect.objectContaining({ enabled: true }) }),
+    );
+    const view = screen.getByRole("group", { name: "Door view" });
+    expect(within(view).getByRole("button", { name: "Watch view (Gate)" })).toBeTruthy();
+    fireEvent.click(within(view).getByRole("button", { name: "Door" }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({
+        packages: expect.objectContaining({ view_id: "v-door", zone_id: null }),
+      }),
+    );
+    const area = screen.getByRole("group", { name: "Door area" });
+    fireEvent.click(await within(area).findByRole("button", { name: "Step" }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ packages: expect.objectContaining({ zone_id: "z-step" }) }),
+    );
+    const still = screen.getByRole("group", { name: "Still there after" });
+    fireEvent.click(within(still).getByRole("button", { name: "4 h" }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ packages: expect.objectContaining({ still_out_after_h: 4 }) }),
+    );
+  });
+
+  it("says package alerts need the object model", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, detector: false, packages: { ...SETTINGS.packages, enabled: true } },
+      has_webhook: false,
+      detector_ready: true,
+    });
+    detection();
+    expect(await screen.findByText(/Needs the object model on/)).toBeTruthy();
+  });
+});
+
+describe("the package visit an alert opens", () => {
+  const VISIT: PackageVisit = {
+    id: "p1",
+    camera_id: "porch",
+    camera_name: "Porch",
+    view_id: null,
+    state: "left",
+    reason: "",
+    before_image_id: "b1",
+    after_image_id: "a1",
+    box: { x: 40, y: 60, w: 10, h: 10 },
+    started_at: new Date().toISOString(),
+    last_seen_at: new Date().toISOString(),
+    checked_at: new Date().toISOString(),
+    told_at: new Date().toISOString(),
+    reminded_at: null,
+    closed_at: null,
+    alert_session_id: "s-alerts",
+    jerv_said: "PACKAGE: A brown box on the step.",
+    created_at: new Date().toISOString(),
+  };
+
+  it("shows the after still with the new thing boxed, the before still and jerv's line", async () => {
+    vi.spyOn(api, "packageVisit").mockResolvedValue(VISIT);
+    const onOpenSession = vi.fn();
+    const onAim = vi.fn();
+    render(
+      <PackagePage packageId="p1" onBack={vi.fn()} onOpenSession={onOpenSession} onAim={onAim} />,
+    );
+    expect(await screen.findByAltText("Porch after the visit")).toBeTruthy();
+    expect(screen.getByAltText("Porch before the visit")).toBeTruthy();
+    expect(screen.getByText("New")).toBeTruthy();
+    expect(screen.getByText("Package left")).toBeTruthy();
+    expect(screen.getByText("A brown box on the step.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ask jerv" }));
+    expect(onOpenSession).toHaveBeenCalledWith("s-alerts");
+    fireEvent.click(screen.getByRole("button", { name: "Look now" }));
+    expect(onAim).toHaveBeenCalledWith("porch");
+  });
+
+  it("says a visit that aged out is gone", async () => {
+    vi.spyOn(api, "packageVisit").mockRejectedValue(new ApiError(404, "no such package visit"));
+    render(<PackagePage packageId="p1" onBack={vi.fn()} onOpenSession={vi.fn()} onAim={vi.fn()} />);
+    expect(await screen.findByText(/That visit is gone/)).toBeTruthy();
   });
 });

@@ -49,6 +49,7 @@ from jbrain.cameras.motion_store import (
     NewEvent,
     ZoneStore,
 )
+from jbrain.cameras.packages import PackageWatch, door_view, persons
 from jbrain.cameras.thingino import CameraError, MotorRange, Position
 from jbrain.cameras.views import CameraView, CameraViewStore
 from jbrain.db.session import SessionContext
@@ -139,7 +140,9 @@ class MotionPipeline:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         on_wake: Callable[[], None] | None = None,
         on_answer: AnswerDoor | None = None,
+        packages: PackageWatch | None = None,
     ) -> None:
+        self._packages = packages
         self._settings = settings
         self._zones = zones
         self._events = events
@@ -251,6 +254,8 @@ class MotionPipeline:
                 )
                 stopped = gate(settings, situation)
                 if stopped is not None:
+                    if stopped == "off_watch_view" and frame is not None:
+                        await self._door_glance(ctx, camera, settings, views, at, frame, regions)
                     return await self._record(
                         ctx, camera, source, settings, Verdict("dropped", stopped), None
                     )
@@ -274,8 +279,54 @@ class MotionPipeline:
         else:
             detections = await self._detect(camera, frame, regions, settings, zones)
             verdict = evaluate(detections, zones, settings, situation)
+            await self._door_seen(ctx, camera, settings, views, at, detections)
         self._presence[camera.id] = dict(verdict.presence)
         return await self._record(ctx, camera, source, settings, verdict, frame)
+
+    async def _door_seen(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        settings: DetectionSettings,
+        views: Sequence[CameraView],
+        at: CameraView | None,
+        detections: Sequence[Detection],
+    ) -> None:
+        """A person at the camera's door view opens or extends a package visit (W3g). Never
+        fails the trigger: the motion event stands on its own."""
+        if self._packages is None or not settings.packages.enabled or at is None:
+            return
+        door = door_view(views, settings.packages)
+        if door is None or door.id != at.id or not persons(detections, settings):
+            return
+        try:
+            await self._packages.sighted(ctx, camera, door)
+        except Exception:  # noqa: BLE001
+            log.warning("camera.package_sighting_failed", camera_id=camera.id, exc_info=True)
+
+    async def _door_glance(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        settings: DetectionSettings,
+        views: Sequence[CameraView],
+        at: CameraView | None,
+        frame: bytes,
+        regions: Sequence[Box] | None,
+    ) -> None:
+        """The camera sits at a door view that is not its watch view: no zone alerts there,
+        but a person still counts toward a package visit, so the detector looks."""
+        if self._packages is None or self._detector is None or not settings.detector:
+            return
+        rule = settings.packages
+        door = door_view(views, rule) if rule.enabled else None
+        if door is None or at is None or door.id != at.id:
+            return
+        try:
+            found = list(await self._detector.detect(frame, regions))
+        except DetectorUnavailable:
+            return
+        await self._door_seen(ctx, camera, settings, views, at, found)
 
     async def _detect(
         self,

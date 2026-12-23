@@ -36,13 +36,11 @@ owner's pick of the mocks.
 scheduled task, or you), where it pointed before and after, and the still it took. A still
 you only look at in the PWA is not logged; a move you make there is.
 
-## Motion alerts (no screens yet)
+## Motion alerts
 
-The box can tell you, or wake jerv, when something moves on a camera's watch view. The PWA
-screens for it wait for the mocks to be picked (plan wave W3c). Until they land, the settings
-and zones exist only as the owner's `/api/cameras/…/motion` and `/zones` routes, with no
-screen and no debug-console route: a gap W3c closes, and the reason detection stays off
-until then.
+The box can tell you, or wake jerv, when something moves on a camera's watch view. Set it
+up in **Cameras**: a camera's **Detection** page holds its settings, and its zone editor draws
+the zones on the watch view.
 
 - **Off until switched on.** A camera's detection starts off. It needs a *watch view* (save
   one, or ask jerv to save "the gate as the watch view") and at least one *watch zone* drawn
@@ -88,9 +86,38 @@ about, and 30 ms per model call; about 63 MiB per camera's reader and 47 MiB for
 model. The model arrives with **Ops → Update** (it is built into the `rapidocr` image); no
 download step.
 
-A camera's **detector** setting (on unless switched off) is the model. With it off, or before
-the update that brings it, motion counts as plain *motion*, so a zone has to list "motion" to
-hear about it. The camera's own alarm (the webhook below) still works as an extra trigger.
+The **Object model** switch on a camera's Detection page (under *What sees it*, on unless
+switched off) is the model; the line under it says whether the box's model is answering.
+With it off, or before the update that brings it, motion counts as plain *motion*, so a zone
+has to list "motion" to hear about it. The camera's own alarm (the webhook above) still works
+as an extra trigger.
+
+**Packages at the door.** On a camera's Detection page, *Packages at the door* (off until
+switched on, and it needs the Object model) watches for someone who comes to the door,
+leaves something and goes without knocking. When nobody has been at the door for *Gone
+after* (60 s unless changed), the box compares a still from just before they came with one
+from after, over the *Door area* (the watch zones, one zone, or the whole picture). Only if
+something new is there does jerv look at the pair, and only if jerv sees a package do you get
+one line: **"Package left at Front door"**. A tap opens the visit: the after still with the
+new thing boxed, and the before still. Nothing else is sent: a visitor who leaves nothing, a
+knock you answered, a car going by. Two follow-ups, each off unless picked: a second line if
+it is *Still there after* 2, 4 or 8 hours, and *Tell me when it's taken*. A pan/tilt camera
+compares only at its *Door view* (its watch view, or a saved view it is pointed at for the
+porch): if it was turned elsewhere when the visit ended, that visit is not checked, and the
+visit's record says why.
+
+**A task that reviews the motion.** Make a scheduled task with its **Cameras** tool group on,
+and jerv can read the motion history with `camera_events` (every event in the window: time,
+zone, what it was, what happened to it, and a few stills it picks to look at). A finished run
+whose answer starts with `QUIET` sends you nothing (it is still in the task's history), so a
+review can speak up only when it should. For example:
+
+> Every hour: review the last hour of motion on all cameras and tell me only if something
+> needs my attention. Look at the stills of anything that isn't plainly a delivery, family or
+> the wind. If nothing needs me, answer with just `QUIET`. Otherwise start with `TELL:` and
+> say what you saw in one or two lines.
+
+A camera switched off in the task's camera switches is left out of the review.
 **On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
 the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
 runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
@@ -117,6 +144,13 @@ playing something is never covered: it is skipped and the reply says so.
   `detector_ready: false` when the box's object model did not answer; run **Ops → Update**
   so the `rapidocr` service is rebuilt with it, and ask a session with the debug console to
   read the `rapidocr` logs if it still says false.
+- **A package alert never came:** each visit's record says what happened to it. The PWA
+  has no list of visits yet (only a tapped alert opens one), so ask a session with the debug
+  access to read `GET /api/cameras/motion/packages`. *Not checked: the camera pointed away from the
+  door* means a pan/tilt camera was elsewhere when the visit ended: set its Door view, or
+  leave it at its watch view. *there was no still from before* means the stream had no calm
+  frame from just before (the box restarted, or the camera had just moved). *Nothing was left*
+  means the before and after looked the same over the door area: widen the Door area.
 - **Too many or too few alerts:** sensitivity moves both the picture comparison (how big a
   change counts) and the model's confidence and size limits. A repeated drop from the stream
   is written once per reason every 5 minutes, so the events list stays readable.

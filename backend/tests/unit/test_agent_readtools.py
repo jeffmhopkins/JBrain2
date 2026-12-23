@@ -1779,6 +1779,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "8b029116af2b8655c5804c61cc5c9f6090725cf149c07536389c7fe42e851c47",
         ),
+        # W3g: the motion the cameras recorded in a window, and a few of its stills.
+        "camera_events.tool": (
+            "camera_events",
+            1,
+            "d93d93294083172eae0ed80e17c7d8e42e73451787b9417ecbeb77676eddf59d",
+        ),
         # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
             "camera_move",

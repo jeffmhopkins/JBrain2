@@ -2202,9 +2202,22 @@ export interface IgnoreRule {
   classes: ObjectClass[] | null;
 }
 
+/** Package drop-offs at the door (W3g): off until switched on. `view_id` null is the watch
+ *  view; `zone_id` null is every watch zone on it. */
+export interface PackageRule {
+  enabled: boolean;
+  view_id: string | null;
+  zone_id: string | null;
+  gone_after_s: number;
+  still_out_after_h: number | null;
+  tell_taken: boolean;
+}
+
 export interface DetectionSettings {
   enabled: boolean;
   sensitivity: number;
+  /** Ask the box's object model what moved; off, motion is plain "motion". */
+  detector: boolean;
   quiet_hours: MotionHours | null;
   quiet_mode: QuietMode;
   repeat_s: number;
@@ -2213,12 +2226,38 @@ export interface DetectionSettings {
   keep_dropped_stills: boolean;
   history_days: number;
   return_after_s: number | null;
+  packages: PackageRule;
 }
 
 export interface MotionSettingsOut {
   camera_id: string;
   settings: DetectionSettings;
   has_webhook: boolean;
+  /** Whether the object model answered its last call; null before the first. */
+  detector_ready: boolean | null;
+}
+
+/** One visit to a camera's door (GET /api/cameras/motion/packages/{id}): visit, pending,
+ *  running, left, taken, none, skipped or failed; `reason` says why one was skipped. */
+export interface PackageVisit {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  view_id: string | null;
+  state: string;
+  reason: string;
+  before_image_id: string | null;
+  after_image_id: string | null;
+  box: MotionBox | null;
+  started_at: string;
+  last_seen_at: string;
+  checked_at: string | null;
+  told_at: string | null;
+  reminded_at: string | null;
+  closed_at: string | null;
+  alert_session_id: string | null;
+  jerv_said: string;
+  created_at: string;
 }
 
 /** The webhook's token, shown this once: the box keeps only its hash. */
@@ -8256,6 +8295,11 @@ export const api = {
     const qs = q.toString();
     const response = await request(`/api/cameras/motion/events${qs ? `?${qs}` : ""}`);
     return ((await response.json()) as { items: MotionEvent[] }).items;
+  },
+
+  async packageVisit(id: string): Promise<PackageVisit> {
+    const response = await request(`/api/cameras/motion/packages/${encodeURIComponent(id)}`);
+    return (await response.json()) as PackageVisit;
   },
 
   async motionEvent(eventId: string): Promise<MotionEvent> {

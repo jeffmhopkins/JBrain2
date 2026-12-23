@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras) W3g✅(built; thresholds wait for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -364,9 +364,7 @@ only, measured below).
   With it off, or with the sidecar unreachable (asked again after a minute), motion counts as
   plain "motion" as before. With it on, a zone that lists "motion" still hears the regions.
   `GET|PUT …/motion/settings` answer `detector_ready` (true, false, or null before the
-  first call) for the settings screen. **Follow-up:** the PWA has no control for the switch
-  yet: it is set only through `PUT …/motion/settings`, so the motion settings
-  screen needs a toggle for it.
+  first call) for the settings screen, whose *Object model* switch (W3g) sets it.
 - **The webhook stays** an optional trigger; with the detector on, its still is checked by the
   model too (the whole picture, since it has no regions).
 
@@ -391,3 +389,65 @@ size is scaled to it, so a non-16:9 substream would be stretched), go2rtc's `?vi
 its RTSP server, how the sensitivity numbers feel on a real scene by day and by IR at night,
 and the measured cost at the camera's real frame rate.
 
+
+### W3g — reviewing motion, packages at the door, and the object model's switch ✅
+
+Three asks from the owner (2026-12-23): a task that "would review all motion in the last
+hour, and verify there is nothing that needs my attention"; "someone coming up to the door
+and dropping off boxes but not knocking"; and the W3f follow-up, a switch for the detector.
+
+- **`camera_events`** (`agent/cameraeventtools.py`, a `.tool` sidecar, `web`-class). Lists
+  the motion events of a window (one camera or all; `minutes`, default 60, or `since` /
+  `until`; an outcome filter: any, alerts, not_dropped, dropped, logged, notify, wake) with
+  each one's time in the owner's zone, zone, classes, outcome, drop reason and jerv's line,
+  fenced as camera data. `show` attaches up to 4 chosen events' stills as images. A camera
+  switched off in the chat (`ChatCameraGate`) is left out, or carded when named. jerv-only, in
+  `NEVER_CREW_TOOLS` and the owner reads like `camera_look`, in the *Cameras* task tool
+  group, and **not** in `CAMERA_ALERT_TOOLS`: a woken jerv judges one event and never reads
+  the history.
+- **A task stays quiet** (`tasks/runner.py` `quiet_answer`). A finished run whose answer's
+  first line is `QUIET` sends no notification or push; the run and its answer are kept in the
+  task's history as always. `TELL:` is the other way to start, and is stripped from the line
+  the owner hears. Any other answer notifies as before, so existing tasks are unchanged.
+- **Packages at the door** (`cameras/packages.py`, `cameras/package_store.py`, the
+  `camera_packages` migration, table `app.camera_packages`, owner-only RLS with jmolt denied).
+  Per camera, off by default, a `PackageRule` in `DetectionSettings.packages`: on, the door
+  view (the watch view, or a saved view a pan/tilt camera turns to), the door area (all
+  watch zones, one zone, or the whole picture), *gone after* (no person for 30 s to 5 min,
+  default 60 s), *still there after* (never, or 2, 4 or 8 h) and *tell me when it's taken*.
+  - The watcher keeps the last 6 calm frames per camera (one every 5 s, only when the
+    differencer is settled and saw nothing). A person the detector finds at the door view
+    opens a *visit*, keeping the newest calm frame from 1 s to 30 min before as the before
+    still (none if the camera moved within 8 s of it). A camera parked on a door view that
+    is not its watch view has no zones to alert there; the detector still looks so a person
+    counts toward the visit.
+  - Every 5 s, an open visit whose person has been gone for *gone after* is checked: the
+    camera must be at the door view and not moving (otherwise the visit is **skipped** with
+    the reason: `off_door_view`, `camera_moving`, `no_door_view`, `unreachable`), a fresh
+    still is taken, and if a person is still in it the visit goes on. The after still is
+    compared with the before by frame difference over the door area (brightness shift
+    removed by the whole picture's median): under 0.5 % changed is *nothing left*, and over
+    45 % (a light, the IR switch) still goes to jerv, flagged `scene_changed`. A visit still
+    open after 30 min is skipped as `person_stayed`.
+  - Something new is a *pending* row; the alert runner (`agent/camera_alerts.py`) claims it
+    like a motion wake, fenced, with the before and after stills attached and the same closed
+    `CAMERA_ALERT_TOOLS`. jerv answers `PACKAGE` or `NONE`; only `PACKAGE` sends the one line
+    **"Package left at Front door"** (kind `camera_package`, a tap opens the visit page with
+    the after still, the new area boxed, and the before still). A pending check unclaimed in
+    10 min, or a running one whose turn is lost, is failed and never told.
+  - Follow-ups for a day, one look every 10 min: the door area back as before is *taken*
+    (told only with the switch on), and the *still there after* line once.
+  - The stills of open and recent visits are spared by camera retention; closed visits
+    older than the retention window are deleted with their events.
+  - `GET /cameras/motion/packages` and `…/packages/{id}` (owner only) serve the rows; a
+    settings save checks the door view and zone belong to the camera.
+- **The PWA** (`CameraMotion.tsx`, the detection page): *What sees it* with the *Object
+  model* switch and its state (`detector_ready`), and *Packages at the door* with the switch,
+  the pick-one rows (`PickOne`) and the taken switch; the package visit page a tap opens.
+
+Unverified until the cameras arrive (W2): the 0.5 % and 45 % thresholds on a real porch by
+day and by IR, whether YOLOX-nano finds a courier at the door's distance, how exactly a
+pan/tilt camera returns to a saved door view (the before and after must line up), and the
+before still's timing at the real frame rate. The phone notification carries no image: the
+still is one tap away. **Follow-up:** the PWA has no list of package visits, so a visit that
+was skipped or found nothing is seen only through the API.

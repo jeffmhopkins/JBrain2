@@ -71,6 +71,7 @@ _OWNER_READS = frozenset(
         "read_video",
         "grab_frame",
         "camera_look",
+        "camera_events",
         "camera_listen",
         "external_video",
         "research_report",
