@@ -375,6 +375,8 @@ export function AgentTranscript({
     else follower.current.request();
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
+  // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
+  const ownNotes = useRef<ReadonlySet<string>>(new Set());
   const ghostHeight = useRef(0);
   function onChatScroll(): void {
     const el = chatRef.current;
@@ -407,6 +409,14 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
+    // The owner's own message sent while jerv works brings the chat down to it, wherever they
+    // had it: it lands under the live turn, out of sight behind the box if the view was even a
+    // little short of the foot (owner, 2026-12-23: "My comments that interrupt aren't bumping
+    // up the chat anymore").
+    const notes = fb.messages[fb.messages.length - 1]?.notes ?? [];
+    const sent = notes.filter((n) => n.local && n.readAt === undefined).map((n) => n.id);
+    if (sent.some((id) => !ownNotes.current.has(id))) stickRef.current = true;
+    ownNotes.current = new Set(sent);
     // Sized here too, not only by the follow: the commit paints before the follow's next frame,
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.

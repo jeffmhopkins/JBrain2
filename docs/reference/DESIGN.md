@@ -1798,7 +1798,9 @@ a tool draft), a tool call's draft window, the Worked steps, a Coder command's o
 sub-agent fan and each child's trace and answer, the research draft and thinking, the guided
 intake, a game's new lines (`easeIntoView` in place of `scrollIntoView`), and Vitals' four-line
 page (eased, with no runway in so small a window, and a box-tall spacer ahead of the text so the
-newest line sits at the bottom). A reader who scrolls up still lets go of the follow.
+newest line sits at the bottom). A reader who scrolls up still lets go of the follow, but a
+message they send while jerv works takes the chat back down to it and follows again (owner
+2026-12-23: "My comments that interrupt aren't bumping up the chat").
 
 **A turn's foot panel glides between Thinking, Worked and closed** (owner 2026-12-19: "when
 jumping between thinking/worked/complete in an agent turn, they need to smoothly change the chat
