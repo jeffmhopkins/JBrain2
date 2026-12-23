@@ -25,8 +25,15 @@ from typing import Any
 import structlog
 
 from jbrain.captions import CaptionTrack
-from jbrain.stream import ResolvedStream, StreamError
+from jbrain.stream import (
+    ChannelVideo,
+    ResolvedStream,
+    StreamError,
+    channel_ref,
+    list_channel_streams,
+)
 from jbrain.transcribe import Transcript
+from jbrain.web.youtube_card import video_id_of
 
 log = structlog.get_logger()
 
@@ -38,6 +45,10 @@ CaptionFetcher = Callable[[CaptionTrack, dict[str, str]], Awaitable[Transcript |
 # Runs a blocking callable off the event loop (asyncio.to_thread), injected so tests stay sync.
 # Typed loosely (`...`/Any) to accept to_thread's generic signature; the use site re-narrows.
 RunBlocking = Callable[..., Awaitable[Any]]
+# A channel's streams tab as a flat list (jbrain.stream.list_channel_streams), blocking.
+StreamsLister = Callable[[str], list[ChannelVideo]]
+
+_LIVE_WORDS = {"is_live": "LIVE NOW", "is_upcoming": "upcoming", "was_live": "past stream"}
 
 
 def _hms(seconds: float) -> str:
@@ -71,17 +82,51 @@ def _render(resolved: ResolvedStream, transcript: str) -> str:
     return "\n\n".join(parts)
 
 
+def _render_streams(ref: str, videos: list[ChannelVideo]) -> str:
+    live = [v for v in videos if v.live_status == "is_live"]
+    head = (
+        f"**Live now on {ref}:** {len(live)} stream{'s' if len(live) != 1 else ''}."
+        if live
+        else f"**Nothing is live on {ref} right now.**"
+    )
+    lines = [
+        f"- [{_LIVE_WORDS.get(v.live_status, 'video')}] {v.title or 'Untitled'} — {v.url}"
+        for v in videos
+    ]
+    return "\n\n".join(
+        [
+            head,
+            "## Streams, newest first\n\n" + "\n".join(lines) if lines else "_No streams._",
+            "_To put a live one on a TV, give its link (or the channel itself) to cast_to_tv's"
+            " `youtube`._",
+        ]
+    )
+
+
 async def youtube_page(
     url: str,
     *,
     resolver: Resolver,
     caption_fetcher: CaptionFetcher,
     run_blocking: RunBlocking,
+    streams: StreamsLister = list_channel_streams,
 ) -> tuple[str, str] | None:
-    """(title, Markdown body) for a YouTube URL — title, channel, description, and caption
-    transcript — or None when the video can't be resolved (private, geo-blocked, not really a
-    video), so the tool falls back to a normal HTML fetch. Best-effort throughout: a caption
-    failure just drops the transcript, never the whole view."""
+    """(title, Markdown body) for a YouTube URL, or None to fall back to a normal HTML fetch.
+    A video reads as its title, channel, description and caption transcript; a channel page
+    (its home, /live or /streams) as its streams tab, live ones marked, from one flat listing.
+    Anything else (a search, a playlist) is None: a full resolve of a page of videos opens
+    every one of them in turn, which took minutes on a channel's streams tab (2026-12-23).
+    Best-effort throughout: a caption failure just drops the transcript, never the view."""
+    ref = channel_ref(url)
+    if ref is not None:
+        try:
+            listed: list[ChannelVideo] = await run_blocking(streams, ref)
+        except StreamError as exc:
+            log.info("youtube.streams_failed", url=url, error=str(exc))
+            return None
+        return f"{ref} — streams", _render_streams(ref, listed)
+    if video_id_of(url) is None:
+        return None
     try:
         resolved: ResolvedStream = await run_blocking(resolver, url)
     except StreamError as exc:

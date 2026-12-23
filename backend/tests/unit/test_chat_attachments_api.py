@@ -521,3 +521,32 @@ def test_the_shelf_refuses_what_a_chat_cannot_hold(
     assert missing.status_code == 404
     assert c.get(f"/api/sessions/{uuid.uuid4()}/shelf").status_code == 404
     assert repo.added == []
+
+
+def test_a_photo_upload_has_a_small_version_and_a_pdf_none(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    import io
+
+    from PIL import Image
+
+    c, sessions, _repo, _ = client
+    sid = sessions.add(("general",))
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), (10, 120, 200)).save(buf, format="JPEG")
+    photo = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("beach.jpg", buf.getvalue(), "image/jpeg")},
+    ).json()
+    small = c.get(f"/api/chat-attachments/{photo['id']}/small/640")
+    assert small.status_code == 200 and small.headers["content-type"] == "image/webp"
+    with Image.open(io.BytesIO(small.content)) as img:
+        assert img.size == (640, 427)
+    assert len(small.content) < len(buf.getvalue())
+
+    pdf = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("doc.pdf", b"%PDF-1.7 x", "application/pdf")},
+    ).json()
+    assert c.get(f"/api/chat-attachments/{pdf['id']}/small/640").status_code == 404
+    assert c.get(f"/api/chat-attachments/{uuid.uuid4()}/small/640").status_code == 404

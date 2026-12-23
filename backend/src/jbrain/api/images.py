@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.api.deps import OwnerDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.api.small_versions import small_response
 from jbrain.db.session import scoped_session
 from jbrain.media import GALLERY_THUMB_WIDTH, gallery_thumbnail
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
@@ -167,6 +168,22 @@ async def serve_generated_image_thumb(image_id: str, owner: OwnerDep, request: R
         media_type="image/webp",
         headers={**_IMMUTABLE_HEADERS, "ETag": f'"{sha[:32]}-w{GALLERY_THUMB_WIDTH}"'},
     )
+
+
+@generated_router.get("/{image_id}/small/{width}")
+async def serve_generated_image_small(
+    image_id: str, width: int, owner: OwnerDep, request: Request
+) -> Response:
+    """The uncropped small version a chat card or the Artifacts dock shows; the full render
+    loads only when the picture is opened. Owner-gated and RLS-scoped like the full route."""
+    repo = _get_generated_repo(request)
+    blobs = _get_blob_store(request)
+    async with scoped_session(_get_session_maker(request), ctx_for(owner)) as session:
+        row: GeneratedImage | None = await repo.get(session, image_id)
+    if row is None or not await blobs.exists(row.blob_sha256):
+        raise HTTPException(status_code=404, detail="generated image not found")
+    # Every render is a still; its stored type isn't trusted, and the encoder sniffs anyway.
+    return await small_response(request, blobs, row.blob_sha256, "image/*", width)
 
 
 # A static `/source` suffix under the same `{image_id}` path. FastAPI matches the more specific
