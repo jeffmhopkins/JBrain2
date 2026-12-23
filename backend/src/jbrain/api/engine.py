@@ -558,10 +558,21 @@ async def begin_switch(
     """Start (or refuse) a switch — the one entry both surfaces use. `fail_smoke` is the debug
     route's alone: the owner route has no way to set it."""
     if body.model is not None:
+        store = request.app.state.settings_store
         off: list[str] = []
         with contextlib.suppress(Exception):
-            off = await request.app.state.settings_store.llm_local_unavailable(ctx)
+            off = await store.llm_local_unavailable(ctx)
+        # The model already serving may still be re-Changed (a new pool): refusing it would
+        # strand a model switched off mid-switch, with no way back but another model.
+        served: str | None = None
         if body.model in off:
+            with contextlib.suppress(Exception):
+                served = _served_id(
+                    engines.GUFO,
+                    await store.llm_local_engine_model(ctx, engines.GUFO),
+                    list(getattr(request.app.state.settings, "local_models", []) or []),
+                )
+        if body.model in off and body.model != served:
             label = m.label if (m := local_catalog.get(body.model)) else body.model
             raise HTTPException(
                 status_code=409,

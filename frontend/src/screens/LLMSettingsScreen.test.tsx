@@ -426,6 +426,21 @@ describe("LLMSettingsScreen", () => {
       expect(screen.queryByText("Qwen3.6 27B")).toBeNull();
     });
 
+    it("gives a served model that is switched off its switch back", async () => {
+      engine.gufoModel = QWEN4;
+      const s = modelSeed();
+      const served = s.local_models[0];
+      if (!served) throw new Error("no fixture");
+      served.available = false;
+      stubModels(s);
+      render(<LLMSettingsScreen />);
+      const row = await modelRow("Qwen4 35B-A3B Q8 engram");
+      expect(within(row).queryByText("Serving")).toBeNull();
+      expect(
+        within(row).getByRole("switch", { name: /Qwen4 35B-A3B Q8 engram on/ }),
+      ).toHaveAttribute("aria-checked", "false");
+    });
+
     it("switches a model off, and shows the box's refusal under its row", async () => {
       engine.gufoModel = QWEN4;
       const s = modelSeed();
@@ -610,7 +625,7 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() => expect(jcodePlannerPuts).toContain("same"));
   });
 
-  it("surfaces the image service: shared-meter segment, rows, and stop/free", async () => {
+  it("surfaces the image service: its state, rows, and stop/free", async () => {
     const s = initialSettings();
     s.local_hosting_enabled = true;
     s.host_memory = { total_gb: 128, used_gb: 36 };
@@ -1087,7 +1102,7 @@ describe("LLMSettingsScreen", () => {
     );
     render(<LLMSettingsScreen />);
     await screen.findByRole("region", { name: "Images and music" });
-    const toggle = await screen.findByRole("switch", { name: "Use ACE-Step 1.5" });
+    const toggle = await screen.findByRole("switch", { name: /^Use ACE-Step 1.5/ });
     // Only the music models have a switch.
     expect(screen.queryByRole("switch", { name: /FLUX/ })).toBeNull();
     expect(toggle).toHaveAttribute("aria-checked", "true");

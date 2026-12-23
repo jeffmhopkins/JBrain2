@@ -248,6 +248,32 @@ def test_a_switched_off_model_is_marked_and_a_switch_to_it_refused(
     assert "llm_local_engine_switch" not in store.values
 
 
+def test_the_served_model_switched_off_can_still_be_changed_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model switched off while a switch to it was draining is the one serving: a
+    re-Change of it (a new pool) must not be refused, or only another model gets it back."""
+    from jbrain.api import engine as engine_api
+
+    async def _states(self: Any) -> dict[str, str]:
+        return {"gufo": "running"}
+
+    async def _oneshot(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(engine_api.HttpSupervisor, "states", _states)
+    monkeypatch.setattr(engine_api.HttpSupervisor, "oneshot", _oneshot)
+    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    c, store = _authed_client(
+        _settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4, flash])
+    )
+    store.values["llm_local_unavailable"] = [flash]
+    store.values["llm_local_gufo_model"] = flash
+    resp = c.post("/api/settings/llm/engine", json={"engine": "gufo", "model": flash})
+    # Past the switched-off refusal; a quiet guard here may still say why it waits.
+    assert "switched off in Settings" not in resp.json().get("detail", "")
+
+
 def test_a_switch_record_from_a_retired_engine_still_reads() -> None:
     """The owner's box keeps its last switch record, written while the Pooled or standard
     engine served; the engine read must not fail on it."""

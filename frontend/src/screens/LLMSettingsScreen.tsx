@@ -20,7 +20,7 @@ import { AiUsageCard } from "./aiUsage";
 
 export function LLMSettingsScreen() {
   const [settings, setSettings] = useState<LlmSettings | null>(null);
-  // The on-box image service, surfaced in the same drawer (shared meter). Fetched
+  // The on-box image service, for the Images and music card and the Models list. Fetched
   // alongside the LLM settings; null until it loads / when the feature is absent.
   const [image, setImage] = useState<ImageSettings | null>(null);
   const engineSnap = useEngineSnapshot();
@@ -79,10 +79,9 @@ export function LLMSettingsScreen() {
     });
   }, [fxTarget]);
 
-  // Live runtime state: while the drawer is open and hosting is on, refresh the
-  // loaded flags every few seconds. Merge ONLY local_models so a poll can't
-  // clobber an in-flight provider/reasoning edit. A backgrounded app suspends
-  // the poll (re-runs with an immediate tick on return).
+  // Live runtime state: while the page is in view, refresh the models every few seconds.
+  // Merge ONLY the runtime fields so a poll can't clobber an in-flight edit. A backgrounded
+  // app suspends the poll, and a return reads at once.
   const hostingEnabled = settings?.local_hosting_enabled ?? false;
   const imageEnabled = image?.enabled ?? false;
   const foreground = useForeground();
@@ -123,6 +122,10 @@ export function LLMSettingsScreen() {
                             remove_queued: f.remove_queued,
                             disk_gb: f.disk_gb,
                             download_gb: f.download_gb,
+                            // Change on this page resizes the pool or swaps the model.
+                            kv_pool: f.kv_pool,
+                            // A switch flipped elsewhere, unless a write here is still out.
+                            available: putSeq.current === seqAtRead ? f.available : m.available,
                             // An engine switch flips which models can load at all.
                             engine: f.engine,
                             loadable_now: f.loadable_now,
@@ -165,6 +168,7 @@ export function LLMSettingsScreen() {
           .catch(() => {});
       }
     };
+    tick();
     const id = setInterval(tick, 4000);
     return () => {
       stop = true;
@@ -412,8 +416,8 @@ export function LLMSettingsScreen() {
           docs/mocks/llm-settings-refresh/v2-one-level.html): the engine and how hard it
           thinks, the image and music service, then every model in one list. */}
       <EngineCard
-        info={engineEfforts[0]?.[1] ?? null}
-        engine={engineEfforts[0]?.[0] ?? null}
+        info={(servingFx ?? engineEfforts[0])?.[1] ?? null}
+        engine={(servingFx ?? engineEfforts[0])?.[0] ?? null}
         busy={busy}
         errors={rowErrors}
         onSetLevel={setEngineThinking}
@@ -1198,8 +1202,9 @@ function ModelsCard({
         name: engineModelName(m.label),
         kind: "text",
         meta: llmMeta(m, tab),
+        // A served model that is somehow off keeps its switch, so it can be put back on.
         control:
-          m.id === servingId ? (
+          m.id === servingId && m.available ? (
             <span className="llm-row-lock">Serving</span>
           ) : (
             <LlmSwitch model={m} busy={busy.has(m.id)} onSetAvailable={onSetAvailable} />
@@ -1304,6 +1309,9 @@ function ModelsCard({
           <p className="llm-local-hint">
             {tab === "box" ? "No models of this kind on the box." : "No models of this kind."}
           </p>
+        )}
+        {image && !image.enabled && filter !== "text" && (
+          <p className="llm-local-hint">Image generation is off on this box.</p>
         )}
         {!hostingEnabled && (filter === "all" || filter === "text") && (
           <p className="llm-local-hint">On-box language models are off on this box.</p>
@@ -1685,7 +1693,7 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
       };
 }
 
-// A music model's on/off switch (owner, 2026-12-20). Off keeps the weights; the Music screen and
+// An image or music model's on/off switch (owner, 2026-12-20). Off keeps the weights; the Music screen and
 // jerv pass the model over and every render refuses it. Shown as switched at once; the drawer's
 // reload only moves it when the stored value itself changes, so a saved flip never snaps back
 // while that reload is on its way. A failed save puts it back.
@@ -1696,7 +1704,6 @@ function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => v
   useEffect(() => {
     setOn(!model.off);
   }, [model.off]);
-  const name = model.label.split(" · ")[0];
   async function flip(): Promise<void> {
     const next = !on;
     setOn(next);
@@ -1719,7 +1726,7 @@ function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => v
         type="button"
         role="switch"
         aria-checked={on}
-        aria-label={`Use ${name}`}
+        aria-label={`Use ${model.label}`}
         className={`settings-switch${on ? " on" : ""}`}
         disabled={saving}
         onClick={() => void flip()}

@@ -8734,11 +8734,6 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  async updateLlmSettings(patch: LlmSettingsPatch): Promise<LlmSettings> {
-    const response = await request("/api/settings/llm", jsonInit("PUT", patch));
-    return (await response.json()) as LlmSettings;
-  },
-
   /** Set the one reasoning level every task on `engine` runs at (null: the model's own
    * default); returns the snapshot. 422 (the detail as the ApiError message) for a level the
    * engine's model does not honor. */
@@ -8790,24 +8785,6 @@ export const api = {
     }
   },
 
-  /** Evict one local model from the gateway's memory; returns what's still resident. */
-  async unloadLocalModel(id: string): Promise<LoadedLocalModels> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/unload`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadedLocalModels;
-  },
-
-  /** Warm one local model into memory; returns what's resident after. */
-  async loadLocalModel(id: string): Promise<LoadedLocalModels> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/load`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadedLocalModels;
-  },
-
   /** Set (or clear, with null) one model's context window; returns the full snapshot. */
   async setLocalContextWindow(id: string, window: number | null): Promise<LlmSettings> {
     const response = await request(
@@ -8833,30 +8810,6 @@ export const api = {
     const response = await request(
       `/api/settings/llm/local-models/${encodeURIComponent(id)}/cache-ram`,
       jsonInit("PUT", { gb }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Set (or clear, with null) the model's `--image-min-tokens` floor — how much of an image
-   * the model actually sees. Raise it when small text comes back garbled (a curved label, a
-   * receipt); the cost is prefill and KV, not weights, so it does not move the load footprint.
-   * Returns the full snapshot; the model unloads so its next request reloads with the new
-   * floor. 422 on a model with no projector. */
-  async setLocalImageMinTokens(id: string, tokens: number | null): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/image-min-tokens`,
-      jsonInit("PUT", { image_min_tokens: tokens }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Pin (or unpin) a model as keep-resident, so the evictor takes it LAST. Loads and
-   * unloads nothing — this is about the ORDER victims are chosen in, not residency now.
-   * Returns the full snapshot. */
-  async setLocalKeepLoaded(id: string, keep: boolean): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/keep-loaded`,
-      jsonInit("PUT", { keep }),
     );
     return (await response.json()) as LlmSettings;
   },
@@ -8901,16 +8854,6 @@ export const api = {
       jsonInit("PUT", { available }),
     );
     return (await response.json()) as LlmSettings;
-  },
-
-  /** Dry-run the "stage" preview: what loading this model would evict right now (no side
-   * effects). The Load button then commits it. */
-  async planLoadLocalModel(id: string): Promise<LoadPlan> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/plan-load`,
-      { method: "POST" },
-    );
-    return (await response.json()) as LoadPlan;
   },
 
   /** Queue / unqueue an un-provisioned model for install on the next update;
