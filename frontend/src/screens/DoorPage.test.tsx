@@ -7,11 +7,13 @@ import {
   type DoorTalk,
   api,
 } from "../api/client";
+import { startRecording } from "../voiceMessage";
 import { DoorPage } from "./DoorPage";
 
 const recorder = { stop: vi.fn(), cancel: vi.fn() };
 vi.mock("../voiceMessage", () => ({
   PANEL_RATE: 16000,
+  MAX_MESSAGE_MS: 30_000,
   startRecording: vi.fn(async () => recorder),
 }));
 
@@ -197,18 +199,75 @@ describe("a conversation", () => {
     await waitFor(() => expect(api.doorTalkAct).toHaveBeenCalledWith("t1", "hand-back"));
   });
 
-  it("lets go before the microphone opened: nothing is left recording", async () => {
+  it("lets go before the microphone opened: a tap sends nothing and leaves nothing on", async () => {
     vi.spyOn(api, "doorTalk").mockResolvedValue(talk({ taken_over: true }));
     vi.spyOn(api, "doorClip").mockResolvedValue(1);
-    recorder.stop.mockResolvedValue(new Int16Array([1]).buffer);
     renderPage();
     const ptt = await screen.findByRole("button", { name: /Hold to talk/ });
     await act(async () => {
       fireEvent.pointerDown(ptt, { pointerId: 1 });
       fireEvent.pointerUp(ptt, { pointerId: 1 });
     });
-    await waitFor(() => expect(recorder.stop).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByRole("button", { name: /Hold to talk/ })).toBeTruthy());
+    await waitFor(() => expect(recorder.cancel).toHaveBeenCalled());
+    expect(recorder.stop).not.toHaveBeenCalled();
+    expect(api.doorClip).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Hold to talk/ })).toBeTruthy();
+  });
+
+  it("shuts a microphone that opens after the page has gone", async () => {
+    vi.spyOn(api, "doorTalk").mockResolvedValue(talk({ taken_over: true }));
+    let open: (r: typeof recorder) => void = () => {};
+    vi.mocked(startRecording).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          open = resolve as (r: typeof recorder) => void;
+        }),
+    );
+    const { unmount } = render(
+      <DoorPage
+        camera={CAM}
+        stillUrl={null}
+        onLook={vi.fn()}
+        onBack={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+    const ptt = await screen.findByRole("button", { name: /Hold to talk/ });
+    fireEvent.pointerDown(ptt, { pointerId: 1 });
+    unmount();
+    await act(async () => open(recorder));
+    expect(recorder.cancel).toHaveBeenCalled();
+  });
+
+  it("stops itself at the box's 30 seconds and sends what it has", async () => {
+    vi.spyOn(api, "doorTalk").mockResolvedValue(talk({ taken_over: true }));
+    vi.spyOn(api, "doorClip").mockResolvedValue(30);
+    recorder.stop.mockResolvedValue(new Int16Array([1, 2]).buffer);
+    renderPage();
+    const ptt = await screen.findByRole("button", { name: /Hold to talk/ });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => {
+      fireEvent.pointerDown(ptt, { pointerId: 1 });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(api.doorClip).toHaveBeenCalledTimes(1));
+  });
+
+  it("drops a press cancelled by the system", async () => {
+    vi.spyOn(api, "doorTalk").mockResolvedValue(talk({ taken_over: true }));
+    vi.spyOn(api, "doorClip").mockResolvedValue(1);
+    renderPage();
+    const ptt = await screen.findByRole("button", { name: /Hold to talk/ });
+    await act(async () => {
+      fireEvent.pointerDown(ptt, { pointerId: 1 });
+    });
+    expect(await screen.findByRole("button", { name: /Talking/ })).toBeTruthy();
+    fireEvent.pointerCancel(ptt, { pointerId: 1 });
+    expect(recorder.cancel).toHaveBeenCalled();
+    expect(api.doorClip).not.toHaveBeenCalled();
   });
 
   it("stays up with its summary once it ends", async () => {
@@ -254,6 +313,7 @@ describe("the door's settings", () => {
         answer_door: false,
       }),
     );
+    expect(screen.queryByText(/Couldn't read/)).toBeNull();
     fireEvent.click(screen.getByLabelText("Jerv answers at once"));
     await waitFor(() =>
       expect(api.saveMotionSettings).toHaveBeenLastCalledWith(CAM.id, {

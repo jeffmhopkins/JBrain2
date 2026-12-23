@@ -16,11 +16,13 @@ import {
 import { BotIcon, MicIcon, SendIcon } from "../components/icons";
 import { clockLabel, lineText, speaker, wavFromPcm16 } from "../doorTalk";
 import { useForeground } from "../visibility";
-import { PANEL_RATE, type Recorder, startRecording } from "../voiceMessage";
+import { MAX_MESSAGE_MS, PANEL_RATE, type Recorder, startRecording } from "../voiceMessage";
 import { Page, Switch } from "./CameraMotion";
 import "./doorTalk.css";
 
 const POLL_MS = 1000;
+// The box's cap on a typed line (`doortalk/persona.py` MAX_SAY_CHARS).
+const MAX_SAY_CHARS = 300;
 const STILL_MS = 3000;
 // The mock's first line: the greeting says the conversation is recorded (§6a).
 const GREETING = "Hi, I'm the house assistant. This conversation is recorded. How can I help?";
@@ -34,6 +36,8 @@ export interface DoorPageProps {
   camera: CameraStatus;
   /** The motion event the alert came from, when it did: the conversation is filed under it. */
   eventId?: string | null;
+  /** The conversation a door notification named: an ended one opens on its summary. */
+  talkId?: string | null;
   stillUrl: string | null;
   onLook: () => void;
   onBack: () => void;
@@ -43,6 +47,7 @@ export interface DoorPageProps {
 export function DoorPage({
   camera,
   eventId = null,
+  talkId: named = null,
   stillUrl,
   onLook,
   onBack,
@@ -57,11 +62,20 @@ export function DoorPage({
   // The waiting answer's due time on this clock, and the longest wait seen, for the bar.
   const [due, setDue] = useState<{ at: number; of: number } | null>(null);
   // The talk this page has shown: once it ends it stays up with its summary.
-  const talkId = useRef<string | null>(null);
+  const talkId = useRef<string | null>(named);
+  // An ended talk doesn't change: read once, not every second.
+  const endedId = useRef<string | null>(null);
+  // Each read's number: an action, or a newer read, makes a reply still on its way stale, so
+  // a slow poll can't put back a countdown just stopped or a talk just ended.
+  const seq = useRef(0);
+  const reading = useRef(false);
 
   async function read() {
+    const mine = ++seq.current;
+    reading.current = true;
     try {
       const state = await api.doorState(camera.id);
+      if (mine !== seq.current) return;
       setDoor(state);
       setProblem(null);
       if (state.answers_in_s === null) setDue(null);
@@ -70,33 +84,41 @@ export function DoorPage({
         setDue((d) => ({ at, of: Math.max(d?.of ?? 0, state.answers_in_s ?? 0) }));
       }
       const id = state.talk_id ?? talkId.current;
-      if (id) {
-        talkId.current = id;
-        setTalk(await api.doorTalk(id));
-      }
+      if (!id || (id === endedId.current && !state.talk_id)) return;
+      talkId.current = id;
+      const out = await api.doorTalk(id);
+      if (mine !== seq.current) return;
+      setTalk(out);
+      if (!out.live) endedId.current = out.id;
     } catch (e) {
-      setProblem(errorText(e));
+      if (mine === seq.current) setProblem(errorText(e));
+    } finally {
+      if (mine === seq.current) reading.current = false;
     }
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: read is this camera's, re-made each render
   useEffect(() => {
-    talkId.current = null;
-    setTalk(null);
     void read();
-  }, [camera.id]);
+    return () => {
+      // Gone: whatever is still on its way lands nowhere.
+      seq.current++;
+    };
+  }, []);
 
   // The words and the countdown only matter while the owner is looking.
   // biome-ignore lint/correctness/useExhaustiveDependencies: as above
   useEffect(() => {
     if (!foreground) return;
-    const poll = window.setInterval(() => void read(), POLL_MS);
+    const poll = window.setInterval(() => {
+      if (!reading.current) void read();
+    }, POLL_MS);
     const tick = window.setInterval(() => setNow(Date.now()), 250);
     return () => {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [foreground, camera.id]);
+  }, [foreground]);
 
   // The latest onLook without restarting the timer: the screen hands a new one each render.
   const look = useRef(onLook);
@@ -110,21 +132,23 @@ export function DoorPage({
 
   async function act(run: () => Promise<unknown>, failed: string) {
     setBusy(true);
+    seq.current++;
     try {
       await run();
     } catch (e) {
       // Someone (jerv's own countdown, another phone) chose first: show what's running.
       if (!(e instanceof ApiError && e.status === 409)) onNotice(`${failed}: ${errorText(e)}`);
-    } finally {
-      setBusy(false);
-      void read();
     }
+    // The buttons come back once the screen shows what the act did, not before.
+    await read();
+    setBusy(false);
   }
 
   function start(mode: "jerv" | "owner") {
     void act(async () => {
       const out = await api.startDoorTalk(camera.id, { mode, event_id: eventId });
       talkId.current = out.id;
+      endedId.current = null;
       setTalk(out);
     }, "Couldn't start");
   }
@@ -177,7 +201,7 @@ export function DoorPage({
           {left !== null && due && (
             <>
               <div className="door-count" aria-hidden="true">
-                <i style={{ width: `${due.of ? (100 * left) / due.of : 0}%` }} />
+                <i style={{ width: `${due.of ? Math.min(100, (100 * left) / due.of) : 0}%` }} />
               </div>
               <p className="cam-faint">
                 Jerv answers in {left} s if you don't pick ·{" "}
@@ -300,35 +324,73 @@ function LiveTalk({
 
 type Mic = "idle" | "starting" | "on" | "sending";
 
-/** Press and hold: the microphone records until let go, then the clip goes to the door. */
+/** Press and hold: the microphone records until let go, then the clip goes to the door. A
+ *  press let go (or cancelled) before the microphone opened sends nothing, and the recording
+ *  stops itself at the box's 30 s, as the panel's does. */
 function HoldToTalk({ talkId }: { talkId: string }) {
   const [mic, setMic] = useState<Mic>("idle");
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
-  // Let go before the microphone opened: the recording stops as soon as it starts.
-  const released = useRef(false);
+  // Each press's number: a microphone that opens for a press since let go, cancelled or
+  // replaced (or for a page since gone) is shut at once, so it can't stay on unseen.
+  const press = useRef(0);
+  const opening = useRef(false);
+  const gone = useRef(false);
+  const cap = useRef<number | null>(null);
 
-  useEffect(() => () => rec.current?.cancel(), []);
+  function unCap() {
+    if (cap.current !== null) window.clearTimeout(cap.current);
+    cap.current = null;
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount only; unCap reads refs
+  useEffect(
+    () => () => {
+      gone.current = true;
+      press.current++;
+      unCap();
+      rec.current?.cancel();
+      rec.current = null;
+    },
+    [],
+  );
 
   async function down(e: PointerEvent<HTMLButtonElement>) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    if (mic !== "idle") return;
-    released.current = false;
+    if (opening.current || rec.current || mic === "sending") return;
+    const mine = ++press.current;
+    opening.current = true;
     setError(null);
     setMic("starting");
+    let r: Recorder;
     try {
-      rec.current = await startRecording();
+      r = await startRecording();
     } catch (err) {
-      setMic("idle");
-      setError(`The microphone didn't open: ${errorText(err)}`);
+      if (press.current === mine && !gone.current) {
+        setMic("idle");
+        setError(`The microphone didn't open: ${errorText(err)}`);
+      }
+      return;
+    } finally {
+      opening.current = false;
+    }
+    if (gone.current || press.current !== mine) {
+      r.cancel();
       return;
     }
+    rec.current = r;
     setMic("on");
-    if (released.current) void up();
+    cap.current = window.setTimeout(() => void up(), MAX_MESSAGE_MS);
   }
 
   async function up() {
-    released.current = true;
+    if (opening.current) {
+      // Let go before it opened: a tap, not something said.
+      press.current++;
+      setMic("idle");
+      return;
+    }
+    unCap();
     const r = rec.current;
     if (!r) return;
     rec.current = null;
@@ -337,14 +399,15 @@ function HoldToTalk({ talkId }: { talkId: string }) {
       const pcm = await r.stop();
       if (pcm.byteLength > 0) await api.doorClip(talkId, wavFromPcm16(pcm, PANEL_RATE));
     } catch (err) {
-      setError(`That didn't play: ${errorText(err)}`);
+      if (!gone.current) setError(`That didn't play: ${errorText(err)}`);
     } finally {
-      setMic("idle");
+      if (!gone.current) setMic("idle");
     }
   }
 
   function cancel() {
-    released.current = true;
+    press.current++;
+    unCap();
     rec.current?.cancel();
     rec.current = null;
     setMic("idle");
@@ -406,7 +469,7 @@ function TypeToSay({ talkId }: { talkId: string }) {
     >
       <input
         value={text}
-        maxLength={400}
+        maxLength={MAX_SAY_CHARS}
         placeholder="Or type it, and it's said"
         aria-label="Type something to say at the door"
         onChange={(e) => setText(e.target.value)}
@@ -443,17 +506,19 @@ function answerOf(s: DetectionSettings): Answer {
 /** The camera's door settings (mock screen 6): listening, and whether jerv answers by itself. */
 function DoorSettings({ cameraId, onNotice }: { cameraId: string; onNotice: (w: string) => void }) {
   const [settings, setSettings] = useState<DetectionSettings | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let alive = true;
     api
       .motionSettings(cameraId)
       .then((out) => alive && setSettings(out.settings))
-      .catch(() => {});
+      .catch((e) => alive && setUnread(errorText(e)));
     return () => {
       alive = false;
     };
   }, [cameraId]);
+  if (unread) return <p className="cam-faint">Couldn't read the door's settings: {unread}</p>;
   if (!settings) return null;
 
   async function save(change: Partial<DetectionSettings>) {

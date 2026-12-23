@@ -2,7 +2,7 @@
 // conversation at a door, newest first, with its summary, the recording and the transcript. The
 // box keeps them for the camera's history days; background listening keeps nothing.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, type DoorTalk, api } from "../api/client";
 import { clock, dayLabel } from "../cameras";
 import { PlayIcon } from "../components/icons";
@@ -69,6 +69,14 @@ function Visit({ talk, onOpenLive }: { talk: DoorTalk; onOpenLive: (cameraId: st
   const [open, setOpen] = useState(false);
   const [audio, setAudio] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  // A recording that lands after the row has gone is let go of, not kept.
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
 
   useEffect(
     () => () => {
@@ -80,7 +88,8 @@ function Visit({ talk, onOpenLive }: { talk: DoorTalk; onOpenLive: (cameraId: st
   async function play() {
     if (audio) return;
     try {
-      setAudio(URL.createObjectURL(await api.doorTalkAudio(talk.id)));
+      const blob = await api.doorTalkAudio(talk.id);
+      if (!gone.current) setAudio(URL.createObjectURL(blob));
     } catch (e) {
       setAudioError(e instanceof ApiError && e.status === 404 ? "No recording kept" : String(e));
     }

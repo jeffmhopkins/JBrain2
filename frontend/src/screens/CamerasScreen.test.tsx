@@ -932,17 +932,34 @@ describe("the front door", () => {
   });
 
   it("opens straight from a door notification", async () => {
+    vi.spyOn(api, "doorTalk").mockResolvedValue({
+      id: "t9",
+      camera_id: "porch",
+      camera_name: "Porch",
+      event_id: null,
+      started_by: "owner",
+      live: false,
+      taken_over: true,
+      end_reason: "silence",
+      summary: "From the door: a parcel for next door",
+      lines: [],
+      audio_s: 12,
+      created_at: new Date().toISOString(),
+      ended_at: new Date().toISOString(),
+    });
     const done = vi.fn();
     render(
       <CamerasScreen
         onOpenSession={vi.fn()}
         onOpenTasks={vi.fn()}
         onOpenSettings={vi.fn()}
-        openDoor="porch"
+        openDoor={{ camera: "porch", talk: "t9" }}
         onOpenDoorDone={done}
       />,
     );
-    expect(await screen.findByRole("button", { name: /Talk myself/ })).toBeTruthy();
+    // The notification's talk has ended: it opens on its summary.
+    expect(await screen.findByText("From the door: a parcel for next door")).toBeTruthy();
+    expect(api.doorTalk).toHaveBeenCalledWith("t9");
     expect(done).toHaveBeenCalled();
   });
 });

@@ -300,7 +300,7 @@ export function App() {
   const [cameraEvent, setCameraEvent] = useState<string | null>(null);
   const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
   // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
-  const [cameraDoor, setCameraDoor] = useState<string | null>(null);
+  const [cameraDoor, setCameraDoor] = useState<{ camera: string; talk: string } | null>(null);
   const clearCameraDoor = useCallback(() => setCameraDoor(null), []);
   const openNotification = useRef<(kind: string, ref: string) => boolean>(() => false);
   openNotification.current = (kind, ref) => {

@@ -35,10 +35,9 @@ function talk(over: Partial<DoorTalk> = {}): DoorTalk {
 
 describe("a door notification", () => {
   it("opens its camera's live view, and only for a ref the box made", () => {
-    expect(doorTarget("door_talk", `a1b2c3d4e5f6:${TALK}`)).toEqual({ camera: "a1b2c3d4e5f6" });
-    expect(notificationTarget("door_talk", `a1b2c3d4e5f6:${TALK}`)).toEqual({
-      door: "a1b2c3d4e5f6",
-    });
+    const door = { camera: "a1b2c3d4e5f6", talk: TALK };
+    expect(doorTarget("door_talk", `a1b2c3d4e5f6:${TALK}`)).toEqual(door);
+    expect(notificationTarget("door_talk", `a1b2c3d4e5f6:${TALK}`)).toEqual({ door });
     expect(doorTarget("camera_motion", `a1b2c3d4e5f6:${TALK}`)).toBeNull();
     expect(doorTarget("door_talk", "a1b2c3d4e5f6")).toBeNull();
     expect(doorTarget("door_talk", `../settings:${TALK}`)).toBeNull();

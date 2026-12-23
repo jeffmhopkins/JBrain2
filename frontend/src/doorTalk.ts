@@ -7,10 +7,10 @@ import type { DoorLine, DoorTalk } from "./api/client";
 /** A door notification's ref is `<camera id>:<talk id>` (backend doortalk/engine.py `_note`). */
 const DOOR_REF = /^([0-9a-f]{12}):([0-9a-f-]{36})$/;
 
-export function doorTarget(kind: string, ref: string): { camera: string } | null {
+export function doorTarget(kind: string, ref: string): { camera: string; talk: string } | null {
   if (kind !== "door_talk") return null;
   const m = DOOR_REF.exec(ref);
-  return m?.[1] ? { camera: m[1] } : null;
+  return m?.[1] && m[2] ? { camera: m[1], talk: m[2] } : null;
 }
 
 /** Signed 16-bit mono PCM (what `voiceMessage.startRecording` hands back) in a WAV file. */

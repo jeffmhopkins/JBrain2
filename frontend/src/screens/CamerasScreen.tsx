@@ -112,7 +112,7 @@ const TAB_LABEL: Record<Tab, string> = {
 type MotionPage =
   | { kind: "detection"; id: string }
   | { kind: "zones"; id: string }
-  | { kind: "door"; id: string; event?: string | null }
+  | { kind: "door"; id: string; event?: string | null; talk?: string | null }
   | { kind: "event"; id: string };
 
 const NOTICE_MS = 3000;
@@ -208,8 +208,8 @@ export interface CamerasScreenProps {
   /** A motion notification's event, to open over the wall (the app hands it once). */
   openEvent?: string | null;
   onOpenEventDone?: () => void;
-  /** A door notification's camera, to open its live view (the app hands it once). */
-  openDoor?: string | null;
+  /** A door notification's camera and conversation, to open its live view (handed once). */
+  openDoor?: { camera: string; talk: string } | null;
   onOpenDoorDone?: () => void;
 }
 
@@ -347,7 +347,7 @@ export function CamerasScreen({
 
   useEffect(() => {
     if (!openDoor) return;
-    setPages([{ kind: "door", id: openDoor }]);
+    setPages([{ kind: "door", id: openDoor.camera, talk: openDoor.talk }]);
     onOpenDoorDone?.();
   }, [openDoor, onOpenDoorDone]);
 
@@ -568,8 +568,11 @@ export function CamerasScreen({
           <p className="cam-empty">{cameras === null ? "Loading…" : "That camera is gone."}</p>
         ) : page.kind === "door" ? (
           <DoorPage
+            // A page per camera: its reads and its talk are that camera's alone.
+            key={pageCam.id}
             camera={pageCam}
             eventId={page.event ?? null}
+            talkId={page.talk ?? null}
             stillUrl={stills[pageCam.id]?.url ?? null}
             onLook={lookDoor}
             onBack={back}

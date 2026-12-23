@@ -296,12 +296,15 @@ The owner's pick is `docs/mocks/door-talk/mock.html` (screens 2-6). In the PWA:
   anyone answers: the camera's still (refreshed every 3 s), *Let jerv answer* (steel) and *Talk
   myself* (green), and when an alert is waiting on the owner, jerv's countdown with *Don't
   answer* (the hold). `GET /api/cameras/{camera}/door` now gives `answers_in_s`, the seconds
-  left (`DoorTalks.answers_in`). Someone else choosing first (jerv's own countdown, another
-  phone) is a 409 that just shows what's running.
+  left (`DoorTalks.answers_in`). Any start cancels a waiting answer, so a talk the owner
+  started and ended inside the wait isn't followed by jerv greeting the visitor again. Someone
+  else choosing first (jerv's own countdown, another phone) is a 409 that just shows what's
+  running.
 - **A conversation**: the transcript, read every second while the app is in front, with a
   `rec m:ss` badge. While jerv talks, *Talk myself* takes over at once; while the owner talks,
   a hold-to-talk button records the phone's microphone (`voiceMessage.startRecording`, 16 kHz,
-  at most 30 s), packs it as a WAV (`doorTalk.wavFromPcm16`) and posts it to the clip route,
+  stopping itself at 30 s; a tap let go before the microphone opened sends nothing, and a
+  microphone that opens after the page has gone is shut), packs it as a WAV (`doorTalk.wavFromPcm16`) and posts it to the clip route,
   a typed line is said in the house voice, and *Hand back to jerv* gives it back. *End* ends
   either way. An ended conversation stays up with its summary.
 - **The door's settings** on the same page (hidden while someone talks): *Listen at the door*
@@ -314,7 +317,8 @@ The owner's pick is `docs/mocks/door-talk/mock.html` (screens 2-6). In the PWA:
 - **Getting there**: a camera's menu has *Talk through it*; a motion alert whose camera has an
   answer waiting or a conversation running opens the live view over its event (back goes to
   the event); a `door_talk` notification (`?notify=door_talk&ref=<camera>:<talk>`, or the
-  host's `window.__jbrainNotification`) opens its camera's live view. The phone app's own tap
+  host's `window.__jbrainNotification`) opens its camera's live view, on that conversation's
+  summary once it has ended. The phone app's own tap
   hook is `OWNER_NOTIFICATIONS_PLAN.md` N4's.
 
 ### A5 — on the real camera ◻️

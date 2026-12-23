@@ -164,6 +164,12 @@ class DoorTalks:
         if camera.id in self._live or camera.id in self._starting:
             raise DoorTalkBusy(camera.name)
         self._starting.add(camera.id)
+        # Someone chose (the owner, or the answer's own countdown, which has unwaited itself):
+        # a waiting answer would otherwise greet the visitor again once this one ends.
+        waiting = self._waiting.pop(camera.id, None)
+        self._due.pop(camera.id, None)
+        if waiting is not None:
+            waiting.cancel()
         try:
             talk = await self._repo.create(
                 ctx,
