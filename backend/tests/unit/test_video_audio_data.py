@@ -143,7 +143,7 @@ def test_refusals() -> None:
         ad.analyze_samples(np.zeros(0, np.float32))
     with pytest.raises(ad.AudioDataError, match="frame rate"):
         ad.analyze_samples(np.zeros(100, np.float32), fps=0)
-    with pytest.raises(ad.AudioDataError, match="over 10 minutes"):
+    with pytest.raises(ad.AudioTooLongError, match="over 15 minutes"):
         ad.analyze_samples(np.zeros(int(ad.MAX_SECONDS * RATE) + RATE, np.float32))
     with pytest.raises(ad.AudioDataError, match="empty"):
         ad.decode(b"")
@@ -191,10 +191,10 @@ def test_to_js_round_trips() -> None:
         assert np.max(np.abs(back - values)) <= 0.5 / 255 + 1e-9
 
 
-def test_to_js_size_for_ten_minutes() -> None:
+def test_to_js_size_for_the_longest_video() -> None:
     frames = int(ad.MAX_SECONDS * 30)
     rng = np.random.default_rng(0)
-    beats = [round(0.5 * i + 0.123, 4) for i in range(1280)]
+    beats = [round(0.5 * i + 0.123, 4) for i in range(1800)]
     a = ad.AudioAnalysis(
         duration_s=ad.MAX_SECONDS,
         fps=30,
@@ -208,8 +208,8 @@ def test_to_js_size_for_ten_minutes() -> None:
         band_edges_hz=tuple(float(e) for e in ad._band_edges()),
     )
     size = len(ad.to_js(a))
-    # 18 Uint8 columns x 18000 frames is 324 KB; base64 adds a third.
-    assert 400_000 < size < 470_000
+    # 18 Uint8 columns x 27000 frames (15 minutes) is 486 KB; base64 adds a third.
+    assert 600_000 < size < 700_000
 
 
 @needs_ffmpeg
@@ -227,6 +227,25 @@ async def test_analyze_async_matches() -> None:
     x = track(150.0, secs=8.0)[0]
     a = await ad.analyze_async(wav_bytes(x))
     assert a.beats == ad.analyze_samples(ad.decode(wav_bytes(x))).beats
+
+
+@needs_ffmpeg
+async def test_a_stored_file_is_analyzed_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A track already on disk (a blob's path_for) is decoded where it is, never copied."""
+    x = track(150.0, secs=8.0)[0]
+    stored = tmp_path / "blob"
+    stored.write_bytes(wav_bytes(x))
+
+    def no_staging(*_a: object, **_k: object) -> None:
+        raise AssertionError("staged a copy of a stored file")
+
+    monkeypatch.setattr(ad.tempfile, "TemporaryDirectory", no_staging)
+    a = await ad.analyze_async(stored)
+    assert a.duration_s == pytest.approx(8.0, abs=0.01)
+    with pytest.raises(ad.AudioDataError, match="no longer stored"):
+        await ad.decode_async(tmp_path / "gone")
 
 
 @needs_ffmpeg

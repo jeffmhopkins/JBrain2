@@ -98,8 +98,14 @@ class _Context:
 class _Browser:
     def __init__(self, page: _Page) -> None:
         self.page = page
+        self.connected = True
+        self.context_kwargs: dict[str, Any] = {}
 
-    async def new_context(self, **_: Any) -> _Context:
+    def is_connected(self) -> bool:
+        return self.connected
+
+    async def new_context(self, **kwargs: Any) -> _Context:
+        self.context_kwargs = kwargs
         self.context = _Context(self.page)
         return self.context
 
@@ -200,3 +206,135 @@ async def test_a_popup_landing_after_close_is_swallowed(
     # out of it (an unretrieved task exception is all it would produce).
     _, browser = await _render(server, monkeypatch)
     await browser.context.open_popup(_ClosedPage())
+
+
+async def test_page_scripts_are_off(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The tool tells the model nothing it writes executes; the measure is Playwright's own
+    # evaluate, which still runs with page scripts off.
+    _, browser = await _render(server, monkeypatch)
+    assert browser.context_kwargs["java_script_enabled"] is False
+
+
+class _Playwright:
+    def __init__(self) -> None:
+        self.launched: list[_Browser] = []
+        self.stopped = 0
+        self.chromium = self
+
+    async def start(self) -> _Playwright:
+        return self
+
+    async def launch(self, **_: Any) -> _Browser:
+        self.launched.append(_Browser(_Page()))
+        return self.launched[-1]
+
+    async def stop(self) -> None:
+        self.stopped += 1
+
+
+async def test_a_crashed_browser_is_relaunched(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = _Playwright()
+    monkeypatch.setattr(server, "async_playwright", lambda: driver)
+    first = await server._get_browser()
+    assert await server._get_browser() is first
+    first.connected = False
+    assert (await server.healthz())["browser"] == "crashed"
+    second = await server._get_browser()
+    assert second is not first and len(driver.launched) == 2
+    assert driver.stopped == 1
+    assert (await server.healthz())["browser"] == "up"
+
+
+async def test_a_browser_that_will_not_start_is_a_503(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken() -> Any:
+        raise RuntimeError("chromium exited")
+
+    monkeypatch.setattr(server, "_get_browser", broken)
+    with pytest.raises(server.HTTPException) as caught:
+        await server.render(server.RenderRequest(html="<p>hi</p>", width=10, height=20))
+    assert caught.value.status_code == 503
+
+
+class _CrashingPage(_Page):
+    def __init__(self, browser: _Browser) -> None:
+        super().__init__()
+        self.browser = browser
+
+    async def set_content(self, html: str, **_: Any) -> None:
+        self.browser.connected = False
+        raise RuntimeError("Target page, context or browser has been closed")
+
+
+class _DeadContext(_Context):
+    async def close(self) -> None:
+        raise RuntimeError("browser has been closed")
+
+
+async def test_a_browser_dying_mid_render_is_a_503_not_a_bad_page(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = _Browser(_Page())
+    browser.page = _CrashingPage(browser)
+
+    async def new_context(**_: Any) -> _Context:
+        return _DeadContext(browser.page)
+
+    browser.new_context = new_context  # type: ignore[method-assign]
+
+    async def get() -> _Browser:
+        return browser
+
+    monkeypatch.setattr(server, "_get_browser", get)
+    with pytest.raises(server.HTTPException) as caught:
+        await server.render(server.RenderRequest(html="<p>hi</p>", width=10, height=20))
+    assert caught.value.status_code == 503  # and the dead context's close didn't mask it
+
+
+async def test_the_reaper_survives_a_browser_that_will_not_close(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Unclosable(_Browser):
+        async def close(self) -> None:
+            raise RuntimeError("Browser has been closed")
+
+    driver = _Playwright()
+    monkeypatch.setattr(server, "_browser", _Unclosable(_Page()))
+    monkeypatch.setattr(server, "_playwright", driver)
+    monkeypatch.setattr(server, "_last_used", 0.0)
+    await server._reap_once()
+    assert server._browser is None and server._playwright is None
+    assert driver.stopped == 1
+
+
+async def test_renders_run_at_most_two_at_a_time(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    live = peak = 0
+
+    class _SlowPage(_Page):
+        async def set_content(self, html: str, **_: Any) -> None:
+            nonlocal live, peak
+            live += 1
+            peak = max(peak, live)
+            await asyncio.sleep(0.01)
+            live -= 1
+
+    async def get() -> _Browser:
+        return _Browser(_SlowPage())
+
+    monkeypatch.setattr(server, "_get_browser", get)
+    request = server.RenderRequest(html="<p>hi</p>", width=10, height=20)
+    await asyncio.gather(*(server.render(request) for _ in range(5)))
+    assert peak == server.MAX_CONCURRENT_RENDERS == 2
+
+
+def test_a_wide_viewport_is_accepted_when_the_output_fits(server: Any) -> None:
+    body = server.RenderRequest(html="x", width=8000, height=6000, scale=0.25)
+    assert body.width == 8000
+    assert server._max_css_height(8000, 0.25) >= 6000

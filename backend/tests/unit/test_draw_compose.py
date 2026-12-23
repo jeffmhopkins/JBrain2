@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 from typing import cast
 
 import httpx
@@ -15,7 +16,8 @@ import pytest
 from PIL import Image
 
 from jbrain.draw.compose import compose_png
-from jbrain.draw.scene import Background, Scene, apply_ops
+from jbrain.draw.render import MAX_RENDER_SIDE
+from jbrain.draw.scene import Background, Element, Scene, apply_ops
 from jbrain.htmlrender import HtmlRenderClient
 
 
@@ -163,3 +165,47 @@ async def test_blocks_render_concurrently_but_bounded() -> None:
     _png, notes = await compose_png(scene, None, _client(handler))
     assert notes == []
     assert peak <= MAX_CONCURRENT_BLOCKS
+
+
+@pytest.mark.asyncio
+async def test_a_block_on_a_big_photo_lays_out_in_its_pixels_and_ships_smaller() -> None:
+    # A full-width block on a 4080x3072 photo was over the sidecar's side and pixel caps,
+    # though the figure ships at MAX_RENDER_SIDE anyway.
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        out = (round(body["width"] * body["scale"]), round(body["height"] * body["scale"]))
+        png = _overlay_png(*out, (255, 0, 0, 255))
+        return httpx.Response(200, json={"png_base64": base64.b64encode(png).decode()})
+
+    scene = Scene(
+        canvas_id="cv", background=Background(kind="image", width=4080, height=3072, ref="i")
+    )
+    scene, _ = apply_ops(
+        scene, [{"op": "html", "x": 0, "y": 0, "w": 4080, "h": 3072, "html": "<i>scrim</i>"}]
+    )
+    _png, notes = await compose_png(scene, _photo(4080, 3072), _client(handler))
+    assert notes == []
+    [body] = seen
+    assert (body["width"], body["height"]) == (4080, 3072)
+    assert body["scale"] == pytest.approx(MAX_RENDER_SIDE / 4080)
+
+
+@pytest.mark.asyncio
+async def test_a_block_with_no_area_is_skipped_with_a_note() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover - must not run
+        raise AssertionError("an empty block must not be sent")
+
+    scene = Scene(
+        canvas_id="cv",
+        background=Background(kind="attachment", width=400, height=300, ref="a"),
+        elements=(
+            Element(id="e1", kind="html", at={"x": 1.0, "y": 0.1, "x2": 1.0, "y2": 0.5}, html="a"),
+        ),
+    )
+    png, notes = await compose_png(scene, _photo(), _client(handler))
+    assert png and notes == [
+        "e1 (html) did not render: it has no area — delete it and draw it again"
+    ]

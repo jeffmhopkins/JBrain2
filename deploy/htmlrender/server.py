@@ -60,10 +60,16 @@ IDLE_TTL_SECONDS = int(os.environ.get("HTMLRENDER_IDLE_TTL_SECONDS", "300"))
 # 16384px image, and it is the image that has to be encoded, shipped and decoded.
 MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
+# The CSS viewport may exceed the output when `scale` < 1 (a block on a big photo lays out
+# at the photo's pixels and is shot smaller); the output caps above still bound the image.
+MAX_CSS_SIDE = 16_384
 # Room for a few inlined chat images (render_html's `jbrain-image:` data: URIs) on top of
 # the api's own 512 KB cap on the markup itself (jbrain.htmlrender.MAX_MARKUP_BYTES).
 MAX_HTML_BYTES = 6_000_000
 RENDER_TIMEOUT_MS = 15_000
+# Pages open at once. Each is a real Chromium renderer on a 1 GB container, and the api
+# fans a figure's blocks out concurrently; past this they queue rather than OOM the lot.
+MAX_CONCURRENT_RENDERS = 2
 
 # The layout viewport a measured render lays out in. The capture is clipped to the
 # content rather than to this, so it does not bound how tall a card may be — but it IS
@@ -103,14 +109,15 @@ _browser: Browser | None = None
 _playwright = None
 _last_used = 0.0
 _lock = asyncio.Lock()
+_slots = asyncio.Semaphore(MAX_CONCURRENT_RENDERS)
 
 
 class RenderRequest(BaseModel):
     html: str = Field(min_length=1)
-    width: int = Field(ge=1, le=MAX_SIDE)
+    width: int = Field(ge=1, le=MAX_CSS_SIDE)
     # None means MEASURE: lay the page out, take its content height, and shoot that.
     # An explicit height is honored exactly (the canvas composites into a known rect).
-    height: int | None = Field(default=None, ge=1, le=MAX_SIDE)
+    height: int | None = Field(default=None, ge=1, le=MAX_CSS_SIDE)
     # Transparent is the default because the primary caller composites over a photo
     # it must not send here.
     transparent: bool = True
@@ -142,6 +149,11 @@ class RenderResponse(BaseModel):
 async def _get_browser() -> Browser:
     global _browser, _playwright, _last_used
     async with _lock:
+        if _browser is not None and not _browser.is_connected():
+            # Chromium crashed or was OOM-killed: without this every later render failed
+            # on the dead handle until the container restarted.
+            _browser = None
+            await _stop_playwright()
         if _browser is None:
             _playwright = await async_playwright().start()
             _browser = await _playwright.chromium.launch(
@@ -160,20 +172,33 @@ async def _get_browser() -> Browser:
         return _browser
 
 
+async def _stop_playwright() -> None:
+    global _playwright
+    if _playwright is not None:
+        with contextlib.suppress(Exception):
+            await _playwright.stop()
+        _playwright = None
+
+
+async def _reap_once() -> None:
+    global _browser
+    async with _lock:
+        idle = time.monotonic() - _last_used
+        if _browser is not None and idle > IDLE_TTL_SECONDS:
+            # Suppressed: closing a browser that already died raises, and an exception
+            # here would end the reaper task for good, leaving Chromium resident.
+            with contextlib.suppress(Exception):
+                await _browser.close()
+            _browser = None
+            await _stop_playwright()
+
+
 async def _idle_reaper() -> None:
-    global _browser, _playwright
     if IDLE_TTL_SECONDS <= 0:
         return
     while True:
         await asyncio.sleep(30)
-        async with _lock:
-            idle = time.monotonic() - _last_used
-            if _browser is not None and idle > IDLE_TTL_SECONDS:
-                await _browser.close()
-                _browser = None
-                if _playwright is not None:
-                    await _playwright.stop()
-                    _playwright = None
+        await _reap_once()
 
 
 @app.on_event("startup")
@@ -183,7 +208,10 @@ async def _startup() -> None:
 
 @app.get("/healthz")
 async def healthz() -> dict[str, object]:
-    return {"ok": True, "browser_loaded": _browser is not None}
+    # A dead browser is relaunched by the next render, so the service stays ok; saying
+    # so is what tells a crash apart from an idle unload.
+    state = "unloaded" if _browser is None else "up" if _browser.is_connected() else "crashed"
+    return {"ok": True, "browser_loaded": _browser is not None, "browser": state}
 
 
 def _max_css_height(width: int, scale: float) -> int:
@@ -191,7 +219,7 @@ def _max_css_height(width: int, scale: float) -> int:
     out_width = max(1, round(width * scale))
     by_side = MAX_SIDE
     by_area = MAX_PIXELS // max(1, out_width)
-    return max(1, int(min(by_side, by_area) / scale))
+    return max(1, min(MAX_CSS_SIDE, int(min(by_side, by_area) / scale)))
 
 
 def _png_size(png: bytes) -> tuple[int, int]:
@@ -218,15 +246,27 @@ async def render(body: RenderRequest) -> RenderResponse:
         raise HTTPException(status_code=413, detail="requested page is too wide to render")
     if body.height is not None and body.height > ceiling:
         raise HTTPException(status_code=413, detail="requested page is too many pixels")
-    browser = await _get_browser()
-    context = await browser.new_context(
-        viewport={"width": body.width, "height": body.height or PROBE_HEIGHT},
-        device_scale_factor=body.scale,
-        # No JS-visible locale/timezone leakage, and a fixed one keeps renders
-        # reproducible across restarts.
-        locale="en-US",
-        timezone_id="UTC",
-    )
+    async with _slots:
+        return await _render_in_slot(body, ceiling)
+
+
+async def _render_in_slot(body: RenderRequest, ceiling: int) -> RenderResponse:
+    try:
+        browser = await _get_browser()
+        context = await browser.new_context(
+            viewport={"width": body.width, "height": body.height or PROBE_HEIGHT},
+            device_scale_factor=body.scale,
+            # Nothing the model writes runs: the measure below is Playwright's own
+            # evaluate, which works with page scripts off. A script in the markup was the
+            # one way a page could act rather than be drawn (timers, popups, sockets).
+            java_script_enabled=False,
+            # No JS-visible locale/timezone leakage, and a fixed one keeps renders
+            # reproducible across restarts.
+            locale="en-US",
+            timezone_id="UTC",
+        )
+    except Exception as exc:  # noqa: BLE001 - the renderer's fault, not the page's
+        raise HTTPException(status_code=503, detail=f"the browser is unavailable: {exc}") from exc
     clipped = False
     try:
         async def _block(route: object) -> None:
@@ -274,9 +314,16 @@ async def render(body: RenderRequest) -> RenderResponse:
             omit_background=body.transparent, type="png", timeout=RENDER_TIMEOUT_MS, **shot
         )
     except Exception as exc:  # noqa: BLE001 - a bad page must be a 400, never a 500
+        if not browser.is_connected():
+            # The browser died under this page: the next render relaunches it, and the
+            # api must not tell the model to fix markup that was fine.
+            raise HTTPException(
+                status_code=503, detail=f"the browser crashed during the render: {exc}"
+            ) from exc
         raise HTTPException(status_code=400, detail=f"render failed: {exc}") from exc
     finally:
-        await context.close()
+        with contextlib.suppress(Exception):  # a crashed browser's context can't close
+            await context.close()
     width, height = _png_size(png)
     return RenderResponse(
         png_base64=base64.b64encode(png).decode("ascii"),

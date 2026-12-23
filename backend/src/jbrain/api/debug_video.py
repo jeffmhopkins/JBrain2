@@ -88,6 +88,12 @@ _PROBES: dict[str, ProbeJob] = {}
 _TASKS: set[asyncio.Task[None]] = set()
 
 
+def probe_running() -> bool:
+    """Whether a probe may hold the sidecar, for the render service's busy-job sweep: one that
+    is building may have a job the sidecar started before its id came back."""
+    return any(p.state in ("building", "running") for p in _PROBES.values())
+
+
 def _client(request: Request) -> VideoRenderClient:
     client: VideoRenderClient | None = getattr(request.app.state, "videorender", None)
     if client is None or not client.enabled:

@@ -16,8 +16,9 @@ import pymupdf
 import pytest
 from PIL import Image
 
+from jbrain.draw import render
 from jbrain.draw.render import MAX_RENDER_SIDE, RenderError, render_png
-from jbrain.draw.scene import Background, Scene, apply_ops
+from jbrain.draw.scene import Background, Element, Scene, apply_ops
 
 
 def _blank(width: int = 300, height: int = 200) -> Scene:
@@ -227,3 +228,49 @@ def test_a_page_is_refused_rather_than_drawn_as_fractions() -> None:
     page = Scene(canvas_id="pg", background=Background(kind="page", width=400, height=300))
     with pytest.raises(RenderError, match="HTML renderer"):
         render_png(page)
+
+
+def test_text_given_a_y_above_its_own_height_still_draws_on_canvas() -> None:
+    # `y` is the baseline: at y=5 a 40px title used to render above the canvas, blank.
+    scene, _ = apply_ops(
+        _blank(300, 200), [{"op": "text", "x": 20, "y": 5, "text": "Title", "size": 40}]
+    )
+    top_band = _open(render_png(scene)).convert("RGB").crop((0, 10, 300, 45))
+    assert len({c for _n, c in _counted(top_band)}) > 1
+
+
+def test_an_html_block_with_no_area_is_skipped_not_fatal() -> None:
+    # A scene saved before moves clamped their delta can hold one; PyMuPDF raises on an
+    # empty rect, which used to fail the whole figure.
+    scene = Scene(
+        canvas_id="cv",
+        background=Background(kind="blank", width=300, height=200),
+        elements=(Element(id="e1", kind="html", at={"x": 1.0, "y": 0.1, "x2": 1.0, "y2": 0.5}),),
+    )
+    overlay = io.BytesIO()
+    Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(overlay, format="PNG")
+    assert _open(render_png(scene, overlays={"e1": overlay.getvalue()})).size == (300, 200)
+
+
+def test_a_big_photo_is_shrunk_once_and_reused_by_its_sha() -> None:
+    scene = Scene(
+        canvas_id="cv", background=Background(kind="image", width=4000, height=3000, ref="i")
+    )
+    photo = _photo(4000, 3000)
+    render._GROUNDS.clear()
+    first = render_png(scene, photo, background_key="sha-a")
+    prepared = render._GROUNDS["sha-a"]
+    assert max(Image.open(io.BytesIO(prepared)).size) <= MAX_RENDER_SIDE
+    # A second render with the same sha never decodes the bytes it is handed.
+    assert render_png(scene, b"not an image", background_key="sha-a") == first
+    with pytest.raises(RenderError):
+        render_png(scene, b"not an image", background_key="sha-b")
+
+
+def test_the_prepared_photo_cache_is_bounded() -> None:
+    scene = _blank(40, 30)
+    render._GROUNDS.clear()
+    for n in range(render._GROUNDS_MAX + 3):
+        render_png(scene, _photo(40, 30), background_key=f"sha-{n}")
+    assert len(render._GROUNDS) == render._GROUNDS_MAX
+    assert "sha-0" not in render._GROUNDS

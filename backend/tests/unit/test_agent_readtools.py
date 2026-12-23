@@ -1700,11 +1700,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
         # starts, and points at video_status. v6: a draft is a third the size and much
-        # faster, offered first for a long video's review.
+        # faster, offered first for a long video's review. v7: every recipe's params in full,
+        # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
         "make_video.tool": (
             "make_video",
-            6,
-            "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
+            7,
+            "69baa9e1a0a6ea3f91363ac3a75a1c72bb2a857474b68bafae286e07a6ecd33e",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -2033,10 +2034,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
         # call with calc() widths and a viewBox in data units, no run_python first.
+        # v16: which ops need a measured model or a height, and the per-figure show cap.
         "canvas.tool": (
             "canvas",
-            15,
-            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
+            16,
+            "7a4cab8049df612ee955cd192db8169b1ad7384c033cc7c083e7f165dc9335c2",
         ),
         "crop_regions.tool": (
             "crop_regions",
