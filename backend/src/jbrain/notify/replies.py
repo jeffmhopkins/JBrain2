@@ -186,6 +186,7 @@ class ReplyNotifier:
         notify: NotifyBus,
         owner_id: Callable[[], Awaitable[str | None]],
         *,
+        enabled: Callable[[SessionContext], Awaitable[bool]] | None = None,
         retry_s: float = 30.0,
     ):
         self._runs = runs
@@ -193,6 +194,9 @@ class ReplyNotifier:
         self._notify = notify
         self._owner_id = owner_id
         self._retry_s = retry_s
+        # The owner's switch (Settings → Devices). A turn waiting on him still goes to Needs you
+        # with it off: that is a question, not news of an answer.
+        self._enabled = enabled
         # The newest answer already notified, per chat, so a second "ended" for the same
         # turn (a reattach, a retry) never pings twice. Bounded by the chats touched since
         # start, which is small for one owner.
@@ -237,5 +241,17 @@ class ReplyNotifier:
         )
         if note is None:
             return
+        if note.channel == "replies" and not await self._replies_on(ctx):
+            return
         self._sent[event.session_id] = end.answer_seq
         notify_owner(self._notify, note)
+
+    async def _replies_on(self, ctx: SessionContext) -> bool:
+        if self._enabled is None:
+            return True
+        try:
+            return await self._enabled(ctx)
+        except Exception:
+            # A setting that can't be read leaves them on: a missed answer is the worse loss.
+            log.warning("notify.reply_setting_read_failed", exc_info=True)
+            return True

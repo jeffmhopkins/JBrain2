@@ -141,3 +141,28 @@ def test_a_test_notification_goes_down_the_real_path_and_says_who_listens() -> N
 def test_only_the_owner_sends_a_test() -> None:
     client = _app(device=False, kind="device")
     assert client.post("/api/notifications/test").status_code == 403
+
+
+class _Store:
+    def __init__(self) -> None:
+        self.replies = True
+
+    async def notify_replies(self, ctx: Any) -> bool:
+        return self.replies
+
+    async def set_notify_replies(self, ctx: Any, on: bool) -> None:
+        self.replies = on
+
+
+def test_the_answer_notifications_switch() -> None:
+    from jbrain.api.settings import get_settings_store
+
+    client = _app(device=False)
+    store = _Store()
+    client.app.dependency_overrides[get_settings_store] = lambda: store  # type: ignore[attr-defined]
+    assert client.get("/api/notifications/settings").json() == {"replies": True}
+    r = client.put("/api/notifications/settings", json={"replies": False})
+    assert r.json() == {"replies": False} and store.replies is False
+    stranger = _app(device=False, kind="device")
+    assert stranger.get("/api/notifications/settings").status_code == 403
+    assert stranger.put("/api/notifications/settings", json={"replies": True}).status_code == 403

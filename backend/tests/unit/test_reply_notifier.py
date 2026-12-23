@@ -155,3 +155,55 @@ def test_a_turn_waiting_on_you_goes_to_needs_you(reason: str) -> None:
     assert note is not None and (note.kind, note.channel) == ("needs_you", "needs_you")
     blank = reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW)
     assert blank is not None and blank.body == "jerv is waiting for you"
+
+
+async def _sent_with(monkeypatch: pytest.MonkeyPatch, end: TurnEnd, enabled) -> list[Notification]:  # type: ignore[no-untyped-def]
+    async def read(maker, ctx, session_id):  # type: ignore[no-untyped-def]
+        return replace(end, answered_at=datetime.now(UTC))
+
+    monkeypatch.setattr(replies, "read_turn_end", read)
+    bus = NotifyBus()
+    q = bus.subscribe()
+    notifier = ReplyNotifier(None, None, bus, None, enabled=enabled)  # type: ignore[arg-type]
+    ctx = SessionContext(principal_id="p", principal_kind="owner")
+    await notifier.consider(ctx, RunEvent("p", SID, "run-1", "ended"))
+    sent: list[Notification] = []
+    while not q.empty():
+        sent.append(q.get_nowait())
+    return sent
+
+
+async def test_the_owners_switch_stops_answers_but_not_questions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def off(ctx: SessionContext) -> bool:
+        return False
+
+    assert await _sent_with(monkeypatch, END, off) == []
+    asked = await _sent_with(monkeypatch, replace(END, stop_reason="awaiting_owner"), off)
+    assert [n.channel for n in asked] == ["needs_you"]
+
+
+async def test_a_switch_that_cant_be_read_leaves_answers_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken(ctx: SessionContext) -> bool:
+        raise RuntimeError("db down")
+
+    assert [n.channel for n in await _sent_with(monkeypatch, END, broken)] == ["replies"]
+
+
+class _Raw:
+    def __init__(self, raw: object) -> None:
+        self.raw = raw
+
+    async def get(self, ctx: object, key: str, default: object) -> object:
+        assert key == "notify_replies"
+        return default if self.raw is None else self.raw
+
+
+@pytest.mark.parametrize(("raw", "on"), [(None, True), (True, True), (False, False), ("x", True)])
+async def test_answer_pings_are_on_until_turned_off(raw: object, on: bool) -> None:
+    from jbrain.settings_store import SqlSettingsStore
+
+    assert await SqlSettingsStore.notify_replies(_Raw(raw), None) is on  # type: ignore[arg-type]

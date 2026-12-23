@@ -12761,6 +12761,16 @@ export const api = {
     return (await response.json()) as { channel: string; listening: number };
   },
 
+  /** `replies`: "jerv answered" pop-ups for chats the owner wrote in. */
+  async notificationSettings(): Promise<{ replies: boolean }> {
+    return (await (await request("/api/notifications/settings")).json()) as { replies: boolean };
+  },
+
+  async setNotificationSettings(body: { replies: boolean }): Promise<{ replies: boolean }> {
+    const response = await request("/api/notifications/settings", jsonInit("PUT", body));
+    return (await response.json()) as { replies: boolean };
+  },
+
   async phoneAlarms(): Promise<PhoneAlarm[]> {
     const response = await request("/api/alarms");
     return (await response.json()) as PhoneAlarm[];

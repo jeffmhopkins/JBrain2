@@ -508,7 +508,21 @@ describe("the Android app", () => {
 describe("the test notification", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("turns the answer notifications off and on", async () => {
+    vi.spyOn(api, "notificationSettings").mockResolvedValue({ replies: true });
+    const set = vi
+      .spyOn(api, "setNotificationSettings")
+      .mockImplementation(async (b) => ({ replies: b.replies }));
+    render(<TestNotification />);
+    const sw = screen.getByRole("switch", { name: "Notify when jerv answers" });
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
+    expect(set).toHaveBeenCalledWith({ replies: false });
+  });
+
   it("says whether a phone was listening for it", async () => {
+    vi.spyOn(api, "notificationSettings").mockResolvedValue({ replies: true });
     const send = vi
       .spyOn(api, "sendTestNotification")
       .mockResolvedValueOnce({ channel: "replies", listening: 1 })
