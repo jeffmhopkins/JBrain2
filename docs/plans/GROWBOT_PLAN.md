@@ -426,8 +426,12 @@ the ear off is still a tap on the mic button (`MIC_PATCHES`).
 **Talk style (owner, 2026-11-12).** Upstream's creature is written for small children: ~18-word
 lines, its last 4 exchanges and 5 diary lines in view, and an adult could not hold a conversation
 with it. A persona's talk style (its `gb_talk` setting, picked on JBrain's persona page under
-Manage) is Kid, upstream's creature unchanged, or Grown-up: replies of one to three short sentences, about 35 words, and up to ~80 only when asked to explain or
-tell a story (it was ~80 for any substantial topic until the owner found him long-winded, 2026-12-22), its last
+Manage) is Kid, upstream's creature unchanged, or Grown-up: replies sized to the question, a
+few words for a remark, one sentence for a simple question, about 40 to 70 words for one that
+takes thinking, and up to ~120 for a hard one or when asked to explain or tell a story (it was
+~80 for any substantial topic until the owner found him long-winded, 2026-12-22, then a flat
+~35 until they found him too short for real questions, 2026-12-23; a person's grown-up turn
+now has a 1,024-token reply budget so a long answer is not cut off), its last
 12 exchanges replayed (the ring now keeps 16), and a standing ask to log what the person tells
 about their life as they say it. Older memory stays out of the turn: the owner wants it looked
 up when needed, not carried every turn. The page reads the setting every turn; the

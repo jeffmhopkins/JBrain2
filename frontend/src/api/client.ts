@@ -4117,6 +4117,14 @@ export interface AttachableGroup {
   items: AttachableItem[];
 }
 
+/** The task whose run opened a chat, for its shelf's *Add to the task*. */
+export interface ChatTask {
+  task_id: string;
+  name: string;
+  /** How many files the task holds now, so a full one is said before a refusal. */
+  count: number;
+}
+
 export interface AttachPick {
   chat_id?: string;
   key?: string;
@@ -10398,6 +10406,26 @@ export const api = {
       `/api/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`,
       { method: "DELETE" },
     );
+  },
+
+  /** The task that ran this chat, or null for a chat no task's run opened. */
+  async chatTask(sessionId: string): Promise<ChatTask | null> {
+    try {
+      const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/task`);
+      return (await response.json()) as ChatTask;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Copy one of a run's artifacts into the task that ran it. */
+  async addToTask(sessionId: string, key: string): Promise<TaskAttachment> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/add-to-task`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    });
+    return (await response.json()) as TaskAttachment;
   },
 
   async taskAttachable(
