@@ -221,6 +221,33 @@ def test_the_engine_card_reports_gufo_only(monkeypatch: pytest.MonkeyPatch) -> N
     ]
 
 
+def test_a_switched_off_model_is_marked_and_a_switch_to_it_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Settings model list's switch keeps an installed model out of Change."""
+    from jbrain.api import engine as engine_api
+
+    async def _states(self: Any) -> dict[str, str]:
+        return {"gufo": "running"}
+
+    async def _oneshot(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(engine_api.HttpSupervisor, "states", _states)
+    monkeypatch.setattr(engine_api.HttpSupervisor, "oneshot", _oneshot)
+    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    c, store = _authed_client(
+        _settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4, flash])
+    )
+    store.values["llm_local_unavailable"] = [flash]
+    body = c.get("/api/settings/llm/engine").json()
+    off = {m["id"]: m["switched_off"] for m in body["gufo_models"]}
+    assert off[flash] is True and off[GUFO_Q4] is False
+    resp = c.post("/api/settings/llm/engine", json={"engine": "gufo", "model": flash})
+    assert resp.status_code == 409 and "switched off in Settings" in resp.json()["detail"]
+    assert "llm_local_engine_switch" not in store.values
+
+
 def test_a_switch_record_from_a_retired_engine_still_reads() -> None:
     """The owner's box keeps its last switch record, written while the Pooled or standard
     engine served; the engine read must not fail on it."""
