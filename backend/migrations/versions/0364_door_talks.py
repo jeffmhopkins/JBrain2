@@ -8,15 +8,15 @@ foreign key, as in 0355; the motion event that started it falls to NULL when it 
 
 Owner-only, and refused to jmolt, like the rest of what the cameras keep.
 
-Revision ID: 0365
-Revises: 0364
+Revision ID: 0364
+Revises: 0363
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0365"
-down_revision = "0364"
+revision = "0364"
+down_revision = "0363"
 branch_labels = None
 depends_on = None
 

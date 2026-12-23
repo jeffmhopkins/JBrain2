@@ -242,7 +242,7 @@ Built:
   answering (an answer it was thinking about is dropped), the owner's typed words (in the
   read-aloud voice) or held-to-talk clip play through the speaker, the visitor's words keep
   coming, only End or 10 minutes stop it; handing back lets jerv answer again.
-- `app.door_talks` (migration `0365_door_talks.py`): the lines as they go, then the summary
+- `app.door_talks` (migration `0364_door_talks.py`, renumbered on merge): the lines as they go, then the summary
   and one WAV of both sides (a blob in `blob_refs`). Owner-only, refused to jmolt. Swept with
   its camera's motion events (`cameras/retention.py`); a live one never. A restart ends what
   was live.
