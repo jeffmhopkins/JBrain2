@@ -1045,7 +1045,7 @@ export function PlanContinueDivider({
     <div className="fb-plan-continue">
       <span className="fb-plan-continue-lab">
         <span className="fb-plan-continue-mark" aria-hidden="true">
-          ▶
+          {"▶\uFE0E"}
         </span>
         Continuing plan · step {step} of {of}
       </span>
