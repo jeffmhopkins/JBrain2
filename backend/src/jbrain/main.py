@@ -102,6 +102,7 @@ from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
+from jbrain.agent.task_pads import TaskPads
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
@@ -2194,6 +2195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             files=RunFiles(
                 app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
             ),
+            pads=TaskPads(maker),
             cameras=RunCameraOpener(
                 lambda: app.state.settings_store, app.state.camera_chat_switches
             ),

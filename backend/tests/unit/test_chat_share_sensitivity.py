@@ -194,3 +194,13 @@ def test_every_reader_and_writer_tool_is_classified() -> None:
         and load_tool(path).spec.name not in _UNTAGGED_OK
     ]
     assert unclassified == []
+
+
+def test_shared_pads_count_but_the_chats_own_pads_do_not() -> None:
+    shared = _step("pad_read", args={"name": "shared:House projects"})
+    own = _step("pad_write", args={"name": "groceries", "content": "shared: milk"})
+    assert sensitivity_reasons([], [[shared]]) == ["shared pads"]
+    assert sensitivity_reasons([], [[own]]) == []
+    assert sensitivity_reasons([], [[_step("shared_pads", args={"action": "list"})]]) == [
+        "shared pads"
+    ]

@@ -45256,6 +45256,272 @@ span.cm-link {
   overflow-wrap: anywhere;
 }
 
+/* Shared pads (docs/mocks/shared-pads/): the chat's Settings section, the All pads sheet, a
+   pad's tabs, the receipt card and the Context sheet's lines. The sheet renders outside the
+   chat shell, so its rows carry their own spad-* rules rather than the Settings tab's cp-*. */
+.spad-initial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--green-tint);
+  color: var(--green);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.spad-mode-row,
+.spad-row,
+.spad-receipt,
+.spad-ctx,
+.spad-crow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.spad-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+.spad-row-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-note);
+}
+.spad-row-meta b {
+  font-weight: 600;
+}
+.spad-row-meta small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  line-height: 1.35;
+}
+/* The pick-one bar beside a pad's name keeps its own width; each segment a touch target. */
+.spad-pick {
+  flex: none;
+}
+.spad-pick .seg {
+  min-width: 48px;
+}
+/* A pad's initial takes its mode's colour, so Off reads as muted at a glance. */
+.spad-initial.read {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.spad-initial.off {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.spad-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.spad-count,
+.spad-version,
+.spad-vnum {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.spad-count {
+  margin: 0;
+}
+.spad-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.spad-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.spad-list > li.spad-ver {
+  display: flex;
+  align-items: center;
+  padding-right: 10px;
+}
+.spad-ver.on {
+  background: var(--surface-2);
+}
+.spad-chev {
+  color: var(--text-3);
+  font-size: 18px;
+}
+.spad-new {
+  display: flex;
+  gap: 8px;
+}
+.spad-new input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.spad-wide {
+  width: 100%;
+  min-height: 44px;
+}
+.spad-note,
+.spad-empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
+.spad-sec {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.spad-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.spad-pad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.spad-tabs {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+}
+.spad-tabs button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-note);
+}
+.spad-tabs button[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.spad-tabs small {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.spad-text {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.spad-line {
+  padding-left: 8px;
+  border-left: 2px solid transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The lines that load into chats: the mock's green rule down the left. */
+.spad-line.top {
+  border-left-color: var(--green);
+}
+.spad-marked {
+  margin: 6px 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--amber-tint);
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+}
+.spad-mark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--warn-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+.spad-link {
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 600;
+}
+.spad-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spad-edit textarea {
+  min-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  resize: vertical;
+}
+.spad-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spad-delete {
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.spad-delete.armed {
+  background: var(--danger-tint);
+}
+.spad-group {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.spad-group > * + * {
+  border-top: 1px solid var(--border);
+}
+.spad-switch-row {
+  margin: 0;
+  padding: 12px 14px;
+}
+.spad-val {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.spad-receipt {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
 /* An outline icon set into a line of text, sized by that text so it scales with the
    font-scale setting. The app's marks are monochrome strokes (DESIGN.md "Iconography"):
    an emoji draws in its own colours and breaks that, so a label never carries one. */

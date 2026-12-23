@@ -100,6 +100,7 @@ import type {
   WikiTalkTopic,
 } from "./client";
 import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
+import { mockSharedPads } from "./mockSharedPads";
 
 const PRINCIPAL: Principal = {
   principal_id: "mock-owner",
@@ -6746,6 +6747,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), "http://mock");
   const path = url.pathname;
   const method = (init?.method ?? "GET").toUpperCase();
+
+  if (path.startsWith("/api/shared-pads") || /^\/api\/sessions\/[^/]+\/shared-pads/.test(path)) {
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+    const pads = mockSharedPads(url, method, body);
+    if (pads) return pads;
+  }
 
   if (path.startsWith("/api/coder/")) {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;

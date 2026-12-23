@@ -49,6 +49,7 @@ import { DeepestRunCard } from "../DeepResearchProgress";
 import { FutureTaskCard } from "../FutureTasks";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
+import { SharedPadReceipt } from "../SharedPads";
 import { type CiteTarget, Markdown } from "../markdown";
 import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "../shareMode";
 import type { ToolActivity } from "../transcript";
@@ -4639,6 +4640,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   coder_ask: CoderAskCard,
   // jerv's future_task: its booking, its ask for the owner's OK, or its refusal (FutureTasks.tsx).
   future_task: FutureTaskCard,
+  // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).
+  shared_pad_receipt: SharedPadReceipt,
 };
 
 /** Views that render inside their tool's STEP rather than in the bubble.
