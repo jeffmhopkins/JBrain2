@@ -305,12 +305,14 @@ class StreamedPrefill:
 
     Held back for the same reason the poll is, by less: progress that is exact from its first
     chunk needs only long enough to know there is a wait worth a row. Spaced, because each
-    publish is a database write and the surfaces read it once a second. Written from a task of
+    publish is a database write and the surfaces read it four times a second. Written from a task of
     its own, one at a time: the caller is the loop that reads the answer, and a database that
     hangs may cost the line, never the first word."""
 
     _AFTER_S = 1.0
-    _EVERY_S = 0.5
+    # Under the vitals stream's prefill sub-tick (`api.ops._PREFILL_TICK_S`), so each of its
+    # frames finds a newer count than the last one did.
+    _EVERY_S = 0.2
 
     def __init__(self, publish: ProgressPublish, now: Callable[[], float]) -> None:
         self._publish = publish

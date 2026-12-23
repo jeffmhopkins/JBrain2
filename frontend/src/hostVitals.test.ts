@@ -18,12 +18,21 @@ class FakeSource {
   onmessage: ((e: MessageEvent<string>) => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
+  named = new Map<string, (e: MessageEvent<string>) => void>();
 
   constructor() {
     FakeSource.open.push(this);
   }
   close(): void {
     this.closed = true;
+  }
+  addEventListener(type: string, listener: (e: MessageEvent<string>) => void): void {
+    this.named.set(type, listener);
+  }
+  event(type: string, body: string): void {
+    act(() => {
+      this.named.get(type)?.({ data: body } as MessageEvent<string>);
+    });
   }
   frame(body: string): void {
     act(() => {
@@ -533,6 +542,35 @@ describe("useModelLoad", () => {
       reading: "",
     });
     expect(line.result.current?.reading).toBeNull();
+  });
+
+  it("moves a prompt read on the quarter-second events between frames", async () => {
+    // At 1 Hz the omnibox bar trailed the read, and still read 80% with the answer
+    // streaming (owner, 2026-12-23). The events move only the load, never the gauge.
+    const { useGpuBusy, useModelLoad, vitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    const line = renderHook(() => useModelLoad());
+    const gauge = renderHook(() => useGpuBusy());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+    const src = FakeSource.open[0];
+    if (!src) throw new Error("no stream");
+    src.send(91, { model: "m", at_ms: 1, kind: "prefill", percent: 0.2 });
+    const samples = vitalsHistory(60).length;
+
+    src.event(
+      "loading",
+      JSON.stringify({ loading: { model: "m", at_ms: 1, kind: "prefill", percent: 0.45 } }),
+    );
+    expect(line.result.current?.percent).toBe(0.45);
+    expect(gauge.result.current.percent).toBe(91);
+    expect(vitalsHistory(60)).toHaveLength(samples);
+
+    src.event("loading", JSON.stringify({ loading: null }));
+    expect(line.result.current).toBeNull();
+
+    src.event("loading", "{not json");
+    expect(gauge.result.current.percent).toBe(91);
   });
 
   it("takes the box-wide prefill speed off the frame over the narrated row's", async () => {

@@ -68,6 +68,7 @@ describe("a stream that dies fatally", () => {
     close(): void {
       this.closed = true;
     }
+    addEventListener(): void {}
     constructor() {
       FakeSource.opened.push(this);
     }
@@ -186,6 +187,7 @@ describe("a retry handle that was never cleared", () => {
     close(): void {
       this.closed = true;
     }
+    addEventListener(): void {}
     constructor() {
       Src.opened.push(this);
     }
