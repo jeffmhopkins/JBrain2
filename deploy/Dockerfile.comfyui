@@ -111,6 +111,9 @@ RUN set -eux; \
     git -C /opt/ComfyUI checkout -q --detach FETCH_HEAD; \
     pip install --no-cache-dir --no-deps --require-hashes -r /opt/comfyui-requirements.txt; \
     pip check
+# Weights are read from disk layer by layer rather than through safetensors' mmap; the module
+# says why.
+COPY deploy/comfyui_nodes/jbrain_stream_weights /opt/ComfyUI/custom_nodes/jbrain_stream_weights
 COPY --from=rocr /out/libhsa-runtime64.so.1 /opt/venv/lib/python3.13/site-packages/_rocm_sdk_core/lib/libhsa-runtime64.so.1
 # Names the patched runtime and its hash, so the box can check that the library a running
 # ComfyUI maps (/proc/<pid>/maps) is this one.
@@ -139,7 +142,13 @@ RUN set -eu; cd /opt/ComfyUI; \
     python main.py --cpu --quick-test-for-ci > /tmp/boot.log 2>&1 \
         || { cat /tmp/boot.log; echo "FATAL: ComfyUI does not start"; exit 1; }; \
     grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log \
+        && grep -q 'custom_nodes/jbrain_stream_weights$' /tmp/boot.log \
         && ! grep -E '(IMPORT|PRESTARTUP) FAILED' /tmp/boot.log \
         || { cat /tmp/boot.log; echo "FATAL: a custom node does not load"; exit 1; }; \
     rm -rf /tmp/pins /tmp/boot.log
+# The streamed weights must be the file's, through ComfyUI's own loader and layers. The build has
+# no GPU, so the check stands in for one.
+COPY deploy/comfyui_nodes/check_stream_weights.py /tmp/check_stream_weights.py
+RUN cd /opt/ComfyUI && PYTHONPATH=. python /tmp/check_stream_weights.py \
+    && rm /tmp/check_stream_weights.py
 # The base's ENTRYPOINT/CMD carry over; compose sets the command.

@@ -1490,7 +1490,8 @@ races need 6.18.68 / 7.3.8 or later.
 checks out v0.49.3 over it (`COMFYUI_COMMIT`) with three of the five packages that release
 pins newer (`deploy/comfyui-requirements.txt`; the web UI's templates and docs stay), installed without dependencies so the base's ROCm torch is
 never touched. It is there for speed: the FLUX.2 VAE decode runs through comfy-kitchen's fused
-fp16 kernels on this chip (the gain is not yet measured). The build starts ComfyUI on the CPU
+fp16 kernels on this chip. Single runs beside Gufo at 1024x1024 on 2026-12-23 put a warm klein 4B
+picture at 9.0 s (10.6 before) and a warm 9B at 20.3 s (22.6 before). The build starts ComfyUI on the CPU
 and fails if it or any custom node does not load, and Update then keeps the previous image.
 It can't try the GPU kernels, so after an upgrade look at one picture and one edit per model and
 listen to a song; `COMFY_KITCHEN_DISABLE_HIP=1` in the compose service turns those kernels off. A
@@ -1532,7 +1533,17 @@ read from disk as they are copied. That is one run, and `--gpu-only` landed with
 log had the encoder loading straight onto the GPU before too, and the disk was otherwise idle. A
 base image with that newer ROCm may bring the same slowdown, so time a cold picture on it.
 
-Before either change, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
+**Weights are read from disk layer by layer** (`deploy/comfyui_nodes/jbrain_stream_weights`, a
+ComfyUI extension baked into the image). safetensors maps a file private and writable, and ROCm
+appears to pin the source of a copy for writing, which makes the kernel duplicate each page 4 KB at
+a time. klein 4B's text encoder loaded at about 330 MB/s, 25 s of a 45 s cold picture, and free
+memory fell by its 8 GB a second time (2026-12-23). The extension reads each tensor of a megabyte
+or more into a buffer of its own just before its copy to the GPU. If a read fails, that tensor
+loads the old way. The VAEs, small beside the rest, are built on the CPU and keep the old route. The image build checks the loaded weights against the file, but it has no GPU,
+so neither the gain nor a real copy to the GPU is tested yet. ComfyUI's log has a `stream-weights:`
+line for each text encoder and diffusion model it covers, with its size and seconds. GGUF files (klein 9B) have their own loader and are unaffected.
+
+Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
 
 **Renders beside Gufo follow the kernel.** On a kernel with the fixes (Ops' `kernel` row green)
