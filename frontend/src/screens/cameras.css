@@ -15,15 +15,10 @@
   gap: 6px;
 }
 .cam-head > .cam-seg {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   flex: 1;
   min-width: 0;
-  margin: 0;
-  padding: 0;
-}
-.cam-seg-n {
-  color: var(--text-3);
-  font-size: var(--fs-micro);
-  font-weight: 400;
 }
 .cam-ibtn {
   width: 44px;

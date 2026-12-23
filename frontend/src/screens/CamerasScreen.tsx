@@ -301,13 +301,7 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
   return (
     <main className="screen-body cam-screen">
       <div className="cam-head">
-        <fieldset
-          className="seg-row cam-seg"
-          aria-label="Cameras"
-          style={
-            { "--mode": "var(--steel)", "--mode-tint": "var(--steel-tint)" } as React.CSSProperties
-          }
-        >
+        <fieldset className="seg-row cam-seg" aria-label="Cameras">
           {(["cameras", "activity"] as Tab[]).map((t) => {
             const n = t === "cameras" ? (cameras?.length ?? 0) : today;
             return (
@@ -322,7 +316,7 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
                 }}
               >
                 {t === "cameras" ? "Cameras" : "Activity"}
-                {n > 0 && <span className="cam-seg-n">{n}</span>}
+                {n > 0 && <span className="seg-n">{n}</span>}
               </button>
             );
           })}

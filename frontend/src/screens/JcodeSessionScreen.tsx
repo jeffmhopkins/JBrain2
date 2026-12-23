@@ -407,7 +407,7 @@ export function JcodeSessionScreen({
           {model?.model ?? "Gufo"}
           {ctxLabel ? ` · ${ctxLabel}` : ""} · on-box
         </span>
-        <div className="jcode-tabsinline" role="tablist" aria-label="Session views">
+        <div className="seg-row jcode-tabsinline" role="tablist" aria-label="Session views">
           {TABS.map((t) => {
             const Glyph = t.icon;
             return (
@@ -419,10 +419,12 @@ export function JcodeSessionScreen({
                 aria-selected={tab === t.id}
                 aria-label={t.label}
                 title={t.label}
-                className={`jcode-tabin ${t.id}${tab === t.id ? " on" : ""}`}
+                className={`seg ${t.id}${tab === t.id ? " seg-on" : ""}`}
                 onClick={() => setTab(t.id)}
               >
-                <Glyph size={18} />
+                <span className="seg-ic">
+                  <Glyph size={18} />
+                </span>
               </button>
             );
           })}

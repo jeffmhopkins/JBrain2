@@ -1348,17 +1348,21 @@ function MemoryCard({
       </div>
 
       <div className="ops-mem-tools">
-        <div className="ops-seg" role="tablist">
+        <div className="seg-row ops-seg" role="tablist" aria-label="Memory view">
           <button
             type="button"
-            className={view === "table" ? "on" : ""}
+            role="tab"
+            aria-selected={view === "table"}
+            className={`seg${view === "table" ? " seg-on" : ""}`}
             onClick={() => setView("table")}
           >
             Table
           </button>
           <button
             type="button"
-            className={view === "donut" ? "on" : ""}
+            role="tab"
+            aria-selected={view === "donut"}
+            className={`seg${view === "donut" ? " seg-on" : ""}`}
             onClick={() => setView("donut")}
           >
             Donut

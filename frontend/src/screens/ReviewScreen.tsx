@@ -17,6 +17,7 @@
 import { type TouchEvent, useEffect, useMemo, useRef, useState } from "react";
 import { edgePath, valueLabel } from "../analysis/format";
 import { type ReviewFilter, type ReviewItem, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { EntityTypeIcon } from "../entities/kinds";
 import { DomainDot } from "../review/DomainDot";
 import { NotesTab } from "../review/NotesTab";
@@ -377,22 +378,16 @@ function ListView({ lane, items, queue, onOpen }: ListViewProps) {
     <>
       {lane === "pending" && (
         <div className="rlist-tools">
-          <div className="rgroup-toggle">
-            <button
-              type="button"
-              aria-pressed={groupMode === "entity"}
-              onClick={() => setGroupMode("entity")}
-            >
-              entity
-            </button>
-            <button
-              type="button"
-              aria-pressed={groupMode === "time"}
-              onClick={() => setGroupMode("time")}
-            >
-              time
-            </button>
-          </div>
+          <PickOne
+            label="Group by"
+            className="rgroup-toggle"
+            options={[
+              { key: "entity", label: "entity" },
+              { key: "time", label: "time" },
+            ]}
+            value={groupMode}
+            onPick={setGroupMode}
+          />
           <button type="button" className="rtool" onClick={() => setSelecting((s) => !s)}>
             {selecting ? "done" : "select"}
           </button>
