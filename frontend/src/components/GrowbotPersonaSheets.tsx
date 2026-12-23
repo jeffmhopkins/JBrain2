@@ -66,7 +66,7 @@ export function GrowbotTabs<T extends string>({
   return (
     <div
       ref={ref}
-      className={`gb-seg${inner ? " inner" : ""}`}
+      className={`seg-row gb-tabs${inner ? " inner" : ""}`}
       role="tablist"
       aria-label={label}
       onKeyDown={key}
@@ -81,12 +81,12 @@ export function GrowbotTabs<T extends string>({
           aria-controls={`${base}-panel`}
           aria-label={t.count != null ? `${t.label}, ${t.count}` : undefined}
           tabIndex={value === t.id ? 0 : -1}
-          className={value === t.id ? "on" : ""}
+          className={`seg${value === t.id ? " seg-on" : ""}`}
           onClick={() => onPick(t.id)}
         >
           {t.label}
           {t.count != null && (
-            <span className="gb-n" aria-hidden="true">
+            <span className="seg-n" aria-hidden="true">
               {t.count}
             </span>
           )}

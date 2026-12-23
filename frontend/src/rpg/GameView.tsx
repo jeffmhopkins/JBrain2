@@ -22,6 +22,7 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { FadeIn, useFreshFrom } from "../components/FadeIn";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ImageIcon, SpeakerIcon } from "../components/icons";
 import { easeIntoView } from "../footFollow";
@@ -1604,20 +1605,17 @@ function TalkTo({ to, onTo, dm }: { to: RpgTalkTo; onTo: (to: RpgTalkTo) => void
     ["gm", dm],
   ];
   return (
-    <fieldset className="rpg-talk-to">
-      <legend className="rpg-f">To</legend>
-      {options.map(([id, label]) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={to === id}
-          className={`rpg-talk-chip${to === id ? " on" : ""}`}
-          onClick={() => onTo(id)}
-        >
-          {label}
-        </button>
-      ))}
-    </fieldset>
+    <div className="rpg-talk-to">
+      <span className="rpg-f" aria-hidden="true">
+        To
+      </span>
+      <PickOne
+        label="To"
+        value={to}
+        onPick={onTo}
+        options={options.map(([key, label]) => ({ key, label }))}
+      />
+    </div>
   );
 }
 

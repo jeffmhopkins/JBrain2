@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { ApiError, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { ShieldIcon } from "../components/icons";
 import { DOMAIN_TITLE } from "../notes/modes";
 import { intakeShareUrl } from "./share";
@@ -183,12 +184,12 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
         <span className="sub">staged · awaiting you</span>
       </div>
 
-      <div className="intake-prop-tabs" role="tablist">
+      <div className="seg-row intake-prop-tabs" role="tablist">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "edit"}
-          className={tab === "edit" ? "on" : ""}
+          className={`seg${tab === "edit" ? " seg-on" : ""}`}
           onClick={() => setTab("edit")}
         >
           Edit
@@ -197,7 +198,7 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
           type="button"
           role="tab"
           aria-selected={tab === "preview"}
-          className={tab === "preview" ? "on" : ""}
+          className={`seg${tab === "preview" ? " seg-on" : ""}`}
           onClick={() => setTab("preview")}
         >
           Preview
@@ -275,41 +276,27 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
 
           <div className="intake-prop-card">
             <span className="ic-h">Limits</span>
-            <div className="ic-seg" aria-label="Binding">
-              <button
-                type="button"
-                aria-pressed={bindOnFirst}
-                className={bindOnFirst ? "on" : ""}
-                onClick={() => setBindOnFirst(true)}
-              >
-                One person
-              </button>
-              <button
-                type="button"
-                aria-pressed={!bindOnFirst}
-                className={!bindOnFirst ? "on" : ""}
-                onClick={() => setBindOnFirst(false)}
-              >
-                Open / many
-              </button>
-            </div>
+            <PickOne
+              label="Binding"
+              className="ic-pick"
+              options={[
+                { key: "one", label: "One person" },
+                { key: "open", label: "Open / many" },
+              ]}
+              value={bindOnFirst ? "one" : "open"}
+              onPick={(k) => setBindOnFirst(k === "one")}
+            />
             <div className="ic-two">
               <Stepper label="Submissions" value={maxRuns} min={1} onChange={setMaxRuns} />
               <Stepper label="Total opens" value={maxOpens} min={1} onChange={setMaxOpens} />
             </div>
-            <div className="ic-seg" aria-label="Expires after">
-              {TTL_PRESETS.map((p) => (
-                <button
-                  type="button"
-                  key={p.hours}
-                  aria-pressed={ttlHours === p.hours}
-                  className={ttlHours === p.hours ? "on" : ""}
-                  onClick={() => setTtlPreset(p.hours)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            <PickOne
+              label="Expires after"
+              className="ic-pick"
+              options={TTL_PRESETS.map((p) => ({ key: String(p.hours), label: p.label }))}
+              value={String(ttlHours)}
+              onPick={(k) => setTtlPreset(Number(k))}
+            />
           </div>
 
           <div className="intake-prop-card">

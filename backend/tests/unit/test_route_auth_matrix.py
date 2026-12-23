@@ -45,7 +45,7 @@ NON_OWNER_KINDS = (
 _PARAM = "1"
 
 _WS = "WS"
-_SESSION_HOLDERS = frozenset({"device_key", "jcode_share_link", "intake_link"})
+_SESSION_HOLDERS = frozenset({"jcode_share_link", "intake_link"})
 
 # (method, path) -> the non-owner kinds that route legitimately serves (the flow table in
 # the security plan). Anything absent here must refuse every non-owner cookie.
@@ -55,15 +55,6 @@ ALLOWED: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/api/auth/me"): _SESSION_HOLDERS,
     # Logout authenticates nothing: it revokes whatever cookie it is handed.
     ("DELETE", "/api/auth/session"): frozenset(NON_OWNER_KINDS),
-    # The member dashboard (/dash): its map, its reads, its live feed.
-    ("GET", "/api/tiles/{scheme}/{z}/{x}/{y}.png"): frozenset({"device_key"}),
-    ("GET", "/api/member/roster"): frozenset({"device_key"}),
-    ("GET", "/api/member/positions"): frozenset({"device_key"}),
-    ("GET", "/api/member/places"): frozenset({"device_key"}),
-    ("GET", "/api/member/timeline"): frozenset({"device_key"}),
-    ("PUT", "/api/member/fcm-token"): frozenset({"device_key"}),
-    ("DELETE", "/api/member/fcm-token"): frozenset({"device_key"}),
-    (_WS, "/api/locations/live"): frozenset({"device_key"}),
     # The guided-intake stepper.
     ("POST", "/api/intake/chat"): frozenset({"intake_link"}),
     ("POST", "/api/intake/confirm"): frozenset({"intake_link"}),
@@ -91,7 +82,6 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
         "the Coder desktop viewer: a one-time ticket from an owner session is the first message"
     ),
     ("POST", "/api/auth/session"): "login: the owner key in the body is the credential",
-    ("POST", "/api/session/mint"): "device key in the body mints the member cookie",
     ("POST", "/api/pairing/redeem"): "pairing code in the body; rate-limited",
     ("POST", "/api/intake/redeem"): "intake secret in the body mints the intake cookie",
     ("POST", "/api/jcode/share/redeem"): "share secret in the body mints the share cookie",
@@ -226,7 +216,7 @@ def test_allow_and_exempt_lists_name_real_routes(
     assert not set(ALLOWED) & set(COOKIE_EXEMPT)
 
 
-@pytest.mark.parametrize("kind", ["device_key", "jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["jcode_share_link", "intake_link"])
 def test_the_harness_cookies_really_authenticate(
     harness: tuple[FastAPI, TestClient, dict[str, str]], kind: str
 ) -> None:

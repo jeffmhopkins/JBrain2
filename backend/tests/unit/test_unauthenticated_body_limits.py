@@ -20,7 +20,6 @@ from jbrain.api.auth import LoginRequest
 from jbrain.api.intake import RedeemRequest as IntakeRedeem
 from jbrain.api.jcode_share import RedeemRequest as ShareRedeem
 from jbrain.api.pairing import RedeemRequest as PairingRedeem
-from jbrain.api.session_bridge import MintRequest
 from jbrain.auth import keys
 from tests.unit.test_route_auth_matrix import COOKIE_EXEMPT
 
@@ -71,8 +70,6 @@ def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
 def test_real_credentials_fit_the_bounds() -> None:
     LoginRequest(owner_key=keys.generate_owner_key(), device_label="Jeff's phone")
     LoginRequest(owner_key=keys.generate_owner_key(), device_label="d" * 200)
-    # Device keys are minted in the owner-key format (devices/service.py, locations/pairing.py).
-    MintRequest(device_key=keys.generate_owner_key())
     IntakeRedeem(secret=keys.generate_capability_key())
     ShareRedeem(token=keys.generate_capability_key())
     PairingRedeem(code="a" * 256)
@@ -82,7 +79,6 @@ def test_real_credentials_fit_the_bounds() -> None:
     ("model", "field"),
     [
         (LoginRequest, "owner_key"),
-        (MintRequest, "device_key"),
         (IntakeRedeem, "secret"),
         (ShareRedeem, "token"),
         (PairingRedeem, "code"),

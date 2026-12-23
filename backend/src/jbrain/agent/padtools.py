@@ -23,6 +23,8 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position, guarded
+from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import (
     DESK,
@@ -302,6 +304,13 @@ def with_pad_refs(
     if name in _NAMES_A_FILE:
         return handler
 
+    async def _go(arguments: dict, ctx: ToolContext) -> Any:
+        # The loop checked the call as written; a file's text swapped in here is checked too,
+        # or writing the fix to the pad first would carry it past (agent/position_gate.py).
+        if name in EGRESS_TOOLS and carries_position(arguments, guarded(ctx)):
+            return POSITION_REFUSAL
+        return await handler(arguments, ctx)
+
     async def run(arguments: dict, ctx: ToolContext) -> Any:
         named: set[str] = set()
         # pad_write's `name` is where it writes, which may itself be a shared pad.
@@ -334,13 +343,13 @@ def with_pad_refs(
         _refs(arguments, wanted)
         chat = chat_of(ctx) if wanted and has_pad(ctx) else None
         if not wanted or chat is None:
-            return await handler(arguments, ctx)
+            return await _go(arguments, ctx)
         if name in _TO_A_HELPER:
             # A desk file is the one place a helper can read, so naming one hands it over:
             # the call runs with the reference as written, and the helper opens it with
             # pad_read. Text never rides a brief by reference (§4.2: names only).
             if all(is_desk(f) and v is None for f, v in wanted):
-                return await handler(arguments, ctx)
+                return await _go(arguments, ctx)
             return (
                 f"{name} did not run: a helper opens only the desk, so a pad: reference to"
                 " any other file (or a version) would reach it as a bare name. desk_share the"
@@ -371,7 +380,7 @@ def with_pad_refs(
             )
         swapped = _swap(arguments, files)
         assert isinstance(swapped, dict)
-        return await handler(swapped, ctx)
+        return await _go(swapped, ctx)
 
     return run
 

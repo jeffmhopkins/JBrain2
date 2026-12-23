@@ -10,6 +10,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type GeneratedMusicOut, MUSIC_STEMS, type MusicStem, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import type { TrackPlayer } from "./MusicPlayer";
 
 const STEM_LABEL: Record<MusicStem, string> = {
@@ -322,20 +323,22 @@ export function StemsTab({
   const silent = MUSIC_STEMS.every((s) => gains[s] === 0);
   return (
     <div className="mustems">
-      <div className="mustempresets" aria-label="Mix presets">
-        {[...PRESETS, { id: "custom" as const, label: "Custom", levels: null }].map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            aria-pressed={preset === p.id}
-            className={preset === p.id ? "on" : ""}
-            disabled={p.levels === null}
-            onClick={() => p.levels && touch(() => ({ ...FRESH_MIX, levels: p.levels }))}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      {/* repick: a tap on the picked preset still clears any mute or solo back to it. Custom
+          only shows the mix is the owner's own, so it can't be tapped. */}
+      <PickOne
+        label="Mix presets"
+        className="mupick mustempresets"
+        repick
+        options={[
+          ...PRESETS.map((p) => ({ key: p.id, label: p.label })),
+          { key: "custom" as const, label: "Custom", disabled: true },
+        ]}
+        value={preset}
+        onPick={(id) => {
+          const levels = PRESETS.find((p) => p.id === id)?.levels;
+          if (levels) touch(() => ({ ...FRESH_MIX, levels }));
+        }}
+      />
       {MUSIC_STEMS.map((s) => {
         const off = gains[s] === 0;
         const muted = mixer.muted.has(s);

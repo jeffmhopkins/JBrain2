@@ -276,7 +276,9 @@ def test_the_brief_names_who_wrote_the_note() -> None:
         return future_task_conversation([task], "", now=NOW)[-1].text
 
     assert "in a turn the owner was in" in text(_task("a"))
-    assert "on the Tasks page" in text(_task("a", set_by="owner_ui"))
+    owner = text(_task("a", set_by="owner_ui"))
+    assert "The owner last edited this note on the Tasks page." in owner
+    assert owner.index("last edited") < owner.index('source="future-task-note"')
     repeat = _task(
         "a",
         series_id="a",

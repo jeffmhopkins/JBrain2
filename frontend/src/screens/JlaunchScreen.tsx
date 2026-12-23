@@ -380,21 +380,21 @@ export function JlaunchScreen({ onClose }: { onClose: () => void }) {
         <p className="jl-empty">Loading…</p>
       ) : (
         <div className="jl-body">
-          <div className="jl-tabs" role="tablist" aria-label="Jobs and runs">
+          <div className="seg-row jl-tabs" role="tablist" aria-label="Jobs and runs">
             {(["jobs", "runs", "archived"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 role="tab"
                 aria-selected={tab === t}
-                className={`jl-tab${tab === t ? " on" : ""}`}
+                className={`seg${tab === t ? " seg-on" : ""}`}
                 onClick={() => {
                   setTab(t);
                   setFocus(null);
                 }}
               >
                 {t === "jobs" ? "Jobs" : t === "runs" ? "Runs" : "Archived"}
-                <span className="jl-tab-n">
+                <span className="seg-n">
                   {t === "jobs"
                     ? active.length
                     : t === "runs"
@@ -685,14 +685,14 @@ function JlaunchJobScreen({ jobId, onClose }: { jobId: string; onClose: () => vo
         onClose={onClose}
       />
 
-      <div className="jl-tabs" role="tablist" aria-label="Job">
+      <div className="seg-row jl-tabs" role="tablist" aria-label="Job">
         {(["overview", "terminal", "result"] as const).map((t) => (
           <button
             key={t}
             type="button"
             role="tab"
             aria-selected={tab === t}
-            className={`jl-tab${tab === t ? " on" : ""}`}
+            className={`seg${tab === t ? " seg-on" : ""}`}
             onClick={() => setTab(t)}
           >
             {t === "overview" ? "Overview" : t === "terminal" ? "Terminal" : "Result"}

@@ -1348,22 +1348,24 @@ function MemoryCard({
       </div>
 
       <div className="ops-mem-tools">
-        <div className="ops-seg" role="tablist">
+        <fieldset className="seg-row ops-seg" aria-label="Memory view">
           <button
             type="button"
-            className={view === "table" ? "on" : ""}
+            aria-pressed={view === "table"}
+            className={`seg${view === "table" ? " seg-on" : ""}`}
             onClick={() => setView("table")}
           >
             Table
           </button>
           <button
             type="button"
-            className={view === "donut" ? "on" : ""}
+            aria-pressed={view === "donut"}
+            className={`seg${view === "donut" ? " seg-on" : ""}`}
             onClick={() => setView("donut")}
           >
             Donut
           </button>
-        </div>
+        </fieldset>
         <button type="button" className="ops-mem-refresh" onClick={onRefresh} disabled={busy}>
           {busy ? "Refreshing…" : "↻ Refresh"}
         </button>

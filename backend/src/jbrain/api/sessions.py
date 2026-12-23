@@ -32,6 +32,12 @@ from jbrain.agent.artifact_labels import (
     load_crew,
 )
 from jbrain.agent.chat_media import ChatMediaReaper
+from jbrain.agent.futuretasktools import (
+    BookingRefused,
+    FutureTaskRepo,
+    ProposalExpired,
+    owner_words,
+)
 from jbrain.agent.kept_artifacts import can_keep
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import (
@@ -130,6 +136,10 @@ class SessionOut(BaseModel):
     # bar's timer chip (list view only).
     reminder_count: int = 0
     next_reminder_at: datetime | None = None
+    # Whether jerv may schedule work here (ask | yes | never) and whether its future tasks show
+    # on the Tasks page: the Settings tab's Future tasks section (FUTURE_TASKS_PLAN §6).
+    future_tasks_policy: Literal["ask", "yes", "never"] = "yes"
+    future_tasks_listed: bool = True
 
 
 def retention_due_at(info: AgentSessionInfo) -> datetime | None:
@@ -169,6 +179,8 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         retention_due_at=retention_due_at(info),
         searchable=info.searchable,
         search_eligible=info.search_eligible,
+        future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
+        future_tasks_listed=info.future_tasks_listed,
     )
 
 
@@ -221,6 +233,8 @@ class SessionPatch(BaseModel):
     past_chats_never: bool | None = None
     retention_days: int | None = None
     retention_action: Literal["archive", "delete"] | None = None
+    future_tasks_policy: Literal["ask", "yes", "never"] | None = None
+    future_tasks_listed: bool | None = None
 
 
 @router.patch("/{session_id}")
@@ -253,6 +267,10 @@ async def update_session(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if body.past_chats_never is not None:
         await repo.set_past_chats_never(ctx, session_id, body.past_chats_never)
+    if body.future_tasks_policy is not None or body.future_tasks_listed is not None:
+        await repo.set_future_tasks(
+            ctx, session_id, policy=body.future_tasks_policy, listed=body.future_tasks_listed
+        )
     if body.title is not None:
         await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)
@@ -542,9 +560,16 @@ class ReminderOut(BaseModel):
     every_minutes: int | None = None
     repeat_index: int | None = None
     repeat_count: int | None = None
+    # `task` for a future task (`?kind=task`), with its title, jerv's note, and whether it still
+    # waits for the owner's OK (FUTURE_TASKS_PLAN §6, the Settings tab's list).
+    kind: Literal["reminder", "task"] = "reminder"
+    title: str | None = None
+    note: str | None = None
+    awaiting_approval: bool = False
 
     @classmethod
     def of(cls, r: Reminder) -> "ReminderOut":
+        task = r.kind == "task"
         return cls(
             id=r.id,
             message=r.message,
@@ -554,6 +579,10 @@ class ReminderOut(BaseModel):
             every_minutes=r.every_minutes if r.repeats else None,
             repeat_index=r.repeat_index if r.repeats else None,
             repeat_count=r.repeat_count if r.repeats else None,
+            kind="task" if task else "reminder",
+            title=r.title if task else None,
+            note=r.prompt if task else None,
+            awaiting_approval=r.awaiting_approval,
         )
 
 
@@ -582,10 +611,17 @@ def _reminder_key(reminder_id: str) -> str:
 
 @router.get("/{session_id}/reminders")
 async def list_reminders(
-    request: Request, principal: PrincipalDep, session_id: str
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    kind: Literal["reminder", "task"] = "reminder",
 ) -> list[ReminderOut]:
-    """This chat's reminders whose turn has not run, soonest first, for the pinned strip."""
+    """This chat's reminders whose turn has not run, soonest first, for the pinned strip; with
+    `kind=task`, its open future tasks instead (asks included), for its Settings tab."""
     _chat_key(session_id)
+    if kind == "task":
+        ctx = await _task_ctx(request, principal, session_id)
+        return [ReminderOut.of(r) for r in await _future_tasks(request).pending(ctx, session_id)]
     ctx = await _reminder_ctx(request, principal, session_id)
     return [ReminderOut.of(r) for r in await _reminders(request).pending(ctx, session_id)]
 
@@ -652,6 +688,183 @@ async def cancel_reminder(
     ctx = await _reminder_ctx(request, principal, session_id)
     if not await _reminders(request).cancel(ctx, session_id, key):
         raise HTTPException(status_code=404, detail="no such reminder")
+
+
+# --- future tasks: the chat's cards and its Settings tab (FUTURE_TASKS_PLAN §6, §8) ---------
+
+
+def _future_tasks(request: Request) -> FutureTaskRepo:
+    return cast(FutureTaskRepo, request.app.state.future_tasks)
+
+
+async def _task_ctx(request: Request, principal: Any, session_id: str) -> Any:
+    """The chat's own narrowed context, as its turn reads under: a health chat's task is read
+    and written under health's scope and no wider."""
+    resolved = await _future_tasks(request).chat(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    return resolved[0]
+
+
+def _task_key(task_id: str) -> str:
+    try:
+        return str(uuid.UUID(task_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such future task") from exc
+
+
+FutureTaskState = Literal["asking", "scheduled", "expired", "declined", "canceled", "ran"]
+
+
+class FutureTaskOut(BaseModel):
+    """Where one booking stands now, for its card in the chat. A repeat is one booking: its id
+    is the series', its time the open run's, and it is `ran` once every run has."""
+
+    id: str
+    state: FutureTaskState
+    title: str
+    note: str
+    fire_at: datetime
+    every_minutes: int | None = None
+    repeat_count: int | None = None
+    # Runs still to come, the open one included; 0 for a one-off that is done.
+    runs_left: int = 0
+    # The last run's outcome (done, failed, missed, skipped) once one finished.
+    outcome: str | None = None
+    # Its chat shows its future tasks on the Tasks page, for the receipt's line about it.
+    listed: bool = True
+
+    @classmethod
+    def of(cls, rows: list[Reminder], now: datetime, *, listed: bool = True) -> "FutureTaskOut":
+        first, last = rows[0], rows[-1]
+        live = [r for r in rows if r.fired_at is None and r.canceled_at is None]
+        live = [r for r in live if r.finished_at is None]
+        current = live[0] if live else last
+        state: FutureTaskState
+        if first.awaiting_approval:
+            if first.canceled_at is not None:
+                state = "expired" if first.canceled_at >= first.fire_at else "declined"
+            else:
+                state = "expired" if first.fire_at <= now else "asking"
+        elif live:
+            state = "scheduled"
+        elif any(r.canceled_at is not None and r.fired_at is None for r in rows):
+            state = "canceled"
+        else:
+            state = "ran"
+        runs_left = 0
+        if live:
+            runs_left = (current.repeat_count or 1) - current.repeat_index
+        done = [r for r in rows if r.outcome]
+        return cls(
+            id=first.series_id or first.id,
+            state=state,
+            title=first.title or first.message,
+            note=current.prompt,
+            fire_at=current.fire_at,
+            every_minutes=first.every_minutes if first.repeats else None,
+            repeat_count=first.repeat_count if first.repeats else None,
+            runs_left=runs_left,
+            outcome=done[-1].outcome if done else None,
+            listed=listed,
+        )
+
+
+async def _listed(request: Request, principal: Any, session_id: str) -> bool:
+    info = await get_agent_sessions(request).get(ctx_for(principal), session_id)
+    return info.future_tasks_listed if info is not None else True
+
+
+async def _booking(request: Request, ctx: Any, session_id: str, task_id: str) -> list[Reminder]:
+    rows = await _future_tasks(request).booking(ctx, session_id, task_id)
+    if not rows:
+        raise HTTPException(status_code=404, detail="no such future task")
+    return rows
+
+
+@router.get("/{session_id}/future-tasks/{task_id}")
+async def get_future_task(
+    request: Request, principal: PrincipalDep, session_id: str, task_id: str
+) -> FutureTaskOut:
+    """One booking as it stands now: what the chat's card shows on a reload."""
+    _chat_key(session_id)
+    key = _task_key(task_id)
+    ctx = await _task_ctx(request, principal, session_id)
+    rows = await _booking(request, ctx, session_id, key)
+    listed = await _listed(request, principal, session_id)
+    return FutureTaskOut.of(rows, datetime.now(UTC), listed=listed)
+
+
+class FutureTaskApprove(BaseModel):
+    # *Pick another time*: the new time, with its offset so "9:00 AM" is the owner's 9:00.
+    # Left out, it is *Schedule it* at the time jerv asked for.
+    fire_at: AwareDatetime | None = None
+
+
+@router.post("/{session_id}/future-tasks/{task_id}/approve")
+async def approve_future_task(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    task_id: str,
+    body: FutureTaskApprove | None = None,
+) -> FutureTaskOut:
+    """The ask card's *Schedule it* or *Pick another time*. Every limit is checked again: 410
+    once its time passed unanswered, 409 naming the limit that holds now."""
+    _chat_key(session_id)
+    key = _task_key(task_id)
+    ctx = await _task_ctx(request, principal, session_id)
+    repo = _future_tasks(request)
+    now = datetime.now(UTC)
+    try:
+        done = await repo.approve(
+            ctx, session_id, key, now=now, fire_at=body.fire_at if body else None
+        )
+    except ProposalExpired as exc:
+        raise HTTPException(status_code=410, detail=owner_words(exc)) from exc
+    except BookingRefused as exc:
+        raise HTTPException(status_code=409, detail=owner_words(exc)) from exc
+    if done is None:
+        # The lane may have expired it a moment before: that is 410, as a late tap is.
+        rows = await repo.booking(ctx, session_id, key)
+        if rows and FutureTaskOut.of(rows, now).state == "expired":
+            raise HTTPException(status_code=410, detail=owner_words(ProposalExpired("")))
+        raise HTTPException(status_code=404, detail="no such future task waiting for you")
+    rows = await _booking(request, ctx, session_id, done.series_id or done.id)
+    return FutureTaskOut.of(rows, now, listed=await _listed(request, principal, session_id))
+
+
+@router.post("/{session_id}/future-tasks/{task_id}/decline")
+async def decline_future_task(
+    request: Request, principal: PrincipalDep, session_id: str, task_id: str
+) -> FutureTaskOut:
+    """The ask card's *Don't*: the ask is taken back, a proposed repeat as a whole."""
+    _chat_key(session_id)
+    key = _task_key(task_id)
+    ctx = await _task_ctx(request, principal, session_id)
+    if not await _future_tasks(request).decline(ctx, session_id, key):
+        raise HTTPException(status_code=404, detail="no such future task waiting for you")
+    rows = await _booking(request, ctx, session_id, key)
+    listed = await _listed(request, principal, session_id)
+    return FutureTaskOut.of(rows, datetime.now(UTC), listed=listed)
+
+
+@router.delete("/{session_id}/future-tasks/{task_id}", status_code=204)
+async def cancel_future_task(
+    request: Request, principal: PrincipalDep, session_id: str, task_id: str
+) -> None:
+    """Take back one of this chat's future tasks before it runs, by its own id or its series':
+    a repeat ends as a whole, whichever of its runs is open."""
+    _chat_key(session_id)
+    key = _task_key(task_id)
+    ctx = await _task_ctx(request, principal, session_id)
+    repo = _future_tasks(request)
+    rows = await _booking(request, ctx, session_id, key)
+    live = [
+        r for r in rows if r.fired_at is None and r.canceled_at is None and r.finished_at is None
+    ]
+    if not live or not await repo.cancel(ctx, session_id, live[0].id):
+        raise HTTPException(status_code=404, detail="no such future task still to run")
 
 
 class PadFileOut(BaseModel):

@@ -8,7 +8,7 @@ Mint and revoke run under the OWNER's RLS context (full owner — never the
 `is_owner()` shortcut). Redeem runs before any principal exists: the repo's atomic
 `claim` reads the link by secret and binds a per-session non-owner principal under
 the `bootstrap` auth context, then this layer mints the session cookie bound to
-that principal (mirroring `mint_dashboard_session` for a device key).
+that principal.
 """
 
 from __future__ import annotations

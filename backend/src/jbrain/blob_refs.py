@@ -131,6 +131,7 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         "a rendered video (or its full-quality original, its poster, or its page)",
     ),
     BlobRef("app.video_drafts", "html_sha256 = :sha", "a draft video page"),
+    BlobRef("app.door_talks", "audio_sha256 = :sha", "a door conversation's recording"),
     # A chat's pictures, clips, track and narration are referenced ONLY inside this
     # manifest: a delete that looked at columns alone would pull them out from under a
     # draft, and a full-quality re-render of a draft would lose its pictures.

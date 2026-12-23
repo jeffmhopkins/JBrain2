@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-23 — grown-up Dave sizes each answer to the question (a few words to ~120). Prior: dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-23 — after goodnight the ear is off until the dream starts. Prior: grown-up Dave sizes each answer to the question (a few words to ~120). Prior: dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -651,6 +651,14 @@ A pause is a nap, not a dream: the screen says *napping* and nothing runs. The m
 My thoughts' **dream now** used to refuse a paused creature as *"…already drifting"* (owner,
 2026-12-22, with no dream under way); now the press wakes him the way ▶ does and dreams (unless he is out of energy or dreamed in the last 30 s, when the nap stays and he says why), and
 *"…already drifting"* is said only while a dream really is under way.
+
+After goodnight the ear is off until the dream starts (owner, 2026-12-22: room noise woke him
+about 30 s after he said goodnight, and he never dreamed). While the leave to sleep stands
+(3 minutes), what the open mic hears is dropped (`heard_drop` `why: "asleep"`) instead of
+becoming a turn, a sound he hears is not one he answers, and an open clip or a transcript on its
+way no longer holds the dream back; the first 30 s of the dream are covered too, for a clip
+already at the transcriber. Typing, the talk button, a tap and ▶ still reach him, and the stop
+word still stops his body (`SLEEP_EAR_PATCHES`).
 
 | Route | Answer |
 | --- | --- |

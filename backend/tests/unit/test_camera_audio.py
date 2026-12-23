@@ -6,8 +6,11 @@ the camera's password), and the timed grants that say which chat holds a camera.
 
 import asyncio
 import base64
+import math
+from collections.abc import AsyncIterator
 
 import httpx
+import numpy as np
 import pytest
 
 from jbrain.audio.pcm import wav_bytes
@@ -47,9 +50,22 @@ class FakeGo2rtc:
 
 
 class FakeMic:
-    def __init__(self, fail_first: int = 0) -> None:
+    def __init__(self, fail_first: int = 0, said: bytes = b"") -> None:
         self.reads: list[tuple[str, float]] = []
         self.fail_first = fail_first
+        # What `stream` plays, in the 100 ms chunks ffmpeg hands over.
+        self.said = said
+        self.closed = False
+        self.streamed = 0
+
+    async def stream(self, url: str, seconds: float) -> AsyncIterator[bytes]:
+        self.reads.append((url, seconds))
+        try:
+            for at in range(0, len(self.said), A.STREAM_CHUNK):
+                self.streamed += 1
+                yield self.said[at : at + A.STREAM_CHUNK]
+        finally:
+            self.closed = True
 
     async def read(self, url: str, seconds: float) -> bytes:
         self.reads.append((url, seconds))
@@ -324,6 +340,41 @@ async def test_release_and_junk_rows() -> None:
     assert await grants.release(store, CTX, "w")
     assert not await grants.release(store, CTX, "w")
     assert store.values[CAMERA_TALK_KEY] == {}
+
+
+def _tone(seconds: float, dbfs: float = -20) -> bytes:
+    t = np.arange(int(seconds * 16000)) / 16000
+    amp = 32767 * 10 ** (dbfs / 20) * math.sqrt(2)
+    return (amp * np.sin(2 * np.pi * 440 * t)).astype("<i2").tobytes()
+
+
+def _quiet(seconds: float) -> bytes:
+    return b"\x00\x00" * int(seconds * 16000)
+
+
+async def test_a_turn_is_taken_from_the_first_word_until_they_stop() -> None:
+    mic = FakeMic(said=_quiet(1.0) + _tone(1.5) + _quiet(1.5) + _tone(3.0))
+    audio, _, _ = _rig(mic)
+    turn = await audio.listen_turn(CAM, wait_s=5, max_s=10)
+    assert turn is not None
+    # The words, a little from before them, and the quiet that ended the turn; not what
+    # came after, and the stream is let go of as soon as the turn ends.
+    assert 1.5 <= len(turn) / 32000 <= 1.5 + 0.3 + 1.0
+    assert mic.closed and mic.streamed < len(mic.said) // A.STREAM_CHUNK
+    assert mic.reads[0] == (f"rtsp://jbrain:{TOKEN}@camaudio:8554/cam_a1b2c3d4e5f6?audio", 15)
+
+
+async def test_nobody_speaking_by_the_wait_is_no_turn() -> None:
+    mic = FakeMic(said=_quiet(10.0))
+    audio, _, _ = _rig(mic)
+    assert await audio.listen_turn(CAM, wait_s=2, max_s=10) is None
+    assert mic.closed and mic.streamed <= 21
+
+
+async def test_a_turn_cut_off_by_the_stream_keeps_what_was_said() -> None:
+    audio, _, _ = _rig(FakeMic(said=_quiet(0.3) + _tone(1.0)))
+    turn = await audio.listen_turn(CAM, wait_s=5)
+    assert turn is not None and len(turn) >= 32000
 
 
 async def test_the_motion_detector_reads_the_substream_through_the_relay() -> None:

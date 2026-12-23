@@ -14,6 +14,7 @@ import type {
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
+import { PickOne } from "../components/PickOne";
 import { AlertTriangleIcon, LockIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { AiUsageCard } from "./aiUsage";
@@ -887,19 +888,18 @@ export function LLMSettingsScreen() {
 
                 <span className="llm-field-tag">Reasoning</span>
                 {reasoningOn ? (
-                  <fieldset className="seg-row llm-seg-row" aria-label={`${group.name} reasoning`}>
-                    {efforts.map((effort) => (
-                      <button
-                        key={effort}
-                        type="button"
-                        className={`seg${reasoning === effort ? " seg-on" : ""}`}
-                        aria-pressed={reasoning === effort}
-                        onClick={() => setGroupReasoning(group, effort)}
-                      >
-                        {REASONING_LABEL[effort]}
-                      </button>
-                    ))}
-                  </fieldset>
+                  <PickOne
+                    label={`${group.name} reasoning`}
+                    value={reasoning === "mixed" ? null : reasoning}
+                    // A tap on the level already shown still sets it on every task, which is
+                    // how a group clears its per-task overrides.
+                    repick
+                    onPick={(effort) => setGroupReasoning(group, effort)}
+                    options={efforts.map((effort) => ({
+                      key: effort,
+                      label: REASONING_LABEL[effort],
+                    }))}
+                  />
                 ) : (
                   <p className="llm-na-note">{naNote}</p>
                 )}
@@ -957,7 +957,7 @@ export function LLMSettingsScreen() {
                             </select>
                             {taskReasons ? (
                               <fieldset
-                                className="seg-row llm-seg-row llm-member-seg"
+                                className="seg-row llm-member-seg"
                                 aria-label={`${task.label} reasoning`}
                               >
                                 {efforts.map((effort) => (

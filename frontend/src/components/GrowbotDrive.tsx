@@ -7,6 +7,7 @@ import {
   api,
 } from "../api/client";
 import { GrowbotSteerDial, type SteerAim } from "./GrowbotSteerDial";
+import { PickOne } from "./PickOne";
 import { shortName } from "./growbotNames";
 
 // Continuous steering for a trained walk (owner, 2026-11-14: steer heading, speed and camera
@@ -204,24 +205,16 @@ export function GrowbotDrive({
         {said}
       </output>
       {speedOn && (
-        <fieldset className="gb-seg pick gb-dial-way" aria-label="Which way">
-          <button
-            type="button"
-            className={back ? "" : "on"}
-            aria-pressed={!back}
-            onClick={() => setBack(false)}
-          >
-            Forward
-          </button>
-          <button
-            type="button"
-            className={back ? "on" : ""}
-            aria-pressed={back}
-            onClick={() => setBack(true)}
-          >
-            Back
-          </button>
-        </fieldset>
+        <PickOne
+          label="Which way"
+          className="gb-pick"
+          options={[
+            { key: "fwd", label: "Forward" },
+            { key: "back", label: "Back" },
+          ]}
+          value={back ? "back" : "fwd"}
+          onPick={(k) => setBack(k === "back")}
+        />
       )}
       {pitchOn && (
         <div className="gb-trim">

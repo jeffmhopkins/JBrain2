@@ -74,8 +74,13 @@ What that settles, and what it corrects:
   casting. `idle` casts, `standby` wakes and casts, anything else comes back skipped with its
   reason. After `seconds` (5–300) the box quits the receiver, but only if its own cast is still
   showing; `POST /tvs/<id>/stop` does the same at once (Take it down).
-- Owner routes `/api/cast/{tvs,send,sent,preview,<id>,<id>/frame,<id>/stop}`, and debug routes
-  `POST /api/debug/cast/send` and `GET /api/debug/cast/sent` so it runs without a terminal.
+- Owner routes `/api/cast/{tvs,send,sent,now,preview,<id>,<id>/frame,<id>/stop}`, and debug
+  routes `POST /api/debug/cast/send` and `GET /api/debug/cast/sent` so it runs without a
+  terminal. `<id>/stop` takes an optional `tv_ids` to quit those TVs alone. `now` is what the
+  floating cast button lists (`docs/mocks/cast-float/`, owner 2026-12-22): one row per TV, the
+  newest cast that went up there, neither stopped nor past its time. It reads the record, so a
+  TV turned off with the remote stays listed until its time runs out; the sidecar's own check
+  that the cast is still on screen is next.
 
 **Still to do in K1:** an `unknown` TV holds the notice and retries until it expires instead of
 being skipped; quiet hours (a house default of 21:00–07:00, per-TV override, "held for quiet

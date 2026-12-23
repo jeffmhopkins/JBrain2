@@ -1022,14 +1022,12 @@ export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactN
 }
 
 /** The hairline above the turn a future task started when it came due, the amber twin of
- * *Reminder went off* (FUTURE_TASKS_PLAN §8), so the owner sees why jerv spoke unasked. */
+ * *Reminder went off* (FUTURE_TASKS_PLAN §8, mock F): amber rules and words, no glyph, so the
+ * owner sees why jerv spoke unasked. */
 export function FutureTaskDivider({ marker }: { marker: FutureTaskRan }): ReactNode {
   return (
     <div className="fb-plan-continue fb-reminder-off fb-future-task-ran">
       <span className="fb-plan-continue-lab">
-        <span className="fb-reminder-off-mark" aria-hidden="true">
-          <ClockIcon size={11} />
-        </span>
         Future task ran · {clock(marker.fire_at, Date.now())}
         {marker.future_task ? (
           <span className="fb-reminder-off-msg"> · {marker.future_task}</span>
@@ -3704,8 +3702,10 @@ function askState(
   answer: string | undefined,
   send: (text: string) => void,
 ): CoderAskState | null {
-  // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does.
-  const asks = (v: { view: string }) => v.view === "coder_ask" || v.view === "pronunciation_picker";
+  // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does, and
+  // a refused future task's *Just remind me* sends the owner's ask for a plain reminder.
+  const asks = (v: { view: string }) =>
+    v.view === "coder_ask" || v.view === "pronunciation_picker" || v.view === "future_task";
   if (m.role !== "assistant" || !m.views.some(asks)) return null;
   return { live, answer, send };
 }

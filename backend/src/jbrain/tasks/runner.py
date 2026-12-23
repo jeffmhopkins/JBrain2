@@ -115,10 +115,6 @@ class TurnExecutor(Protocol):
     ) -> ExecutedTurn: ...
 
 
-class PushPoke(Protocol):
-    async def poke(self, tokens: list[str]) -> None: ...
-
-
 class TaskChatSearch(Protocol):
     """`ChatSearchAsks.grant_task`: a run's own answered ask to search past chats, and
     `stop`, which ends it."""
@@ -324,8 +320,6 @@ class TaskRunner:
         transcript: AgentTranscript,
         runs: TaskRunRepo,
         executor: TurnExecutor,
-        push: PushPoke | None = None,
-        push_tokens: Sequence[str] = (),
         notify: NotifyBus | None = None,
         grants: RunGrants | None = None,
         chat_search: TaskChatSearch | None = None,
@@ -343,8 +337,6 @@ class TaskRunner:
         self._transcript = transcript
         self._runs = runs
         self._executor = executor
-        self._push = push
-        self._push_tokens = list(push_tokens)
         self._notify = notify
         # The in-flight turns, by task id, so a Stop can cancel one. In-process only: tasks
         # run in the web process (scheduler.py), the same process every Stop request lands
@@ -634,12 +626,6 @@ class TaskRunner:
             )
         with contextlib.suppress(Exception):
             await self._sessions.touch(owner_ctx, session.id)
-
-        # Delivery is best-effort and content-free: a push only wakes the PWA, which
-        # fetches the run over its authenticated channel (no PII to the push service).
-        if task.notify_push and self._push is not None and self._push_tokens:
-            with contextlib.suppress(Exception):
-                await self._push.poke(self._push_tokens)
 
         # Self-hosted delivery: publish a task-ready notification to the owner's connected
         # devices (the native app's SSE stream renders it locally). Content-carrying — it's

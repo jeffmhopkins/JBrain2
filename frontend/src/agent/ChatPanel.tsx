@@ -14,6 +14,7 @@ import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
+import { FutureTasksSection } from "./FutureTasks";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { SharedPadsSection } from "./SharedPads";
@@ -310,6 +311,8 @@ function ChatSettings({
           </button>
         </Row>
       </div>
+
+      <FutureTasksSection chat={chat} setPolicy={setPolicy} />
 
       <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
 

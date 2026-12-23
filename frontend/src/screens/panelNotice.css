@@ -246,31 +246,10 @@
 }
 
 /* Compose */
+/* The app's segmented bar, tinted steel like the rest of jpanel. */
 .pn-tabs {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  padding: 3px;
-}
-.pn-tabs button {
-  flex: 1;
-  min-height: 44px;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.pn-tabs button.on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 .pn-tab-dot {
   width: 6px;
@@ -480,29 +459,6 @@
   color: var(--text-2);
   font-size: 18px;
 }
-.pn-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  padding: 3px;
-}
-.pn-seg button {
-  flex: 1;
-  min-height: 40px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-}
-.pn-seg button.on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-}
-
 /* Refusal, result and steps */
 .pn-refusal {
   display: flex;

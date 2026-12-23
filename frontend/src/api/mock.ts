@@ -12,13 +12,16 @@ import type {
   CameraActivity,
   CameraLiveCast,
   CameraView,
+  CameraZone,
   CastNotice,
+  CastNow,
   CastSendIn,
   CastTv,
   ChatReminder,
   CompactionView,
   ContainerStatus,
   DebugToken,
+  DetectionSettings,
   DeviceAppReport,
   DeviceSummary,
   EgoGraph,
@@ -28,6 +31,8 @@ import type {
   EntityListItem,
   EntityOut,
   FactOut,
+  FutureTaskBoard,
+  FutureTaskRow,
   GeneratedImageOut,
   GeneratedMusicOut,
   GraphEdge,
@@ -62,6 +67,7 @@ import type {
   MinecraftMapShare,
   MinecraftTimelinePart,
   ModelCall,
+  MotionEvent,
   NoteAnalysis,
   NoteOut,
   OwnerDevice,
@@ -4257,6 +4263,126 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
     : { ...shown, state: "expired", finished_at: iso(ends) };
 }
 
+// --- Future tasks on the Tasks page (FUTURE_TASKS_PLAN §7, mocks A and I): every row state, a
+// repeat, a firewalled chat, a hidden chat and one that ran this morning. Times count from now.
+const MOCK_FT_DROPPED = new Set<string>();
+
+function mockFtRow(
+  id: string,
+  chat: { id: string; title: string; domain?: string },
+  title: string,
+  at: number,
+  extra: Partial<FutureTaskRow> = {},
+): FutureTaskRow {
+  return {
+    id,
+    series_id: null,
+    session_id: chat.id,
+    chat_title: chat.title,
+    agent: "jerv",
+    domain: chat.domain ?? "general",
+    title,
+    note: "",
+    fire_at: new Date(at).toISOString(),
+    state: "scheduled",
+    place: null,
+    late_hours: 6,
+    late_until: new Date(at + 6 * 3_600_000).toISOString(),
+    notify_done: true,
+    every_minutes: null,
+    repeat_count: null,
+    repeat_index: null,
+    runs_left: null,
+    next_at: null,
+    last_at: null,
+    finished_at: null,
+    last_error: null,
+    set_by: "owner_turn",
+    created_at: new Date(at - 8 * 86_400_000).toISOString(),
+    ...extra,
+  };
+}
+
+function mockFtBoard(): FutureTaskBoard {
+  const now = Date.now();
+  const day = 86_400_000;
+  const at = (days: number, h: number, m = 0) => {
+    const d = new Date(now + days * day);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  const blender = { id: "ft-chat-blender", title: "Refund for the blender" };
+  const garden = { id: "ft-chat-garden", title: "Garden plan" };
+  const health = { id: "ft-chat-health", title: "Health check-ins", domain: "health" };
+  const fair = { id: "ft-chat-fair", title: "Quorra’s science fair" };
+  const swim = { id: "ft-chat-swim", title: "Tamsin’s swim lessons" };
+  const quiet = { id: "ft-chat-quiet", title: "Gift ideas" };
+  const due = now - 4 * 60_000;
+  const swimAt = at(14, 18);
+  const rows: FutureTaskRow[] = [
+    mockFtRow("ft-1", blender, "Check whether the blender refund landed", due, {
+      state: "waiting",
+      note: "Look at the order page for order 5521 and read the refund line.",
+    }),
+    mockFtRow("ft-2", garden, "Which seeds to start indoors", due, { state: "queued", place: 1 }),
+    mockFtRow("ft-3", health, "Ask how the new shoes feel", at(-1, 15), {
+      state: "missed",
+      late_until: new Date(at(-1, 21)).toISOString(),
+      finished_at: new Date(at(-1, 21)).toISOString(),
+    }),
+    mockFtRow("ft-4", fair, "Poster checklist for the science fair", at(21, 16), {
+      note: "use what we listed today",
+    }),
+    mockFtRow("ft-5", fair, "What to bring to judging", at(32, 7, 30), {
+      note: "Quorra’s table is B-14",
+    }),
+    mockFtRow("ft-6", swim, "Check if spring swim sign-ups opened", swimAt, {
+      series_id: "ft-series-swim",
+      every_minutes: 14 * 24 * 60,
+      repeat_count: 6,
+      repeat_index: 3,
+      runs_left: 3,
+      last_at: new Date(swimAt + 2 * 14 * day).toISOString(),
+      note: "Look at the rec center’s swim page for spring Saturday sessions for Tamsin. If sign-up is open, lead with that, then the dates and price. If not, say when it opens if the page says.",
+    }),
+    mockFtRow("ft-7", quiet, "Birthday gift shortlist", at(40, 10)),
+  ].filter((r) => !MOCK_FT_DROPPED.has(r.id));
+  // As the server orders them: by soonest live run, a chat with only a miss last.
+  const chats: { id: string; title: string; domain?: string }[] = [
+    blender,
+    garden,
+    swim,
+    fair,
+    quiet,
+    health,
+  ];
+  const upcoming = chats
+    .map((c) => ({
+      session_id: c.id,
+      title: c.title,
+      agent: "jerv",
+      domain: c.domain ?? "general",
+      listed: c !== quiet,
+      rows: rows.filter((r) => r.session_id === c.id),
+    }))
+    .filter((c) => c.rows.length > 0);
+  const heater = { id: "ft-chat-heater", title: "Space heater" };
+  const ranAt = at(0, 7);
+  const ran = [
+    mockFtRow("ft-8", heater, "Price check on the heater", ranAt, {
+      state: "done",
+      series_id: "ft-series-heater",
+      every_minutes: 7 * 24 * 60,
+      repeat_count: 4,
+      repeat_index: 1,
+      runs_left: 2,
+      next_at: new Date(ranAt + 7 * day).toISOString(),
+      finished_at: new Date(ranAt + 2 * 60_000).toISOString(),
+    }),
+  ];
+  return { upcoming, ran, open: 46, max: 50, hidden: rows.filter((r) => r.id === "ft-7").length };
+}
+
 // The mock task's attachments (TASK_ATTACHMENTS_PLAN.md mock B): a guide read at the start, a
 // template and a track, so the Edit task row and its sheets show real values.
 function mockTaskAttachment(
@@ -4365,6 +4491,42 @@ const MOCK_CAST_TVS: CastTv[] = [
   castable: state === "idle" || state === "standby",
   reading: { app_id: app ?? null, display_name: app ?? null, connected: state !== "unknown" },
 }));
+
+const MOCK_NOW_T0 = Date.now();
+const mockAgo = (min: number) => new Date(MOCK_NOW_T0 - min * 60_000).toISOString();
+/** The floating cast button's rows: a video, a live camera and a notice in its last seconds. */
+const MOCK_CAST_NOW: CastNow[] = [
+  {
+    notice_id: "mock-now-yt",
+    tv_id: "tv-parents",
+    tv_name: "Parents",
+    sender: "jerv",
+    title: "Starbase pad cam",
+    started_at: mockAgo(24),
+    until: mockAgo(24 - 12 * 60),
+    kind: "cast",
+  },
+  {
+    notice_id: "mock-now-cam",
+    tv_id: "tv-living",
+    tv_name: "Living room",
+    sender: "owner",
+    title: "Porch · live",
+    started_at: mockAgo(2),
+    until: mockAgo(2 - 120),
+    kind: "live",
+  },
+  {
+    notice_id: "mock-now-note",
+    tv_id: "tv-kitchen",
+    tv_name: "Kitchen",
+    sender: "owner",
+    title: "Dinner's ready",
+    started_at: mockAgo(0.2),
+    until: mockAgo(-4),
+    kind: "cast",
+  },
+];
 
 const MOCK_CASTS: CastNotice[] = [
   {
@@ -4483,8 +4645,10 @@ interface MockCamera {
 }
 // Which cameras each chat has switched on (the chat Settings tab, DOOR_TALK_PLAN.md A1b).
 const mockChatCameras: Record<string, Set<string>> = {};
+// The porch starts aimed off its Gate watch view (jerv looked at the driveway a minute ago), so
+// its card shows motion's "Not watching" line.
 const MOCK_CAMERAS: MockCamera[] = [
-  { id: "cam-porch", name: "Porch", pan: 48, tilt: 40 },
+  { id: "cam-porch", name: "Porch", pan: 92, tilt: 45 },
   { id: "cam-living", name: "Living room", pan: 40, tilt: 30 },
 ];
 const MOCK_CAMERA_VIEWS: CameraView[] = [
@@ -4531,6 +4695,24 @@ function mockActivity(): CameraActivity[] {
     action: "",
   };
   return [
+    {
+      ...base,
+      id: "a0",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "move",
+      action: "view",
+      actor: "jerv",
+      session_id: "s-car",
+      session_title: "Is the car in the driveway?",
+      view_name: "Driveway",
+      from_pan: 46,
+      from_tilt: 20,
+      to_pan: 92,
+      to_tilt: 45,
+      image_id: null,
+      created_at: new Date(Date.now() - 40_000).toISOString(),
+    },
     {
       ...base,
       id: "a1",
@@ -4663,8 +4845,328 @@ function mockStillSvg(name: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="${back}"/><rect y="230" width="640" height="130" fill="${ground}"/><rect x="250" y="120" width="140" height="110" fill="${porch ? "#9a8b78" : "#4f6584"}"/><text x="12" y="20" font-family="monospace" font-size="12" fill="#fff">${name.toUpperCase()} ${new Date().toISOString().slice(0, 19).replace("T", " ")}</text></svg>`;
 }
 
+// --- Motion (LAN_CAMERAS_PLAN.md W3b/W3c): the porch watches its Gate view with a path zone
+// that wakes jerv, a lawn zone that logs, and the street ignored; the living room has no watch
+// view. A morning of events shaped like the mocks: two jerv woke for, a logged cat, and a
+// street's worth of dropped cars folded between them.
+const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
+  "cam-porch": {
+    enabled: true,
+    sensitivity: 50,
+    quiet_hours: { start: "23:00", end: "06:30" },
+    quiet_mode: "jerv_decides",
+    repeat_s: 300,
+    daily_wake_cap: 20,
+    retention_days: 7,
+    keep_dropped_stills: true,
+    history_days: 30,
+    return_after_s: 120,
+  },
+  "cam-living": {
+    enabled: false,
+    sensitivity: 50,
+    quiet_hours: null,
+    quiet_mode: "jerv_decides",
+    repeat_s: 300,
+    daily_wake_cap: 20,
+    retention_days: 7,
+    keep_dropped_stills: true,
+    history_days: 30,
+    return_after_s: 120,
+  },
+};
+const MOCK_MOTION_HOOKS = new Set<string>(["cam-porch"]);
+const MOCK_ZONES: CameraZone[] = [
+  {
+    id: "z-path",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Path & gate",
+    kind: "watch",
+    points: [
+      [45, 63],
+      [59, 63],
+      [78, 100],
+      [28, 100],
+    ],
+    rule: { classes: ["person", "package"], min_dwell_s: 2, hours: null, action: "wake_jerv" },
+  },
+  {
+    id: "z-lawn",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Front lawn",
+    kind: "watch",
+    points: [
+      [0, 64],
+      [40, 64],
+      [31, 91],
+      [0, 91],
+    ],
+    rule: { classes: ["animal", "person"], min_dwell_s: 0, hours: null, action: "log" },
+  },
+  {
+    id: "z-street",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Street",
+    kind: "ignore",
+    points: [
+      [0, 42],
+      [100, 42],
+      [100, 63],
+      [0, 63],
+    ],
+    rule: { classes: null },
+  },
+];
+
+function mockMotionEvents(): MotionEvent[] {
+  const at = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+  const base = {
+    camera_id: "cam-porch",
+    camera_name: "Porch",
+    source: "detector",
+    reason: "",
+    zone_id: null,
+    zone_name: null,
+    confidence: null,
+    box: null,
+    quiet: false,
+    image_id: null,
+    alert_state: null,
+    alert_session_id: null,
+    jerv_said: "",
+  };
+  const out: MotionEvent[] = [
+    {
+      ...base,
+      id: "m-package",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["package", "person"],
+      confidence: 0.88,
+      box: { x: 50.8, y: 77.8, w: 6.2, h: 7.8 },
+      image_id: "still-porch-package",
+      alert_state: "sent",
+      alert_session_id: "s-alerts",
+      jerv_said: "TELL: The person at the gate left a box on the path and walked off.",
+      created_at: at(17),
+    },
+    {
+      ...base,
+      id: "m-person",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["person"],
+      confidence: 0.91,
+      box: { x: 49.5, y: 38.9, w: 5.4, h: 32.2 },
+      image_id: "still-porch-person",
+      alert_state: "sent",
+      alert_session_id: "s-alerts",
+      jerv_said:
+        "TELL: A person in a brown jacket at the gate, holding a box. Not anyone I know. I told you because it's a person on the path.",
+      created_at: at(19),
+    },
+    {
+      ...base,
+      id: "m-cat",
+      outcome: "logged",
+      zone_id: "z-lawn",
+      zone_name: "Front lawn",
+      classes: ["animal"],
+      confidence: 0.74,
+      box: { x: 17, y: 69.6, w: 9.4, h: 8.2 },
+      image_id: "still-porch-cat",
+      created_at: at(205),
+    },
+    {
+      ...base,
+      id: "m-night",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["person"],
+      confidence: 0.83,
+      box: { x: 54.5, y: 47.8, w: 6.2, h: 36.7 },
+      quiet: true,
+      image_id: "still-porch-night-person",
+      alert_state: "quiet",
+      alert_session_id: "s-alerts",
+      jerv_said:
+        "QUIET: Someone walking past the gate. They kept going. Quiet hours and no stop, so I did not wake you.",
+      created_at: at(60 * 15),
+    },
+  ];
+  // The street's cars, dropped by its ignore zone, with some nothing-found and a move.
+  const reasons = ["ignore_zone", "ignore_zone", "ignore_zone", "nothing_found", "ignore_zone"];
+  for (let i = 0; i < 46; i++) {
+    const reason = i % 23 === 7 ? "camera_moving" : (reasons[i % reasons.length] as string);
+    const street = reason === "ignore_zone";
+    const x = 6 + ((i * 37) % 86);
+    out.push({
+      ...base,
+      id: `m-drop-${i}`,
+      outcome: "dropped",
+      reason,
+      zone_id: street ? "z-street" : null,
+      zone_name: street ? "Street" : null,
+      classes: [street ? "vehicle" : "motion"],
+      confidence: street ? 0.7 : null,
+      box: street
+        ? { x, y: 44 + (i % 3) * 3, w: 10, h: 9 }
+        : { x: 20 + ((i * 13) % 60), y: 30 + ((i * 7) % 40), w: 4, h: 6 },
+      image_id: street ? "still-porch-car" : null,
+      created_at: at(i < 22 ? 22 + i * 3 : 145 + (i - 22) * 2.5),
+    });
+  }
+  return out.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+}
+let mockEvents: MotionEvent[] | null = null;
+
+function mockMotion(path: string, method: string, url: URL, init?: RequestInit): Response | null {
+  mockEvents ??= mockMotionEvents();
+  const body = () => JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+  if (path === "/api/cameras/motion/events" && method === "GET") {
+    const cam = url.searchParams.get("camera_id");
+    const outcome = url.searchParams.get("outcome");
+    const before = url.searchParams.get("before");
+    const beforeId = url.searchParams.get("before_id") ?? "";
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const rows = mockEvents.filter(
+      (e) =>
+        (!cam || e.camera_id === cam) &&
+        (!outcome || e.outcome === outcome) &&
+        (!before || e.created_at < before || (e.created_at === before && e.id < beforeId)),
+    );
+    return json({ items: rows.slice(0, limit) });
+  }
+  const one = path.match(/^\/api\/cameras\/motion\/events\/([^/]+)$/);
+  if (one && method === "GET") {
+    const e = mockEvents.find((x) => x.id === one[1]);
+    return e ? json(e) : json({ detail: "no such event" }, 404);
+  }
+  if (path === "/api/cameras/motion/counts" && method === "GET") {
+    const cam = url.searchParams.get("camera_id");
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const dayOf = (iso: string) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso));
+    const days = new Map<string, Record<string, unknown> & { reasons: Record<string, number> }>();
+    for (const e of mockEvents) {
+      if (cam && e.camera_id !== cam) continue;
+      const key = dayOf(e.created_at);
+      const d = days.get(key) ?? {
+        day: key,
+        motion: 0,
+        dropped: 0,
+        logged: 0,
+        notify: 0,
+        wake: 0,
+        reasons: {},
+      };
+      d.motion = Number(d.motion) + 1;
+      d[e.outcome] = Number(d[e.outcome]) + 1;
+      if (e.reason) d.reasons[e.reason] = (d.reasons[e.reason] ?? 0) + 1;
+      days.set(key, d);
+    }
+    return json({
+      timezone: tz,
+      days: [...days.values()].sort((a, b) => String(a.day).localeCompare(String(b.day))),
+    });
+  }
+  const m = path.match(
+    /^\/api\/cameras\/([^/]+)\/(motion\/settings|motion\/webhook|motion\/clear-today|zones)(?:\/([^/]+))?$/,
+  );
+  if (!m) return null;
+  const cam = MOCK_CAMERAS.find((c) => c.id === m[1]);
+  if (!cam) return json({ detail: "no such camera" }, 404);
+  const what = m[2];
+  if (what === "motion/settings") {
+    if (method === "PUT") MOCK_MOTION_SETTINGS[cam.id] = body() as unknown as DetectionSettings;
+    return json({
+      camera_id: cam.id,
+      settings: MOCK_MOTION_SETTINGS[cam.id],
+      has_webhook: MOCK_MOTION_HOOKS.has(cam.id),
+    });
+  }
+  if (what === "motion/webhook") {
+    if (method === "DELETE") {
+      MOCK_MOTION_HOOKS.delete(cam.id);
+      return new Response(null, { status: 204 });
+    }
+    MOCK_MOTION_HOOKS.add(cam.id);
+    return json({
+      token: `mock-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`,
+      path: `/api/cameras/${cam.id}/motion-hook`,
+    });
+  }
+  if (what === "motion/clear-today") {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const before = mockEvents.length;
+    mockEvents = mockEvents.filter(
+      (e) => e.camera_id !== cam.id || e.created_at < midnight.toISOString(),
+    );
+    return json({ cleared: before - mockEvents.length });
+  }
+  const watch = MOCK_CAMERA_VIEWS.find((v) => v.camera_id === cam.id && v.is_watch);
+  const zoneId = m[3];
+  if (!zoneId && method === "GET") {
+    const viewId = url.searchParams.get("view_id") ?? watch?.id ?? null;
+    return json({
+      view_id: viewId,
+      zones: MOCK_ZONES.filter((z) => z.camera_id === cam.id && z.view_id === viewId),
+    });
+  }
+  if (!zoneId && method === "POST") {
+    const b = body();
+    const viewId = (b.view_id as string | undefined) ?? watch?.id;
+    if (!viewId) return json({ detail: "save a watch view first: zones are drawn on it" }, 422);
+    const kind = b.kind === "ignore" ? "ignore" : "watch";
+    const z: CameraZone = {
+      id: `z-${Date.now()}`,
+      camera_id: cam.id,
+      view_id: viewId,
+      name: String(b.name ?? "Zone"),
+      kind,
+      points: b.points as [number, number][],
+      rule:
+        kind === "watch"
+          ? {
+              classes: ["person"],
+              min_dwell_s: 0,
+              hours: null,
+              action: "wake_jerv",
+              ...(b.rule as object | undefined),
+            }
+          : { classes: null, ...(b.rule as object | undefined) },
+    };
+    MOCK_ZONES.push(z);
+    return json(z, 201);
+  }
+  const i = MOCK_ZONES.findIndex((z) => z.id === zoneId && z.camera_id === cam.id);
+  const z = MOCK_ZONES[i];
+  if (!z) return json({ detail: "no such zone" }, 404);
+  if (method === "DELETE") {
+    MOCK_ZONES.splice(i, 1);
+    return new Response(null, { status: 204 });
+  }
+  if (method === "PATCH") {
+    const b = body();
+    if (typeof b.name === "string") z.name = b.name;
+    if (Array.isArray(b.points)) z.points = b.points as [number, number][];
+    if (b.rule) z.rule = { ...z.rule, ...(b.rule as object) } as CameraZone["rule"];
+    return json(z);
+  }
+  return null;
+}
+
 async function mockCameras(path: string, method: string, url: URL, init?: RequestInit) {
   mockCameraActivity ??= mockActivity();
+  const motion = mockMotion(path, method, url, init);
+  if (motion) return motion;
   if (path === "/api/cameras" && method === "GET") {
     const views = MOCK_CAMERA_VIEWS;
     return json({
@@ -8549,9 +9051,58 @@ export const mockFetch: typeof fetch = async (input, init) => {
       points,
     });
   }
+  if (path.startsWith("/api/chat/runs/") && path.endsWith("/stream") && !mockPeekStreamed) {
+    // The chat turn the vitals peek follows: thinking, a tool call, then the answer word by
+    // word, so the sheet's live view can be watched.
+    mockPeekStreamed = true;
+    const events: object[] = [
+      ..." so the calendar has it."
+        .split(/(?= )/)
+        .map((text) => ({ type: "reasoning_delta", text })),
+      {
+        type: "tool_call",
+        id: "c1",
+        name: "calendar_events",
+        arguments: { range: "this week" },
+      },
+      { type: "tool_result", tool_call_id: "c1", ok: true, summary: "6 events" },
+      ...MOCK_PEEK_ANSWER.split(/(?= )/).map((text) => ({ type: "text_delta", text })),
+      { type: "done", stop_reason: "end_turn" },
+    ];
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const event of events) {
+          await new Promise((resolve) => setTimeout(resolve, 90));
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        }
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  }
   if (path.startsWith("/api/ops/vitals/turns/")) {
     const chat = mockVitalsCalls(Date.now()).calls.find((c) => c.turn !== "");
     if (chat === undefined) return json({ detail: "no such turn" }, 404);
+    if (!mockPeekStreamed) {
+      // First read: the turn is still thinking, and the sheet follows its stream from here.
+      return json({
+        turn: chat.turn,
+        running: true,
+        activity: chat.activity,
+        kind: chat.kind,
+        subject: chat.subject,
+        ref: chat.ref,
+        via: "",
+        label: chat.label,
+        asked: "What's on this week?",
+        rounds: [{ reasoning: "They want the week ahead,", text: "", tools: [] }],
+        answer: null,
+        writing: null,
+        source: "live",
+        calls: [chat],
+        frames: 0,
+      });
+    }
     return json({
       turn: chat.turn,
       running: false,
@@ -8568,6 +9119,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           text: "",
           tools: [
             {
+              id: "c1",
               name: "calendar_events",
               arg: "this week",
               result: "6 events",
@@ -8577,13 +9129,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ],
         },
       ],
-      answer: {
-        reasoning: "",
-        text: "Six things this week. The big one is the dentist Thursday at 9.",
-      },
+      answer: { reasoning: "", text: MOCK_PEEK_ANSWER },
       writing: null,
       source: "saved",
       calls: [chat],
+      frames: null,
     });
   }
   if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
@@ -9180,83 +9730,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
     };
     return json(mockSharing);
   }
-  // The member dashboard (/dash) reads: a roster with each visible subject's latest
-  // coordinate (for the map pins) + the shared fences.
-  if (path === "/api/member/roster" && method === "GET") {
-    const now = Date.now();
-    return json([
-      {
-        subject_id: "subj-me",
-        label: "You",
-        last_seen: new Date(now - 90_000).toISOString(),
-        battery_pct: 64,
-        connection: "wifi",
-        latitude: 40.014,
-        longitude: -74.205,
-        velocity_mps: null,
-        is_self: true,
-      },
-      {
-        subject_id: "subj-sam",
-        label: "Sam",
-        last_seen: new Date(now - 7 * 60_000).toISOString(),
-        battery_pct: 88,
-        connection: "cell",
-        latitude: 40.02,
-        longitude: -74.19,
-        velocity_mps: 13.4, // ≈ 30 mph — traveling
-        is_self: false,
-      },
-      {
-        subject_id: "subj-ro",
-        label: "Ro",
-        last_seen: new Date(now - 40 * 60_000).toISOString(),
-        battery_pct: 21,
-        connection: null,
-        latitude: 40.008,
-        longitude: -74.225,
-        velocity_mps: null,
-        is_self: false,
-      },
-    ]);
-  }
-  if (path === "/api/member/places" && method === "GET") return json(MOCK_PLACES);
-  if (path.startsWith("/api/member/positions") && method === "GET")
-    return json(mockTrail(Date.now() - 4 * 3_600_000, Date.now()));
-  if (path === "/api/member/timeline" && method === "GET") {
-    const now = Date.now();
-    const at = (minsAgo: number) => new Date(now - minsAgo * 60_000).toISOString();
-    return json([
-      {
-        occurred_at: at(8),
-        subject_id: "subj-me",
-        transition: "enter",
-        place_entity_id: "ent-home",
-        place_name: "Home",
-      },
-      {
-        occurred_at: at(95),
-        subject_id: "subj-me",
-        transition: "exit",
-        place_entity_id: "ent-work",
-        place_name: "Work",
-      },
-      {
-        occurred_at: at(540),
-        subject_id: "subj-me",
-        transition: "enter",
-        place_entity_id: "ent-work",
-        place_name: "Work",
-      },
-      {
-        occurred_at: at(40),
-        subject_id: "subj-sam",
-        transition: "enter",
-        place_entity_id: "ent-gym",
-        place_name: "Gym",
-      },
-    ]);
-  }
   const growbot = await mockGrowbot(path, method, init);
   if (growbot) return growbot;
   // The Flash tab's port scan: the blank Pico the GrowBot mock is flashing sits in its USB
@@ -9407,6 +9880,20 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   // --- Tasks: one jerv routine that may cast to a TV without asking, so the editor's
   // summary rows and their sheets show real values.
+  if (path === "/api/future-tasks" && method === "GET") return json(mockFtBoard());
+  {
+    const ft = /^\/api\/future-tasks\/([^/]+)(\/run)?$/.exec(path);
+    if (ft) {
+      const rows = [...mockFtBoard().upcoming.flatMap((c) => c.rows), ...mockFtBoard().ran];
+      const row = rows.find((r) => r.id === ft[1] || r.series_id === ft[1]);
+      if (!row) return json({ detail: "no such future task" }, 404);
+      if (method === "DELETE") {
+        MOCK_FT_DROPPED.add(row.id);
+        return new Response(null, { status: 204 });
+      }
+      return json(row);
+    }
+  }
   if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
@@ -9533,6 +10020,23 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (path === "/api/cast/sent" && method === "GET") {
     return json({ notices: MOCK_CASTS, kept_s: 604800 });
+  }
+  // The floating cast button: what is up on each TV, one row per TV (docs/mocks/cast-float/).
+  if (path === "/api/cast/now" && method === "GET") {
+    return json({ casts: MOCK_CAST_NOW.filter((c) => Date.parse(c.until) > Date.now()) });
+  }
+  const nowStop = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/stop$/);
+  if (nowStop && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { tv_ids?: string[] };
+    const stopped: Record<string, boolean> = {};
+    for (let i = MOCK_CAST_NOW.length - 1; i >= 0; i--) {
+      const c = MOCK_CAST_NOW[i];
+      if (c && c.notice_id === nowStop[1] && (!body.tv_ids || body.tv_ids.includes(c.tv_id))) {
+        stopped[c.tv_id] = true;
+        MOCK_CAST_NOW.splice(i, 1);
+      }
+    }
+    return json({ id: nowStop[1], stopped });
   }
   if (path === "/api/cast/send" && method === "POST") {
     const body = JSON.parse(String(init?.body ?? "{}")) as CastSendIn;
@@ -9958,6 +10462,21 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
 /** One morning on the box, for the vitals screen in mock mode: a campaign GM narrating and a
  *  creature thinking right now, and the hour's chats, Coder session and wiki job behind them. */
+/** Whether the vitals peek's mock turn has streamed: once it has, the turn reads as done. */
+let mockPeekStreamed = false;
+const MOCK_PEEK_ANSWER =
+  "Six things this week. The **big one** is the dentist Thursday at 9, and Quorra's recital is Saturday at 2.";
+
+/** The mock GM's newest stretch of narration, growing about 25 characters a second as the
+ *  server's would, so the vitals card's one-line glide can be watched. */
+const MOCK_GM_STORY =
+  "The torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once. Tamsin's lantern finds a stair cut into the wall, slick with weed, and the bell rings again, nearer now, as if something below is climbing to meet you. ";
+function mockGmWriting(now: number): string {
+  const end = Math.floor(now / 40) % MOCK_GM_STORY.length;
+  const text = (MOCK_GM_STORY + MOCK_GM_STORY).slice(0, MOCK_GM_STORY.length + end);
+  return text.slice(-140);
+}
+
 function mockVitalsCalls(now: number) {
   const call = (over: Partial<ModelCall> & { started_ms: number }): ModelCall => ({
     id: `mc_${(over.kind ?? "call").toLowerCase().replace(/\W+/g, "-")}`,
@@ -10002,8 +10521,7 @@ function mockVitalsCalls(now: number) {
     input_tokens: 38_204,
     cached_tokens: 35_100,
     live_tokens: 1212,
-    live_text:
-      "the torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once",
+    live_text: mockGmWriting(now),
     first_token_ms: now - 320_000,
     prefill_tps: 410,
     decode_tps: 31,

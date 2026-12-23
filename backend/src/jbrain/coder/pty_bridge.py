@@ -25,7 +25,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from jbrain.api.client_ip import device_key
-from jbrain.api.live import origin_allowed
+from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
 from jbrain.api.ws_reauth import SocketAuth, run_until_revoked
 from jbrain.auth import service
@@ -154,7 +154,7 @@ async def coder_pty(websocket: WebSocket, sid: str) -> None:
     """4403 on a foreign Origin, 4401 without an owner session, 4404 for an unknown or
     not-running session, 4429 past 4 open terminals, all before any upstream is opened."""
     settings = cast(Settings, websocket.app.state.settings)
-    if not origin_allowed(websocket, settings):
+    if not origin_allowed(websocket):
         await websocket.close(code=4403)
         return
     principal = await service.authenticate(

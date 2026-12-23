@@ -14,7 +14,6 @@ from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakePrincipal
 
 _PNG = b"\x89PNG\r\n\x1a\n-fake"
-_DEVICE_KEY = "jb1-device-key"
 
 
 class FakeTileService:
@@ -71,17 +70,18 @@ def login(client: TestClient, repo: FakeAuthRepo) -> None:
     assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
 
 
-def login_member(client: TestClient, repo: FakeAuthRepo) -> None:
+def login_guest(client: TestClient, repo: FakeAuthRepo) -> None:
     repo.principals.append(
         FakePrincipal(
-            id="dev-1",
-            kind="device_key",
-            key_hash=keys.hash_key(_DEVICE_KEY),
-            label="Phone",
-            subject_id="subj-1",
+            id="guest-1",
+            kind="jcode_share_link",
+            key_hash=keys.hash_key("guest-secret"),
+            label="guest",
         )
     )
-    assert client.post("/api/session/mint", json={"device_key": _DEVICE_KEY}).status_code == 204
+    token = keys.generate_session_token()
+    asyncio.run(repo.create_session("guest-1", keys.hash_token(token), "guest"))
+    client.cookies.set("jbrain_session", token)
 
 
 def test_tiles_require_a_session(client: TestClient) -> None:
@@ -89,16 +89,12 @@ def test_tiles_require_a_session(client: TestClient) -> None:
     assert client.get("/api/tiles/dark/5/1/1.png").status_code == 401
 
 
-def test_a_member_session_can_load_tiles(
+def test_a_guest_session_cannot_spend_the_tile_quota(
     client: TestClient, repo: FakeAuthRepo, tiles: FakeTileService
 ) -> None:
-    # The JBrain360 app authenticates as a device/member, not the owner — its map
-    # must render too (regression: the proxy used to be owner-only).
-    login_member(client, repo)
-    resp = client.get("/api/tiles/dark/5/1/1.png")
-    assert resp.status_code == 200
-    assert resp.content == _PNG
-    assert tiles.calls == [(5, 1, 1)]
+    login_guest(client, repo)
+    assert client.get("/api/tiles/dark/5/1/1.png").status_code == 403
+    assert tiles.calls == []
 
 
 def test_tile_hit_returns_png(

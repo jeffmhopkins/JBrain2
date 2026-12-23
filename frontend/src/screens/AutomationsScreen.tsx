@@ -20,6 +20,7 @@ import {
   api,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { PickOne } from "../components/PickOne";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -383,14 +384,14 @@ function ScheduleEditor({ auto, saving, onClose, onSave }: ScheduleEditorProps) 
           <span className="ted-lab">
             {isReconcile ? "How it runs" : "When it runs"} · {auto.pipeline}
           </span>
-          <div className="ted-seg" role="tablist">
+          <div className="seg-row ted-seg" role="tablist">
             {modes.map((k) => (
               <button
                 type="button"
                 key={k}
                 role="tab"
                 aria-selected={draft.kind === k}
-                className={`ted-segbtn${draft.kind === k ? " on" : ""}`}
+                className={`seg${draft.kind === k ? " seg-on" : ""}`}
                 onClick={() => set({ kind: k })}
               >
                 {k === "on_demand"
@@ -484,19 +485,16 @@ function ScheduleEditor({ auto, saving, onClose, onSave }: ScheduleEditorProps) 
           )}
           {draft.kind === "repeat" && (
             <>
-              <div className="ted-seg" style={{ marginTop: 10 }}>
-                {(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => (
-                  <button
-                    type="button"
-                    key={f}
-                    className={`ted-segbtn${draft.freq === f ? " on" : ""}`}
-                    aria-pressed={draft.freq === f}
-                    onClick={() => set({ freq: f })}
-                  >
-                    {f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly"}
-                  </button>
-                ))}
-              </div>
+              <PickOne
+                label="How often"
+                className="ted-seg ted-seg-gap"
+                options={(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => ({
+                  key: f,
+                  label: f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly",
+                }))}
+                value={draft.freq}
+                onPick={(f) => set({ freq: f })}
+              />
               {draft.freq === "weekly" && (
                 <div className="ted-days">
                   {DAY_KEYS.map((dayKey, i) => (
@@ -785,25 +783,29 @@ export function AutomationsScreen({ onClose, onOpenRuns }: AutomationsScreenProp
       </header>
       <EngineBanner />
 
-      <div className="auto-tabs" role="tablist">
+      <div className="seg-row auto-tabs" role="tablist">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "auto"}
-          className="auto-tab"
+          className={`seg${tab === "auto" ? " seg-on" : ""}`}
           onClick={() => setTab("auto")}
         >
-          <ZapIcon size={15} />
+          <span className="seg-ic">
+            <ZapIcon size={15} />
+          </span>
           Automations
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "cat"}
-          className="auto-tab"
+          className={`seg${tab === "cat" ? " seg-on" : ""}`}
           onClick={() => setTab("cat")}
         >
-          <ListIcon size={15} />
+          <span className="seg-ic">
+            <ListIcon size={15} />
+          </span>
           Catalog
         </button>
       </div>
