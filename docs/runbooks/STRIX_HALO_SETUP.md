@@ -1526,11 +1526,11 @@ again: it rests on a cold peak (15.8 GB) below XL's own 18.5 GB of weights.
 
 **ROCm's pinned copies stay on.** Later ROCm never pins host pages to copy them on gfx1151, calling
 the staged copy faster (ROCM-28901). `GPU_PINNED_MIN_XFER_SIZE=65536` does the same on ours and was
-tried for a day: loading got slower, because weights are read from disk as they are copied. klein
-4B's text encoder came in at about 100 MB/s instead of 320, and a cold picture took 109 s instead of
-44. That is one run each, and `--gpu-only` landed with it, but the encoder already loaded straight
-onto the GPU before. A base image with that newer ROCm may bring the same slowdown, so time a cold
-picture on it.
+tried on 2026-12-23: a cold klein 4B picture took 109 s, against 44 and 45 s in two runs before it.
+Its text encoder came off the disk at about 100 MB/s instead of 320, probably because weights are
+read from disk as they are copied. That is one run, and `--gpu-only` landed with it, but ComfyUI's
+log had the encoder loading straight onto the GPU before too, and the disk was otherwise idle. A
+base image with that newer ROCm may bring the same slowdown, so time a cold picture on it.
 
 Before either change, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.

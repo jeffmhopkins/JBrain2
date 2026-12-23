@@ -142,6 +142,7 @@ def test_comfyui_keeps_one_copy_of_its_weights() -> None:
 
 
 def test_comfyui_keeps_rocms_pinned_copies() -> None:
-    # Turned off, a cold klein 4B picture took 109 s instead of 44 on the box (2026-12-23).
+    # With them off, a cold klein 4B picture took 109 s on the box instead of 44-45 (one run,
+    # 2026-12-23).
     env = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["environment"]
     assert "GPU_PINNED_MIN_XFER_SIZE" not in env

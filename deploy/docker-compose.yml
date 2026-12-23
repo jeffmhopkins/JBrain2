@@ -648,7 +648,7 @@ services:
       GPU_MAX_HW_QUEUES: "1"
       # Leave GPU_PINNED_MIN_XFER_SIZE at ROCm's default. Turning its pinned copies off, as later
       # ROCm does on gfx1151, read klein 4B's text encoder from disk at about 100 MB/s instead of
-      # 320, and a cold picture took 109 s instead of 44 (2026-12-23).
+      # 320, and a cold picture took 109 s instead of 44-45 (one run with it off, 2026-12-23).
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).
     group_add:
