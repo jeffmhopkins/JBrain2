@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir out
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jbrain-unsigned.apk
-          source=$(git ls-tree -r HEAD android/app/src/main android/app/build.gradle.kts \
+          source=$(git ls-tree -r HEAD android/app/src/main android/app/build.gradle.kts android/watch-spike android/settings.gradle.kts \
             android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
           printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
             "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json

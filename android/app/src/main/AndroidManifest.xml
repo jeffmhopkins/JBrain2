@@ -48,7 +48,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- The watch test (docs/plans/WATCH_APP_PLAN.md, wave 0), from the icon's long-press menu.
+             Exported only because a launcher shortcut must be; it does nothing until the owner types
+             the watch's own pairing code. -->
+        <activity
+            android:name=".watch.WatchSetupActivity"
+            android:exported="true"
+            android:label="@string/watch_shortcut"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".notify.NotifyService"
