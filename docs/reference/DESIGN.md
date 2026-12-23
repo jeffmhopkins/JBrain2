@@ -1745,6 +1745,14 @@ Fast and physical: 120–180ms ease-out for state changes; segment/theme
 changes crossfade ≤150ms; no springs, no parallax. Honor
 `prefers-reduced-motion: reduce` by disabling all non-essential animation.
 
+**Scroll bars show while you scroll, on a touch screen** (owner 2026-12-23: "even when I'm
+actively scrolling them"). The Android app's WebView paints no bar for anything that scrolls
+inside the page, which is nearly every list here. On a coarse pointer every scroller gets a
+4px rounded thumb in `--text-3` that appears while it scrolls and clears about a second after
+it stops (`scrollActivity.ts` marks the scroller `data-scrolling`; styles.css "Scroll bars").
+A chip strip that hides its bar with `scrollbar-width: none` keeps it hidden; a mouse keeps
+the platform's own bars.
+
 **A streamed reply costs the same in a long chat as in a short one.** A turn is its own memoized
 row (`TranscriptRow`, `FullBrainSurface.tsx`), so a delta redraws the live turn and no settled
 one; anything a row takes must keep its identity while its turn is unchanged, which is why its
