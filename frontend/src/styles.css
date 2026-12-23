@@ -43716,8 +43716,9 @@ button.lyc-pill {
   background: none;
 }
 .fb-shell .cp-group.ft-set > .ft-row {
-  min-height: 62px;
-  padding: 8px 4px 8px 14px;
+  min-height: calc(62px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(4px * var(--font-scale)) calc(8px * var(--font-scale))
+    calc(14px * var(--font-scale));
 }
 .ft-x {
   flex: none;
