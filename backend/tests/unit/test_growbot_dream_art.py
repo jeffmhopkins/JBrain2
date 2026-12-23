@@ -22,11 +22,13 @@ from jbrain.growbot.dream_art import Ask, DreamArt, Refused, build_prompt, core_
 from jbrain.growbot.personas import Pulled
 from jbrain.image_gen.comfyui import ImageGenError
 from jbrain.image_gen.render import (
+    GEN_HD_MODEL,
     GEN_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
     RenderBusyError,
+    RenderValidationError,
 )
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -48,15 +50,23 @@ class _Render:
         self.loaded = True
         # False: the owner keeps nothing warm, so a warm loads nothing.
         self.keeps = True
+        # The klein a blank ask would get: the 4B unless the owner switched it off.
+        self.model = GEN_MODEL
 
     def installed(self, model_id: str) -> bool:
-        return self.has and model_id == GEN_MODEL
+        return self.has and model_id == self.model
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        # As the core: a named model that is on but not here is refused, not swapped.
+        if model is not None and model != self.model:
+            return None
+        return self.model if self.has else None
 
     def busy(self) -> bool:
         return self.held
 
     def is_warm(self, model_id: str) -> bool:
-        return self.loaded and model_id == GEN_MODEL
+        return self.loaded and model_id == self.model
 
     async def warm(self, model: str | None = None) -> bool:
         self.warms += 1
@@ -167,6 +177,17 @@ async def test_a_paint_renders_the_4b_at_small_with_a_bounded_lock_wait() -> Non
     assert dream_art.data_url(PNG).startswith("data:image/png;base64,")
 
 
+async def test_a_paint_runs_on_the_hd_while_the_owner_has_the_4b_off() -> None:
+    """The warm, the warm check and the render all name the klein the core would use, so a
+    switched-off 4B neither reads as forever cold nor gets warmed for nothing."""
+    painter, r = _painter()
+    r.model = GEN_HD_MODEL
+    png = await painter.paint(Ask.of(beats=["a"]), face="ember", kid=True, budget_s=25)
+    assert png == PNG
+    assert r.calls[0]["model"] == GEN_HD_MODEL
+    assert r.warms == 0, "the HD was already warm"
+
+
 async def test_a_paints_lock_wait_ends_before_its_budget_does() -> None:
     painter, r = _painter()
     await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=10)
@@ -218,6 +239,8 @@ async def test_a_paint_while_another_render_holds_the_core_is_busy_at_once() -> 
         (RenderBusyError("x"), "busy"),
         (NoRoomError("x"), "no_room"),
         (ModelNotInstalledError("x"), "off"),
+        # Every klein switched off since the painter last read the switches.
+        (RenderValidationError("x"), "off"),
         (ImageGenError("x"), "broken"),
         (OSError("x"), "broken"),
     ],
@@ -424,6 +447,14 @@ def test_a_paint_answers_the_stages_shape() -> None:
     # The persona's face, and its grown-up talk, shape the prompt.
     prompt = r.calls[0]["prompt"]
     assert "square screen face" in prompt and "nothing frightening" not in prompt
+
+
+def test_a_paint_names_the_klein_it_ran_on() -> None:
+    painter, r = _painter()
+    r.model = GEN_HD_MODEL
+    body = {**WHO, "beats": ["me", "b", "c"], "budget_s": 20}
+    got = _client(_Repo(), painter).post("/internal/growbot/dream-art", json=body)
+    assert got.status_code == 200 and got.json()["model"] == GEN_HD_MODEL
 
 
 def test_a_kid_creature_or_one_with_no_settings_gets_the_kid_line() -> None:

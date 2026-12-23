@@ -867,27 +867,124 @@ def test_image_models_sync_removes_an_opt_in_model_whole_and_nothing_else(
     assert (tmp_path / "vae" / "flux2-vae.safetensors").exists()
 
 
-def test_image_models_sync_never_removes_a_recommended_model(tmp_path: Path) -> None:
-    (tmp_path / "vae").mkdir()
-    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+_KLEIN_EDIT = {**_KLEIN, "id": "flux2-klein-4b-edit", "recommended": True}
+
+
+def _install_klein(root: Path) -> Path:
+    (root / "vae").mkdir(exist_ok=True)
+    weight = root / "vae" / "flux2-vae.safetensors"
     weight.write_bytes(b"w")
+    return weight
+
+
+def _owner_removed(root: Path) -> list[str]:
+    return json.loads((root / ".owner-removed").read_text())
+
+
+def test_image_models_sync_removes_a_recommended_model_and_update_leaves_it_out(
+    tmp_path: Path,
+) -> None:
+    """Every model can be removed in Settings (owner, 2026-12-22). A recommended one is
+    written down, so the next update does not download it straight back."""
+    weight = _install_klein(tmp_path)
     klein = {**_KLEIN, "recommended": True}
 
     result = _run_sync(tmp_path, [klein], [klein], remove=True)
 
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not weight.exists()
+    assert _owner_removed(tmp_path) == ["flux2-klein-4b"]
+    # Offline, so a sync that still wanted the model would fail trying to fetch it.
+    update = _run_sync(tmp_path, [klein], [klein], auto=True)
+    assert update.returncode == 0, update.stdout + update.stderr
+    assert "all weights present" in update.stdout
+
+
+def test_image_models_sync_keeps_a_file_another_installed_model_reads(
+    tmp_path: Path,
+) -> None:
+    """klein's generate and edit are the same files: removing one alone frees nothing,
+    and both together free them."""
+    weight = _install_klein(tmp_path)
+    klein = {**_KLEIN, "recommended": True}
+
+    one = _run_sync(tmp_path, [klein, _KLEIN_EDIT], [klein], remove=True)
+    assert one.returncode == 0, one.stdout + one.stderr
+    assert weight.exists()
+
+    both = _run_sync(tmp_path, [klein, _KLEIN_EDIT], [klein, _KLEIN_EDIT], remove=True)
+    assert both.returncode == 0, both.stdout + both.stderr
+    assert not weight.exists()
+    assert _owner_removed(tmp_path) == ["flux2-klein-4b", "flux2-klein-4b-edit"]
+
+
+def test_image_models_sync_takes_a_model_named_for_download_off_the_removed_list(
+    tmp_path: Path,
+) -> None:
+    removed = json.dumps(["flux2-klein-4b", "flux2-klein-4b-edit"])
+    (tmp_path / ".owner-removed").write_text(removed)
+    _install_klein(tmp_path)
+    klein = {**_KLEIN, "recommended": True}
+
+    result = _run_sync(tmp_path, [klein, _KLEIN_EDIT], [klein])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _owner_removed(tmp_path) == ["flux2-klein-4b-edit"]
+
+
+def test_image_models_sync_keeps_a_model_on_the_removed_list_until_it_is_in(
+    tmp_path: Path,
+) -> None:
+    """A download that fails leaves Update leaving it out, as before the ask."""
+    (tmp_path / ".owner-removed").write_text(json.dumps(["flux2-klein-4b"]))
+    klein = {**_KLEIN, "recommended": True}
+
+    result = _run_sync(tmp_path, [klein], [klein])
+
+    assert result.returncode != 0
+    assert _owner_removed(tmp_path) == ["flux2-klein-4b"]
+
+
+def test_image_models_sync_reads_a_broken_removed_list_as_none_removed(
+    tmp_path: Path,
+) -> None:
+    """The worst a garbled list may cost is a download, never a kept model."""
+    (tmp_path / ".owner-removed").write_text("{not json")
+    klein = {**_KLEIN, "recommended": True}
+
+    result = _run_sync(tmp_path, [klein], [klein], auto=True)
+
+    assert "all weights present" not in result.stdout
+    assert result.returncode != 0
+
+
+def test_image_models_sync_never_removes_outside_a_managed_folder(
+    tmp_path: Path,
+) -> None:
+    weight = _install_klein(tmp_path)
+    escaped = {**_KLEIN["files"][0], "dest_subdir": "../vae"}  # type: ignore[index]
+    bad = {**_KLEIN, "files": [escaped]}
+
+    result = _run_sync(tmp_path, [bad], [bad], remove=True)
+
     assert result.returncode == 1 and weight.exists()
+    assert "not a managed folder" in result.stdout
 
 
-def test_image_models_sync_never_removes_a_flat_model(tmp_path: Path) -> None:
-    """A flat ComfyUI file may be shared, so Remove takes nested models only."""
-    (tmp_path / "vae").mkdir()
-    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+def test_image_models_sync_never_removes_a_flat_file_through_a_linked_folder(
+    tmp_path: Path,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    weight = elsewhere / "flux2-vae.safetensors"
     weight.write_bytes(b"w")
+    root = tmp_path / "models"
+    root.mkdir()
+    (root / "vae").symlink_to(elsewhere)
 
-    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN], remove=True)
+    result = _run_sync(root, [_KLEIN], [_KLEIN], remove=True)
 
     assert result.returncode == 1 and weight.exists()
-    assert "not a nested model" in result.stdout
 
 
 @pytest.mark.parametrize("folder", ["..", ".", ""])

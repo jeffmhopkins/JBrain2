@@ -3125,8 +3125,11 @@ export interface ImageModelInfo {
   /** Switched off by the owner in Settings: no render uses it, installed or not. Absent from an
    * older api, which has no switch. */
   off?: boolean;
-  /** Whether Settings offers its on/off switch (the music models). */
+  /** Whether Settings offers its on/off switch (every model, on a current api). */
   switchable?: boolean;
+  /** A recommended model the owner removed, which Update leaves out until it is downloaded
+   * again by name. Absent from an older api. */
+  removed?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
