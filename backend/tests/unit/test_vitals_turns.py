@@ -41,6 +41,8 @@ def test_a_saved_turn_reads_round_by_round_from_its_replay_record() -> None:
                     "name": "route_time",
                     "arg": "Rockledge",
                     "result": "24 min",
+                    # The model's call id, so the sheet's live stream lands its result here.
+                    "id": "t1",
                     "ok": True,
                     "ms": 1200,
                 }

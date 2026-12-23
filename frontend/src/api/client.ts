@@ -502,6 +502,8 @@ export interface SpeedPoint {
 }
 
 export interface TurnTool {
+  /** The model's call id, so a live result lands on its row. */
+  id: string;
   name: string;
   /** The argument that says what the call was about, and the start of what came back. */
   arg: string;
@@ -535,6 +537,9 @@ export interface TurnPeek {
   /** "live", "saved", or "calls" when no transcript holds the turn. */
   source: string;
   calls: ModelCall[];
+  /** A live turn's stream position when `rounds` was read: the sheet follows its events
+   *  from there. Null unless `source` is "live". */
+  frames: number | null;
 }
 
 /** One call's speed over its own duration (GET /api/ops/vitals/calls/{id}/trace). */

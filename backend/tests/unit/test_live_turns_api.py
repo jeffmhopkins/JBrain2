@@ -997,19 +997,20 @@ def test_vitals_turn_requires_owner(client: TestClient) -> None:
 def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
     client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[str, object, str, bool, str]] = []
+    seen: list[tuple[str, object, object, str, bool, str]] = []
 
     async def fake_peek(
         maker: object,
         ctx: object,
         turn: str,
         *,
-        live_acc: object,
+        live_said: object,
+        live_frames: object,
         live_question: str,
         live_running: bool,
         live_session: str,
     ) -> dict[str, object] | None:
-        seen.append((turn, live_acc, live_question, live_running, live_session))
+        seen.append((turn, live_said, live_frames, live_question, live_running, live_session))
         if turn != "r1":
             return None
         return {
@@ -1035,15 +1036,18 @@ def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
             "writing": "About 21",
             "source": "live",
             "calls": [],
+            "frames": 42,
         }
 
     monkeypatch.setattr(ops.vitals_turns, "peek", fake_peek)
+    monkeypatch.setattr(ops.vitals_turns, "from_live", lambda acc: ([{"acc": acc}], None))
     # Shutdown cancels whatever live turns the app holds, so this one answers that too.
     live = SimpleNamespace(
         acc="the-acc",
         question="How long to Rockledge?",
         done=False,
         session_id="s1",
+        frame_index=42,
         cancel=lambda: None,
     )
     monkeypatch.setitem(client.app.state.live_turns, "r1", live)  # type: ignore[attr-defined]
@@ -1052,8 +1056,17 @@ def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
     body = client.get("/api/ops/vitals/turns/r1").json()
 
     # The live handle says the turn runs on between rounds, and which chat it is.
-    assert seen[0] == ("r1", "the-acc", "How long to Rockledge?", True, "s1")
+    # The rounds and the frame count come from the same moment, so the stream resumes there.
+    assert seen[0] == (
+        "r1",
+        ([{"acc": "the-acc"}], None),
+        42,
+        "How long to Rockledge?",
+        True,
+        "s1",
+    )
+    assert body["frames"] == 42
     assert body["rounds"][0]["tools"][0]["result"] == "24 min"
     assert (body["writing"], body["source"]) == ("About 21", "live")
     assert client.get("/api/ops/vitals/turns/nope").status_code == 404
-    assert seen[1][3:] == (False, "")
+    assert seen[1][1:] == (None, None, "", False, "")

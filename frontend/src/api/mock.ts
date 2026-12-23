@@ -8466,9 +8466,58 @@ export const mockFetch: typeof fetch = async (input, init) => {
       points,
     });
   }
+  if (path.startsWith("/api/chat/runs/") && path.endsWith("/stream") && !mockPeekStreamed) {
+    // The chat turn the vitals peek follows: thinking, a tool call, then the answer word by
+    // word, so the sheet's live view can be watched.
+    mockPeekStreamed = true;
+    const events: object[] = [
+      ..." so the calendar has it."
+        .split(/(?= )/)
+        .map((text) => ({ type: "reasoning_delta", text })),
+      {
+        type: "tool_call",
+        id: "c1",
+        name: "calendar_events",
+        arguments: { range: "this week" },
+      },
+      { type: "tool_result", tool_call_id: "c1", ok: true, summary: "6 events" },
+      ...MOCK_PEEK_ANSWER.split(/(?= )/).map((text) => ({ type: "text_delta", text })),
+      { type: "done", stop_reason: "end_turn" },
+    ];
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const event of events) {
+          await new Promise((resolve) => setTimeout(resolve, 90));
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        }
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  }
   if (path.startsWith("/api/ops/vitals/turns/")) {
     const chat = mockVitalsCalls(Date.now()).calls.find((c) => c.turn !== "");
     if (chat === undefined) return json({ detail: "no such turn" }, 404);
+    if (!mockPeekStreamed) {
+      // First read: the turn is still thinking, and the sheet follows its stream from here.
+      return json({
+        turn: chat.turn,
+        running: true,
+        activity: chat.activity,
+        kind: chat.kind,
+        subject: chat.subject,
+        ref: chat.ref,
+        via: "",
+        label: chat.label,
+        asked: "What's on this week?",
+        rounds: [{ reasoning: "They want the week ahead,", text: "", tools: [] }],
+        answer: null,
+        writing: null,
+        source: "live",
+        calls: [chat],
+        frames: 0,
+      });
+    }
     return json({
       turn: chat.turn,
       running: false,
@@ -8485,6 +8534,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           text: "",
           tools: [
             {
+              id: "c1",
               name: "calendar_events",
               arg: "this week",
               result: "6 events",
@@ -8494,13 +8544,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ],
         },
       ],
-      answer: {
-        reasoning: "",
-        text: "Six things this week. The big one is the dentist Thursday at 9.",
-      },
+      answer: { reasoning: "", text: MOCK_PEEK_ANSWER },
       writing: null,
       source: "saved",
       calls: [chat],
+      frames: null,
     });
   }
   if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
@@ -9835,6 +9883,21 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
 /** One morning on the box, for the vitals screen in mock mode: a campaign GM narrating and a
  *  creature thinking right now, and the hour's chats, Coder session and wiki job behind them. */
+/** Whether the vitals peek's mock turn has streamed: once it has, the turn reads as done. */
+let mockPeekStreamed = false;
+const MOCK_PEEK_ANSWER =
+  "Six things this week. The **big one** is the dentist Thursday at 9, and Quorra's recital is Saturday at 2.";
+
+/** The mock GM's newest stretch of narration, growing about 25 characters a second as the
+ *  server's would, so the vitals card's one-line glide can be watched. */
+const MOCK_GM_STORY =
+  "The torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once. Tamsin's lantern finds a stair cut into the wall, slick with weed, and the bell rings again, nearer now, as if something below is climbing to meet you. ";
+function mockGmWriting(now: number): string {
+  const end = Math.floor(now / 40) % MOCK_GM_STORY.length;
+  const text = (MOCK_GM_STORY + MOCK_GM_STORY).slice(0, MOCK_GM_STORY.length + end);
+  return text.slice(-140);
+}
+
 function mockVitalsCalls(now: number) {
   const call = (over: Partial<ModelCall> & { started_ms: number }): ModelCall => ({
     id: `mc_${(over.kind ?? "call").toLowerCase().replace(/\W+/g, "-")}`,
@@ -9879,8 +9942,7 @@ function mockVitalsCalls(now: number) {
     input_tokens: 38_204,
     cached_tokens: 35_100,
     live_tokens: 1212,
-    live_text:
-      "the torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once",
+    live_text: mockGmWriting(now),
     first_token_ms: now - 320_000,
     prefill_tps: 410,
     decode_tps: 31,

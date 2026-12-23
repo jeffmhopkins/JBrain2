@@ -64,6 +64,7 @@ def _tool(call: dict[str, Any], step: dict[str, Any] | None) -> dict[str, Any]:
         "name": str(step.get("name") or call.get("name") or ""),
         "arg": _arg(step.get("args", call.get("arguments"))),
         "result": _clip(str(result), _RESULT_MAX),
+        "id": str(call.get("id") or step.get("id") or ""),
         "ok": step.get("ok"),
         "ms": step.get("duration_ms"),
     }
@@ -103,7 +104,11 @@ def _from_prose(
     return rounds, {"reasoning": "", "text": _clip(content, _SAID_MAX)} if content else None
 
 
-def from_live(acc: TranscriptAccumulator) -> tuple[list[dict[str, Any]], dict[str, str] | None]:
+# A live turn's rounds and answer so far, as `from_live` reads them.
+LiveSaid = tuple[list[dict[str, Any]], dict[str, str] | None]
+
+
+def from_live(acc: TranscriptAccumulator) -> LiveSaid:
     rounds, final = acc.rounds_so_far()
     return _from_rounds(rounds, final, acc.steps_by_id())
 
@@ -134,7 +139,8 @@ async def peek(
     ctx: SessionContext,
     turn: str,
     *,
-    live_acc: TranscriptAccumulator | None = None,
+    live_said: LiveSaid | None = None,
+    live_frames: int | None = None,
     live_question: str = "",
     live_running: bool = False,
     live_session: str = "",
@@ -183,7 +189,7 @@ async def peek(
                 chats.add(str(filed))
         walled = await _firewalled(session, chats)
         stored: list[Any] = []
-        if run_id is not None and live_acc is None and not walled:
+        if run_id is not None and live_said is None and not walled:
             stored = list(
                 (
                     await session.execute(
@@ -210,15 +216,19 @@ async def peek(
     rounds: list[dict[str, Any]] = []
     answer: dict[str, str] | None = None
     source = "calls"
-    if live_acc is not None:
-        rounds, answer = from_live(live_acc)
+    if live_said is not None:
+        rounds, answer = live_said
         source = "live"
     elif stored:
         said, rounds, answer = from_stored(stored)
         asked = asked or said
         source = "saved"
     writing = next((r["live_text"] for r in reversed(rows) if r["live_text"]), None)
-    return _peek_out(turn, first, rows, running, asked, rounds, answer, writing, source)
+    out = _peek_out(turn, first, rows, running, asked, rounds, answer, writing, source)
+    # Where the turn's live stream stands at the moment `live_said` was read, so the sheet
+    # picks it up word by word from there (GET /chat/runs/{run}/stream?after=).
+    out["frames"] = live_frames if source == "live" else None
+    return out
 
 
 def _chat_of(ref: str) -> str:
@@ -293,4 +303,5 @@ def _peek_out(
         "writing": writing,
         "source": source,
         "calls": rows,
+        "frames": None,
     }

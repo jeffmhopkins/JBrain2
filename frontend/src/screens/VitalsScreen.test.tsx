@@ -39,6 +39,7 @@ vi.mock("../api/client", async (importOriginal) => ({
     opsVitalsEvents,
     opsVitalsCalls,
     opsVitalsTurn,
+    chatResume,
     opsVitalsAttribution,
     opsVitalsRangeHistory,
     opsVitalsSpeed,
@@ -82,6 +83,7 @@ const opsVitalsCallTrace = vi.hoisted(() =>
 );
 const opsVitalsCalls = vi.hoisted(() => vi.fn(noCalls));
 const opsVitalsTurn = vi.hoisted(() => vi.fn());
+const chatResume = vi.hoisted(() => vi.fn());
 const seedSpy = vi.hoisted(() => vi.fn());
 const opsReportClientVitals = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -1229,13 +1231,23 @@ describe("every model call", () => {
         {
           reasoning: "Rush hour, so live traffic.",
           text: "",
-          tools: [{ name: "route_time", arg: "Rockledge", result: "24 min", ok: true, ms: 1200 }],
+          tools: [
+            {
+              id: "t1",
+              name: "route_time",
+              arg: "Rockledge",
+              result: "24 min",
+              ok: true,
+              ms: 1200,
+            },
+          ],
         },
       ],
-      answer: { reasoning: "", text: "About 21 minutes via I-95." },
+      answer: { reasoning: "", text: "About **21 minutes** via I-95." },
       writing: null,
       source: "saved",
       calls: [first, last],
+      frames: null,
     });
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
@@ -1246,8 +1258,59 @@ describe("every model call", () => {
     expect(screen.getByText("Rush hour, so live traffic.")).toBeInTheDocument();
     expect(screen.getByText("route_time")).toBeInTheDocument();
     expect(screen.getByText("24 min")).toBeInTheDocument();
-    expect(screen.getByText("About 21 minutes via I-95.")).toBeInTheDocument();
+    // Formatted as the chat formats it, not shown as raw Markdown.
+    expect(screen.getByText("21 minutes").tagName).toBe("STRONG");
     expect(screen.getAllByText(/^call [12] ·/)).toHaveLength(2);
+  });
+
+  it("follows a running turn on its own stream instead of re-reading it", async () => {
+    // The owner, 2026-12-23: the opened card "is kind of blocky and kind of stepping on itself".
+    const bare = { kind: "Chat", subject: "Drive time", caller: "assistant", who: "" };
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ ...bare, card: "turn:r1", turn: "r1", calls: 1 })] }),
+    );
+    opsVitalsTurn.mockClear();
+    opsVitalsTurn.mockResolvedValue({
+      turn: "r1",
+      running: true,
+      activity: "chat",
+      kind: "Chat",
+      subject: "Drive time",
+      ref: "chat:s1",
+      via: "",
+      label: "assistant turn",
+      asked: "How long to Rockledge?",
+      rounds: [{ reasoning: "Rush hour", text: "", tools: [] }],
+      answer: null,
+      writing: "Rush hour",
+      source: "live",
+      calls: [call({ ...bare, task: "agent.turn" })],
+      frames: 7,
+    });
+    let finish: () => void = () => {};
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    chatResume.mockImplementation(async function* () {
+      yield { type: "reasoning_delta", text: ", so live traffic." };
+      yield { type: "tool_call", id: "t1", name: "route_time", arguments: { to: "Rockledge" } };
+      yield { type: "tool_result", tool_call_id: "t1", ok: true, summary: "24 min" };
+      yield { type: "text_delta", text: "About 21 " };
+      yield { type: "text_delta", text: "minutes." };
+      await ended;
+    });
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Chat/ }));
+
+    expect(await screen.findByText("About 21 minutes.")).toBeInTheDocument();
+    expect(chatResume).toHaveBeenCalledWith("r1", 7, expect.any(AbortSignal));
+    expect(screen.getByText("Rush hour, so live traffic.")).toBeInTheDocument();
+    expect(screen.getByText("24 min")).toBeInTheDocument();
+    // The words are in their round once, not again under a "writing now" line.
+    expect(screen.queryByText("writing now")).not.toBeInTheDocument();
+    expect(opsVitalsTurn).toHaveBeenCalledTimes(1);
+    finish();
   });
 
   it("keeps lone calls apart, folding a long run of alike ones under the first", async () => {
