@@ -24,3 +24,5 @@ include(":app")
 include(":boxlink")
 // A test build for the Pixel Watch, carried inside the phone app (docs/plans/WATCH_APP_PLAN.md, wave 0).
 include(":watch-spike")
+// The watch's voice app (docs/plans/WATCH_APP_PLAN.md, W2).
+include(":watch")

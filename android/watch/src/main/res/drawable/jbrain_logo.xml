@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The JBrain logo, frontend/public/favicon.svg without its tile: the complication, the tile and the
+     talk's notification. The talk screen draws the same shape itself, to move it (Logo.kt). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"
+        android:strokeWidth="3.4"
+        android:strokeColor="#7FA7C9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#7FA7C9"
+        android:pathData="M24,32 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 M14.6,9 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M23.6,8 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M4.6,21 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M6.6,29 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M7.6,50 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M12.6,54 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0 M56.3,27 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0 M56.3,37 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0" />
+</vector>

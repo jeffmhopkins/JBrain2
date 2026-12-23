@@ -41,6 +41,15 @@ object WatchLink {
     /** A debug build lets the shell read its files, which is how the answers come back. */
     const val READ_RESULTS = "run-as $PACKAGE cat files/results.txt"
 
+    /** The watch app (android/watch), which pairs itself with a code the phone hands it. */
+    const val WATCH_PACKAGE = "com.jbrain.watch"
+
+    /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run as an
+     * `exec:` service with the contents on its standard input, never on the command line, they land
+     * in a file only the watch app can read (its `HandoverDrop`). For Add a watch (wave 3). */
+    const val HAND_OVER = "content write --uri content://$WATCH_PACKAGE.handover/qr"
+    const val OPEN_WATCH_APP = "am start -n $WATCH_PACKAGE/.MainActivity"
+
     // The watch side is not authenticated on connect, so whatever answers is held to the watch's own cap.
     private const val MAX_VALUE = 200
 

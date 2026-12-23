@@ -39,4 +39,11 @@ class WatchLinkTest {
         val text = "build=2\nself_update=ok\nwifi_ms=1840\nrun-as: package not debuggable\nBAD KEY=x\n"
         assertEquals(mapOf("build" to "2", "self_update" to "ok", "wifi_ms" to "1840"), WatchLink.results(text))
     }
+
+    @Test
+    fun `hands the watch its code through its own provider, not the command line`() {
+        // HandoverDrop in android/watch answers this authority and takes only the qr path.
+        assertEquals("content write --uri content://com.jbrain.watch.handover/qr", WatchLink.HAND_OVER)
+        assertEquals("am start -n com.jbrain.watch/.MainActivity", WatchLink.OPEN_WATCH_APP)
+    }
 }
