@@ -38,6 +38,8 @@ object AddWatch {
         val watchId: String? = null,
         /** Whether the watch holds the right to install its own builds, once it has been tried. */
         val selfUpdate: Boolean? = null,
+        /** The watch's address on the Wi-Fi, as the pairing proved it ([WatchLink.connectTo]). */
+        val host: String? = null,
     ) {
         val step: Step get() = mode.steps[at]
         val count: Int get() = mode.steps.size
@@ -58,10 +60,13 @@ object AddWatch {
             else -> this
         }
 
-        /** Wireless debugging found a watch that still knows this phone: no pairing needed. */
-        fun alreadyPaired(): Walk {
+        /** The six digits paired this phone with the watch at [host]. */
+        fun paired(host: String) = copy(host = host).passed()
+
+        /** Wireless debugging found the watch, still knowing this phone: no pairing needed. */
+        fun alreadyPaired(host: String): Walk {
             val install = mode.steps.indexOf(Step.INSTALL)
-            return copy(at = install, busy = false, fix = null, welcomeBack = false)
+            return copy(at = install, busy = false, fix = null, welcomeBack = false, host = host)
         }
 
         /** The pairing code went out again: a new watch is to be found and its words checked. */
@@ -76,7 +81,7 @@ object AddWatch {
         }
 
         /** Update the watch, from wherever this walk is. */
-        fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId)
+        fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId, host = host)
 
         /** A new watch, from the top. */
         fun startOver() = Walk()
@@ -101,6 +106,7 @@ object AddWatch {
         put("done", walk.done.toString())
         walk.watchId?.let { put("watch", it) }
         walk.selfUpdate?.let { put("self_update", it.toString()) }
+        walk.host?.let { put("host", it) }
     }
 
     fun restore(saved: Map<String, String>): Walk {
@@ -113,6 +119,7 @@ object AddWatch {
             done = done,
             watchId = saved["watch"]?.takeIf { WATCH_ID.matches(it) },
             selfUpdate = saved["self_update"]?.toBooleanStrictOrNull(),
+            host = saved["host"]?.takeIf { HOST.matches(it) },
             welcomeBack = at > 0 && !done,
         )
         return walk.checked()
@@ -120,6 +127,25 @@ object AddWatch {
 
     /** The box's device ids are UUIDs; anything else in the record is not one. */
     private val WATCH_ID = Regex("[0-9a-fA-F-]{1,64}")
+
+    /** An address as mDNS or the owner gives one: v4, v6 or a name. */
+    private val HOST = Regex("[0-9A-Za-z.:%-]{1,253}")
+
+    /** The watch has a build other than the one just put on it. */
+    class WrongVersion(message: String) : Exception(message)
+
+    /** Why the install did not pass, from what it threw. Only a link that failed is the watch out
+     * of reach; the installer's own refusals (`INSTALL_FAILED_…`) come over a working one. */
+    fun installFix(e: Throwable): Fix {
+        val message = e.message.orEmpty()
+        return when {
+            WatchLink.otherSigner(message) -> Fix.OTHER_SIGNER
+            e is WrongVersion || "INSTALL_FAILED_" in message -> Fix.INSTALL_FAILED
+            message.contains("auth", ignoreCase = true) -> Fix.NOT_PAIRED
+            e is java.io.IOException -> Fix.WATCH_UNREACHABLE
+            else -> Fix.INSTALL_FAILED
+        }
+    }
 
     /** Mock D's welcome back: "Steps 1–3 are still done." */
     fun welcome(at: Int): String = when (at) {

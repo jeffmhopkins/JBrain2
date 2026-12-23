@@ -31,6 +31,14 @@ object WatchLink {
         return Endpoint(host, p)
     }
 
+    /** Where to connect, of the wireless-debugging connect services seen on the Wi-Fi ([found], by
+     * host). Any device can advertise one and accept any key, and the pairing code goes where this
+     * points, so: the address the owner typed, else the host the six-digit pairing just proved is the
+     * watch ([paired]); never a service merely seen. Kadb 2.1.1 trusts every TLS peer and keeps the
+     * connection's certificate to itself, so the host is all there is to pin. */
+    fun connectTo(typed: Endpoint?, paired: String?, found: Map<String, Endpoint>): Endpoint? =
+        typed ?: paired?.let { found[it] }
+
     /** The six digits the watch shows under Pair new device. */
     fun validCode(code: String) = code.trim().matches(Regex("\\d{6}"))
 
@@ -56,5 +64,10 @@ object WatchLink {
      * `exec:` service with the contents on its standard input, never on the command line, they land
      * in a file only the watch app can read (its `HandoverDrop`). */
     const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
+    /** A watch added again keeps its old pairing through an install over itself; wiped first, it
+     * joins with the new code instead of opening on the old box key's talk screen. It also takes the
+     * Keystore key, so the old pairing is spent on the watch as well as replaced on the box. */
+    const val CLEAR = "pm clear $PACKAGE"
+
     const val OPEN_WATCH_APP = "am start -n $PACKAGE/.MainActivity"
 }

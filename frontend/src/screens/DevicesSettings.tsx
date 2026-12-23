@@ -31,6 +31,9 @@ declare global {
     __jbrainAddWatch?: (() => void) | undefined;
     /** The same, as an app from before Add a watch names it: its watch test screen. */
     __jbrainWatchTest?: (() => void) | undefined;
+    /** Set by an app that can open the walkthrough on Update the watch, the watch's own pointer
+     *  for a build it may not install itself. */
+    __jbrainUpdateWatch?: (() => void) | undefined;
   }
 }
 
@@ -42,6 +45,7 @@ function AddWatch() {
       ? undefined
       : (window.__jbrainAddWatch ?? window.__jbrainWatchTest);
   if (typeof open !== "function") return null;
+  const update = window.__jbrainUpdateWatch;
   return (
     <div className="devices-app">
       <div className="devices-row-main">
@@ -50,6 +54,11 @@ function AddWatch() {
           Put jerv on your Pixel Watch and pair it, step by step, or update it.
         </p>
       </div>
+      {typeof update === "function" && (
+        <button type="button" className="devices-app-get" onClick={() => update()}>
+          Update the watch
+        </button>
+      )}
       <button type="button" className="devices-app-get" onClick={() => open()}>
         Open
       </button>

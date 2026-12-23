@@ -72,19 +72,26 @@ the walk, `AddWatchActivity` does it), each checked where the phone can see it, 
 so it resumes where it stopped:
 
 1. Developer options on the watch (Build number seven times).
-2. ADB debugging and Wireless debugging; the phone checks it is on Wi-Fi and finds the watch there by mDNS. A watch that
-   still knows this phone skips the pairing.
-3. Pair with the six-digit code (Kadb, the ports found by themselves; an address can be typed when they aren't).
+2. ADB debugging and Wireless debugging; the phone checks it is on Wi-Fi and finds the watch there by mDNS. The watch
+   this phone paired with before (or the address the owner typed), still knowing it, skips the pairing; any other
+   device's answer does not.
+3. Pair with the six-digit code (Kadb, the ports found by themselves; an address can be typed when they aren't). From
+   then on the phone dials only that host (`WatchLink.connectTo`), or the typed address: anything on the Wi-Fi can
+   advertise `_adb-tls-connect` and take any key, and Kadb 2.1.1 trusts every TLS peer without exposing its certificate.
 4. Install: the box's signed watch build, fetched over the phone's own key, installed over wireless debugging, the
    right to install its own updates granted (`appops`) and read back, and the installed version checked.
-5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), hands it to the watch app
-   (`WatchHandOver`, on standard input into its `HandoverDrop`), the owner taps Join on the watch, and the phone waits
-   for it in Settings → Devices's list.
+5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), wipes the watch app
+   (`pm clear`, so a watch added again does not keep its old pairing), hands the code to it (`WatchHandOver`, on
+   standard input into its `HandoverDrop`), and both show the same four-character check of it
+   (`Enrollment.handoverCheck`); the owner taps Join on the watch if they match, and the phone waits for it in
+   Settings → Devices's list.
 6. Check the words: the box's six words beside the watch's own; They match confirms it.
-7. Say hello: passes once the box has heard from the watch.
+7. Say hello: passes once the box has heard from the watch since it was confirmed (`last_seen_at` past `confirmed_at`).
 
-When it is done it offers **Update the watch**: wireless debugging on again, then the newest build installed over the
-old one. That is how a watch that will not install its own builds is updated after each Ops → Update.
+**Update the watch** (Settings → Devices, and the walk's Done screen): wireless debugging on again, then the newest
+build installed over the old one. That is how a watch that will not install its own builds is updated after each Ops →
+Update. Only this app opens it so: the activity is exported for the launcher's shortcut, so update mode needs a
+per-process token, and touches through an overlay are dropped.
 
 Kadb pairs with SPAKE2 from `spake2-java` (GPL-3.0), which is only on JitPack; `settings.gradle.kts` lets that one
 module, and nothing else, come from there. Kadb also brings BouncyCastle, about 3 MB on the phone app. The phone keeps
@@ -114,15 +121,17 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
   network screen. The local-network and mic permissions are asked for on the watch.
 - **Pairing.** The watch has no camera. The phone app's Add a watch runs `content write --uri content://com.jbrain.watch.handover/qr`
   over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`), and `HandoverDrop`, which takes writes from the debugging shell alone,
-  puts them in the app's private files (gone after the box's five-minute window). The watch then checks them against the
+  puts them in the app's private files (gone after the box's five-minute window). A code handed over comes before any
+  pairing the watch already has, which joining forgets. The watch then checks them against the
   owner CA, makes its own P-384 key, one that signs only while the watch is unlocked, enrolls exactly as a phone does
   over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. It refuses to join without a screen lock,
   and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
 
 - **Updates.** When its screen opens the watch asks the box for a newer build (`SelfUpdate`, `WatchUpdater`), at most
-  daily once nothing is new. With the install right Add a watch granted, the talk screen offers *Update ready*, and a
+  daily once the box has answered that nothing is new. With the install right Add a watch granted, the talk screen offers *Update ready*, and a
   tap streams the build into Android's installer, which asks the owner; Android takes it only signed by the same key.
-  Without the right it says to update from the phone (Add a watch → Update the watch).
+  Without the right it says to update from the phone (Settings → Devices → Update the watch). A tap on a failed update
+  after the app restarted asks the box again.
 
 Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, whether Wear OS lets the
 watch install its own build (plan W0), the installer's prompt on a watch, and how the endpointer's

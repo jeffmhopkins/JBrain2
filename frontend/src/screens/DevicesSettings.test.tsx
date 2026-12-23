@@ -562,6 +562,25 @@ describe("the Android app", () => {
     }
   });
 
+  it("opens Update the watch, the watch's own words, where the app offers it", async () => {
+    const open = vi.fn();
+    const update = vi.fn();
+    window.__jbrainAddWatch = open;
+    window.__jbrainUpdateWatch = update;
+    try {
+      fakeBox({ app: { version: 7, size: 1 } });
+      inApp(7);
+      render(<DevicesSettings />);
+      await screen.findByText("Add a watch");
+      fireEvent.click(screen.getByRole("button", { name: "Update the watch" }));
+      expect(update).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      window.__jbrainAddWatch = undefined;
+      window.__jbrainUpdateWatch = undefined;
+    }
+  });
+
   it("opens an older app's watch test under the new name", async () => {
     const open = vi.fn();
     window.__jbrainWatchTest = open;

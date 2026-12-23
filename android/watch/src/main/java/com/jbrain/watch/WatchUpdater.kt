@@ -23,18 +23,22 @@ object WatchUpdater {
      * (the box out of reach, or the watch locked, when its key signs nothing). */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
+        if (!SelfUpdate.due(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST, 0), System.currentTimeMillis())) return
+        check(app)
+    }
+
+    private fun check(app: Context) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (!SelfUpdate.due(prefs.getLong(LAST, 0), now)) return
         thread(name = "update-check") {
             runCatching {
                 val answer = WatchBox.of(app).call("GET", SelfUpdate.OFFERED)
                 val found = SelfUpdate.offered(answer.status, answer.body)
                 offered = found
                 val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())
-                // Only an answer with nothing new waits a day: one on offer is asked again at each
-                // opening until it is in, so it is never forgotten by a restarted app.
-                if (next == SelfUpdate.Shown.None) prefs.edit().putLong(LAST, now).apply()
+                // Only the box saying there is nothing new waits a day: a refusal (a watch not yet let
+                // in, say) is asked again at the next opening, and so is one on offer until it is in.
+                if (SelfUpdate.settled(answer.status, next)) prefs.edit().putLong(LAST, now).apply()
                 SelfUpdate.show(next)
             }
         }
@@ -43,7 +47,9 @@ object WatchUpdater {
     /** The owner tapped the update: the build streamed into a session, which Android then shows them. */
     fun install(context: Context) {
         val app = context.applicationContext
-        val build = offered ?: return
+        // The installer's answer can come to a restarted app, which has forgotten the build: a tap on
+        // its Failed asks the box again, and the owner taps the offer that comes back.
+        val build = offered ?: return check(app)
         if (!app.packageManager.canRequestPackageInstalls()) return SelfUpdate.show(SelfUpdate.Shown.FromPhone(build.version))
         SelfUpdate.show(SelfUpdate.Shown.Getting)
         thread(name = "update") {

@@ -19,6 +19,21 @@ class SelfUpdateTest {
     }
 
     @Test
+    fun `points at a button the phone's Settings, Devices really has`() {
+        // A contract with the box's page (frontend DevicesSettings.tsx), which the app opens on it.
+        val page = java.io.File("../../frontend/src/screens/DevicesSettings.tsx").readText()
+        assertTrue(page.contains(Regex(">\\s*Update the watch\\s*<")))
+    }
+
+    @Test
+    fun `waits a day only once the box has said there is nothing new`() {
+        assertTrue(SelfUpdate.settled(200, Shown.None))
+        // A watch the box will not answer yet (not let in) asks again at the next opening.
+        assertFalse(SelfUpdate.settled(403, Shown.None))
+        assertFalse(SelfUpdate.settled(200, Shown.Ready(Offered(2, 1))))
+    }
+
+    @Test
     fun `reads only a build the box really offers`() {
         assertEquals(Offered(42, 9_000_000), SelfUpdate.offered(200, """{"version": 42, "size": 9000000}"""))
         assertNull(SelfUpdate.offered(200, "null"))
@@ -43,7 +58,7 @@ class SelfUpdateTest {
         assertNull(SelfUpdate.line(Shown.None))
         assertEquals(true, SelfUpdate.line(Shown.Ready(Offered(2, 1)))?.second)
         assertEquals(false, SelfUpdate.line(Shown.FromPhone(2))?.second)
-        assertTrue(SelfUpdate.line(Shown.FromPhone(2))!!.first.contains("Update the watch"))
+        assertTrue(SelfUpdate.line(Shown.FromPhone(2))!!.first.contains("Settings → Devices → Update the watch"))
         assertEquals(false, SelfUpdate.line(Shown.Getting)?.second)
         assertEquals(true, SelfUpdate.line(Shown.Failed)?.second)
     }

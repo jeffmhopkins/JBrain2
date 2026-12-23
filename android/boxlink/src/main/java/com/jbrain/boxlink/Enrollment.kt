@@ -110,6 +110,13 @@ object Enrollment {
         return digest.take(WORD_COUNT).map { WORDS[it.toInt() and 0xff] }
     }
 
+    /** Four characters both ends of a hand-over show (the phone's Add a watch, the watch's Join
+     * screen), so the owner sees the code reached this watch and not some other device on the
+     * Wi-Fi before tapping Join. Of the QR's contents as the watch reads them: trimmed. */
+    fun handoverCheck(qrText: String): String =
+        MessageDigest.getInstance("SHA-256").digest(qrText.trim().toByteArray())
+            .take(2).joinToString("") { "%02X".format(it.toInt() and 0xff) }
+
     /** The certificate's key as the QR names it: base64 of the SHA-256 of its public key's DER. */
     fun pin(cert: X509Certificate): String =
         Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded))

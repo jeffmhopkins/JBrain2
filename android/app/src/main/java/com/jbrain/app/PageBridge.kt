@@ -12,14 +12,15 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, and open Add a watch.
+ * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, and open Add a watch or Update the watch.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
     private val host: Host,
     private val creature: (String) -> Unit,
     private val trackLocation: () -> Unit,
-    private val addWatch: () -> Unit,
+    /** Add a watch, or with `true` Update the watch. */
+    private val addWatch: (update: Boolean) -> Unit,
 ) {
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
@@ -104,7 +105,8 @@ class PageBridge(
                 }
             }
             "location" -> trackLocation()
-            "watch" -> addWatch()
+            "watch" -> addWatch(false)
+            "watch_update" -> addWatch(true)
             "unsaved" -> {
                 reset()
                 host.saved(false, name, keep)
@@ -201,6 +203,7 @@ class PageBridge(
               };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
+              window.__jbrainUpdateWatch = () => tell({ do: "watch_update" });
               let last = Promise.resolve();
               window.__jbrainSave = (url, name, type, unnamed) => {
                 if (unnamed && named.url === url) name = named.name;

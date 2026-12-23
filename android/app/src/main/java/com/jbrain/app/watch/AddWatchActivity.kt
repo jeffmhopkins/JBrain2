@@ -13,6 +13,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -34,8 +35,11 @@ import com.jbrain.app.Trail
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.watch.AddWatch.Fix
 import com.jbrain.app.watch.AddWatch.Step
+import com.jbrain.boxlink.Enrollment
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
@@ -46,8 +50,9 @@ import okio.Path.Companion.toPath
  * step fails, the button then Try again. [AddWatch] is the walk; this does each step's work over
  * wireless debugging (Kadb, the watch found on the Wi-Fi by mDNS) and the box (the watch build, the
  * pairing code, Settings → Devices's list), and keeps where it stopped. Every step also goes to the
- * app's trail, so whoever is debugging sees it on the box. Opened with [UPDATE] it is "Update the
- * watch": wireless debugging, and the newest build from the box installed over the old one. */
+ * app's trail, so whoever is debugging sees it on the box. Opened by [open] with `update` (Settings →
+ * Devices's Update the watch, or Done's button) it is "Update the watch": wireless debugging, and the
+ * newest build from the box installed over the old one. */
 class AddWatchActivity : Activity() {
     private val work = Executors.newSingleThreadExecutor { Thread(it, "watch").apply { isDaemon = true } }
     private val trail by lazy { Trail.of(this) }
@@ -69,7 +74,9 @@ class AddWatchActivity : Activity() {
     @Volatile private var typedAt: WatchLink.Endpoint? = null
 
     @Volatile private var pairAt: WatchLink.Endpoint? = null
-    @Volatile private var connectAt: WatchLink.Endpoint? = null
+
+    /** Every connect service seen, by host: which one is the watch is [WatchLink.connectTo]'s call. */
+    private val found = ConcurrentHashMap<String, WatchLink.Endpoint>()
     private var words: List<String>? = null
     private var progress: Pair<Int, String>? = null
 
@@ -84,12 +91,16 @@ class AddWatchActivity : Activity() {
         // The adb key stays in this app and outlives a restart, so the watch is paired only once.
         KadbCert.configure(OkioFilePrivateKeyStore(File(noBackupFilesDir, "watch-adb-key.pem").absolutePath.toPath()))
         walk = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
-        if (intent.getBooleanExtra(UPDATE, false)) walk = walk.toUpdate()
+        // Exported for the launcher's shortcut, so any app may open this; only this app's own
+        // Settings → Devices knows the token that opens it on Update the watch.
+        if (intent.getStringExtra(UPDATE) == opener) walk = walk.toUpdate()
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
         }
         setContentView(ScrollView(this).apply {
+            // An app drawn over this one could otherwise steer the owner's taps on Pair and Send the code.
+            filterTouchesWhenObscured = true
             setBackgroundColor(getColor(R.color.bg))
             isFillViewport = true
             addView(column)
@@ -108,6 +119,7 @@ class AddWatchActivity : Activity() {
     }
 
     override fun onDestroy() {
+        gone = true
         looking.forEach { runCatching { nsd.stopServiceDiscovery(it) } }
         work.shutdownNow()
         super.onDestroy()
@@ -167,21 +179,41 @@ class AddWatchActivity : Activity() {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
-    /** The same Wi-Fi, and the watch seen on it; a watch that still knows this phone needs no pairing. */
+    /** The same Wi-Fi, and the watch seen on it. One that still knows this phone needs no pairing, but
+     * only the watch this phone paired with before (or the address the owner typed) is asked: any
+     * device on the Wi-Fi can say yes to `echo ok`. */
     private fun wireless(asOf: Int) {
         if (!onWifi()) return settle(asOf) { it.failed(Fix.NOT_ON_WIFI) }
-        typed()?.let { connectAt = connectAt ?: it }
-        if (!hasLocalNetwork() && connectAt == null && pairAt == null) return settle(asOf) { it.failed(Fix.NO_LOCAL_NETWORK) }
+        val typed = typed()
+        if (!hasLocalNetwork() && typed == null && pairAt == null) return settle(asOf) { it.failed(Fix.NO_LOCAL_NETWORK) }
+        val pinned = walk.host
         val until = System.currentTimeMillis() + FIND_MS
-        while (connectAt == null && pairAt == null && System.currentTimeMillis() < until) Thread.sleep(POLL_MS)
-        val at = connectAt
-        if (at == null && pairAt == null) return settle(asOf) { it.failed(Fix.WATCH_NOT_FOUND) }
+        // A watch paired before is waited for by its own host, so another device seen first does not
+        // send the owner to pair again for nothing.
+        fun settled() = WatchLink.connectTo(typed, pinned, found) != null || pinned == null && (found.isNotEmpty() || pairAt != null)
+        while (!settled() && System.currentTimeMillis() < until) Thread.sleep(POLL_MS)
+        if (typed == null && found.isEmpty() && pairAt == null) return settle(asOf) { it.failed(Fix.WATCH_NOT_FOUND) }
+        val at = WatchLink.connectTo(typed, pinned, found)
         val known = at != null && runCatching {
             Kadb.create(at.host, at.port, QUICK_MS, QUICK_MS).use { it.shell("echo ok").output.trim() == "ok" }
         }.getOrDefault(false)
         trail.note("watch.found", "paired" to known)
-        settle(asOf) { if (known) it.alreadyPaired() else it.passed() }
+        settle(asOf) { if (known && at != null) it.alreadyPaired(at.host) else it.passed() }
     }
+
+    /** The watch's connect address, fixed for the whole step so a service that turns up meanwhile
+     * changes nothing; waits a little for mDNS to see the paired host's. */
+    private fun connect(): WatchLink.Endpoint? {
+        val until = System.currentTimeMillis() + FIND_MS
+        while (true) {
+            WatchLink.connectTo(typed(), walk.host, found)?.let { return it }
+            if (System.currentTimeMillis() >= until) return null
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    /** Nowhere to connect: not seen yet, or no pairing that says which device is the watch. */
+    private fun notFound() = if (walk.host == null && typed() == null) Fix.NOT_PAIRED else Fix.WATCH_NOT_FOUND
 
     private fun pair(asOf: Int) {
         val digits = code.text.toString().trim()
@@ -190,14 +222,16 @@ class AddWatchActivity : Activity() {
         work.execute {
             val paired = runCatching { runBlocking { Kadb.pair(at.host, at.port, digits) } }
                 .onFailure { trail.failed("watch.pair_failed", it) }.isSuccess
-            settle(asOf) { if (paired) it.passed() else it.failed(Fix.PAIR_FAILED) }
+            settle(asOf) { if (paired) it.paired(at.host) else it.failed(Fix.PAIR_FAILED) }
             runOnUiThread { code.text.clear() }
         }
     }
 
-    private fun show(asOf: Int, text: Int, percent: Int = -1) = runOnUiThread {
+    private fun show(asOf: Int, text: Int, percent: Int = -1) = show(asOf, getString(text), percent)
+
+    private fun show(asOf: Int, text: String, percent: Int = -1) = runOnUiThread {
         if (asOf == turn) {
-            progress = percent to getString(text)
+            progress = percent to text
             draw()
         }
     }
@@ -205,7 +239,7 @@ class AddWatchActivity : Activity() {
     /** The newest signed watch app from the box, onto the watch over wireless debugging, then the right
      * to install its own builds (appops), which is how it updates itself from then on. */
     private fun install(asOf: Int) {
-        val at = connectAt ?: typed() ?: return settle(asOf) { it.failed(Fix.WATCH_NOT_FOUND) }
+        val at = connect() ?: return settle(asOf) { it.failed(notFound()) }
         show(asOf, R.string.watch_install_getting, 0)
         val offered = try {
             link.send("GET", BoxAnswers.OFFERED).use { if (it.status == 200) BoxAnswers.offered(it.body.readNBytes(MAX_JSON).decodeToString()) else null }
@@ -250,7 +284,7 @@ class AddWatchActivity : Activity() {
                 }
                 show(asOf, R.string.watch_install_putting, 90)
                 val version = WatchLink.version(watch.shell(WatchLink.ASK_VERSION).output)
-                if (version != offered.version) throw IOException("the watch has version $version, not ${offered.version}")
+                if (version != offered.version) throw AddWatch.WrongVersion("the watch has version $version, not ${offered.version}")
                 watch.shell(WatchLink.GRANT_INSTALL)
                 WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
             }
@@ -258,14 +292,8 @@ class AddWatchActivity : Activity() {
             settle(asOf) { it.installed(granted) }
         } catch (e: Exception) {
             trail.failed("watch.install_failed", e)
-            val fix = when {
-                WatchLink.otherSigner(e.message) -> Fix.OTHER_SIGNER
-                e.message.orEmpty().contains("auth", ignoreCase = true) -> Fix.NOT_PAIRED
-                e is IOException || e is java.net.SocketTimeoutException -> Fix.WATCH_UNREACHABLE
-                else -> Fix.INSTALL_FAILED
-            }
             failure = e.message.orEmpty().take(80)
-            settle(asOf) { it.failed(fix) }
+            settle(asOf) { it.failed(AddWatch.installFix(e)) }
         } finally {
             apk.delete()
         }
@@ -273,10 +301,11 @@ class AddWatchActivity : Activity() {
 
     @Volatile private var failure = ""
 
-    /** A fresh pairing code from the box, handed to the watch app, then Settings → Devices watched for
-     * the watch that joins with it. */
+    /** A fresh pairing code from the box, handed to the watch app (wiped first, so a watch added again
+     * joins rather than keeping its old pairing), then Settings → Devices watched for the watch that
+     * joins with it. */
     private fun join(asOf: Int) {
-        val at = connectAt ?: typed() ?: return settle(asOf) { it.failed(Fix.WATCH_NOT_FOUND) }
+        val at = connect() ?: return settle(asOf) { it.failed(notFound()) }
         val before = try {
             devices()?.map { it.id }?.toSet() ?: return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         } catch (e: IOException) {
@@ -294,13 +323,19 @@ class AddWatchActivity : Activity() {
             return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         }
         try {
-            Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { WatchHandOver.handOver(it, qr) }
+            Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+                watch.shell(WatchLink.CLEAR)
+                // Clearing the app's data may take its ops with its permissions: the right to update
+                // itself is given back, as the install gave it.
+                watch.shell(WatchLink.GRANT_INSTALL)
+                WatchHandOver.handOver(watch, qr)
+            }
         } catch (e: Exception) {
             trail.failed("watch.handover_failed", e)
             return settle(asOf) { it.failed(Fix.WATCH_UNREACHABLE) }
         }
         trail.note("watch.code_handed_over")
-        show(asOf, R.string.watch_join_waiting)
+        show(asOf, getString(R.string.watch_join_waiting, Enrollment.handoverCheck(qr)))
         val until = System.currentTimeMillis() + JOIN_MS
         while (System.currentTimeMillis() < until && asOf == turn) {
             Thread.sleep(JOIN_POLL_MS)
@@ -343,7 +378,7 @@ class AddWatchActivity : Activity() {
     /** The box has had the watch over the owner site: it is talking to the box on its own. */
     private fun hello(asOf: Int) {
         val id = walk.watchId ?: return settle(asOf) { it.checked() }
-        val seen = runCatching { devices() }.getOrNull()?.firstOrNull { it.id == id }?.seen == true
+        val seen = runCatching { devices() }.getOrNull()?.firstOrNull { it.id == id }?.heardSinceConfirmed == true
         settle(asOf) { if (seen) it.passed() else it.failed(Fix.NOT_HEARD) }
     }
 
@@ -351,11 +386,16 @@ class AddWatchActivity : Activity() {
 
     // ---- Finding the watch ----
 
+    @Volatile private var gone = false
+    private val main by lazy { Handler(mainLooper) }
+    private val toResolve = ArrayDeque<Pair<NsdServiceInfo, String>>()
+    private var resolving = false
+
     /** The watch announces both services on the Wi-Fi while its Wireless debugging screen is open. */
     private fun look() {
         listOf(WatchLink.PAIRING_SERVICE, WatchLink.CONNECT_SERVICE).forEach { type ->
             val listener = object : NsdManager.DiscoveryListener {
-                override fun onServiceFound(info: NsdServiceInfo) = resolve(info, type)
+                override fun onServiceFound(info: NsdServiceInfo) = queue(info, type)
                 override fun onServiceLost(info: NsdServiceInfo) = Unit
                 override fun onDiscoveryStarted(serviceType: String) = Unit
                 override fun onDiscoveryStopped(serviceType: String) = Unit
@@ -368,15 +408,46 @@ class AddWatchActivity : Activity() {
         }
     }
 
+    /** API 33's NsdManager resolves one service at a time and refuses a second meanwhile, and the
+     * watch announces two at once: so they wait their turn. */
+    private fun queue(info: NsdServiceInfo, type: String) {
+        synchronized(toResolve) {
+            toResolve.addLast(info to type)
+            if (resolving) return
+            resolving = true
+        }
+        next()
+    }
+
+    private fun next() {
+        val (info, type) = synchronized(toResolve) {
+            toResolve.removeFirstOrNull() ?: run {
+                resolving = false
+                return
+            }
+        }
+        if (gone) return
+        resolve(info, type)
+    }
+
     @Suppress("DEPRECATION") // its replacement starts at API 34, and this app starts at 33
     private fun resolve(info: NsdServiceInfo, type: String) {
         nsd.resolveService(info, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceResolved(found: NsdServiceInfo) {
+            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                // Another app's resolve can hold the one slot too: this one goes back in line.
+                if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE) {
+                    main.postDelayed({ queue(info, type) }, RESOLVE_AGAIN_MS)
+                }
+                next()
+            }
+
+            override fun onServiceResolved(resolved: NsdServiceInfo) {
                 // A link-local v6 address loses its scope here and would not connect; the v4 one does.
-                val host = (found.host as? java.net.Inet4Address)?.hostAddress ?: return
-                val at = WatchLink.Endpoint(host, found.port)
-                if (type == WatchLink.PAIRING_SERVICE) pairAt = at else connectAt = at
+                (resolved.host as? java.net.Inet4Address)?.hostAddress?.let { host ->
+                    val at = WatchLink.Endpoint(host, resolved.port)
+                    if (type == WatchLink.PAIRING_SERVICE) pairAt = at else found[host] = at
+                }
+                next()
             }
         })
     }
@@ -445,7 +516,7 @@ class AddWatchActivity : Activity() {
                 column.addView(detach(code), spaced(8))
                 if (walk.fix == Fix.PAIRING_NOT_FOUND || pairAt == null && walk.fix != null) column.addView(detach(pairAddress), spaced(4))
             }
-            Step.WIRELESS, Step.INSTALL ->
+            Step.WIRELESS, Step.INSTALL, Step.JOIN ->
                 if (walk.fix == Fix.WATCH_NOT_FOUND || walk.fix == Fix.NO_LOCAL_NETWORK) column.addView(detach(address), spaced(4))
             Step.WORDS -> {
                 val shownWords = words
@@ -610,11 +681,15 @@ class AddWatchActivity : Activity() {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
     companion object {
-        /** Opens on "Update the watch" rather than where the walk stopped. */
-        const val UPDATE = "com.jbrain.app.watch.UPDATE"
+        /** Opens on "Update the watch" rather than where the walk stopped, given [opener]. */
+        private const val UPDATE = "com.jbrain.app.watch.UPDATE"
+
+        /** Known to this process alone, so no other app can choose which walk opens. */
+        private val opener = UUID.randomUUID().toString()
 
         private const val LOCAL = 1
         private const val FIND_MS = 10_000L
+        private const val RESOLVE_AGAIN_MS = 500L
         private const val POLL_MS = 250L
         private const val QUICK_MS = 5_000
         private const val CONNECT_MS = 10_000
@@ -626,7 +701,8 @@ class AddWatchActivity : Activity() {
         private const val MAX_JSON = 4096
 
         fun open(context: Context, update: Boolean = false) {
-            val intent = Intent(context, AddWatchActivity::class.java).putExtra(UPDATE, update)
+            val intent = Intent(context, AddWatchActivity::class.java)
+            if (update) intent.putExtra(UPDATE, opener)
             if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }

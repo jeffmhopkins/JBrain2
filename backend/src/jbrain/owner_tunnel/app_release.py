@@ -5,7 +5,10 @@ every update, once it has made the signing key.
 Two builds, one key: the phone app (`PHONE`) and the watch app (`WATCH`,
 docs/plans/WATCH_APP_PLAN.md W3). The watch's is signed with the phone app's key, so there is one
 key to keep and one identity that can update either; each is fetched, kept and offered apart, so a
-watch build that fails to sign never holds back the phone's."""
+watch build that fails to sign never holds back the phone's. Sharing a signer makes the two apps
+one trust domain to Android: a signature-level permission, a `sharedUserId` or a `knownSigners`
+entry added to either manifest would let one reach into the other, so none may be added between
+them without that being the point of the change."""
 
 import hashlib
 import json

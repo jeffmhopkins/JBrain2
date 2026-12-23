@@ -97,6 +97,9 @@ class DeviceOut(BaseModel):
     last_ingress: str | None
     revoked: bool
     confirmed: bool
+    # The box's own clock, so the watch walk's hello compares it with `last_seen_at`: a
+    # pending device's requests stamp that too, so only one after this is the device let in.
+    confirmed_at: datetime | None
     # Waited past CONFIRM_WITHIN: it can no longer be let in, only scanned again.
     lapsed: bool
     # The key as words, to compare with the phone's own before confirming it.
@@ -112,6 +115,7 @@ class DeviceOut(BaseModel):
             last_ingress=d.last_ingress,
             revoked=d.revoked_at is not None,
             confirmed=d.confirmed,
+            confirmed_at=d.confirmed_at,
             lapsed=d.lapsed,
             words=list(enrollment.fingerprint(d.key_hash, d.id)),
         )

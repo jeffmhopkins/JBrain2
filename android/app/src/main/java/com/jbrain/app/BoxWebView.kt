@@ -163,7 +163,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
     private var sentToSettings = false
 
     // Settings → Devices opens it too: some launchers never show the icon's shortcut.
-    private fun openAddWatch() = com.jbrain.app.watch.AddWatchActivity.open(web.context)
+    private fun openAddWatch(update: Boolean) = com.jbrain.app.watch.AddWatchActivity.open(web.context, update)
 
     private fun askToTrack() {
         val where = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)

@@ -604,8 +604,10 @@ def test_the_owner_confirms_a_phone_and_it_gets_in(
     _as_owner(client, repo)
     (listed,) = client.get("/api/owner-devices").json()
     assert listed["confirmed"] is False
+    assert listed["confirmed_at"] is None
     assert listed["words"] == list(enrollment.fingerprint(PHONE, did))
     assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 204
+    assert client.get("/api/owner-devices").json()[0]["confirmed_at"] is not None
     assert phones.ctxs[-1].principal_kind == "owner"
     # Once only, and never a revoked or unknown phone.
     assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 404

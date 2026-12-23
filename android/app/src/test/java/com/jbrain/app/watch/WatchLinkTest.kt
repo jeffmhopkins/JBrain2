@@ -65,9 +65,22 @@ class WatchLinkTest {
     }
 
     @Test
-    fun `hands the watch its code through its own provider, not the command line`() {
-        // HandoverDrop in android/watch answers this authority and takes only the qr path.
-        assertEquals("content write --uri content://com.jbrain.watch.handover/qr", WatchLink.HAND_OVER)
-        assertEquals("am start -n com.jbrain.watch/.MainActivity", WatchLink.OPEN_WATCH_APP)
+    fun `connects only where the owner typed or the pairing proved the watch is`() {
+        val watch = WatchLink.Endpoint("192.168.1.20", 41000)
+        val other = WatchLink.Endpoint("192.168.1.66", 5555)
+        val found = mapOf(watch.host to watch, other.host to other)
+        // Seen on the Wi-Fi is not paired: nothing to dial until one of the two is known.
+        assertNull(WatchLink.connectTo(null, null, found))
+        assertEquals(watch, WatchLink.connectTo(null, watch.host, found))
+        assertNull(WatchLink.connectTo(null, "192.168.1.21", found))
+        // The owner's own typing wins over whatever the Wi-Fi says.
+        val typed = WatchLink.Endpoint("192.168.1.20", 37155)
+        assertEquals(typed, WatchLink.connectTo(typed, watch.host, found))
+        assertEquals(typed, WatchLink.connectTo(typed, null, emptyMap()))
+    }
+
+    @Test
+    fun `wipes only the watch app before a new pairing`() {
+        assertEquals("pm clear com.jbrain.watch", WatchLink.CLEAR)
     }
 }

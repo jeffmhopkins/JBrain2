@@ -1,5 +1,7 @@
 package com.jbrain.app.watch
 
+import java.time.Instant
+import java.time.OffsetDateTime
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,9 +26,16 @@ object BoxAnswers {
         val confirmed: Boolean,
         val revoked: Boolean,
         val lapsed: Boolean,
-        /** The box has had a request from it over the owner site. */
-        val seen: Boolean,
-    )
+        /** The box's last request from it over the owner site, and when the owner let it in: both
+         * on the box's own clock. */
+        val seenAt: Instant?,
+        val confirmedAt: Instant?,
+    ) {
+        /** Heard from since it was let in. A waiting device's own requests stamp [seenAt] too, so
+         * any stamp at all would pass before the watch has talked as a confirmed one. */
+        val heardSinceConfirmed: Boolean
+            get() = seenAt != null && confirmedAt != null && seenAt.isAfter(confirmedAt)
+    }
 
     /** Null for "no build yet" (the box's `null`) and for anything unreadable. */
     fun offered(body: String): Offered? = runCatching {
@@ -51,7 +60,8 @@ object BoxAnswers {
                 confirmed = d.optBoolean("confirmed"),
                 revoked = d.optBoolean("revoked"),
                 lapsed = d.optBoolean("lapsed"),
-                seen = !d.isNull("last_seen_at") && d.has("last_seen_at"),
+                seenAt = instant(d, "last_seen_at"),
+                confirmedAt = instant(d, "confirmed_at"),
             )
         }
     }.getOrDefault(emptyList())
@@ -60,6 +70,9 @@ object BoxAnswers {
      * removed. Two at once is not this watch alone, so neither is offered for confirming. */
     fun joined(devices: List<Device>, before: Set<String>): Device? =
         devices.filter { it.id !in before && !it.revoked && !it.confirmed && !it.lapsed }.singleOrNull()
+
+    private fun instant(o: JSONObject, key: String): Instant? =
+        if (o.isNull(key)) null else runCatching { OffsetDateTime.parse(o.getString(key)).toInstant() }.getOrNull()
 
     private const val MAX_QR = 8 * 1024
 }

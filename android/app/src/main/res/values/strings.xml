@@ -116,7 +116,7 @@
     <string name="watch_join_title">Join the box</string>
     <string name="watch_join_body">Tap Send the code. The jerv app opens on the watch: tap Join there. The watch joins only on home Wi-Fi.</string>
     <string name="watch_join_button">Send the code</string>
-    <string name="watch_join_waiting">Waiting for the watch to join. On the watch, tap Join.</string>
+    <string name="watch_join_waiting">The watch should show the check %1$s. If it shows that, tap Join on the watch; if it shows anything else or nothing, don\'t: tap Back and start again. Waiting for the watch to join…</string>
     <string name="watch_menu_join_title">Join your box</string>
     <string name="watch_menu_join">Join</string>
 
@@ -134,8 +134,8 @@
     <string name="watch_updated_title">The watch is up to date</string>
     <string name="watch_updated_ok">The newest watch app from your box is on the watch.</string>
     <string name="watch_done_self">It updates itself from the box from now on: after an Ops → Update, tap Install on the watch when it asks. You can turn Wireless debugging off now.</string>
-    <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update come back here and tap Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
-    <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise come back here and tap Update the watch.</string>
+    <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update open Settings → Devices → Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
+    <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise open Settings → Devices → Update the watch.</string>
     <string name="watch_done_update">Update the watch</string>
     <string name="watch_done_again">Add another</string>
 

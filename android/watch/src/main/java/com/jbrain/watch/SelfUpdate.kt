@@ -35,6 +35,9 @@ object SelfUpdate {
         }.getOrNull()
     }
 
+    /** A check that need not be made again for a day: the box answered, with nothing new. */
+    fun settled(status: Int, next: Shown) = status == 200 && next == Shown.None
+
     /** What the watch can do about the build on offer. */
     fun next(offered: Offered?, installed: Int, canInstall: Boolean): Shown = when {
         offered == null || offered.version <= installed -> Shown.None
@@ -64,7 +67,7 @@ object SelfUpdate {
     fun line(s: Shown): Pair<String, Boolean>? = when (s) {
         Shown.None -> null
         is Shown.Ready -> "Update ready · tap to install" to true
-        is Shown.FromPhone -> "New version on your box. Update it from the phone: Add a watch → Update the watch." to false
+        is Shown.FromPhone -> "New version on your box. Update it from the phone: Settings → Devices → Update the watch." to false
         Shown.Getting -> "Getting the update…" to false
         Shown.Failed -> "The update didn't install. Tap to try again." to true
     }

@@ -69,11 +69,19 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   appops, checked by `appops get` and the installed version; send the code, the phone asking
   `/enroll/show` as the owner and handing `qr_text` over with `WatchHandOver`, then watching Settings →
   Devices for the watch that joins; check the words and confirm it; say hello, checked by the box having
-  heard from the watch), each with a plain fix, kept and resumed with a welcome back (`AddWatch`). When
-  done it offers **Update the watch** over wireless debugging (wireless debugging, pairing only if the
-  watch forgot the phone, install). **The watch** asks the box for a newer build when its screen opens, at
-  most daily once nothing is new; with the install right it streams the build into Android's installer
-  for the owner's tap, and without it says to update from the phone.
+  heard from the watch after the confirm, `last_seen_at` past `confirmed_at`), each with a plain fix, kept
+  and resumed with a welcome back (`AddWatch`). The phone dials only the watch it proved: the address the
+  owner typed, else the host the six-digit pairing reached (`WatchLink.connectTo`), never just any
+  `_adb-tls-connect` on the Wi-Fi, and fixed for each step (Kadb 2.1.1 trusts every TLS peer and does not
+  expose its certificate, so the host is what is pinned). Send the code first wipes the watch app
+  (`pm clear`), so a watch added again joins instead of keeping its old pairing, and the watch puts a
+  handed-over code ahead of any pairing and forgets the old one when it joins. Both ends show a
+  four-character check of the handed-over code (`Enrollment.handoverCheck`) for the owner to compare
+  before tapping Join. **Update the watch** (Settings → Devices, and Done) runs over wireless debugging
+  (wireless debugging, pairing only if the watch forgot the phone, install). **The watch** asks the box
+  for a newer build when its screen opens, at most daily once the box has answered that nothing is new;
+  with the install right it streams the build into Android's installer for the owner's tap, and without
+  it says to update from the phone (Settings → Devices → Update the watch).
 
 ## Owner decisions (2026-12-23)
 

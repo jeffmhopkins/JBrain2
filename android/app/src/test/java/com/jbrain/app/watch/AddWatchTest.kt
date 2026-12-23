@@ -50,10 +50,34 @@ class AddWatchTest {
 
     @Test
     fun `a watch that still knows this phone skips the pairing`() {
-        assertEquals(Step.INSTALL, Walk().through(1).alreadyPaired().step)
+        assertEquals(Step.INSTALL, Walk().through(1).alreadyPaired("10.0.0.7").step)
         val update = Walk().toUpdate()
-        assertEquals(Step.INSTALL, update.alreadyPaired().step)
+        assertEquals(Step.INSTALL, update.alreadyPaired("10.0.0.7").step)
+        assertEquals("10.0.0.7", update.alreadyPaired("10.0.0.7").host)
         assertEquals(Step.PAIR, update.passed().step)
+    }
+
+    @Test
+    fun `the watch that paired is the one kept, through an update and a restart, not a new one`() {
+        val paired = Walk().through(2).paired("192.168.1.20")
+        assertEquals(Step.INSTALL, paired.step)
+        assertEquals("192.168.1.20", paired.host)
+        assertEquals("192.168.1.20", paired.toUpdate().host)
+        assertEquals("192.168.1.20", AddWatch.restore(AddWatch.save(paired)).host)
+        assertNull(paired.startOver().host)
+        assertNull(AddWatch.restore(AddWatch.save(paired) + ("host" to "a b/c")).host)
+    }
+
+    @Test
+    fun `an install that failed says why in the words that fit`() {
+        assertEquals(Fix.OTHER_SIGNER, AddWatch.installFix(java.io.IOException("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: x]")))
+        assertEquals(Fix.INSTALL_FAILED, AddWatch.installFix(java.io.IOException("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]")))
+        // The link worked; the watch has another build. Not "the watch didn't answer".
+        assertEquals(Fix.INSTALL_FAILED, AddWatch.installFix(AddWatch.WrongVersion("the watch has version 3, not 4")))
+        assertEquals(Fix.NOT_PAIRED, AddWatch.installFix(java.io.IOException("auth failed")))
+        assertEquals(Fix.WATCH_UNREACHABLE, AddWatch.installFix(java.net.SocketTimeoutException("timed out")))
+        assertEquals(Fix.WATCH_UNREACHABLE, AddWatch.installFix(java.net.ConnectException("refused")))
+        assertEquals(Fix.INSTALL_FAILED, AddWatch.installFix(IllegalStateException("odd")))
     }
 
     @Test

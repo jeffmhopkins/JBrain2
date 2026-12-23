@@ -22,7 +22,7 @@ class BoxAnswersTest {
     }
 
     private val list = """[
-        {"id": "phone", "label": "Pixel", "words": ["a","b","c","d","e","f"], "confirmed": true, "revoked": false, "lapsed": false, "last_seen_at": "2026-12-23T10:00:00Z"},
+        {"id": "phone", "label": "Pixel", "words": ["a","b","c","d","e","f"], "confirmed": true, "revoked": false, "lapsed": false, "last_seen_at": "2026-12-23T10:00:00.250+00:00", "confirmed_at": "2026-12-23T09:00:00Z"},
         {"id": "watch", "label": "Pixel Watch 3", "words": ["amber","lantern","otter","quiet","seven","harbor"], "confirmed": false, "revoked": false, "lapsed": false, "last_seen_at": null},
         {"id": "gone", "label": "Old", "words": [], "confirmed": false, "revoked": true, "lapsed": false, "last_seen_at": null},
         {"label": "no id"}
@@ -32,8 +32,8 @@ class BoxAnswersTest {
     fun `reads Settings, Devices's list`() {
         val devices = BoxAnswers.devices(list)
         assertEquals(listOf("phone", "watch", "gone"), devices.map { it.id })
-        assertTrue(devices[0].seen)
-        assertEquals(false, devices[1].seen)
+        assertTrue(devices[0].heardSinceConfirmed)
+        assertEquals(false, devices[1].heardSinceConfirmed)
         assertEquals(listOf("amber", "lantern", "otter", "quiet", "seven", "harbor"), devices[1].words)
         assertEquals(emptyList<BoxAnswers.Device>(), BoxAnswers.devices("{}"))
     }
@@ -49,6 +49,18 @@ class BoxAnswersTest {
         assertNull(BoxAnswers.joined(two, setOf("phone")))
         assertNull(BoxAnswers.joined(listOf(devices[1].copy(lapsed = true)), emptySet()))
         assertNull(BoxAnswers.joined(listOf(devices[1].copy(confirmed = true)), emptySet()))
+    }
+
+    @Test
+    fun `the hello counts only a request after the owner let the watch in`() {
+        val watch = BoxAnswers.devices(list)[1]
+        val confirmed = java.time.Instant.parse("2026-12-23T10:00:00Z")
+        // Stamped while it waited: the box had it, but not as a watch let in.
+        assertEquals(false, watch.copy(seenAt = confirmed.minusSeconds(1), confirmedAt = confirmed).heardSinceConfirmed)
+        assertEquals(false, watch.copy(seenAt = confirmed, confirmedAt = confirmed).heardSinceConfirmed)
+        assertEquals(false, watch.copy(seenAt = confirmed, confirmedAt = null).heardSinceConfirmed)
+        assertTrue(watch.copy(seenAt = confirmed.plusMillis(1), confirmedAt = confirmed).heardSinceConfirmed)
+        assertNull(BoxAnswers.devices("""[{"id": "w", "last_seen_at": "yesterday", "confirmed_at": null}]""")[0].seenAt)
     }
 
     @Test
