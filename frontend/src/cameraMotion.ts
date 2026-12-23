@@ -43,14 +43,14 @@ export function classLabel(cls: string | undefined): string {
   return CLASS_LABEL[cls as ObjectClass] ?? cls.charAt(0).toUpperCase() + cls.slice(1);
 }
 
-export const ACTIONS: { action: MotionAction; label: string; sub: string }[] = [
+export const ACTIONS: { action: MotionAction; pick: string; sub: string }[] = [
   {
     action: "wake_jerv",
-    label: "Wake jerv with the still",
-    sub: "jerv looks and decides whether to tell you",
+    pick: "Wake jerv",
+    sub: "jerv looks at the still and decides whether to tell you",
   },
-  { action: "notify", label: "Tell me straight away", sub: "no jerv, just the zone and what" },
-  { action: "log", label: "Just log it", sub: "shows in Activity, nobody is told" },
+  { action: "notify", pick: "Tell me", sub: "No jerv, just the zone and what" },
+  { action: "log", pick: "Just log", sub: "Shows in Activity, nobody is told" },
 ];
 
 const ACTION_SHORT: Record<MotionAction, string> = {

@@ -16,7 +16,6 @@ import {
   type CameraZones,
   type DetectionSettings,
   type IgnoreRule,
-  type MotionAction,
   type MotionEvent,
   type MotionWebhookToken,
   type ObjectClass,
@@ -66,6 +65,7 @@ import {
   zoneSummary,
 } from "../cameraMotion";
 import { clock, dayLabel } from "../cameras";
+import { PickOne, type PickOption } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   BotIcon,
@@ -142,7 +142,7 @@ function Switch({
   );
 }
 
-/** A row of choices, the Aim sheet's step control. */
+/** A pick-one row over any value: PickOne keys are strings, so each value goes by its own. */
 function Choices<T extends string | number | null>({
   label,
   value,
@@ -159,20 +159,16 @@ function Choices<T extends string | number | null>({
   onPick: (v: T) => void;
 }) {
   return (
-    <fieldset className="cam-steps mo-choices" aria-label={label}>
-      {options.map((o) => (
-        <button
-          key={String(o)}
-          type="button"
-          aria-pressed={value === o}
-          className={value === o ? "on" : ""}
-          disabled={disabled}
-          onClick={() => onPick(o)}
-        >
-          {word(o)}
-        </button>
-      ))}
-    </fieldset>
+    <PickOne
+      label={label}
+      className="cam-pick"
+      options={options.map((o) => ({ key: String(o), label: word(o), disabled: !!disabled }))}
+      value={String(value)}
+      onPick={(k) => {
+        const o = options.find((x) => String(x) === k);
+        if (o !== undefined) onPick(o);
+      }}
+    />
   );
 }
 
@@ -205,6 +201,11 @@ function ClassChips({
     </fieldset>
   );
 }
+
+const IGNORE_PICK: PickOption<"all" | "some">[] = [
+  { key: "all", label: "Everything" },
+  { key: "some", label: "Only some things" },
+];
 
 function toggled<T>(list: readonly T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -1064,50 +1065,59 @@ export function ZoneEditor({
             )}
           </div>
           <div className="mo-tools" hidden={!atWatch}>
-            <fieldset className="cam-steps mo-kind" aria-label="Zone kind">
-              <button
-                type="button"
-                aria-pressed={kind === "watch"}
-                className={kind === "watch" ? "on" : ""}
-                onClick={() => setKind("watch")}
-              >
-                <EyeIcon size={16} /> Watch
-              </button>
-              <button
-                type="button"
-                aria-pressed={kind === "ignore"}
-                className={kind === "ignore" ? "on" : ""}
-                onClick={() => setKind("ignore")}
-              >
-                <EyeOffIcon size={16} /> Ignore
-              </button>
-            </fieldset>
-            <fieldset className="cam-steps" aria-label="Shape">
-              <button
-                type="button"
-                aria-label="Corners"
-                aria-pressed={shape === "poly"}
-                className={shape === "poly" ? "on" : ""}
-                onClick={() => {
-                  setShape("poly");
-                  reset();
-                }}
-              >
-                <PolyGlyph />
-              </button>
-              <button
-                type="button"
-                aria-label="Box"
-                aria-pressed={shape === "box"}
-                className={shape === "box" ? "on" : ""}
-                onClick={() => {
-                  setShape("box");
-                  reset();
-                }}
-              >
-                <BoxGlyph />
-              </button>
-            </fieldset>
+            <PickOne
+              label="Zone kind"
+              className="cam-pick mo-kind"
+              options={[
+                {
+                  key: "watch",
+                  label: (
+                    <span className="mo-pick-ic">
+                      <EyeIcon size={16} /> Watch
+                    </span>
+                  ),
+                },
+                {
+                  key: "ignore",
+                  label: (
+                    <span className="mo-pick-ic">
+                      <EyeOffIcon size={16} /> Ignore
+                    </span>
+                  ),
+                },
+              ]}
+              value={kind}
+              onPick={setKind}
+            />
+            <PickOne
+              label="Shape"
+              className="cam-pick mo-shape"
+              options={[
+                {
+                  key: "poly",
+                  label: (
+                    <>
+                      <PolyGlyph />
+                      <span className="mo-sr">Corners</span>
+                    </>
+                  ),
+                },
+                {
+                  key: "box",
+                  label: (
+                    <>
+                      <BoxGlyph />
+                      <span className="mo-sr">Box</span>
+                    </>
+                  ),
+                },
+              ]}
+              value={shape}
+              onPick={(k) => {
+                setShape(k);
+                reset();
+              }}
+            />
             <button
               type="button"
               className="cam-ibtn mo-undo"
@@ -1131,24 +1141,13 @@ export function ZoneEditor({
               {kind === "ignore" && (
                 <>
                   <span className="cam-label">Ignore</span>
-                  <div className="cam-chips wrap">
-                    <button
-                      type="button"
-                      className={`cam-chip${ignoreAll ? " on" : ""}`}
-                      aria-pressed={ignoreAll}
-                      onClick={() => setIgnoreAll(true)}
-                    >
-                      Everything
-                    </button>
-                    <button
-                      type="button"
-                      className={`cam-chip${!ignoreAll ? " on" : ""}`}
-                      aria-pressed={!ignoreAll}
-                      onClick={() => setIgnoreAll(false)}
-                    >
-                      Only some things
-                    </button>
-                  </div>
+                  <PickOne
+                    label="Ignore"
+                    className="cam-pick"
+                    options={IGNORE_PICK}
+                    value={ignoreAll ? "all" : "some"}
+                    onPick={(k) => setIgnoreAll(k === "all")}
+                  />
                   {!ignoreAll && (
                     <ClassChips
                       label="Ignore only"
@@ -1377,42 +1376,29 @@ export function ZoneRulesSheet({
               </div>
             )}
             <span className="cam-label">Then</span>
-            <div className="cam-card cam-list" role="radiogroup" aria-label="Then">
-              {ACTIONS.map((a) => (
-                <ActionRadio
-                  key={a.action}
-                  action={a.action}
-                  label={a.label}
-                  sub={
-                    a.action === "notify" ? `no jerv, just “Person at ${name || zone.name}”` : a.sub
-                  }
-                  on={rule.action === a.action}
-                  onPick={() => setRule({ ...rule, action: a.action })}
-                />
-              ))}
-            </div>
+            <PickOne
+              label="Then"
+              className="cam-pick"
+              options={ACTIONS.map((a) => ({ key: a.action, label: a.pick }))}
+              value={rule.action}
+              onPick={(action) => setRule({ ...rule, action })}
+            />
+            <p className="mo-help">
+              {rule.action === "notify"
+                ? `No jerv, just “Person at ${name || zone.name}”`
+                : ACTIONS.find((a) => a.action === rule.action)?.sub}
+            </p>
           </>
         ) : (
           <>
             <span className="cam-label">Ignore</span>
-            <div className="cam-chips wrap">
-              <button
-                type="button"
-                className={`cam-chip${ignore === null ? " on" : ""}`}
-                aria-pressed={ignore === null}
-                onClick={() => setIgnore(null)}
-              >
-                Everything
-              </button>
-              <button
-                type="button"
-                className={`cam-chip${ignore !== null ? " on" : ""}`}
-                aria-pressed={ignore !== null}
-                onClick={() => setIgnore(ignore ?? ["vehicle"])}
-              >
-                Only some things
-              </button>
-            </div>
+            <PickOne
+              label="Ignore"
+              className="cam-pick"
+              options={IGNORE_PICK}
+              value={ignore === null ? "all" : "some"}
+              onPick={(k) => setIgnore(k === "all" ? null : (ignore ?? ["vehicle"]))}
+            />
             {ignore !== null && (
               <ClassChips
                 label="Ignore only"
@@ -1444,38 +1430,6 @@ export function ZoneRulesSheet({
         </div>
       </div>
     </Sheet>
-  );
-}
-
-function ActionRadio({
-  action,
-  label,
-  sub,
-  on,
-  onPick,
-}: {
-  action: MotionAction;
-  label: string;
-  sub: string;
-  on: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      // biome-ignore lint/a11y/useSemanticElements: a full-width row with a title and a line under it; a native radio can't carry that layout.
-      role="radio"
-      aria-checked={on}
-      className="mo-row mo-radio"
-      data-action={action}
-      onClick={onPick}
-    >
-      <span className={`mo-radio-dot${on ? " on" : ""}`} aria-hidden="true" />
-      <span className="cam-grow">
-        <span className="mo-row-t">{label}</span>
-        <span className="mo-row-s">{sub}</span>
-      </span>
-    </button>
   );
 }
 

@@ -6162,24 +6162,25 @@ cameras so that probably works best"*), so every camera is on screen at once. St
   Watch zones are steel, ignore zones a gray hatch with a dashed edge, today's motion amber
   dots, a detection box amber with *Person 91%* on it, jerv violet.
   - **Detection settings**: card rows in the Settings shape. *Detection* with a switch and
-    today's counts under it; *Where*: the watch view, *Go back after aiming* (1 min · 2 min ·
-    10 min · Never as the Aim sheet's step control), *Zones* (*2 watch · 1 ignore*, Edit);
-    *How touchy*, a Low–High slider; *Look for* and *Who hears about it* (jerv, Your phone),
-    read from the watch zones and opening them; *Quiet hours* (two times and a switch, then
-    jerv decides · Log only · As usual); *Limits* (same zone again, wake jerv at most, keep
-    events, keep stills of dropped motion); *The camera's own motion alarm* (a token shown
-    once in mono with a copy button and the header to send; *New token* asks twice; Clear);
-    then a rose *Turn off and clear today's events* that asks twice. A change saves at once.
+    today's counts under it; *Where*: the watch view, *Go back after aiming* (1 min · 2 min · 10
+    min · Never as a `PickOne` bar), *Zones* (*2 watch · 1 ignore*, Edit); *How touchy*, a
+    Low–High slider; *Look for* and *Who hears about it* (jerv, Your phone), read from the watch
+    zones and opening them; *Quiet hours* (two times and a switch, then jerv decides · Log only
+    · As usual as a `PickOne` bar); *Limits* (same zone again, wake jerv at most, keep events,
+    keep stills of dropped motion; each pick a `PickOne` bar, steel as `.cam-pick`); *The
+    camera's own motion alarm* (a token shown once in mono with a copy button and the header to
+    send; *New token* asks twice; Clear); then a rose *Turn off and clear today's events* that
+    asks twice. A change saves at once.
   - **Zones**: a line naming the view, the still with the zones, their names as chips and the
-    dots, then Watch | Ignore, corners | box and Undo. Corners close on a tap at the first (the
-    still says *Tap the first dot to close*); a box is a drag. A closed shape asks for a name
-    (and for ignore, *Everything* or *Only some things*), Save zone or Discard. The still is
-    not drawn on while the camera points elsewhere: *Go to Gate to draw* instead. Then
-    *Today's motion · N* with a switch, and the zones as rows (*Watch · Person, Package ·
-    stays 2 s · wakes jerv*). A row opens its **rules Sheet**: name, *Alert on* chips with a
-    check, *Only if it stays* Any · 2 s · 5 s · 30 s, Always · Set hours, *Then* as three radio
-    rows (Wake jerv with the still · Tell me straight away · Just log it), Delete (a second
-    tap) and Save.
+    dots, then Watch | Ignore and corners | box as `PickOne` bars, and Undo. Corners close on a
+    tap at the first (the still says *Tap the first dot to close*); a box is a drag. A closed
+    shape asks for a name (and for ignore, *Everything* | *Only some things*), Save zone or
+    Discard. The still is not drawn on while the camera points elsewhere: *Go to Gate to draw*
+    instead. Then *Today's motion · N* with a switch, and the zones as rows (*Watch · Person,
+    Package · stays 2 s · wakes jerv*). A row opens its **rules Sheet**: name, *Alert on* chips
+    with a check, *Only if it stays* Any · 2 s · 5 s · 30 s, Always · Set hours, *Then* as Wake
+    jerv · Tell me · Just log (each of those a `PickOne` bar, the picked action's line under
+    it), Delete (a second tap) and Save.
   - **In Activity**: an **⚡ Events** chip after the cameras; today's counts as a four-cell strip
     (*motion*, *dropped*, *logged*, *woke jerv* in violet) heading the list whenever motion is
     in it. A motion row is the still with its box, **Person** · Path & gate, and a tag (violet

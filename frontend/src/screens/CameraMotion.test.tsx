@@ -433,7 +433,7 @@ describe("the zone editor", () => {
     expect(onNotice).toHaveBeenCalledWith("Saved Door");
     // A new watch zone's rules open next.
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: "Then" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Then" })).toBeTruthy();
   });
 
   it("drags an ignore box that drops only some things", async () => {
@@ -552,7 +552,9 @@ describe("a zone's rules", () => {
     );
     fireEvent.click(screen.getByText("Set hours"));
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "07:00" } });
-    fireEvent.click(screen.getByRole("radio", { name: /Tell me straight away/ }));
+    const then = screen.getByRole("group", { name: "Then" });
+    fireEvent.click(within(then).getByRole("button", { name: "Tell me" }));
+    expect(screen.getByText("No jerv, just “Person at Path & gate”")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await flush();
     expect(api.updateCameraZone).toHaveBeenCalledWith("porch", "z-path", {

@@ -126,12 +126,11 @@ button.mo-row > svg:last-child {
 .mo-grow-btn {
   flex: 1;
 }
-.mo-choices {
+/* The wall's pick-one rows tint steel, as its Cameras · Activity bar does. */
+.pick-one.cam-pick {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   width: 100%;
-}
-.mo-choices button {
-  white-space: nowrap;
-  padding: 0 6px;
 }
 
 /* the switch: the Home network screen's, in steel */
@@ -318,12 +317,29 @@ button.mo-row > svg:last-child {
 .mo-tools .mo-kind {
   flex: 1;
 }
-.mo-tools .cam-steps button {
+.mo-tools .mo-shape {
+  width: auto;
+  flex: none;
+}
+.mo-tools .mo-shape .seg {
+  padding-inline: 14px;
+}
+/* An icon-only segment's name, read but not shown. */
+.mo-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mo-pick-ic {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  padding: 0 12px;
+}
+.mo-tools .mo-undo {
+  align-self: stretch;
 }
 .mo-undo {
   border: 1px solid var(--border);
