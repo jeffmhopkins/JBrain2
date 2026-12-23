@@ -73,7 +73,7 @@ describe("one segmented bar", () => {
 
   it("styles no picked state of a home-made bar", () => {
     const picked =
-      /(?:^|[}\s,])((?:\.[\w-]+\s+)*\.[\w-]*(?:seg|segs|tabs?)\b[^{,]*?(?:\.on\b|\.active\b|\[aria-(?:pressed|selected|checked)="true"\]))/gm;
+      /(?:^|[}\s,])((?:\.[\w-]+\s+)*\.[\w-]*(?:seg|segs|tabs?|steps|picker)\b[^{,]*?(?:\.on\b|\.active\b|\[aria-(?:pressed|selected|checked)="true"\]))/gm;
     const off = CSS.flatMap(({ path, src }) =>
       [...src.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(picked)]
         .map((m) => (m[1] ?? "").trim())

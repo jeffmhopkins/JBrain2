@@ -996,6 +996,7 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                 </p>
                 <PickOne
                   label="Read-aloud model"
+                  repick
                   value={currentModel}
                   onPick={pickModel}
                   options={models.map((model) => ({

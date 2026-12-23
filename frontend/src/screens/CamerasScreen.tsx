@@ -49,6 +49,7 @@ import {
   whoOf,
 } from "../cameras";
 import { resultTitle, secondsLabel, tvWords } from "../cast";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   BotIcon,
@@ -937,19 +938,13 @@ function AimSheet({
           </div>
           <div className="cam-aim-side">
             <span className="cam-label">Step</span>
-            <fieldset className="cam-steps" aria-label="Step">
-              {STEPS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={step === s}
-                  className={step === s ? "on" : ""}
-                  onClick={() => setStep(s)}
-                >
-                  {s}%
-                </button>
-              ))}
-            </fieldset>
+            <PickOne
+              label="Step"
+              className="cam-pick"
+              options={STEPS.map((s) => ({ key: String(s), label: `${s}%` }))}
+              value={String(step)}
+              onPick={(k) => setStep(Number(k) as typeof step)}
+            />
             <button type="button" className="cam-btn" disabled={loading} onClick={onLook}>
               <RefreshIcon size={18} />
               Look again
@@ -1300,26 +1295,23 @@ function CastSheet({
   return (
     <Sheet title={`Cast ${camera.name}`} onClose={() => onDone(null)}>
       <div className="cam-cast">
-        <fieldset className="cam-steps" aria-label="What to cast">
-          <button
-            type="button"
-            aria-pressed={mode === "live"}
-            className={mode === "live" ? "on" : ""}
-            onClick={() => setMode("live")}
-          >
-            <span className="cam-live-dot" aria-hidden="true" />
-            Live
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === "still"}
-            className={mode === "still" ? "on" : ""}
-            disabled={!still}
-            onClick={() => setMode("still")}
-          >
-            Still
-          </button>
-        </fieldset>
+        <PickOne
+          label="What to cast"
+          className="cam-pick"
+          options={[
+            {
+              key: "live",
+              label: (
+                <>
+                  <span className="cam-live-dot" aria-hidden="true" /> Live
+                </>
+              ),
+            },
+            { key: "still", label: "Still", disabled: !still },
+          ]}
+          value={mode}
+          onPick={setMode}
+        />
         {tvs === null ? (
           <p className="cam-faint">Finding the TVs…</p>
         ) : tvs.length === 0 ? (
@@ -1359,35 +1351,23 @@ function CastSheet({
         )}
         {mode === "live" ? (
           <>
-            <fieldset className="cam-steps" aria-label="Live for">
-              {LIVE_SECONDS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={liveSeconds === s}
-                  className={liveSeconds === s ? "on" : ""}
-                  onClick={() => setLiveSeconds(s)}
-                >
-                  {liveSecondsLabel(s)}
-                </button>
-              ))}
-            </fieldset>
+            <PickOne
+              label="Live for"
+              className="cam-pick"
+              options={LIVE_SECONDS.map((s) => ({ key: String(s), label: liveSecondsLabel(s) }))}
+              value={String(liveSeconds)}
+              onPick={(k) => setLiveSeconds(Number(k) as typeof liveSeconds)}
+            />
             <p className="cam-faint">The TV runs a few seconds behind the camera.</p>
           </>
         ) : (
-          <fieldset className="cam-steps" aria-label="On screen for">
-            {CAST_SECONDS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={seconds === s}
-                className={seconds === s ? "on" : ""}
-                onClick={() => setSeconds(s)}
-              >
-                {secondsLabel(s)}
-              </button>
-            ))}
-          </fieldset>
+          <PickOne
+            label="On screen for"
+            className="cam-pick"
+            options={CAST_SECONDS.map((s) => ({ key: String(s), label: secondsLabel(s) }))}
+            value={String(seconds)}
+            onPick={(k) => setSeconds(Number(k) as typeof seconds)}
+          />
         )}
         {problem && <p className="cam-warn">{problem}</p>}
         <button

@@ -27083,13 +27083,13 @@ button.task-band:active {
 /* The tabs and pick-ones fill their picked segment in the image violet, as Music's do in its
    teal; .pick-one's own accent would win over the screen's, so each bar names it. */
 .imgtabs,
-.imgpick {
+.pick-one.imgseg {
   --mode: var(--img-accent);
   --mode-tint: var(--img-tint);
 }
 /* An option shown only as the setting in force (an edit's "matches source image") stays
    legible, not faded like one the box can't offer. */
-.imgpick .seg-on:disabled {
+.imgseg .seg-on:disabled {
   opacity: 1;
 }
 

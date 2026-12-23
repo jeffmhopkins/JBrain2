@@ -472,7 +472,7 @@ export function ImageScreen({
               <Knob label="aspect" hint="ratio of the frame">
                 <PickOne
                   label="Aspect"
-                  className="imgpick"
+                  className="imgseg"
                   options={ASPECTS.map((k) => ({ key: k, label: ASPECT[k].label }))}
                   value={genCfg.aspect}
                   onPick={(aspect) => setGenCfg((c) => ({ ...c, aspect }))}
@@ -481,7 +481,7 @@ export function ImageScreen({
               <Knob label="resolution" hint="medium = native ~1MP">
                 <PickOne
                   label="Resolution"
-                  className="imgpick"
+                  className="imgseg"
                   options={RESOLUTIONS.map((k) => ({ key: k, label: k }))}
                   value={genCfg.resolution}
                   onPick={(resolution) => setGenCfg((c) => ({ ...c, resolution }))}
@@ -617,7 +617,7 @@ export function ImageScreen({
               <Knob label="aspect" hint="inherited from source">
                 <PickOne
                   label="Aspect"
-                  className="imgpick"
+                  className="imgseg"
                   options={[{ key: "source", label: "matches source image", disabled: true }]}
                   value="source"
                   onPick={() => {}}
@@ -626,7 +626,7 @@ export function ImageScreen({
               <Knob label="resolution" hint="medium = native ~1MP">
                 <PickOne
                   label="Resolution"
-                  className="imgpick"
+                  className="imgseg"
                   options={RESOLUTIONS.map((k) => ({ key: k, label: k }))}
                   value={editCfg.resolution}
                   onPick={(resolution) => setEditCfg((c) => ({ ...c, resolution }))}
@@ -750,7 +750,7 @@ function QualityKnob({
     >
       <PickOne
         label="Model"
-        className="imgpick"
+        className="imgseg"
         options={QUALITIES.map((q) => ({
           key: q.value,
           label: q.label,

@@ -2558,20 +2558,19 @@ function HurricaneCard({ data }: ViewProps): ReactNode {
 
       {tabs.length > 0 && (
         <>
-          <div className="seg-row tv-hu-tabs" role="tablist" aria-label="Storm views">
+          <fieldset className="seg-row tv-hu-tabs" aria-label="Storm views">
             {tabs.map((t) => (
               <button
                 type="button"
                 key={t}
-                role="tab"
-                aria-selected={active === t}
+                aria-pressed={active === t}
                 className={`seg${active === t ? " seg-on" : ""}`}
                 onClick={() => setTab(t)}
               >
                 {t === "timeline" ? "Timeline" : t === "track" ? "Track" : "Impact"}
               </button>
             ))}
-          </div>
+          </fieldset>
           {active === "timeline" && <HuTimeline cells={timeline} arrival={arrival} />}
           {active === "track" && <HuTrackMap track={track} cone={cone} you={you} />}
           {active === "impact" && <HuImpact impact={impact} storm={storm} />}
@@ -3495,6 +3494,7 @@ function BarChartCard({ data }: ViewProps): ReactNode {
             <div className="tv-bar-mode">
               <PickOne
                 label="bar layout"
+                repick
                 value={stacked ? "stacked" : "grouped"}
                 onPick={(k) => {
                   setStacked(k === "stacked");

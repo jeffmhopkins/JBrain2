@@ -534,12 +534,12 @@
 .ic-fixed-k {
   color: var(--text-3);
 }
-.ic-pick {
+.pick-one.ic-pick {
   margin-bottom: 13px;
   --mode: var(--steel);
   --mode-tint: var(--steel-tint);
 }
-.ic-pick:last-child {
+.pick-one.ic-pick:last-child {
   margin-bottom: 0;
 }
 .ic-two {
