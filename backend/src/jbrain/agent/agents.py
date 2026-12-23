@@ -692,6 +692,16 @@ NOTE_INGEST_UNATTENDED_TOOLS: frozenset[str] = frozenset(
     }
 )
 
+# The CAMERA-ALERT surface: what jerv holds on the turn a motion wake runs
+# (agent/camera_alerts.py). Nobody is present, and the picture in the brief is one anyone
+# who can walk past the camera can write on, so it is the note pass's argument again:
+# untrusted content + private data + egress is the whole trifecta, and the turn gets the
+# first and none of the rest. It may look again and read the clock; it may not move the
+# camera or its watch view, reach the web or a connector, message, cast, remind, write a
+# pad or a report, or spawn a crew. The owner replying in that chat is an ordinary `/chat`
+# turn and gets jerv's own set, as he does anywhere.
+CAMERA_ALERT_TOOLS: frozenset[str] = frozenset({"camera_look", "current_time", "analyze_image"})
+
 # The ON-REPLY surface (D8: "the full surface unlocks when you reply"). A SECOND frozenset
 # shaped like `JERV_TOOLS`/`ARCHIVIST_TOOLS`, chosen at turn assembly by
 # `agent_for_owner_reply` below — never a flag on one set, because which handlers are BOUND
@@ -1198,6 +1208,11 @@ NOTE_INGEST_AGENT = "note_ingest"
 """The note-conversation persona. Named here because this module owns the two sets its
 turn assembly picks between; `analysis/converse.py` and `analysis/clarify.py` each keep
 their own spelling of it rather than importing the LLM stack for one string."""
+
+
+def camera_alert_profile() -> AgentProfile:
+    """jerv, narrowed to `CAMERA_ALERT_TOOLS` with no extra grants, for a motion wake."""
+    return replace(agent_for("jerv"), tools=CAMERA_ALERT_TOOLS, extra_tools=frozenset())
 
 
 def agent_for_owner_reply(name: str) -> AgentProfile:

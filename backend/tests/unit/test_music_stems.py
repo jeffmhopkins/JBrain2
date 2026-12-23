@@ -434,7 +434,7 @@ def _request(repo: _StemRepo, blobs: _Blobs, client: Any = None) -> Any:
         session_maker=object(),
         stems=client if client is not None else _Splitter(),
     )
-    return SimpleNamespace(app=SimpleNamespace(state=state))
+    return SimpleNamespace(app=SimpleNamespace(state=state), headers={})
 
 
 async def _settled(request: Any, job_id: str) -> music_render.StemJobOut:

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,6 +37,7 @@ from jbrain.agent.chat_images import (
     persist_chat_image,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.session import CAMERA_ALERT_ORIGIN, INTERACTIVE_ORIGINS, AgentSessionRepo
 from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import ACTIONS, Aimed, aim, describe, pct_of, view_at
 from jbrain.cameras.config import CameraConfig, CameraStore, find_camera, load_cameras
@@ -58,6 +59,8 @@ NO_CAMERAS = (
 )
 
 CameraFactory = Callable[[CameraConfig], ThinginoCamera]
+# A chat's origin ("task" for a scheduled task's run), by its id.
+ChatOrigin = Callable[[SessionContext, str], Awaitable[str | None]]
 
 
 def _default_factory(camera: CameraConfig) -> ThinginoCamera:
@@ -97,16 +100,30 @@ def build_camera_handlers(
     views: CameraViewStore | None = None,
     activity: ActivityLog | None = None,
     camera_factory: CameraFactory = _default_factory,
+    chat_origin: ChatOrigin | None = None,
     gate: ChatCameraGate | None = None,
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
-    after startup); `camera_factory` lets tests hand in a driver on a fake camera. `gate` is
-    the chat's per-camera switch (`agent.camerachat`): a camera switched off asks first."""
+    after startup); `camera_factory` lets tests hand in a driver on a fake camera, and
+    `chat_origin` a stand-in for the chat lookup. `gate` is the chat's per-camera switch
+    (`agent.camerachat`): a camera switched off asks first."""
+
+    async def _origin(ctx: ToolContext) -> str | None:
+        if not ctx.agent_session_id:
+            return None
+        if chat_origin is not None:
+            return await chat_origin(ctx.session, ctx.agent_session_id)
+        info = await AgentSessionRepo(maker).get(ctx.session, ctx.agent_session_id)
+        return info.origin if info is not None else None
 
     async def _camera(arguments: dict, ctx: ToolContext) -> CameraConfig | ToolOutput | str:
         cameras = await load_cameras(store(), ctx.session)
         camera = _which(cameras, str(arguments.get("camera") or ""))
         if isinstance(camera, str) or gate is None:
+            return camera
+        # The Camera alerts chat runs unattended on the owner's own motion rules, with only
+        # the alert tools (`agents.CAMERA_ALERT_TOOLS`): a card there would wait on nobody.
+        if await _origin(ctx) == CAMERA_ALERT_ORIGIN:
             return camera
         return await gate.check(camera, ctx) or camera
 
@@ -171,6 +188,15 @@ def build_camera_handlers(
         if views is None:
             return "Saved views are not available here."
         watch = arguments.get("watch") is True
+        # The motion zones hang off the watch view, so moving the mark re-aims every alert;
+        # the owner does that, or jerv in a chat the owner opened, never a chat the box
+        # opened itself (a scheduled task, a camera alert) or one with no origin to tell by.
+        if watch and await _origin(ctx) not in INTERACTIVE_ORIGINS:
+            return (
+                "Only a chat the owner started can move a camera's watch view: its motion zones"
+                " are drawn on it. Save the view without watch, and ask the owner to make it"
+                " the watch view."
+            )
         try:
             async with camera_factory(camera) as cam:
                 motors = await cam.motor_range()

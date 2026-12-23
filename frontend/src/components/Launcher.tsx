@@ -1,11 +1,11 @@
 // Full-screen card launcher (docs/reference/DESIGN.md "Navigation: the card
 // launcher"). A navigation surface, not a modal: it owns the whole screen,
-// slides up 150ms ease-out, and dismisses on swipe-down or Escape.
+// slides up 150ms ease-out, and closes by back, Escape or its ✕ — never a swipe
+// down (owner, 2026-12-23).
 
 import {
   type PointerEvent,
   type ReactNode,
-  type TouchEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -170,7 +170,6 @@ const TILES: Tile[] = [
   { title: "jmolt", icon: <MessageIcon size={24} />, target: "jmolt" },
 ];
 
-const SWIPE_DOWN_PX = 96;
 const EXIT_MS = 150;
 
 // The Image tile is configuration-gated, mirroring the provider-hidden-when-unkeyed
@@ -317,7 +316,6 @@ export function Launcher({
   // Stay mounted through the exit animation, then unmount.
   const [closing, setClosing] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
-  const touchStartY = useRef<number | null>(null);
   const wasOpen = useRef(open);
   // A live count drives the Review tile badge: an immediate fetch on open, then
   // a poll while the launcher is the surface on screen. Failures just leave the
@@ -393,7 +391,7 @@ export function Launcher({
 
   // Edit mode is a moment, not a setting: leaving the launcher ends it.
   // A pending press dies with it too, or its timer would switch edit mode on behind a
-  // launcher that a swipe, ✕ or back just closed.
+  // launcher that ✕ or back just closed.
   useEffect(() => {
     if (!open) {
       const p = press.current;
@@ -552,8 +550,8 @@ export function Launcher({
     };
   }, [open, active, foreground, jlaunchEnabled]);
 
-  // The retreat is driven by `open` going false — from the X/grab, swipe-down,
-  // Escape, OR the platform back gesture (App clears launcherOpen). Closing this
+  // The retreat is driven by `open` going false — from the X/grab, Escape,
+  // OR the platform back gesture (App clears launcherOpen). Closing this
   // controlled way drops the navigation depth immediately, so it stays in
   // lockstep with history and back never falls through to exit the app
   // mid-animation.
@@ -803,27 +801,6 @@ export function Launcher({
     );
   }
 
-  function onTouchStart(event: TouchEvent) {
-    // Owner-settled: a down-swipe anywhere on the launcher dismisses it,
-    // regardless of scroll position (pull-to-refresh is suppressed in CSS
-    // so the browser can't hijack the gesture).
-    touchStartY.current = event.touches[0]?.clientY ?? null;
-  }
-
-  function onTouchMove(event: TouchEvent) {
-    const startY = touchStartY.current;
-    const y = event.touches[0]?.clientY;
-    // Arranging owns the finger: a held tile or edit mode never reads as a dismiss
-    // (Done, ✕ and back still close). A press still waiting to become a long-press
-    // doesn't block it — a swipe that starts on a tile is a swipe.
-    if (editing || (press.current && press.current.timer === null)) return;
-    if (startY !== null && y !== undefined && y - startY > SWIPE_DOWN_PX) {
-      touchStartY.current = null;
-      endPress();
-      onClose();
-    }
-  }
-
   return (
     // A nav surface, not a modal (docs/reference/DESIGN.md) — hence <nav>, no scrim.
     <nav
@@ -831,11 +808,7 @@ export function Launcher({
       ref={panelRef}
       tabIndex={-1}
       aria-label="Launcher"
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
     >
-      {/* Gestures proved unreliable on real devices — the visible close
-          affordances are the primary path; swipes are an enhancement. */}
       <div className="launcher-head">
         {editing && (
           <button type="button" className="launcher-done" onClick={() => setEditing(false)}>

@@ -129,6 +129,11 @@ async def test_a_look_on_a_switched_off_camera_never_reaches_it(
         opened.append(camera)
         raise AssertionError("the camera must not be opened")
 
+    origins = {CHAT: "chat", OTHER: "camera_alert"}
+
+    async def origin(_ctx: SessionContext, chat: str) -> str | None:
+        return origins.get(chat)
+
     gate = ChatCameraGate(lambda: store, ChatCameras(), FakeProposals())  # type: ignore[arg-type]
     handlers = build_camera_handlers(
         lambda: store,
@@ -136,6 +141,7 @@ async def test_a_look_on_a_switched_off_camera_never_reaches_it(
         object(),  # type: ignore[arg-type]
         object(),  # type: ignore[arg-type]
         camera_factory=factory,
+        chat_origin=origin,
         gate=gate,
     )
     look = await handlers["camera_look"]({"camera": "Porch"}, _ctx())
@@ -143,6 +149,10 @@ async def test_a_look_on_a_switched_off_camera_never_reaches_it(
     assert isinstance(look, ToolOutput) and look.proposal is not None
     assert isinstance(move, ToolOutput) and move.proposal is not None
     assert opened == []
+    # The Camera alerts chat runs unattended on the owner's motion rules: it looks at once.
+    with pytest.raises(AssertionError, match="must not be opened"):
+        await handlers["camera_look"]({"camera": "Porch"}, _ctx(OTHER))
+    assert opened == [CAM]
     assert "no camera called" in str(await handlers["camera_look"]({"camera": "Gate"}, _ctx()))
 
 
