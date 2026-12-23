@@ -27474,16 +27474,17 @@ button.task-band:active {
 .imgtabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the image violet, as Music's is in its teal. */
-.imgtabs .seg-on {
-  color: var(--text);
-  background: var(--violet-tint);
-  box-shadow: inset 0 0 0 1px var(--violet);
+/* The tabs and pick-ones fill their picked segment in the image violet, as Music's do in its
+   teal; .pick-one's own accent would win over the screen's, so each bar names it. */
+.imgtabs,
+.imgpick {
+  --mode: var(--img-accent);
+  --mode-tint: var(--img-tint);
 }
-.imgtabs-cnt {
-  margin-left: 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
+/* An option shown only as the setting in force (an edit's "matches source image") stays
+   legible, not faded like one the box can't offer. */
+.imgpick .seg-on:disabled {
+  opacity: 1;
 }
 
 .imgscreen-residency {
@@ -27624,39 +27625,6 @@ button.task-band:active {
   color: var(--text-3);
   margin-left: auto;
   text-align: right;
-}
-
-/* mini segmented (config knobs) */
-.imgmseg {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.imgmseg button {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  cursor: pointer;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-2);
-  border-radius: 10px;
-  padding: 9px 6px;
-  transition: 0.13s;
-  white-space: nowrap;
-}
-.imgmseg button.on {
-  background: var(--violet-tint);
-  border-color: transparent;
-  color: var(--violet);
-}
-.imgmseg button:disabled {
-  cursor: default;
-}
-.imgmseg.five button {
-  flex: 0 0 calc((100% - 24px) / 5);
 }
 
 /* steps slider — visibly locks off the quality path */
@@ -28394,37 +28362,8 @@ button.task-band:active {
   opacity: 0.55;
 }
 
-/* mood presets: one row of chips, scrolling sideways on a narrow phone */
 .mumoods {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 14px -16px 0;
-  padding: 0 16px 2px;
-}
-.mumoods::-webkit-scrollbar {
-  display: none;
-}
-.mumood {
-  flex: none;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.13s, color 0.13s;
-}
-.mumood.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
+  margin: 14px 0 0;
 }
 
 .mufield {
@@ -28589,11 +28528,24 @@ button.task-band:active {
   flex: 1;
   min-width: 0;
 }
-.mumseg {
+/* Music's tabs and pick-ones fill their picked segment in its teal; .pick-one's own accent
+   would win over the screen's, so each bar names it. */
+.mutabs,
+.musongtabs,
+.mupick {
+  --mode: var(--mu);
+  --mode-tint: var(--mu-tint);
+}
+/* Custom in the stem presets is only the mix in force, never tappable: picked, it stays legible. */
+.mupick .seg-on:disabled {
+  opacity: 1;
+}
+/* The loop lengths cut a loop on a tap: actions, so loose buttons rather than a pick-one bar. */
+.mucuts {
   display: flex;
   gap: 6px;
 }
-.mumseg button {
+.mucuts button {
   flex: 1;
   min-width: 0;
   font: inherit;
@@ -28609,12 +28561,7 @@ button.task-band:active {
   white-space: nowrap;
   transition: background 0.13s, color 0.13s;
 }
-.mumseg button.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
-}
-.mumseg button:disabled {
+.mucuts button:disabled {
   color: var(--text-3);
   cursor: default;
 }
@@ -28899,13 +28846,6 @@ button.task-band:active {
 .mutabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the music teal, not only brighter text (owner, 2026-12-14):
-   `.seg-on` reads `--mode-tint`, which this screen never set. */
-.mutabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 .mueq {
   display: inline-flex;
   align-items: flex-end;
@@ -28939,9 +28879,6 @@ button.task-band:active {
     animation: none;
     height: 8px;
   }
-}
-.mutabs .mucnt {
-  margin-left: 4px;
 }
 .mucustom {
   display: flex;
@@ -29336,12 +29273,6 @@ button.task-band:active {
 }
 .musort {
   margin: 4px 0 10px;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.musort button {
-  min-height: 36px;
 }
 .mutaghead {
   margin: 14px 2px 2px;
@@ -29431,8 +29362,7 @@ button.task-band:active {
   .murowx.fresh {
     animation: none;
   }
-  .mumood,
-  .mumseg button,
+  .mucuts button,
   .mucard-caret,
   .muwave rect {
     transition: none;
@@ -43150,11 +43080,6 @@ button.lyc-pill {
 .musongtabs {
   margin: 14px 0 10px;
 }
-.musongtabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 /* Notation reads as paper in both themes: abcjs draws in currentColor on a light sheet. */
 .munotation {
   margin: 0 0 10px;
@@ -43206,18 +43131,6 @@ button.lyc-pill {
   border: 1px solid var(--mu);
   border-radius: 14px;
   background: var(--surface);
-}
-.muabswitch .seg {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.muabswitch .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
 }
 .muabrow {
   display: flex;
@@ -43339,28 +43252,7 @@ button.lyc-pill {
   background: var(--mu);
 }
 .mustempresets {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
   margin: 0 0 8px;
-}
-.mustempresets button {
-  padding: 7px 0;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-}
-.mustempresets button.on {
-  border-color: var(--mu);
-  background: var(--mu-tint);
-  color: var(--text);
-  font-weight: 600;
-}
-.mustempresets button:disabled:not(.on) {
-  opacity: 0.6;
 }
 .mustemrow {
   display: flex;
