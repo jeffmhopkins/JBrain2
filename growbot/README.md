@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-23 — after goodnight the ear is off until the dream starts. Prior: grown-up Dave sizes each answer to the question (a few words to ~120). Prior: dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-23 — after goodnight the ear is off until the dream starts. Prior: Dave reads a book aloud in reading mode (`growbot-read.js`). Prior: grown-up Dave sizes each answer to the question (a few words to ~120). Prior: dream now wakes a napping (paused) Dave and dreams, instead of calling him already drifting. Prior: Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
