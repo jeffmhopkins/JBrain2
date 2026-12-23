@@ -10,6 +10,7 @@
 // module loads via dynamic import, so fixtures never ship in real builds.
 
 import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
+import { cachedTranscript, forgetTranscript, rememberTranscript } from "../agent/transcriptCache";
 import type {
   AgentSession,
   ChatAttachment,
@@ -10857,7 +10858,15 @@ export const api = {
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/transcript`);
-    return (await response.json()) as TranscriptTurn[];
+    const turns = (await response.json()) as TranscriptTurn[];
+    // The next open draws this at once (MEDIA_CACHE_PLAN C5); best-effort, never awaited.
+    if (!MOCK_MODE) void rememberTranscript(sessionId, turns);
+    return turns;
+  },
+
+  /** This device's last copy of a chat, drawn before the box answers; null when none. */
+  cachedTranscript(sessionId: string): Promise<TranscriptTurn[] | null> {
+    return MOCK_MODE ? Promise.resolve(null) : cachedTranscript(sessionId);
   },
 
   // ----- Shared pads (owner routes, api/shared_pads.py) -----
@@ -11094,6 +11103,7 @@ export const api = {
 
   async deleteSession(id: string): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetTranscript(id);
   },
 
   async archiveSession(id: string): Promise<void> {

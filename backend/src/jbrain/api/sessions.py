@@ -11,13 +11,14 @@ import asyncio
 import contextlib
 import dataclasses
 import difflib
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, model_validator
 
 from jbrain import model_calls
 from jbrain.agent import chat_shares, context_view
@@ -47,6 +48,7 @@ from jbrain.agent.session import (
     NotSearchable,
 )
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.api.blob_cache import if_none_match
 from jbrain.api.chat_search import could_ask, may_ask, searching
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -409,13 +411,25 @@ class TurnOut(BaseModel):
     continuation: dict[str, Any] | None = None
 
 
-@router.get("/{session_id}/transcript")
+_TRANSCRIPT = TypeAdapter(list[TurnOut])
+
+
+@router.get("/{session_id}/transcript", response_model=list[TurnOut])
 async def session_transcript(
     request: Request, principal: PrincipalDep, session_id: str
-) -> list[TurnOut]:
-    """Replay a session's stored conversation so reopening it shows the same chat."""
+) -> Response:
+    """Replay a session's stored conversation so reopening it shows the same chat.
+
+    Tagged by a hash of the reply itself (docs/plans/MEDIA_CACHE_PLAN.md C5): a long chat the
+    phone already holds comes back as an empty 304, so reopening it costs a round trip, not
+    the whole transcript. `no-cache`, so a new turn is always seen."""
     turns = await get_agent_transcript(request).load(ctx_for(principal), session_id)
-    return [turn_out(t) for t in turns]
+    body = _TRANSCRIPT.dump_json([turn_out(t) for t in turns])
+    etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if if_none_match(request, etag):
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 class ArtifactLabelOut(BaseModel):

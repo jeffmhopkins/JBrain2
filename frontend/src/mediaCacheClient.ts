@@ -3,6 +3,7 @@
 // with no message to a worker that may not be running. Every call is best-effort and bounded:
 // none may hold up a sign-out.
 
+import { clearTranscripts } from "./agent/transcriptCache";
 import { type MediaIndex, clearAll, createIdbIndex, forget, signedInAs } from "./sw/mediaCache";
 
 let index: MediaIndex | null = null;
@@ -28,9 +29,13 @@ async function bounded(work: (d: NonNullable<ReturnType<typeof deps>>) => Promis
   ]);
 }
 
-/** Sign-out or an expired session: nothing the owner opened stays on this device. */
-export function clearMediaCache(): Promise<void> {
-  return bounded(clearAll);
+/** Sign-out or an expired session: nothing the owner opened stays on this device, files or
+ * chats. */
+export async function clearMediaCache(): Promise<void> {
+  await Promise.all([
+    bounded(clearAll),
+    Promise.race([clearTranscripts(), new Promise((r) => setTimeout(r, WITHIN_MS))]),
+  ]);
 }
 
 /** The owner deleted these: drop this device's copies (each path and everything under it). */

@@ -371,6 +371,54 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(result.current.messages.length).toBe(3);
   });
 
+  it("opens a long chat at once from this device's copy, then shows the box's", async () => {
+    let answer: (t: TranscriptTurn[]) => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "kept question", tools: [] },
+        { role: "assistant", content: "kept answer", tools: [] },
+      ],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    // The box hasn't answered yet: the saved copy is on screen.
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("kept answer"));
+    act(() =>
+      answer([
+        { role: "user", content: "kept question", tools: [] },
+        { role: "assistant", content: "kept answer", tools: [] },
+        { role: "assistant", content: "new since", tools: [] },
+      ]),
+    );
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("new since"));
+  });
+
+  it("never lets a late saved copy land over the box's answer", async () => {
+    let copy: (t: TranscriptTurn[] | null) => void = () => {};
+    const cachedTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[] | null>((resolve) => {
+          copy = resolve;
+        }),
+    );
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "fresh", tools: [] }],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("fresh"));
+    await act(async () => copy([{ role: "assistant", content: "stale", tools: [] }]));
+    expect(result.current.messages.at(-1)?.text).toBe("fresh");
+  });
+
   it("refreshes the sessions list when a sub-agent spawns (live rail)", async () => {
     async function* chat(): AsyncGenerator<ChatEvent> {
       yield { type: "run", run_id: "r1" };

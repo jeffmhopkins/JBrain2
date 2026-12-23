@@ -1,6 +1,6 @@
 # Keep images, artifacts and long chats on the phone, inside a size limit
 
-> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`), C3 built (`frontend/src/sw/`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3✅ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 — C1, C2, C3 and C5 built; C4 (the Settings view) waits on its mocks; 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3✅ C4◻️ C5✅
 
 Jeff (2026-12-22): "I think maybe we need to look into image or artifact caching now that we'll have
 the Android app as well. We should keep a certain amount of artifacts cache so it opens up faster,
@@ -98,11 +98,14 @@ not bytes.
   cleared to make room or that device signs out. Settings shows what is used
   and has *Clear this device's cache*.
 
-**Long chats.** The transcript route gains `?after=<turn seq>` and returns only turns after it,
-plus any earlier turn that changed (a streamed turn finishing, a label). The PWA keeps each chat's
-last transcript in IndexedDB, draws it at once on open, and fetches only what is new. Transcripts
-share the same byte budget and the same least-recently-opened rule, and clear on sign-out the same
-way.
+**Long chats.** The phone keeps its last copy of each chat it opened (IndexedDB,
+`agent/transcriptCache.ts`: the 40 most recently opened, 50 MB at most, one chat past half that is
+never kept) and draws it the moment the chat opens; the box's answer replaces it a moment later.
+That answer is tagged by a hash of itself, so when nothing changed it is an empty 304 and the
+browser hands back its own copy: a long chat costs one round trip, not the whole transcript. (An
+`?after=` delta was the first idea; a tag needs no notion of which earlier turn changed, and a
+settled turn or a label rewrites earlier ones.) Deleting a chat drops its copy; sign-out and any
+401 clear every copy with the media cache.
 
 ## 3. Waves
 
@@ -127,8 +130,8 @@ way.
   second open of a tile is answered by the worker with no request to the box.
 - **C4 — Settings → *This device*.** Used / limit, the limit picker, *Clear*. Three mocks first
   (`PROCESS.md`).
-- **C5 — long chats.** `?after=` on the transcript route, the IndexedDB copy, the open-then-refresh
-  path.
+- **C5 — long chats. Built.** The transcript route's tag and 304 (`api/sessions.py`), the saved
+  copy and its bounds, the open-from-copy path in `useFullBrain`, delete and sign-out clearing.
 
 ## 4. Open questions for the owner
 

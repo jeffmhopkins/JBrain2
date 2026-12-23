@@ -314,6 +314,9 @@ export interface FullBrainDeps {
    * without it keeps the poll and visibility refresh alone. */
   chatEvents?: (signal?: AbortSignal) => AsyncGenerator<RunAnnouncement>;
   getTranscript: (sessionId: string) => Promise<TranscriptTurn[]>;
+  /** This device's last copy of a chat, drawn before the box answers. Optional: a view
+   * without it waits for the box. */
+  cachedTranscript?: (sessionId: string) => Promise<TranscriptTurn[] | null>;
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   archiveSession: (id: string) => Promise<void>;
@@ -342,6 +345,7 @@ const LIVE: FullBrainDeps = {
   sendOwnerNote: api.sendOwnerNote,
   chatEvents: api.chatEvents,
   getTranscript: api.getTranscript,
+  cachedTranscript: api.cachedTranscript,
   renameSession: api.renameSession,
   deleteSession: api.deleteSession,
   archiveSession: api.archiveSession,
@@ -682,7 +686,7 @@ export function useFullBrain(
   const { listSessions, createSession, chat, chatResume, cancelChatRun, stopChatHelper } = deps;
   const { sendOwnerNote } = deps;
   const { sessionLiveRun, chatEvents } = deps;
-  const { getTranscript } = deps;
+  const { getTranscript, cachedTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
   const { setSessionSearchable, setSessionPolicy } = deps;
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
@@ -1034,8 +1038,18 @@ export function useFullBrain(
       return rest;
     });
     const seq = ++transcriptReadSeq.current;
+    // A long chat opens at once from this device's last copy; the box's answer replaces it.
+    let fresh = false;
+    cachedTranscript?.(activeId)
+      .then((turns) => {
+        if (!turns || fresh || stale || seq !== transcriptReadSeq.current) return;
+        if (turnsRef.current.has(activeId)) return;
+        setSessionMessages(activeId, (ms) => (ms.length ? ms : turns.map(fromTurn)));
+      })
+      .catch(() => {});
     getTranscript(activeId)
       .then((turns) => {
+        fresh = true;
         // A send that started meanwhile (a late mid-turn message) owns the buffer now.
         if (!stale && seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
           setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
@@ -1044,7 +1058,7 @@ export function useFullBrain(
     return () => {
       stale = true;
     };
-  }, [enabled, activeId, getTranscript, setSessionMessages]);
+  }, [enabled, activeId, getTranscript, cachedTranscript, setSessionMessages]);
 
   /** Re-read the active chat's stored transcript NOW.
    *
