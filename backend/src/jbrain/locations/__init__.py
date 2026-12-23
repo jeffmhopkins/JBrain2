@@ -532,9 +532,8 @@ class SqlLocationRepo:
         `place_entity_id`. A crossing whose place entity was since deleted falls back
         to a generic label rather than vanishing from the audit.
 
-        `app.events` RLS admits a narrowed owner (and a device's own crossings, 0247),
-        so the full-owner gate here is the real barrier — a narrowed owner is refused,
-        not handed rows."""
+        `app.events` RLS admits a narrowed owner, so the full-owner gate here is the
+        real barrier — a narrowed owner is refused, not handed rows."""
         require_full_owner(ctx)
         async with scoped_session(self._maker, ctx) as session:
             rows = (
