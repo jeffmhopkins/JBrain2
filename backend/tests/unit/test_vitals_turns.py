@@ -3,7 +3,7 @@ from its prose when it has none, and from the live accumulator while it runs."""
 
 from types import SimpleNamespace
 
-from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
+from jbrain.agent.contracts import ReasoningDelta, TextDelta, ToolCallEvent, ToolResultEvent
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
 from jbrain.llm.types import ToolCall
 from jbrain.vitals_turns import from_live, from_stored
@@ -86,3 +86,41 @@ def test_a_running_turn_shows_its_open_round_with_the_tool_still_running() -> No
     assert from_live(acc)[0][0]["tools"][0]["result"] == "24 min"
     # Reading never folds the open round in: the turn's own replay record is unchanged.
     assert acc.rounds_so_far()[0][0]["reasoning"] == "Rush hour."
+
+
+def test_a_round_still_being_written_is_in_the_live_read_and_the_next_one_starts_fresh() -> None:
+    """No record holds a round until its calls are known, so the peek's first read takes it
+    from what streamed past the last record, and the sheet's stream carries on from there."""
+    acc = TranscriptAccumulator()
+    acc.feed(ReasoningDelta(text="Rush hour, "))
+    acc.feed(ReasoningDelta(text="so live traffic."))
+
+    rounds, answer = from_live(acc)
+
+    assert (rounds, answer) == (
+        [{"reasoning": "Rush hour, so live traffic.", "text": "", "tools": []}],
+        None,
+    )
+    call = ToolCall(id="t1", name="route_time", arguments={"to": "Rockledge"})
+    acc.feed(ToolCallEvent(id="t1", name="route_time", arguments={"to": "Rockledge"}))
+    acc.open_round(
+        RoundRecord(text="", reasoning="Rush hour, so live traffic.", model="m", calls=(call,))
+    )
+    acc.feed(ToolResultEvent(tool_call_id="t1", ok=True, summary="24 min", duration_ms=9))
+    acc.record_round(
+        RoundRecord(text="", reasoning="Rush hour, so live traffic.", model="m", calls=(call,))
+    )
+    acc.feed(TextDelta(text="About 24 "))
+    rounds, _ = from_live(acc)
+    assert [r["reasoning"] for r in rounds] == ["Rush hour, so live traffic.", ""]
+    # Kept as streamed, trailing space and all: the next word joins it.
+    assert rounds[-1]["text"] == "About 24 "
+    assert rounds[0]["tools"][0]["id"] == "t1"
+
+
+def test_a_long_round_still_being_written_keeps_its_end_for_the_next_words() -> None:
+    acc = TranscriptAccumulator()
+    acc.feed(TextDelta(text="x" * 5000 + " the end"))
+    (writing,), _ = from_live(acc)
+    assert writing["text"].startswith("…") and writing["text"].endswith(" the end")
+    assert len(writing["text"]) <= 4000

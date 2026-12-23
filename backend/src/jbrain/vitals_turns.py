@@ -108,9 +108,23 @@ def _from_prose(
 LiveSaid = tuple[list[dict[str, Any]], dict[str, str] | None]
 
 
+def _tail(value: str, limit: int) -> str:
+    """The end of a text still growing: the sheet appends what streams next, so a cut must
+    drop the start, not the end the next words join."""
+    return value if len(value) <= limit else "…" + value[-(limit - 1) :].lstrip()
+
+
 def from_live(acc: TranscriptAccumulator) -> LiveSaid:
     rounds, final = acc.rounds_so_far()
-    return _from_rounds(rounds, final, acc.steps_by_id())
+    out, answer = _from_rounds(rounds, final, acc.steps_by_id())
+    if final is None and rounds and not rounds[-1].get("calls"):
+        writing = rounds[-1]
+        out[-1] = {
+            "reasoning": _tail(str(writing.get("reasoning") or ""), _THOUGHT_MAX),
+            "text": _tail(str(writing.get("text") or ""), _SAID_MAX),
+            "tools": [],
+        }
+    return out, answer
 
 
 def from_stored(rows: list[Any]) -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:

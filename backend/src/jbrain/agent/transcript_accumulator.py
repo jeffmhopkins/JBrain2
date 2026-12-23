@@ -115,6 +115,9 @@ class TranscriptAccumulator:
     # The round whose calls are running: what a Stop cuts (`open_round`).
     _open: RoundRecord | None = None
     _final: dict[str, str] | None = None
+    # How much of the answer and the thinking the rounds recorded so far cover: what streamed
+    # past it is the round the model is writing now, which no record holds until it ends.
+    _said_mark: tuple[int, int] = (0, 0)
     # The last recorded call's real (input, output) tokens, when the engine reported them.
     _usage: tuple[int, int] | None = None
     _recording: bool = False
@@ -356,6 +359,7 @@ class TranscriptAccumulator:
         fills the record's suffixes, pictures and clips in as each call returns."""
         self._count(record)
         self._open = record
+        self._said_mark = (len(self.answer_text), len(self.reasoning_text))
 
     def _count(self, record: RoundRecord) -> None:
         self._recording = True
@@ -398,6 +402,7 @@ class TranscriptAccumulator:
         """The loop's `on_round` sink: keep the round as the model was sent it."""
         self._count(record)
         self._open = None
+        self._said_mark = (len(self.answer_text), len(self.reasoning_text))
         if not record.calls:
             self._final = self._round(record)
             return
@@ -461,12 +466,20 @@ class TranscriptAccumulator:
         return record
 
     def rounds_so_far(self) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        """The rounds recorded so far, the one whose calls are running included, and the final
-        round once there is one: the wire's shape, read while the turn runs (Box vitals' peek).
+        """The rounds recorded so far, the one whose calls are running or the one still being
+        written included, and the final round once there is one: the wire's shape, read while
+        the turn runs (Box vitals' peek).
         Non-mutating, unlike `wire`, which folds the open round in for good."""
         rounds = [dict(r) for r in self._rounds]
         if self._open is not None:
             rounds.append(self._round(self._open))
+        elif self._final is None:
+            # The round still streaming: no record holds it until its calls are known, so it
+            # is what the answer and the thinking hold past the last record.
+            text = self.answer_text[self._said_mark[0] :]
+            reasoning = self.reasoning_text[self._said_mark[1] :]
+            if text or reasoning:
+                rounds.append({"text": text, "reasoning": reasoning, "model": ""})
         return rounds, dict(self._final) if self._final is not None else None
 
     def steps_by_id(self) -> dict[str, dict[str, Any]]:

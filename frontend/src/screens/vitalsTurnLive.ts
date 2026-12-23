@@ -75,6 +75,9 @@ export function foldPeek(
       );
     case "tool_call": {
       started.set(event.id, now);
+      // A round's calls are all on record once they are known, before they run one by one, so
+      // a read between them already lists the ones whose events are still to come.
+      if (peek.rounds.some((r) => r.tools.some((t) => t.id === event.id))) return peek;
       const tool: TurnTool = {
         id: event.id,
         name: event.name,
@@ -90,7 +93,8 @@ export function foldPeek(
       return mapTools(peek, event.tool_call_id, (t) => ({
         ...t,
         ok: event.ok,
-        result: clip(event.result_brief ?? event.summary, RESULT_MAX),
+        // As the server picks it: an empty brief falls back on the summary.
+        result: clip(event.result_brief || event.summary, RESULT_MAX),
         ms: at === undefined ? null : Math.max(0, now - at),
       }));
     }

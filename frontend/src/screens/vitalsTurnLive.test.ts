@@ -68,4 +68,24 @@ describe("a turn's peek kept live from its stream", () => {
     );
     expect(p.rounds[0]).toMatchObject({ reasoning: "Hmm. let me check", text: "So:" });
   });
+
+  it("keeps a call the read already listed in its own round, not again in a new one", () => {
+    // Read while the first of two calls ran: both are on record, the second's events follow.
+    const tool = (id: string) => ({
+      id,
+      name: "web_fetch",
+      arg: id,
+      result: "",
+      ok: null,
+      ms: null,
+    });
+    const p = foldPeek(
+      peek([{ reasoning: "Two pages.", text: "", tools: [tool("a"), tool("b")] }]),
+      { type: "tool_call", id: "b", name: "web_fetch", arguments: { url: "b" } },
+      new Map(),
+      0,
+    );
+    expect(p.rounds).toHaveLength(1);
+    expect(p.rounds[0]?.tools.map((t) => t.id)).toEqual(["a", "b"]);
+  });
 });
