@@ -269,10 +269,10 @@ The location + family + intake slices shipped; build records are under
 - **Family tracker + app map** ✅ (`archive/PHASE7_FAMILY_TRACKER_PLAN.md`,
   `_APP_MAP_PLAN.md`) — MQTT ingest, pairing/view-scope, the live member map
   (migrations 0067/0075). *Deferred:* the M7c ops runbook. (Push notifications
-  shipped **self-hosted** — the Android owner app's `NotificationRelayService`
-  holds an SSE connection to `/api/notifications/stream`; there is no Firebase/FCM
-  in the codebase, so the earlier "Android FCM registration hardening" line is
-  moot.)
+  shipped **self-hosted** over an SSE connection to `/api/notifications/stream`,
+  now backed by a stored outbox with per-phone catch-up; the new app's side and the
+  phone's own alarms are `plans/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
+  registration hardening" line is moot.)
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits
   on the analytics tier).
