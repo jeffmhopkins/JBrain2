@@ -1,0 +1,72 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Location C · Day replay</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="loc.css">
+<style>
+.mapwrap { position: relative; flex: none; height: 340px; border-bottom: 1px solid var(--border); }
+.mapwrap .map { position: absolute; inset: 0; }
+.scrub { position: relative; height: 34px; }
+.scrub .band { position: absolute; left: 0; right: 0; top: 12px; }
+.scrub input { position: absolute; inset: 0; width: 100%; margin: 0; appearance: none; -webkit-appearance: none; background: none; cursor: pointer; }
+.scrub input::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 30px; border-radius: 3px; background: var(--text); border: 2px solid var(--bg); }
+.scrub input::-moz-range-thumb { width: 6px; height: 30px; border-radius: 3px; background: var(--text); border: 2px solid var(--bg); }
+.when { display: flex; align-items: center; gap: 8px; }
+.when .t { font-size: var(--fs-title); font-weight: 500; }
+.bars .r { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--border); }
+.bars .r:first-child { border-top: 0; }
+.bars .r .n { width: 110px; flex: none; }
+.bars .r .b { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bars .r .b i { display: block; height: 100%; border-radius: 4px; }
+.bars .r .h { width: 52px; text-align: right; font-size: var(--fs-secondary); color: var(--text-2); }
+.stat { flex: 1; padding: 12px 14px; }
+.stat b { display: block; font-size: var(--fs-title); font-weight: 500; }
+</style></head><body>
+<p class="dir">Location C · Replay the day: map on top, a scrubber, the stops underneath</p>
+<p class="dirsub">One screen built around a day. The map sits in the top third with nothing on it. Under it, a slider runs across the day's colored place band: drag it and the dot moves along the trail and the time and place read out. The stops list is below; tapping one jumps the slider and frames the stop. <b>Week</b> and <b>Month</b> swap the trail for the heat map and a plain list of where the time went (this absorbs today's "Your week in places" card). Live is the dot at the end of today. Sharing is the header chip, the same sheet as A. Try: drag the slider, tap a stop, switch Day / Week / Month, tap the chip.</p>
+<div class="frames">
+  <div><p class="cap"><b>Day · dark</b> · what opens from the launcher, slider at now.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Day · dark, scrubbed to 12:30 PM</b> · lunch on W Pine St.</p><div class="phone" data-theme="dark" data-mock data-state='{"scrub":750,"sel":6}'></div></div>
+  <div><p class="cap"><b>Week · light</b> · heat and where the time went.</p><div class="phone" data-theme="light" data-mock data-state='{"span":"week","mode":"heat"}'></div></div>
+  <div><p class="cap"><b>Sharing chip tapped</b> · Off, so the phone records nothing.</p><div class="phone" data-theme="dark" data-mock data-state='{"share":"off","open":"share"}'></div></div>
+</div>
+<script src="loc.js"></script>
+<script>
+LocMock.boot((st, a) => {
+  const { icon, pick } = a;
+  if (st.span === 'day' && st.scrub == null) st.scrub = a.NOW;
+  st.scrubOnVisit = true;
+  const q = a.posAt(st.scrub ?? a.NOW);
+  const where = q.v.kind === 'stay' ? a.P[q.v.p].name : (q.v.mode === 'walk' ? 'Walking' : 'Driving');
+  let below;
+  if (st.span === 'day') {
+    below = `
+      ${a.dayStrip(st)}
+      <div class="col" style="gap:2px">
+        <div class="when"><span class="t" data-scrubtime>${a.t12(st.scrub)} · ${where}</span></div>
+        <div class="scrub">${a.band()}<input type="range" min="0" max="${a.NOW}" value="${st.scrub}" data-scrub aria-label="Time of day"></div>
+        <div class="row xs dim3"><span class="grow">12 AM</span><span class="grow" style="text-align:center">Noon</span><span>Now</span></div>
+      </div>
+      ${a.visits(st)}`;
+  } else {
+    const rows = st.span === 'week' ? [['Home', 96, 'var(--steel)'], ['Office', 38, 'var(--violet)'], ['Gym', 6, 'var(--green)'], ['Corner Coffee', 3, 'var(--amber)'], ['Grocery', 2.5, 'var(--amber)'], ['W Pine St', 2, 'var(--rose)']] : [['Home', 402, 'var(--steel)'], ['Office', 151, 'var(--violet)'], ['Gym', 22, 'var(--green)'], ['Corner Coffee', 11, 'var(--amber)'], ['Grocery', 9, 'var(--amber)'], ['W Pine St', 7, 'var(--rose)']];
+    const max = rows[0][1];
+    below = `
+      <div class="card row" style="gap:0">
+        <div class="stat"><span class="xs dim3">Nights home</span><b>${st.span === 'week' ? '6 of 7' : '27 of 30'}</b></div>
+        <div class="stat" style="border-left:1px solid var(--border)"><span class="xs dim3">Places</span><b>${st.span === 'week' ? '6' : '11'}</b></div>
+        <div class="stat" style="border-left:1px solid var(--border)"><span class="xs dim3">Driven</span><b>${st.span === 'week' ? '61 mi' : '248 mi'}</b></div>
+      </div>
+      <span class="lab" style="padding:4px 4px 0">Where the time went</span>
+      <div class="card pad bars" style="padding-top:2px;padding-bottom:2px">${rows.map(([n, h, c]) => `<div class="r"><span class="n ell">${n}</span><span class="b"><i style="width:${(h / max) * 100}%;background:${c}"></i></span><span class="h">${h} h</span></div>`).join('')}</div>
+      <div class="legend">Map: less<span class="ramp" style="background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 30%,transparent),var(--amber),var(--rose))"></span>more time</div>`;
+  }
+  return `
+  <div class="topbar"><button class="ibtn" aria-label="Back">${icon('back')}</button><span class="ttl">Location</span>${a.shareChip(st)}<button class="ibtn" data-open="layers" aria-label="Map layers">${icon('layers')}</button></div>
+  <div style="padding:0 16px 10px">${pick('span', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], st.span)}</div>
+  <div class="mapwrap"><div class="map" ${st.span === 'day' ? '' : 'data-mode="heat"'}></div>
+    <button class="mbtn" style="right:10px;bottom:10px" aria-label="Center on me">${icon('locate')}</button></div>
+  <div class="body" style="padding-top:12px">${below}</div>
+  <div class="scrim" data-close></div>
+  ${a.sheet('share', 'Location sharing', a.shareBody(st))}
+  ${a.sheet('layers', 'Map', a.layersBody(st) + '<button class="btn" data-open="places">' + icon('pin') + 'Saved places</button>')}
+  ${a.sheet('places', 'Saved places', a.placesBody())}`;
+});
+</script></body></html>

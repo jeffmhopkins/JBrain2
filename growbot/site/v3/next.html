@@ -202,7 +202,7 @@
 
 <!-- LOAD ORDER MATTERS: prompts.js before soul.js (S()/buildSystem reference CONSTITUTION/DREAM_SYS). -->
 <script src="/trim-store.js?v=1016"></script>
-<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since-travel-follow5-explore-short-look" onerror="window.__loadErr=(window.__loadErr||'')+'prompts.js '"></script>
+<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since-travel-follow5-explore-short-look2" onerror="window.__loadErr=(window.__loadErr||'')+'prompts.js '"></script>
 <script src="/v3/expression.js?v=1015-open"></script>
 <script src="/v3/welcome-cue.js?v=1120b"></script>
 <script src="/v3/visual-memory.js?v=1005-mem-box-fixed2"></script>
@@ -15379,7 +15379,7 @@ function dream(force){
   if(typeof vmBusy==="function"&&vmBusy()) return;
   if(!soulOwned()) return;   // MEMORY OWNERSHIP: a tab that does not own the soul neither thinks nor dreams (its saves would refuse)
   if(inFlight||!orCfg||!_live){ if(force) setErr("busy — try again in a moment"); return; }
-  if(paused||dreaming){ if(force) setErr("…already drifting"); return; }
+  if(paused||dreaming){ if(force) setErr(dreaming?"…already drifting":"…napping. tap ▶ to wake me, then I can dream"); return; }
   if((((seekGoal||actOn)&&!_od)||_motion||_speechBusy()||pendingUser)&&!force){ return; }   // 0822 (grok + field): maybeDream() guards seekGoal but dream() itself did not, so any caller bypassing it could sleep on a live hunt. The guard lives HERE now. force (the moon button) still wins — a human asking outranks the mission.                                        // [P5] never dream while paused/mid-dream
   if(energyState==="asleep"){ if(force) setErr("…too low on energy to dream — it needs feeding first"); return; }   // [P7] too hungry even to dream (v2:1734)/*FREE-PARK{*/
   if(typeof _freeOut==="function"&&_freeOut()){ if(force&&_freeErr(_fo.c||_freeCase())) try{ blip("droop"); }catch(_fb){} return; }/*}FREE-PARK*/
@@ -17661,7 +17661,7 @@ function bootOwned(){
     var t=e.target, typing=t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT");
     if((e.key===" "||e.key==="Spacebar")&&!typing){ e.preventDefault(); setPaused(true,true); if(_brainOn) _bpWasRunning=false; }   // Space = freeze, unless typing in a field; survives panel close (K3 F6)
   });
-  $("deep").addEventListener("click",function(){ voiceUnlock(); dream(true); });
+  $("deep").addEventListener("click",function(){ voiceUnlock(); if(paused&&!dreaming&&energyState!=="asleep"&&Date.now()-lastDreamT>=30000) try{ $("pauseBtn").click(); }catch(_gbp){} dream(true); });
   $("modeToggle").addEventListener("click",function(){ var ed=document.body.classList.toggle("editing");
     $("modeToggle").textContent=ed?"‹ back":"⚙ edit brain";
     $("modeHint").textContent=ed?"editing the brain — changes save instantly":"tap the creature to pet it · type then tap talk";

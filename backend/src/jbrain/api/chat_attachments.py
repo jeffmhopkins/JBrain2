@@ -29,6 +29,7 @@ from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
 from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
+from jbrain.api.small_versions import small_response
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
 from jbrain.db.session import SessionContext
 from jbrain.llm.providers import supports_vision_for_spec
@@ -276,6 +277,23 @@ async def download_chat_attachment(
         immutable=True,
         filename=info.filename,
     )
+
+
+@router.get("/{attachment_id}/small/{width}")
+async def chat_attachment_small(
+    attachment_id: str,
+    width: int,
+    request: Request,
+    principal: PrincipalDep,
+    repo: TurnAttachmentsDep,
+    blobs: BlobStoreDep,
+) -> Response:
+    """The small version a chat or the Artifacts dock shows of a photo or a video upload,
+    found under the same RLS-scoped lookup as the file itself."""
+    info = await repo.get(ctx_for(principal), attachment_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail="attachment not found")
+    return await small_response(request, blobs, info.sha256, info.media_type, width)
 
 
 @router.get("/{attachment_id}/thumb/{thumb_id}")

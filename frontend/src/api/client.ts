@@ -694,7 +694,57 @@ export interface DeviceSummary {
   /** Speed (m/s) of the device's latest fix; null until it reports one. */
   velocity_mps: number | null;
   fix_count: number;
+  /** "app" for the JBrain Android app, "owntracks" for a legacy tracker. Absent from a
+   * box that predates the app as a location source. */
+  source?: "app" | "owntracks";
+  /** The app phone's own report of whether it CAN track; null for a legacy tracker. */
+  app?: DeviceAppReport | null;
 }
+
+export interface DeviceAppReport {
+  background_ok: boolean;
+  precise_ok: boolean;
+  battery_saver: boolean;
+  /** Fixes the phone holds that have not reached the box yet. */
+  queued: number;
+  reported_at: string;
+}
+
+/** The owner's one location-sharing switch (GET/PUT /api/locations/sharing). Every app
+ * phone obeys it: paused and off stop the phone recording, and the box drops a fix
+ * captured while not "on". "paused" carries `until` and reads back as "on" after it. */
+export type SharingState = "on" | "paused" | "off";
+
+export interface LocationSharing {
+  state: SharingState;
+  until: string | null;
+  changed_at: string;
+}
+
+/** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
+ * stay is named by saved place first, else its street address; lat/lon are for drawing. */
+export type LocationVisit =
+  | {
+      kind: "stay";
+      started_at: string;
+      ended_at: string;
+      /** The saved place it was at, else the offline town lookup's "Cocoa, Florida, …". */
+      place_name: string | null;
+      place_entity_id?: string | null;
+      near: string | null;
+      lat: number;
+      lon: number;
+      radius_m: number;
+    }
+  | {
+      kind: "trip";
+      started_at: string;
+      ended_at: string;
+      distance_m: number;
+      max_speed_mps: number | null;
+      /** No fixes between the two stops, so the route is unknown. */
+      gap?: boolean;
+    };
 
 /** A minted pairing code (POST /api/pairing/codes). `payload` is the self-contained
  * string the phone scans/pastes — it embeds the server URL + the code, so the app
@@ -4630,6 +4680,22 @@ export function chatAttachmentUrl(id: string): string {
   return `/api/chat-attachments/${encodeURIComponent(id)}`;
 }
 
+/** The two widths the box makes small versions at: a list tile and a chat card. */
+export type SmallWidth = 640 | 1280;
+
+/** A photo or video upload's small WebP, made on the box (MEDIA_CACHE_PLAN C2); 404s for a
+ * file that isn't a picture. Lists and chats show this; the full file loads only on open. */
+export function chatAttachmentSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return chatAttachmentUrl(id);
+  return `/api/chat-attachments/${encodeURIComponent(id)}/small/${width}`;
+}
+
+/** A kept photo or video's small WebP, for the shelf's tile. */
+export function keptSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return keptFileUrl(id);
+  return `/api/kept/${encodeURIComponent(id)}/small/${width}`;
+}
+
 /** A frame thumbnail from a chat attachment's analyze_video result. The backend
  * validates `thumbId` against the attachment's stored frames under the firewall. */
 export function chatAttachmentThumbUrl(id: string, thumbId: string): string {
@@ -4811,6 +4877,13 @@ export function youtubeThumbUrl(id: string): string | null {
 export function generatedImageThumbUrl(id: string): string {
   if (MOCK_MODE) return generatedImageUrl(id);
   return `/api/images/generated/${encodeURIComponent(id)}/thumb`;
+}
+
+/** A generated image's whole, uncropped small WebP: what a chat card (1280) or the Artifacts
+ * dock and Kept shelf (640) show. The lightbox keeps the full `generatedImageUrl`. */
+export function generatedImageSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return generatedImageUrl(id);
+  return `/api/images/generated/${encodeURIComponent(id)}/small/${width}`;
 }
 
 /** Source ("before") URL for an edit: the original bytes the edit started from,
@@ -11300,6 +11373,39 @@ export const api = {
   async locationPresence(): Promise<LocationPresence> {
     const response = await request("/api/locations/presence");
     return (await response.json()) as LocationPresence;
+  },
+
+  // The sharing switch. Null when the box predates it (404), so the screen hides the
+  // control instead of offering one that does nothing.
+  async getLocationSharing(): Promise<LocationSharing | null> {
+    try {
+      const response = await request("/api/locations/sharing");
+      return (await response.json()) as LocationSharing;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
+  async setLocationSharing(state: SharingState, until: string | null): Promise<LocationSharing> {
+    const response = await request(
+      "/api/locations/sharing",
+      jsonInit("PUT", until ? { state, until } : { state }),
+    );
+    return (await response.json()) as LocationSharing;
+  },
+
+  // Stops and trips for a window. Null when the box predates the endpoint (404); the
+  // screen then works them out from the fixes itself.
+  async listLocationVisits(since: string, until: string): Promise<LocationVisit[] | null> {
+    try {
+      const params = new URLSearchParams({ since, until });
+      const response = await request(`/api/locations/visits?${params}`);
+      return ((await response.json()) as { visits: LocationVisit[] }).visits;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
   },
 
   async reverseGeocode(lat: number, lon: number): Promise<string | null> {
