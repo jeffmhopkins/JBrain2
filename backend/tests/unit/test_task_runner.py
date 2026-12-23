@@ -450,6 +450,32 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     assert executor.hidden == [TOOL_GROUPS["radio"]]
 
 
+class FakeCameras:
+    def __init__(self) -> None:
+        self.opened: list[tuple[str, float]] = []
+
+    async def open_for_run(self, ctx, chat_id, seconds):  # type: ignore[no-untyped-def]
+        self.opened.append((chat_id, seconds))
+
+
+@pytest.mark.asyncio
+async def test_a_task_with_cameras_on_switches_them_on_in_its_run_chat() -> None:
+    cameras = FakeCameras()
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=FakeExecutor(),
+        cameras=cameras,
+    )
+    await runner.run(OWNER, _allowing(), trigger="manual")
+    assert cameras.opened == [("sess-1", WINDOW_S)]
+    off = _task(allowances=TaskAllowances(tools_off=("cameras",)))
+    await runner.run(OWNER, off, trigger="manual")
+    assert len(cameras.opened) == 1
+
+
 @pytest.mark.asyncio
 async def test_a_scheduled_run_that_starts_late_gets_no_grants() -> None:
     grants = FakeGrants()

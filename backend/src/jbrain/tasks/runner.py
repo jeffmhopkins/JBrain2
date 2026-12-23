@@ -137,6 +137,13 @@ class RunGrants(Protocol):
     ) -> None: ...
 
 
+class RunCameras(Protocol):
+    """Switch every camera on in a run's own chat for its window (`cameras.chat_switches`),
+    what the chat's Settings switches would have done, when the task's Cameras group is on."""
+
+    async def open_for_run(self, ctx: SessionContext, chat_id: str, seconds: float) -> None: ...
+
+
 @dataclass
 class LoopTurnExecutor:
     """The production `TurnExecutor`: one ReAct turn through `AgentLoop.run_stream`,
@@ -304,8 +311,10 @@ class TaskRunner:
         grants: RunGrants | None = None,
         chat_search: TaskChatSearch | None = None,
         files: RunFiles | None = None,
+        cameras: RunCameras | None = None,
     ):
         self._sessions = sessions
+        self._cameras = cameras
         self._files = files
         self._grants = grants
         self._chat_search = chat_search
@@ -369,6 +378,11 @@ class TaskRunner:
                 await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
             except Exception:  # noqa: BLE001 — the run goes on; the tool just asks
                 log.warning("task.grant_failed", task_id=task.id, exc_info=True)
+        if self._cameras is not None and "cameras" not in allow.tools_off:
+            try:
+                await self._cameras.open_for_run(owner_ctx, chat_id, WINDOW_S)
+            except Exception:  # noqa: BLE001 — the run goes on; a look just asks
+                log.warning("task.camera_grant_failed", task_id=task.id, exc_info=True)
         if self._chat_search is None or not allow.search_chats or "chats" in allow.tools_off:
             return None
         try:

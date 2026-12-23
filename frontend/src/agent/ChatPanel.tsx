@@ -10,6 +10,7 @@ import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
 import { fmtContext } from "../components/ContextSheet";
 import { ArtifactsPanel } from "./ArtifactsPanel";
+import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
@@ -380,6 +381,10 @@ function ChatSettings({
             {searchError && <p className="pc-error">{searchError}</p>}
           </div>
         </>
+      )}
+
+      {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
+        <ChatCamerasSection chatId={chat.id} />
       )}
 
       {setPolicy && !chat.parent_session_id && (

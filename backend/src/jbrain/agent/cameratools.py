@@ -25,6 +25,7 @@ from collections.abc import Callable
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.camerachat import ChatCameraGate
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
     PROVENANCE_CAMERA,
@@ -96,13 +97,18 @@ def build_camera_handlers(
     views: CameraViewStore | None = None,
     activity: ActivityLog | None = None,
     camera_factory: CameraFactory = _default_factory,
+    gate: ChatCameraGate | None = None,
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
-    after startup); `camera_factory` lets tests hand in a driver on a fake camera."""
+    after startup); `camera_factory` lets tests hand in a driver on a fake camera. `gate` is
+    the chat's per-camera switch (`agent.camerachat`): a camera switched off asks first."""
 
-    async def _camera(arguments: dict, ctx: ToolContext) -> CameraConfig | str:
+    async def _camera(arguments: dict, ctx: ToolContext) -> CameraConfig | ToolOutput | str:
         cameras = await load_cameras(store(), ctx.session)
-        return _which(cameras, str(arguments.get("camera") or ""))
+        camera = _which(cameras, str(arguments.get("camera") or ""))
+        if isinstance(camera, str) or gate is None:
+            return camera
+        return await gate.check(camera, ctx) or camera
 
     async def _views(ctx: ToolContext, camera: CameraConfig) -> list[CameraView]:
         return await views.list(ctx.session, camera.id) if views is not None else []
@@ -181,9 +187,9 @@ def build_camera_handlers(
             f" {describe(position, motors)}."
         )
 
-    async def camera_look_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def camera_look_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         camera = await _camera(arguments, ctx)
-        if isinstance(camera, str):
+        if not isinstance(camera, CameraConfig):
             return camera
         try:
             async with camera_factory(camera) as cam:
@@ -213,12 +219,12 @@ def build_camera_handlers(
         )
         return answer
 
-    async def camera_move_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def camera_move_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         action = str(arguments.get("action") or "").strip().lower()
         if action not in TOOL_ACTIONS:
             return f"action must be one of: {', '.join(TOOL_ACTIONS)}."
         camera = await _camera(arguments, ctx)
-        if isinstance(camera, str):
+        if not isinstance(camera, CameraConfig):
             return camera
         if action == "save_view":
             return await _save_view(camera, arguments, ctx)

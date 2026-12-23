@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.cameraaudiotools import build_camera_audio_handlers
+from jbrain.agent.camerachat import ChatCameraGate
 from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
@@ -264,6 +265,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
 from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
+from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.talk_grants import TalkGrants
 from jbrain.cameras.views import CameraViewRepo
@@ -875,6 +877,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The cameras' microphones and speakers (DOOR_TALK_PLAN.md A1), through the camaudio
         # sidecar; the grants say which chat holds each one.
         app.state.camera_talk_grants = TalkGrants()
+        # Which cameras each chat may use without asking (DOOR_TALK_PLAN.md A1b).
+        app.state.camera_chat_switches = ChatCameras()
 
         def _camaudio_token() -> str:
             raw = app.state.camaudio_secrets.read(internal_auth.CAMAUDIO)
@@ -1729,6 +1733,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             views=app.state.camera_views,
             activity=app.state.camera_activity,
+            gate=ChatCameraGate(
+                lambda: app.state.settings_store,
+                app.state.camera_chat_switches,
+                app.state.agent_proposals,
+            ),
         )
         if app.state.camera_audio is not None:
 
@@ -2151,6 +2160,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             chat_search=ChatSearchAsks(maker),
             files=RunFiles(
                 app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
+            ),
+            cameras=RunCameraOpener(
+                lambda: app.state.settings_store, app.state.camera_chat_switches
             ),
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
