@@ -178,9 +178,17 @@ class SharedPadTools:
 
     @staticmethod
     def _task_own(pad: SharedPad, grant: SharedPadPass, what: str) -> str | None:
-        if pad.id != grant.task_pad:
-            return None
-        return f"The task's own pad isn't {what} by a run; only the owner can. Nothing was changed."
+        # A run is unattended, so a change no one would see go by is the owner's alone.
+        if pad.id == grant.task_pad:
+            return (
+                f"The task's own pad isn't {what} by a run; only the owner can. Nothing was"
+                " changed."
+            )
+        if grant.task_run:
+            return (
+                f"A task's run doesn't leave a pad {what}; only the owner can. Nothing was changed."
+            )
+        return None
 
     @staticmethod
     def _missing(name: str) -> str:
@@ -202,6 +210,8 @@ class SharedPadTools:
             pads = [own, *pads]
             modes = {**modes, own.id: "edit"}
         if not pads:
+            if grant.task_run:
+                return "This task's run has no shared pads, and makes none."
             return (
                 'This chat has no shared pads yet. pad_write name="shared:<name>" makes one,'
                 " or the owner gives the chat one in its Settings."
@@ -712,11 +722,14 @@ async def pads_block(
     )
     if not pads:
         return (
-            head + "\n\nThe owner has given this chat no shared pads yet."
-            ' pad_write name="shared:<name>" makes one.'
+            head
+            + "\n\nThe owner has given this chat no shared pads yet."
+            + ("" if grant.task_run else ' pad_write name="shared:<name>" makes one.')
         )
     rows = [SharedPadTools._row(p, modes.get(p.id, "read"), grant.chat, tz) for p in pads]
     parts = [head, "", "Shared pads:", *rows]
+    if grant.task_run:
+        parts += ["", "A task's run writes only these pads; it makes no new one."]
     if own is not None:
         parts += [
             "",

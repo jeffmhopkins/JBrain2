@@ -198,7 +198,7 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
     chat = (
         await session.execute(
             text(
-                "SELECT domain_scopes, parent_session_id FROM app.agent_sessions"
+                "SELECT domain_scopes, parent_session_id, shared_pads_at FROM app.agent_sessions"
                 " WHERE id = cast(:sid AS uuid)"
             ),
             {"sid": sid},
@@ -214,6 +214,10 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
         reasons |= {PAST_CHATS} & set(asked_by)
     if await received(session, sid):
         reasons.add(OTHER_CHAT)
+    # A chat that ever had pads may quote one: a pad's top reaches each turn with no step to
+    # show for it, and a `shared:` reference can feed any builder tool.
+    if chat.shared_pads_at is not None:
+        reasons.add(SHARED_PADS)
     return sorted(reasons)
 
 

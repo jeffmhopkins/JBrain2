@@ -651,19 +651,22 @@ function TextTab({
               </button>
             </span>
           )}
-          <button
-            type="button"
-            className={`plan-mini spad-delete${armed ? " armed" : ""}`}
-            onClick={() => {
-              if (!armed) {
-                setArmed(true);
-                return;
-              }
-              api.deleteSharedPad(pad.id).then(onGone, (e: unknown) => setError(failure(e)));
-            }}
-          >
-            {armed ? "Delete pad?" : "Delete"}
-          </button>
+          {/* A task's own pad goes with its task; its switch, on the Edit task page, is the off. */}
+          {pad.task_id === null && (
+            <button
+              type="button"
+              className={`plan-mini spad-delete${armed ? " armed" : ""}`}
+              onClick={() => {
+                if (!armed) {
+                  setArmed(true);
+                  return;
+                }
+                api.deleteSharedPad(pad.id).then(onGone, (e: unknown) => setError(failure(e)));
+              }}
+            >
+              {armed ? "Delete pad?" : "Delete"}
+            </button>
+          )}
         </div>
       )}
       <div className="spad-group">

@@ -8,17 +8,22 @@ S1), Edit, for 30 minutes from the run's start, and to no other chat: the grant 
 itself (`task_runs`), never a `shared_pad_grants` row, which S1 refuses for a task pad.
 
 A task pad is the task's, so a run may write its text but not rename or delete it
-(`shared_pad_task_check`).
+(`shared_pad_task_check`); and a run's chat makes no pads of its own (`shared_pad_made_check`),
+whose grant would never lapse, even if its switch outlives the run.
+
+`agent_sessions.shared_pads_at` remembers that a chat's switch was ever on. Turning it off
+ends the database's refusal of a public link, so from then on only a share's warning says the
+chat may quote a pad, and a pad's top lines reach a turn without any step to point at.
 
 Revision ID: 0364
-Revises: 0361
+Revises: 0362
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
 revision = "0364"
-down_revision = "0361"
+down_revision = "0362"
 branch_labels = None
 depends_on = None
 
@@ -62,6 +67,7 @@ _TASK_PAD = f"""
                     AND t.agent = 'jerv'
                     AND t.allowances -> 'task_pad' = 'true'::jsonb
                     AND p.deleted_at IS NULL
+                    AND s.shared_pads_on
                     AND {_CHAT_OK}
              )"""
 
@@ -109,9 +115,69 @@ def upgrade() -> None:
         "CREATE TRIGGER shared_pad_task_check BEFORE UPDATE OF name, deleted_at"
         " ON app.shared_pads FOR EACH ROW EXECUTE FUNCTION app.shared_pad_task_check()"
     )
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_made_check() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog
+        AS $$
+        BEGIN
+            IF current_setting('app.agent_role', true) IS DISTINCT FROM 'owner'
+               AND EXISTS (SELECT 1 FROM app.agent_sessions s
+                            WHERE s.id::text = current_setting('app.agent_session_id', true)
+                              AND s.origin = 'task') THEN
+                RAISE EXCEPTION 'a task''s run makes no shared pads'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute("REVOKE ALL ON FUNCTION app.shared_pad_made_check() FROM PUBLIC")
+    op.execute(
+        "CREATE TRIGGER shared_pad_made_check BEFORE INSERT ON app.shared_pads"
+        " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_made_check()"
+    )
+    op.execute("ALTER TABLE app.agent_sessions ADD COLUMN shared_pads_at timestamptz")
+    # A chat whose switch was on before this, or that still holds a grant, may quote a pad.
+    op.execute(
+        "UPDATE app.agent_sessions s SET shared_pads_at = now() WHERE s.shared_pads_on"
+        " OR EXISTS (SELECT 1 FROM app.shared_pad_grants g WHERE g.agent_session_id = s.id)"
+    )
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pads_seen() RETURNS trigger
+        LANGUAGE plpgsql
+        SET search_path = pg_catalog
+        AS $$
+        BEGIN
+            IF TG_OP = 'UPDATE' AND OLD.shared_pads_at IS NOT NULL THEN
+                NEW.shared_pads_at := OLD.shared_pads_at;
+            ELSIF NEW.shared_pads_on THEN
+                NEW.shared_pads_at := now();
+            ELSIF TG_OP = 'UPDATE' THEN
+                NEW.shared_pads_at := NULL;
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER shared_pads_seen BEFORE INSERT OR UPDATE OF shared_pads_on, shared_pads_at"
+        " ON app.agent_sessions FOR EACH ROW EXECUTE FUNCTION app.shared_pads_seen()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER shared_pads_seen ON app.agent_sessions")
+    op.execute("DROP FUNCTION app.shared_pads_seen()")
+    op.execute("ALTER TABLE app.agent_sessions DROP COLUMN shared_pads_at")
+    op.execute("DROP TRIGGER shared_pad_made_check ON app.shared_pads")
+    op.execute("DROP FUNCTION app.shared_pad_made_check()")
+    # A run's grants have lapsed or will; without the column to say so they would never.
+    op.execute("DELETE FROM app.shared_pad_grants WHERE expires_at IS NOT NULL")
     op.execute("DROP TRIGGER shared_pad_task_check ON app.shared_pads")
     op.execute("DROP FUNCTION app.shared_pad_task_check()")
     op.execute(_ok(_GRANTED.format(lapse="", chat_ok=_CHAT_OK)))

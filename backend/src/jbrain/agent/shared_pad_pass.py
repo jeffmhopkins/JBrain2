@@ -33,6 +33,8 @@ class SharedPadPass:
     seen: dict[uuid.UUID, int] = field(default_factory=dict)
     # A task run's own pad, which its tools call `shared:task`; None everywhere else.
     task_pad: uuid.UUID | None = None
+    # A task's run, whose chat makes no pads of its own (migration 0364 refuses it too).
+    task_run: bool = False
     _persisted: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:

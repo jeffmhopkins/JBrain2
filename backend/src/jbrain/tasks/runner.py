@@ -439,7 +439,8 @@ class TaskRunner:
         finally:
             self._chats.discard(session.id)
             if self._pads is not None and task.agent == "jerv" and task.allowances.uses_pads():
-                await self._pads.close(owner_ctx, session.id)
+                # Shielded: a run stopped twice must still close the switch it opened.
+                await asyncio.shield(self._pads.close(owner_ctx, session.id))
             # A run that could search ends its grant with it, rather than leaving the rest of
             # the window open with nobody using it.
             if self._chat_search is not None and task.allowances.search_chats:

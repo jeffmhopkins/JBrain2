@@ -4641,7 +4641,8 @@ showing its current value and opening the shared `Sheet` with that setting's con
   before the first save says saving makes it. Then *Shared pads*: a row per pad with its
   initial and an **Off · Read · Edit** `PickOne` bar, as a chat's Settings section has, a pad picked
   and deleted since listed as *A deleted pad* so it can be set Off. The same amber note says
-  the 30-minute limit and that a run never deletes or renames a pad. The value reads *Its own
+  the 30-minute limit and that a run changes what a pad says but never makes, renames, merges
+  or deletes one. The own pad's sheet has no Delete: its switch is the off. The value reads *Its own
   pad, 2 shared*, or *None*.
 - **Attachments** (`screens/TaskAttachments.tsx`, binding mock `docs/mocks/task-attachments/`,
   `../plans/TASK_ATTACHMENTS_PLAN.md`) — the files every run gets, read only, shown as *None*,

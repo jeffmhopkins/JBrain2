@@ -226,6 +226,7 @@ def _refusal(exc: DBAPIError) -> SharedPadError | None:
         "a chat that read outside text does not rename a pad",
         "a task's own pad is not given to a chat",
         "a task's own pad is renamed or deleted only by the owner",
+        "a task's run makes no shared pads",
         "turn shared pads off in this chat before sharing it",
     ):
         if words in msg:
@@ -261,14 +262,28 @@ class SharedPadRepo:
         return _pad(row) if row else None
 
     async def ensure_task_pad(self, db: AsyncSession, task_id: uuid.UUID, title: str) -> SharedPad:
-        """The task's own pad, made (owner only) the first time its switch goes on."""
+        """The task's own pad, made (owner only) the first time its switch goes on. One the owner
+        deleted comes back: `task_id` is unique, so it is the only pad the task can have."""
         held = await self.task_pad(db, task_id)
+        if held is not None and held.deleted_at is not None:
+            await self.change(db, held.id, writer=OWNER, deleted=False)
+            held = await self.task_pad(db, task_id)
         if held is not None:
             return held
         await self.create(db, task_pad_name(title), "", writer=OWNER, task_id=task_id)
         made = await self.task_pad(db, task_id)
         assert made is not None
         return made
+
+    async def drop_lapsing(self, db: AsyncSession, chat: uuid.UUID) -> None:
+        """A run's grants, once it ends: they lapse anyway, and would only pile up."""
+        await db.execute(
+            text(
+                "DELETE FROM app.shared_pad_grants"
+                " WHERE agent_session_id = :chat AND expires_at IS NOT NULL"
+            ),
+            {"chat": chat},
+        )
 
     async def get(self, db: AsyncSession, pad_id: uuid.UUID) -> SharedPad | None:
         row = (

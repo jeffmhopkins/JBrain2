@@ -7,8 +7,10 @@ task's own pad is no grant at all: the database gives it to the chat of a run of
 the same half hour, while the task has it on (migration 0364). The run's turn then gets the
 pass `/chat` would build, and the brief, so its tools and marks work as in a chat.
 
-When the run ends the switch goes back off: the run's grants are lapsing anyway, and a chat
-the owner opens later should hold only what he gives it.
+When the run ends the switch goes back off and its grants go, whatever ended it: a chat the
+owner opens later holds only what he gives it. Should that never happen (the box stopped
+mid-run), the grants still lapse, the task's own pad still closes at half an hour, and the
+database refuses a run's chat making a pad of its own (migration 0364).
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ class TaskPads:
             async with scoped_session(self._maker, owner_ctx) as db:
                 await record_outside(db, chat)
 
-        granted = SharedPadPass(chat, persist=persist, task_pad=own)
+        granted = SharedPadPass(chat, persist=persist, task_pad=own, task_run=True)
         try:
             brief = await pads_block(self._maker, owner_ctx, granted, task.timezone)
         except Exception:  # noqa: BLE001 — the tools still list the pads
@@ -76,5 +78,6 @@ class TaskPads:
         try:
             async with scoped_session(self._maker, owner_pad_context(owner_ctx)) as db:
                 await self._repo.set_switch(db, uuid.UUID(chat_id), False)
+                await self._repo.drop_lapsing(db, uuid.UUID(chat_id))
         except Exception:  # noqa: BLE001 — its grants lapse on their own
             log.warning("task.shared_pads_close_failed", chat=chat_id, exc_info=True)

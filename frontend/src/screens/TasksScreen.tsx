@@ -814,8 +814,8 @@ function PadsFields({
         </div>
       )}
       <p className="ted-warn ted-window">
-        Only in this task's own runs, and only for 30 minutes from when a run starts. A run never
-        deletes or renames a pad, and never its own pad either.
+        Only in this task's own runs, and only for 30 minutes from when a run starts. A run changes
+        what a pad says; it never makes, renames, merges or deletes one, its own pad included.
       </p>
       {viewing && own && <SharedPadsSheet padId={own.id} task onClose={() => setViewing(false)} />}
     </div>

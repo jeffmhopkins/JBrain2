@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from jbrain.agent import chat_shares
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.padtools import build_pad_handlers
 from jbrain.agent.task_pads import TaskPads
@@ -79,18 +80,27 @@ async def _chat(maker: async_sessionmaker, owner: SessionContext) -> uuid.UUID:
         ).scalar_one()
 
 
+async def _on(maker: async_sessionmaker, owner: SessionContext, *chats: uuid.UUID) -> None:
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        for chat in chats:
+            await repo.set_switch(s, chat, True)
+
+
 async def _task(
-    maker: async_sessionmaker, owner: SessionContext, allowances: dict[str, Any]
+    maker: async_sessionmaker,
+    owner: SessionContext,
+    allowances: dict[str, Any],
+    agent: str = "jerv",
 ) -> uuid.UUID:
     async with scoped_session(maker, owner) as s:
         return (
             await s.execute(
                 text(
                     "INSERT INTO app.tasks (principal_id, name, prompt, agent, allowances)"
-                    " VALUES (CAST(:pid AS uuid), 'Morning briefing!', 'brief me', 'jerv',"
+                    " VALUES (CAST(:pid AS uuid), 'Morning briefing!', 'brief me', :agent,"
                     " CAST(:allow AS jsonb)) RETURNING id"
                 ),
-                {"pid": owner.principal_id, "allow": json.dumps(allowances)},
+                {"pid": owner.principal_id, "allow": json.dumps(allowances), "agent": agent},
             )
         ).scalar_one()
 
@@ -144,6 +154,9 @@ async def test_a_task_pad_reaches_only_its_runs_chat_while_on_and_for_half_an_ho
     stale = await _chat(maker, owner)
     await _run(maker, owner, task, run_chat)
     await _run(maker, owner, task, stale, ago=31)
+    # Every chat's switch is on, so only the run, its window and the task's switch decide.
+    assert not await _sees(maker, owner, run_chat, pad)
+    await _on(maker, owner, run_chat, other, stale)
     assert await _sees(maker, owner, run_chat, pad)
     assert not await _sees(maker, owner, other, pad)
     assert not await _sees(maker, owner, stale, pad)
@@ -170,6 +183,7 @@ async def test_a_run_writes_its_task_pad_but_only_the_owner_renames_or_deletes_i
         pad = (await repo.ensure_task_pad(s, task, "Morning briefing!")).id
     chat = await _chat(maker, owner)
     await _run(maker, owner, task, chat)
+    await _on(maker, owner, chat)
     for name, deleted in (("Other", None), (None, True)):
         with pytest.raises(Exception, match="(?i)only by the owner"):
             async with scoped_session(maker, jerv_pad_context(owner, chat)) as s:
@@ -208,9 +222,13 @@ async def test_a_run_opens_its_pads_uses_shared_task_and_closes_its_switch(
 ) -> None:
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         house = await repo.create(s, "House projects", "roof\n", writer=OWNER)
+        gifts = await repo.create(s, "Gift ideas", "kite\n", writer=OWNER)
         gone = await repo.create(s, "Old", "x\n", writer=OWNER)
         await repo.change(s, gone, writer=OWNER, deleted=True)
-    allow = {"task_pad": True, "shared_pads": {str(house): "read", str(gone): "edit"}}
+    allow = {
+        "task_pad": True,
+        "shared_pads": {str(house): "read", str(gifts): "edit", str(gone): "edit"},
+    }
     task = await _task(maker, owner, allow)
     chat = await _chat(maker, owner)
     await _run(maker, owner, task, chat)
@@ -220,6 +238,7 @@ async def test_a_run_opens_its_pads_uses_shared_task_and_closes_its_switch(
     granted, brief = opened
     assert "shared:task is this task's own pad" in brief
     assert "- House projects · Read" in brief and "Old" not in brief
+    assert "makes no new one" in brief
     tools = build_pad_handlers(maker)
     ctx = ToolContext(session=owner, scopes=(), agent_session_id=str(chat), shared_pads=granted)
     wrote = await tools["pad_write"](
@@ -234,6 +253,16 @@ async def test_a_run_opens_its_pads_uses_shared_task_and_closes_its_switch(
     assert "only the owner can" in str(await tools["pad_delete"]({"name": "shared:task"}, ctx))
     renamed = await tools["shared_pads"]({"action": "rename", "pad": "task", "to": "x"}, ctx)
     assert "only the owner can" in str(renamed)
+    # Edit lets a run change a pad's text, never delete, rename or make one.
+    gift = {"name": "shared:Gift ideas", "content": "kite, yoyo\n", "append": True}
+    assert "now version 2" in str(await tools["pad_write"](gift, ctx))
+    for refused in (
+        await tools["pad_delete"]({"name": "shared:Gift ideas"}, ctx),
+        await tools["shared_pads"]({"action": "rename", "pad": "Gift ideas", "to": "x"}, ctx),
+    ):
+        assert "A task's run doesn't" in str(refused)
+    made = await tools["pad_write"]({"name": "shared:Brand new", "content": "x\n"}, ctx)
+    assert "makes no shared pads" in str(made).lower() or "run makes no" in str(made)
     await pads.close(owner, str(chat))
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         assert await repo.switch(s, chat) is False
@@ -249,3 +278,95 @@ async def test_a_task_that_uses_no_pads_opens_none(
     chat = await _chat(maker, owner)
     assert await TaskPads(maker).open(owner, _info(task, {}), str(chat)) is None
     assert TaskAllowances().hidden_tools() >= {"shared_pads"}
+
+
+async def test_a_task_pad_is_refused_to_another_tasks_run_a_curators_and_once_deleted(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    mine = await _task(maker, owner, {"task_pad": True})
+    theirs = await _task(maker, owner, {"task_pad": True})
+    curated = await _task(maker, owner, {"task_pad": True}, agent="curator")
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        pad = (await repo.ensure_task_pad(s, mine, "Mine")).id
+        cur = (await repo.ensure_task_pad(s, curated, "Curated")).id
+    run_theirs = await _chat(maker, owner)
+    run_cur = await _chat(maker, owner)
+    run_mine = await _chat(maker, owner)
+    await _run(maker, owner, theirs, run_theirs)
+    await _run(maker, owner, curated, run_cur)
+    await _run(maker, owner, mine, run_mine)
+    await _on(maker, owner, run_theirs, run_cur, run_mine)
+    assert not await _sees(maker, owner, run_theirs, pad)
+    assert not await _sees(maker, owner, run_cur, cur)
+    assert await _sees(maker, owner, run_mine, pad)
+    # Only the owner deletes it, and then no run reaches it; saving the task brings it back.
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        await repo.change(s, pad, writer=OWNER, deleted=True)
+    assert not await _sees(maker, owner, run_mine, pad)
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        back = await repo.ensure_task_pad(s, mine, "Mine")
+    assert back.id == pad and back.deleted_at is None
+    assert await _sees(maker, owner, run_mine, pad)
+
+
+async def test_a_runs_chat_makes_no_pads_and_a_lapsed_edit_grant_writes_nothing(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    chat = await _chat(maker, owner)
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        pad = await repo.create(s, "House projects", "roof\n", writer=OWNER)
+        await repo.set_switch(s, chat, True)
+        await repo.set_grant(s, chat, pad, "edit", seconds=60)
+    with pytest.raises(Exception, match="(?i)makes no shared pads"):
+        async with scoped_session(maker, jerv_pad_context(owner, chat)) as s:
+            await repo.create(s, "Mine", "x\n", writer=str(chat))
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        await s.execute(
+            text("UPDATE app.shared_pad_grants SET expires_at = now() - interval '1 second'")
+        )
+    with pytest.raises(Exception):  # noqa: B017 — refused, as for a pad never given
+        async with scoped_session(maker, jerv_pad_context(owner, chat)) as s:
+            await repo.write(s, pad, "gone\n", writer=str(chat))
+
+
+async def test_a_chat_that_ever_had_pads_says_so_when_shared(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    chat, never = await _chat(maker, owner), await _chat(maker, owner)
+    await _on(maker, owner, chat)
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        await repo.set_switch(s, chat, False)
+    assert await chat_shares.share_sensitivity(maker, owner, str(chat)) == ["shared pads"]
+    assert await chat_shares.share_sensitivity(maker, owner, str(never)) == []
+    # Nothing but the switch sets or clears it.
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text("UPDATE app.agent_sessions SET shared_pads_at = NULL WHERE id = :c"), {"c": chat}
+        )
+    assert await chat_shares.share_sensitivity(maker, owner, str(chat)) == ["shared pads"]
+
+
+async def test_closing_a_run_ends_its_switch_and_drops_its_lapsing_grants(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        house = await repo.create(s, "House projects", "roof\n", writer=OWNER)
+    allow = {"task_pad": True, "shared_pads": {str(house): "edit"}}
+    task = await _task(maker, owner, allow)
+    chat = await _chat(maker, owner)
+    await _run(maker, owner, task, chat)
+    pads = TaskPads(maker)
+    assert await pads.open(owner, _info(task, allow), str(chat)) is not None
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        own = await repo.task_pad(s, task)
+    assert own is not None and await _sees(maker, owner, chat, own.id)
+    await pads.close(owner, str(chat))
+    # The switch is off, so the task's own pad is closed too, inside its half hour.
+    assert not await _sees(maker, owner, chat, own.id)
+    assert not await _sees(maker, owner, chat, house)
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        left = await s.execute(
+            text("SELECT count(*) FROM app.shared_pad_grants WHERE agent_session_id = :c"),
+            {"c": chat},
+        )
+    assert left.scalar() == 0

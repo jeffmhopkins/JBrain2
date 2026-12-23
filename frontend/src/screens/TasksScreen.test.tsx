@@ -510,6 +510,8 @@ describe("TasksScreen", () => {
     await waitFor(() => expect(api.sharedPads).toHaveBeenCalledWith(false, true));
     expect(await screen.findByRole("tab", { name: /History/ })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Chats/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Rename" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("counts a task's attachments on its Edit row and opens them in a sheet", async () => {

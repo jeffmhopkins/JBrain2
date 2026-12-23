@@ -512,13 +512,7 @@ def test_allowances_are_validated_not_trimmed() -> None:
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"auto_approve_all": True})
     ok = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"]})
-    assert ok.allowances == {
-        "cast_tvs": ["kitchen"],
-        "search_chats": False,
-        "tools_off": [],
-        "shared_pads": {},
-        "task_pad": False,
-    }
+    assert ok.allowances == {"cast_tvs": ["kitchen"]}
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"search_chats": "yes"})
     searching = TaskBody(prompt="x", allowances={"search_chats": True})
@@ -585,3 +579,22 @@ async def test_saving_a_task_with_its_pad_on_makes_the_pad(monkeypatch) -> None:
     body = TaskBody(prompt="x", allowances={"task_pad": True})
     out = await tasks_api.create_task(_request(repo), PRINCIPAL, body)  # type: ignore[arg-type]
     assert made == [("task-2", out.name)] and out.allowances["task_pad"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_edit_keeps_the_allowance_keys_an_older_app_leaves_out() -> None:
+    held = TaskAllowances(cast_tvs=("den",), task_pad=True, shared_pads=((_PAD, "read"),))
+
+    class Held(RecordingRepo):
+        async def get(self, ctx, task_id):  # type: ignore[no-untyped-def]
+            return _task(id=task_id, allowances=held)
+
+    repo = Held()
+    body = TaskBody(prompt="x", allowances={"cast_tvs": [], "search_chats": True, "tools_off": []})
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    stored = repo.fields["allowances"]
+    assert stored.cast_tvs == () and stored.search_chats is True
+    assert stored.task_pad is True and stored.shared_pads == ((_PAD, "read"),)
+
+
+_PAD = "6f1c2d3e-0000-4000-8000-000000000001"

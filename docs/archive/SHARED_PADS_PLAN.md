@@ -82,7 +82,7 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   mark, and a chat's switch and grants. A new pad starts Off in every chat but the one that
   made it (Edit there); one the owner makes starts Off everywhere.
 
-As built (S1): the role values are `owner` and `jerv` (`task` joins in S4); the SECURITY
+As built (S1): the role values are `owner` and `jerv` (a task's run is a `jerv` chat too; S4 adds no role); the SECURITY
 DEFINER checks are `app.shared_pad_ok`, `app.shared_pad_create`, and triggers for the 12-pad cap
 (`shared_pads_cap`), the switch (`shared_pads_switch_check`: only the `owner` role turns it on,
 only on a chat that may hold pads), a share link (`shared_pads_link_check`) and a task pad's
@@ -261,25 +261,39 @@ to `npm run dev:mock`. Where it differs from the text above:
 
 As built (S4): `tasks/allowances.py` holds `shared_pads` (pad id → `read` / `edit`, at most
 12) and `task_pad` (the task's own pad on); `validate` refuses anything else, `parse` drops
-it, and a task that uses no pads has the `shared_pads` tool hidden. A Jerv run opens them
-through `agent/task_pads.py`: the run's chat gets its switch on and a grant per live pad that
-lapses `WINDOW_S` from the run's start (`shared_pad_grants.expires_at`, migration
-`0364_task_shared_pads`; the owner's own picks carry none and never lapse). The task's own
-pad is no grant: `shared_pad_ok` gives it to the chat of a run of that task begun in the last
-30 minutes, while the task has `task_pad` on, so turning it off ends access at once and keeps
-its text. The run's turn gets the pass `/chat` builds and the pads brief, where the own pad
-reads as `shared:task`; the tools and a trigger refuse a run renaming, deleting or merging
-away the task's pad, which only the owner does. The switch goes off when the run ends,
-whatever ended it (a chat opened from the run later holds nothing until the owner turns it
-on). The pad is made empty when the task is first saved with its switch on, so the owner can
-open it before a run; `GET /api/tasks/{id}/pad` returns it, and its text, history and restore
-are the shared-pad routes by id. The Edit task page gains a *Pads* row: its own pad's switch
-and an *Open* for it (no Chats tab, since no chat holds it), and Off / Read / Edit per shared
-pad, with a pad deleted since still listed so it can be set Off. Helpers were already
-stripped (`NEVER_CREW_TOOLS`) and the public-link exclusion was in S1's policy and trigger;
-`share_sensitivity` counts a pad step by its `shared:` name, never by a `shared:` in its
-text. Pads are not shelf items, so `message_chat` has nothing to lend, and a `shared:` name
-in a helper's brief is text the helper cannot resolve.
+it, and a task that uses no pads has the `shared_pads` tool hidden. An edit keeps each key
+the app leaves out, so an app from before a key can't wipe it. A Jerv run opens them through
+`agent/task_pads.py`: the run's chat gets its switch on and a grant per live pad that lapses
+`WINDOW_S` from the run's start (`shared_pad_grants.expires_at`, migration
+`0364_task_shared_pads`; the owner's own picks carry none and never lapse). The task's own pad
+is no grant: `shared_pad_ok` gives it to the chat of a run of that task begun in the last 30
+minutes, with its switch on, while the task has `task_pad` on, so turning it off ends access at
+once and keeps its text. The run's turn gets the pass `/chat` builds and the pads brief, where
+the own pad reads as `shared:task`.
+
+A run is unattended, so it only changes what pads say: the tools refuse it deleting, renaming
+or merging any pad, and the database refuses its chat making one (`shared_pad_made_check`,
+whose grant would otherwise never lapse) and renaming or deleting the task's pad
+(`shared_pad_task_check`). When the run ends, whatever ended it, its switch goes off (shielded
+from a second cancel) and its lapsing grants are deleted, so a chat opened from the run later
+holds nothing until the owner turns it on; this replaces the "unless the owner switched it on
+himself since" above. Should the box stop mid-run, the grants still lapse and the own pad
+still closes at half an hour.
+
+`agent_sessions.shared_pads_at` records that a chat's switch was ever on (a trigger keeps it),
+and a public share of that chat warns "shared pads" even once the switch is off: a pad's top
+reaches each turn with no step to point at. `share_sensitivity` also counts a pad tool step
+named `shared:`. The pad is made empty when the task is first saved with its switch on (and
+brought back if the owner had deleted it, since a task has one pad), so the owner can open it
+before a run; `GET /api/tasks/{id}/pad` returns it, and its text, history and restore are the
+shared-pad routes by id. The Edit task page gains a *Pads* row: its own pad's switch and an
+*Open* for it (no Chats tab, since no chat holds it, and no Delete: its switch is the off),
+and an Off / Read / Edit `PickOne` per shared pad, a pad deleted since still listed so it can
+be set Off. Helpers were already stripped (`NEVER_CREW_TOOLS`) and the public-link exclusion
+was in S1's policy and trigger. Pads are not shelf items, so `message_chat` has nothing to
+lend, and a `shared:` name in a helper's brief is text the helper cannot resolve. In a run with
+its own pad, `shared:task` is that pad, so a shared pad named "task" is out of the run's reach;
+pad grants take no late-start skip, since a pad has no effect outside the box.
 
 ## Waves
 

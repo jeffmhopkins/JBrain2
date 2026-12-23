@@ -492,4 +492,5 @@ async def task_pad(request: Request, principal: PrincipalDep, task_id: str) -> T
     async with _db(request, principal) as db:
         held = await SharedPadRepo().task_pad(db, key)
     on = task.agent == "jerv" and task.allowances.task_pad
-    return TaskPadOut(on=on, pad=PadOut.of(held) if held is not None else None)
+    live = held is not None and held.deleted_at is None
+    return TaskPadOut(on=on, pad=PadOut.of(held) if live and held is not None else None)
