@@ -78,6 +78,28 @@ describe("artifactFile", () => {
     });
   });
 
+  it("matches an upload's extension in any case, and cuts a long name clean", () => {
+    const jpg: Artifact = {
+      key: "att:a9",
+      kind: "file",
+      origin: "upload",
+      title: "IMG_1.JPG",
+      attachmentId: "a9",
+      mediaType: "image/heic",
+    };
+    expect(artifactFile(jpg, "beach.jpg")).toMatchObject({ name: "beach.jpg" });
+    const long = `${"a".repeat(79)} b`;
+    expect(artifactFile(view("generated_video", { video_id: "v" }), long)).toMatchObject({
+      name: `${"a".repeat(79)}.mp4`,
+    });
+  });
+
+  it("offers nothing for a render that failed", () => {
+    expect(
+      artifactFile(view("generated_video", { video_id: "v", status: "failed" }), "x"),
+    ).toBeNull();
+  });
+
   it("offers nothing for what is no one file", () => {
     expect(artifactFile(view("plan_card", { plan_id: "p" }, "plan"), "Plan")).toBeNull();
     expect(

@@ -1,10 +1,12 @@
-// The long-press sheet's Download (owner 2026-12-23): the file behind a shelf tile, under the
-// name the owner gave it. The same URLs the cards' own Download buttons use, so the box
-// serves the same bytes, the original over a lighter stream.
+// The long-press sheet's Download (owner 2026-12-23): the file behind a shelf tile. The same
+// URLs the cards' own Download buttons use, so the box serves the same bytes, the original
+// over a lighter stream. A video and an upload carry the box's own file name, which a browser
+// and the Android app both put ahead of the page's; the label names the rest.
 
 import {
   chatAttachmentUrl,
   generatedImageUrl,
+  generatedMusicAudioUrl,
   generatedVideoDownloadUrl,
   musicFileExt,
 } from "../api/client";
@@ -23,8 +25,8 @@ function stem(title: string, fallback: string): string {
     title
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || fallback
+      .slice(0, 80)
+      .replace(/^-+|-+$/g, "") || fallback
   );
 }
 
@@ -35,7 +37,7 @@ export function artifactFile(a: Artifact, name: string): ArtifactFile | null {
     if (a.attachmentId) {
       // An upload's own name carries its extension; a rename may have dropped it.
       const ext = a.title.match(/\.[\p{L}\p{N}]{1,8}$/u)?.[0] ?? "";
-      const named = name === a.title || name.endsWith(ext) ? name : `${name}${ext}`;
+      const named = name.toLowerCase().endsWith(ext.toLowerCase()) ? name : `${name}${ext}`;
       return { href: chatAttachmentUrl(a.attachmentId), name: named };
     }
     // No extension: the box's own type picks it, in a browser and in the app alike.
@@ -44,6 +46,9 @@ export function artifactFile(a: Artifact, name: string): ArtifactFile | null {
     return null;
   }
   const d = a.view.data;
+  // A render that failed has nothing to save. One still rendering may be done by now: the
+  // stored card keeps the status it was shown with.
+  if (d.status === "failed") return null;
   switch (a.view.view) {
     case "generated_video":
       return {
@@ -52,7 +57,7 @@ export function artifactFile(a: Artifact, name: string): ArtifactFile | null {
       };
     case "generated_music":
       return {
-        href: `/api/music/generated/${encodeURIComponent(str(d.music_id))}/audio`,
+        href: generatedMusicAudioUrl(str(d.music_id)),
         name: `${stem(name, "track")}.${musicFileExt(str(d.media_type))}`,
       };
     case "markdown_document":

@@ -1127,7 +1127,7 @@ describe("ArtifactsPanel", () => {
       }
     });
 
-    it("downloads a video from its menu under the name it was given", async () => {
+    it("downloads a video from its menu", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
         {
           key: "genvideo:gv1",

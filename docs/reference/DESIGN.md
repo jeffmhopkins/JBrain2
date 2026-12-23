@@ -2422,8 +2422,8 @@ settles, so a name jerv gives shows up here. The shelf draws **no controls on it
 a **long press** (or right-click) on one opens a sheet titled with its name holding the label
 bar and Open (⟲ owner 2026-12-16: "long press of an artifact should pull up a menu"; a file
 that opens in a new tab has no Open row), then **Download** (⟲ owner 2026-12-23: "long press
-on asset should let me have a download link"): the file under its given name, the original
-for a render, the text for a document or report, and no row for what is no one file (a plan,
+on asset should let me have a download link"): the file (named by its label unless the box
+names it, as it does a render and an upload), the original for a render, the text for a document or report, and no row for what is no one file (a plan,
 a narration, a crop set, a stream). A named picture shows its name over a scrim at its
 foot (a video's or card's name replaces its title). A final wears a 20px **amber star** with
 dark ink, and a source a 20px **violet ◆** badge with white ink, in the same place: top-right
