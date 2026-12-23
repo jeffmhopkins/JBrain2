@@ -1291,8 +1291,22 @@ export function useFullBrain(
     // the box's answer, and take the history from it rather than from the copy.
     let current = messages;
     if (activeId !== null && copyShown.current.has(activeId)) {
+      const id = activeId;
+      // The open's read failed (offline, a 5xx): ask again now, or the chat would refuse every
+      // send until something else happened to re-read it.
+      const pending =
+        openReads.current.get(id) ??
+        getTranscript(id).then(
+          (turns) => {
+            const mapped = turns.map(fromTurn);
+            copyShown.current.delete(id);
+            setSessionMessages(id, (ms) => carryUnreadNotes(mapped, ms));
+            return mapped;
+          },
+          () => null,
+        );
       const fresh = await Promise.race([
-        openReads.current.get(activeId) ?? Promise.resolve(null),
+        pending,
         new Promise<null>((resolve) => setTimeout(() => resolve(null), COPY_WAIT_MS)),
       ]);
       // Still not here: sending on a copy that may be turns behind would hand the model a
@@ -1300,7 +1314,7 @@ export function useFullBrain(
       if (!fresh) {
         setRefused({
           session: activeId,
-          text: "Still loading this chat from the box. Send again in a moment.",
+          text: "This chat hasn't loaded from the box yet. Send again in a moment.",
         });
         return false;
       }

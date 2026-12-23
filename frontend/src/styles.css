@@ -3226,7 +3226,13 @@ a.devices-primary {
   background: var(--accent);
 }
 .this-device .theme-picker {
-  margin-bottom: 14px;
+  margin: 0 0 14px;
+  padding: 0;
+  min-inline-size: 0;
+}
+.this-device-said {
+  display: block;
+  margin: 10px 0 0;
 }
 .this-device .seg {
   white-space: nowrap;

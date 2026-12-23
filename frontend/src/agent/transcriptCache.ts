@@ -256,13 +256,37 @@ export async function clearTranscripts(): Promise<void> {
     .catch(() => {});
 }
 
+async function ownMetas(s: TranscriptStore): Promise<ChatMeta[]> {
+  const prefix = owner === null ? null : `${owner}:`;
+  const own: ChatMeta[] = [];
+  for (const m of await s.metas()) {
+    if (prefix !== null && m.id.startsWith(prefix)) own.push(m);
+    // Saved before copies were kept per principal: never read again, so not kept either.
+    else if (!m.id.includes(":")) await s.remove(m.id);
+  }
+  return own;
+}
+
 /** What the saved chats hold on this device, in bytes (two per UTF-16 unit), for Settings. */
 export async function transcriptBytes(): Promise<number> {
   const s = live();
   if (!s) return 0;
   try {
-    return (await s.metas()).reduce((n, m) => n + m.units * 2, 0);
+    return (await ownMetas(s)).reduce((n, m) => n + m.units * 2, 0);
   } catch {
     return 0;
+  }
+}
+
+/** Drop the least recently opened saved chats until they hold at most `bytes` (a lowered limit
+ * in Settings, after the files took their share). */
+export async function trimTranscripts(bytes: number): Promise<void> {
+  const s = live();
+  if (!s) return;
+  const own = (await ownMetas(s)).sort((a, b) => b.openedAt - a.openedAt);
+  let total = 0;
+  for (const m of own) {
+    total += m.units * 2;
+    if (total > bytes) await s.remove(m.id);
   }
 }

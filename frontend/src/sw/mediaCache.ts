@@ -13,7 +13,7 @@ export const MEDIA_CACHE = "jbrain-media-v1";
 export const INDEX_DB = "jbrain-media-cache";
 
 /** The owner's default, per device (owner, 2026-12-23); Settings changes it (C4). */
-export const DEFAULT_LIMIT_BYTES = 2 * 1024 ** 3;
+export const DEFAULT_LIMIT_BYTES = 2e9;
 /** One file past this would push out hundreds of photos, so it is never kept. */
 export const MAX_ENTRY_BYTES = 100 * 1024 ** 2;
 /** Trimming stops this far under the limit, so the next few saves don't trim again. */

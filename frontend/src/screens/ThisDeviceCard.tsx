@@ -11,9 +11,11 @@ import {
   setDeviceLimit,
 } from "../mediaCacheClient";
 
-const GB = 1024 ** 3;
+// Decimal, as phones count storage, so "500 MB" picked reads back as 500 MB.
+const GB = 1e9;
+const MB = 1e6;
 export const LIMITS: { bytes: number; label: string }[] = [
-  { bytes: GB / 2, label: "500 MB" },
+  { bytes: 500 * MB, label: "500 MB" },
   { bytes: GB, label: "1 GB" },
   { bytes: 2 * GB, label: "2 GB" },
   { bytes: 5 * GB, label: "5 GB" },
@@ -21,8 +23,8 @@ export const LIMITS: { bytes: number; label: string }[] = [
 ];
 
 export function bytesText(n: number): string {
-  if (n >= GB) return `${(n / GB).toFixed(n >= 10 * GB ? 0 : 1)} GB`;
-  return `${Math.round(n / 1024 ** 2)} MB`;
+  if (n < GB) return `${Math.round(n / MB)} MB`;
+  return `${(n / GB).toFixed(n >= 10 * GB ? 0 : 1).replace(/\.0$/, "")} GB`;
 }
 
 export interface ThisDeviceDeps {
@@ -37,6 +39,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
   const [info, setInfo] = useState<DeviceStorage | null | undefined>(undefined);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
   const refresh = useCallback(() => {
     void deps.read().then(setInfo, () => setInfo(null));
   }, [deps]);
@@ -46,17 +49,33 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
   if (info === null) return null;
 
   async function pick(bytes: number) {
+    const before = info?.used ?? 0;
     setBusy(true);
+    setSaid(null);
     setInfo((i) => (i ? { ...i, chosen: bytes } : i));
-    await deps.setLimit(bytes).catch(() => {});
+    try {
+      await deps.setLimit(bytes);
+      const after = await deps.read();
+      setInfo(after);
+      if (after && after.used < before)
+        setSaid(`Made room: kept the newest within ${bytesText(after.limit)}.`);
+    } catch {
+      setSaid("Couldn't change it on this device.");
+      refresh();
+    }
     setBusy(false);
-    refresh();
   }
 
   async function clear() {
     setConfirming(false);
     setBusy(true);
-    await deps.clear().catch(() => {});
+    setSaid(null);
+    try {
+      await deps.clear();
+      setSaid("Cleared. It all comes back from the box as you open it.");
+    } catch {
+      setSaid("Couldn't clear this device.");
+    }
     setBusy(false);
     refresh();
   }
@@ -77,6 +96,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(used, limit)}
+        aria-valuetext={`${bytesText(used)} of ${bytesText(limit)}`}
       >
         <i style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
       </div>
@@ -88,7 +108,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
         <p className="settings-meta">This browser allows less than you picked, so it keeps less.</p>
       )}
       <h2 className="settings-label">Keep up to</h2>
-      <div className="theme-picker" aria-label="Keep up to">
+      <fieldset className="theme-picker" aria-label="Keep up to">
         {LIMITS.map((l) => (
           <button
             key={l.bytes}
@@ -101,7 +121,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
             {l.label}
           </button>
         ))}
-      </div>
+      </fieldset>
       <div className="settings-actions">
         <button
           type="button"
@@ -112,6 +132,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
           Clear this device
         </button>
       </div>
+      <output className="settings-meta this-device-said">{said}</output>
       {confirming && (
         <Sheet title="Clear what this device kept?" onClose={() => setConfirming(false)}>
           <p className="settings-meta">

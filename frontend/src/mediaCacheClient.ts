@@ -3,7 +3,7 @@
 // with no message to a worker that may not be running. Every call is best-effort and bounded:
 // none may hold up a sign-out.
 
-import { clearTranscripts, transcriptBytes } from "./agent/transcriptCache";
+import { clearTranscripts, transcriptBytes, trimTranscripts } from "./agent/transcriptCache";
 import {
   DEFAULT_LIMIT_BYTES,
   type Deps,
@@ -74,6 +74,15 @@ function fullDeps(d: { caches: CacheStorage; index: MediaIndex }): Deps {
   };
 }
 
+/** `work`, or `fallback` if it fails or takes past the bound: a blocked IndexedDB must not
+ * leave Settings waiting forever. */
+function within<T>(work: Promise<T>, fallback: T): Promise<T> {
+  return Promise.race([
+    work.catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), WITHIN_MS)),
+  ]);
+}
+
 export interface DeviceStorage {
   /** Files and saved chats this device holds now. */
   used: number;
@@ -83,29 +92,32 @@ export interface DeviceStorage {
   limit: number;
 }
 
-/** What Settings → Devices shows for this device, or null where there is no cache here. */
-export async function deviceStorage(): Promise<DeviceStorage | null> {
-  const d = deps();
-  if (!d) return null;
-  try {
-    const full = fullDeps(d);
-    const [u, chats, chosen] = await Promise.all([usage(full), transcriptBytes(), d.index.limit()]);
-    return {
-      used: u.small + u.full + chats,
-      chosen: chosen ?? DEFAULT_LIMIT_BYTES,
-      limit: u.limit,
-    };
-  } catch {
-    return null;
-  }
+async function readStorage(full: Deps): Promise<DeviceStorage> {
+  const [u, chats, chosen] = await Promise.all([
+    usage(full),
+    transcriptBytes(),
+    full.index.limit(),
+  ]);
+  return { used: u.small + u.full + chats, chosen: chosen ?? DEFAULT_LIMIT_BYTES, limit: u.limit };
 }
 
-/** The owner picked a new limit: keep it, and make room now if this device is over it. */
+/** What Settings → Devices shows for this device, or null where there is no cache here. */
+export function deviceStorage(): Promise<DeviceStorage | null> {
+  const d = deps();
+  return d ? within<DeviceStorage | null>(readStorage(fullDeps(d)), null) : Promise.resolve(null);
+}
+
+/** The owner picked a new limit: keep it, and make room now if this device is over it. The
+ * limit covers files and saved chats together: the files are trimmed first, then the chats to
+ * whatever room the files leave. */
 export async function setDeviceLimit(bytes: number): Promise<void> {
   const d = deps();
   if (!d) return;
+  const full = fullDeps(d);
   await d.index.setLimit(bytes);
-  await trim(fullDeps(d));
+  await trim(full);
+  const u = await usage(full);
+  await trimTranscripts(Math.max(0, u.limit - u.small - u.full));
 }
 
 /** The owner's Clear: everything this device kept, files and chats; all of it is still on the
