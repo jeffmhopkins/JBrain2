@@ -1551,8 +1551,15 @@ dropped its page cache. A cold 9B picture took 47 s in one round and 61 s in the
 read its diffusion file about twice over (2026-12-23). The extension now reads those weights from
 disk straight to the GPU, which happens only under `--gpu-only`. It also speeds up the gguf reader,
 which walked 300,000 tokenizer strings ComfyUI never uses for this model, in each of the two times
-ComfyUI-GGUF opens a file. On a 4-core machine with no GPU the 9B's text encoder loaded in 9.5 s
-instead of 16.9; on the box it is not measured yet.
+ComfyUI-GGUF opens a file. On the box beside Gufo (2026-12-23) a cold 9B picture then took 36 s,
+peaking at 13.5 GB, and the next one 21 s; the encoder loaded in 3.4 s and the diffusion file in
+4.4 s. The picture was byte for byte the one made before the change.
+
+**A slow spell after an Update.** The first five minutes after that Update were slower: the same cold
+picture took 66 s and peaked at 17.2 GB, and the 9B sampled at about 8 s a step instead of 4.1,
+even with Gufo idle and the GPU at 100%. About ten minutes after the Update, once the idle unload had
+freed ComfyUI, a fresh load of the same build ran at full speed. The cause is not known. Few free 2 MiB blocks
+(`huge_free_gib`, 0.4 while it sampled) does not explain it: the fast runs sampled at 0.4 too.
 
 Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
@@ -1668,8 +1675,9 @@ recommended, so Ops → Update downloads them:
 | `Qwen3-8B-Q6_K.gguf` (`unsloth/Qwen3-8B-GGUF`) | `text_encoders` | 6.73 GB |
 | `flux2-vae.safetensors` (shared with the 4B) | `vae` | 0.34 GB |
 
-Its `coload_gb` is 26 GB: cold 1024x1024 pictures peaked at 20.1-21.3 GB (2026-12-23), and edits
-and the largest size are not measured yet. A render that still won't fit
+Its `coload_gb` is 26 GB. Cold 1024x1024 pictures peaked at 20.1-21.3 GB, then at 17.2 and 13.5 GB
+once its weights loaded straight to the GPU (2026-12-23). Edits and the largest size are not
+measured cold, so the allowance stays. A render that still won't fit
 is refused like any other, and the Image screen then offers **unload the language model and
 render** (the Music screen's confirm, `image_gen/llm_lend.py`); the language model reloads on its
 own when that render ends. Switching between 4B and 9B frees the other warm model first.
