@@ -1963,13 +1963,20 @@ describe("useFullBrain — the Chats chip after a phone timer rings", () => {
       rang ? session({ id: "A" }) : session({ id: "A", reminder_count: 1, next_reminder_at: due }),
     ]);
     const timeouts = vi.spyOn(window, "setTimeout");
-    const { result } = renderHook(() => useFullBrain("fullbrain", deps({ listSessions })));
-    await waitFor(() => expect(listSessions).toHaveBeenCalled());
+    const d = deps({ listSessions });
+    const { result, rerender } = renderHook(() => useFullBrain("fullbrain", d));
     await waitFor(() => expect(result.current.sessions[0]?.next_reminder_at).toBe(due));
     // One wait reaches just past the chip's time: run it now rather than in a minute.
     const wait = timeouts.mock.calls.find(([, ms]) => (ms ?? 0) > 60_000 && (ms ?? 0) < 70_000);
     expect(wait).toBeDefined();
     rang = true;
+    // A render inside the grace after the chip's time keeps the wait, not cancels it.
+    const clears = vi.spyOn(window, "clearTimeout");
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(due) + 2_000);
+    rerender();
+    expect(clears).not.toHaveBeenCalled();
+    now.mockRestore();
+    clears.mockRestore();
     timeouts.mockRestore();
     act(() => (wait?.[0] as () => void)());
     await waitFor(() => expect(result.current.sessions[0]?.next_reminder_at).toBeUndefined());

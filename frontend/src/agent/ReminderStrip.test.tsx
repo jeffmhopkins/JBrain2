@@ -485,7 +485,8 @@ describe("jerv's phone timers in the strip", () => {
     expect(phoneName({ ...timer, duration_s: null })).toBe("Timer");
     expect(phoneName({ ...timer, kind: "alarm", next_ring: null })).toBe("Alarm");
     const wake = new Date(2026, 11, 24, 6, 30).toISOString();
-    expect(phoneName({ ...timer, kind: "alarm", next_ring: wake })).toMatch(/^6:30\s?AM alarm$/);
+    const shown = new Date(wake).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(phoneName({ ...timer, kind: "alarm", next_ring: wake })).toBe(`${shown} alarm`);
   });
 
   it("tells the Chats list when a timer leaves the strip, which no turn would", async () => {
@@ -505,7 +506,12 @@ describe("jerv's phone timers in the strip", () => {
     vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
     let late: (rows: PhoneAlarm[]) => void = () => undefined;
     vi.spyOn(api, "phoneAlarms")
-      .mockImplementationOnce(() => new Promise((done) => (late = done)))
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            late = done;
+          }),
+      )
       .mockResolvedValue([]);
     const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);

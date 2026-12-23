@@ -1021,13 +1021,14 @@ export function useFullBrain(
   // again just after the soonest time on any chip.
   const nextChipAt = sessions.reduce<number | null>((soonest, s) => {
     const at = s.next_reminder_at ? Date.parse(s.next_reminder_at) : Number.NaN;
-    return at > Date.now() && (soonest === null || at < soonest) ? at : soonest;
+    // Kept through the grace after it, or a render then would drop it and cancel its reload.
+    return at + CHIP_AFTER_DUE_MS > Date.now() && (soonest === null || at < soonest) ? at : soonest;
   }, null);
   useEffect(() => {
     if (!enabled || nextChipAt === null) return;
     const id = window.setTimeout(
       reloadSessions,
-      Math.min(nextChipAt - Date.now() + CHIP_AFTER_DUE_MS, 2 ** 31 - 1),
+      Math.max(0, Math.min(nextChipAt - Date.now() + CHIP_AFTER_DUE_MS, 2 ** 31 - 1)),
     );
     return () => window.clearTimeout(id);
   }, [enabled, nextChipAt, reloadSessions]);
