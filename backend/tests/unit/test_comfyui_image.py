@@ -6,9 +6,15 @@ reproducible and safe to run beside Gufo; CI's `comfyui-patch` job applies the p
 rocm-systems at the pinned commit and checks it still matches Gufo's copy.
 """
 
+import importlib.util
+import json
+import os
 import re
+import struct
 from pathlib import Path
+from types import ModuleType
 
+import pytest
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -16,6 +22,7 @@ _DOCKERFILE = _ROOT / "deploy" / "Dockerfile.comfyui"
 _REQUIREMENTS = _ROOT / "deploy" / "comfyui-requirements.txt"
 _COMPOSE = _ROOT / "deploy" / "docker-compose.yml"
 _UPDATE = _ROOT / "deploy" / "update-inner.sh"
+_NODES = _ROOT / "deploy" / "comfyui_nodes"
 _PATCH = _ROOT / "deploy" / "patches" / "comfyui-rocr" / "rocr-fixed-cwsr.patch"
 
 
@@ -60,6 +67,50 @@ def test_the_build_refuses_a_comfyui_that_does_not_start_with_its_nodes() -> Non
     assert "python main.py --cpu --quick-test-for-ci" in text
     assert "grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log" in text
     assert "! grep -E '(IMPORT|PRESTARTUP) FAILED' /tmp/boot.log" in text
+
+
+def _stream_weights() -> ModuleType:
+    path = _NODES / "jbrain_stream_weights" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("jbrain_stream_weights", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_streamed_weights_are_the_files_own_bytes(tmp_path: Path) -> None:
+    sw = _stream_weights()
+    # Not a whole number of chunks, and not where a chunk starts.
+    a, b = os.urandom(24), os.urandom(2 * sw.CHUNK_BYTES + 12345)
+    header = json.dumps(
+        {
+            "__metadata__": {"format": "pt"},
+            "a": {"dtype": "U8", "shape": [len(a)], "data_offsets": [0, len(a)]},
+            "b": {"dtype": "U8", "shape": [len(b)], "data_offsets": [len(a), len(a) + len(b)]},
+        }
+    ).encode()
+    path = tmp_path / "w.safetensors"
+    path.write_bytes(struct.pack("<Q", len(header)) + header + a + b)
+
+    ranges = sw.tensor_ranges(str(path))
+    assert set(ranges) == {"a", "b"}
+    assert sw.read_range(str(path), *ranges["a"])[:] == a
+    assert sw.read_range(str(path), *ranges["b"])[:] == b
+
+
+def test_a_cut_off_weights_file_raises_instead_of_loading_zeros(tmp_path: Path) -> None:
+    sw = _stream_weights()
+    path = tmp_path / "w.safetensors"
+    path.write_bytes(b"x" * 100)
+    with pytest.raises(OSError, match="ends inside a tensor"):
+        sw.read_range(str(path), 50, 51)
+
+
+def test_the_build_checks_the_streamed_weights_against_the_file() -> None:
+    text = _DOCKERFILE.read_text()
+    assert "COPY deploy/comfyui_nodes/jbrain_stream_weights /opt/ComfyUI/custom_nodes/" in text
+    assert "grep -q 'custom_nodes/jbrain_stream_weights$' /tmp/boot.log" in text
+    assert "python /tmp/check_stream_weights.py" in text
 
 
 def test_compose_builds_the_patched_image_on_the_same_base() -> None:

@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type ChatReminder, api } from "../api/client";
+import { ApiError, type ChatReminder, type PhoneAlarm, api } from "../api/client";
 import {
   ReminderStrip,
   countdown,
+  phoneName,
+  phoneRows,
   readTucked,
   remindersSet,
   repeatLine,
@@ -31,7 +33,10 @@ const laundry: ChatReminder = {
 
 describe("the reminder strip", () => {
   // Tucked is the default; the strip's own tests start from one the owner expanded.
-  beforeEach(() => localStorage.setItem("jb.reminders.open.s1", "1"));
+  beforeEach(() => {
+    localStorage.setItem("jb.reminders.open.s1", "1");
+    vi.spyOn(api, "phoneAlarms").mockResolvedValue([]);
+  });
   afterEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
@@ -423,5 +428,131 @@ describe("the reminder strip", () => {
       fireEvent.click(screen.getByRole("button", { name: "Tuck away" }));
       expect(readTucked("s1")).toBe(true);
     });
+  });
+});
+
+describe("jerv's phone timers in the strip", () => {
+  const timer: PhoneAlarm = {
+    id: "p1",
+    kind: "timer",
+    label: "",
+    minute: null,
+    days: 0,
+    zone: "America/New_York",
+    duration_s: 120,
+    fire_at: at(60),
+    ring_at: null,
+    sound: "beacon",
+    snooze_min: 10,
+    enabled: true,
+    session_id: "s1",
+    last_event: null,
+    last_event_at: null,
+    version: 1,
+    deleted: false,
+    next_ring: at(60),
+  };
+  beforeEach(() => localStorage.setItem("jb.reminders.open.s1", "1"));
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("keeps this chat's timers and one-off alarms still to ring, and nothing else", () => {
+    const rows = phoneRows(
+      [
+        timer,
+        { ...timer, id: "rang", next_ring: null },
+        { ...timer, id: "elsewhere", session_id: "s2" },
+        { ...timer, id: "mine", session_id: null },
+        { ...timer, id: "once", kind: "alarm", label: "Wake", next_ring: at(600) },
+        { ...timer, id: "daily", kind: "alarm", days: 127, next_ring: at(900) },
+      ],
+      "s1",
+    );
+    expect(rows.map((r) => [r.id, r.message, r.fire_at])).toEqual([
+      ["p1", "2 min timer", at(60)],
+      ["once", "Wake", at(600)],
+    ]);
+  });
+
+  it("names an unlabelled one by what it is", () => {
+    expect(phoneName({ ...timer, duration_s: 90 * 60 })).toBe("1 h 30 min timer");
+    expect(phoneName({ ...timer, duration_s: 3600 })).toBe("1 h timer");
+    expect(phoneName({ ...timer, duration_s: 90 })).toBe("1 min 30 s timer");
+    expect(phoneName({ ...timer, duration_s: 20 })).toBe("20 s timer");
+    expect(phoneName({ ...timer, duration_s: null })).toBe("Timer");
+    expect(phoneName({ ...timer, kind: "alarm", next_ring: null })).toBe("Alarm");
+    const wake = new Date(2026, 11, 24, 6, 30).toISOString();
+    const shown = new Date(wake).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(phoneName({ ...timer, kind: "alarm", next_ring: wake })).toBe(`${shown} alarm`);
+  });
+
+  it("tells the Chats list when a timer leaves the strip, which no turn would", async () => {
+    vi.spyOn(api, "listReminders").mockResolvedValue([]);
+    vi.spyOn(api, "phoneAlarms").mockResolvedValueOnce([timer]).mockResolvedValue([]);
+    const changed = vi.fn();
+    const { rerender } = render(
+      <ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />,
+    );
+    await screen.findByText("1 set in this chat");
+    expect(changed).not.toHaveBeenCalled();
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" onChanged={changed} />);
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  });
+
+  it("an older read landing last doesn't bring a canceled timer back", async () => {
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+    let late: (rows: PhoneAlarm[]) => void = () => undefined;
+    vi.spyOn(api, "phoneAlarms")
+      .mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            late = done;
+          }),
+      )
+      .mockResolvedValue([]);
+    const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);
+    expect(await screen.findByText("1 set in this chat")).toBeInTheDocument();
+    await act(async () => late([timer]));
+    expect(screen.getByText("1 set in this chat")).toBeInTheDocument();
+  });
+
+  it("lists them among the reminders by time, and its X cancels it on the phone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+    const phones = vi
+      .spyOn(api, "phoneAlarms")
+      .mockResolvedValueOnce([timer])
+      .mockResolvedValue([]);
+    const gone = vi.spyOn(api, "deletePhoneAlarm").mockResolvedValue();
+    const cancel = vi.spyOn(api, "cancelReminder").mockResolvedValue();
+    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    expect(
+      await screen.findByRole("button", {
+        name: /^Tuck reminders away: 2 min timer, in (1:00|0:[0-5]\d)$/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("3 set in this chat")).toBeInTheDocument();
+    // Its end is fixed: no pencil, only the X.
+    expect(screen.queryByLabelText("Change the time of 2 min timer")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Cancel 2 min timer"));
+    await waitFor(() => expect(gone).toHaveBeenCalledWith("p1"));
+    expect(cancel).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText("2 set in this chat")).toBeInTheDocument());
+    expect(phones.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows the reminders all the same when the phone's list can't be read", async () => {
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+    vi.spyOn(api, "phoneAlarms").mockRejectedValue(new ApiError(403, "owner only"));
+    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    expect(await screen.findByText("1 set in this chat")).toBeInTheDocument();
+  });
+
+  it("re-reads when jerv's alarm call lands", () => {
+    expect(remindersSet([{ tools: [{ name: "alarm", ok: true }] }])).toBe(1);
   });
 });

@@ -2035,10 +2035,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v4: never a promise to set a repeat again from an unattended turn.
         # v6: work more than an hour out is a future task; past a day, a one-line prompt; the
         # owner's timers and alarms are the alarm tool's (OWNER_NOTIFICATIONS_PLAN N3).
+        # v7: a phone timer pops up once when done; only an alarm rings until stopped.
         "reminder.tool": (
             "reminder",
-            6,
-            "117f4db760d2cba3c74e30ca3d94d22ae01c75aa74faa78c7887f636ca618b21",
+            7,
+            "baca93a054f1152807a5d4b8e1302e7fc86b689cc6874a5a232945f1e62c4205",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
         "future_task.tool": (
@@ -2046,10 +2047,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
         ),
+        # v2: a timer ends in one pop-up, not the ring screen (owner 2026-12-23).
         "alarm.tool": (
             "alarm",
-            1,
-            "d9f017a5a6be50aba7c46be873d049ffca5baf067861870cca6a8743c4b656b0",
+            2,
+            "03092d9e84c7300ee09b1aadbc4b8255964e1998737bba485cae06cfd612b96a",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

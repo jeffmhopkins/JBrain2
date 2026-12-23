@@ -15,6 +15,8 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.alarms import signal
 from jbrain.alarms.repo import NotForTimers, SqlAlarmRepo, TooMany
+from jbrain.auth import service
+from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
@@ -150,3 +152,39 @@ async def test_every_write_signals_the_phone_and_a_miss_does_not(maker: async_se
         assert len(pings) == 4
     finally:
         unwatch()
+
+
+async def _chat(maker: async_sessionmaker) -> str:
+    """A chat for a timer to belong to (the FK), under the owner `rotate_owner_key` makes."""
+    await service.rotate_owner_key(SqlAuthRepo(maker))
+    sid = str(uuid.uuid4())
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                " SELECT :id, id, 'jerv', '{}' FROM app.principals WHERE kind = 'owner' LIMIT 1"
+            ),
+            {"id": sid},
+        )
+        await s.commit()
+    return sid
+
+
+async def test_each_chats_waiting_timers_for_its_chip(maker: async_sessionmaker) -> None:
+    repo = SqlAlarmRepo(maker)
+    chat, other = await _chat(maker), await _chat(maker)
+    now = datetime.now(UTC)
+    soon = await repo.create_timer(OWNER, seconds=120, session_id=chat, now=now)
+    await repo.create_timer(OWNER, seconds=600, session_id=chat, now=now)
+    await repo.create_alarm(OWNER, minute=390, zone="America/New_York", session_id=other)
+    # Neither a repeating alarm, one rung already, nor one set outside a chat holds a chip up.
+    await repo.create_alarm(OWNER, minute=420, days=127, zone="America/New_York", session_id=chat)
+    await repo.create_timer(OWNER, seconds=60, session_id=chat, now=now - timedelta(minutes=5))
+    await repo.create_timer(OWNER, seconds=60, now=now)
+    got = await repo.chat_summary(OWNER, now)
+    assert set(got) == {chat, other}
+    assert got[chat] == (2, soon.fire_at)
+    assert got[other][0] == 1
+    off = await repo.update(OWNER, soon.id, enabled=False)
+    assert off is not None and (await repo.chat_summary(OWNER, now))[chat][0] == 1
+    assert await repo.chat_summary(UNSCOPED, now) == {}

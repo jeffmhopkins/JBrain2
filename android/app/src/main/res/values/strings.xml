@@ -59,6 +59,8 @@
     <string name="private_body">New message. Open JBrain to read it.</string>
     <string name="channel_ringing">Ringing alarms</string>
     <string name="channel_timers">Running timers and snoozes</string>
+    <string name="channel_timer_done">Finished timers</string>
+    <string name="timer_done_at">Done at %1$s</string>
     <string name="alarm">Alarm</string>
     <string name="timer">Timer</string>
     <string name="timer_for">Timer · %1$d min</string>

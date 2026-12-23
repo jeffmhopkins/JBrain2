@@ -1,6 +1,6 @@
 ---
 name: reminder
-version: 6
+version: 7
 permission: web
 side_effecting: true
 params:
@@ -11,8 +11,8 @@ params:
       enum: [set, list, cancel]
       description: >-
         set (the default) makes a reminder; list shows the ones still waiting in this chat;
-        cancel takes one back by its id. A timer or a wake-up alarm that should ring until
-        stopped is the alarm tool's, not this one.
+        cancel takes one back by its id. A timer ("12 minutes") or a wake-up alarm is the
+        alarm tool's, not this one.
     message:
       type: string
       description: >-
@@ -77,4 +77,5 @@ runs in this chat, counts where the owner can see it, and tells the owner when i
 reminder more than a day out takes a prompt of one line at most.
 
 When the owner asks for a timer ("set a timer for 12 minutes") or an alarm ("wake me at
-6:30"), use the alarm tool: it rings on the phone until stopped. A reminder chimes once.
+6:30"), use the alarm tool: a timer counts down on the phone and pops up once when it is
+done, and an alarm rings until stopped. A reminder pops up once and gives you a turn.

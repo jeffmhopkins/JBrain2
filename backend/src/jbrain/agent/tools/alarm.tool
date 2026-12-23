@@ -1,6 +1,6 @@
 ---
 name: alarm
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -11,9 +11,10 @@ params:
       enum: [set, timer, list, change, "on", "off", delete]
       description: >-
         set makes an alarm at a time of day; timer starts a countdown; list shows them all;
-        change moves or renames one; on and off switch one; delete removes it. These ring
-        on the owner's phone, full screen and loud, until they are stopped, even with no
-        connection to the box. For "remind me" use the reminder tool instead.
+        change moves or renames one; on and off switch one; delete removes it. An alarm rings
+        on the owner's phone, full screen and loud, until it is stopped; a timer counts down
+        on the phone and ends in one notification pop-up. Both work with no connection to
+        the box. For "remind me" use the reminder tool instead.
     at:
       type: string
       description: >-
@@ -29,7 +30,7 @@ params:
       description: For timer, how long, e.g. 12 or 0.5 (30 seconds).
     label:
       type: string
-      description: What the ring screen says, short, e.g. "Pizza" or "Gym".
+      description: What the ring screen or the timer's pop-up says, short, e.g. "Pizza" or "Gym".
     id:
       type: string
       description: For change, on, off and delete, the alarm's id (its first 8 characters).
@@ -41,8 +42,9 @@ examples:
   - {action: change, id: "3f2a9c1e", at: "7:00"}
   - {action: "off", id: "3f2a9c1e"}
 ---
-The owner's alarms and timers, which ring on their phone, full screen and loud, until they
-stop them or for 10 minutes, even with no connection to the box. Use set for "wake me at
+The owner's alarms and timers, on their phone, even with no connection to the box. An alarm
+rings full screen and loud until they stop it or for 10 minutes. A timer counts down in the
+phone's notifications and ends in a single pop-up with the notification sound, nothing to stop. Use set for "wake me at
 6:30" or "an alarm at 7 on weekdays", timer for "set a timer for 12 minutes", list before
 changing one you don't have the id of, and change, on, off or delete with that id. Confirm
 the time back in the owner's own words and zone. These are the phone's alarms, not the desk

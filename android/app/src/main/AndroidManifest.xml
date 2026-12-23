@@ -105,7 +105,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Rings the owner's alarm or timer: sound, vibration and the full-screen ring screen until it is stopped, snoozed or ten minutes pass." />
+                android:value="Rings the owner's alarm: sound, vibration and the full-screen ring screen until it is stopped, snoozed or ten minutes pass." />
         </service>
 
         <receiver

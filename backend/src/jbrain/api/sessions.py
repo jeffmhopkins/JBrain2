@@ -48,6 +48,7 @@ from jbrain.agent.session import (
     NotSearchable,
 )
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.alarms.repo import SqlAlarmRepo
 from jbrain.api.blob_cache import if_none_match
 from jbrain.api.chat_search import could_ask, may_ask, searching
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -221,9 +222,15 @@ async def list_sessions(request: Request, principal: PrincipalDep) -> list[Sessi
     ctx = ctx_for(principal)
     out = [session_out(i) for i in await repo.list(ctx)]
     timers = await _reminders(request).summary(ctx)
+    # jerv's phone timers (the `alarm` tool) count on the chip as its reminders do.
+    phone = await cast(SqlAlarmRepo, request.app.state.alarm_repo).chat_summary(
+        ctx, datetime.now(UTC)
+    )
     for s in out:
-        if s.id in timers:
-            s.reminder_count, s.next_reminder_at = timers[s.id]
+        counts = [c for c in (timers.get(s.id), phone.get(s.id)) if c is not None]
+        if counts:
+            s.reminder_count = sum(n for n, _ in counts)
+            s.next_reminder_at = min(at for _, at in counts)
     return out
 
 

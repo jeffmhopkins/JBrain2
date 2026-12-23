@@ -31,6 +31,10 @@ data class Alarm(
 ) {
     val timer: Boolean get() = kind == TIMER
 
+    /** A timer ends in a notification pop-up; only an alarm rings until it is stopped (owner,
+     * 2026-12-23: "timers and reminders should basically just be notification pop ups"). */
+    val rings: Boolean get() = !timer
+
     /** When it next rings strictly after [after], by its own rule; null when it won't. */
     fun nextRing(after: Instant): Instant? {
         if (!enabled || deleted) return null

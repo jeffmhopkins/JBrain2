@@ -215,3 +215,31 @@ def test_cancel_takes_it_back_once(
     assert client.delete(f"{_base()}/{RID}").status_code == 204
     assert client.delete(f"{_base()}/{RID}").status_code == 404
     assert client.get(_base()).json() == []
+
+
+class FakePhoneTimers:
+    def __init__(self, rows: dict[str, tuple[int, datetime]]) -> None:
+        self.rows = rows
+
+    async def chat_summary(self, ctx: SessionContext, now: datetime) -> dict:
+        return self.rows
+
+
+def test_the_chats_list_counts_jervs_phone_timers_with_its_reminders(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    both = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    phone_only = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    sooner = FIRE - timedelta(minutes=30)
+    reminders.rows = {"a": Reminder(id="a", session_id=both, message="oven", fire_at=FIRE)}
+    client.app.state.alarm_repo = FakePhoneTimers(  # type: ignore[attr-defined]
+        {both: (2, sooner), phone_only: (1, FIRE)}
+    )
+    rows = {s["id"]: s for s in client.get("/api/sessions").json()}
+    assert rows[both]["reminder_count"] == 3
+    assert datetime.fromisoformat(rows[both]["next_reminder_at"]) == sooner
+    assert rows[phone_only]["reminder_count"] == 1
+    assert datetime.fromisoformat(rows[phone_only]["next_reminder_at"]) == FIRE
