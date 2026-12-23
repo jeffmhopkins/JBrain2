@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1✅ W2🟡 W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1✅ W2🟡 W3🟡
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -12,11 +12,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
 
 - **W0 (watch test) 🟡** The plan's first unknowns, answered on the real watch before anything leans on
   them: does a watch app install its own update once the phone grants it the right, how long Wi-Fi
-  takes to come up, and how its mic and speaker do. `android/watch-spike` (builds 1 and 2, the first
-  carrying the second) rides inside the phone app, whose **Watch test** screen (the app icon's
-  long-press menu) pairs with the watch over wireless debugging (Kadb), installs build 1, grants it
-  the install right, and reads its results back into the trail (`android/README.md` "Watch test").
-  Built; waiting on the owner's watch.
+  takes to come up, and how its mic and speaker do. The throwaway test build (`android/watch-spike`,
+  in the phone app's **Watch test** screen) was built for it and is gone since W3: Add a watch installs
+  the real app, grants it the install right and records whether it took, and the real app's own update
+  (W3) is the self-install test. **Open until the owner reports** from his watch.
 - **W1 (box) ✅** (jerv light, `agent.voice_turn` and the hand-off built first) jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
   task, the voice route with resumable talks under the owner-device guard, the Watch chat, a watch
   reminder's tool-less turn, and the QR contents beside the picture from `/enroll/show`.
@@ -57,9 +56,24 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   low-latency off-body sensor (where the watch has one) says it came off the wrist; past that, v1
   relies on Wear OS's own lock when it leaves the wrist. A Wear Widget waits until a tile is not enough. The phone's half of the hand-over is one call
   (`WatchHandOver`) for W3's walkthrough to make.
-- **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (mock D's
-  one step per screen), CI building the watch app and the box signing it, and the watch's own updates from the box
-  with the wireless-debugging fallback.
+- **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
+  "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
+  `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
+  on `android-latest`, each published only when its own source changes. **The box** signs it on every
+  Ops → Update with the phone app's key (`owner_tunnel/app_release.py` `WATCH`, kept as `watch.apk` and
+  `watch.json`), and serves it only to an enrolled, confirmed device over the owner site, never to a
+  session: `GET /api/owner-devices/app/watch` (version and size) and `/app/jbrain-watch.apk`. **Add a
+  watch** in the phone app (Settings → Devices, and the icon's long-press menu) replaces the Watch test:
+  mock D's seven steps (developer options; ADB and wireless debugging, the same Wi-Fi checked and the
+  watch found by mDNS; pair with the code; install the box's signed build and grant its install right by
+  appops, checked by `appops get` and the installed version; send the code, the phone asking
+  `/enroll/show` as the owner and handing `qr_text` over with `WatchHandOver`, then watching Settings →
+  Devices for the watch that joins; check the words and confirm it; say hello, checked by the box having
+  heard from the watch), each with a plain fix, kept and resumed with a welcome back (`AddWatch`). When
+  done it offers **Update the watch** over wireless debugging (wireless debugging, pairing only if the
+  watch forgot the phone, install). **The watch** asks the box for a newer build when its screen opens, at
+  most daily once nothing is new; with the install right it streams the build into Android's installer
+  for the owner's tap, and without it says to update from the phone.
 
 ## Owner decisions (2026-12-23)
 

@@ -49,33 +49,49 @@ JDK 21 and the Android SDK (once: `./setup-android-sdk.sh`, about 1 GB):
 ANDROID_HOME=~/android-sdk ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-That builds, tests and lints every module (`app`, `boxlink`, `watch`; `watch-spike`'s lint is
-`:watch-spike:lintFirstDebug`).
+That builds, tests and lints every module (`app`, `boxlink`, `watch`). CI also builds both releases
+(`assembleRelease`; the watch's is shrunk by R8).
 
 `boxlink`'s `EnrollmentTest` runs against an exchange the box's own code made; `backend/tests/unit/test_android_vector.py` fails when the
 box's side changes, so the two can't drift apart. Not covered by any test: a real camera, Keystore, WebView TLS and network.
 
 ## Installing and updating
 
-CI leaves the build unsigned on the `android-latest` release. The box signs it on every Ops → Update and offers it in
-Settings → Devices; `Updater` passes a newer one to Android's installer. To sign one by hand the way the box does, with a
-throwaway key: `scripts/check-apk-signer.py`.
+CI leaves both builds unsigned on the `android-latest` release, `jbrain-unsigned.apk` and `jbrain-watch-unsigned.apk`,
+each with a `.json` (its version, the run that built it; its SHA-256; and a hash of its own source, so a change to one app,
+or to tests, docs or CI, never republishes the other). The box signs both on every Ops → Update with the one app key
+(`owner_tunnel/app_release.py`), offers the phone's in Settings → Devices, where `Updater` passes a newer one to Android's
+installer, and hands the watch's only to an enrolled device over the owner site (`GET /api/owner-devices/app/watch`,
+`/app/jbrain-watch.apk`). To sign one by hand the way the box does, with a throwaway key: `scripts/check-apk-signer.py`.
 
-## Watch test
+## Add a watch
 
-`watch-spike/` is a throwaway Wear OS app for `docs/plans/WATCH_APP_PLAN.md` wave 0, in two builds: build 1 carries
-build 2 and tries to install it on itself. The phone app carries build 1, and its **Watch test** screen (Settings → Devices → Watch test → Open,
-or the JBrain icon's long-press menu where the launcher shows it) finds the watch on the Wi-Fi, pairs with it over wireless debugging with the code the watch shows (Kadb),
-installs build 1, grants it the right to install its own updates and opens it. On the watch: update myself, time Wi-Fi,
-mic and speaker; then **Read the results** on the phone puts them in the trail the box reads (`GET /api/debug/phone-logs`).
-The phone keeps its debugging key in `noBackupFilesDir`, so the watch's Wireless debugging list shows one paired phone.
+The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
+mock D): Settings → Devices → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
+the walk, `AddWatchActivity` does it), each checked where the phone can see it, with a plain fix when it fails and kept
+so it resumes where it stopped:
+
+1. Developer options on the watch (Build number seven times).
+2. ADB debugging and Wireless debugging; the phone checks it is on Wi-Fi and finds the watch there by mDNS. A watch that
+   still knows this phone skips the pairing.
+3. Pair with the six-digit code (Kadb, the ports found by themselves; an address can be typed when they aren't).
+4. Install: the box's signed watch build, fetched over the phone's own key, installed over wireless debugging, the
+   right to install its own updates granted (`appops`) and read back, and the installed version checked.
+5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), hands it to the watch app
+   (`WatchHandOver`, on standard input into its `HandoverDrop`), the owner taps Join on the watch, and the phone waits
+   for it in Settings → Devices's list.
+6. Check the words: the box's six words beside the watch's own; They match confirms it.
+7. Say hello: passes once the box has heard from the watch.
+
+When it is done it offers **Update the watch**: wireless debugging on again, then the newest build installed over the
+old one. That is how a watch that will not install its own builds is updated after each Ops → Update.
 
 Kadb pairs with SPAKE2 from `spake2-java` (GPL-3.0), which is only on JitPack; `settings.gradle.kts` lets that one
-module, and nothing else, come from there. Kadb also brings BouncyCastle, which puts about 3 MB on the phone app; the
-whole screen goes when the Add a watch walkthrough (wave 3) replaces it.
+module, and nothing else, come from there. Kadb also brings BouncyCastle, about 3 MB on the phone app. The phone keeps
+its debugging key in `noBackupFilesDir`, so the watch's Wireless debugging list shows one paired phone.
 
-The debugging key is a lasting shell on the watch. When the test is done, revoke it on the watch (Developer options →
-Revoke debugging authorizations) and turn Wireless debugging off.
+The debugging key is a lasting shell on the watch. Once the watch updates itself, revoke it on the watch (Developer
+options → Revoke debugging authorizations) and turn Wireless debugging off; Update the watch then pairs again.
 
 ## The watch app
 
@@ -96,15 +112,20 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
   through the tunnel over the phone's Bluetooth. `BoxPath` then picks home `:8443` or the tunnel, as on the phone,
   for each turn, and every line is bound to its network. Wi-Fi that hasn't come after 15 s offers the watch's own Add
   network screen. The local-network and mic permissions are asked for on the watch.
-- **Pairing.** The watch has no camera. The phone app runs `content write --uri content://com.jbrain.watch.handover/qr`
-  over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`; the Add a
-  watch walkthrough that calls it is wave 3), and `HandoverDrop`, which takes writes from the debugging shell alone,
+- **Pairing.** The watch has no camera. The phone app's Add a watch runs `content write --uri content://com.jbrain.watch.handover/qr`
+  over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`), and `HandoverDrop`, which takes writes from the debugging shell alone,
   puts them in the app's private files (gone after the box's five-minute window). The watch then checks them against the
   owner CA, makes its own P-384 key, one that signs only while the watch is unlocked, enrolls exactly as a phone does
   over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. It refuses to join without a screen lock,
   and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
 
-Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, and how the endpointer's
+- **Updates.** When its screen opens the watch asks the box for a newer build (`SelfUpdate`, `WatchUpdater`), at most
+  daily once nothing is new. With the install right Add a watch granted, the talk screen offers *Update ready*, and a
+  tap streams the build into Android's installer, which asks the owner; Android takes it only signed by the same key.
+  Without the right it says to update from the phone (Add a watch → Update the watch).
+
+Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, whether Wear OS lets the
+watch install its own build (plan W0), the installer's prompt on a watch, and how the endpointer's
 levels suit the Pixel Watch's mic. Also to check on the watch: that a refusal the box sends before reading
 the speech (403 for a revoked watch, 410 for an old talk) still reaches `TalkWire.answer` once the box closes the
 line mid-upload, rather than reading as "can't reach the box". The release build is shrunk (R8); most of what is left is Conscrypt's native code.

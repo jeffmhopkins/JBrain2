@@ -128,7 +128,9 @@ any owner session can fetch it.
    signs a new build with the box's own P-384 key (`app-signer.key`, made by the same command, in the box
    backup) under APK Signature Scheme v3 (`owner_tunnel/apk.py`; CI has Google's `apksigner` judge it). Settings → Devices
    offers it: a browser downloads it, and the app hands it to Android's installer (`Updater.kt`), which asks the owner and
-   refuses any other signer or an older version. The **first** install comes through the owner's signed-in PWA, over
+   refuses any other signer or an older version. The watch app (`docs/plans/WATCH_APP_PLAN.md` W3) rides
+   beside it as `jbrain-watch-unsigned.apk`, published only when its own source changes, and is signed with
+   the same key. The **first** install comes through the owner's signed-in PWA, over
    whichever site it is open on; on the public one Cloudflare could swap it, so installing at home is the safer way.
    GitHub is trusted for the app's code, as it is for the box's.
    **A new web app needs none of this** (owner, 2026-12-22: no reinstall for every PWA update). The app shows the box's
