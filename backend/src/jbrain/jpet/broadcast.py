@@ -2,8 +2,8 @@
 
 The pet is server-authoritative: the drives tick and `/pet/command` mutate the one
 `pet_state` row, and every change is published here so the Wall and the phone Control
-screen — any number of `GET /pet/stream` subscribers — re-render in sync. Mirrors the
-locations `LiveBroadcaster`: each subscriber gets a bounded queue and a slow one drops
+screen — any number of `GET /pet/stream` subscribers — re-render in sync. Each
+subscriber gets a bounded queue and a slow one drops
 its oldest state (a superseded snapshot is fine — the next one is the truth)."""
 
 import asyncio

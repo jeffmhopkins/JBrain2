@@ -66,7 +66,7 @@ async def test_a_leftover_session_of_a_non_holding_kind_is_dead(
     assert await auth_service.authenticate(repo, token, device=None) is None
 
 
-async def test_a_member_device_session_still_authenticates(maker: async_sessionmaker) -> None:
+async def test_a_leftover_device_session_is_dead(maker: async_sessionmaker) -> None:
     repo = SqlAuthRepo(maker)
     device_key = keys.generate_owner_key()
     await repo.create_principal("device_key", keys.hash_key(device_key), "phone")
@@ -74,5 +74,4 @@ async def test_a_member_device_session_still_authenticates(maker: async_sessionm
     assert phone is not None
     token = keys.generate_session_token()
     await repo.create_session(phone.id, keys.hash_token(token), "phone")
-    principal = await auth_service.authenticate(repo, token, device=None)
-    assert principal is not None and principal.kind == "device_key"
+    assert await auth_service.authenticate(repo, token, device=None) is None

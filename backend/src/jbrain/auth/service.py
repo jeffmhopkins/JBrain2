@@ -76,10 +76,10 @@ class ExternalSession:
 DeviceClass = Literal["phone", "panel"]
 
 
-# The principal kinds a session cookie may belong to: the owner (login), a device (none is
-# minted any more; old ones lapse), a jcode share and an intake link (their redeem routes).
-# The cookie lookup admits no other kind, whatever is in device_sessions.
-SESSION_KINDS = ("owner", "device_key", "jcode_share_link", "intake_link")
+# The principal kinds a session cookie may belong to: the owner (login), a jcode share and an
+# intake link (their redeem routes). The cookie lookup admits no other kind, whatever is in
+# device_sessions: the retired family dashboard left device-key sessions there, now dead.
+SESSION_KINDS = ("owner", "jcode_share_link", "intake_link")
 
 #: How long an owner session bound to an owner-tunnel phone lives without use. Sliding: each
 #: authenticated request stamps `last_seen_at`. The app's key also needs the phone unlocked,

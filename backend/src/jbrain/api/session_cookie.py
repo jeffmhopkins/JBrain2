@@ -14,7 +14,7 @@ The legacy name is exactly what a sibling subdomain CAN set, so it is read defen
 - once the `__Host-` cookie is present the legacy name is never read;
 - two legacy values in one Cookie header mean one was tossed onto the parent domain (a
   host-only delete cannot remove that one), so neither is trusted;
-- only an owner session is promoted to `__Host-`. Share, intake and device sessions are
+- only an owner session is promoted to `__Host-`. Share and intake sessions are
   what their holder can mint for themselves, so promoting one would pin the victim's browser
   to the planter's session (fixation); they keep the legacy name until they lapse.
 """

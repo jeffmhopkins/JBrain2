@@ -31,7 +31,7 @@ This is the core subset. Other always-on services (`searxng` + `reader` for the
 web tools, `wall` for the display, `tts-stt` for speech, among others) run stock
 too, and an **opt-in fleet** lives behind compose profiles — the on-box model
 services (`gufo`, `comfyui`), the coding sandbox (`jcode`), the
-family-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
+phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
 
 Attachments are content-addressed blobs (sha256) on a disk volume behind a
@@ -104,7 +104,8 @@ holds for the full owner, or for an owner narrowed (`owner_scoped`) to that doma
 no other kind (security round 2, migration 0247). A non-owner kind's `domain_scopes` claim
 counts only where a policy names that kind through `app.has_kind_scope(kind, domain)`:
 `device_key` + `location` on the tables a phone's fixed queries touch (its own fixes, geofence
-state and fences), and `jmolt_observer` +
+state and fences; the retired family map's arms on `location_fixes`, `events` and its five
+tables stay until they are dropped), and `jmolt_observer` +
 `jmolt` on the five `jmolt_*_read` policies. So a phone reads and writes no location note,
 chunk, entity or fact, and a panel (a `device_key` with no scope) earns none of the location
 arms. `tests/integration/test_rls_catalog_pg.py` fails on any table in `app`/`public`
@@ -115,12 +116,12 @@ transitions are emitted owner-stamped, the device named in the payload.
 
 RLS protects rows, not the side effects around them (loading a model, spending an
 API key, writing a blob, reading a credential under an owner context), so the HTTP
-layer gates by principal kind as well. Only four kinds ever hold a session cookie —
-`owner` (login, which accepts the owner key alone), `device_key` (none is issued any more),
+layer gates by principal kind as well. Only three kinds ever hold a session cookie —
+`owner` (login, which accepts the owner key alone),
 `jcode_share_link` and `intake_link` (their redeem routes) — and the cookie lookup
 admits no other. Owner surfaces are owner-only at the router (`owner_only`); a
 non-owner cookie reaches only the routes built for it (the
-basemap tiles, the intake stepper, its own jcode session). The route-matrix test
+intake stepper, its own jcode session). The route-matrix test
 (`backend/tests/unit/test_route_auth_matrix.py`) presents every non-owner kind to
 every route and fails on any (route, kind) pair not on its allow-list.
 

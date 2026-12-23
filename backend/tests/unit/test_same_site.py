@@ -330,25 +330,17 @@ class _WS:
             self.headers["host"] = host
 
 
-def test_origin_allowed_without_allow_list_requires_origin_equal_host() -> None:
-    s = Settings(database_url=_DB)
-    assert origin_allowed(_WS("https://brain.example.com"), s) is True  # type: ignore[arg-type]
-    assert origin_allowed(_WS("https://brain.example.com:443"), s) is True  # type: ignore[arg-type]
-    assert origin_allowed(_WS("https://x-preview.brain.example.com"), s) is False  # type: ignore[arg-type]
-    assert origin_allowed(_WS("https://evil.example"), s) is False  # type: ignore[arg-type]
-    assert origin_allowed(_WS("null"), s) is False  # type: ignore[arg-type]
+def test_origin_allowed_requires_origin_equal_host() -> None:
+    Settings(database_url=_DB)
+    assert origin_allowed(_WS("https://brain.example.com")) is True  # type: ignore[arg-type]
+    assert origin_allowed(_WS("https://brain.example.com:443")) is True  # type: ignore[arg-type]
+    assert origin_allowed(_WS("https://x-preview.brain.example.com")) is False  # type: ignore[arg-type]
+    assert origin_allowed(_WS("https://evil.example")) is False  # type: ignore[arg-type]
+    assert origin_allowed(_WS("null")) is False  # type: ignore[arg-type]
     # Native clients send no Origin; a present Origin with no Host to compare fails closed.
-    assert origin_allowed(_WS(None), s) is True  # type: ignore[arg-type]
-    assert origin_allowed(_WS(None, host=None), s) is True  # type: ignore[arg-type]
-    assert origin_allowed(_WS("https://brain.example.com", host=None), s) is False  # type: ignore[arg-type]
-
-
-def test_origin_allowed_configured_allow_list_wins() -> None:
-    s = Settings(database_url=_DB, dashboard_allowed_origins="https://dash.example")
-    assert origin_allowed(_WS("https://dash.example"), s) is True  # type: ignore[arg-type]
-    # Even the request's own host is refused when an allow-list names something else.
-    assert origin_allowed(_WS("https://brain.example.com"), s) is False  # type: ignore[arg-type]
-    assert origin_allowed(_WS(None), s) is True  # type: ignore[arg-type]
+    assert origin_allowed(_WS(None)) is True  # type: ignore[arg-type]
+    assert origin_allowed(_WS(None, host=None)) is True  # type: ignore[arg-type]
+    assert origin_allowed(_WS("https://brain.example.com", host=None)) is False  # type: ignore[arg-type]
 
 
 # --- the __Host- cookie and its migration ------------------------------------
@@ -395,13 +387,11 @@ def test_legacy_owner_cookie_migrates_silently(
     assert "max-age=0" in deleted.lower()
 
 
-def test_legacy_member_cookie_keeps_working_but_is_not_promoted(
-    secure_client: TestClient, repo: FakeAuthRepo
-) -> None:
-    # Only the owner's session is ever promoted: any other could be planted from a preview.
+def test_a_leftover_device_session_is_dead(secure_client: TestClient, repo: FakeAuthRepo) -> None:
+    # The retired family dashboard's cookies outlive it in old phones; none may sign in.
     token = _device_token(repo)
     resp = secure_client.get("/api/auth/me", headers=_cookie(token))
-    assert resp.json()["kind"] == "device_key"
+    assert resp.status_code == 401
     assert _set_cookies(resp) == []
 
 
@@ -424,10 +414,10 @@ def test_failed_auth_does_not_migrate(secure_client: TestClient) -> None:
 def test_host_cookie_wins_over_a_tossed_legacy_cookie(
     secure_client: TestClient, repo: FakeAuthRepo
 ) -> None:
-    # A sibling subdomain can plant a parent-domain `jbrain_session` (here, its own member
+    # A sibling subdomain can plant a parent-domain `jbrain_session` (here, its own share
     # session); it must neither displace the owner's session nor trigger a migration.
     owner = _owner_token(repo)
-    planted = _device_token(repo)
+    planted = _share_token(repo, "jcode_share_link")
     resp = secure_client.get(
         "/api/auth/me", headers={"cookie": f"{_LEGACY}={planted}; {_HOST}={owner}"}
     )
@@ -563,17 +553,15 @@ def test_the_guards_cookie_free_routes_never_read_the_cookie() -> None:
     assert not cookie_free_get("/api/feed/appointments/rotate")
 
 
-def test_a_listed_dashboard_origin_still_cannot_open_a_shell(repo: FakeAuthRepo) -> None:
-    settings = Settings(
-        secure_cookies=False, database_url=_DB, dashboard_allowed_origins="https://dash.example"
-    )
+def test_a_same_site_page_cannot_open_a_shell(repo: FakeAuthRepo) -> None:
+    settings = Settings(secure_cookies=False, database_url=_DB)
     app = create_app(settings)
     with TestClient(app) as c:
         app.state.auth_repo = repo
         token = _owner_token(repo)
         headers = {
             **_cookie(token),
-            "origin": "https://dash.example",
+            "origin": "https://x-preview.brain.example.com",
             "sec-fetch-site": "same-site",
         }
         for path in ("/api/jcode/sessions/abc/terminal", "/api/jlaunch/jobs/abc/terminal"):

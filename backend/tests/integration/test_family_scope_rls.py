@@ -8,6 +8,7 @@ while writes stay subject-pinned and the group tables themselves are owner-only.
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -15,7 +16,8 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from jbrain.db.session import device_context, scoped_session
+from jbrain.db.session import SessionContext, device_context, scoped_session
+from jbrain.queue import SYSTEM_CTX
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 
@@ -153,3 +155,155 @@ async def test_family_group_and_view_scope_are_owner_only(maker: async_sessionma
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, dev) as session:
             await session.execute(text("INSERT INTO app.family_group (name) VALUES ('sneaky')"))
+
+
+# --- What the retired family map left in the database ------------------------
+#
+# No code reads or writes these any more, but the functions and policies are live until the
+# migration that drops them, so they stay pinned here until then.
+
+NARROWED_OWNER = SessionContext(
+    principal_id=str(uuid.uuid4()),
+    principal_kind="owner",
+    domain_scopes=("location",),
+    owner_scoped=True,
+)
+# The debug console's context: a full owner with no explicit scopes.
+DEBUG_CONSOLE = SessionContext(principal_id="debug-console", principal_kind="owner")
+# A narrowed agent session holding some other domain: view_scope is location-firewalled,
+# so the helpers must not hand it family membership either.
+NARROWED_NO_LOCATION = SessionContext(
+    principal_id=str(uuid.uuid4()),
+    principal_kind="owner",
+    domain_scopes=("health",),
+    owner_scoped=True,
+)
+
+
+async def _scalar(maker: async_sessionmaker, ctx: SessionContext, sql: str, **args: str) -> Any:
+    async with scoped_session(maker, ctx) as session:
+        return (await session.execute(text(sql), args)).scalar()
+
+
+async def _ids(maker: async_sessionmaker, ctx: SessionContext, viewer: str) -> set[str]:
+    async with scoped_session(maker, ctx) as session:
+        rows = await session.execute(
+            text("SELECT subject_id::text FROM app.visible_subjects(:v)"), {"v": viewer}
+        )
+        return set(rows.scalars().all())
+
+
+async def test_a_member_cannot_ask_on_another_viewers_behalf(maker: async_sessionmaker) -> None:
+    pid_a, sid_a = await _device(maker, "Alice")
+    _, sid_b = await _device(maker, "Bob")
+    _, sid_c = await _device(maker, "Carol")
+    _, sid_d = await _device(maker, "Dan")
+    await _group(maker, "fam", [sid_a, sid_b])
+    await _group(maker, "fam", [sid_c, sid_d])
+    alice = device_context(pid_a, sid_a)
+    may = "SELECT app.viewer_may_see(:v, :t)"
+
+    # As herself: unchanged.
+    assert await _scalar(maker, alice, may, v=sid_a, t=sid_b) is True
+    assert await _ids(maker, alice, sid_a) == {sid_a, sid_b}
+    # As Carol, whose family she is not in: no answer and no roster (was true / names).
+    assert await _scalar(maker, alice, may, v=sid_c, t=sid_d) is False
+    assert await _ids(maker, alice, sid_c) == set()
+    # A session with no subject at all (the old empty ctx) gets nothing either.
+    assert await _scalar(maker, SessionContext(), may, v=sid_a, t=sid_b) is False
+    assert await _ids(maker, SessionContext(), sid_a) == set()
+    # A NULL viewer is false, never NULL (the function is not STRICT).
+    assert await _scalar(maker, alice, "SELECT app.viewer_may_see(NULL, :t)", t=sid_b) is False
+
+
+async def test_a_narrowed_owner_without_location_learns_nothing(
+    maker: async_sessionmaker,
+) -> None:
+    _, sid_a = await _device(maker, "Alice")
+    _, sid_b = await _device(maker, "Bob")
+    await _group(maker, "fam", [sid_a, sid_b])
+    may = "SELECT app.viewer_may_see(:v, :t)"
+
+    assert await _scalar(maker, NARROWED_NO_LOCATION, may, v=sid_a, t=sid_b) is False
+    assert await _ids(maker, NARROWED_NO_LOCATION, sid_a) == set()
+
+
+async def test_owner_sessions_still_ask_about_anyone(maker: async_sessionmaker) -> None:
+    _, sid_a = await _device(maker, "Alice")
+    _, sid_b = await _device(maker, "Bob")
+    _, sid_c = await _device(maker, "Carol")
+    await _group(maker, "fam", [sid_a, sid_b])
+    may = "SELECT app.viewer_may_see(:v, :t)"
+
+    for ctx in (OWNER, SYSTEM_CTX, NARROWED_OWNER, DEBUG_CONSOLE):
+        assert await _scalar(maker, ctx, may, v=sid_a, t=sid_b) is True
+        assert await _scalar(maker, ctx, may, v=sid_a, t=sid_c) is False
+        assert await _ids(maker, ctx, sid_b) == {sid_a, sid_b}
+
+
+async def test_a_device_sees_only_its_own_push_token(maker: async_sessionmaker) -> None:
+    pid_a, sid_a = await _device(maker, "Alice")
+    pid_b, sid_b = await _device(maker, "Bob")
+    for pid, sid in ((pid_a, sid_a), (pid_b, sid_b)):
+        async with scoped_session(maker, device_context(pid, sid)) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.fcm_token (principal_id, subject_id, token)"
+                    " VALUES (cast(:p AS uuid), cast(:s AS uuid), :t)"
+                ),
+                {"p": pid, "s": sid, "t": f"tok-{pid}"},
+            )
+    async with scoped_session(maker, device_context(pid_a, sid_a)) as session:
+        rows = (await session.execute(text("SELECT token FROM app.fcm_token"))).scalars().all()
+    assert rows == [f"tok-{pid_a}"]
+
+
+async def test_device_cannot_register_under_another_principal(maker: async_sessionmaker) -> None:
+    pid_a, sid_a = await _device(maker, "Alice")
+    pid_b, sid_b = await _device(maker, "Bob")
+    # Alice's session trying to write a row owned by Bob — WITH CHECK rejects it.
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, device_context(pid_a, sid_a)) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.fcm_token (principal_id, subject_id, token)"
+                    " VALUES (cast(:p AS uuid), cast(:s AS uuid), :t)"
+                ),
+                {"p": pid_b, "s": sid_b, "t": f"forged-{pid_a}"},
+            )
+
+
+async def test_a_device_audits_only_a_subject_it_may_see(maker: async_sessionmaker) -> None:
+    pid_a, sid_a = await _device(maker, "Alice")
+    _, sid_b = await _device(maker, "Bob")
+    _, sid_c = await _device(maker, "Carol")
+    await _group(maker, "fam", [sid_a, sid_b])
+    alice = device_context(pid_a, sid_a)
+    insert = text(
+        "INSERT INTO app.view_audit (viewer_principal_id, viewer_subject_id, target_subject_id,"
+        " path) VALUES (:p, :v, :t, 'history')"
+    )
+    async with scoped_session(maker, alice) as session:
+        await session.execute(insert, {"p": pid_a, "v": sid_a, "t": sid_b})
+    # A stranger as the target, or someone else as the viewer: refused.
+    for viewer, target in ((sid_a, sid_c), (sid_b, sid_a)):
+        with pytest.raises(ProgrammingError):
+            async with scoped_session(maker, alice) as session:
+                await session.execute(insert, {"p": pid_a, "v": viewer, "t": target})
+
+
+async def test_a_device_cannot_share_a_place(maker: async_sessionmaker) -> None:
+    pid, sid = await _device(maker, "Alice")
+    async with scoped_session(maker, OWNER) as session:
+        eid = await session.scalar(
+            text(
+                "INSERT INTO app.entities (id, kind, canonical_name, domain_code)"
+                " VALUES (gen_random_uuid(), 'Place', 'Clinic', 'location') RETURNING id::text"
+            )
+        )
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, device_context(pid, sid)) as session:
+            await session.execute(
+                text("INSERT INTO app.place_share (place_entity_id) VALUES (cast(:e AS uuid))"),
+                {"e": eid},
+            )

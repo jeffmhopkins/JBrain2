@@ -98,17 +98,6 @@ class Settings(BaseSettings):
     # for links meant for other people when `public_base_url` is unset: in tunnel mode the
     # api sees plain HTTP on that name and could not tell the visitor's scheme from a request.
     public_domain: str = ""
-    # The Origins allowed to open the terminal WebSockets (CSWSH defense, plan B8): a
-    # comma-separated allow-list. A browser always sends `Origin` on the WS
-    # handshake, so a cross-site page on a victim's machine is rejected. Empty = a
-    # present Origin must equal the request Host; when set, it must be on the list.
-    # Native clients send no Origin and pass either way. See `origin_allowed`.
-    dashboard_allowed_origins: str = ""
-
-    @property
-    def allowed_ws_origins(self) -> frozenset[str]:
-        return frozenset(o.strip() for o in self.dashboard_allowed_origins.split(",") if o.strip())
-
     # Map basemap tiles, served through the server-side proxy/cache (api/tiles.py)
     # so the phone fetches tiles only from this box, never a third-party tile host.
     # A DELIBERATE relaxation of the location plan's L1 ("no tiles leave the box"):

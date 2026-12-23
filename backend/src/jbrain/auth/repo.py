@@ -208,9 +208,10 @@ class SqlAuthRepo:
                         DeviceSession.token_hash == token_hash,
                         DeviceSession.revoked_at.is_(None),
                         _bound_to(device_key),
-                        # Only these kinds are ever minted a cookie (login, mint, redeem).
+                        # Only these kinds are ever minted a cookie (login, redeem).
                         # A capability or external-LLM session can only have come from the
-                        # old unfiltered login, and must not stay live.
+                        # old unfiltered login, a device-key one from the retired family
+                        # dashboard, and neither may stay live.
                         Principal.kind.in_(SESSION_KINDS),
                         Principal.revoked_at.is_(None),
                         # A time-boxed principal (a jcode share link) stops authenticating

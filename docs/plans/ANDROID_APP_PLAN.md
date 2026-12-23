@@ -148,12 +148,13 @@ that call them: `location_fixes_view_scope` on `location_fixes` and `events_devi
 migration lands after the one from the location rebuild.
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
-phone may need until wave L.
+phone may need until wave L. The map options and styles only the dashboard used (`leafletMap.ts` pins and selection,
+`trailMetric.ts` legends, `.loc-pin*`) wait for the location redesign, which decides what it reuses.
 
 The MQTT broker is an opt-in profile the box does not run; its ACL now allows a device only its own topics.
 
-**Family phones keep reporting until they are revoked.** Deleting the map does not stop them. Revoking is the owner's
-call: ask in wave H, before the map goes.
+**Family phones keep reporting until they are revoked.** Deleting the map did not stop them. Revoking is the owner's
+call, still open.
 
 **Not in wave H.** The HTTP OwnTracks ingest, device keys and pairing codes. If the owner's own phone reports through the
 old app, these feed his presence line, trail, timeline and place crossings. Remove the phone part in the location

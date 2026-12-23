@@ -1,8 +1,7 @@
 """The M0 own-namespace ACL floor (deny-by-default).
 
 Security path: a device may touch only its own OwnTracks namespace; every other
-topic — another subject's tree, a bare wildcard, a non-owntracks topic — is denied
-until view-scope (M2) widens it.
+topic — another subject's tree, a bare wildcard, a non-owntracks topic — is denied.
 """
 
 import pytest

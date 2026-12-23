@@ -7,7 +7,7 @@ control, and what to back up. The in-database firewall (RLS) is covered in `ARCH
 
 ## Revoking a phone
 
-Revoke a phone from the location screen's **Devices** tab. It tombstones the device principal
+Revoke a phone from the location screen's **Phones** tab. It tombstones the device principal
 (`principals.revoked_at`), so its next upload is refused; its past locations stay. **Delete** also
 erases its history.
 

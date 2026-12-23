@@ -81,18 +81,15 @@ def origin_matches_host(origin: str, host: str | None) -> bool:
     return theirs is not None and theirs == ours
 
 
-def origin_allowed(websocket: WebSocket, settings: Settings) -> bool:
+def origin_allowed(websocket: WebSocket) -> bool:
     """CSWSH gate. An absent `Origin` (a native, non-browser client) passes. A present one
-    must be on the allow-list when one is configured, else must name the very host the
-    handshake was sent to. Fail closed by default: a same-site page (a jcode preview on a
-    sibling subdomain) gets the victim's cookies attached, and only its Origin gives it
-    away. The Host check ignores the scheme because the tunnel hands the api plain HTTP."""
+    must name the very host the handshake was sent to. Fail closed: a same-site page (a
+    jcode preview on a sibling subdomain) gets the victim's cookies attached, and only its
+    Origin gives it away. The Host check ignores the scheme because the tunnel hands the api
+    plain HTTP."""
     origin = websocket.headers.get("origin")
     if origin is None:
         return True
-    allowed = settings.allowed_ws_origins
-    if allowed:
-        return origin in allowed
     return origin_matches_host(origin, websocket.headers.get("host"))
 
 

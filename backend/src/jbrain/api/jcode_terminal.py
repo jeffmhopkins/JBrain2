@@ -144,7 +144,7 @@ async def jcode_terminal(websocket: WebSocket, sid: str) -> None:
     and 4401 once the session is revoked or lapses (a revoked share's terminal ends; the
     shell itself lives on, since the owner types into the same one)."""
     settings = cast(Settings, websocket.app.state.settings)
-    if not origin_allowed(websocket, settings):
+    if not origin_allowed(websocket):
         await websocket.close(code=4403)
         return
     principal = await _cookie_principal(websocket)

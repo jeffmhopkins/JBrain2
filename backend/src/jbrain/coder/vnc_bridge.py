@@ -263,10 +263,9 @@ async def coder_vnc(websocket: WebSocket, sid: str) -> None:
     longer authenticates as the owner who minted it, 4404 for a session that is not
     running with the desktop, 4429 past `MAX_VNCS` viewers, all before any upstream is
     opened."""
-    settings = cast(Settings, websocket.app.state.settings)
     # The viewer's frame is opaque, so its Origin is "null"; a real foreign Origin is a
     # page that has no business here, ticket or not.
-    if websocket.headers.get("origin") != "null" and not origin_allowed(websocket, settings):
+    if websocket.headers.get("origin") != "null" and not origin_allowed(websocket):
         await websocket.close(code=4403)
         return
     first = await _signed_in(websocket)
