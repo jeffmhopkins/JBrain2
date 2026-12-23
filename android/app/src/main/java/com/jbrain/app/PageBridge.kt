@@ -12,7 +12,7 @@ import org.json.JSONObject
  * save a file. Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(private val web: WebView, private val host: Host) {
     interface Host {
-        fun started(answer: StartPage.Answer)
+        fun started(answer: StartPage.Answer, homeAddress: String?)
         fun share(title: String?, text: String)
         fun save(name: String, type: String): Saver
         fun saved(ok: Boolean, name: String)
@@ -52,7 +52,9 @@ class PageBridge(private val web: WebView, private val host: Host) {
             return
         }
         when (o.optString("do")) {
-            "start" -> StartPage.answer(o.optString("state"))?.let(host::started)
+            "start" -> StartPage.answer(o.optString("state"))?.let {
+                host.started(it, o.optString("home").takeIf(HomePath::isHomeAddress))
+            }
             "share" -> {
                 val text = listOf("text", "url").map(o::optString).filter(String::isNotEmpty).joinToString("\n")
                 if (text.isNotEmpty()) host.share(o.optString("title").ifEmpty { null }, text)

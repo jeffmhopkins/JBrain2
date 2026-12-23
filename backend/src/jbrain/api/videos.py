@@ -5,7 +5,8 @@ and its Artifacts tile can play it.
 
 Every route is `OwnerDep` on an RLS-scoped session over the owner-only `generated_videos`
 table (rule 3), so another principal's id is a 404, never a 403. Bytes ride the BlobStore
-(rule 2). The MP4 is a `FileResponse`, so Starlette answers Range requests and iOS can seek.
+(rule 2). The MP4 is a `FileResponse` (`blob_file`), so Starlette answers Range requests and
+iOS can seek.
 """
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ import re
 from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import blob_refs
 from jbrain.api import jshare as jshare_api
+from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
@@ -31,8 +32,6 @@ from jbrain.video.render import VideoProjectError, VideoRenderService
 from jbrain.video.view import video_status
 
 router = APIRouter(prefix="/videos")
-
-_NOSNIFF = {"X-Content-Type-Options": "nosniff"}
 
 
 def _repo(request: Request) -> GeneratedVideoRepo:
@@ -71,7 +70,7 @@ async def _video(request: Request, owner: PrincipalInfo, video_id: str) -> Gener
 @router.get("/assets/{manifest_id}/narration/{name}")
 async def serve_narration(
     manifest_id: str, name: str, owner: OwnerDep, request: Request
-) -> FileResponse:
+) -> Response:
     """One recorded narration line, by its manifest and its name there (`n1.wav`): never by
     digest, so only a line the owner's own manifest names is reachable. The manifest table
     is owner-only under RLS, so another principal's id is a 404."""
@@ -104,22 +103,21 @@ async def get_strip(video_id: str, owner: OwnerDep, request: Request) -> dict[st
 
 async def _file(
     request: Request, sha: str | None, media_type: str, what: str, *, filename: str | None = None
-) -> FileResponse:
+) -> Response:
     """A stored blob; with `filename`, as an attachment (Starlette encodes a non-ASCII name
     the RFC 6266 way)."""
     blobs = _blobs(request)
     if sha is None or not await blobs.exists(sha):
         raise HTTPException(status_code=404, detail=f"no {what}")
-    return FileResponse(
-        blobs.path_for(sha),
-        media_type=media_type,
-        filename=filename,
-        headers={**_NOSNIFF, "Cache-Control": "private, max-age=300"},
+    # Not immutable: a lighter re-encode can replace a video's stream under the same id, and
+    # a re-render its poster.
+    return blob_file(
+        request, blobs.path_for(sha), sha, media_type=media_type, immutable=False, filename=filename
     )
 
 
 @router.get("/{video_id}/video")
-async def serve_video(video_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+async def serve_video(video_id: str, owner: OwnerDep, request: Request) -> Response:
     row = await _video(request, owner, video_id)
     return await _file(
         request, row.blob_sha256 if row.status == "ready" else None, "video/mp4", "video"
@@ -127,7 +125,7 @@ async def serve_video(video_id: str, owner: OwnerDep, request: Request) -> FileR
 
 
 @router.get("/{video_id}/download")
-async def download_video(video_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+async def download_video(video_id: str, owner: OwnerDep, request: Request) -> Response:
     """The video as a file to keep: the render's full-quality original when the stream is a
     lighter re-encode of it, else the one file there is."""
     row = await _video(request, owner, video_id)
@@ -141,7 +139,7 @@ async def download_video(video_id: str, owner: OwnerDep, request: Request) -> Fi
 
 
 @router.get("/{video_id}/poster")
-async def serve_poster(video_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+async def serve_poster(video_id: str, owner: OwnerDep, request: Request) -> Response:
     row = await _video(request, owner, video_id)
     return await _file(request, row.poster_sha256, "image/jpeg", "poster")
 

@@ -252,7 +252,9 @@ Caddy sees when docker relayed the connection (over IPv6, or from the box itself
 with a code read off a TV or the box's screen, never one handed to a browser, whose holder may be
 anywhere (`_from_home_network`). Left open until then: a stolen session, a way in through the
 gateway and a house camera that can see the TV would together do. What the live box sees for a phone at home is logged at each
-enrollment (`owner_enroll.from`): once that is its own address, refuse the gateway outright. In
+enrollment (`owner_enroll.from`). The first real phone (2026-12-22) showed as the gateway, so refusing it outright would
+have left the owner unable to pair; that waits until the app pairs over IPv4. Once paired, the app asks the box for its
+IPv4 address (`GET /api/owner-devices/home-address`) and dials that first (`HomePath`), so its own address shows. In
 direct mode (no tunnel), set the home subnet: a router may put its own address on what it forwards.
 
 Importing a backup and changing the home subnet or public address refuse the gateway already
