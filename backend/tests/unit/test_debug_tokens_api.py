@@ -199,6 +199,8 @@ def test_a_token_made_in_the_app_names_the_public_domain() -> None:
         "http://localhost:5173",
         "http://192.168.1.20",
         "http://[fd00::1]",
+        "https://jbrain.local.",
+        "http://jbrain:8000",
     ],
 )
 def test_a_private_origin_is_refused_rather_than_handed_off(origin: str) -> None:
@@ -223,3 +225,9 @@ def test_a_public_origin_still_works_with_nothing_set() -> None:
     status, body, _ = _mint_with(_settings(debug_access_enabled=True), "https://brain.example.org")
     assert status == 201
     assert _decode(body["payload"])["u"] == "https://brain.example.org"
+
+
+def test_a_malformed_origin_is_refused_not_a_crash() -> None:
+    from jbrain.api.debug_tokens import _reachable
+
+    assert not _reachable("http://[abc")

@@ -55,14 +55,17 @@ NO_PUBLIC_ADDRESS = (
 
 
 def _reachable(origin: str) -> bool:
-    host = (urlsplit(origin).hostname or "").lower()
+    try:
+        host = (urlsplit(origin).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
     if not host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
         return False
     try:
-        address = ipaddress.ip_address(host)
+        return ipaddress.ip_address(host).is_global
     except ValueError:
-        return True
-    return address.is_global
+        # A bare single-label name (`http://jbrain:8000`) resolves only on the LAN.
+        return "." in host
 
 
 async def _public_base(request: Request, settings: Settings) -> str:
