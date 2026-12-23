@@ -66,7 +66,7 @@ from jbrain.agent.crew import (
     said,
 )
 from jbrain.agent.crewroles import BUILDER, NEVER_CREW_TOOLS, ROLES, role_for
-from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
+from jbrain.agent.loop import SYSTEM_STRENGTH, AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
@@ -356,10 +356,10 @@ class _ChildResult:
 
 
 async def _sees_images(router: Any) -> bool:
-    """Whether a child's `agent.turn` model takes pictures; a probe failure counts it blind,
-    which still leaves it `analyze_image`."""
+    """Whether a child's `agent.turn` model takes pictures, at the strength its loop calls it
+    with; a probe failure counts it blind, which still leaves it `analyze_image`."""
     try:
-        return bool(await router.supports_vision("agent.turn"))
+        return bool(await router.supports_vision("agent.turn", SYSTEM_STRENGTH))
     except Exception:  # noqa: BLE001 — a routing probe must not cost the child its run
         log.warning("spawn.vision_probe_failed", exc_info=True)
         return False
