@@ -167,7 +167,7 @@ describe("fromApi", () => {
         started_at: "2026-12-22T10:00:00Z",
         ended_at: "2026-12-22T11:00:00Z",
         place_name: null,
-        address: "W Pine St",
+        near: "W Pine St",
         lat: 1,
         lon: 2,
         radius_m: 75,

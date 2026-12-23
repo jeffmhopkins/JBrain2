@@ -158,7 +158,7 @@ describe("LocationScreen, day", () => {
           started_at: new Date(T0 + 600 * MIN).toISOString(),
           ended_at: new Date(T0 + 640 * MIN).toISOString(),
           place_name: null,
-          address: "W Pine St",
+          near: "W Pine St",
           lat: 40.01,
           lon: -74,
           radius_m: 75,

@@ -635,8 +635,10 @@ export type LocationVisit =
       kind: "stay";
       started_at: string;
       ended_at: string;
+      /** The saved place it was at, else the offline town lookup's "Cocoa, Florida, …". */
       place_name: string | null;
-      address: string | null;
+      place_entity_id?: string | null;
+      near: string | null;
       lat: number;
       lon: number;
       radius_m: number;
@@ -647,6 +649,8 @@ export type LocationVisit =
       ended_at: string;
       distance_m: number;
       max_speed_mps: number | null;
+      /** No fixes between the two stops, so the route is unknown. */
+      gap?: boolean;
     };
 
 /** A minted pairing code (POST /api/pairing/codes). `payload` is the self-contained
@@ -11218,7 +11222,7 @@ export const api = {
     try {
       const params = new URLSearchParams({ since, until });
       const response = await request(`/api/locations/visits?${params}`);
-      return (await response.json()) as LocationVisit[];
+      return ((await response.json()) as { visits: LocationVisit[] }).visits;
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;

@@ -83,7 +83,7 @@ export function fromApi(rows: LocationVisit[]): Visit[] {
           kind: "stay",
           start: ms(v.started_at),
           end: ms(v.ended_at),
-          name: v.place_name ?? v.address,
+          name: v.place_name ?? v.near,
           lat: v.lat,
           lon: v.lon,
           radiusM: v.radius_m,
