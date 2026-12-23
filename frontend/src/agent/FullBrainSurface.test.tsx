@@ -1199,6 +1199,15 @@ describe("FullBrainSurface", () => {
       };
       yield { type: "done", stop_reason: "end_turn" };
     }
+    // jsdom lays nothing out; give the trace a height so the chat's runway has one to ease.
+    const realRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("fb-hw-trace")
+          ? DOMRect.fromRect({ width: 300, height: 40 })
+          : realRect.call(this);
+      });
     const d = deps({
       chat: answer,
       listSessions: vi.fn(async () => [
@@ -1217,6 +1226,9 @@ describe("FullBrainSurface", () => {
       selector: ".fb-hw-trace",
     });
     expect(trace).toHaveAttribute("data-trace-live");
+    // The chat eases it: its runway is on it, as on a live answer.
+    await waitFor(() => expect(trace).toHaveAttribute("data-live-runway"));
+    rect.mockRestore();
     expect(screen.getByRole("button", { name: "Stop this helper" })).toBeInTheDocument();
     await act(async () => release());
     await waitFor(() =>
