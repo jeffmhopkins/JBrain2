@@ -490,6 +490,29 @@ describe("the Android app", () => {
     expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
   });
 
+  it("says at once that an update is coming, and fetches it only once", async () => {
+    inApp(6);
+    fakeBox({ app: { version: 7, size: 30_000_000 } });
+    render(<DevicesSettings />);
+    const link = await screen.findByRole("link", { name: "Update this app" });
+    // Whether the page let each tap's download go; jsdom itself can't follow it.
+    const went: boolean[] = [];
+    const seen = (e: Event) => {
+      went.push(!e.defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener("click", seen);
+    try {
+      fireEvent.click(link);
+      expect(link).toHaveTextContent("Downloading…");
+      expect(link.parentElement).toHaveTextContent("the installer opens when it's done");
+      fireEvent.click(link);
+      expect(went).toEqual([true, false]);
+    } finally {
+      document.removeEventListener("click", seen);
+    }
+  });
+
   it("opens the watch test from inside the app only", async () => {
     fakeBox({ app: { version: 7, size: 1 } });
     const { unmount } = render(<DevicesSettings />);

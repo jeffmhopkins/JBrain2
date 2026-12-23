@@ -448,7 +448,11 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun save(name: String, type: String, keep: Keep, size: Long): PageBridge.Saver = when {
         keep != Keep.DOWNLOADS -> Pictures.open(this, name, type, keep)
-        Updater.isApp(name, type) -> handedOn(updater.open(), DownloadNote(this, name, size))
+        Updater.isApp(name, type) -> {
+            // The page says so too, but the file is seconds coming before the installer shows.
+            toast(R.string.updating)
+            handedOn(updater.open(), DownloadNote(this, name, size))
+        }
         else -> {
             // Its notification may be off, and a big file is minutes coming: say at once it started.
             if (size == 0L || size >= Downloads.SLOW_BYTES) {

@@ -53,6 +53,9 @@ function WatchTest() {
  *  file to Android's installer (android Updater.kt). */
 function AppLink() {
   const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
+  // The file takes a while to come over before Android's installer shows (owner 2026-12-23:
+  // "like 10s until anything happens"), and nothing tells the page when it has.
+  const [getting, setGetting] = useState(false);
   useEffect(() => {
     let live = true;
     api
@@ -79,7 +82,12 @@ function AppLink() {
             (current
               ? `Up to date · version ${mine}`
               : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
-          {offer && !current && mine !== null && ". It closes when it's done; open it again."}
+          {offer &&
+            !current &&
+            mine !== null &&
+            (getting
+              ? ". Downloading… the installer opens when it's done."
+              : ". It closes when it's done; open it again.")}
         </p>
       </div>
       {offer && !current && (
@@ -88,8 +96,14 @@ function AppLink() {
           href={APP_URL}
           download="jbrain.apk"
           aria-label={mine === null ? "Get the Android app" : "Update this app"}
+          aria-disabled={getting || undefined}
+          onClick={(e) => {
+            // A second tap would fetch the whole file again behind the first.
+            if (getting) e.preventDefault();
+            else if (mine !== null) setGetting(true);
+          }}
         >
-          {mine === null ? "Get" : "Update"}
+          {mine === null ? "Get" : getting ? "Downloading…" : "Update"}
         </a>
       )}
     </div>

@@ -2246,7 +2246,7 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
 - **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+  older app, which reads *Downloading…* from the tap until the installer takes over), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
