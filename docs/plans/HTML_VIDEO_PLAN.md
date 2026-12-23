@@ -545,11 +545,12 @@ busy:
   the encoder. The full render at 8 workers on the box is still to be measured.
 - Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
   the MP4 28% (q95) and 65% (q90) larger, so captures stay at 100.
-- 8 workers were stopped by the container's thread limit on long videos. A 10-minute probe
+- 8 workers failed on long videos, most likely on the container's thread limit. A 10-minute probe
   fell to one worker within seconds and took 932 s; 6 workers, or 8 on 4 minutes, did not.
   Reproduced off the box at 32 reported CPUs: 8 workers peak near 980 threads while a long
   track is mixed (840 for a short one), and at the limit threads are refused and the render
-  degrades or fails. `pids_limit` went from 1024 to 2048. To confirm on the box after deploy.
+  degrades or fails. The sandbox stayed just under 1024, so the box must run slightly higher for this to
+  be the cause. `pids_limit` went to 2048; rerun the 10-minute probe after deploy to confirm.
 - The memory limit went from 10 to 20 GB as headroom: 8 workers used about 3 GB on 4 minutes,
   and HyperFrames redoes a render on one worker if its Chromes pass 75% of the limit.
 - With one encoder, a capture that stalls resumes from the first unwritten frame; with one per

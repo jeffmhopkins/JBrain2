@@ -1384,8 +1384,8 @@ services:
     shm_size: 2gb  # headless Chromium crashes on the default 64m /dev/shm
     mem_limit: ${VIDEORENDER_MEM_LIMIT:-20g}
     # Threads count. On 32 threads of CPU, 8 workers peak near 980 while a long video's sound
-    # is mixed, and two checks beside them add ~350. At 1024 the kernel refused some and the
-    # render fell to one worker: 15 minutes for a 10-minute video.
+    # is mixed, and two checks beside them add ~350. 1024 is the likely reason a 10-minute
+    # video on 8 workers fell to one and took 15 minutes (HTML_VIDEO_PLAN.md, Render speed).
     pids_limit: 2048
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
