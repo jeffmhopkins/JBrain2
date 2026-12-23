@@ -7,7 +7,8 @@ designs, and the design research that informed them. Kept for the audit trail
 and to preserve the reasoning behind shipped decisions. **They do not describe
 the current system** — for that, start at `../README.md` and the living
 reference docs beside it. Terminal `Status` banners at the top of each doc name
-its ship evidence.
+its ship evidence. `changelogs/` holds the running logs that the reference docs' and
+runbooks' headers carried until December 2026.
 
 ## Core pipeline & engine
 | Item | What it is |

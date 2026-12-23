@@ -1,8 +1,8 @@
 # Model prompting reference — gpt-oss-120b & Qwen3-VL-30B
 
-> **Status:** Living · **Last verified:** 2026-12-21 — `entity.disambiguate` moves to medium reasoning, and the vision tasks are sent the `low` level the screen always showed (a thinking vision model, Qwen4, ran them at its own default). Prior (2026-12-15): `agent.script_repair` (naming the word a stray foreign-script run in an answer meant) joins the low-reasoning one-shots. Prior (2026-12-14): `music.title` (naming a Music launcher track) joins the low-reasoning one-shots. Prior (2026-10-05): a `config: sampling:` block may set `reasoning_budget`, a per-request thinking cap for llama-server (`browse.prompt` uses it). Prior (2026-09-11): R4 deleted the `note.extract` and
-> `integrate.note` tasks with their prompts; the note conversation runs on `agent.turn` under
-> the `note_ingest` persona.
+> **Status:** Living · **Last verified:** 2026-12-21
+>
+> Changes up to 2026-12-21 are logged in `../archive/changelogs/MODEL_PROMPTING.md`; later ones are in git.
 
 > **Applied (2026-08-18):** the Qwen3.8 KV estimate is **8.0**, superseding the 2.0 note below —
 > which was the last word on the number here while the code served 8.0, i.e. this doc had a reader

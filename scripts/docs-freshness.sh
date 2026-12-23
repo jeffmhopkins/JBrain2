@@ -85,6 +85,18 @@ while IFS= read -r f; do
     || warn "$f — no freshness header ('> **Status:** … · **Last verified:** …') in first 6 lines (R2/R3)"
 done < <( { find "$DOCS" -name '*.md' 2>/dev/null; for f in "${OUTSIDE_DOCS[@]}"; do [ -f "$ROOT/$f" ] && echo "$ROOT/$f"; done; } | sort)
 
+# R2 — a Living doc's header line holds the status and the date, nothing after them. A log of
+# changes there is one line every PR rewrites, so every second merge conflicted on it. The
+# second status line this looks for is what a badly resolved one of those left behind.
+for f in "$DOCS"/reference/*.md "$DOCS"/runbooks/*.md; do
+  [ -e "$f" ] || continue
+  if head -n 6 "$f" | grep -qE 'Last verified:\*\* *[0-9]{4}-[0-9]{2}-[0-9]{2}.*[^[:space:]0-9-]'; then
+    err "$f — the header line goes on after the date; end it there: git says what changed, the body says how it is now (R2)"
+  fi
+  [ "$(head -n 20 "$f" | grep -c '^> \*\*Status:\*\*')" -le 1 ] \
+    || err "$f — more than one status line at the top; a merge left an old header behind (R2)"
+done
+
 # Homes — a directory README must name every *.md sibling in the folder.
 # (Under-listing only: a README also cross-references non-sibling docs in prose,
 # so "names a file not present" can't be told from a legitimate mention.)

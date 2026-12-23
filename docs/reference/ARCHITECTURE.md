@@ -1,6 +1,8 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-22 — Gufo is the only on-box LLM engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`). Prior: the nightly backs attachments up differentially (SERVICES.md Backups). Prior: 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-22
+>
+> Changes up to 2026-12-22 are logged in `../archive/changelogs/ARCHITECTURE.md`; later ones are in git.
 
 A personal knowledge system: notes go in, a RAG pipeline indexes them, and an
 LLM maintains a wiki built **exclusively from notes as primary sources**. Around

@@ -1,6 +1,8 @@
 # JBrain2 — Entity Graph Refocus Plan (spine, not encyclopedia)
 
-> **Status:** Living (reference) · **Last verified:** 2026-08-23 — the two-tier
+> **Status:** Living (reference) · **Last verified:** 2026-08-23
+>
+> The two-tier
 > predicate model this plan describes shipped (PR #718, 2026-07-02; see
 > `analysis/predicates.py`, `weight.py`, `pipeline.py`, `worker.py`). §6's
 > `relatedTo` deferral rationale corrected in place for Ingest V2 Lever A (the
