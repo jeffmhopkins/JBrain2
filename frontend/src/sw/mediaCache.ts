@@ -1,4 +1,4 @@
-// The phone's own copy of the box's pictures, artifacts and music (docs/plans/MEDIA_CACHE_PLAN.md
+// The phone's own copy of the box's pictures, artifacts and music (docs/archive/MEDIA_CACHE_PLAN.md
 // C3). The service worker answers a GET for a file whose URL names its bytes forever from Cache
 // Storage, so reopening a chat, the Artifacts dock or a track fetches nothing. The Android app is
 // this same PWA in a WebView, so one cache covers both.
@@ -13,7 +13,7 @@ export const MEDIA_CACHE = "jbrain-media-v1";
 export const INDEX_DB = "jbrain-media-cache";
 
 /** The owner's default, per device (owner, 2026-12-23); Settings changes it (C4). */
-export const DEFAULT_LIMIT_BYTES = 2 * 1024 ** 3;
+export const DEFAULT_LIMIT_BYTES = 2e9;
 /** One file past this would push out hundreds of photos, so it is never kept. */
 export const MAX_ENTRY_BYTES = 100 * 1024 ** 2;
 /** Trimming stops this far under the limit, so the next few saves don't trim again. */

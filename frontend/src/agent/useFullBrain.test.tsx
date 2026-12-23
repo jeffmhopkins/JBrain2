@@ -5,6 +5,7 @@
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import type {
   AgentSession,
   ChatEvent,
@@ -369,6 +370,177 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     // On resume the handler refetches, so the missing turn appears without a chat switch.
     await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("Step 1 done"));
     expect(result.current.messages.length).toBe(3);
+  });
+
+  it("opens a long chat at once from this device's copy, then shows the box's", async () => {
+    let answer: (t: TranscriptTurn[]) => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "kept question", tools: [] },
+        { role: "assistant", content: "kept answer", tools: [] },
+      ],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    // The box hasn't answered yet: the saved copy is on screen.
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("kept answer"));
+    act(() =>
+      answer([
+        { role: "user", content: "kept question", tools: [] },
+        { role: "assistant", content: "kept answer", tools: [] },
+        { role: "assistant", content: "new since", tools: [] },
+      ]),
+    );
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("new since"));
+  });
+
+  it("a send while the saved copy shows waits for the box and builds on its history", async () => {
+    let answer: (t: TranscriptTurn[]) => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "old question", tools: [] },
+      ],
+    );
+    const bodies: { history?: unknown[] }[] = [];
+    async function* chat(body: { history?: unknown[] }): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      yield { type: "run", run_id: "r1" };
+      yield { type: "done" } as ChatEvent;
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions, chat: chat as never });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+    let sent: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      sent = result.current.send("next");
+    });
+    await act(async () =>
+      answer([
+        { role: "user", content: "old question", tools: [] },
+        { role: "assistant", content: "answer the copy lacked", tools: [] },
+      ]),
+    );
+    await act(async () => {
+      await sent;
+    });
+    expect(bodies[0]?.history).toHaveLength(2);
+  });
+
+  it("a send while the box has not answered yet stays in the box with a reason", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const getTranscript = vi.fn(() => new Promise<TranscriptTurn[]>(() => {}));
+      const cachedTranscript = vi.fn(
+        async (): Promise<TranscriptTurn[] | null> => [
+          { role: "user", content: "old question", tools: [] },
+        ],
+      );
+      const chat = vi.fn();
+      const listSessions = vi.fn(async () => [session({ id: "A" })]);
+      const d = deps({ getTranscript, cachedTranscript, listSessions, chat: chat as never });
+      const { result } = renderHook(() => useFullBrain("fullbrain", d));
+      await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+      let sent: Promise<boolean> = Promise.resolve(true);
+      act(() => {
+        sent = result.current.send("next");
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      expect(await sent).toBe(false);
+      expect(chat).not.toHaveBeenCalled();
+      expect(result.current.refusal).toMatch(/hasn't loaded/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a failed open read is asked again by the next send, which then goes", async () => {
+    let calls = 0;
+    const getTranscript = vi.fn(async (): Promise<TranscriptTurn[]> => {
+      calls += 1;
+      if (calls === 1) throw new ApiError(502, "box asleep");
+      return [
+        { role: "user", content: "old question", tools: [] },
+        { role: "assistant", content: "answer", tools: [] },
+      ];
+    });
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "old question", tools: [] },
+      ],
+    );
+    const bodies: { history?: unknown[] }[] = [];
+    async function* chat(body: { history?: unknown[] }): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      yield { type: "run", run_id: "r1" };
+      yield { type: "done" } as ChatEvent;
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions, chat: chat as never });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+    await waitFor(() => expect(calls).toBe(1));
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.send("next");
+    });
+    expect(ok).toBe(true);
+    expect(bodies[0]?.history).toHaveLength(2);
+  });
+
+  it("a chat deleted elsewhere drops its saved copy from the screen", async () => {
+    let gone: () => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((_, reject) => {
+          gone = () => reject(new ApiError(404, "gone"));
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "old question", tools: [] },
+      ],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+    await act(async () => gone());
+    await waitFor(() => expect(result.current.messages).toHaveLength(0));
+  });
+
+  it("never lets a late saved copy land over the box's answer", async () => {
+    let copy: (t: TranscriptTurn[] | null) => void = () => {};
+    const cachedTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[] | null>((resolve) => {
+          copy = resolve;
+        }),
+    );
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "fresh", tools: [] }],
+    );
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("fresh"));
+    await act(async () => copy([{ role: "assistant", content: "stale", tools: [] }]));
+    expect(result.current.messages.at(-1)?.text).toBe("fresh");
   });
 
   it("refreshes the sessions list when a sub-agent spawns (live rail)", async () => {

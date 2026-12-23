@@ -1544,6 +1544,17 @@ def test_session_transcript_endpoint_replays_stored_turns(
     # A plan step that started itself carries its place, for the "Continuing plan" divider.
     assert [t["continuation"] for t in data] == [None, None, {"step": 5, "of": 9}]
     assert data[0]["elapsed_ms"] is None
+    # A long chat the phone already holds comes back empty; a new turn changes the tag.
+    assert resp.headers["cache-control"] == "private, no-cache"
+    tag = resp.headers["etag"]
+    same = client.get("/api/sessions/sess-1/transcript", headers={"If-None-Match": tag})
+    assert same.status_code == 304 and same.content == b""
+    weak = client.get("/api/sessions/sess-1/transcript", headers={"If-None-Match": f"W/{tag}"})
+    assert weak.status_code == 304
+    transcript.turns["sess-1"].append(TurnRecord("user", "and after?"))
+    grown = client.get("/api/sessions/sess-1/transcript", headers={"If-None-Match": tag})
+    assert grown.status_code == 200 and grown.headers["etag"] != tag
+    assert len(grown.json()) == 4
 
 
 def test_transcript_endpoint_requires_owner(client: TestClient) -> None:

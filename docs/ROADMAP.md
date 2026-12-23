@@ -713,12 +713,12 @@ Off by default and then Off, Read or Edit per pad; Jerv runs them with versions 
 anything written by a chat that read outside text. A scheduled Jerv task can have a pad of its own, carried
 between its runs, and use shared pads for 30 minutes from each run's start. Mock: `docs/mocks/shared-pads/`.
 
-**In progress:** images, artifacts and long chats kept on the phone (build plan:
-`docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
-blob routes, C2, small versions, and C3, the phone's own 2 GB cache, are built) — small versions made on the box for every picture a chat or list shows, the
-full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
-app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
-and long chats that open from a saved copy and fetch only new turns.
+**Shipped:** images, artifacts and long chats kept on the phone (build record:
+`docs/archive/MEDIA_CACHE_PLAN.md`) — sha ETags with 304s on the blob routes, small versions made on
+the box for every picture a chat or list shows with the full file only on open, a 2 GB per-device
+cache in the PWA's service worker (which covers the Android app) that clears the least recently
+opened first and keeps small versions last, Settings → Devices → *This device* to see it, change the
+limit and clear it, and long chats that open at once from a saved copy.
 
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's

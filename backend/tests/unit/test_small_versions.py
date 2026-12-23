@@ -1,4 +1,4 @@
-"""Small versions of photos and videos (docs/plans/MEDIA_CACHE_PLAN.md C2): made once from the
+"""Small versions of photos and videos (docs/archive/MEDIA_CACHE_PLAN.md C2): made once from the
 blob, stored by its digest, refused for anything that isn't a picture, and the derived store's
 paths kept inside its root."""
 

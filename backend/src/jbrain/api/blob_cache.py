@@ -1,4 +1,4 @@
-"""Cache headers for a stored blob served to the owner's PWA (docs/plans/MEDIA_CACHE_PLAN.md C1).
+"""Cache headers for a stored blob served to the owner's PWA (docs/archive/MEDIA_CACHE_PLAN.md C1).
 
 Starlette's FileResponse never answers a conditional request with a 304, so without these a
 revalidating phone downloads the whole file again. The ETag is the blob's sha, not

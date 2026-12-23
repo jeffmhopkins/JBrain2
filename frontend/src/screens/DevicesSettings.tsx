@@ -15,6 +15,7 @@ import {
 } from "../api/client";
 import { CERT_URL } from "../growbot";
 import { setPublicOrigin } from "../publicOrigin";
+import { ThisDeviceCard } from "./ThisDeviceCard";
 
 export const APP_URL = "/api/owner-devices/app/jbrain.apk";
 
@@ -360,6 +361,7 @@ export function DevicesSettings() {
 
   return (
     <>
+      <ThisDeviceCard />
       {pending.map((d) => (
         <WaitingPhone
           key={d.id}
