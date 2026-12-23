@@ -4,7 +4,9 @@
 > `../../reference/SERVICES.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-The `gufo` row names Settings → LLM → Models → Catalog for a model download
+The `htmlrender` row renders with scripts off, two at a time, relaunches a crashed Chromium, and runs with no capabilities (canvas cold review)
+
+Prior: The `gufo` row names Settings → LLM → Models → Catalog for a model download
 
 Prior: The `gufo` row: an update leaves Gufo loaded when nothing it runs changed
 

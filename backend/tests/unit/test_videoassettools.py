@@ -31,7 +31,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.api import panel_agent
 from jbrain.db.session import SessionContext
 from jbrain.video import narration, recipes, render
-from jbrain.video.audio_data import AudioAnalysis, AudioDataError
+from jbrain.video.audio_data import AudioAnalysis, AudioDataError, AudioTooLongError
 
 CHAT = "11111111-1111-4111-8111-111111111111"
 OTHER_CHAT = "22222222-2222-4222-8222-222222222222"
@@ -74,13 +74,13 @@ class _Blobs:
         self.data: dict[str, bytes] = {}
 
     async def put(self, data: bytes) -> str:
-        sha = hashlib.sha256(data).hexdigest()
-        self.data[sha] = data
-        return sha
+        return self.add(data)
 
     def add(self, data: bytes) -> str:
         sha = hashlib.sha256(data).hexdigest()
         self.data[sha] = data
+        # On disk too: a track is analyzed from its stored file.
+        self.path_for(sha).write_bytes(data)
         return sha
 
     async def get(self, sha256: str) -> bytes:
@@ -669,6 +669,10 @@ async def test_audio_failures_are_sentences(env: _Env, monkeypatch: pytest.Monke
     env.analysis = AudioDataError("ffmpeg could not read the audio: bad header")
     out = await env.call(audio=ATT_SONG)
     assert out.startswith("ffmpeg could not read the audio") and "Try another file" in out
+    # Too long is no format problem: another file type would be refused the same way.
+    env.analysis = AudioTooLongError("The audio is over 15 minutes.")
+    out = await env.call(audio=ATT_SONG)
+    assert "shorter track" in out and "Try another file" not in out
     # A generated track has no size column, so the cap is checked on its bytes.
     monkeypatch.setattr(vat, "MAX_MEDIA_BYTES", 5)
     assert "over 100 MB" in await env.call(audio=MUSIC)

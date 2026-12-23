@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 from html import escape
 
-from jbrain.draw.scene import Element, Scene
+from jbrain.draw.scene import Element, Scene, text_width
 
 _RESET = "<style>*,*::before,*::after{box-sizing:border-box}:host{display:block}</style>"
 
@@ -51,9 +51,6 @@ _ARROW_HEAD_PX = 18.0
 _ARROW_HEAD_ANGLE = math.radians(26)
 _PLATE_PAD_PX = 6.0
 _CALLOUT_GAP_PX = 4.0
-# An SVG text box can't be measured server-side; this average advance of the system UI
-# fonts is close enough to size a plate behind a short label.
-_ADVANCE = 0.56
 
 
 def page_document(scene: Scene) -> str:
@@ -122,8 +119,9 @@ def _mark(element: Element, width: int, height: int, theme: str) -> str:
                 baseline = y + element.size + _PLATE_PAD_PX
             shapes += _label(x, baseline, element, ink, theme)
     elif element.kind == "callout":
-        text_width = _text_width(element)
-        anchor_x = x + text_width / 2
+        # `y` is the label's baseline; lowered to fit, as the fold told the model.
+        y = max(y, element.size)
+        anchor_x = x + _text_width(element) / 2
         anchor_y = y + _CALLOUT_GAP_PX if y2 > y else y - element.size - _CALLOUT_GAP_PX
         line = f'<line x1="{_n(anchor_x)}" y1="{_n(anchor_y)}" x2="{_n(x2)}" y2="{_n(y2)}"'
         shapes += _stroked(line, ink, stroke, theme)
@@ -132,7 +130,7 @@ def _mark(element: Element, width: int, height: int, theme: str) -> str:
         shapes += _stroked(dot, ink, stroke, theme)
         shapes += _label(x, y, element, ink, theme)
     elif element.kind == "text":
-        shapes += _label(x, y, element, ink, theme)
+        shapes += _label(x, max(y, element.size), element, ink, theme)
     return (
         f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}"'
         ' style="position:absolute;left:0;top:0;overflow:visible"'
@@ -196,7 +194,9 @@ def _label(x: float, baseline: float, element: Element, ink: str, theme: str) ->
 
 
 def _text_width(element: Element) -> float:
-    return len(element.text) * element.size * _ADVANCE
+    # An SVG text box can't be measured server-side; the scene's average advance is close
+    # enough to size a plate behind a short label.
+    return text_width(element.text, element.size)
 
 
 def _n(value: float) -> str:

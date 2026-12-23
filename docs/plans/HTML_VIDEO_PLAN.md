@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -424,9 +424,17 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
 - A boot sweep runs on the owner's RLS context. It re-attaches a `rendering` row if the
   sidecar still knows the job, and otherwise marks it `failed` with "the box restarted
   mid-render". Ops → Update recreates the sidecar too, so that case is the common one. A job
-  the sidecar is busy with that no row names is deleted, so it cannot block every render.
-- One render runs at a time. A second ask waits up to 10 minutes, then is refused with a
-  reason; a third is refused at once (409). A render is followed no longer than the
+  the sidecar is busy with that no row names is deleted, so it cannot block every render;
+  the same check runs when a start meets a 409 (an orphan seen twice, with no debug probe
+  running, is deleted), so a job whose status and delete both went unanswered cannot block
+  renders until the next restart either.
+- One render runs at a time. A second ask waits while the one ahead makes progress (its
+  build steps, its follow limit, its output streaming), and is refused with a reason once
+  it has made none for 10 minutes; a third is refused at once (409). A stop lands between
+  build steps, so a render stopped while it packs never tars or starts. A page declaring
+  over 900 s, or an odd width or height (x264 needs even sides), is refused at the check
+  with the number; a sidecar refusal on start (a 4xx but a 401, 403, 404 or 409) reaches the
+  row in its own words. A render is followed no longer than the
   sidecar's own timeout plus a margin, and whatever stops it deletes its sidecar job.
 - A row's error is one short sentence per kind of failure; the sidecar's detail is logged.
 - When a render finishes, a push notification says so, through
