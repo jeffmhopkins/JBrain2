@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "VITE_MOCK=1 vite",
-    "build": "vite build && vite build -c vite.vnc.config.ts",
+    "build": "vite build && vite build -c vite.vnc.config.ts && vite build -c vite.sw.config.ts && node scripts/check-sw-imports.mjs",
     "preview": "vite preview",
     "lint": "biome check .",
     "format": "biome check --write .",

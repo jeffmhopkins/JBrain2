@@ -77,6 +77,7 @@ import type {
   JlaunchSpec,
   PublicJlaunchRun,
 } from "../jlaunch/types";
+import { clearMediaCache, forgetCached } from "../mediaCacheClient";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
@@ -7848,7 +7849,14 @@ export const api = {
   },
 
   async logout(): Promise<void> {
-    await request("/api/auth/session", { method: "DELETE" });
+    // Cleared before and after: a save still in flight as the first clear runs is dropped by
+    // the second, and a failed sign-out still ends this device's copies.
+    await clearMediaCache();
+    try {
+      await request("/api/auth/session", { method: "DELETE" });
+    } finally {
+      await clearMediaCache();
+    }
   },
 
   /** Stop the in-flight image render (the chat "Stop render" control). Best-effort:
@@ -10696,6 +10704,7 @@ export const api = {
 
   async removeKept(id: string): Promise<void> {
     await request(`/api/kept/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/kept/${encodeURIComponent(id)}`);
   },
 
   /** Set the fields given on one artifact's label; the rest keep their value. A label
@@ -11865,6 +11874,7 @@ export const api = {
   // (possibly shared by another render or an edit's source), so it stays.
   async deleteGeneratedImage(id: string): Promise<void> {
     await request(`/api/images/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/images/generated/${encodeURIComponent(id)}`);
   },
 
   // --- Music launcher. A render runs as a background job the screen polls (tens of
@@ -12110,6 +12120,7 @@ export const api = {
 
   async deleteGeneratedMusic(id: string): Promise<void> {
     await request(`/api/music/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetCached(`/api/music/generated/${encodeURIComponent(id)}`);
   },
 
   // Fetched whole as a Blob (played from an object URL) rather than pointed at by an

@@ -1,6 +1,6 @@
 # Keep images, artifacts and long chats on the phone, inside a size limit
 
-> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`), C3 built (`frontend/src/sw/`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3✅ C4◻️ C5◻️
 
 Jeff (2026-12-22): "I think maybe we need to look into image or artifact caching now that we'll have
 the Android app as well. We should keep a certain amount of artifacts cache so it opens up faster,
@@ -66,9 +66,11 @@ Cache Storage (`jbrain-media-v1`), with a small IndexedDB index of each entry's 
 time. The worker enforces a byte limit itself, because Workbox's expiration plugin counts entries,
 not bytes.
 
-- **What goes in.** Only responses whose URL names one set of bytes forever: generated images,
-  chat attachments, kept files, music audio and covers, stems, video posters, frame thumbs. A
-  `200` only, never a `404`/`206`/error, and never a response marked `no-store`.
+- **What goes in.** Only responses whose URL names one set of bytes forever (C1's `immutable`
+  routes): generated images and their sources, chat attachments, kept files, a music track's
+  audio, and every small version and frame thumb. A `200` only, never a `404`/`206`/error, and
+  never a response marked `no-store`. A cover, stems, a video's stream and poster can change
+  under their id, so they stay with the HTTP cache and its 304s.
 - **The limit.** Owner-set in Settings → *This device*, 2 GB by default. The worker also
   never uses more than half of what `navigator.storage.estimate()` says the origin may hold, so a
   nearly full phone gets a smaller cache rather than an eviction storm.
@@ -78,17 +80,22 @@ not bytes.
   nothing and are what every list and chat shows. Over the limit, the worker drops the oldest until it is back
   under 90%, so it is not trimming on every save.
 - **Big files.** A single file over 100 MB is not kept (a long video): one would push out hundreds
-  of photos. Rendered videos stream by Range, which Cache Storage does not answer; a kept video under
-  the cut is served from the cached copy with a range slice made in the worker.
+  of photos. A player asks by Range: a ranged fetch is never kept (it is a part, not the file), but
+  once the whole file is held (a waveform reads it whole) the worker answers the range from it.
+  So a track or clip only ever played in a player is not kept: Chrome's players always ask by
+  range. A file past a tenth of the budget is never kept either.
 - **Fresh opens.** A hit is answered from the phone with no network round trip. A miss fetches,
   shows, and stores in the background.
-- **Clearing.** Signing out of the PWA deletes `jbrain-media-v1`, `jbrain-small-v1` and the index,
+- **Clearing.** Signing out of the PWA deletes `jbrain-media-v1`, `jbrain-small-v1` and the index
+  (`mediaCacheClient.ts`, from the page: Cache Storage and IndexedDB are shared with the worker),
   and the sign-out reply sends `Clear-Site-Data: "cache"` so the HTTP cache's year-long copies
-  (C1) go too. Unpairing the
+  (C1) go too. Health, finance and location files are cached like the rest (owner, 2026-12-23):
+  sign-out and unpairing wipe them with everything else. Unpairing the
   Android app already wipes the WebView's HTTP cache, service worker and Cache Storage
   (`MainActivity.forget`, `WebStorageCompat.deleteBrowsingData`), so the app shell needs no change.
-  Deleting an attachment, a kept file, a video or a chat drops its entries on that device;
-  another device keeps its copy until it is opened and 404s, or evicted. Settings shows what is used
+  Deleting a kept file, a generated image or a track drops its entries on that device;
+  another device is answered from its copy and never asks the box, so it keeps it until it is
+  cleared to make room or that device signs out. Settings shows what is used
   and has *Clear this device's cache*.
 
 **Long chats.** The transcript route gains `?after=<turn seq>` and returns only turns after it,
@@ -107,9 +114,17 @@ way.
 - **C2 — small versions. Built.** `api/small_versions.py`, `storage.FsDerivedStore`,
   `media.first_frame`, the three `/small/{w}` routes, and the PWA's chat card, dock, Kept shelf,
   linked-work list and TV previews switched to them; full files only on open.
-- **C3 — the media cache.** The worker route, the byte-limited index, eviction, the Range slice,
-  sign-out and delete clearing. Tests: a fake Cache Storage and IndexedDB, eviction order, the
-  limit, never caching an error.
+- **C3 — the media cache. Built.** Hardened from its review: nothing in the worker can throw at
+  load (a throw inside Workbox's `importScripts` installs a worker with no precache, so the build
+  checks every imported script exists); a broken cache falls through to the box; a save still in
+  flight at sign-out keeps nothing (a clear generation), the cache is cleared again after the
+  sign-out reply and on any 401, and a different principal on the browser starts it empty; a
+  JShare `/s/` page on the same origin is never answered from it; stored copies carry only
+  honest headers. `src/sw/mediaCache.ts` (routes, the byte-limited IndexedDB
+  index, trimming, range answers, forget and clear) and `src/sw/worker.ts`, built by
+  `vite.sw.config.ts` into `media-cache-sw.js` and loaded by Workbox's `importScripts`; sign-out
+  and delete clearing from the page; `Clear-Site-Data` on sign-out. Checked in Chromium: the
+  second open of a tile is answered by the worker with no request to the box.
 - **C4 — Settings → *This device*.** Used / limit, the limit picker, *Clear*. Three mocks first
   (`PROCESS.md`).
 - **C5 — long chats.** `?after=` on the transcript route, the IndexedDB copy, the open-then-refresh
