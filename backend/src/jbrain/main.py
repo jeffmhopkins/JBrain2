@@ -274,6 +274,7 @@ from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
+from jbrain.cameras.door_cast import DoorCast
 from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
@@ -1961,6 +1962,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             app.state.blob_store,
             Sidecar(app.state.internal_secrets, settings.cast_url),
+            activity=app.state.camera_activity,
         )
         # The same way onto the TVs as every notice, with no record kept (pairing_tv.py).
         app.state.pairing_tv = PairingTv(app.state.cast_notices.screens)
@@ -2497,6 +2499,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+        app.state.door_cast = DoorCast(app.state.cast_notices, app.state.camera_activity)
 
         # The door agent answering an alert (DOOR_TALK_PLAN.md A3b), once the conversation
         # service is up (it is made below, with camera audio).
@@ -2527,6 +2530,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            # A person at the door goes live on the TVs its Detection settings pick (W3e).
+            on_hit=app.state.door_cast.on_hit,
             on_answer=_answer_door,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
@@ -2859,6 +2864,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     asyncio.gather(camera_ear_task, return_exceptions=True), timeout=5.0
                 )
         camera_retention_task.cancel()
+        # After the watcher: no new visit can start. The cast's own time takes it down.
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(app.state.door_cast.aclose(), timeout=5.0)
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()

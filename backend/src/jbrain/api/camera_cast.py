@@ -152,6 +152,8 @@ async def extend_live(
             seconds=seconds,
             tv_ids=list(up.casts),
             replace=notice_id,
+            # Kept under its own sender, but the owner is who gave it the time.
+            actor="owner",
         )
     except CastRefused as exc:
         raise _refused(exc) from None

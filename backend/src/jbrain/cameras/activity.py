@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
 
-Kind = Literal["look", "move"]
+# "cast" is a camera's live picture put on a TV (W3d/W3e), whoever put it there.
+Kind = Literal["look", "move", "cast"]
 # "motion" is the box itself, sending a camera back to its watch view (W3b).
 Actor = Literal["jerv", "task", "owner", "motion"]
 MAX_DETAIL_CHARS = 500

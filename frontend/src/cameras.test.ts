@@ -114,6 +114,29 @@ describe("activity rows", () => {
     expect(activitySub(row({ actor: "owner" }), "UTC")).toBe("14:36");
   });
 
+  it("heads a live cast, more time, a refusal and the door's own coming off", () => {
+    const cast = (over: Partial<CameraActivity>) => row({ kind: "cast", action: "live", ...over });
+    expect(activityTitle(cast({}))).toEqual({ verb: "Cast", rest: "Porch live" });
+    expect(activityTitle(cast({ action: "extend" })).verb).toBe("Kept");
+    expect(activityTitle(cast({ ok: false })).verb).toBe("Couldn't cast");
+    expect(activityTitle(cast({ action: "off", actor: "motion" }))).toEqual({
+      verb: "Took",
+      rest: "Porch off the TV",
+    });
+    expect(activitySub(cast({ actor: "owner", detail: "On Living room TV for 5:00" }), "UTC")).toBe(
+      "14:36 · On Living room TV for 5:00",
+    );
+    const door = cast({ actor: "motion" });
+    expect([whoOf(door), whoLabel(door)]).toEqual(["you", "door switch"]);
+    expect(cardLine([door], "porch", "UTC")).toBe("The door switch cast it live 14:36");
+    expect(cardLine([cast({ actor: "motion", action: "off" })], "porch", "UTC")).toBe(
+      "The door switch took it off the TV 14:36",
+    );
+    // The box sending a camera back to its watch view is not the door switch.
+    const back = row({ kind: "move", actor: "motion" });
+    expect(whoLabel(back)).toBe("jerv");
+  });
+
   it("opens jerv's chat, else the task, else nothing", () => {
     expect(opensTo(row({ session_id: "s", task_id: "t" }))).toEqual({ session: "s" });
     expect(opensTo(row({ task_id: "t" }))).toEqual({ task: "t" });
