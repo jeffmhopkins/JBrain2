@@ -136,3 +136,22 @@ async def test_current_location_cached_coordinates_are_labelled_last_known() -> 
     out = await _tool(_City(None))({"detail": "coordinates"}, _here_ctx(28.6, -80.8, as_of=as_of))
     assert "last known coordinates" in out and "20 min ago" in out
     assert "28.60000" in out and "-80.80000" in out
+
+
+@pytest.mark.asyncio
+async def test_current_location_says_the_switch_is_off_rather_than_asking_to_share() -> None:
+    session = SessionContext(principal_id="own", principal_kind="owner", owner_scoped=True)
+    note = "The owner has paused location sharing until 2026-12-23T21:00+00:00."
+    ctx = ToolContext(session=session, scopes=(), here=None, location_note=note)
+    out = await _tool(_City(None))({}, ctx)
+    assert out == note
+
+
+@pytest.mark.asyncio
+async def test_nearby_places_says_the_switch_rather_than_no_fix() -> None:
+    session = SessionContext(principal_id="own", principal_kind="owner")
+    note = "The owner has turned location sharing off, so their position isn't available."
+    ctx = ToolContext(session=session, scopes=(), here=None, location_note=note)
+    tool = build_presence_handlers(_City(None))["nearby_places"]  # type: ignore[arg-type]
+    out = await tool({"what": "gas station"}, ctx)
+    assert getattr(out, "text", out) == note

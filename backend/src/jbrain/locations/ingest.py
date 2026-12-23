@@ -28,7 +28,8 @@ class OwnTracksLocation(BaseModel):
 
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
-    tst: int  # capture instant, Unix epoch seconds
+    # Capture instant, Unix epoch seconds; bounded so a hostile value can't overflow a datetime.
+    tst: int = Field(ge=0, le=253_402_300_799)
     acc: float | None = Field(default=None, ge=0)
     alt: float | None = None
     vel: float | None = Field(default=None, ge=0)  # km/h per OwnTracks

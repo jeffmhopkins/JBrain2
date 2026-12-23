@@ -926,7 +926,25 @@ def build_location_handlers(
         "find_when_at": find_when_at_tool,
         "save_place": save_place_tool,
     }
-    return {name: _owner_only(handler) for name, handler in handlers.items()}
+    return {
+        name: _owner_only(_paused_now(handler) if name in _NOW_TOOLS else handler)
+        for name, handler in handlers.items()
+    }
+
+
+# The tools that say where the owner is now (or act on it). While the owner's switch is off
+# or paused they answer with that, not with the last fix before it: a pause hides the present
+# and leaves the past, as the owner asked (2026-12-23).
+_NOW_TOOLS = frozenset({"where_is", "where_was_i", "home_status", "nearby_now", "save_place"})
+
+
+def _paused_now(handler: ToolHandler) -> ToolHandler:
+    async def held(arguments: dict, ctx: ToolContext) -> str:
+        if ctx.location_note is not None:
+            return ctx.location_note
+        return await handler(arguments, ctx)
+
+    return held
 
 
 def _owner_only(handler: ToolHandler) -> ToolHandler:

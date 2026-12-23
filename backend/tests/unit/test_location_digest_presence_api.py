@@ -15,7 +15,7 @@ from jbrain.auth import service
 from jbrain.config import Settings
 from jbrain.locations import Dwell, FixPoint, LatestPlace, NearestFix, PlaceGeofence
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo
+from tests.unit.fakes import FakeAppSource, FakeAuthRepo
 
 
 class FakeLocationRepo:
@@ -26,6 +26,10 @@ class FakeLocationRepo:
         self.near: NearestFix | None = None
         self.place: LatestPlace | None = None
         self.activity: dict = {}
+        self.fix_rows: list = []
+
+    async def fixes(self, ctx, *, subject_id, since, until, limit):  # noqa: ANN001, ANN201
+        return [f for f in self.fix_rows if since <= f.captured_at < until]
 
     async def places(self, ctx):  # noqa: ANN001, ANN201
         return self.place_rows
@@ -91,6 +95,7 @@ def client(
         app.state.location_repo = locs
         app.state.device_repo = devices
         app.state.settings_store = FakeSettingsStore("UTC")
+        app.state.location_app_source = FakeAppSource()
         yield test_client
 
 
@@ -143,7 +148,7 @@ def test_digest_nightly_toggle(
 
 def test_digest_rejects_bad_period(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
-    assert client.get("/api/locations/digest", params={"period": "month"}).status_code == 400
+    assert client.get("/api/locations/digest", params={"period": "year"}).status_code == 400
 
 
 def test_digest_response_is_coordinate_free(
@@ -239,3 +244,33 @@ def test_presence_is_coordinate_free(
     blob = client.get("/api/locations/presence").text
     assert "40.123456" not in blob and "-74.654321" not in blob
     assert "latitude" not in blob and "longitude" not in blob
+
+
+def test_digest_counts_drives_and_hours_from_the_fixes(
+    client: TestClient, repo: FakeAuthRepo, locs: FakeLocationRepo, devices: FakeDeviceRepo
+) -> None:
+    """With fixes in the window, the digest reads stays from them: a saved place's hours
+    count with no crossing at all, and the drive between is miles."""
+    from datetime import UTC, datetime, timedelta
+
+    from jbrain.locations import FixPoint
+
+    login(client, repo)
+    devices.subs = ["sub-1"]
+    now = datetime.now(UTC)
+    t0 = now - timedelta(hours=5)
+    home, shop = (40.0, -74.0), (40.05, -74.05)
+    locs.place_rows = [PlaceGeofence("p-home", "Home", True, home, 150.0, None)]
+    rows = [FixPoint(t0 + timedelta(minutes=m), *home, 10.0, 80) for m in range(0, 120, 10)]
+    rows += [
+        FixPoint(t0 + timedelta(minutes=120 + k), 40.0 + 0.005 * k, -74.0 - 0.005 * k, 10.0, 80)
+        for k in range(1, 10)
+    ]
+    rows += [FixPoint(t0 + timedelta(minutes=130 + m), *shop, 10.0, 80) for m in range(0, 60, 5)]
+    locs.fix_rows = rows
+    out = client.get("/api/locations/digest", params={"period": "month"}).json()
+    assert out["period"] == "month"
+    assert out["trips"] == 1 and out["distance_m"] > 5000
+    assert out["places"] == [{"name": "Home", "hours": 1.83, "visits": 1}]
+    assert out["unnamed_stays"] == 1
+    assert locs.dwells_calls == []

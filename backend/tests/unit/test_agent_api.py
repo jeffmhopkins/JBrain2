@@ -3683,6 +3683,10 @@ class _FakeDeviceRepo:
 def _wire_presence(client: TestClient, *, near, place, subs):  # noqa: ANN001, ANN202
     client.app.state.location_repo = _FakeLocationRepo(near=near, place=place)  # type: ignore[attr-defined]
     client.app.state.device_repo = _FakeDeviceRepo(subs)  # type: ignore[attr-defined]
+    # The switch is on; one that can't be read hides presence (fail closed).
+    from tests.unit.fakes import FakeAppSource
+
+    client.app.state.location_app_source = FakeAppSource()  # type: ignore[attr-defined]
 
 
 def _fresh_near() -> NearestFix:
@@ -3762,6 +3766,27 @@ def test_chat_presence_absent_when_no_fix(
     client.post("/api/chat", json={"session_id": "sess-nofix", "message": "hi"})
     joined = "\n".join(getattr(m, "text", "") for m in fake.stream_calls[0]["messages"])
     assert _PRESENCE_FRAME not in joined
+
+
+def test_chat_presence_absent_while_the_switch_is_paused(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    from jbrain.locations.appsource import Sharing
+    from tests.unit.fakes import FakeAppSource
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-pause", "", "active", ("location",), (), NOW, NOW))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    _wire_presence(client, near=_fresh_near(), place=LatestPlace("e", "Home", NOW), subs=["s1"])
+    now = datetime.now(UTC)
+    paused = Sharing("paused", now + timedelta(hours=1), now, last_pause_from=now)
+    client.app.state.location_app_source = FakeAppSource(state=paused)  # type: ignore[attr-defined]
+
+    client.post("/api/chat", json={"session_id": "sess-pause", "message": "where am I?"})
+    joined = "\n".join(getattr(m, "text", "") for m in fake.stream_calls[0]["messages"])
+    # The last fix before the pause names a place: a pause hides it.
+    assert _PRESENCE_FRAME not in joined and "Home" not in joined
 
 
 def test_chat_presence_carries_no_coordinate(
@@ -5755,6 +5780,11 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
         return [UserMessage(text="[UNCLAIMED ANALYSIS]")]
 
     monkeypatch.setattr(agent_api, "_presence_block", presence)
+
+    async def switch_on(*_a, **_kw):  # type: ignore[no-untyped-def]
+        return None
+
+    monkeypatch.setattr(agent_api, "_location_note", switch_on)
     monkeypatch.setattr(agent_api, "_plan_blocks", plan)
     monkeypatch.setattr(agent_api, "_pending_resume_blocks", resume)
     login(client, repo)
