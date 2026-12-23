@@ -15,10 +15,11 @@ import {
 
 // Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
 // under test. The `update` spy shows the state handed to the map.
-const { mapUpdate } = vi.hoisted(() => ({ mapUpdate: vi.fn() }));
+const { mapUpdate, mapSelect } = vi.hoisted(() => ({ mapUpdate: vi.fn(), mapSelect: vi.fn() }));
 vi.mock("./leafletMap", () => ({
   createLocationMap: () => ({
     update: mapUpdate,
+    select: mapSelect,
     centerOn: vi.fn(),
     setScheme: vi.fn(),
     destroy: vi.fn(),
@@ -27,7 +28,10 @@ vi.mock("./leafletMap", () => ({
   writeTileScheme: vi.fn(),
 }));
 
-beforeEach(() => mapUpdate.mockClear());
+beforeEach(() => {
+  mapUpdate.mockClear();
+  mapSelect.mockClear();
+});
 
 const T0 = new Date(2026, 11, 22, 0, 0).getTime();
 const NOW = new Date(2026, 11, 22, 13, 0).getTime();
@@ -120,6 +124,10 @@ function deps(over: Partial<LocationDeps> = {}): LocationDeps {
   };
 }
 
+function lastDot() {
+  return mapSelect.mock.calls[mapSelect.mock.calls.length - 1]?.[0];
+}
+
 function lastMap() {
   return mapUpdate.mock.calls[mapUpdate.mock.calls.length - 1]?.[0];
 }
@@ -173,7 +181,12 @@ describe("LocationScreen, day", () => {
     const slider = await screen.findByRole("slider", { name: "Time of day" });
     fireEvent.change(slider, { target: { value: String(T0 + 480 * MIN) } });
     expect(screen.getByText(/· Driving$/)).toBeInTheDocument();
-    expect(lastMap().selected).toMatchObject({ lat: expect.closeTo(40.01, 2) });
+    expect(lastDot()).toMatchObject({ lat: expect.closeTo(40.01, 2) });
+    expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/Driving$/));
+    // The dot moves on its own layer; the trail is not redrawn per step.
+    const redraws = mapUpdate.mock.calls.length;
+    fireEvent.change(slider, { target: { value: String(T0 + 482 * MIN) } });
+    expect(mapUpdate.mock.calls.length).toBe(redraws);
     fireEvent.change(slider, { target: { value: String(T0 + 120 * MIN) } });
     expect(screen.getByText(/· Home$/)).toBeInTheDocument();
   });
@@ -186,6 +199,32 @@ describe("LocationScreen, day", () => {
     expect(office).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(office);
     expect(lastMap().fitTo).toBeNull();
+  });
+
+  it("keeps a tapped stop framed while the slider moves through it", async () => {
+    render(<LocationScreen deps={deps()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Office/ }));
+    const framed = lastMap().fitTo;
+    fireEvent.change(screen.getByRole("slider", { name: "Time of day" }), {
+      target: { value: String(T0 + 600 * MIN) },
+    });
+    expect(lastMap().fitTo).toBe(framed);
+  });
+
+  it("asks the geocoder once per stop", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("12 Market St");
+    fireEvent.change(screen.getByRole("slider", { name: "Time of day" }), {
+      target: { value: String(T0 + 620 * MIN) },
+    });
+    expect(d.reverseGeocode).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when a window has more fixes than one view holds", async () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => fix(i / 100, 40, -74));
+    render(<LocationScreen deps={deps({ listFixes: vi.fn(async () => many) })} />);
+    expect(await screen.findByText(/Too many fixes for one view/)).toBeInTheDocument();
   });
 
   it("frames a tapped trip by its own fixes", async () => {
@@ -274,13 +313,13 @@ describe("LocationScreen, sharing", () => {
   it("hides the chip on a box without the switch", async () => {
     render(<LocationScreen deps={deps({ getSharing: vi.fn(async () => null) })} />);
     await screen.findByText("Office");
-    expect(screen.queryByRole("button", { name: "Sharing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Location sharing/ })).toBeNull();
   });
 
   it("pauses for an hour, then for longer, from the chip", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sharing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     const group = screen.getByRole("group", { name: "Location sharing" });
     fireEvent.click(within(group).getByRole("button", { name: "Paused" }));
     await waitFor(() =>
@@ -299,7 +338,7 @@ describe("LocationScreen, sharing", () => {
   it("turns sharing off and shows what the phone reports", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sharing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     expect(screen.getByText("Location in the background")).toBeInTheDocument();
     expect(screen.getByText("JBrain app · last fix 2 min ago")).toBeInTheDocument();
     fireEvent.click(
@@ -314,7 +353,7 @@ describe("LocationScreen, sharing", () => {
   it("says so when the switch can't change", async () => {
     const d = deps({ setSharing: vi.fn(async () => Promise.reject(new Error("x"))) });
     render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sharing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     fireEvent.click(
       within(screen.getByRole("group", { name: "Location sharing" })).getByRole("button", {
         name: "Off",
@@ -335,7 +374,7 @@ describe("LocationScreen, sharing", () => {
       },
     });
     render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => [weak]) })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sharing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     expect(screen.getByText("Not allowed")).toBeInTheDocument();
     expect(screen.getByText(/Not heard from lately/)).toBeInTheDocument();
     expect(screen.getByText("3 fixes")).toBeInTheDocument();
@@ -351,9 +390,10 @@ describe("LocationScreen, older trackers", () => {
   it("renames, and revokes and deletes on a second tap", async () => {
     const d = deps({ listDevices: vi.fn(async () => two()) });
     render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sharing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
     expect(screen.getByText("Old tracker")).toBeInTheDocument();
+    expect(d.listVisits).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
     expect(d.revokeDevice).not.toHaveBeenCalled();
@@ -369,6 +409,31 @@ describe("LocationScreen, older trackers", () => {
     fireEvent.change(input, { target: { value: "Spare phone" } });
     fireEvent.blur(input);
     await waitFor(() => expect(d.renameDevice).toHaveBeenCalledWith("old", "Spare phone"));
+  });
+});
+
+describe("LocationScreen, replaying an older tracker", () => {
+  it("loads that tracker's fixes, works its stops out itself, and goes back", async () => {
+    const d = deps({
+      listDevices: vi.fn(async () => [
+        device(),
+        device({ id: "old", label: "Old tracker", source: "owntracks", app: null }),
+      ]),
+    });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
+    const visitsBefore = (d.listVisits as ReturnType<typeof vi.fn>).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    expect(await screen.findByText("Replaying Old tracker")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith("old", expect.any(String), expect.any(String)),
+    );
+    expect((d.listVisits as ReturnType<typeof vi.fn>).mock.calls.length).toBe(visitsBefore);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Pixel 10 Pro" }));
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith("d1", expect.any(String), expect.any(String)),
+    );
   });
 });
 
@@ -412,6 +477,11 @@ describe("helpers", () => {
     });
     expect(pickDevice([older, old])?.id).toBe("o");
     expect(pickDevice([device({ revoked: true })])).toBeNull();
+    // A paired app phone that never reported loses to one that has.
+    const quiet = device({ id: "q", last_seen: null });
+    expect(pickDevice([quiet, old])?.id).toBe("o");
+    const newer = device({ id: "n", last_seen: new Date(NOW).toISOString() });
+    expect(pickDevice([app, newer])?.id).toBe("n");
   });
 
   it("reads a pause that ran out as on", () => {

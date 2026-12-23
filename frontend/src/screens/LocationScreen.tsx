@@ -105,15 +105,25 @@ interface Range {
   until: number;
 }
 
-/** The phone this screen follows: the app phone, else the tracker heard from last. */
+// The fixes endpoint's page size: a window that fills it is cut short at its oldest end.
+const FIX_PAGE = 20_000;
+const NONE: never[] = [];
+
+const heardLast = (a: DeviceSummary, b: DeviceSummary) =>
+  new Date(b.last_seen ?? 0).getTime() - new Date(a.last_seen ?? 0).getTime();
+
+/** The phone this screen follows: the app phone heard from last (one that has reported
+ * before one that hasn't), else the tracker heard from last. */
 export function pickDevice(devices: DeviceSummary[]): DeviceSummary | null {
-  const live = devices.filter((d) => !d.revoked);
-  const app = live.find((d) => d.source === "app");
-  if (app) return app;
-  const heard = [...live].sort(
-    (a, b) => new Date(b.last_seen ?? 0).getTime() - new Date(a.last_seen ?? 0).getTime(),
+  const live = devices.filter((d) => !d.revoked).sort(heardLast);
+  const apps = live.filter((d) => d.source === "app");
+  return (
+    apps.find((d) => d.last_seen !== null) ??
+    live.find((d) => d.last_seen !== null) ??
+    apps[0] ??
+    live[0] ??
+    null
   );
-  return heard[0] ?? null;
 }
 
 export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
@@ -136,6 +146,11 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [tileScheme, setTileScheme] = useState<TileScheme>(() => readTileScheme());
   const [showPlaces, setShowPlaces] = useState(true);
   const [reload, setReload] = useState(0);
+  // An older tracker picked from its sheet, to replay its history instead.
+  const [followId, setFollowId] = useState<string | null>(null);
+  // A tapped stop or trip stays framed while the slider moves through it.
+  const [frame, setFrame] = useState<{ lat: number; lon: number }[] | null>(null);
+  const geocoded = useRef(new Set<string>());
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-reads the trackers after one changes
   useEffect(() => {
@@ -161,7 +176,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const devices = meta.phase === "done" ? meta.value.devices : [];
   const places = meta.phase === "done" ? meta.value.places : [];
   const phone = pickDevice(devices);
-  const phoneId = phone?.id ?? null;
+  const followed = devices.find((x) => x.id === followId) ?? phone;
+  const phoneId = followed?.id ?? null;
+  // The box's visits are the owner's, not one tracker's: an older tracker's replay works
+  // its stops out from its own fixes.
+  const useBoxVisits = followed?.id === phone?.id;
+
+  // A pause that runs out turns the chip back to Sharing without waiting for a render.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (sharing?.state !== "paused" || !sharing.until) return;
+    const wait = new Date(sharing.until).getTime() - d.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(wait + 500, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [sharing, d]);
 
   const range: Range = useMemo(() => {
     const now = d.now();
@@ -169,18 +198,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     return { since: now - SPAN_DAYS[span] * DAY, until: now };
   }, [span, day, d]);
 
+  const placesLoaded = meta.phase === "done" ? meta.value.places : null;
   useEffect(() => {
-    if (!phoneId || meta.phase !== "done") return;
+    if (!phoneId || !placesLoaded) return;
     let stale = false;
     setData({ phase: "loading" });
     setSel(null);
+    setFrame(null);
     setScrub(null);
     const since = new Date(range.since).toISOString();
     const until = new Date(range.until).toISOString();
-    Promise.all([d.listFixes(phoneId, since, until), d.listVisits(since, until).catch(() => null)])
+    const boxVisits = useBoxVisits ? d.listVisits(since, until).catch(() => null) : null;
+    Promise.all([d.listFixes(phoneId, since, until), boxVisits])
       .then(([fixes, rows]) => {
         if (stale) return;
-        const visits = rows ? fromApi(rows) : computeVisits(fixes, meta.value.places);
+        const visits = rows ? fromApi(rows) : computeVisits(fixes, placesLoaded);
         setData({ phase: "done", value: { fixes, visits, range } });
       })
       .catch(() => {
@@ -189,18 +221,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     return () => {
       stale = true;
     };
-  }, [phoneId, range, d, meta]);
+  }, [phoneId, useBoxVisits, range, d, placesLoaded]);
 
-  const visits = data.phase === "done" ? data.value.visits : [];
-  const fixes = data.phase === "done" ? data.value.fixes : [];
+  const visits: Visit[] = data.phase === "done" ? data.value.visits : NONE;
+  const fixes: LocationFix[] = data.phase === "done" ? data.value.fixes : NONE;
 
-  // Name the unnamed stops from the box's geocoder, best-effort.
+  // Name a day's unnamed stops from the box's geocoder, best-effort and a few per load:
+  // each stop is asked once, so a week of new street corners can't fan out into calls.
   useEffect(() => {
+    if (span !== "day") return;
     const unnamed = visits
       .filter((v): v is Stay => v.kind === "stay" && v.name === null)
-      .filter((s) => !names.has(nameKey(s)))
+      .filter((s) => !geocoded.current.has(nameKey(s)))
       .slice(0, GEOCODE_MAX);
     if (unnamed.length === 0) return;
+    for (const s of unnamed) geocoded.current.add(nameKey(s));
     let stale = false;
     Promise.all(
       unnamed.map((s) =>
@@ -220,7 +255,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     return () => {
       stale = true;
     };
-  }, [visits, names, d]);
+  }, [visits, span, d]);
 
   const named = useMemo(
     () =>
@@ -235,17 +270,18 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     const at = span === "day" ? positionAt(fixes, scrubAt) : null;
     return at ? { ...at, label: clock(scrubAt), color: steel() } : null;
   }, [span, fixes, scrubAt]);
-  const picked = sel !== null ? named[sel] : undefined;
-  const fitTo = useMemo(() => (picked ? framePoints(picked, fixes) : null), [picked, fixes]);
+  const shownPlaces = showPlaces ? places : NONE;
 
   function pickVisit(i: number): void {
     if (sel === i) {
       setSel(null);
+      setFrame(null);
       return;
     }
     const v = named[i];
     if (!v) return;
     setSel(i);
+    setFrame(framePoints(v, fixes));
     setScrub(
       v.kind === "stay" ? Math.min(v.end, v.start + (v.end - v.start) / 2) : (v.start + v.end) / 2,
     );
@@ -285,7 +321,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           ))}
         </fieldset>
         {sharing && (
-          <button type="button" className="lr-chip" onClick={() => setSheet("share")}>
+          <button
+            type="button"
+            className="lr-chip"
+            aria-label={`Location sharing: ${CHIP_LABEL[effectiveState(sharing, d.now())]}`}
+            onClick={() => setSheet("share")}
+          >
             <span className={`lr-dot lr-dot-${effectiveState(sharing, d.now())}`} />
             {CHIP_LABEL[effectiveState(sharing, d.now())]}
           </button>
@@ -296,10 +337,10 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
         <LeafletMap
           mode={span === "day" ? "trail" : "heat"}
           fixes={fixes}
-          places={showPlaces ? places : []}
+          places={shownPlaces}
           tileScheme={tileScheme}
           selected={dot}
-          fitTo={fitTo}
+          fitTo={frame}
         />
         <button
           type="button"
@@ -312,7 +353,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       </div>
 
       <div className="lr-below">
-        {!phone ? (
+        {followed && phone && followed.id !== phone.id && (
+          <div className="lr-row lr-follow">
+            <span className="lr-grow">Replaying {followed.label}</span>
+            <button type="button" className="lr-btn" onClick={() => setFollowId(null)}>
+              Back to {phone.label}
+            </button>
+          </div>
+        )}
+        {fixes.length >= FIX_PAGE && (
+          <p className="loc-sheet-note">
+            Too many fixes for one view, so this stops at{" "}
+            {new Date(fixes[fixes.length - 1]?.captured_at ?? range.until).toLocaleDateString()}.
+          </p>
+        )}
+        {!followed ? (
           <p className="analysis-quiet">
             No phone is sending your location yet. Pair the JBrain app in Settings, Devices.
           </p>
@@ -346,7 +401,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           sharing={sharing}
           now={d.now()}
           phone={phone}
-          others={devices.filter((x) => x.id !== phoneId).length}
+          others={devices.filter((x) => x.id !== phone?.id).length}
           onSet={async (state, until) => setSharing(await d.setSharing(state, until))}
           onTrackers={() => setSheet("trackers")}
           onClose={() => setSheet(null)}
@@ -354,9 +409,13 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       )}
       {sheet === "trackers" && (
         <TrackersSheet
-          devices={devices.filter((x) => x.id !== phoneId)}
+          devices={devices.filter((x) => x.id !== phone?.id)}
           deps={d}
           onChanged={() => setReload((n) => n + 1)}
+          onReplay={(id) => {
+            setFollowId(id);
+            setSheet(null);
+          }}
           onClose={() => setSheet(null)}
         />
       )}
@@ -457,7 +516,8 @@ function DayView({
   });
   const isToday = sameDay(day, today);
   const dayStart = dayWindow(day, now).since;
-  const dayEnd = dayStart + DAY;
+  // The next local midnight, so a 23- or 25-hour day keeps its real length.
+  const dayEnd = nextMidnight(dayStart);
   const slots = colorSlots(visits);
   const where = whereAt(visits, fixes, scrub);
 
@@ -489,7 +549,8 @@ function DayView({
             value={isoDate(day)}
             onChange={(e) => {
               const [y, m, dd] = e.target.value.split("-").map(Number);
-              if (y && m && dd) onDay(new Date(y, m - 1, dd));
+              // A typed date can pass the picker's max; a day to come has nothing to show.
+              if (y && m && dd) onDay(new Date(Math.min(new Date(y, m - 1, dd).getTime(), now)));
             }}
           />
         </label>
@@ -509,8 +570,8 @@ function DayView({
                   key={`${v.kind}-${v.start}`}
                   className={v.kind === "stay" ? `lr-c${slots.get(stayName(v)) ?? 0}` : "lr-trip"}
                   style={{
-                    left: `${((Math.max(v.start, dayStart) - dayStart) / DAY) * 100}%`,
-                    width: `${((Math.min(v.end, dayEnd) - Math.max(v.start, dayStart)) / DAY) * 100}%`,
+                    left: `${((Math.max(v.start, dayStart) - dayStart) / (dayEnd - dayStart)) * 100}%`,
+                    width: `${((Math.min(v.end, dayEnd) - Math.max(v.start, dayStart)) / (dayEnd - dayStart)) * 100}%`,
                   }}
                 />
               ))}
@@ -518,6 +579,7 @@ function DayView({
             <input
               type="range"
               aria-label="Time of day"
+              aria-valuetext={`${clock(scrub)}, ${where}`}
               min={dayStart}
               max={dayEnd}
               step={MINUTE}
@@ -845,20 +907,28 @@ function TrackersSheet({
   devices,
   deps,
   onChanged,
+  onReplay,
   onClose,
 }: {
   devices: DeviceSummary[];
   deps: LocationDeps;
   onChanged: () => void;
+  onReplay: (id: string) => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title="Older trackers" onClose={onClose}>
       <p className="loc-sheet-note">
-        Trackers from before the JBrain app. Their history stays on the map and the timeline.
+        Trackers from before the JBrain app. Replay one to see its own history on the map.
       </p>
       {devices.map((x) => (
-        <TrackerRow key={x.id} device={x} deps={deps} onChanged={onChanged} />
+        <TrackerRow
+          key={x.id}
+          device={x}
+          deps={deps}
+          onChanged={onChanged}
+          onReplay={() => onReplay(x.id)}
+        />
       ))}
     </Sheet>
   );
@@ -868,10 +938,12 @@ function TrackerRow({
   device,
   deps,
   onChanged,
+  onReplay,
 }: {
   device: DeviceSummary;
   deps: LocationDeps;
   onChanged: () => void;
+  onReplay: () => void;
 }) {
   const [arming, setArming] = useState<"revoke" | "delete" | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -914,6 +986,11 @@ function TrackerRow({
       )}
       <span className="lr-vtime">{deviceStatus(device, deps.now())}</span>
       <div className="lr-actions">
+        {device.fix_count > 0 && (
+          <button type="button" className="lr-btn" onClick={onReplay}>
+            Replay
+          </button>
+        )}
         {!device.revoked && (
           <button type="button" className="lr-btn" onClick={() => setRenaming(true)}>
             Rename
@@ -975,9 +1052,23 @@ function LeafletMap({
     };
   }, []);
 
+  // The slider's dot moves on its own layer; the trail redraws only when its data does.
+  const latest = useRef(selected);
+  latest.current = selected;
   useEffect(() => {
-    handle.current?.update({ mode, fixes, places, heatRadius: 25, selected, fitTo });
-  }, [mode, fixes, places, selected, fitTo]);
+    handle.current?.update({
+      mode,
+      fixes,
+      places,
+      heatRadius: 25,
+      selected: latest.current,
+      fitTo,
+    });
+  }, [mode, fixes, places, fitTo]);
+
+  useEffect(() => {
+    handle.current?.select(selected);
+  }, [selected]);
 
   useEffect(() => {
     handle.current?.setScheme(tileScheme);
@@ -1021,6 +1112,13 @@ function framePoints(v: Visit, fixes: LocationFix[]): { lat: number; lon: number
       return t >= v.start && t <= v.end;
     })
     .map((f) => ({ lat: f.latitude, lon: f.longitude }));
+}
+
+function nextMidnight(t: number): number {
+  const x = new Date(t);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() + 1);
+  return x.getTime();
 }
 
 function sameDay(a: Date, b: Date): boolean {

@@ -135,7 +135,14 @@ export function computeVisits(fixes: LocationFix[], places: PlaceGeofence[]): Vi
   const merged: typeof stays = [];
   for (const s of stays) {
     const prev = merged[merged.length - 1];
-    if (prev && distanceM(prev.lat, prev.lon, s.lat, s.lon) <= MERGE_M) {
+    // Only when every fix between them stayed close too: an out-and-back trip with no
+    // stop of its own lands two stays at the same spot, and is still a trip.
+    const between = prev ? pts.slice(prev.j + 1, s.i) : [];
+    const stayedNear =
+      prev !== undefined &&
+      distanceM(prev.lat, prev.lon, s.lat, s.lon) <= MERGE_M &&
+      between.every((p) => distanceM(prev.lat, prev.lon, p.lat, p.lon) <= MERGE_M);
+    if (prev && stayedNear) {
       const a = prev.j - prev.i + 1;
       const b = s.j - s.i + 1;
       prev.lat = (prev.lat * a + s.lat * b) / (a + b);

@@ -22957,6 +22957,13 @@ button.auto-sect[aria-expanded="true"] > svg {
 .lr-actions .lr-btn {
   flex: 1;
 }
+.lr-follow {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+}
 .lr-seg-sm .seg {
   font-size: var(--fs-secondary);
 }

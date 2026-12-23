@@ -106,6 +106,18 @@ describe("computeVisits", () => {
     expect(v.filter((x) => x.kind === "stay")).toHaveLength(1);
   });
 
+  it("keeps an out-and-back trip with no stop of its own", () => {
+    const fixes = [fix(0, 41, -75), fix(30, 41, -75), fix(60, 41, -75)];
+    // A steady drive out and straight back, never parked.
+    for (let m = 62; m < 180; m += 2) {
+      const out = 1 - Math.abs(m - 120) / 60;
+      fixes.push(fix(m, 41 + 0.1 * out, -75, { velocity_mps: 20 }));
+    }
+    fixes.push(fix(180, 41, -75), fix(240, 41, -75));
+    const v = computeVisits(fixes, places);
+    expect(v.map((x) => x.kind)).toEqual(["stay", "trip", "stay"]);
+  });
+
   it("returns nothing for no fixes", () => {
     expect(computeVisits([], places)).toEqual([]);
   });
