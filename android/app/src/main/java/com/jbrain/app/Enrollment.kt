@@ -33,7 +33,7 @@ object Enrollment {
     class Refused(val problem: Problem, cause: Throwable? = null) : Exception(problem.name, cause)
 
     /** A scanned QR. [text] is kept as it was read, since the box signs it whole. */
-    class Qr(val text: String, val code: ByteArray, val lan: String)
+    class Qr(val text: String, val code: ByteArray, val lan: String, val away: String?)
 
     /** The box's answer, once [verify] has passed it. */
     class Paired(val deviceId: String, val certificate: X509Certificate, val words: List<String>)
@@ -53,7 +53,7 @@ object Enrollment {
         val lan = o.optString("lan")
         val uri = runCatching { URI(lan) }.getOrNull()
         if (code?.size != 32 || uri?.scheme != "https" || uri.host == null) throw Refused(Problem.NOT_OUR_BOX)
-        return Qr(text, code, lan)
+        return Qr(text, code, lan, Tunnel.origin(o.optString("public")))
     }
 
     fun appMac(code: ByteArray, csrPem: String): ByteArray =

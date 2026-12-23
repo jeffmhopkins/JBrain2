@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     coder_secrets_dir: str = "/var/lib/jbrain/coder_secrets"
     owner_keys_dir: str = "/run/jbrain-owner-keys"
     owner_site_dir: str = "/run/jbrain-owner-site"
+    # Where the api reaches Caddy's owner site, for the tunnel (api/owner_tunnel.py).
+    owner_site_host: str = "proxy"
+    owner_site_port: int = 8443
     embed_url: str = "http://embed:80"
     embed_model: str = "BAAI/bge-small-en-v1.5"
 

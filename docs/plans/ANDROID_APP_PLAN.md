@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N✅ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T✅ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -14,8 +14,10 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   signed installs and updates from the box. The old app's code and the family map are deleted.
   Built: pairing, :8443, and the app itself (`android/README.md`); the old app's code is gone. Also built: the box's own
   owner CA in the build, signed installs and updates. The family map's code, pages and tables are gone too.
-- **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
-  and a throughput check on large uploads.
+- **T (tunnel) ✅** Away from home the app reaches the box through Cloudflare: the gateway of
+  `OWNER_TUNNEL_PLAN.md` §3.3 and, in the app, `Tunnel` and `BoxPath` (item 4). It needs nothing set at
+  Cloudflare. A phone paired before this learns the box's public address the first time the new app opens at
+  home. Still to see on the real phone: moving between Wi-Fi and mobile data, and the battery.
 - **N (notifications) ✅** In detail in `archive/OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
   per-phone acks, channels and replies, the phone's own alarm system, and the app's side, all
   built. Battery and delay are still to be measured for a week.
@@ -53,7 +55,6 @@ any owner session can fetch it.
 - `app.owner_devices`, device-bound owner sessions, `OwnerDeviceGuard` (revoke ends live streams at once).
 - Enrollment window, QR payload v1, MACs both ways, fingerprint words, owner confirm (`owner_tunnel/enrollment.py`,
   `api/owner_devices.py`); the box-monitor QR screen (`deploy/wall/enroll.html`); Settings -> Devices.
-- Not built: the tunnel gateway (B).
 - S0 (Pixel 10 Pro, 2026-10-17) passed on WebView: trust anchor + pin, proxy override with reverse bypass, service
   worker, fetch, SSE, WebSocket, client cert. It used a P-256 StrongBox key, and the design is now P-384 in the TEE.
   Re-check with the P-384 key and targetSdk 37.
@@ -97,14 +98,17 @@ any owner session can fetch it.
      added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
 3. **Direct at home. Box side built.** :8443 is published on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
-   the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. The PROXY-protocol wrapper must accept
-   that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
-   its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
-   **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
-4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (`HomePath`: IPv4 by
-   name or as the box last gave it, then IPv6, then the last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
-   address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.
-   Chat runs already resume (`/api/chat/runs/{id}/stream?after=`); check every other stream reconnects.
+   the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. It takes no
+   PROXY-protocol header, which any LAN device could forge, and the gateway sends none.
+4. **Path choice. Built** (`BoxPath`), per connection, for the page, notifications and location alike. Home is the default
+   whenever the box is there (owner, 2026-12-23). On Wi-Fi or a cable, even one whose internet is down, the app
+   looks for the box once per network (`HomePath`: the IPv4 address the box gave beside its name, then IPv6, then the
+   last address that worked) and gives that 1.2 s before using the tunnel; on mobile data alone it goes straight to the tunnel. An
+   address counts as home only if a certificate from the owner CA answers there, so a stranger's machine on another
+   Wi-Fi does not cut the app off. When the box turns up late or the phone comes home,
+   every connection in the tunnel, the notification stream included, is ended once it has been quiet for six seconds (or, after half a minute, for one) and is dialed again at home. Same origin on both paths, so cookies and storage carry over.
+   The box takes only the post-quantum key exchange, which the WebView has but the phone's own TLS may not: a machine
+   that turns a handshake down for that is tried by the page alone, until it hangs up on that too. Notifications and location need it.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,
    with a small fixed command list. "This phone" is a native screen; the page can only open it.
 6. **Notifications.** `NotifyBus` is memory-only and drops events when no phone is connected. Add a stored outbox

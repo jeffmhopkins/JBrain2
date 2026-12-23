@@ -39,6 +39,7 @@ class EnrollmentTest {
     @Test
     fun `reads the box's own code`() {
         assertEquals("https://jbrain.local", qr.lan)
+        assertEquals("https://example.test", qr.away)
         assertArrayEquals(ByteArray(32) { it.toByte() }, qr.code)
         assertEquals(v.getString("mac"), Base64.getUrlEncoder().withoutPadding().encodeToString(mac))
     }

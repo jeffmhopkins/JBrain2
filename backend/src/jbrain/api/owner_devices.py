@@ -3,6 +3,7 @@ confirming it by its words, the bound session a confirmed phone mints, and the o
 of phones with rename and revoke (docs/plans/OWNER_TUNNEL_PLAN.md §3.4)."""
 
 import asyncio
+import contextlib
 import hmac
 import io
 import ipaddress
@@ -168,6 +169,8 @@ async def app_offered(_owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
 
 class HomeAddressOut(BaseModel):
     address: str | None
+    # The box's public address, where the app finds the tunnel when it is away from home.
+    public_url: str | None
 
 
 @router.get("/home-address")
@@ -175,7 +178,15 @@ async def home_address(request: Request, _owner: OwnerDep, settings: SettingsDep
     """The box's own IPv4 address on the home network, for the app to dial. Reached by name a
     phone may come over IPv6, which docker relays under its gateway's address, and then nothing
     here can tell that it is home (`client_ip.from_home`)."""
-    return HomeAddressOut(address=await growbot_flash._adguard_host(request, settings))
+    # Not waited for long: the app gives this whole answer a second and a half, and a stuck
+    # DNS service must not cost it the public address too.
+    address = None
+    with contextlib.suppress(TimeoutError):
+        address = await asyncio.wait_for(growbot_flash._adguard_host(request, settings), 1.0)
+    return HomeAddressOut(
+        address=address,
+        public_url=await _public_url(request, settings) or None,
+    )
 
 
 @router.get("/app/jbrain.apk")
@@ -479,6 +490,13 @@ async def set_enroll_subnet(request: Request, body: SubnetIO, owner: OwnerDep) -
     return SubnetIO(subnet=value)
 
 
+async def _public_url(request: Request, settings: Settings) -> str:
+    """Where a phone reaches this box from outside: the owner's setting, or the domain it was
+    installed under."""
+    found = await public_base.resolve(_store(request), settings)
+    return found or (f"https://{settings.public_domain}" if settings.public_domain else "")
+
+
 class PublicUrlIO(BaseModel):
     # The owner's own setting; "" falls back to `env_url`.
     url: str = Field(max_length=512)
@@ -555,7 +573,7 @@ async def _qr(
         owner_ca_pin=owner_pin,
         lan_url=lan_url,
         lan_root_pin=lan_pin,
-        public_url=await public_base.resolve(_store(request), settings),
+        public_url=await _public_url(request, settings),
     )
     return payload, None
 

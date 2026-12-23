@@ -31,12 +31,17 @@ class Pairing(context: Context) {
         get() = prefs.getString("home4", null)
         set(value) = prefs.edit { putString("home4", value) }
 
+    /** The box's public address, for when the phone is away; null until the box has given one. */
+    var awayUrl: String?
+        get() = prefs.getString("away", null)
+        set(value) = prefs.edit { putString("away", value) }
+
     /** Where the box last answered, for a network whose resolver has lost its name. */
     var lastAddress: String?
         get() = prefs.getString("address", null)
         set(value) = prefs.edit { putString("address", value) }
 
-    fun save(paired: Enrollment.Paired, certPem: String, key: DeviceKey, home: String) {
+    fun save(paired: Enrollment.Paired, certPem: String, key: DeviceKey, home: String, away: String?) {
         // The new pairing may be to another box.
         LocationService.forget(app)
         prefs.edit(commit = true) {
@@ -45,6 +50,7 @@ class Pairing(context: Context) {
             putString("key", key.alias)
             putString("words", paired.words.joinToString(" "))
             putString("home", home)
+            putString("away", away)
             putLong("at", System.currentTimeMillis())
         }
         DeviceKey.keepOnly(key.alias)

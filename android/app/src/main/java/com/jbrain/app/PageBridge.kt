@@ -18,7 +18,7 @@ class PageBridge(
     private val trackLocation: () -> Unit,
 ) {
     interface Host {
-        fun started(answer: StartPage.Answer, homeAddress: String?)
+        fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
         fun share(title: String?, text: String)
         fun save(name: String, type: String): Saver
         fun saved(ok: Boolean, name: String)
@@ -59,7 +59,7 @@ class PageBridge(
         }
         when (o.optString("do")) {
             "start" -> StartPage.answer(o.optString("state"))?.let {
-                host.started(it, o.optString("home").takeIf(HomePath::isHomeAddress))
+                host.started(it, o.optString("home").takeIf(HomePath::isHomeAddress), Tunnel.origin(o.optString("away")))
             }
             "share" -> {
                 val text = listOf("text", "url").map(o::optString).filter(String::isNotEmpty).joinToString("\n")

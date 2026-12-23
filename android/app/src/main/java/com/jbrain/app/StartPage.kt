@@ -17,15 +17,16 @@ object StartPage {
         <!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark light"><title>JBrain</title>
         <script>
         (async () => {
-          const say = (state, home) => jbrainApp.postMessage(JSON.stringify({ do: "start", state, home }));
-          // Where to dial it at home from now on ([HomePath]). Never worth waiting long for.
+          const say = (state, home, away) => jbrainApp.postMessage(JSON.stringify({ do: "start", state, home, away }));
+          // Where to find it from now on, at home ([HomePath]) and away ([Tunnel]). Never worth
+          // waiting long for.
           const signedIn = async () => {
-            let home;
+            let at = {};
             try {
               const r = await fetch("/api/owner-devices/home-address", { signal: AbortSignal.timeout(1500) });
-              if (r.ok) home = (await r.json()).address ?? undefined;
+              if (r.ok) at = await r.json();
             } catch {}
-            say("in", home);
+            say("in", at.address ?? undefined, at.public_url ?? undefined);
           };
           const refused = async (r) =>
             (await r.text()).includes("device not enrolled") ? "removed" : "waiting";

@@ -188,6 +188,7 @@ from jbrain.api import (
     notifications,
     ops,
     owner_devices,
+    owner_tunnel,
     owntracks,
     pairing,
     panel_agent,
@@ -2992,6 +2993,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.owner_enrollment = EnrollmentWindow()
     # The enroll route is unauthenticated until the MAC checks: ~10 tries a burst per source.
     app.state.owner_enroll_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
+    # The owner app's pipes from away (api/owner_tunnel.py): one a connection, so a page load
+    # opens a handful, and how many each phone holds now.
+    app.state.owner_tunnel_rate_limiter = TokenBucket(capacity=120, refill_per_sec=2.0)
+    app.state.owner_tunnels_open = {}
+    app.state.owner_tunnel_nonces = owner_tunnel.Nonces()
     # Per-IP bound on the public JShare reads (api/jshare_public.py): one zipped site's page
     # load asks for every script, style and picture it has at once.
     app.state.jshare_rate_limiter = TokenBucket(capacity=400, refill_per_sec=40.0)
@@ -3097,6 +3103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(rpg_snapshots_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
+    app.include_router(owner_tunnel.router, prefix="/api")
     app.include_router(endpoint_api.router, prefix="/api")
     # The desk panel's reach into the real agents: the owner's switch and the siblings list.
     app.include_router(panel_agent.router, prefix="/api")

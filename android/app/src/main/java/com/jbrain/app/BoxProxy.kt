@@ -18,8 +18,14 @@ import java.util.concurrent.Semaphore
  * nothing else, and pipes bytes to wherever [dial] finds the box: the WebView's TLS ends at the
  * box, so this only ever carries ciphertext.
  *
+ * [hungUp] hears of a far end that answered with less than any box's handshake holds.
+ *
  * Any app on the phone can reach a loopback port, so it asks for a password made for this run. */
-class BoxProxy(private val host: String, private val dial: () -> Socket) {
+class BoxProxy(
+    private val host: String,
+    private val hungUp: (Socket) -> Unit = {},
+    private val dial: () -> Socket,
+) {
     private val server = ServerSocket(0, 50, InetAddress.getByName(ADDRESS))
     private val workers: ExecutorService = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
     /** Connections that haven't given the password, oldest first. The page gives it at once, so when
@@ -114,7 +120,7 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
                 pipe(client.getInputStream(), box.getOutputStream())
                 runCatching { box.shutdownOutput() }
             }
-            pipe(box.getInputStream(), out)
+            if (pipe(box.getInputStream(), out) in 1 until MIN_HANDSHAKE) hungUp(box)
             runCatching { client.shutdownOutput() }
             // The box has hung up: closing both ends is what ends the other direction.
             runCatching { client.close() }
@@ -142,17 +148,28 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
         return head.trimEnd().split("\r\n")
     }
 
-    private fun pipe(from: InputStream, to: OutputStream) {
+    /** How many bytes it carried. */
+    private fun pipe(from: InputStream, to: OutputStream): Long {
+        var carried = 0L
         try {
-            from.copyTo(to, 32 * 1024)
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                to.write(buffer, 0, n)
+                carried += n
+            }
         } catch (_: IOException) {
             // Either side closing ends the pipe.
         }
+        return carried
     }
 
     companion object {
         /** Spelled out: Android's getLoopbackAddress() is `::1`, where the WebView isn't sent. */
         const val ADDRESS = "127.0.0.1"
+        /** A TLS alert is 7 bytes; a server's first flight, certificate and all, over a thousand. */
+        private const val MIN_HANDSHAKE = 64L
         private const val MAX_HEAD = 8 * 1024
         private const val MAX_CONNECTIONS = 64
         private const val MAX_UNKNOWN = 128

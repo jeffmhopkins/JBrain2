@@ -9,8 +9,11 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   Keystore, and enrolls over the home network (`Enrollment`, `BoxClient`). It then shows six words to compare in Settings.
   The code and the reply are both checked against the owner CA built into the app, so a fake box can't pair with it.
 - **The page.** A WebView loads `https://owner.jbrain.home.arpa`, a name that resolves nowhere. Its traffic goes through a
-  CONNECT proxy inside the app (`BoxProxy`) that dials the box's `:8443` at home (`HomePath`). TLS ends at the box, which
+  CONNECT proxy inside the app (`BoxProxy`) that dials the box by whichever road `BoxPath` picks. TLS ends at the box, which
   asks for the phone's certificate; the app trusts only the owner CA for that name. Other links open in the browser.
+- **Home or away.** `BoxPath` goes straight to the box's `:8443` whenever the box is on the phone's Wi-Fi (`HomePath`,
+  `Networks`), and otherwise through `Tunnel`: a WebSocket through Cloudflare to `/api/owner-tunnel`, which pipes the same
+  end-to-end TLS to the same `:8443`. The page, notifications and location all use it.
 - **Sign-in.** `StartPage` is served by the app itself on the box's origin and trades the certificate for a session.
 - **The bridge.** `PageBridge` gives the page what WebView lacks: sharing, saving a file to Downloads, and
   `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the tracker.
@@ -19,8 +22,8 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   (`SamplingPolicy` sets the cadence, `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
   `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
   the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
-  again; with the switch off it stops and waits for the app to be opened. Until the tunnel, fixes made away from home
-  wait in the queue and go up once the phone is back.
+  again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
+  wait in the queue.
 
 ## Build and test
 
