@@ -15,6 +15,7 @@ import { ChatShareApp } from "./screens/ChatShareApp";
 import { JlaunchShareApp } from "./screens/JlaunchShareApp";
 import { McShareApp } from "./screens/McShareApp";
 import { ResearchShareApp } from "./screens/ResearchShareApp";
+import { initScrollActivity } from "./scrollActivity";
 import { armUpdateChecks } from "./swUpdate";
 import { initTheme } from "./theme";
 import "./styles/tokens.css";
@@ -29,6 +30,7 @@ const SeatApp = lazy(() => import("./rpg/seat/SeatApp").then((m) => ({ default: 
 // read best on dark, and the stronger edges keep its floating controls legible.
 initTheme(parseMcSharePath() ? "dark-bright" : "system");
 initFontScale();
+initScrollActivity();
 
 // When the app asks whether a new build exists — `swUpdate` carries the reasoning, and
 // the short version is that the hourly timer alone left the owner on the previous bundle

@@ -17,6 +17,30 @@ body {
   font: 400 var(--fs-body) / 1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Scroll bars: on a touch screen, a thin thumb while a list is being scrolled
+   (scrollActivity.ts sets data-scrolling, then clears it ~1s after the scroll stops).
+   The Android app's WebView draws no bar of its own for anything that scrolls inside the
+   page, only this styled kind, and draws that always, so the thumb is clear until the
+   mark arrives. A mouse keeps the platform's bars. A strip that hides its bar with
+   scrollbar-width: none still hides it: the standard property wins over these. */
+@media (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: var(--r-pill);
+  }
+  [data-scrolling]::-webkit-scrollbar-thumb {
+    background: var(--text-3);
+  }
+}
+
 button {
   font: inherit;
   color: var(--text);
@@ -23247,7 +23271,6 @@ span.atx-w {
   gap: 6px;
   padding: 9px 12px;
   overflow-x: auto;
-  scrollbar-width: thin;
   border-bottom: 1px solid var(--border);
 }
 .tv-vid-frame {
