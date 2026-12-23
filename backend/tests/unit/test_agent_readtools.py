@@ -1735,10 +1735,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # page_error); ids hold no dots; a tween's duration is a length, never an end time.
         # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
         # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
+        # v23: drawers all take t, `colors` takes one colour, dur and duration are one
+        # option, and transition names are forgiving (an explicit hard `cut`).
         "check_video.tool": (
             "check_video",
-            22,
-            "f860bc6cdfbd21a2a806a206a82ef4554b87f04c0d57fea102fee8582d6c27f5",
+            23,
+            "b075af68fec6dd795c5157d4ea079435b9df37aed392133a108cf7b2b7763a3f",
         ),
         "read_video.tool": (
             "read_video",
