@@ -18482,9 +18482,7 @@ button.small {
   color: #fff;
   cursor: pointer;
 }
-/* Gallery mode (a chat's Artifacts shelf): where you are, and side buttons for a
-   pointer that can't swipe. Only the release of a short swipe eases (.spring), so
-   pinch, pan and wheel keep tracking the input 1:1. */
+/* A picture zoomed in place, in a pop-up that is not the Lightbox (ZoomableImage). */
 .zoomimg {
   display: flex;
   align-items: center;
@@ -18499,6 +18497,9 @@ button.small {
   -webkit-user-drag: none;
   will-change: transform;
 }
+/* Gallery mode (a chat's Artifacts shelf): where you are, and side buttons for a
+   pointer that can't swipe. Only the release of a short swipe eases (.spring), so
+   pinch, pan and wheel keep tracking the input 1:1. */
 .fb-lightbox-img.spring {
   transition: transform 160ms ease-out, opacity 160ms ease-out;
 }

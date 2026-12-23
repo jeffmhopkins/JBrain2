@@ -9,12 +9,15 @@ import {
 
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
+const DOUBLE_TAP_MS = 300;
+// A real finger drifts a pixel or two on a tap; past this it is a pan, not a tap.
+const TAP_SLOP_PX = 8;
 
 type Transform = { scale: number; x: number; y: number };
 const IDENTITY: Transform = { scale: 1, x: 0, y: 0 };
 
 /** An image that pinch-zooms, pans and double-tap-zooms in place, inside a pop-up that is
- *  not the full-screen Lightbox (the Image gallery's detail card, a Kept still). The app's
+ *  not the full-screen Lightbox (the Image gallery's detail card). The app's
  *  viewport stays unzoomable on purpose, and the page's own pinch would only scale the whole
  *  UI, so the gesture is read off the pointer stream here instead (touch-action: none on the
  *  frame). `onTap` fires for a lone tap that neither moved nor started a double-tap, so a
@@ -37,7 +40,10 @@ export function ZoomableImage({
   const pinch = useRef<{ dist: number; mid: { x: number; y: number }; from: Transform } | null>(
     null,
   );
+  // Where the gesture's first finger went down, and whether it has stopped being a tap.
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
+  // When the last clean tap lifted: a second tap inside the window is a double-tap.
   const lastTap = useRef(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -45,22 +51,20 @@ export function ZoomableImage({
   useEffect(() => {
     setT(IDENTITY);
   }, [src]);
-  useEffect(
-    () => () => {
-      if (tapTimer.current) clearTimeout(tapTimer.current);
-    },
-    [],
-  );
+  // A close still pending when the pop-up goes must not fire into it.
+  useEffect(() => cancelTap, []);
 
   const clamp = (s: number): number => Math.min(MAX_SCALE, Math.max(1, s));
 
   // Keep the point under the fingers still. The frame is not transformed, so its center is
   // the image's untransformed center; the current translate moves it from there.
-  function zoomAround(cx: number, cy: number, nextScale: number): void {
+  // `next` maps the scale as it stands to the target, so wheel ticks landing before a
+  // re-render each compound instead of all aiming at the same stale target.
+  function zoomAround(cx: number, cy: number, next: (scale: number) => number): void {
     const r = frame.current?.getBoundingClientRect();
     if (!r) return;
     setT((cur) => {
-      const scale = clamp(nextScale);
+      const scale = clamp(next(cur.scale));
       if (scale === 1) return IDENTITY;
       const k = scale / cur.scale;
       const dx = cx - (r.left + r.width / 2) - cur.x;
@@ -100,33 +104,38 @@ export function ZoomableImage({
     return a && b ? [a, b] : null;
   }
 
+  function cancelTap(): void {
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = null;
+  }
+
+  // The pop-up behind closes on its own taps; a gesture on the picture is not one of them.
   function onPointerDown(e: ReactPointerEvent): void {
     e.stopPropagation();
+    // Any new touch means the last tap was not the close.
+    cancelTap();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1) moved.current = false;
     const p = two();
     if (p) {
+      moved.current = true;
+      lastTap.current = 0;
       pinch.current = {
         dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
         mid: { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 },
         from: t,
       };
-      moved.current = true;
       return;
     }
+    if (pointers.current.size !== 1) return;
+    downAt.current = { x: e.clientX, y: e.clientY };
+    moved.current = false;
     // A double-tap toggles zoom at the point: the touch stand-in for double-click.
-    const now = Date.now();
-    if (now - lastTap.current < 300) {
-      if (tapTimer.current) clearTimeout(tapTimer.current);
-      tapTimer.current = null;
-      moved.current = true; // the second tap is the zoom, never a close
-      if (t.scale > 1) setT(IDENTITY);
-      else zoomAround(e.clientX, e.clientY, DOUBLE_TAP_SCALE);
+    if (Date.now() - lastTap.current < DOUBLE_TAP_MS) {
       lastTap.current = 0;
-      return;
+      moved.current = true; // the second tap is the zoom, never a close
+      zoomAround(e.clientX, e.clientY, (s) => (s > 1 ? 1 : DOUBLE_TAP_SCALE));
     }
-    lastTap.current = now;
   }
 
   function onPointerMove(e: ReactPointerEvent): void {
@@ -137,10 +146,13 @@ export function ZoomableImage({
     if (p && pinch.current) {
       pinchTo(p, pinch.current);
     } else if (pointers.current.size === 1) {
+      const start = downAt.current;
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) {
+        moved.current = true;
+      }
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
-      if (Math.abs(dx) + Math.abs(dy) > 0) moved.current = true;
-      if (t.scale > 1) setT((cur) => ({ ...cur, x: cur.x + dx, y: cur.y + dy }));
+      setT((cur) => (cur.scale > 1 ? { ...cur, x: cur.x + dx, y: cur.y + dy } : cur));
     }
   }
 
@@ -148,18 +160,25 @@ export function ZoomableImage({
     e.stopPropagation();
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
-    if (pointers.current.size > 0 || moved.current || e.type === "pointercancel") return;
+    if (pointers.current.size > 0) return;
+    downAt.current = null;
+    if (moved.current || e.type === "pointercancel") {
+      lastTap.current = 0;
+      return;
+    }
+    lastTap.current = Date.now();
     // Wait out the double-tap window, so the first of two taps doesn't close the pop-up.
     if (onTap && t.scale === 1) {
       tapTimer.current = setTimeout(() => {
         tapTimer.current = null;
         onTap();
-      }, 300);
+      }, DOUBLE_TAP_MS);
     }
   }
 
   function onWheel(e: ReactWheelEvent): void {
-    zoomAround(e.clientX, e.clientY, t.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+    const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    zoomAround(e.clientX, e.clientY, (s) => s * f);
   }
 
   return (

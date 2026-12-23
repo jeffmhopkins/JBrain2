@@ -94,10 +94,86 @@ describe("ZoomableImage", () => {
     fireEvent.pointerUp(frame(), { pointerId: 1, clientX: 300, clientY: 200 });
     act(() => vi.advanceTimersByTime(400));
     expect(onTap).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(400);
+    act(() => vi.advanceTimersByTime(400));
     fireEvent.pointerDown(frame(), { pointerId: 1, clientX: 300, clientY: 200 });
     fireEvent.pointerUp(frame(), { pointerId: 1, clientX: 300, clientY: 200 });
     act(() => vi.advanceTimersByTime(400));
     expect(onTap).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ZoomableImage taps", () => {
+  const down = (id: number, x: number, y: number) =>
+    fireEvent.pointerDown(frame(), { pointerId: id, clientX: x, clientY: y });
+  const move = (id: number, x: number, y: number) =>
+    fireEvent.pointerMove(frame(), { pointerId: id, clientX: x, clientY: y });
+  const up = (id: number, x: number, y: number) =>
+    fireEvent.pointerUp(frame(), { pointerId: id, clientX: x, clientY: y });
+
+  it("two quick pans while zoomed keep the zoom", () => {
+    vi.useFakeTimers();
+    render(<ZoomableImage src="/a.png" alt="a" />);
+    fireEvent.wheel(frame(), { deltaY: -100, clientX: 300, clientY: 200 });
+    for (const dx of [40, 40]) {
+      down(1, 300, 200);
+      move(1, 300 + dx, 200);
+      up(1, 300 + dx, 200);
+      vi.advanceTimersByTime(50);
+    }
+    expect(transform().scale).toBeCloseTo(1.15, 5);
+    expect(transform().x).toBeCloseTo(80, 5);
+  });
+
+  it("a tap that drifts a pixel or two still closes", () => {
+    vi.useFakeTimers();
+    const onTap = vi.fn();
+    render(<ZoomableImage src="/a.png" alt="a" onTap={onTap} />);
+    down(1, 300, 200);
+    move(1, 301.5, 201);
+    up(1, 301.5, 201);
+    act(() => vi.advanceTimersByTime(400));
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pinch begun just after a tap cancels the close", () => {
+    vi.useFakeTimers();
+    const onTap = vi.fn();
+    render(<ZoomableImage src="/a.png" alt="a" onTap={onTap} />);
+    down(1, 300, 200);
+    up(1, 300, 200);
+    act(() => vi.advanceTimersByTime(200));
+    down(1, 250, 200);
+    down(2, 350, 200);
+    act(() => vi.advanceTimersByTime(400));
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it("a cancelled touch is never a tap, and unmounting drops a pending close", () => {
+    vi.useFakeTimers();
+    const onTap = vi.fn();
+    const { unmount } = render(<ZoomableImage src="/a.png" alt="a" onTap={onTap} />);
+    down(1, 300, 200);
+    fireEvent.pointerCancel(frame(), { pointerId: 1, clientX: 300, clientY: 200 });
+    act(() => vi.advanceTimersByTime(400));
+    expect(onTap).not.toHaveBeenCalled();
+    down(1, 300, 200);
+    up(1, 300, 200);
+    unmount();
+    vi.advanceTimersByTime(400);
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it("lifting one finger mid-pinch pans on with the other without a jump", () => {
+    render(<ZoomableImage src="/a.png" alt="a" />);
+    down(1, 250, 200);
+    down(2, 350, 200);
+    move(2, 450, 200);
+    const zoomed = transform();
+    up(2, 450, 200);
+    move(1, 270, 210);
+    const t = transform();
+    expect(t.scale).toBeCloseTo(zoomed.scale, 5);
+    expect(t.x - zoomed.x).toBeCloseTo(20, 5);
+    expect(t.y - zoomed.y).toBeCloseTo(10, 5);
   });
 });
