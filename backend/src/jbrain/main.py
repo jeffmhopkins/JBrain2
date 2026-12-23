@@ -1929,12 +1929,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.panel_notices = NoticeService(
             maker, app.state.blob_store, tts_url=settings.brain_tts_url, voice=_notice_voice
         )
-        app.state.pairing_tv = PairingTv(Sidecar(app.state.internal_secrets, settings.cast_url))
         app.state.cast_notices = CastService(
             maker,
             app.state.blob_store,
             Sidecar(app.state.internal_secrets, settings.cast_url),
         )
+        # The same way onto the TVs as every notice, with no record kept (pairing_tv.py).
+        app.state.pairing_tv = PairingTv(app.state.cast_notices.screens)
         panel_handlers = build_panel_handlers(
             app.state.panel_notices,
             maker=maker,

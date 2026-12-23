@@ -119,7 +119,7 @@ describe("Gufo's Sheet", () => {
       within(kv)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["q8_0 · default", "f16"]);
+    ).toEqual(["q8_0 (default)", "f16"]);
     expect(within(kv).getByRole("button", { name: /q8_0/ })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -154,7 +154,7 @@ describe("Gufo's Sheet", () => {
       within(kv)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["q8_0 · default", "f16", "q8_fit", "q8_mix", "q8_mix_fit"]);
+    ).toEqual(["q8_0 (default)", "f16", "q8_fit", "q8_mix", "q8_mix_fit"]);
     expect(sheet).toHaveTextContent("f16 would be 73.3 GB at 2M.");
     expect(sheet).not.toHaveTextContent("q8_mix would be");
     expect(sheet).toHaveTextContent("q8_0's size with finer rounding, on trial.");
