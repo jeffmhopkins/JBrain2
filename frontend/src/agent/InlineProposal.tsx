@@ -334,6 +334,10 @@ export function InlineProposal({
   const words = askWords(detail, solo);
   const cameraPick = CAMERA_TALK_GRANTS.find((g) => g.minutes === cameraFor) ?? CAMERA_HOUR;
 
+  // A camera card is either the timed microphone-and-speaker card or the one that switches a
+  // camera on in this chat (op camera_chat_on), which has no time to pick: a plain yes.
+  const cameraTalk =
+    detail.kind === "camera-talk" && detail.nodes.some((n) => n.op === "camera_talk_grant");
   let yes = words.yes;
   let grant: (() => Promise<void>) | undefined;
   let pick: ReactNode = null;
@@ -352,7 +356,7 @@ export function InlineProposal({
         onPick={(k) => setCastForChat(k === "chat")}
       />
     );
-  } else if (detail.kind === "camera-talk") {
+  } else if (cameraTalk) {
     grant = () => grantCameraTalk(proposalId, cameraPick.minutes);
     yes = cameraPick.minutes === null ? "Allow for this chat" : `Allow for ${cameraPick.label}`;
     pick = (

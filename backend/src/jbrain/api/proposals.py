@@ -215,7 +215,8 @@ def _camera_talk_executor(request: Request) -> Any:
     grants = getattr(request.app.state, "camera_talk_grants", None)
     if grants is None:
         return None
-    return camera_talk_executor(lambda: request.app.state.settings_store, grants)
+    switches = getattr(request.app.state, "camera_chat_switches", None)
+    return camera_talk_executor(lambda: request.app.state.settings_store, grants, switches)
 
 
 @router.post("/{proposal_id}/enact")
