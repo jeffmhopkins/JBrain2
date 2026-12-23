@@ -59,7 +59,7 @@ class BoxSession(private val link: BoxSend) {
         const val PATH = "/api/owner-devices/session"
 
         /** What the box says to a phone it won't let in; anything else is worth trying again. */
-        val REFUSALS = setOf(401, 403)
+        val REFUSALS = setOf(401, 403, 409)
         private const val MAX_ANSWER = 512 * 1024
     }
 }

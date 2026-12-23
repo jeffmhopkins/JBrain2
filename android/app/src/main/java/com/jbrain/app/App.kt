@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
+import com.jbrain.app.alarms.Alarms
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.NotifyService
 import java.security.cert.X509Certificate
@@ -80,7 +81,11 @@ class App : Application() {
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
                 // the system ended it): opening the app is the one moment it may surely start.
                 // Not before the first unlock, when the pairing can't be read (the ring screen).
-                if (getSystemService(UserManager::class.java).isUserUnlocked) runCatching { NotifyService.start(this@App) }
+                // And catch the alarms up: a timer set while the line was down reaches the phone now.
+                if (getSystemService(UserManager::class.java).isUserUnlocked) {
+                    runCatching { NotifyService.start(this@App) }
+                    if (pairing.confirmed) runCatching { Alarms.of(this@App).syncSoon() }
+                }
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
