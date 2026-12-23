@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.edit
 import com.jbrain.app.App
+import com.jbrain.app.Trail
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.Channels
 import com.jbrain.app.notify.Opened
@@ -30,10 +31,11 @@ class Alarms private constructor(private val context: Context) {
     private val manager get() = context.getSystemService(AlarmManager::class.java)
     private val app get() = context.applicationContext as App
     private val box: BoxSession get() = app.box
+    private val trail get() = Trail.of(context)
 
     /** Catch up with the box off the caller's thread; one at a time, in order. */
     fun syncSoon() {
-        work.execute { runCatching(::sync) }
+        work.execute { runCatching(::sync).onFailure { trail.failed("alarms.sync", it) } }
     }
 
     /** Tell the box what rang, then take what changed since [Book.version] and re-arm. */
@@ -42,17 +44,31 @@ class Alarms private constructor(private val context: Context) {
         if (book.owner != owner) book.reset(owner)
         flush()
         repeat(2) {
-            val (status, body) = box.call("GET", "/api/alarms/sync?after=${book.version}")
-            if (status != 200) return
+            val after = book.version
+            val (status, body) = box.call("GET", "/api/alarms/sync?after=$after")
+            if (status != 200) {
+                trail.note("alarms.sync", "status" to status, "after" to after)
+                return
+            }
             val o = JSONObject(body)
             // The box holds less than the phone does: restored or replaced. Start over from it.
             if (o.optLong("head", book.version) < book.version) {
+                trail.note("alarms.sync", "status" to status, "after" to after, "head" to o.optLong("head"), "reset" to true)
                 book.reset(owner)
                 return@repeat
             }
             val rows = o.optJSONArray("alarms")
             val parsed = (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it)?.let(Alarm::parse) }
             book.apply(parsed, o.optLong("version", book.version))
+            trail.note(
+                "alarms.sync",
+                "status" to status,
+                "after" to after,
+                "version" to o.optLong("version"),
+                "head" to o.optLong("head"),
+                "rows" to (rows?.length() ?: 0),
+                "parsed" to parsed.size,
+            )
             arm()
             return
         }
@@ -95,6 +111,7 @@ class Alarms private constructor(private val context: Context) {
             }
         }
         prefs().edit { putStringSet(ARMED, armed) }
+        trail.note("alarms.armed", "alarms" to book.all().size, "armed" to armed.size, "exact" to exact)
         runCatching { Timers.show(context, book.all().filter { it.timer && book.next(it.id, now) != null }, now) }
         // Due while the phone was off or asleep past it: a little late still rings; later is a miss.
         for (late in book.late(now)) {

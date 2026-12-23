@@ -9,6 +9,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -16,6 +17,7 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import com.jbrain.app.R
+import com.jbrain.app.Trail
 import com.jbrain.app.notify.Channels
 import com.jbrain.app.notify.foreground
 import java.text.DateFormat
@@ -89,12 +91,27 @@ class RingService : Service() {
             noteId = if (noteId >= RING_NOTE + 99) RING_NOTE + 1 else noteId + 1
             foreground()
             notes().cancel(last)
+            ringNoted(alarm, at)
             play(alarm)
             alarms.rang(id, Instant.ofEpochMilli(at))
             main.postDelayed(quiet, RING_FOR.toMillis())
             return
         }
         current = null
+    }
+
+    /** Whether the ring could show itself: a note the system dropped, or no leave to cover the
+     * lock screen, rings unseen. */
+    private fun ringNoted(alarm: Alarm, at: Long) = runCatching {
+        val notes = notes()
+        Trail.of(this).note(
+            "ring.start",
+            "late_ms" to System.currentTimeMillis() - at,
+            "timer" to alarm.timer,
+            "posted" to notes.activeNotifications.any { it.id == noteId },
+            "notes_on" to notes.areNotificationsEnabled(),
+            "full_screen" to if (Build.VERSION.SDK_INT >= 34) notes.canUseFullScreenIntent() else true,
+        )
     }
 
     private fun foreground() {

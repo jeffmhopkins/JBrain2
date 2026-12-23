@@ -26,6 +26,8 @@ class Listener(
     private val signal: (Note) -> Unit = {},
     /** The box answered: a moment to catch up on what a hint might have missed. */
     private val connected: () -> Unit = {},
+    /** The app's trail: the stream's answer, and how long it held. */
+    private val log: (event: String, fields: Map<String, Any?>) -> Unit = { _, _ -> },
     private val ackAfterMs: Long = ACK_AFTER_MS,
     private val acks: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "notify-ack").apply { isDaemon = true }
@@ -50,6 +52,9 @@ class Listener(
             mark.seq.takeIf { it > 0 }?.let { put("Last-Event-ID", it.toString()) }
         }
         val answer = link.send("GET", STREAM, headers, readTimeoutMs = STREAM_READ_MS, held = ::hold)
+        val began = System.nanoTime()
+        var notes = 0
+        runCatching { log("stream.answer", mapOf("status" to answer.status, "after" to mark.seq)) }
         answer.use {
             when (answer.status) {
                 200 -> Unit
@@ -76,6 +81,7 @@ class Listener(
                     }
                     // One note that can't be shown must not stall every one after it.
                     if (!(runCatching { post(note) }.getOrNull() ?: true)) break
+                    notes++
                     if (note.seq > 0) {
                         mark.seq = note.seq
                         ack(note.seq, cookie)
@@ -83,6 +89,8 @@ class Listener(
                 }
             } finally {
                 open = null
+                val held = (System.nanoTime() - began) / 1_000_000
+                runCatching { log("stream.ended", mapOf("held_ms" to held, "notes" to notes, "closed" to closed)) }
             }
         }
         return true
