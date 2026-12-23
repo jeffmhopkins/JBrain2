@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { CalendarIcon, cadence } from "../agent/FutureTasks";
 import { localInput } from "../agent/ReminderEditSheet";
 import { type FutureTaskEdit, type FutureTaskRow, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { ftError } from "./Upcoming";
 
@@ -285,29 +286,18 @@ function SheetBody({
         )}
       </label>
 
-      <fieldset className="fts-field fts-late" aria-label="If it can’t start on time">
-        <legend>If it can’t start on time</legend>
-        <span className="fts-opts">
-          <button
-            type="button"
-            className="fts-opt"
-            aria-pressed={late !== 0}
-            disabled={locked}
-            onClick={() => setLate(lateOf)}
-          >
-            Run up to {lateOf} h late
-          </button>
-          <button
-            type="button"
-            className="fts-opt"
-            aria-pressed={late === 0}
-            disabled={locked}
-            onClick={() => setLate(0)}
-          >
-            Skip it
-          </button>
-        </span>
-      </fieldset>
+      <div className="fts-field">
+        <span>If it can’t start on time</span>
+        <PickOne
+          label="If it can’t start on time"
+          options={[
+            { key: "late", label: `Run up to ${lateOf} h late`, disabled: locked },
+            { key: "skip", label: "Skip it", disabled: locked },
+          ]}
+          value={late === 0 ? "skip" : "late"}
+          onPick={(k) => setLate(k === "skip" ? 0 : lateOf)}
+        />
+      </div>
 
       <div className="settings-switch-row fts-ping">
         <span className="settings-meta">

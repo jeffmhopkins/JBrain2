@@ -340,6 +340,8 @@ describe("Settings: Future tasks", () => {
     const setPolicy = vi.fn();
     render(<FutureTasksSection chat={CHAT} setPolicy={setPolicy} />);
     await waitFor(() => expect(screen.getByText(/0 of 3/)).toBeTruthy());
+    const pick = screen.getByRole("group", { name: "Jerv can schedule work here" });
+    expect(pick.classList.contains("pick-one")).toBe(true);
     expect(screen.getByRole("button", { name: "Yes" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Ask first" }));
     expect(setPolicy).toHaveBeenCalledWith("s1", { future_tasks_policy: "ask" });

@@ -44352,10 +44352,6 @@ button.lyc-pill {
   font-size: var(--fs-secondary);
   color: var(--text-2);
 }
-.fts-field legend {
-  padding: 0;
-  margin-bottom: 6px;
-}
 .fts-field input,
 .fts-field textarea,
 .fts-when {
@@ -44376,7 +44372,6 @@ button.lyc-pill {
   color: var(--text-3);
 }
 .fts-nudges,
-.fts-opts,
 .fts-foot {
   display: flex;
   flex-wrap: wrap;
@@ -44385,8 +44380,7 @@ button.lyc-pill {
 .fts-nudges {
   margin-top: 4px;
 }
-.fts-nudge,
-.fts-opt {
+.fts-nudge {
   min-height: 44px;
   padding: 0 16px;
   border-radius: var(--r-pill);
@@ -44396,12 +44390,6 @@ button.lyc-pill {
   font: inherit;
   font-size: var(--fs-note);
   cursor: pointer;
-}
-.fts-opt[aria-pressed="true"] {
-  background: var(--steel-tint);
-  border-color: var(--steel);
-  color: var(--steel);
-  font-weight: 600;
 }
 .fts-repeat {
   border-top: 1px solid var(--border);
@@ -44500,8 +44488,7 @@ button.lyc-pill {
   font-weight: 600;
 }
 .fts-btn:disabled,
-.fts-nudge:disabled,
-.fts-opt:disabled {
+.fts-nudge:disabled {
   opacity: 0.5;
   cursor: default;
 }

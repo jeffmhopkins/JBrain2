@@ -5,6 +5,7 @@
 
 import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { ApiError, type ChatReminder, type FutureTaskState, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { CoderAskContext } from "./CoderAskCard";
 import { OpenChatContext } from "./openChat";
@@ -702,28 +703,18 @@ export function FutureTasksSection({
             <small>{POLICY_HINT[policy]}</small>
           </span>
         </div>
-        <fieldset className="cp-opts ft-opts" aria-label="Jerv can schedule work here">
-          {(
+        <PickOne<FutureTasksPolicy>
+          label="Jerv can schedule work here"
+          options={(
             [
               ["ask", "Ask first"],
               ["yes", "Yes"],
               ["never", "Never"],
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className="cp-opt"
-              aria-pressed={policy === key}
-              disabled={!setPolicy}
-              onClick={() => {
-                if (key !== policy) setPolicy?.(chatId, { future_tasks_policy: key });
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </fieldset>
+          ).map(([key, label]) => ({ key, label, disabled: !setPolicy }))}
+          value={policy}
+          onPick={(key) => setPolicy?.(chatId, { future_tasks_policy: key })}
+        />
         <div className="settings-switch-row cp-switch">
           <span className="settings-meta">
             <b>Show on the Tasks page</b>

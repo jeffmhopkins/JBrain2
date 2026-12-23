@@ -3959,8 +3959,8 @@ pending colour. The server holds every limit; the UI shows its answers and sends
   between the chat's facts and *Search*: this chat's open future tasks soonest first (asks
   included, marked *needs your OK*), each a row with the day block, title, time (a repeat's ↻
   cadence and runs left) and a 44px ✕ that cancels it; **Jerv can schedule work here** with *Ask
-  first · Yes · Never* (the Settings tab's own pills, saved through `setPolicy`, its hint saying
-  what the pick means); **Show on the Tasks page**, a settings switch (off: *they still run and
+  first · Yes · Never* (a `PickOne` bar, "Pick-one control", saved through `setPolicy`, its hint
+  saying what the pick means); **Show on the Tasks page**, a settings switch (off: *they still run and
   still count*); and under the group *2 of 3 this chat can hold. Each run is one turn, in this
   chat. A repeat counts as one.* Not on the reminder strip: its timeline is minutes and hours.
 
@@ -4708,7 +4708,7 @@ shows every chat's at once, read under the owner's whole context
   draft and a *Pick…* that opens a date-time field; on a repeat a *Repeat* row (*↻ Every 2 weeks
   · 3 of 6 left · last run Feb 2*) that opens a − / + stepper which can only end it sooner;
   *What jerv will do*, editable, saying *Saved as your words* once changed; *If it can't start on
-  time*: *Run up to 6 h late · Skip it* as pressed pills; *Tell my phone when it's done* (a
+  time*: *Run up to 6 h late · Skip it* as a `PickOne` bar ("Pick-one control"); *Tell my phone when it's done* (a
   green switch, *After each run.* on a repeat); and the foot *Cancel task* (*Cancel series*, or
   *Drop* on a missed run; rose outline) · *Run now* · *Save* (amber, live once something
   changed). The box's refusal (*Pick a time at least 15 minutes ahead.*) shows above the foot in

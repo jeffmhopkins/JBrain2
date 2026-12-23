@@ -25,7 +25,12 @@ describe("FutureTaskSheet", () => {
     expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "+1 day" }));
     fireEvent.click(screen.getByRole("button", { name: "+1 hour" }));
+    const late = screen.getByRole("group", { name: "If it can’t start on time" });
+    expect(late.classList.contains("pick-one")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Skip it" }));
+    expect(screen.getByRole("button", { name: "Skip it" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     fireEvent.click(screen.getByRole("switch", { name: "Tell my phone when it’s done" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
