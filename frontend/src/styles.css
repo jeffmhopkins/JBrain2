@@ -1915,7 +1915,9 @@ button.chip-ask {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(120px + env(safe-area-inset-bottom));
+  /* Never lower than it sat, and always clear of home's floating omnibox, however tall it
+     has grown (it is 150px+ with its tab row, which a fixed 120px sat on top of). */
+  bottom: max(calc(120px + env(safe-area-inset-bottom)), calc(var(--dock-h, 0px) + 12px));
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--r-input);
@@ -22784,7 +22786,9 @@ button.auto-sect[aria-expanded="true"] > svg {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  /* Mounted app-wide, outside home's subtree, so it reads the omnibox's height off the root:
+     it stood at a fixed 96px, over the box's tabs and text. 0 while home is covered. */
+  bottom: max(calc(96px + env(safe-area-inset-bottom)), calc(var(--home-dock-h, 0px) + 12px));
   display: flex;
   align-items: center;
   gap: 10px;
