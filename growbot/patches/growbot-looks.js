@@ -222,11 +222,13 @@
   }
 
   /* The history was just halved, so the box has to read what is left again (4 to 8 s, measured
-     2026-12-22). Read it now, while nobody waits for it: the seal skips itself while a thought is
-     in flight and once it has been done, so it is only asked again for a while. */
+     2026-12-22). Read it now, while nobody waits for it: tried until the lane is free and nobody is
+     talking, and sent once, so a box that answers with errors is not asked over and over. */
   function sealSoon(tries) {
     setTimeout(function () {
-      try { if (typeof gbSeal === "function") gbSeal(); } catch (e) {}
+      try {
+        if (!vadOn && !_gbWarmBusy) { gbSeal(); if (_gbWarmBusy) return; }
+      } catch (e) {}
       if (tries > 1) sealSoon(tries - 1);
     }, 2000);
   }

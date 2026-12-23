@@ -5327,8 +5327,10 @@ function gbFirstPiece(v){ if(GB_SCENE.test(v)) return 0; var re=/[,;:]\s/g, x;
   return 0; }
 // How much of a reply still being written may be said now: whole sentences, after a first piece.
 function gbSayUpto(s){ return s.closed?s.value.length:lastSentenceEnd(s.value)||(_streamSpoke?0:gbFirstPiece(s.value)); }
+// Only the first piece of a sentence was heard: a reply that ends there is no answer yet.
+function gbHalfSaid(){ return /[,;:]\s*$/.test(_streamSpoke); }
 /* The scene-repeat guard reads whole sentences: the rest of one begun in the first piece is kept. */
-function gbNewWords(t){ if(!/[,;:]\s*$/.test(_streamSpoke)) return gbNoRepeat(t);
+function gbNewWords(t){ if(!gbHalfSaid()) return gbNoRepeat(t);
   var x=gbSentences(t)[0]||"", rest=t.slice(x.length).trim(); return (x+" "+(rest?gbNoRepeat(rest):"")).trim(); }
 var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
 var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
@@ -5350,7 +5352,8 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
   var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
-  if(said!==original) all=(spoke+" "+said).trim();
+  if(said!==original){ if(/[,;:]$/.test(spoke)) rest=said="but "+(/^I\b/.test(said)?said:said.charAt(0).toLowerCase()+said.slice(1));
+    all=(spoke+" "+said).trim(); }
   else { left=spoke; rest=gbSentences(flat(original)).map(function(x){
     if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return ""; }
     if(left&&x.indexOf(left)===0){ x=x.slice(left.length).trim(); left=""; return x; }   // begun in the first piece
@@ -5434,6 +5437,12 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "  var chunk=gbNewWords(v.slice(_streamSpoke.length,upto).trim());\n",
         1,
     ),
+    (
+        "v3/next.html",
+        "      var _gaveWords=!!(said||_streamSaid||phoneDir);",
+        "      var _gaveWords=!!(said||(_streamSaid&&!gbHalfSaid())||phoneDir);",
+        1,
+    ),
     # The next sentence arrives while the first one plays, after _chainNext looked for one to
     # fetch ahead, so it was only synthesized once the mouth fell silent.
     (
@@ -5479,11 +5488,24 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     # The box's voice service puts 400 ms of silence ahead of a clip unless told otherwise. A line
     # that follows another says so and gets the pause between sentences; a reply's first gets none.
-    ("v3/next.html", "function fishFetch(t,emo,pre,vc){", "function fishFetch(t,emo,pre,vc,cont){", 1),
+    # The rest of a sentence already begun needs no pause either.
+    (
+        "v3/next.html",
+        "function fishFetch(t,emo,pre,vc){",
+        "var _gbLastLine=\"\", _gbMidLine=null;\nfunction fishFetch(t,emo,pre,vc,cont){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;\n",
+        "  if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;"
+        " _gbMidLine=_streamSaid&&/[,;:]$/.test(_gbLastLine)?t:null; _gbLastLine=text;\n",
+        1,
+    ),
     (
         "v3/next.html",
         "speed:fishSpeed(emo)},vc))",
-        "speed:fishSpeed(emo),cont:pre||cont?1:0},vc))",
+        "speed:fishSpeed(emo),cont:(pre||cont)&&t!==_gbMidLine?1:0},vc))",
         1,
     ),
 ]
@@ -5722,11 +5744,11 @@ PATCHES += WOKE_PATCHES
 _GB_EARLY_JS = r'''var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
   GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
-/* Whole answers in one or two words, and two-word questions. Left to the old silence: what a noise is
+/* Whole answers in one or two words, and two-word questions like "why not?". Left to the old silence: what a noise is
    often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
 var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
-  if(GB_SHORT_DONE_RE.test(t)||(/^\S+ \S+\?$/.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
+  if(GB_SHORT_DONE_RE.test(t)||(/^(?:why|what|who|where|when|how)(?:['\u2019]\w+)? (?!about\b)\S+\?$/i.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
@@ -5852,11 +5874,19 @@ EARLY_PATCHES: list[tuple[str, str, str, int]] = [
         2,
     ),
     # The wait a person feels, from their last sound to his first, in the diary: `ask` is the part
-    # before the brain was asked. A typed turn has no last sound, hence the ten seconds.
+    # before the brain was asked. A typed turn has no last sound, hence the ten seconds; a turn
+    # asked over his last reply, or that ends unvoiced, is not counted.
+    (
+        "v3/next.html",
+        "saveSoul(_live); gbSealSoon();",
+        "saveSoul(_live); gbSealSoon();"
+        " if(!_streamSaid&&(!said||MUTED||_yieldSaid===1)) _gbWaitT=null;",
+        1,
+    ),
     (
         "v3/next.html",
         "  _humanReqN++; _humanReq={id:_humanReqN,text:t};",
-        "  _gbWaitT=typeof vadVoiceT===\"number\"&&Date.now()-vadVoiceT<10000?{v:vadVoiceT,ask:Date.now()-vadVoiceT}:null;\n"
+        "  _gbWaitT=typeof vadVoiceT===\"number\"&&typeof _chainBusy!==\"undefined\"&&!_chainBusy&&Date.now()-vadVoiceT<10000?{v:vadVoiceT,ask:Date.now()-vadVoiceT}:null;\n"
         "  _humanReqN++; _humanReq={id:_humanReqN,text:t};",
         1,
     ),
@@ -5864,7 +5894,7 @@ EARLY_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "function _sayStart(hit,est){ ",
         "var _gbWaitT=null;\nfunction _sayStart(hit,est){ if(_gbWaitT){ var _gw=_gbWaitT; _gbWaitT=null;"
-        ' try{ logEv("voice_wait",{ms:Date.now()-_gw.v,ask:_gw.ask}); }catch(e){} } ',
+        ' if(Date.now()-_gw.v<30000) try{ logEv("voice_wait",{ms:Date.now()-_gw.v,ask:_gw.ask}); }catch(e){} } ',
         1,
     ),
     ("v3/next.html", "function vadTick(){ var now=Date.now();\n", "function vadTick(){ var now=Date.now(); gbEarlyTick(now);\n", 1),

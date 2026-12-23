@@ -1350,6 +1350,9 @@ def test_a_finished_sentence_is_asked_at_the_first_pause() -> None:
         "Hey Dave.",
         "Part two.",
         "And who?",
+        "Hey, Dave?",
+        "Can you?",
+        "How about?",
         "",
     ],
 )
@@ -1373,6 +1376,7 @@ def test_words_that_may_go_on_wait_out_the_silence(said: str) -> None:
         "No, please.",
         "Stop!",
         "Why not?",
+        "What's that?",
     ],
 )
 def test_words_that_read_as_finished_do_not_wait(said: str) -> None:
@@ -3820,7 +3824,8 @@ def test_halving_the_looks_pile_has_the_box_read_it_again_while_he_is_quiet() ->
     looks = (_SITE / "growbot-looks.js").read_text(encoding="utf-8")
     run = (
         "var module=undefined, seals=0, timers=[], n=0, window=globalThis;"
-        "globalThis.gbSeal=function(){ seals++; };"
+        "globalThis.vadOn=true; globalThis._gbWarmBusy=false;"
+        "globalThis.gbSeal=function(){ seals++; _gbWarmBusy=true; };"
         "globalThis.setTimeout=function(f){ timers.push(f); };"
         "globalThis.__gbBoxSoul={persona:'p'}; globalThis._live={scratch:{}};"
         "globalThis.indexedDB={open:function(){ return {}; }};"
@@ -3838,10 +3843,17 @@ def test_halving_the_looks_pile_has_the_box_read_it_again_while_he_is_quiet() ->
         "r.full=[gbLooks.now().length,timers.length];"
         "gbLooks.add({t:61000,j:'QQ=='},'f',61000,false);"
         "r.halved=[gbLooks.now().length,timers.length];"
-        "while(timers.length) timers.shift()(); r.seals=seals; console.log(JSON.stringify(r));"
+        "function tick(){ timers.shift()(); }"
+        "tick(); r.talking=seals; vadOn=false; tick(); r.sent=[seals,timers.length];"
+        " console.log(JSON.stringify(r));"
     )
     out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
-    assert json.loads(out.stdout) == {"full": [60, 0], "halved": [30, 1], "seals": 15}
+    assert json.loads(out.stdout) == {
+        "full": [60, 0],
+        "halved": [30, 1],
+        "talking": 0,
+        "sent": [1, 0],
+    }
 
 
 def test_a_warm_up_whose_state_moved_is_not_sent() -> None:
@@ -7677,6 +7689,41 @@ def test_a_move_after_the_first_clause_still_waits_for_the_body() -> None:
     assert got["spoken"] == ["I'm walking over to you now,", "so hold very still.", "Okay?"]
 
 
+def test_a_refused_move_follows_half_a_sentence_as_one() -> None:
+    say = "That sounds like fun to me, so I'm coming to you. Hold on."
+    refused = json.dumps("I could not start that movement.")
+    got = _brain_stream(_feed(say) + f"gbBrainRest({refused},{json.dumps(say)},'happy','en');")
+    assert got["spoken"] == ["That sounds like fun to me,", "but I could not start that movement."]
+    assert got["caption"] == "That sounds like fun to me, but I could not start that movement."
+
+
+def test_a_reply_that_broke_off_after_its_first_piece_is_asked_again() -> None:
+    begun = "I was thinking about the beach today, and how the waves so"
+    half = "caption.textContent=String(gbHalfSaid());"
+    assert _brain_stream(_feed(begun, "") + half)["caption"] == "true"
+    assert _brain_stream(_feed(begun + " did. Then") + half)["caption"] == "false"
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "_gaveWords=!!(said||(_streamSaid&&!gbHalfSaid())||phoneDir);" in page
+
+
+def test_only_the_rest_of_a_sentence_goes_without_a_pause() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    line = re.search(r"\n  if\(!text\) return; (var t=speakable.*?_gbLastLine=text;)\n", page)
+    assert line is not None
+    run = (
+        "var _gbLastLine='',_gbMidLine=null,_streamSaid=false,out=[];"
+        "function speakable(t){return t;} function speakSafe(t){return t;}"
+        f"function say(text){{ {line[1]} out.push(_gbMidLine); _streamSaid=true; }}"
+        "say('When I get home,'); say('I like to rest.'); say('Do you?');"
+        "_streamSaid=false; say('A new reply.'); console.log(JSON.stringify(out));"
+    )
+    out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [None, "I like to rest.", None, None]
+
+
 def test_the_repeat_guard_never_judges_half_a_sentence() -> None:
     got = _brain_stream(
         "var judged=[]; gbNoRepeat=function(t){ judged.push(t); return t; };"
@@ -7696,12 +7743,14 @@ def test_the_wait_before_his_voice_is_logged_once_per_spoken_turn() -> None:
     assert ask is not None
     say = page[start : page.index("_voiceNote(", start)] + "}"
     run = (
-        "var now=50000,logs=[],vadVoiceT=49000; Date.now=function(){return now;};"
+        "var now=50000,logs=[],vadVoiceT=49000,_chainBusy=false; Date.now=function(){return now;};"
         "function logEv(e,d){logs.push([e,d]);}"
         + say
         + ask[1]
         + "now=51500; _sayStart(0); _sayStart(0);"
         + "now=80000;"  # typed, long after anyone spoke
+        + ask[1]
+        + "_sayStart(0); vadVoiceT=79000; _chainBusy=true;"  # asked over his last reply
         + ask[1]
         + "_sayStart(0); console.log(JSON.stringify(logs));"
     )
@@ -7865,7 +7914,7 @@ def test_a_clip_being_fetched_ahead_is_not_asked_for_twice(fails: bool, fetches:
     assert json.loads(out.stdout) == {"u": f"u{fetches}", "n": fetches, "left": 0, "pend": 0}
     assert "gbFishGet(t,emo,k,vc,!first).then(" in page
     # The first line of a reply starts at once; one that follows asks for its pause.
-    assert "speed:fishSpeed(emo),cont:pre||cont?1:0},vc))" in page
+    assert "speed:fishSpeed(emo),cont:(pre||cont)&&t!==_gbMidLine?1:0},vc))" in page
 
 
 @pytest.mark.parametrize(

@@ -173,7 +173,7 @@ MODELS_CACHE_S = 30.0
 # this; a failed read keeps the last good list and asks again after the retry.
 # Silence ahead of a spoken line, ms. tts-stt's own default (400) covers a wall display's cold
 # speaker, and was the last thing between a person and every reply. A line that follows another
-# keeps a pause between sentences; one that carries on mid-sentence needs none.
+# (`cont`) keeps a pause between sentences.
 VOICE_LEAD_MS = 80
 VOICE_PAUSE_MS = 320
 LEXICON_CACHE_S = 30.0
@@ -3076,7 +3076,7 @@ class GrowBot:
             return json_response(400, {"error": "no text"})
         lexicon = await self._call(self.lexicon, pool=self._streams)
         spoken_text = apply_pronunciation(text, lexicon)
-        follows = bool(body.get("cont")) and not text[0].islower()
+        follows = bool(body.get("cont"))
         params = {
             "text": spoken_text,
             "lead": str(VOICE_PAUSE_MS if follows else VOICE_LEAD_MS),

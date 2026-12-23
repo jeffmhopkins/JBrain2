@@ -1697,7 +1697,7 @@ def test_fish_tts_speaks_through_kokoro(run: _Running) -> None:
     [
         ({"text": "Hi."}, "80"),  # a reply's first line starts at once
         ({"text": "How are you?", "cont": 1}, "320"),  # the pause between sentences
-        ({"text": "and then we left.", "cont": 1}, "80"),  # the rest of one already begun
+        ({"text": "I like to rest.", "cont": 0}, "80"),
     ],
 )
 def test_a_line_is_led_by_no_more_silence_than_it_needs(
