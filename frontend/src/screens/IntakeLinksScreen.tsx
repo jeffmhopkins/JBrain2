@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Markdown } from "../agent/markdown";
 import type { Decision, EnactResult, ProposalDetail } from "../agent/types";
 import { api } from "../api/client";
+import { ShieldIcon } from "../components/icons";
 import { intakeShareUrl } from "../intake/share";
 import type {
   IntakeLink,
@@ -181,7 +182,9 @@ export function IntakeLinksScreen({ deps }: Props) {
           onBack={() => setView({ kind: "detail", linkId: view.linkId })}
         />
         <div className="intake-convo-note">
-          <span aria-hidden="true">🛡️</span>
+          <span className="ico-lead">
+            <ShieldIcon size={14} />
+          </span>
           <span>
             This visitor opened the link and started, but never confirmed a draft — so nothing was
             submitted and nothing entered your brain. The partial conversation isn't kept.
@@ -671,7 +674,9 @@ function ConversationView({
       <ConvoBar title={name} onBack={onBack} tag="intake · read-only" />
 
       <div className="intake-convo-note">
-        <span aria-hidden="true">🛡️</span>
+        <span className="ico-lead">
+          <ShieldIcon size={14} />
+        </span>
         <span>
           An intake conversation — kept separate from your own chats. You can read the full history,
           but not reply or resume it.
