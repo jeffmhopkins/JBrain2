@@ -1158,6 +1158,89 @@ describe("FullBrainSurface", () => {
     await act(async () => release());
   });
 
+  it("marks a working helper's live thinking as the text its chat follows, and only while live", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "run-7" };
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        persona: "research",
+        label: "100m world record",
+        depth: 1,
+      };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "1 helper started",
+      };
+      yield {
+        type: "subagent_delta",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        channel: "reasoning",
+        text: "Checking the compose file.",
+      };
+      await gate;
+      yield {
+        type: "subagent_tool",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        name: "web_fetch",
+        arg: "example.org",
+        ok: true,
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    // jsdom lays nothing out; give the trace a height so the chat's runway has one to ease.
+    const realRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("fb-hw-trace")
+          ? DOMRect.fromRect({ width: 300, height: 40 })
+          : realRect.call(this);
+      });
+    const d = deps({
+      chat: answer,
+      listSessions: vi.fn(async () => [
+        session(),
+        session({ id: "k1", title: "100m world record", parent_session_id: "s1" }),
+      ]),
+    });
+    render(<Harness d={d} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /100m world record.*Open its chat/ }),
+    );
+    const trace = await screen.findByText("Checking the compose file.", {
+      selector: ".fb-hw-trace",
+    });
+    expect(trace).toHaveAttribute("data-trace-live");
+    // The chat eases it: its runway is on it, as on a live answer.
+    try {
+      await waitFor(() => expect(trace).toHaveAttribute("data-live-runway"));
+    } finally {
+      rect.mockRestore();
+    }
+    expect(screen.getByRole("button", { name: "Stop this helper" })).toBeInTheDocument();
+    await act(async () => release());
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Checking the compose file.", { selector: ".fb-hw-trace" }) ?? trace,
+      ).not.toHaveAttribute("data-trace-live"),
+    );
+  });
+
   it("opens a helper's own chat from its lane, live, and back returns to the parent", async () => {
     // A lane opens that helper's whole chat (owner 2026-12-19). It is still working, so
     // nothing is stored: its chat is drawn from the parent's live fan, and back climbs home.

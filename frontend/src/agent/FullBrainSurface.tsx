@@ -30,6 +30,7 @@ import { ClockIcon, FileIcon, ImageIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
+  type Growth,
   LiveRunway,
   shiftBySubpixel,
   useFootFollow,
@@ -286,6 +287,19 @@ function liveAnswer(el: HTMLElement): HTMLElement | null {
   return live[live.length - 1] ?? null;
 }
 
+// A helper's own chat draws its live thinking whole in the chat, not in a box of its own, so it
+// is eased the way the answer is, on a runway of its own: shared with the answer, the runway
+// was dropped in one frame when the answer took over, and the chat jumped.
+function liveTrace(el: HTMLElement): HTMLElement | null {
+  const live = el.querySelectorAll<HTMLElement>(".fb-hw-trace[data-trace-live]");
+  return live[live.length - 1] ?? null;
+}
+
+function bothGrowth(a: Growth | null, b: Growth | null): Growth | null {
+  if (!a || !b) return a ?? b;
+  return { deficit: a.deficit + b.deficit, moving: a.moving || b.moving };
+}
+
 /** The transcript itself — the scrolling column of turns plus the live status line
  * beneath it. Split out of `FullBrainSurface` so the note screen's Thread tab renders
  * the SAME agent transcript the home conversation surface does (the violet Thought chip,
@@ -321,6 +335,8 @@ export function AgentTranscript({
   const follower = useRef<FootFollower | null>(null);
   const runway = useRef<LiveRunway | null>(null);
   runway.current ??= new LiveRunway();
+  const traceRunway = useRef<LiveRunway | null>(null);
+  traceRunway.current ??= new LiveRunway();
   // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
   // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
   // streams, and a transformed chat would place anything `position: fixed` inside it against
@@ -341,8 +357,14 @@ export function AgentTranscript({
         () => stickRef.current,
         (at) => {
           const md = liveAnswer(el);
-          if (at !== null) return runway.current?.step(md, at) ?? null;
+          const trace = liveTrace(el);
+          if (at !== null)
+            return bothGrowth(
+              runway.current?.step(md, at) ?? null,
+              traceRunway.current?.step(trace, at) ?? null,
+            );
           runway.current?.jump(md);
+          traceRunway.current?.jump(trace);
           return null;
         },
         (px) => shiftBySubpixel(el, px),
@@ -388,8 +410,13 @@ export function AgentTranscript({
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.
     if (el) {
-      if (stickRef.current) runway.current?.hold(liveAnswer(el), ghostHeight.current);
-      else runway.current?.jump(liveAnswer(el));
+      if (stickRef.current) {
+        runway.current?.hold(liveAnswer(el), ghostHeight.current);
+        traceRunway.current?.hold(liveTrace(el));
+      } else {
+        runway.current?.jump(liveAnswer(el));
+        traceRunway.current?.jump(liveTrace(el));
+      }
       // Kept for the commit that puts the answer's first words where the ghost lines were.
       ghostHeight.current =
         el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
@@ -2390,7 +2417,11 @@ function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
                 {it.live ? "Thinking…" : "Thought"}
               </p>
             )}
-            <div className="fb-hw-trace">{it.text.trim()}</div>
+            {/* Live, it is text the chat follows (`liveTrace`): eased like an answer, or
+                each wrapped line bounced everything under it, the Stop button most of all. */}
+            <div className="fb-hw-trace" data-trace-live={it.live ? "" : undefined}>
+              {it.text.trim()}
+            </div>
           </div>
         );
       })}

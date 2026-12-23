@@ -12352,6 +12352,12 @@ button.small {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A helper's live thinking carries the chat's eased runway, as a live answer does. */
+.fb-shell .fb-chat .fb-hw-trace[data-live-runway]::after {
+  content: "";
+  display: block;
+  height: var(--live-runway, 0);
+}
 .fb-shell .fb-hw-step {
   margin: 0;
   padding: 0 calc(2px * var(--font-scale));
