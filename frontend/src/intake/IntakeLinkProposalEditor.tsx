@@ -182,12 +182,12 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
         <span className="sub">staged · awaiting you</span>
       </div>
 
-      <div className="intake-prop-tabs" role="tablist">
+      <div className="seg-row intake-prop-tabs" role="tablist">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "edit"}
-          className={tab === "edit" ? "on" : ""}
+          className={`seg${tab === "edit" ? " seg-on" : ""}`}
           onClick={() => setTab("edit")}
         >
           Edit
@@ -196,7 +196,7 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
           type="button"
           role="tab"
           aria-selected={tab === "preview"}
-          className={tab === "preview" ? "on" : ""}
+          className={`seg${tab === "preview" ? " seg-on" : ""}`}
           onClick={() => setTab("preview")}
         >
           Preview

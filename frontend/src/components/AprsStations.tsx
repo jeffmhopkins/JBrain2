@@ -771,7 +771,7 @@ function PacketGlyph({ packet, label }: { packet: AprsStationPacket; label: stri
   );
 }
 
-/** The range control, on the house segmented control — the same `seg-tabs` the Radio
+/** The range control, on the house segmented control — the same `seg-row` the Radio
  *  tabs and the session list use, rather than a fourth answer to a settled question.
  *
  *  Its counts are what widening WOULD reveal, so the owner can see there is nothing older
@@ -798,7 +798,7 @@ function WindowTabs({
   unit: string;
 }) {
   return (
-    <div className="seg-tabs aprs-ranges" aria-label="Time range">
+    <div className="seg-row aprs-ranges" aria-label="Time range">
       {WINDOWS.map((w) => {
         const count = w.id === "old" ? (older ?? (hasOlder ? null : 0)) : (counts[w.id] ?? 0);
         return (
@@ -807,11 +807,11 @@ function WindowTabs({
             key={w.id}
             aria-pressed={chosen === w.id}
             aria-label={count === null ? w.label : `${w.label}, ${count} ${unit}`}
-            className={`seg-tab${chosen === w.id ? " on" : ""}`}
+            className={`seg${chosen === w.id ? " seg-on" : ""}`}
             onClick={() => onWindow(w.id)}
           >
             {w.label}
-            {count !== null && <span className="seg-count">{count}</span>}
+            {count !== null && <span className="seg-n">{count}</span>}
           </button>
         );
       })}
