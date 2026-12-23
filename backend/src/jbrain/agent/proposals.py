@@ -517,9 +517,9 @@ class ProposalRepo:
         held, not enacted (#fail-closed).
 
         A leaf whose executor raises `LeafRefused` moves from `enactable` to `refused` (with
-        its reason) in the plan this returns, and is marked `held` rather than `enacted`. Without that
-        every enactable leaf was marked enacted whatever the executor actually did, so a
-        refused edit — a standing instruction whose rules moved under the approval —
+        its reason) in the plan this returns, and is marked `held` rather than `enacted`.
+        Without that every enactable leaf was marked enacted whatever the executor actually
+        did, so a refused edit — a standing instruction whose rules moved under the approval —
         reported back as `enacted` on both the node and the proposal while the document
         was untouched. The owner was told their rule changed when it had not."""
         proposal, node_rows = await self.load(ctx, proposal_id)

@@ -337,6 +337,29 @@ describe("InlineProposal", () => {
     expect(screen.getByRole("button", { name: "Decline all" })).toBeDisabled();
   });
 
+  it("Try again re-ticks only the leaves that failed, never one the owner unticked", async () => {
+    const decideNode = vi.fn(async () => undefined);
+    const enactProposal = vi.fn(async () =>
+      ok({
+        enacted: [],
+        held: [],
+        failed: [
+          { id: "l1", label: "lisinopril", reason: "gone" },
+          { id: "l2", label: "HCTZ", reason: "gone" },
+        ],
+      }),
+    );
+    renderCard({ decideNode, enactProposal });
+    fireEvent.click(await screen.findByRole("button", { name: "Include combination note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 2" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Include combination note" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Approve 2" })).toBeEnabled();
+  });
+
   it("tells the truth when the outcome couldn't be sent (turn dropped)", async () => {
     renderCard({ onOutcome: vi.fn(async () => false) });
     fireEvent.click(await screen.findByRole("button", { name: "Approve 3" }));

@@ -2010,7 +2010,9 @@ def test_a_shelved_file_is_named_to_the_next_turn_and_bound_to_it_never_loaded(
     assert chat_attachments.bound == [(("general",), ["p1", "v1"], "turn-1")]
 
 
+@pytest.mark.parametrize("flag", ["deferred_outcome", "proposal_outcome"])
 def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
+    flag: str,
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -2025,7 +2027,7 @@ def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
     )
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
     fake = cast(FakeLlmClient, router._clients["local"])
-    body = {"session_id": "sess-1", "message": "notice", "deferred_outcome": True}
+    body = {"session_id": "sess-1", "message": "notice", flag: True}
     client.post("/api/chat", json=body)
     assert all("att:v1" not in (m.text or "") for m in fake.stream_calls[0]["messages"])
     assert chat_attachments.bound == []
@@ -3119,8 +3121,8 @@ def test_an_approval_outcome_is_recorded_as_the_answer_alone(
     transcript: FakeTranscript,
 ) -> None:
     """The outcome an approval card sends is the server's words: kept as a user turn it
-    replayed as a bubble in the owner's voice (owner, 2026-12-23). Nor does it mark the chat
-    as having read outside content."""
+    replayed as a bubble in the owner's voice (owner, 2026-12-23). It still marks the chat
+    outside: a refusal's reason is a device's own words."""
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
     client.post(
@@ -3129,7 +3131,7 @@ def test_an_approval_outcome_is_recorded_as_the_answer_alone(
     )
     assert transcript.recorded == []
     assert len(transcript.answers) == 1
-    assert transcript.answers[0]["outside"] is False
+    assert transcript.answers[0]["outside"] is True
 
 
 def test_a_persona_whose_chats_are_not_named_makes_no_title_call(

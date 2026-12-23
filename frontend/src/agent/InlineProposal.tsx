@@ -150,8 +150,11 @@ export function InlineProposal({
       // Default every leaf to approved — the mock's starting point; the owner declines
       // or corrects the exceptions, then enacts once.
       const init: Record<string, LeafState> = {};
+      // A one-leaf card has no tick to show a no, so its leaf starts in whatever it was;
+      // its own no button declines it.
+      const one = d.nodes.filter((n) => n.type === "leaf").length === 1;
       for (const n of d.nodes)
-        if (n.type === "leaf") init[n.id] = n.status === "rejected" ? "out" : "in";
+        if (n.type === "leaf") init[n.id] = n.status === "rejected" && !one ? "out" : "in";
       setState(init);
     });
     return () => {
@@ -260,11 +263,12 @@ export function InlineProposal({
     }
   }
 
-  // Try again after a refusal: the proposal is still staged and its refused leaf can be
-  // approved again, so the card simply asks once more.
-  function retry(): void {
+  // Try again after a refusal: the proposal is still staged and its refused leaves can be
+  // approved again, so the card asks once more. Only those come back ticked; a leaf the
+  // owner unticked stays his no.
+  function retry(failed: string[]): void {
     setResolved(null);
-    setState(Object.fromEntries(leaves.map((n) => [n.id, "in" as LeafState])));
+    setState((s) => ({ ...s, ...Object.fromEntries(failed.map((id) => [id, "in" as LeafState])) }));
   }
 
   if (detail === null) {
@@ -291,7 +295,7 @@ export function InlineProposal({
           tone="bad"
           title={`Didn't work: ${detail.title}`}
           sub={`${why ? `${capital(why)}. ` : ""}Nothing ran. ${told}.`}
-          action={{ label: "Try again", onClick: retry }}
+          action={{ label: "Try again", onClick: () => retry(failed.map((f) => f.id)) }}
         />
       );
     }
@@ -384,7 +388,7 @@ export function InlineProposal({
 
   const Glyph = kindIcon(detail.kind);
   const readyCount = leaves.filter((n) => state[n.id] === "in" && !held(n.id)).length;
-  const yesLabel = solo ? yes : `${words.yes} ${readyCount}`;
+  const yesLabel = solo ? yes : `Approve ${readyCount}`;
 
   return (
     <section className="fb-inline-prop" aria-label={`Proposal: ${detail.title}`}>
@@ -485,7 +489,7 @@ function askWords(
     case "egress":
       return { yes: "Send it", no: "Don't send" };
     default:
-      return solo ? { yes: "Approve", no: "Decline" } : { yes: "Approve", no: "Decline all" };
+      return { yes: "Approve", no: solo ? "Decline" : "Decline all" };
   }
 }
 

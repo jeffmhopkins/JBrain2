@@ -108,6 +108,7 @@ export function ProposalTree({
         {enacted !== null && (
           <div className="r-meta enact-result">
             Enacted {enacted.enacted.length} · held {enacted.held.length}
+            {(enacted.failed?.length ?? 0) > 0 && ` · didn't work ${enacted.failed?.length}`}
           </div>
         )}
         <p className="writes-note">
