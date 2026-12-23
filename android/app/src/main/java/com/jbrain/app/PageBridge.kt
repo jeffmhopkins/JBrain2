@@ -88,6 +88,8 @@ class PageBridge(
             }
             "picture" -> o.optString("url").takeIf(Pictures::isPicture)?.let { url ->
                 host.pictureMenu(url) { picked ->
+                    // The page may have changed while the menu was up: only the box's page hears.
+                    if (!isBox(Uri.parse(web.url.orEmpty()))) return@pictureMenu
                     val to = when (picked) {
                         Keep.CLIPBOARD -> "copy"
                         Keep.SHARE -> "share"
@@ -177,9 +179,11 @@ class PageBridge(
               addEventListener("contextmenu", (e) => {
                 if (e.defaultPrevented) return;
                 const at = e.target;
-                // A badge or a clear layer over the picture is still a hold on the picture.
+                // A badge or a clear layer over the picture is still a hold on the picture; text over
+                // it is held to be selected.
+                const bare = at instanceof Element && !at.textContent.trim();
                 const img = document.elementsFromPoint(e.clientX, e.clientY)
-                  .find((el) => el instanceof HTMLImageElement && (el === at || el.parentElement?.contains(at)));
+                  .find((el) => el instanceof HTMLImageElement && (el === at || (bare && el.parentElement?.contains(at))));
                 const url = img?.currentSrc || img?.src;
                 if (!url || !own(url)) return;
                 e.preventDefault();
