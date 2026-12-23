@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type ChatReminder, api } from "../api/client";
+import { type ChatReminder, type PhoneAlarm, api } from "../api/client";
 import { ChevronRightIcon, ClockIcon, PencilIcon, RepeatIcon, XIcon } from "../components/icons";
 import { ReminderEditSheet } from "./ReminderEditSheet";
 
@@ -221,18 +221,55 @@ export function timelineSpan(
   return end > now ? { start: now, end } : null;
 }
 
-/** How many `reminder` calls the newest message has finished. The strip re-reads on this as
+/** How many `reminder` and `alarm` calls the newest message has finished. The strip re-reads on this as
  *  well as on turns, so one jerv sets shows the moment its call lands, not when the reply ends
  *  (owner 2026-12-22: four set mid-turn only appeared once the answer was done). */
 export function remindersSet(
   messages: readonly { tools?: readonly { name: string; ok?: boolean }[] }[],
 ): number {
   const tools = messages[messages.length - 1]?.tools ?? [];
-  return tools.filter((t) => t.name === "reminder" && t.ok !== undefined).length;
+  return tools.filter((t) => (t.name === "reminder" || t.name === "alarm") && t.ok !== undefined)
+    .length;
+}
+
+/** A row of the strip: one of the chat's reminders, or a timer or one-off alarm jerv set on
+ *  the owner's phone from it (the `alarm` tool), which the phone rings and the strip only shows. */
+export type StripItem = ChatReminder & { phone?: true };
+
+/** The chat's phone timers and one-off alarms still to ring, as strip rows. A repeating
+ *  alarm is a standing one, which the Alarms screen keeps; here it would never leave. */
+export function phoneRows(alarms: readonly PhoneAlarm[], sessionId: string): StripItem[] {
+  return alarms
+    .filter((a) => a.session_id === sessionId && a.next_ring && (a.kind === "timer" || !a.days))
+    .map((a) => ({
+      id: a.id,
+      message: a.label || phoneName(a),
+      fire_at: a.next_ring as string,
+      created_at: null,
+      notified: false,
+      phone: true,
+    }));
+}
+
+/** An unlabelled one by what it is: *2 min timer*, *1 h 30 min timer*, *Alarm*. */
+export function phoneName(a: PhoneAlarm): string {
+  if (a.kind !== "timer") return "Alarm";
+  const m = Math.round((a.duration_s ?? 0) / 60);
+  if (m < 1) return "Timer";
+  const h = Math.floor(m / 60);
+  const parts = [h ? `${h} h` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean);
+  return `${parts.join(" ")} timer`;
+}
+
+/** Both lists, soonest first. */
+export function mergeRows(reminders: readonly ChatReminder[], phone: readonly StripItem[]) {
+  return [...reminders, ...phone].sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
 }
 
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
-  const [items, setItems] = useState<ChatReminder[]>([]);
+  const [reminders, setReminders] = useState<ChatReminder[]>([]);
+  const [phone, setPhone] = useState<StripItem[]>([]);
+  const items: StripItem[] = mergeRows(reminders, phone);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -241,7 +278,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const [drag, setDrag] = useState<number | null>(null);
   // `dx` is the drag as last seen: a fast flick can end before React re-renders the state.
   const start = useRef<{ x: number; y: number; dx: number; swiping: boolean | null } | null>(null);
-  const [editing, setEditing] = useState<ChatReminder | null>(null);
+  const [editing, setEditing] = useState<StripItem | null>(null);
   // Tucking or untucking swaps the focused control for the other one; focus follows it.
   const bellRef = useRef<HTMLButtonElement | null>(null);
   const headRef = useRef<HTMLButtonElement | null>(null);
@@ -273,16 +310,24 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     };
   }, []);
 
+  // Each read on its own: a failed one keeps what the strip showed of it, and the next turn or
+  // tick reads again. The phone's list is the owner's alone, so anyone else's read fails.
   const load = useCallback(async () => {
-    try {
-      const got = await api.listReminders(sessionId);
-      if (live.current) {
-        setNow(Date.now());
-        setItems(got);
-      }
-    } catch {
-      // A failed read keeps what the strip showed; the next turn or tick reads again.
-    }
+    await Promise.all([
+      api
+        .listReminders(sessionId)
+        .then((got) => {
+          if (live.current) setReminders(got);
+        })
+        .catch(() => undefined),
+      api
+        .phoneAlarms()
+        .then((got) => {
+          if (live.current) setPhone(phoneRows(got, sessionId));
+        })
+        .catch(() => undefined),
+    ]);
+    if (live.current) setNow(Date.now());
   }, [sessionId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is the re-read trigger
@@ -335,13 +380,14 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     onChanged?.();
   };
 
-  const cancel = async (r: ChatReminder) => {
+  const cancel = async (r: StripItem) => {
     setBusy((b) => new Set(b).add(r.id));
     setError(null);
     try {
-      await api.cancelReminder(sessionId, r.id);
+      if (r.phone) await api.deletePhoneAlarm(r.id);
+      else await api.cancelReminder(sessionId, r.id);
     } catch {
-      setError("Couldn't cancel that reminder.");
+      setError(r.phone ? "Couldn't cancel that timer." : "Couldn't cancel that reminder.");
     } finally {
       await settle(r.id);
     }
@@ -361,7 +407,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   // The sheet follows the live list: a reminder that went off or was canceled meanwhile
   // takes its sheet with it, rather than leaving it to reopen on the next one.
   const editTarget = editing ? (items.find((r) => r.id === editing.id) ?? null) : null;
-  const due = (r: ChatReminder) => Date.parse(r.fire_at) <= now;
+  const due = (r: StripItem) => Date.parse(r.fire_at) <= now;
 
   const tuck = (next: boolean) => {
     const chat = (stripRef.current ?? bellRef.current)
@@ -516,15 +562,18 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             >
               {due(r) ? "now" : shortLeft(r.fire_at, now)}
             </span>
-            <button
-              type="button"
-              className="rem-edit-btn"
-              disabled={busy.has(r.id)}
-              onClick={() => setEditing(r)}
-              aria-label={`Change the time of ${r.message}`}
-            >
-              <PencilIcon size={16} />
-            </button>
+            {/* A phone timer's end is fixed; a phone alarm changes on the Alarms screen. */}
+            {r.phone ? null : (
+              <button
+                type="button"
+                className="rem-edit-btn"
+                disabled={busy.has(r.id)}
+                onClick={() => setEditing(r)}
+                aria-label={`Change the time of ${r.message}`}
+              >
+                <PencilIcon size={16} />
+              </button>
+            )}
             <button
               type="button"
               className="rem-cancel"

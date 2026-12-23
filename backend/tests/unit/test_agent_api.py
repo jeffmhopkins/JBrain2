@@ -182,6 +182,13 @@ class FakeNoReminders:
         return {}
 
 
+class FakeNoAlarms:
+    """Nor any phone timers."""
+
+    async def chat_summary(self, ctx: object, now: object) -> dict:
+        return {}
+
+
 class FakeRunLog:
     """Doubles as both the run-log writer and the bound step recorder."""
 
@@ -431,6 +438,7 @@ def client(
         app.state.auth_repo = repo
         app.state.agent_sessions = sessions_store
         app.state.reminders = FakeNoReminders()
+        app.state.alarm_repo = FakeNoAlarms()
         app.state.agent_runlog = runlog
         app.state.agent_transcript = transcript
         app.state.turn_attachments = chat_attachments

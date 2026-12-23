@@ -265,6 +265,23 @@ class SqlAlarmRepo:
             ).all()
         return [_row(r) for r in rows]
 
+    async def chat_summary(
+        self, ctx: SessionContext, now: datetime
+    ) -> dict[str, tuple[int, datetime]]:
+        """Each chat whose timers and one-off alarms are still to ring → (how many, the
+        soonest), for the Chats list's chip beside its reminders. A repeating alarm is left
+        out: it would hold the chip up for good."""
+        out: dict[str, tuple[int, datetime]] = {}
+        for alarm in await self.live(ctx):
+            if alarm.session_id is None or (alarm.kind == "alarm" and alarm.days):
+                continue
+            at = next_ring(alarm, now)
+            if at is None:
+                continue
+            n, soonest = out.get(alarm.session_id, (0, at))
+            out[alarm.session_id] = (n + 1, min(soonest, at))
+        return out
+
     async def get(self, ctx: SessionContext, alarm_id: str) -> Alarm | None:
         """One live row by its id, or by the first 8 or more characters of it."""
         key = alarm_id.strip().lower()
