@@ -39,10 +39,11 @@ AGENT_LOOP_ROLES = {
 # background turn names its own.
 EXECUTOR_ROLES = {
     # The fourth is the reminder runner's: a reminder's turn is background work, like a plan step.
-    # One more is the cross-chat relay runner's, background work the same way, and the
+    # One more is the cross-chat relay runner's, background work the same way, one the camera
+    # alert runner's (a jerv turn woken by camera motion is background work too), and the
     # future-task lane's, nested in the reminder runner's call so `ast.walk` meets it last
     # (FUTURE_TASKS_PLAN §5: the scheduled slot).
-    "main.py": [None, None, None, None, None, "SlotRole.WORKSHOP", None],
+    "main.py": [None, None, None, None, None, None, "SlotRole.WORKSHOP", None],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],
