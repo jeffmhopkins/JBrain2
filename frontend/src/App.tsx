@@ -16,6 +16,7 @@ import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
 import { SEND_PATH } from "./panelNotice";
 import { loadPublicOrigin } from "./publicOrigin";
+import { AlarmsScreen } from "./screens/AlarmsScreen";
 import { AutomationsScreen } from "./screens/AutomationsScreen";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { CamerasScreen } from "./screens/CamerasScreen";
@@ -100,6 +101,7 @@ type Card =
   | "cast"
   | "homenet"
   | "cameras"
+  | "alarms"
   | "drills"
   | "rpg"
   | "endpoints"
@@ -152,6 +154,7 @@ const SCREEN_TITLES: Record<
   cast: "Cast",
   homenet: "Home network",
   cameras: "Cameras",
+  alarms: "Alarms",
   drills: "Drills",
   rpg: "RPG",
   jshare: "JShare",
@@ -775,6 +778,16 @@ export function App() {
             {card === "data" && <DataScreen />}
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
+            {card === "alarms" && (
+              <AlarmsScreen
+                onOpenSession={(sessionId) => {
+                  // An alarm only carries a chat when jerv set it, so the chat is jerv's.
+                  dropToHome();
+                  setSessionBackTo("alarms");
+                  setOpenSession({ id: sessionId, agent: "jerv" });
+                }}
+              />
+            )}
             {card === "cameras" && (
               <CamerasScreen
                 onOpenSession={(sessionId) => {

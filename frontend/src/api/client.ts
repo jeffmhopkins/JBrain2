@@ -6233,6 +6233,40 @@ export interface PanelAlarmIn {
   sound: AlarmSound;
 }
 
+/** The owner's phone alarms and timers (backend api/alarms.py), apart from the desk panel's:
+ * the phone rings them from its own clock. Days: bit 0 Monday … bit 6 Sunday; 0 rings once. */
+export type PhoneAlarmSound = "beacon" | "chime" | "rise";
+export const PHONE_ALARM_SOUNDS: PhoneAlarmSound[] = ["beacon", "chime", "rise"];
+export interface PhoneAlarm {
+  id: string;
+  kind: "alarm" | "timer";
+  label: string;
+  minute: number | null;
+  days: number;
+  zone: string;
+  duration_s: number | null;
+  fire_at: string | null;
+  ring_at: string | null;
+  sound: PhoneAlarmSound;
+  snooze_min: number;
+  enabled: boolean;
+  session_id: string | null;
+  last_event: string | null;
+  last_event_at: string | null;
+  version: number;
+  deleted: boolean;
+  next_ring: string | null;
+}
+export interface PhoneAlarmIn {
+  minute: number;
+  days: number;
+  zone: string;
+  label: string;
+  sound: PhoneAlarmSound;
+  snooze_min: number;
+}
+export type PhoneAlarmPatch = Partial<PhoneAlarmIn> & { enabled?: boolean };
+
 export interface PanelAlarm extends PanelAlarmIn {
   id: number;
 }
@@ -12341,6 +12375,33 @@ export const api = {
     await request(`/api/endpoint/panels/${encodeURIComponent(deviceId)}/alarms/${id}`, {
       method: "DELETE",
     });
+  },
+
+  async phoneAlarms(): Promise<PhoneAlarm[]> {
+    const response = await request("/api/alarms");
+    return (await response.json()) as PhoneAlarm[];
+  },
+
+  async addPhoneAlarm(body: PhoneAlarmIn): Promise<PhoneAlarm> {
+    const response = await request("/api/alarms", jsonInit("POST", body));
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async addPhoneTimer(seconds: number, label: string): Promise<PhoneAlarm> {
+    const response = await request("/api/alarms/timers", jsonInit("POST", { seconds, label }));
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async setPhoneAlarm(id: string, body: PhoneAlarmPatch): Promise<PhoneAlarm> {
+    const response = await request(
+      `/api/alarms/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", body),
+    );
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async deletePhoneAlarm(id: string): Promise<void> {
+    await request(`/api/alarms/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async panelSettings(deviceId: string): Promise<PanelSettingsOut> {

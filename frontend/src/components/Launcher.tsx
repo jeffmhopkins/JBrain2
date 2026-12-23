@@ -27,6 +27,7 @@ import { tileOf } from "../minecraft";
 import { countUnseenFuture, countUnviewed, loadViewed } from "../tasks/viewed";
 import { useForeground } from "../visibility";
 import {
+  BellIcon,
   BookIcon,
   BotIcon,
   CalendarIcon,
@@ -88,6 +89,7 @@ export type LauncherTarget =
   | "cast"
   | "homenet"
   | "cameras"
+  | "alarms"
   | "drills"
   | "rpg"
   | "endpoints"
@@ -112,6 +114,9 @@ const TILES: Tile[] = [
   { title: "Research", icon: <FlaskIcon size={24} />, target: "research" },
   { title: "Wiki", icon: <BookIcon size={24} />, target: "wiki" },
   { title: "Calendar", icon: <CalendarIcon size={24} />, target: "calendar" },
+  // The phone's own alarms and timers, beside Calendar: the other "when" door
+  // (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N5). The desk panel's stay on jpanel.
+  { title: "Alarms", icon: <BellIcon size={24} />, target: "alarms" },
   { title: "Lists", icon: <ListIcon size={24} />, target: "lists" },
   { title: "Entities", icon: <UsersIcon size={24} />, target: "entities" },
   { title: "Map", icon: <GraphIcon size={24} />, target: "graph" },

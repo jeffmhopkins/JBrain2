@@ -126,6 +126,7 @@ STEP_LABELS: dict[str, str] = {
     "current_time": "Checked the clock",
     "wait": "Waited",
     "reminder": "Set a reminder",
+    "alarm": "Set an alarm",
     "future_task": "Set a future task",
     "calculate": "Worked out a number",
     "run_python": "Ran a computation",

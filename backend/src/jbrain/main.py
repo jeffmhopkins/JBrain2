@@ -115,6 +115,8 @@ from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
+from jbrain.alarms import signal as alarm_signal
+from jbrain.alarms.repo import SqlAlarmRepo
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
 from jbrain.analysis.hygiene import ENTITY_HYGIENE_SPEC
 from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC
@@ -205,6 +207,7 @@ from jbrain.api import (
     videos,
     wiki,
 )
+from jbrain.api import alarms as alarms_api
 from jbrain.api import (
     appointments as appointments_api,
 )
@@ -802,6 +805,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
         app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
         app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
+        # The owner's phone alarms and timers; the phone syncs them and rings from its own
+        # clock (OWNER_NOTIFICATIONS_PLAN.md N3).
+        app.state.alarm_repo = SqlAlarmRepo(maker)
+        # Every alarm write, whoever made it, pings the phone to sync.
+        unwatch_alarms = alarm_signal.watch(alarm_signal.to_bus(app.state.notify_bus))
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
@@ -2773,6 +2781,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # After the drains, which can still publish: a stopped writer sends straight out.
         for task in notify_tasks:
             task.cancel()
+        # A second app in one process (the tests) must not ping this one's bus.
+        unwatch_alarms()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2943,6 +2953,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(panel_messages.router, prefix="/api")
     # The desk panel's alarms: the PWA's editor and the panel's own sync and switch.
     app.include_router(panel_alarms.router, prefix="/api")
+    app.include_router(alarms_api.router, prefix="/api")
     # Its settings from the PWA (0.0.21): asked for here, taken by the panel, reported back.
     app.include_router(panel_settings.router, prefix="/api")
     # The panel's half of the debug relay. Mounted with or without debug access: with it
