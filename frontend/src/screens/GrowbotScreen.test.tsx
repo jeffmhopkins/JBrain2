@@ -481,6 +481,33 @@ describe("GrowbotScreen launching", () => {
     expect(screen.queryByRole("region", { name: /^GrowBot — / })).toBeNull();
   });
 
+  it("hands the creature to the Android app, which opens it in this page's place", async () => {
+    localStorage.setItem(CERT_NOTED_KEY, "1");
+    const open = vi.fn();
+    window.__jbrainCreature = open;
+    try {
+      serve(UP, (path) =>
+        path === "/api/growbot/ticket"
+          ? json({
+              ticket: "t",
+              url: "https://growbot.example.com/open?ticket=t",
+            })
+          : null,
+      );
+      render(<GrowbotScreen />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Sprout" }));
+      fireEvent.click(screen.getByRole("button", { name: /On this phone, alone/ }));
+      await waitFor(() =>
+        expect(open).toHaveBeenCalledWith("https://growbot.example.com/open?ticket=t"),
+      );
+      expect(screen.queryByRole("region", { name: /^GrowBot — / })).toBeNull();
+      expect(screen.queryByRole("link", { name: /tap here to open it/ })).toBeNull();
+      expect(launchedHere()).toContain(SPROUT);
+    } finally {
+      window.__jbrainCreature = undefined;
+    }
+  });
+
   it("closes the view on the platform Back", async () => {
     localStorage.setItem(CERT_NOTED_KEY, "1");
     serve(UP, ticketRoute);
