@@ -71,6 +71,8 @@ SPOKEN_DIGITS: Final = 6
 #: Past this in size a result is said "about 1.18 times 10 to the 21": a longer string of
 #: digits is more than a listener can hold, and a rounded one read out in full sounds exact.
 _SAY_ABOUT: Final = Decimal(10**7)
+# A whole number reads out exactly up to the trillions; past that the digits are noise.
+_SAY_WHOLE: Final = Decimal(10**15)
 #: Below this a non-zero result is said the same way, not as a run of spoken zeros.
 _SAY_TINY: Final = Decimal("0.001")
 
@@ -177,7 +179,7 @@ async def _sum(expression: str) -> str | None:
     exact = rendered.exact
     if re.fullmatch(r"-?\d+", exact):
         whole = Decimal(exact)
-        return f"{int(exact):,}" if abs(whole) < _SAY_ABOUT else _about(whole)
+        return f"{int(exact):,}" if abs(whole) < _SAY_WHOLE else _about(whole)
     # `calculate` gives no decimal for a result that isn't real: sqrt(-4) is 2*I, no answer
     # to read out to someone who asked for a number.
     if rendered.decimal is None:
@@ -195,7 +197,8 @@ def _about(value: Decimal) -> str:
     mantissa = mantissa.rstrip("0").rstrip(".")
     exponent = int(power)
     said = f"minus {-exponent}" if exponent < 0 else str(exponent)
-    return f"about {mantissa} times 10 to the {said}"
+    sign = "minus " if mantissa.startswith("-") else ""
+    return f"about {sign}{mantissa.lstrip('-')} times 10 to the {said}"
 
 
 def _first_sentence(why: str) -> str:
@@ -264,6 +267,8 @@ async def fill(
         if _half_tag(said):
             out.failed.append("malformed")
             log.warning("agent.reply_fields_malformed", sentence=said[:200])
+            if reminded:
+                kept.append(f"I'll remind you {' and '.join(reminded)}.")
             continue
         kept.append(said)
     out.text = re.sub(r"[ \t]{2,}", " ", " ".join(s for s in kept if s.strip())).strip()

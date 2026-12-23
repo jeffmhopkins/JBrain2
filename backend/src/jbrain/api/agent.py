@@ -302,10 +302,17 @@ async def fill_reply_fields(
             return await set_reminder(cast(ReminderRepo, repo), arguments, ctx)
 
         setter = set_one
+    # Only the final round's tags act: the words said before a tool call are already spoken
+    # and stored as their round, so their tags just go.
+    final = acc.final_text()
+    if final and text.endswith(final):
+        prior = reply_fields.strip_tags(text[: len(text) - len(final)]).strip()
+    else:
+        prior, final = "", text
     filled = await reply_fields.fill(
-        text, tz=owner_tz, set_reminder=setter, owner_words=body.message
+        final, tz=owner_tz, set_reminder=setter, owner_words=body.message
     )
-    acc.refill(filled.text)
+    acc.refill(" ".join(p for p in (prior, filled.text) if p), final=filled.text)
     live.reminders_set = filled.reminders
     log.info(
         "agent.reply_fields",

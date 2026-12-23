@@ -80,3 +80,24 @@ async def test_the_next_turn_replays_the_filled_reply_not_the_tags() -> None:
     wire = acc.wire()
     assert wire is not None and wire["final"]["text"] == acc.answer_text
     assert "[[" not in wire["final"]["text"]
+
+
+@pytest.mark.asyncio
+async def test_words_said_before_a_tool_call_are_not_replayed_twice() -> None:
+    from jbrain.agent.transcript_accumulator import RoundRecord
+    from jbrain.llm import ToolCall
+
+    _repo, request, body, session, acc, live = _parts()
+    acc.answer[:] = ["Let me look. ", REPLY]
+    acc.record_round(
+        RoundRecord(
+            "Let me look. ", "", "m", calls=[ToolCall(id="c1", name="web_search", arguments={})]
+        )
+    )
+    acc.record_round(RoundRecord(REPLY, "", "m"))
+    await _fill(request, body, session, acc, live)
+    wire = acc.wire()
+    assert wire is not None
+    assert wire["final"]["text"].startswith("Okay, I'll remind you at ")
+    assert "Let me look" not in wire["final"]["text"]
+    assert acc.answer_text.startswith("Let me look. Okay, I'll remind you at ")

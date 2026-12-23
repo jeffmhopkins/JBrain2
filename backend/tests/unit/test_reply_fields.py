@@ -61,7 +61,11 @@ async def test_a_big_or_tiny_sum_is_said_about_and_never_fails() -> None:
     # A whole number past what a listener holds, and a rounded one that would sound exact.
     assert (await _fill("It's [[calc: 2**70]].")).text == "It's about 1.18 times 10 to the 21."
     assert (await _fill("It's [[calc: 10**20/3]].")).text == "It's about 3.33 times 10 to the 19."
-    assert (await _fill("It's [[calc: -(10**8)]].")).text == "It's about -1 times 10 to the 8."
+    assert (await _fill("It's [[calc: -(10**16)]].")).text == (
+        "It's about minus 1 times 10 to the 16."
+    )
+    # An exact whole answer, eight digits or fifteen, is said as it is.
+    assert (await _fill("It's [[calc: 12345678*2]].")).text == "It's 24,691,356."
     assert (await _fill("It's [[calc: 1/30000]].")).text == (
         "It's about 3.33 times 10 to the minus 5."
     )
@@ -82,6 +86,14 @@ async def test_a_half_tag_is_never_filed_or_said() -> None:
     assert (await _fill("Okay. [[remind 18:00 | x]] Done.")).text == "Okay."
     assert (await _fill("It's [[time]]. Stray ]] here.")).text == "It's 11 AM."
     assert strip_tags("Hi. Oops [[time") == "Hi."
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_set_in_a_half_tagged_sentence_is_still_said() -> None:
+    repo = FakeRepo()
+    said = await _fill("I'll remind you [[remind: in 5 min | tea]] and ]] oops.", repo)
+    assert len(repo.rows) == 1
+    assert said.text == "I'll remind you at 11:05 AM."
 
 
 @pytest.mark.asyncio
