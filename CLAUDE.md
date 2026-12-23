@@ -60,7 +60,7 @@ they disagree the code and docs here are fixed to match it.
     host step), say so plainly and treat the terminal dependency as a **gap to design
     out** — new operator features must be PWA- or debug-operable, never shell-only.
 11. **Verify with the checks CI runs, from the directory CI runs them in.** This repo
-    is five separately-configured packages (`backend`, `supervisor`, `jcode`, `jlaunch`,
+    is four separately-configured packages (`backend`, `supervisor`, `jlaunch`,
     `frontend`), each with its own toolchain config and its own CI job. `backend` is 100
     columns; every other Python package is ruff's default 88. **`deploy/sdr/` is LINTED
     by nothing but TYPECHECKED by `supervisor`'s pyright** (`supervisor/pyproject.toml`

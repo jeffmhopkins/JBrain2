@@ -22,12 +22,6 @@ fi
 if [ -f .env ] && grep -q '^TUNNEL_ENABLED=true' .env; then
   PROFILE+=(--profile tunnel)
 fi
-# The opt-in code-mode sandbox lives behind the `jcode` profile. Keep it in routine
-# commands when enabled so it is built, started, restarted, and rebuilt by `update`
-# alongside the rest of the stack — host parity with the PWA update path.
-if [ -f .env ] && grep -q '^JCODE_ENABLED=true' .env; then
-  PROFILE+=(--profile jcode)
-fi
 # The opt-in radio sidecar lives behind the `sdr` profile. The PWA update path sets
 # SDR_ENABLED=true when it sees a dongle on the bus, so this keeps the SSH path at
 # parity — the service is built, started and restarted with everything else.
@@ -54,7 +48,6 @@ Usage: jbrain <command>
   reset-owner-key  revoke the owner key and print a new one
   update           pull latest source, rebuild, migrate, restart
   enable-lan       set up LAN access (mDNS + jbrain.local alias) on this host
-  enable-jcode-preview [host]   serve jcode previews at <slug>-preview.<host> (host mode)
   enable-local-models [ids...]  provision + enable self-hosted local models
   strix-halo-host-setup [args]  one-time AMD Strix Halo host prep (kernel/udev)
   backup           run a backup now
@@ -93,16 +86,6 @@ case "${1:-}" in
     # JBRAIN_LAN_ADDR (jbrain.local). The Caddy HTTPS site is already on by
     # default in compose; this makes the name resolvable on the network.
     JBRAIN_INSTALL_DIR=/opt/jbrain2 bash /opt/jbrain2/src/deploy/lan-setup.sh
-    ;;
-  enable-jcode-preview)
-    shift
-    # Opt-in host-mode per-session web preview: write the .env keys (default base
-    # host = JBRAIN_DOMAIN; pass an apex explicitly for a subdomain deploy), then
-    # recreate the stack so the change is picked up — a .env edit isn't seen by
-    # `restart`. The Cloudflare wildcard published hostname is the one manual step
-    # the setup script prints; nothing is exposed until you add it.
-    sh /opt/jbrain2/src/deploy/jcode-preview-setup.sh /opt/jbrain2/.env "${1:-}"
-    docker compose "${PROFILE[@]}" up -d
     ;;
   enable-local-models)
     shift

@@ -32,7 +32,7 @@ dials out (no static IP or port-forwarding) — see `../runbooks/CLOUDFLARE_TUNN
 This is the core subset. Other always-on services (`searxng` + `reader` for the
 web tools, `wall` for the display, `tts-stt` for speech, among others) run stock
 too, and an **opt-in fleet** lives behind compose profiles — the on-box model
-services (`gufo`, `comfyui`), the coding sandbox (`jcode`), the
+services (`gufo`, `comfyui`), the
 phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
 
@@ -72,8 +72,8 @@ tests; the adapter has a fake implementation.
 React 18 + Vite + TypeScript PWA, **mobile-first**: a persistent home stream, a
 segmented **omnibox** (capture a note or talk to an agent), and a swipe-up **card
 launcher** for every other screen. `vite-plugin-pwa` (Workbox service worker),
-plain CSS, Biome + Vitest; `leaflet` for maps, `@xterm/xterm` for the jcode
-terminal, `katex` for chat math. Offline note capture via an IndexedDB outbox
+plain CSS, Biome + Vitest; `leaflet` for maps, `@xterm/xterm` for the Coder
+and Jobs terminals, `katex` for chat math. Offline note capture via an IndexedDB outbox
 that syncs on reconnect (idempotent on `client_id`). The api client is a single
 hand-written fetch wrapper (`frontend/src/api/client.ts`) — OpenAPI-generated
 types are a future step, not yet in place. The full screen inventory is in
@@ -88,7 +88,7 @@ over in its location wave (`../plans/ANDROID_APP_PLAN.md`) — see `SERVICES.md`
 
 - **`subjects`** — who/what data is *about* (me, Dad, Mom, tracked devices).
 - **`principals`** — who can *act*: the owner, device keys (phones, panels),
-  jcode share links, intake links, debug capability tokens and external-LLM keys.
+  intake links, debug capability tokens and external-LLM keys.
 - **`domains`** — information firewalls (`general`, `health`, `finance`,
   `location`, …). Every note, chunk, fact, entity, wiki article, and
   structured record carries a `domain_id`.
@@ -117,23 +117,20 @@ transitions are emitted owner-stamped, the device named in the payload.
 
 RLS protects rows, not the side effects around them (loading a model, spending an
 API key, writing a blob, reading a credential under an owner context), so the HTTP
-layer gates by principal kind as well. Only three kinds ever hold a session cookie —
-`owner` (login, which accepts the owner key alone),
-`jcode_share_link` and `intake_link` (their redeem routes) — and the cookie lookup
-admits no other. Owner surfaces are owner-only at the router (`owner_only`); a
+layer gates by principal kind as well. Only two kinds ever hold a session cookie —
+`owner` (login, which accepts the owner key alone) and
+`intake_link` (its redeem route) — and the cookie lookup
+admits no other (a leftover session of the retired `jcode_share_link` kind is refused). Owner surfaces are owner-only at the router (`owner_only`); a
 non-owner cookie reaches only the routes built for it (the
-intake stepper, its own jcode session). The route-matrix test
+intake stepper). The route-matrix test
 (`backend/tests/unit/test_route_auth_matrix.py`) presents every non-owner kind to
 every route and fails on any (route, kind) pair not on its allow-list.
 
-A WebSocket authenticates on its handshake, so the long-lived ones (the jcode and
+A WebSocket authenticates on its handshake, so the long-lived ones (the Coder and
 jlaunch terminals) also re-resolve their handshake session every
 ~30 s (`api/ws_reauth.py`), idle or not, without stamping `last_seen_at`, and close
 4401 once it is revoked or lapses (1011 if three checks in a row cannot be made; a single
 failed check, a DB blip, is retried on the next tick).
-Revoking a jcode share closes its
-open terminals at once and rotates the session's preview URL; the session's processes
-keep running, since the owner shares that shell.
 
 Phones and room panels are the same `device_key` kind; the device subject's `device_role`
 (migration 0211: `NULL` a phone, `jpet`/`display` a flashed panel) is what splits them, and the

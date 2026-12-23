@@ -179,11 +179,11 @@ WindowsLoader = Callable[[], Awaitable[Mapping[str, int]]]
 FractionLoader = Callable[[], Awaitable[float | None]]
 # The operator's keep-resident pins (catalog ids). See `LLM_LOCAL_KEEP_LOADED_KEY`.
 KeepLoadedLoader = Callable[[], Awaitable[set[str]]]
-# Reads the served-model names code mode has reserved the box for (empty when code mode is
-# off) — jcode's own executor + planner. While non-empty, `ensure_room` refuses to load any
-# model NOT in the set (unless it's already resident) — code mode owns the box, so nothing
+# Reads the served-model names a box reservation holds the box for (empty when none is held;
+# today only a render's, `RENDER_HOLD_NAME`). While non-empty, `ensure_room` refuses to load any
+# model NOT in the set (unless it's already resident) — the hold owns the box, so nothing
 # evicts its models and no contending big model co-loads past physical RAM. Read before every
-# load so toggling code mode takes effect with no restart; a read failure degrades to empty
+# load so a new hold takes effect with no restart; a read failure degrades to empty
 # (not held), never blocking a load on a housekeeping hiccup.
 HoldLoader = Callable[[], Awaitable[frozenset[str]]]
 # Notified with a served name when this coordinator drops that model's primed KV prefix
@@ -268,7 +268,7 @@ class ResidencyWiring:
     # The operator's keep-resident pins, read live. Absent -> nothing pinned, which ranks
     # victims purely by footprint, the behavior before pins existed.
     keep_loaded_loader: KeepLoadedLoader | None
-    # Code mode's box reservation: while held, ensure_room refuses to load any other
+    # A box reservation (a render's): while held, ensure_room refuses to load any other
     # non-resident model. Absent loader -> nothing held -> admit everything.
     hold_loader: HoldLoader | None
     # The operator's end-of-turn RESTORE switch. Absent -> on, the long-standing behavior.
@@ -371,9 +371,8 @@ class ResidencyCoordinator:
         self._free_ram_fraction = wiring.free_ram_fraction
         self._fraction_loader = wiring.fraction_loader
         self._keep_loaded_loader = wiring.keep_loaded_loader
-        # When code mode holds the box, this loads the reserved coder's served name ("" when
-        # code mode is off). While held, `ensure_room` refuses to load any other non-resident
-        # model, so nothing evicts the coder or co-loads a second large model past physical RAM.
+        # Reads the held names (empty when no reservation stands). While held, `ensure_room`
+        # refuses to load any other non-resident model past what the hold owns.
         self._hold_loader = wiring.hold_loader
         # The operator's end-of-turn RESTORE switch (Settings → LLM), read live so a flip
         # applies with no restart. Off means the box stops putting back what a displacement
@@ -413,7 +412,7 @@ class ResidencyCoordinator:
         #
         # Without this the keeper only notices a lost prime when it happens to OBSERVE the
         # model missing from `running()` on a tick. An evict and its end-of-turn restore that
-        # both land inside one 60s interval — an image render, a code-mode toggle — are
+        # both land inside one 60s interval — an image render, a hold — are
         # invisible to it: the memo stays set, the keeper reports settled, and the owner's next
         # jerv message pays the full cold prefill IN THE FOREGROUND. This hook is the missing
         # edge, and it is a callback rather than a direct call so residency keeps knowing
@@ -583,8 +582,8 @@ class ResidencyCoordinator:
         return frozenset()
 
     async def _held_names(self) -> frozenset[str]:
-        """The served-model names code mode has reserved the box for, or an empty set (not
-        held). Read per-load so toggling code mode applies immediately; any hiccup degrades to
+        """The served-model names a reservation holds the box for, or an empty set (not
+        held). Read per-load so a hold applies immediately; any hiccup degrades to
         empty — a housekeeping failure must never block a legitimate load (best-effort, like the
         rest of this coordinator)."""
         if self._hold_loader is None:
@@ -965,15 +964,14 @@ class ResidencyCoordinator:
         evict-only path (the client triggers the load), so single-process/cloud/test
         callers are unchanged."""
         await self._refuse_off_engine(served_model)
-        # Code-mode exclusivity: while the box is reserved for code mode, refuse to load ANY
-        # model outside its reserved set (jcode's executor + planner). A model already resident
-        # may keep serving (no new load, no memory pressure), but a NON-resident, non-reserved
-        # model is refused — so nothing evicts code mode's models and no second large model
-        # co-loads past physical RAM (the unified-memory OOM this guards). The reserved models
-        # are exempt (they must be able to (re)load). Checked before the box lock so a refused
+        # Box exclusivity: while a reservation holds the box, refuse to load ANY model outside
+        # its reserved set. A model already resident may keep serving (no new load, no memory
+        # pressure), but a NON-resident, non-reserved model is refused — so nothing evicts the
+        # hold's models and no second large model co-loads past physical RAM (the
+        # unified-memory OOM this guards). Checked before the box lock so a refused
         # load never contends for it.
         held = await self._held_names()
-        # A render's hold refuses every load, code mode's reserved models too: the box's room
+        # A render's hold refuses every load: the box's room
         # is the render's until it ends.
         if held and (served_model not in held or RENDER_HOLD_NAME in held):
             with contextlib.suppress(Exception):
@@ -986,8 +984,8 @@ class ResidencyCoordinator:
                     "It reloads on its own when the render ends."
                 )
             raise ResidencyError(
-                f"Code mode is holding the box for {sorted(held)}. Turn code mode off to run "
-                "other models (chat, vision, or background research)."
+                f"The box is held for {sorted(held)}; other models (chat, vision, or "
+                "background research) load once the hold ends."
             )
         if self._box_lock is None:
             await self._ensure_room_core(served_model)
@@ -1095,7 +1093,7 @@ class ResidencyCoordinator:
         `protect` (a model a live Coder session holds): on a pooled engine that model is
         jerv's and Coder's both, and the next `ensure_room` could never reload it beside a
         reservation nothing can evict. It refuses instead, naming what it would not evict.
-        It also refuses outright while code mode holds the box, and with no ledger wired —
+        It also refuses outright while a reservation holds the box, and with no ledger wired —
         the reservation IS a ledger row, so without one there is nothing to admit against."""
         if not self._enabled or self._ledger is None:
             raise ResidencyError("Coder needs the on-box model ledger, which is not wired here")
@@ -1105,7 +1103,7 @@ class ResidencyCoordinator:
             raise ResidencyError("A render you approved has the box; try when it ends")
         if held:
             raise ResidencyError(
-                f"jcode code mode is holding the box for {sorted(held)}; turn it off to run Coder"
+                f"The box is held for {sorted(held)}; try Coder when the hold ends"
             )
         active = await self._active_engine()
         sole = local_catalog.sole_model(active) if active is not None else None
@@ -1220,14 +1218,13 @@ class ResidencyCoordinator:
         ResidencyError (before evicting) when the model can't fit the box, so the caller
         refuses instead of crashing. Housekeeping hiccups are swallowed, like ensure_room.
 
-        The code-mode hold does NOT refuse here, where `ensure_room` refuses a chat turn
-        outright. That is deliberate and owner-decided (2026-08-22): the operator pressing Load
-        is the box's authority, so the load proceeds even if it costs code mode its reserved
-        model. What was wrong was the SILENCE — the coder vanished mid-session with a
-        `model_unload` reason that read like any routine eviction, and `free_room` records no
-        restore, so it did not come back either. A held victim now says so, in the vitals
-        reason AND in the log, so a broken code session is traceable to the load that broke it
-        instead of looking like the box misbehaving.
+        A hold does NOT refuse here, where `ensure_room` refuses a chat turn outright. That is
+        deliberate and owner-decided (2026-08-22): the operator pressing Load is the box's
+        authority, so the load proceeds even if it costs a hold its reserved model. What was
+        wrong was the SILENCE — a reserved model vanished with a `model_unload` reason that read
+        like any routine eviction, and `free_room` records no restore, so it did not come back
+        either. A held victim now says so, in the vitals reason AND in the log, so the loss is
+        traceable to the load that caused it.
 
         Whether some intents should refuse rather than warn (an `agent` or `scheduled` demand
         clearly should) is still W1 of docs/plans/LOCAL_MODEL_ACCESS_PLAN.md; this decides only
@@ -1248,8 +1245,8 @@ class ResidencyCoordinator:
         held = await self._held_names()
         for served in plan.victims:
             reason = (
-                f"to make room for {served_model}, which you loaded — this was code mode's "
-                f"reserved model, so that session has lost it and it will NOT be restored"
+                f"to make room for {served_model}, which you loaded — this was a held "
+                f"reserved model, so its hold has lost it and it will NOT be restored"
                 if served in held
                 else f"to make room for {served_model}, which you loaded"
             )
@@ -1265,8 +1262,8 @@ class ResidencyCoordinator:
                 self._prefix_lost(served)
                 if served in held:
                     # AFTER the unload, not before: the unload's LocalGatewayError is suppressed,
-                    # so warning up front would assert that code mode had lost a model that is in
-                    # fact still resident — sending the owner to debug a session that is fine.
+                    # so warning up front would assert that a hold had lost a model that is in
+                    # fact still resident.
                     log.warning(
                         "residency.evicted_held_model",
                         model=served,
@@ -1287,11 +1284,11 @@ class ResidencyCoordinator:
         if not auto and not self._owed & self._displaced:
             log.info("residency.restore_disabled", displaced=sorted(self._displaced))
             return
-        # While code mode holds the box, do NOT opportunistically reload displaced members — a
-        # restore load bypasses ensure_room's refusal, so this is where a stray model could
-        # slip in beside code mode's own. Skip; the members stay displaced and restore once the
-        # hold clears (jcode OFF clears the flag before it fires its own restore, so that path
-        # is unaffected).
+        # While a reservation holds the box, do NOT opportunistically reload displaced members —
+        # a restore load bypasses ensure_room's refusal, so this is where a stray model could
+        # slip in beside the hold's own. Skip; the members stay displaced and restore once the
+        # hold clears (a hold's owner clears the flag before it fires its own restore, so
+        # that path is unaffected).
         if await self._held_names():
             self._retry_owed()
             return
@@ -1351,10 +1348,10 @@ class ResidencyCoordinator:
 
     def _rearm_restore(self, delay_s: float | None = None) -> None:
         """Try again after a skip. Without this a skipped restore waits for the next END OF
-        TURN — `schedule_restore` fires from a finished agent turn and from code-mode power-off,
-        nowhere else — so a collision on the last turn of the evening leaves the box in its
-        displaced state until someone starts another conversation, possibly hours later. The
-        members are still in `_displaced`; all that is missing is an occasion."""
+        TURN — `schedule_restore` fires from a finished agent turn and nowhere else — so a
+        collision on the last turn of the evening leaves the box in its displaced state until
+        someone starts another conversation, possibly hours later. The members are still in
+        `_displaced`; all that is missing is an occasion."""
 
         async def _later() -> None:
             await asyncio.sleep(RESTORE_RETRY_S if delay_s is None else delay_s)

@@ -2,8 +2,9 @@
 every cookie-bearing HTTP request and WS handshake, the fail-closed WS Origin gate, and
 the `__Host-` session cookie with its silent migration from the legacy name.
 
-The attacker is a page on a sibling subdomain (a jcode preview), so the browser attaches
-the victim's cookies — even Strict ones — and only the request's metadata gives it away.
+The attacker is a page on a sibling subdomain (one the tunnel wildcard serves), so the
+browser attaches the victim's cookies — even Strict ones — and only the request's metadata
+gives it away.
 """
 
 import asyncio
@@ -282,7 +283,7 @@ def test_forged_ws_handshake_with_cookie_closes_before_accept(
     client: TestClient, repo: FakeAuthRepo, extra: dict[str, str]
 ) -> None:
     token = _owner_token(repo)
-    for path in ("/api/jlaunch/jobs/j1/terminal", "/api/jcode/sessions/abc/terminal"):
+    for path in ("/api/jlaunch/jobs/j1/terminal", "/api/coder/sessions/abc/pty"):
         with (
             pytest.raises(WebSocketDisconnect) as exc,
             client.websocket_connect(path, headers={**_cookie(token), **extra}),
@@ -294,13 +295,13 @@ def test_forged_ws_handshake_with_cookie_closes_before_accept(
 def test_same_origin_ws_with_cookie_reaches_the_route(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
-    # The owner's own terminal handshake gets through the guard and authenticates; code
-    # mode is off in this app, so the route answers 4404 (not the guard's 4403).
+    # The owner's own terminal handshake gets through the guard and authenticates; the
+    # sandbox "abc" is no Coder session, so the route answers 4404 (not the guard's 4403).
     token = _owner_token(repo)
     headers = {**_cookie(token), "sec-fetch-site": "same-origin", "origin": "http://testserver"}
     with (
         pytest.raises(WebSocketDisconnect) as exc,
-        client.websocket_connect("/api/jcode/sessions/abc/terminal", headers=headers),
+        client.websocket_connect("/api/coder/sessions/abc/pty", headers=headers),
     ):
         pass
     assert exc.value.code == 4404
@@ -394,16 +395,6 @@ def test_a_leftover_device_session_is_dead(secure_client: TestClient, repo: Fake
     assert _set_cookies(resp) == []
 
 
-def test_preview_traffic_is_not_judged_by_a_planted_session_cookie(
-    secure_client: TestClient,
-) -> None:
-    # The preview routes read no cookie and strip it; a parent-domain cookie planted by one
-    # preview must not 403 every preview load the PWA makes (a same-site navigation).
-    headers = {**_cookie("planted"), "sec-fetch-site": "same-site"}
-    resp = secure_client.get("/__jcode_preview/0123456789abcdef/index.html", headers=headers)
-    assert resp.status_code != 403
-
-
 def test_failed_auth_does_not_migrate(secure_client: TestClient) -> None:
     resp = secure_client.get("/api/auth/me", headers=_cookie("not-a-session"))
     assert resp.status_code == 401
@@ -416,7 +407,7 @@ def test_host_cookie_wins_over_a_tossed_legacy_cookie(
     # A sibling subdomain can plant a parent-domain `jbrain_session` (here, its own share
     # session); it must neither displace the owner's session nor trigger a migration.
     owner = _owner_token(repo)
-    planted = _share_token(repo, "jcode_share_link")
+    planted = _share_token(repo, "intake_link")
     resp = secure_client.get(
         "/api/auth/me", headers={"cookie": f"{_LEGACY}={planted}; {_HOST}={owner}"}
     )
@@ -435,8 +426,8 @@ def _share_token(repo: FakeAuthRepo, kind: str) -> str:
     return asyncio.run(go())
 
 
-@pytest.mark.parametrize("kind", ["jcode_share_link", "intake_link"])
-def test_share_and_intake_sessions_are_never_promoted(
+@pytest.mark.parametrize("kind", ["intake_link"])
+def test_intake_sessions_are_never_promoted(
     secure_client: TestClient, repo: FakeAuthRepo, kind: str
 ) -> None:
     # They are what an attacker can mint for themselves; promoting a tossed one to
@@ -563,7 +554,7 @@ def test_a_same_site_page_cannot_open_a_shell(repo: FakeAuthRepo) -> None:
             "origin": "https://x-preview.brain.example.com",
             "sec-fetch-site": "same-site",
         }
-        for path in ("/api/jcode/sessions/abc/terminal", "/api/jlaunch/jobs/abc/terminal"):
+        for path in ("/api/coder/sessions/abc/pty", "/api/jlaunch/jobs/abc/terminal"):
             with (
                 pytest.raises(WebSocketDisconnect) as exc,
                 c.websocket_connect(path, headers=headers),

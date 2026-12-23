@@ -1,6 +1,7 @@
 /build
 /app/build
 /spike/build
+/watch-spike/build
 .gradle
 local.properties
 *.iml

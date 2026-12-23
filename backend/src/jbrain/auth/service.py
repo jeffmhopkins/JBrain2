@@ -25,10 +25,6 @@ class PrincipalInfo:
     # Phase 7 device keys carry their device subject so a device session can pin
     # its row visibility to that subject (jbrain.db.session.device_context).
     subject_id: str = ""
-    # The single code-mode session a jcode_share_link is scoped to ("" for every
-    # other kind). The jcode access gate checks this against the route's session id
-    # so a share grant can never reach another session.
-    jcode_session_id: str = ""
     # When the credential lapses (None = never). Carried so the debug surface can tell
     # the token's holder how long it has left: a token that dies unannounced strands
     # whatever unattended work was leaning on it.
@@ -49,9 +45,6 @@ class CapabilityToken:
     # Set while the token is paused (reversible); None when active. A suspended
     # token fails auth but the owner can resume it.
     suspended_at: datetime | None = None
-    # Set only for jcode_share_link records: when the link was first claimed (single
-    # use). None = still claimable. Lets the owner's list show "used" vs "open".
-    redeemed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -76,10 +69,12 @@ class ExternalSession:
 DeviceClass = Literal["phone", "panel"]
 
 
-# The principal kinds a session cookie may belong to: the owner (login), a jcode share and an
-# intake link (their redeem routes). The cookie lookup admits no other kind, whatever is in
-# device_sessions: the retired family dashboard left device-key sessions there, now dead.
-SESSION_KINDS = ("owner", "jcode_share_link", "intake_link")
+# The principal kinds a session cookie may belong to: the owner (login) and an intake link (its
+# redeem route). The cookie lookup admits no other kind, whatever is in device_sessions: the
+# retired family dashboard left device-key sessions there, and the retired jcode share links
+# left theirs, all now dead. Those share-link principals are still unrevoked rows, so this
+# tuple is all that keeps them out: never add `jcode_share_link` back.
+SESSION_KINDS = ("owner", "intake_link")
 
 #: How long an owner session bound to an owner-tunnel phone lives without use. Sliding: each
 #: authenticated request stamps `last_seen_at`. The app's key also needs the phone unlocked,
@@ -133,22 +128,6 @@ class AuthRepo(Protocol):
     async def suspend_capability(self, capability_id: str) -> bool: ...
 
     async def resume_capability(self, capability_id: str) -> bool: ...
-
-    async def create_jcode_share(
-        self, key_hash: str, label: str, session_id: str, expires_at: datetime
-    ) -> CapabilityToken: ...
-
-    async def find_active_jcode_share_by_key_hash(self, key_hash: str) -> PrincipalInfo | None: ...
-
-    async def consume_jcode_share(self, key_hash: str) -> PrincipalInfo | None: ...
-
-    async def list_jcode_shares(self, session_id: str) -> list[CapabilityToken]: ...
-
-    async def list_all_jcode_shares(self) -> list[tuple[CapabilityToken, str]]: ...
-
-    async def jcode_share_session(self, share_id: str) -> str | None: ...
-
-    async def revoke_jcode_share(self, share_id: str, session_id: str) -> bool: ...
 
     async def create_external_llm(
         self, key_hash: str, label: str, expires_at: datetime | None
@@ -263,49 +242,6 @@ async def lapsed_capability_expiry(repo: AuthRepo, key: str) -> datetime | None:
     if not key:
         return None
     return await repo.find_lapsed_capability_expiry(keys.hash_token(key))
-
-
-async def mint_jcode_share(
-    repo: AuthRepo, session_id: str, label: str, ttl_hours: float
-) -> tuple[str, CapabilityToken]:
-    """Mint a jcode share link bound to ONE code-mode session; returns the secret
-    exactly once alongside its management record. Same shape as a debug capability
-    (256-bit key, SHA-256 hashed, time-boxed) but kind-tagged `jcode_share_link` and
-    scoped to ``session_id`` so it can never reach another session. The caller
-    validates the TTL (a non-positive box is meaningless)."""
-    key = keys.generate_capability_key()
-    expires_at = datetime.now(UTC) + timedelta(hours=ttl_hours)
-    record = await repo.create_jcode_share(keys.hash_token(key), label, session_id, expires_at)
-    return key, record
-
-
-async def validate_jcode_share(repo: AuthRepo, key: str) -> PrincipalInfo | None:
-    """Resolve a share-link secret to its principal — kind-filtered, revocation- and
-    expiry-enforced in SQL — WITHOUT minting a session. The redeem route uses this to
-    decide whether to issue a scoped cookie (it skips that when an owner session is
-    already present, so an owner opening their own link isn't downgraded). A revoked /
-    lapsed / wrong-kind / empty key returns None."""
-    if not key:
-        return None
-    return await repo.find_active_jcode_share_by_key_hash(keys.hash_token(key))
-
-
-async def redeem_jcode_share(repo: AuthRepo, key: str) -> tuple[str, str] | None:
-    """Exchange a share-link secret for ``(session_cookie_token, session_id)``, or None.
-
-    SINGLE USE: the secret is *consumed* atomically (`consume_jcode_share` stamps
-    ``redeemed_at`` in one conditional UPDATE) so the FIRST browser to open the link
-    wins and every later redemption — including a copy forwarded to someone else, or a
-    concurrent double-submit — gets None. The won principal is then bound a session cookie
-    that reaches ONLY this one session's operational routes, never an owner surface.
-    Consuming the link does not revoke the principal, so the bound cookie keeps
-    authenticating until the share's own expiry/revocation."""
-    principal = await repo.consume_jcode_share(keys.hash_token(key))
-    if principal is None:
-        return None
-    token = keys.generate_session_token()
-    await repo.create_session(principal.id, keys.hash_token(token), principal.label)
-    return token, principal.jcode_session_id
 
 
 async def rotate_owner_key(repo: AuthRepo) -> str:

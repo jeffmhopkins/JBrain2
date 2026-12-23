@@ -1627,11 +1627,9 @@ plus once more when it recovers. A rate limit is recorded but never announced. A
 stops both legs calling Tavily for an hour (a rate limit for a minute) so each search does not
 pay a doomed round trip; a rejected key is not cooled, because the next call after the owner
 fixes it in Settings should try it.
-The same SearXNG also backs the **jcode sandbox's `web-search` / `web-fetch`
-helpers**, bridged through the api (the sandbox is on the fenced `jcode_fenced` network and can't
-reach searxng directly) and gated per session by the owner's opt-in — the identical
-no-owner-data bound applies, since the sandbox holds none
-(`docs/plans/JCODE_GROK_INTERNET_PLAN.md`).
+The same SearXNG also backs a **Coder session's MCP `web_search` tool**, reached through the
+api rather than from the sandbox itself — the identical no-owner-data bound applies, since the
+sandbox holds none (`docs/plans/CODER_SESSIONS_PLAN.md`).
 A short in-process **repeat-search cache** (TTL, LRU-bounded, non-empty results only)
 sits in front of it so a fan's identical re-queries across children and runs
 don't re-hit those upstreams — the volume that gets the box's IP rate-limited (429/403). A

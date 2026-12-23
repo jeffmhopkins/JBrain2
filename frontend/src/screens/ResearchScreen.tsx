@@ -1145,7 +1145,7 @@ function ShareSheet({
   }
 
   // The freshly minted link (URL shown once); older links can only be revoked (their secret
-  // is unrecoverable, mirroring the jcode share).
+  // is unrecoverable, like every share link's).
   const others = (existing ?? []).filter((s) => s.id !== minted?.id);
 
   return (

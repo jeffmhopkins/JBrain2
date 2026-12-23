@@ -1,6 +1,6 @@
 # Location assistant — tool catalog (reference)
 
-> **Status:** Living · **Last verified:** 2026-07-03
+> **Status:** Living · **Last verified:** 2026-12-23
 
 Candidate AI-assistant tools, inline UI components, and automations for the Phase 7
 **location** domain, so the assistant can answer questions ("what was Jeff's battery
@@ -65,7 +65,7 @@ This is a **reference list** — only the ✅ items are slated to build now
 | 28 | Reminders-by-place | Proactive | 🟡 | conditional "not home by 10pm" → ⛔ yet |
 | 29 | Nightly/weekly digests | Proactive | ✅ | pull artifact, no push needed |
 | 30 | Went-dark / low-batt / flapping | Proactive | 🟡 | flapping → radius-correction Proposal |
-| 31 | App-open presence chip + tone | Proactive | ✅ | owner reads own location |
+| 31 | App-open presence chip + tone | Proactive | ✅ | assistant context only; the app-open toast was retired 2026-12-23 |
 | 32 | Arrival briefing | Proactive | 🟡 | pull-only; push variant gated |
 | 33 | `life_replay` | Wild | 🟡 | grounded; own-devices co-location only |
 | 34 | Predictive departure nudge | Wild | ⛔ yet | push channel + opt-in + Proposal |

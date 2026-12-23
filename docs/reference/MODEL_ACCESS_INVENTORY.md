@@ -4,6 +4,11 @@
 >
 > **Some rows cite code that is gone**, deleted after they were written:
 >
+> - jcode (`../plans/CODER_SESSIONS_PLAN.md` C5): `api/jcode.py`, `api/jcode_llm.py`,
+>   `api/jcode_preview.py`, `api/jcode_terminal.py`, `api/jcode_share.py`, `jbrain/jcode/`, the
+>   code-mode box hold, the `jcode-model` / `jcode-planner` settings routes, `jcode_url` /
+>   `jcode_enabled` / `jcode_gateway_token` / `jcode_planner_model`, and the jcode service,
+>   network and volume. `jcode_model` (External LLM's model) and the `jcode` slot role remain.
 > - whisper (`../plans/PARAKEET_STT_PLAN.md` R1): Gateway B, `whisper_url` / `whisper_*` settings,
 >   `WhisperCppClient`, `scripts/whisper-setup.sh`, `jbrain enable-whisper`, `whisper-models`, a
 >   llama-swap in `tts-stt`. Speech-to-text is Parakeet on the tts-stt server's :8801, CPU-only,

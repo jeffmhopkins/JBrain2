@@ -207,7 +207,7 @@ def test_other_ingresses_never_consult_the_phones(
 def test_ingress_header_from_a_non_proxy_peer_is_ignored(
     repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:
-    # A peer that is not Caddy (jcode, cloudflared straight at the api) cannot claim the
+    # A peer that is not Caddy (a sidecar, cloudflared straight at the api) cannot claim the
     # owner site: the guard does not engage, and a device key it sends is not believed.
     app = create_app(Settings(secure_cookies=False, database_url=_DB))
     with client_ip.pinned(proxy=(PROXY,)), TestClient(app, client=("172.18.0.9", 50000)) as c:
@@ -696,7 +696,7 @@ def _cookie_app(value: bytes) -> Any:
     ("path", "value", "status"),
     [
         ("/api/intake/redeem", b"jbrain_session=tok; Path=/", 403),
-        ("/api/jcode/share/redeem", b"__Host-jbrain_session=tok; Secure", 403),
+        ("/api/intake/redeem", b"__Host-jbrain_session=tok; Secure", 403),
         ("/api/owner-devices/session", b"jbrain_session=tok; Path=/", 200),
         # Signing out clears the cookie, which is never a session.
         ("/api/auth/logout", b'jbrain_session=""; Max-Age=0', 200),

@@ -154,7 +154,7 @@ and phase-aware (skips parts of the project that don't exist yet).
 
 ## Verifying a change — run what CI runs, from where CI runs it
 
-**This repo is five separately-configured packages, not one.** Each has its own
+**This repo is four separately-configured packages, not one.** Each has its own
 toolchain config and its own CI job with its own `working-directory`. Running `ruff` or
 `pyright` from the wrong directory silently checks the wrong thing — or nothing — and
 the failure surfaces in CI rather than locally.
@@ -163,7 +163,6 @@ the failure surfaces in CI rather than locally.
 |---|---|---|
 | `backend/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | **100** |
 | `supervisor/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | 88 (ruff default) |
-| `jcode/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | 88 (ruff default) |
 | `jlaunch/` | `ruff check .` · `ruff format --check .` · `pyright` · `pytest` | 88 (ruff default) |
 | `frontend/` | `npm run lint` · `npm run typecheck` · `npm run test` | — |
 

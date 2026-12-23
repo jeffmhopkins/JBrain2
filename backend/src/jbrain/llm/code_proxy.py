@@ -1,7 +1,6 @@
-"""The proxy core code mode's two model routes share (CODER_SESSIONS_PLAN §5 C3): the jcode
-sandbox's (`api/jcode_llm.py`) and a Coder session's (`coder/llm_route.py`). Here so C5 can
-delete jcode's thin layer without breaking Coder: the owner's per-engine level for a code
-role, and putting it on a request the way the adapter encodes a local call's.
+"""The proxy core of a Coder session's model route (`coder/llm_route.py`, CODER_SESSIONS_PLAN
+§5 C3): the owner's per-engine level for a code role, and putting it on a request the way the
+adapter encodes a local call's.
 """
 
 from __future__ import annotations

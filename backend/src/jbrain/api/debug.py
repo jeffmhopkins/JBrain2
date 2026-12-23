@@ -2346,37 +2346,6 @@ async def _active_engine(request: Request) -> llm_engine.Engine:
         return llm_engine.DEFAULT_ENGINE
 
 
-def _jcode_log_services(engine: llm_engine.Engine) -> tuple[str, ...]:
-    """The code-mode services, in the order most useful for debugging a turn: the control
-    server, then the model gateway — the ACTIVE engine's container (Gufo's)."""
-    return ("jcode", llm_engine.SERVICE[engine])
-
-
-@router.get("/jcode/logs", response_class=PlainTextResponse)
-async def jcode_logs(
-    request: Request,
-    settings: SettingsDep,
-    _p: DebugDep,
-    tail: Annotated[int, Query(ge=1, le=2000)] = 200,
-) -> PlainTextResponse:
-    """All code-mode logs in one pull — the control server and the model gateway, each
-    tailed and labeled. A not-running service is noted, not fatal, so this works
-    mid-bring-up. Saves round-trips when chasing a jcode turn failure."""
-    request.state.debug_detail = f"jcode-system (tail {tail})"
-    client = _supervisor(request)
-    headers = {"Authorization": f"Bearer {settings.supervisor_token}"}
-    sections: list[str] = []
-    for service in _jcode_log_services(await _active_engine(request)):
-        resp = await client.get(f"/logs/{service}", params={"tail": tail}, headers=headers)
-        if resp.status_code == 404:
-            body = "(service not running)"
-        else:
-            resp.raise_for_status()
-            body = resp.text
-        sections.append(f"===== {service} =====\n{body}")
-    return PlainTextResponse("\n\n".join(sections))
-
-
 # Which engine answered a gateway/upstream log read. Gufo carries the `local-llm` network
 # alias the gateway client reaches; this header names the engine a reader got.
 _ENGINE_HEADER = "X-JBrain-Engine"

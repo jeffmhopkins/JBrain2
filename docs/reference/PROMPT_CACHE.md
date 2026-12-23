@@ -103,7 +103,7 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   `gufo_cache.owner_quiet_s`, `warm_keeper.self_cache_prefix_primed`). Learned prefixes don't
   apply: they come from slot claims, which Gufo never takes.
   A new chat restores its persona's prefix from disk instead of re-reading it. The relays
-  (external, jcode, GrowBot) are forced off disk too (`cache_persist: false`).
+  (external, Coder, GrowBot) are forced off disk too (`cache_persist: false`).
 - **The owner's chats keep their sessions longest.** When a request needs room Gufo reclaims idle
   sessions' state; our patch 0010 adds `cache_sacrificial`, and every call made outside the
   owner's chats, games and Coder sessions (scheduled tasks, background jobs and their
@@ -367,7 +367,7 @@ over every slot.
 - **What still is not saved (scrub, 2026-12-12).** Note conversations (workshop role, by
   choice: their prompt holds the owner's standing instructions). Calls outside the agent task: ingest
   (~400-500-token prefixes, under the floor), the pet, titles and triage (small), wiki,
-  video summaries and guided intake (per-item prompts) and jcode (its own prompts). And
+  video summaries and guided intake (per-item prompts) and Coder (its own prompts). And
   conversation files only exist for the chat role: the RPG table's per-game GM and seat chats
   and the drill worlds run in the research and scheduled roles, so their saved prefix comes back
   but their history is re-read when their slot was reclaimed.

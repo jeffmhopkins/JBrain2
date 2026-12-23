@@ -232,7 +232,7 @@ _AWAY_BASE = re.compile(r"[A-Za-z0-9.-]+")
 
 def away_host(settings: Settings) -> str:
     """The creature's away-from-home name, `growbot.<base>` (deploy/proxy-preview-conf.sh), or
-    "" when the box has none. It rides the jcode previews' wildcard tunnel route, so it exists
+    "" when the box has none. It rides the box's wildcard tunnel route, so it exists
     exactly when the script renders them: a base host, in tunnel mode."""
     base = settings.jcode_preview_base_host.strip()
     tunnel = settings.site_addr.strip().startswith("http://")

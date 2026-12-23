@@ -10,8 +10,8 @@ RUN npm run build
 # the owner site's gate leans on Caddy's TLS behavior, so bump the two together.
 FROM caddy:2.10.2
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
-# Entrypoint renders the optional LAN site (JBRAIN_LAN_ADDR), host-preview wildcard
-# site (JBRAIN_JCODE_PREVIEW_BASE_HOST) and owner site (once its keys exist) before
+# Entrypoint renders the optional LAN site (JBRAIN_LAN_ADDR), tunnel wildcard
+# site (JBRAIN_JCODE_PREVIEW_BASE_HOST, GrowBot away) and owner site (once its keys exist) before
 # starting Caddy.
 COPY deploy/proxy-entrypoint.sh deploy/proxy-lan-conf.sh deploy/proxy-preview-conf.sh \
 	deploy/proxy-publish-ca.sh deploy/proxy-owner-conf.sh /usr/local/bin/

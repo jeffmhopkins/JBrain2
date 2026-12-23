@@ -1,6 +1,6 @@
 """The thin httpx client to the jlaunch control server (and a fake for tests).
 
-Mirrors ``JcodeClient``: a pinned base URL from config (never model-supplied), a bearer
+Mirrors the retired jcode client: a pinned base URL from config (never model-supplied), a bearer
 token, an injectable transport so tests need no network, and a clean ``JlaunchError``
 instead of a leaked stack trace. The control server lives on the internal ``jlaunch``
 network; this is the only place the api contacts it.

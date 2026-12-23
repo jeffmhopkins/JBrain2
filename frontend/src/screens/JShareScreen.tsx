@@ -77,7 +77,6 @@ const LINK_KIND: Record<SharedLinkKind, { title: string; where: string }> = {
   research: { title: "Research", where: "the Research library" },
   minecraft: { title: "Minecraft maps", where: "the map's share sheet" },
   jlaunch: { title: "Job results", where: "the jlaunch job" },
-  jcode: { title: "Code sessions", where: "the jcode session" },
   intake: { title: "Intake forms", where: "the intake links screen" },
 };
 const LINK_KINDS = Object.keys(LINK_KIND) as SharedLinkKind[];

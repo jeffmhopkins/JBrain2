@@ -1,6 +1,6 @@
 # JShare — publishing files at their own public links
 
-> **Status:** Living · **Last verified:** 2026-10-21
+> **Status:** Living · **Last verified:** 2026-12-23
 
 JShare is where the owner publishes a file for other people: a picture, a sound, a video,
 an HTML page, a zip holding a self-contained website, or any other file. Each upload gets
@@ -41,21 +41,19 @@ refcount yet.
 
 Below the files, JShare lists every other link the box has handed out that still lets someone
 in, one collapsible section per kind: **Chats**, **Research** (reports and folders),
-**Minecraft maps**, **Job results** (jlaunch), **Code sessions** (jcode) and **Intake forms**.
+**Minecraft maps**, **Job results** (jlaunch) and **Intake forms**.
 Each row says when it was made, how often it has been opened where that is counted, and when it
 ends if it does; **Revoke** takes it down at once (`DELETE /api/jshare/links/<kind>/<id>`).
 
 Those links are still made where they always were (the chat's share sheet, the Research
-library, the map, the jlaunch job, the jcode session, the intake links screen). JShare cannot
+library, the map, the jlaunch job, the intake links screen). JShare cannot
 show their URLs again: each of those features keeps only a hash of its token, so a link is
 shown once, when it is made. To share one again, make a new link there.
 
 A revoke here goes through the feature's own revoke (`jshare/links.py`), so it does exactly
-what one there does: a jcode revoke also closes the recipient's terminal and rotates the
-session's preview address, and an intake revoke ends any form a recipient is filling in. If one
+what one there does: an intake revoke ends any form a recipient is filling in. If one
 kind cannot be read, the screen says so rather than showing it as empty. The calendar feed and
-external coding-agent keys are not here: they are settings and keys, managed in Settings and in
-jcode.
+external coding-agent keys are not here: they are settings and keys, managed in Settings (Access → External LLM for the coding-agent keys).
 
 ## Who can do what
 

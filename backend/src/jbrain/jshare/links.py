@@ -1,7 +1,7 @@
 """Every live share link the box has handed out, in one list, and one way to revoke any of them.
 
 Each feature mints its own links into its own table (chats, research, Minecraft maps, jlaunch
-results, jcode sessions, intake), with its own mint sheet; this module only reads across them
+results, intake), with its own mint sheet; this module only reads across them
 and revokes through each feature's own revoke, so a revoke here does exactly what one in the
 feature's sheet does. JShare's own items are not here: the owner list already carries them.
 
@@ -11,7 +11,6 @@ so a link can be shown once, when it is made, and never again. Re-sharing means 
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 - a dataclass field type
 from typing import TYPE_CHECKING, Any
@@ -30,13 +29,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from jbrain.auth.service import AuthRepo
     from jbrain.intake.service import IntakeRepo
 
 log = structlog.get_logger()
 
 #: In the order the JShare screen lists them.
-KINDS = ("chat", "research", "minecraft", "jlaunch", "jcode", "intake")
+KINDS = ("chat", "research", "minecraft", "jlaunch", "intake")
 
 
 @dataclass(frozen=True)
@@ -47,7 +45,7 @@ class SharedLink:
     created_at: datetime
     expires_at: datetime | None
     last_viewed_at: datetime | None
-    #: None where the feature does not count opens (jcode).
+    #: None where the feature does not count opens.
     view_count: int | None
     #: A short fact about the link's state the title does not carry, or "".
     detail: str = ""
@@ -58,11 +56,7 @@ class Sources:
     """What the readers and revokers need, from `app.state`."""
 
     maker: async_sessionmaker[AsyncSession]
-    auth_repo: AuthRepo
     intake_repo: IntakeRepo
-    #: Revokes a jcode link the way its own route does (sockets, preview slug); see
-    #: `api/jcode_share.py:revoke_link`. Passed in so this module needs no FastAPI app.
-    revoke_jcode: Callable[[str, str], Awaitable[bool]]
 
 
 async def _rows(maker: async_sessionmaker[AsyncSession], ctx: SessionContext, sql: str) -> Any:
@@ -144,22 +138,6 @@ async def _jlaunch(src: Sources, ctx: SessionContext) -> list[SharedLink]:
     ]
 
 
-async def _jcode(src: Sources, _ctx: SessionContext) -> list[SharedLink]:
-    return [
-        SharedLink(
-            "jcode",
-            token.id,
-            token.label,
-            token.created_at,
-            token.expires_at,
-            token.last_used_at,
-            None,
-            "opened" if token.redeemed_at is not None else "not opened yet",
-        )
-        for token, _sid in await src.auth_repo.list_all_jcode_shares()
-    ]
-
-
 async def _intake(src: Sources, ctx: SessionContext) -> list[SharedLink]:
     out: list[SharedLink] = []
     for link in await src.intake_repo.list_links(ctx):
@@ -186,7 +164,6 @@ _READERS: dict[str, Callable[[Sources, SessionContext], Awaitable[list[SharedLin
     "research": _research,
     "minecraft": _minecraft,
     "jlaunch": _jlaunch,
-    "jcode": _jcode,
     "intake": _intake,
 }
 
@@ -217,14 +194,6 @@ async def revoke(src: Sources, ctx: SessionContext, kind: str, link_id: str) -> 
         return await mc_shares.revoke_share(src.maker, ctx, link_id)
     if kind == "jlaunch":
         return await jlaunch_shares.revoke_share(src.maker, ctx, link_id)
-    if kind == "jcode":
-        try:
-            # Canonical, so the socket registry (keyed by principal id) is hit.
-            link_id = str(uuid.UUID(link_id))
-        except ValueError:
-            return False
-        sid = await src.auth_repo.jcode_share_session(link_id)
-        return sid is not None and await src.revoke_jcode(sid, link_id)
     if kind == "intake":
         return await intake_service.revoke_intake_link(src.intake_repo, ctx, link_id)
     return False

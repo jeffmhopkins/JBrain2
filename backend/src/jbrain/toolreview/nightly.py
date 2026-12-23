@@ -290,7 +290,7 @@ class ToolReviewRunner:
         return model if provider == "local" else None
 
     async def _held(self, ctx: SessionContext) -> bool:
-        # jcode or a jmolt night holding the box: the worker claims no new job then, and a
+        # A render or a jmolt night holding the box: the worker claims no new job then, and a
         # job in hand steps aside at its next check rather than contend for the model.
         return bool(await self.settings_store.box_hold_names(ctx))
 

@@ -518,24 +518,6 @@ if ! grep -q '^SEARXNG_SECRET=' .env; then
   printf 'SEARXNG_SECRET=%s\n' "$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)" >> .env
 fi
 
-# Code mode (jcode): an opt-in, profile-gated coding sandbox. When the operator has
-# enabled it (a deliberate one-time scripts/jcode-setup.sh), fold it into the PWA
-# update so it is rebuilt, recreated, and kept current with NO CLI — and self-heal
-# its .env keys (mint the api<->jcode bearer + fail-closed defaults) so an update
-# never needs a jcode-setup.sh re-run. Compose maps these bare keys to the api
-# (JBRAIN_JCODE_*) and the sandbox (JCODE_*). Disabled => empty profile => the
-# sandbox stays absent on a stock stack. ..* requires a non-empty value (busybox BRE).
-JCODE_PROFILE=""
-if grep -q '^JCODE_ENABLED=true' .env; then
-  JCODE_PROFILE="--profile jcode"
-  if ! grep -q '^JCODE_TOKEN=..*' .env; then
-    echo "[update] minting JCODE_TOKEN (api<->jcode bearer)"
-    printf 'JCODE_TOKEN=%s\n' "$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)" >> .env
-  fi
-  grep -q '^JCODE_URL=' .env || printf 'JCODE_URL=%s\n' 'http://jcode:9100' >> .env
-  grep -q '^JCODE_MODEL=' .env || printf 'JCODE_MODEL=%s\n' 'qwen4-35b-a3b-q8e-gufo' >> .env
-  fi
-
 # Software-defined radio (sdr): opt-in and profile-gated, but enabled by DETECTING THE
 # DONGLE rather than by a flag the owner would have to set — they run this box from the
 # PWA with no terminal (CLAUDE.md #10), so "edit .env" is not an instruction they can
@@ -929,10 +911,10 @@ elif [ "$BASE_REFRESH" = off ]; then
 else
   echo "[update] base-image refresh due (every ${BASE_REFRESH_DAYS}d) — rebuilding on fresh bases"
   _now="$(date +%s)"
-  _refresh_svcs="$(docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE config \
+  _refresh_svcs="$(docker compose $TUNNEL_PROFILE $SDR_PROFILE config \
     --services 2>/dev/null | grep -v -x -e tts-stt || true)"
   if [ -n "$_refresh_svcs" ] \
-    && run_bounded "$BASE_REFRESH_TIMEOUT_S" docker compose $JCODE_PROFILE $TUNNEL_PROFILE \
+    && run_bounded "$BASE_REFRESH_TIMEOUT_S" docker compose $TUNNEL_PROFILE \
       $SDR_PROFILE build --pull $_refresh_svcs; then
     echo "$_now" > "$BASE_REFRESH_STATE" 2>/dev/null || true
     echo "[update] images rebuilt on fresh bases"
@@ -953,10 +935,10 @@ fi
 # Retried once after a pause: a package mirror caught mid-sync ("File has unexpected size …
 # Mirror sync in progress?") or a registry blip fails a build that passes a minute later, and
 # a failed build costs the owner a whole second update. A broken Dockerfile fails both times.
-if ! docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build; then
+if ! docker compose $TUNNEL_PROFILE $SDR_PROFILE build; then
   echo "[update] image build failed — retrying once in ${BUILD_RETRY_WAIT_S}s (a mirror or registry blip clears)"
   sleep "$BUILD_RETRY_WAIT_S"
-  docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build
+  docker compose $TUNNEL_PROFILE $SDR_PROFILE build
 fi
 
 # On-box image generation's image (Dockerfile.comfyui: kyuz0's image with a newer ComfyUI and its
@@ -1016,7 +998,7 @@ else
 fi
 
 echo "[update] restarting stack"
-docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d
+docker compose $TUNNEL_PROFILE $SDR_PROFILE up -d
 if [ -n "$OWNER_KEYS_MADE" ]; then
   echo "[update] restarting the proxy for the new owner-site certificate"
   docker compose restart proxy || echo "[update] WARNING: proxy restart failed"

@@ -3,7 +3,7 @@
 Postgres RLS protects the rows, not the side effects around them — loading a model,
 spending the Tavily key, writing a blob, reading the Gmail credential under an owner
 context. A route written against bare `PrincipalDep` admits ANY session cookie, so a
-family phone, a jcode share recipient or an intake-link stranger reached those side
+family phone, a share recipient or an intake-link stranger reached those side
 effects (docs/archive/SECURITY_REVIEW_FIXES_PLAN.md F3). This walks the whole app, with
 every conditional router mounted, and presents a session cookie of each non-owner kind
 to each route. A route must refuse it (HTTP 401/403, a WebSocket closed before accept)
@@ -31,7 +31,8 @@ from tests.unit.fakes import FakeAuthRepo, FakePrincipal, FakeSession
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
 
-# Every principal kind `app.principals.kind` admits (0107's CHECK) except the owner.
+# Every principal kind `app.principals.kind` admits (0107's CHECK) except the owner. A retired
+# jcode share link's leftover session must now be refused everywhere, /api/auth/me included.
 NON_OWNER_KINDS = (
     "device_key",
     "jcode_share_link",
@@ -40,12 +41,11 @@ NON_OWNER_KINDS = (
     "external_llm",
 )
 
-# Every path parameter is filled with this, and the share principal is scoped to it, so a
-# jcode share is presented to its OWN session's routes — the strongest case for the gate.
+# Every path parameter is filled with this.
 _PARAM = "1"
 
 _WS = "WS"
-_SESSION_HOLDERS = frozenset({"jcode_share_link", "intake_link"})
+_SESSION_HOLDERS = frozenset({"intake_link"})
 
 # (method, path) -> the non-owner kinds that route legitimately serves (the flow table in
 # the security plan). Anything absent here must refuse every non-owner cookie.
@@ -58,13 +58,6 @@ ALLOWED: dict[tuple[str, str], frozenset[str]] = {
     # The guided-intake stepper.
     ("POST", "/api/intake/chat"): frozenset({"intake_link"}),
     ("POST", "/api/intake/confirm"): frozenset({"intake_link"}),
-    # A jcode share recipient, on its own session only (test_jcode_share_routes pins that a
-    # share for another session is refused on these).
-    ("GET", "/api/jcode/sessions/{sid}"): frozenset({"jcode_share_link"}),
-    ("GET", "/api/jcode/sessions/{sid}/preview"): frozenset({"jcode_share_link"}),
-    ("POST", "/api/jcode/sessions/{sid}/preview"): frozenset({"jcode_share_link"}),
-    ("DELETE", "/api/jcode/sessions/{sid}/preview"): frozenset({"jcode_share_link"}),
-    (_WS, "/api/jcode/sessions/{sid}/terminal"): frozenset({"jcode_share_link"}),
 }
 
 # Routes that do not authenticate by the session cookie at all, so a cookie neither opens
@@ -84,7 +77,6 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/session"): "login: the owner key in the body is the credential",
     ("POST", "/api/pairing/redeem"): "pairing code in the body; rate-limited",
     ("POST", "/api/intake/redeem"): "intake secret in the body mints the intake cookie",
-    ("POST", "/api/jcode/share/redeem"): "share secret in the body mints the share cookie",
     ("POST", "/api/owner-devices/session"): "the guard-verified phone key is the credential",
     ("POST", "/api/locations/app/fixes"): "the guard-verified phone key is the credential",
     ("GET", "/api/locations/app/sharing"): "the guard-verified phone key is the credential",
@@ -112,11 +104,7 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("HEAD", "/s/{slug}/{path:path}"): "JShare: slug in path; Caddy strips cookies",
     ("POST", "/api/ext/llm/{sid}/v1/chat/completions"): "external-LLM bearer; reads no cookie",
     ("GET", "/api/ext/llm/{sid}/v1/models"): "external-LLM bearer; reads no cookie",
-    (_WS, "/__jcode_preview/{slug}"): "unguessable slug in path; cookies stripped",
-    (_WS, "/__jcode_preview/{slug}/{path:path}"): "unguessable slug in path; cookies stripped",
 }
-# The HTTP preview proxy answers every method; the slug is its credential.
-_PREVIEW_HTTP = ("/__jcode_preview/{slug}", "/__jcode_preview/{slug}/{path:path}")
 _FRAMEWORK = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
@@ -141,8 +129,6 @@ def _probes(app: FastAPI) -> list[Probe]:
     probes: list[Probe] = []
     for route in app.routes:
         if isinstance(route, APIRoute):
-            if route.path in _PREVIEW_HTTP:
-                continue
             probes.extend(Probe(m, route.path) for m in sorted(route.methods))
         elif isinstance(route, APIWebSocketRoute):
             probes.append(Probe(_WS, route.path))
@@ -170,7 +156,6 @@ def _session(repo: FakeAuthRepo, kind: str) -> str:
         key_hash=f"k-{kind}",
         label=kind,
         subject_id="subject-1" if kind == "device_key" else "",
-        jcode_session_id=_PARAM if kind == "jcode_share_link" else "",
     )
     repo.principals.append(principal)
     token = f"session-{kind}"
@@ -220,7 +205,7 @@ def test_allow_and_exempt_lists_name_real_routes(
     assert not set(ALLOWED) & set(COOKIE_EXEMPT)
 
 
-@pytest.mark.parametrize("kind", ["jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["intake_link"])
 def test_the_harness_cookies_really_authenticate(
     harness: tuple[FastAPI, TestClient, dict[str, str]], kind: str
 ) -> None:
@@ -247,32 +232,3 @@ def test_no_route_admits_a_non_owner_cookie_it_was_not_built_for(
             if outcome is not None:
                 leaks.append(f"{probe.method} {probe.path} [{kind}] -> {outcome}")
     assert not leaks, "non-owner cookies admitted:\n" + "\n".join(leaks)
-
-
-@pytest.mark.parametrize(
-    "probe",
-    [
-        Probe("GET", "/api/jcode/sessions/other"),
-        Probe("POST", "/api/jcode/sessions/other/preview"),
-        Probe("DELETE", "/api/jcode/sessions/other/preview"),
-    ],
-)
-def test_a_share_cookie_is_refused_on_another_sessions_routes(
-    harness: tuple[FastAPI, TestClient, dict[str, str]], probe: Probe
-) -> None:
-    # The allow-list grants a share its OWN session; the scope check does the rest.
-    _, client, tokens = harness
-    headers = {"cookie": f"{_COOKIE}={tokens['jcode_share_link']}"}
-    assert client.request(probe.method, probe.path, headers=headers).status_code == 403
-
-
-def test_a_share_cookie_cannot_open_another_sessions_terminal(
-    harness: tuple[FastAPI, TestClient, dict[str, str]],
-) -> None:
-    _, client, tokens = harness
-    headers = {"cookie": f"{_COOKIE}={tokens['jcode_share_link']}"}
-    with (
-        pytest.raises(WebSocketDisconnect),
-        client.websocket_connect("/api/jcode/sessions/other/terminal", headers=headers),
-    ):
-        pass

@@ -101,7 +101,7 @@ def internet_env(search: bool, egress: bool) -> dict[str, str]:
     shell helpers (SearXNG via the api bridge, no raw egress); ``JCODE_INTERNET_EGRESS``
     is the separate, riskier raw-outbound opt-in whose real enforcement depends on
     per-session containers, so today it only marks intent (see
-    docs/plans/JCODE_GROK_INTERNET_PLAN.md)."""
+    docs/archive/JCODE_GROK_INTERNET_PLAN.md)."""
     return {
         "JCODE_INTERNET_SEARCH": "1" if search else "",
         "JCODE_INTERNET_EGRESS": "1" if egress else "",

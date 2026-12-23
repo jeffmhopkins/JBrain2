@@ -18,7 +18,7 @@ export const SLOT_SERVES: ReadonlyMap<string, string> = new Map([
   ["ingest", "Note ingest and the analysis pipeline."],
   ["scheduled", "Workflow runs fired on a schedule."],
   ["research", "Deep research and the sub-agents it fans out."],
-  ["jcode", "jcode coding sessions."],
+  ["jcode", "Coder sessions and External LLM endpoints."],
   ["workshop", "Wiki writing, note edits and guided intake."],
   ["pet", "The kid pet."],
   ["small", "Short one-off prompts."],

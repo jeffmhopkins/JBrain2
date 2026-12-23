@@ -42,7 +42,6 @@ jobs:
       full: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
       backend: ${{ steps.f.outputs.backend }}
       supervisor: ${{ steps.f.outputs.supervisor }}
-      jcode: ${{ steps.f.outputs.jcode }}
       jlaunch: ${{ steps.f.outputs.jlaunch }}
       frontend: ${{ steps.f.outputs.frontend }}
       gufo: ${{ steps.f.outputs.gufo }}
@@ -238,9 +237,6 @@ jobs:
               - 'deploy/image-models-sync.sh'
               - 'deploy/gufo-music-service.sh'
               - 'deploy/jbrain'
-              - '.github/workflows/ci.yml'
-            jcode:
-              - 'jcode/**'
               - '.github/workflows/ci.yml'
             jlaunch:
               - 'jlaunch/**'
@@ -622,38 +618,8 @@ jobs:
           docker build -f deploy/Dockerfile.coder-egress -t jbrain2-coder-egress:ci .
           bash deploy/coder-egress/fence-check.sh jbrain2-coder-egress:ci
 
-  # The jcode control server (opt-in code mode) — a Python service tested like the
-  # supervisor: its unit tests run against fakes (no SDK, no model, no network), so
-  # CI needs no GPU/box. The box-only SDK + CLI live in jcode/Dockerfile.
-  jcode:
-    needs: changes
-    if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10  # ~30s observed
-    defaults:
-      run:
-        working-directory: jcode
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-          cache-dependency-glob: jcode/uv.lock
-      - run: uv sync --all-extras
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pyright
-      - run: uv run pytest
-      # The privilege drop (setuid, 0700 trees, git as the session uid, kill-by-uid, the
-      # token-free shell env, closed inherited fds) is only exercised as root; the runner
-      # isn't, so those tests skip above. Run them again under sudo so CI covers them.
-      - run: >-
-          sudo -E env "PATH=$PATH" "$(command -v uv)" run --no-sync pytest
-          tests/test_sandbox.py tests/test_workspace.py tests/test_terminal.py
-          tests/test_sessions.py -p no:cacheprovider
-
-  # The jlaunch control server (job launcher for long one-shot computations) — same
-  # shape as jcode: a Python service whose unit tests run against fakes and a trivial
+  # The jlaunch control server (job launcher for long one-shot computations) — a
+  # Python service whose unit tests run against fakes and a trivial
   # test spec (no real repo clone, no 10 h census, no network). The real box-only work
   # lives in jlaunch/Dockerfile.
   jlaunch:

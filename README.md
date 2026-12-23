@@ -96,8 +96,8 @@ to paper. Manage the stack with
 `jbrain status | restart | logs | update | backup | restore | reset-owner-key`;
 `jbrain update` pulls the latest main and rebuilds. Opt-in on-box features are
 one command each — `jbrain enable-local-models`,
-`enable-lan`, `enable-jcode-preview`, `strix-halo-host-setup` — with image
-generation and coding sandboxes enabled by their setup scripts under `scripts/`.
+`enable-lan`, `strix-halo-host-setup` — with image generation enabled by its setup
+script under `scripts/`.
 
 ## Development
 

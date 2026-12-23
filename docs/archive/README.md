@@ -105,7 +105,7 @@ runbooks' headers carried until December 2026.
 | `GROWBOT_UPSTREAM_CATCHUP_PLAN.md` | The creature app re-pinned to what growbot.dev serves (2026-12-21), each upstream change since our 11-12 pin taken, switched, neutralized or kept ours; dream pictures painted on the box by FLUX.2 [klein] 4B through the render core, never a cloud service, including the dreams the box dreams after a visit (migration 0345, in `0344_growbot_dream_pic.py`); a debug probe that times the painter; and the upstream watch extended to growbot.dev itself, off by default. |
 | `JPET_V3_PLAN.md` | JPet v3 (migrations 0126–0127): the wall becomes the pet's continuous real-time brain. W1 — the autonomy engine (constrained-randomness behavior + damped-spring fluid motion + always-on idle micro-motion), **drive meters ripped out**, **solid-wireframe** render, **2× room**. W2 — the living world: **ball physics** + **mouse click-to-play**, the **block-builder** (small solid bricks → varied statues, knocked down by the ball + rebuilt), detailed furniture + **TV** + **window** + **circadian** day/night + a **vacuum**. W3 — a **hybrid talk→action router** (keyword-first, LLM never 500s), **color-on-command** (rainbow cycling), and two activities: a **jump rope** and a **playable synth** (clickable pentatonic keys, WebAudio), plus the phone Control color palette + activity buttons. Backed by a 105-agent autonomy-design dossier. |
 
-## jcode
+## jcode (retired 2026-12 by `../plans/CODER_SESSIONS_PLAN.md` C5)
 | Item | What it is |
 |---|---|
 | `JCODE_PLAN.md` | jcode on-box code-mode sidecar. |
@@ -113,6 +113,8 @@ runbooks' headers carried until December 2026.
 | `JCODE_SESSION_TOOLS_PLAN.md` | Per-session PATH-shadowing tool shim. |
 | `JCODE_PREVIEW_HOST_PLAN.md` | Host-served per-session dev preview. |
 | `JCODE_CONTAINER_PER_SESSION_PLAN.md` | **Rejected** — per-session container (red-teamed non-viable). |
+| `JCODE_SESSION_ISOLATION_PLAN.md` | **Superseded** by `../plans/CODER_SESSIONS_PLAN.md` — per-session network namespace, parked after its P1 spike; Coder's per-session gVisor containers did it instead. |
+| `JCODE_GROK_INTERNET_PLAN.md` | **Superseded** by `../plans/CODER_SESSIONS_PLAN.md` — SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs (S1–S5 shipped); jcode, and the helpers with it, retired in Coder's C5 (2026-12). |
 
 ## jlaunch
 | Item | What it is |

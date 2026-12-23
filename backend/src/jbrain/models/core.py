@@ -68,14 +68,9 @@ class Principal(Base):
     # Set only for capability_token principals: a reversible pause. A suspended
     # token fails auth (like revoked) but the owner can clear this to resume it.
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Set only for jcode_share_link principals: the single code-mode session this
-    # grant is scoped to (the control-server session id — a hex token, NOT a UUID).
-    # NULL for every other kind. Redeem + every operational jcode route checks it.
+    # Written only by the retired jcode share links (CODER_SESSIONS_PLAN C5): nothing reads
+    # them now. Mapped while the columns exist, so the model matches the table.
     jcode_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Set only for jcode_share_link principals: stamped the first time the link is
-    # redeemed, making it single-use — once set, the secret can never mint another
-    # session, so the link binds to the one browser that claimed it. NULL = unredeemed
-    # (and NULL for every other kind).
     redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Cumulative usage for external_llm principals (0 for every other kind): input and
     # output tokens proxied to the on-box coder plus the request count, stamped by the

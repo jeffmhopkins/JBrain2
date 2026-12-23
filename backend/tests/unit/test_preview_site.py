@@ -1,9 +1,8 @@
-"""Opt-in host-mode jcode web preview, asserted on the deploy config. A stock deploy
-renders no preview site; setting JBRAIN_JCODE_PREVIEW_BASE_HOST makes the proxy add a
-wildcard *.<host> Caddy site that routes ONLY <slug>-preview.<host> to the api's
-/__jcode_preview/<slug> prefix (404ing every other subdomain). The site is rendered from
-the env at container start by deploy/proxy-preview-conf.sh, mirroring the LAN site.
-See docs/archive/JCODE_PREVIEW_HOST_PLAN.md."""
+"""The opt-in tunnel wildcard sites, asserted on the deploy config. A stock deploy renders
+none; setting JBRAIN_JCODE_PREVIEW_BASE_HOST makes the proxy add growbot.<host> and a
+catch-all *.<host> site that 404s every other subdomain. The retired jcode preview
+(docs/archive/JCODE_PREVIEW_HOST_PLAN.md) introduced the key; its own route is gone. The
+sites are rendered from the env at container start by deploy/proxy-preview-conf.sh."""
 
 import subprocess
 from pathlib import Path
@@ -19,33 +18,16 @@ _CONF = _DEPLOY / "proxy-preview-conf.sh"
 
 def test_proxy_gets_the_preview_base_host_from_the_shared_env() -> None:
     env = yaml.safe_load(_COMPOSE.read_text())["services"]["proxy"]["environment"]
-    # Shares the .env var with the api + jcode services; empty by default (off).
+    # Shares the .env var with the api; empty by default (off).
     assert env["JBRAIN_JCODE_PREVIEW_BASE_HOST"] == "${JCODE_PREVIEW_BASE_HOST:-}"
 
 
-def test_caddy_imports_the_preview_site_and_404s_the_prefix_on_the_app() -> None:
+def test_caddy_imports_the_wildcard_sites_and_names_no_jcode_route() -> None:
     caddyfile = _CADDYFILE.read_text()
-    # The optional preview site, from a glob that matches nothing when unrendered.
+    # The optional sites, from a glob that matches nothing when unrendered.
     assert "import /etc/caddy/preview/*.caddy" in caddyfile
-    # The internal preview prefix is refused on every app surface (public + LAN), so a
-    # sandbox dev app can only ever be served on its own <slug>-preview.<host> subdomain.
-    assert "handle /__jcode_preview* {" in caddyfile
-
-
-def test_app_sites_refuse_the_jcode_gateway_bridge() -> None:
-    # /api/jcode/llm/* is the jcode container's own bridge (it calls http://api:8000
-    # directly); its key is readable by every session, so the public and LAN sites must
-    # 404 it rather than proxy it to the api.
-    caddyfile = _CADDYFILE.read_text()
-    start = caddyfile.index("(app) {")
-    app = caddyfile[start : caddyfile.index("\n}\n", start)]
-    block = app[app.index("handle /api/jcode/llm* {") :]
-    assert block.split("}", 1)[0].split("{", 1)[1].strip() == "respond 404"
-    # The rest of /api/* is still proxied by the same snippet.
-    assert "handle /api/* {" in app
-    # Every app site imports the snippet, so the refusal covers them all.
-    assert "import app" in caddyfile
-    assert "import app" in (_DEPLOY / "proxy-lan-conf.sh").read_text()
+    # jcode's preview prefix and its gateway bridge are retired with it (C5).
+    assert "/__jcode_preview" not in caddyfile and "/api/jcode/llm" not in caddyfile
 
 
 def test_proxy_image_renders_the_preview_site() -> None:
@@ -67,15 +49,10 @@ def _run(conf_dir: Path, **env: str) -> None:
 def test_conf_renders_the_wildcard_site_when_base_host_set(tmp_path: Path) -> None:
     _run(tmp_path, JBRAIN_JCODE_PREVIEW_BASE_HOST="box.example")
     rendered = (tmp_path / "preview.caddy").read_text()
-    assert "http://*.box.example {" in rendered
-    # Matches only the slug-preview hosts, rewrites to the api's internal prefix.
-    assert "header_regexp Host ^([0-9a-f]+)-preview" in rendered
-    assert "rewrite * /__jcode_preview/{re.preview.1}{uri}" in rendered
-    assert "reverse_proxy api:8000" in rendered
-    # Caddy's peer, not a client-sent value, is what the api may read as the client.
-    assert "header_up X-Real-IP {remote_host}" in rendered
-    # Every other subdomain on the catch-all wildcard is refused.
-    assert "respond 404" in rendered
+    # Every subdomain but GrowBot's (its own, more specific site) is refused, and nothing
+    # reaches the api through the wildcard any more.
+    assert rendered == "http://*.box.example {\n\trespond 404\n}\n"
+    assert "http://growbot.box.example {" in (tmp_path / "growbot.caddy").read_text()
 
 
 def test_conf_renders_nothing_and_clears_stale_when_unset(tmp_path: Path) -> None:

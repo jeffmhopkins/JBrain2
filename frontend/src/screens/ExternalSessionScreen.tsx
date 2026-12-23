@@ -1,13 +1,13 @@
 // The external-LLM session screen: a token-gated public endpoint that exposes the
 // on-box coder to a remote OpenAI-compatible client (grok build). Shows the endpoint URL
 // + how to wire it, the secret (only right after minting — never recoverable), live
-// token-usage stats, an on/off toggle, and delete. Opened from the jcode launcher (a
-// new "External" session type).
+// token-usage stats, an on/off toggle, and delete. Opened from Settings → Access.
 
 import { useState } from "react";
 import { api } from "../api/client";
+import { useBackLayer } from "../backLayers";
 import { ChevronLeftIcon } from "../components/icons";
-import type { ExternalSession } from "../jcode/types";
+import type { ExternalSession } from "../externalLlm";
 
 function fmt(n: number): string {
   return n.toLocaleString();
@@ -26,9 +26,11 @@ export function ExternalSessionScreen({
   // The endpoint base URL the remote points OPENAI_BASE_URL at (append `/v1`).
   url: string;
   onClose: () => void;
-  // Called after a toggle/delete so the launcher's list refreshes.
+  // Called after a toggle/delete so the Settings list refreshes.
   onChanged: () => void;
 }) {
+  // It opens over Settings, so the phone's back gesture closes it rather than leaving Settings.
+  useBackLayer(onClose);
   const [enabled, setEnabled] = useState(session.enabled);
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);

@@ -166,11 +166,6 @@ from jbrain.api import (
     install,
     intake,
     internal_auth,
-    jcode,
-    jcode_llm,
-    jcode_preview,
-    jcode_share,
-    jcode_terminal,
     jlaunch,
     jlaunch_share,
     jlaunch_terminal,
@@ -354,7 +349,6 @@ from jbrain.image_gen.render import (
 )
 from jbrain.intake.repo import SqlIntakeRepo
 from jbrain.intake.sweep import intake_reaper_loop
-from jbrain.jcode import JcodeClient
 from jbrain.jcontrol.sidecar import JControlSidecar
 from jbrain.jlaunch import JlaunchClient
 from jbrain.jpanel.notice_service import NoticeService
@@ -945,18 +939,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.camera_stt = (
             SttClient(settings.stt_url, timeout=120.0) if settings.stt_url else None
         )
-        # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
-        # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
-        # guards) would otherwise leave it set with no code session running, wedging the box:
-        # residency would refuse every load and the worker would stay paused, while the launcher
-        # shows code mode OFF (it reads live service state, not the flag). Boot is a safe reset —
-        # no model is warm yet — so releasing here can only cost a re-toggle if a session really
-        # was live across the restart, never a permanent wedge. Best-effort; a DB hiccup here
-        # must not block startup (the reservation simply isn't cleared, no worse than today).
-        with suppress(Exception):
-            await settings_store.set_code_mode_hold_names(SYSTEM_CTX, [])
-        # Same reset for jmolt's night hold — a crash mid-night could otherwise leave the box
-        # reserved forever (the worker paused). Boot is safe: no night is in flight yet.
+        # Clear jmolt's stranded night hold at startup: a crash mid-night could otherwise leave
+        # the box reserved forever (the worker paused). Boot is safe: no night is in flight yet.
         with suppress(Exception):
             await settings_store.set_night_hold_names(SYSTEM_CTX, [])
         # And a render's: one in flight died with the process, so its language model must load.
@@ -1017,7 +1001,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # cold-loading it. Inert with local hosting off.
         #
         # The active on-box engine, one TTL-cached read shared by residency's admission gate
-        # and the jcode proxy so they agree on which gateway is running,
+        # and the Coder model route so they agree on which gateway is running,
         # and a live switch (the F2 debug route, the F3 switch) is seen without a restart.
         app.state.active_engine = engine_mod.ActiveEngine(
             lambda: settings_store.llm_local_engine_effective(SYSTEM_CTX)
@@ -1046,10 +1030,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # which no ranking by size could have got right. Read per load, identically
                 # wired in the worker.
                 keep_loaded_loader=lambda: settings_store.llm_local_keep_loaded(SYSTEM_CTX),
-                # Code-mode box reservation (jcode power ON writes it): while set, ensure_room
-                # refuses to load any model outside code mode's reserved set, so nothing evicts its
-                # models or co-loads past physical RAM. Read per load (SYSTEM_CTX), identically
-                # wired in the worker.
+                # The box reservation an owner-approved music render holds: while set,
+                # ensure_room refuses every load. Read per load (SYSTEM_CTX), identically wired
+                # in the worker.
                 hold_loader=lambda: settings_store.load_hold_names(SYSTEM_CTX),
                 # The operator's end-of-turn restore switch (Settings → LLM). Read per restore,
                 # so flipping it takes effect on the next turn with no restart.
@@ -1078,15 +1061,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 admission_gate=app.state.admission_gate.wait_open,
             ),
         )
-        # Serializes the jcode LLM proxy's model swaps (api.jcode_llm): one model loading/
-        # serving at a time on the box, so a live grok `/model` switch (or a parallel agent)
-        # cold-swaps instead of stacking two large models. Bound to this app's event loop.
+        # Serializes the code model route's swaps (coder.llm_route): one model loading/serving
+        # at a time on the box, so a parallel agent cold-swaps instead of stacking two large
+        # models. Bound to this app's event loop. Named for the jcode slot role it serves.
         app.state.jcode_llm_swap_lock = asyncio.Lock()
         # The same for the GrowBot creature's turns (api.growbot_llm), its own lock so a
         # robot's one-line reply never queues behind a long coding turn.
         app.state.growbot_llm_lock = asyncio.Lock()
         # The owner's per-engine reasoning levels, TTL-cached and shared by the router and the
-        # jcode proxy; the settings routes' writes invalidate it (jbrain.llm.engine_effort).
+        # Coder model route; the settings routes' writes invalidate it (jbrain.llm.engine_effort).
         app.state.engine_efforts = EngineEffortCache(
             lambda: settings_store.llm_engine_efforts(SYSTEM_CTX)
         )
@@ -1263,15 +1246,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         moltbook_write_handlers = build_moltbook_write_handlers(
             maker, settings_store, publish_now=_publish_row_now
         )
-        # Shared on app.state so the jcode search bridge (api.jcode_llm web_search /
-        # web_fetch) reaches the SAME cached instances jerv uses. The sandbox can't touch
-        # searxng directly (it's on `internal`, the sandbox on `jcode`), so this api — the
-        # one peer on both networks — is its only path (docs/plans/JCODE_GROK_INTERNET_PLAN.md).
+        # Shared on app.state so the Coder MCP route's web_search / web_fetch reach the SAME
+        # cached instances jerv uses; a sandbox never touches searxng directly.
         app.state.searxng = searxng
         app.state.web_fetcher = web_fetcher
         # The deterministic OCR sidecar client (docs/plans/RAPIDOCR_PLAN.md): shared on
-        # app.state so the ingest cross-validation, the jerv `ocr` tool, and the jcode `ocr`
-        # bridge all reach the one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
+        # app.state so the ingest cross-validation, and the jerv `ocr` tool reach the
+        # one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
         # The stems sidecar (YUE2_MUSIC_PLAN §6b): the song page's Stems tab and edit_music's
         # `remove` split a take through it.
@@ -1410,7 +1391,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # other_names), federal_register (agency debarments/enforcement). Base URLs pinned
         # from config, only a public name/term goes out; merged into the web handlers so it
         # rides the same `web` gate + sandboxed-web posture as web_search. Clients are shared
-        # on app.state so the jcode bridge (like searxng/web_fetcher) reaches one instance each.
+        # on app.state so every caller (like searxng/web_fetcher) reaches one instance each.
         app.state.courtlistener = CourtListenerClient(
             settings.courtlistener_url, settings.courtlistener_token
         )
@@ -1646,14 +1627,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 STT_MODEL,
                 max_bytes=settings.stt_max_bytes,
             )
-        # Code mode (docs/archive/JCODE_PLAN.md, Wave J2): the api proxies an owner's
-        # sandboxed coding session to the internal jcode control server. Wired only when
-        # configured — the owner-gated routes 404 otherwise (graceful degrade). The
-        # session is driven through its interactive terminal (a WS PTY); there is no
-        # turn/SSE surface.
-        app.state.jcode_client = (
-            JcodeClient(settings.jcode_url, settings.jcode_token) if settings.jcode_url else None
-        )
         # The job launcher (docs/archive/JLAUNCH_PLAN.md): the api proxies its control surface
         # and streams its artifact into the blob store at share time. None (empty url) =
         # fail-closed: the /jlaunch routes 404 and the launcher tile is hidden.
@@ -2999,17 +2972,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if tasks:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10.0)
-        # Any background coder-warm tasks (the explicit /jcode/model/warm): a warm sits inside
-        # gateway.load() up to ~120s, so cancel + drain it rather than leave a pending
-        # task to be destroyed at loop close.
-        warm_tasks = list(getattr(app.state, "jcode_warm_tasks", set()))
-        for wt in warm_tasks:
-            wt.cancel()
-        if warm_tasks:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    asyncio.gather(*warm_tasks, return_exceptions=True), timeout=5.0
-                )
         await app.state.supervisor_client.aclose()
         if image_gen_client is not None:
             await image_gen_client.aclose()
@@ -3220,10 +3182,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Guided-intake share links (docs/archive/GUIDED_INTAKE_PLAN.md). Owner management is
     # owner-gated; /intake/redeem is public (the secret is the credential).
     app.include_router(intake.router, prefix="/api")
-    # Code mode (docs/archive/JCODE_PLAN.md). Always mounted, but every route is
-    # owner-gated and 404s when jcode isn't configured (app.state.jcode_client is None).
-    app.include_router(jcode.router, prefix="/api")
-    app.include_router(jcode_llm.router, prefix="/api")
     # A Coder sandbox's model and MCP calls, through its gateway only (peer-checked to
     # `coder_core`, token-authed, and 404'd by Caddy from outside).
     app.include_router(coder_llm_route.router, prefix="/api")
@@ -3232,12 +3190,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(coder_routes.router, prefix="/api")
     app.include_router(coder_pty.router, prefix="/api")
     app.include_router(coder_vnc.router, prefix="/api")
-    app.include_router(jcode_share.router, prefix="/api")
-    app.include_router(jcode_terminal.router, prefix="/api")
-    # The host-mode web preview proxy (docs/archive/JCODE_PREVIEW_HOST_PLAN.md). NOT under /api:
-    # Caddy host-routes <slug>-preview.<host> to /__jcode_preview/{slug} on the preview
-    # subdomain only (the main site 404s it), and the unguessable slug is the auth.
-    app.include_router(jcode_preview.router)
     # The job launcher: owner REST proxy + run mirror + share mint, the owner terminal WS,
     # and the public results/download surface (no owner dep). All owner-gated except the
     # public jlaunch_share reads, which are token-in-path + rate-limited + noindex.

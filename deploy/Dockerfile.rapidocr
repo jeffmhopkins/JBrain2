@@ -1,6 +1,6 @@
 # The `rapidocr` sidecar: deterministic CPU OCR (PP-OCR via ONNX Runtime), the swap-free
 # counterpart to the VLM `vision.ocr` path. Cross-validates the model's text extraction and
-# backs the direct `ocr` tools (jerv + the jcode sandbox). Internal-only; the api is the
+# backs jerv's direct `ocr` tool. Internal-only; the api is the
 # sole caller. The engine lazy-loads on first call and idle-unloads (server.py), so an idle
 # box pays only the process baseline. docs/plans/RAPIDOCR_PLAN.md.
 FROM python:3.12-slim

@@ -58,7 +58,6 @@ def test_only_the_proxy_has_a_way_out_and_it_never_touches_internal() -> None:
     assert compose["services"]["egress"]["networks"] == [
         "browser",
         "fetchers",
-        "jcode_fenced",
         "browser_out",
     ]
 
@@ -243,10 +242,9 @@ def test_ci_runs_the_built_proxy_against_its_deny_matrix() -> None:
 _EGRESS = "http://egress:3128"
 
 
-def test_the_fetchers_and_code_mode_networks_have_no_gateway() -> None:
+def test_the_fetchers_network_has_no_gateway() -> None:
     networks = _compose()["networks"]
     assert networks["fetchers"]["internal"] is True
-    assert networks["jcode_fenced"]["internal"] is True
 
 
 def test_the_renderers_sit_only_on_fetchers_and_leave_through_the_proxy() -> None:
@@ -270,34 +268,17 @@ def test_the_reader_and_solver_browsers_are_pointed_at_the_proxy() -> None:
     assert services["byparr"]["environment"]["PROXY_SERVER"] == _EGRESS
 
 
-def test_code_mode_shares_its_network_with_only_the_api_and_the_proxy() -> None:
-    services = _compose()["services"]
-    assert services["jcode"]["networks"] == ["jcode_fenced"]
-    assert _members("jcode_fenced") == {"jcode", "api", "egress"}
-
-
 def test_no_model_server_is_reachable_from_a_sandbox_or_a_renderer() -> None:
     """N1: a session talking to llama-swap directly could load a cold model outside the
-    residency budget (a host freeze); its models come through the api's jcode proxy."""
+    residency budget (a host freeze); a Coder session's come through the api's model route."""
     compose = _compose()
-    fenced = {"jcode_fenced", "fetchers", "browser"}
+    fenced = {"fetchers", "browser"}
     for name in ("gufo", "comfyui", "tts-stt", "embed", "db", "supervisor"):
         nets = set(compose["services"][name].get("networks") or [])
         assert not fenced & nets, name
         assert "jcode" not in nets, name
-    # Nothing joins the retired `jcode` network, so it is dropped from the file.
-    assert "jcode" not in compose["networks"]
-
-
-def test_code_mode_goes_out_through_the_proxy_by_default() -> None:
-    env = _compose()["services"]["jcode"]["environment"]
-    for var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-        # The owner's JCODE_EGRESS_PROXY still wins; unset or empty means squid.
-        assert env[var] == "${JCODE_EGRESS_PROXY:-" + _EGRESS + "}", var
-    for var in ("NO_PROXY", "no_proxy"):
-        assert env[var] == "${JCODE_NO_PROXY:-api,localhost,127.0.0.1,::1}", var
-    assert "egress" in _compose()["services"]["jcode"]["depends_on"]
-    assert env["NODE_USE_ENV_PROXY"] == "1"
+    # jcode's networks are retired (CODER_SESSIONS_PLAN C5), so they are dropped from the file.
+    assert not {"jcode", "jcode_fenced"} & set(compose["networks"])
 
 
 def test_the_proxy_serves_https_and_http_on_the_standard_ports_only() -> None:

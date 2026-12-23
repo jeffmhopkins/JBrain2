@@ -166,7 +166,7 @@ async def test_settles_without_priming_when_agent_turn_is_a_cloud_route() -> Non
     assert r.converses == []
 
 
-async def test_leaves_the_box_alone_while_code_mode_holds_it() -> None:
+async def test_leaves_the_box_alone_while_a_hold_names_another_model() -> None:
     r = _FakeRouter("test-model")
     keeper = _keeper(router=r, gateway=_FakeGateway(), hold={"test-other"})
     assert await keeper.reconcile_once() is True
@@ -174,7 +174,7 @@ async def test_leaves_the_box_alone_while_code_mode_holds_it() -> None:
 
 
 async def test_leaves_the_box_alone_while_a_render_holds_it_even_for_its_own_model() -> None:
-    """Code mode reserving jerv's own model must not let it load beside a lent render."""
+    """A hold naming jerv's own model must not let it load beside a lent render."""
     r = _FakeRouter("test-model")
     keeper = _keeper(router=r, gateway=_FakeGateway(), hold={"test-model", "music-render"})
     assert await keeper.reconcile_once() is True

@@ -92,7 +92,7 @@ class _FakeSupervisor:
         # The last GET's headers and timeout, so a route's auth and patience are asserted.
         self.headers: dict = {}
         self.timeout: Any = None
-        # Service names (e.g. "jcode") whose /logs return 404 — a not-running peer.
+        # Service names (e.g. "gufo") whose /logs return 404 — a not-running peer.
         self.down: set[str] = set()
         # POSTs, kept apart from `calls` so a test can assert a route CAUSED something
         # rather than merely read it — the distinction the update trigger turns on.
@@ -1350,30 +1350,6 @@ def test_fetch_route_rejects_an_unknown_tier(debug_client: tuple[TestClient, str
     )
     assert resp.status_code == 400
     assert "unknown tier" in resp.json()["detail"]
-
-
-def test_jcode_logs_aggregates_the_system(debug_client: tuple[TestClient, str]) -> None:
-    # One pull returns the whole code-mode system — control server + gateway — labeled,
-    # so debugging a turn doesn't need separate round-trips.
-    client, key = debug_client
-    resp = client.get("/api/debug/jcode/logs", headers=_auth(key), params={"tail": 100})
-    assert resp.status_code == 200
-    for svc in ("jcode", "gufo"):
-        assert f"===== {svc} =====" in resp.text
-    assert "log line one" in resp.text
-    calls = [u for u, _ in _state(client).supervisor_client.calls]
-    assert calls == ["/logs/jcode", "/logs/gufo"]
-
-
-def test_jcode_logs_tolerates_a_not_running_service(debug_client: tuple[TestClient, str]) -> None:
-    # Mid-bring-up the control server may be down — its section reads "(service not running)"
-    # and the pull still succeeds with the others.
-    client, key = debug_client
-    _state(client).supervisor_client.down = {"jcode"}
-    resp = client.get("/api/debug/jcode/logs", headers=_auth(key))
-    assert resp.status_code == 200
-    assert "===== jcode =====\n(service not running)" in resp.text
-    assert "log line one" in resp.text  # the engine still came through
 
 
 def test_update_status_proxies_to_supervisor(debug_client: tuple[TestClient, str]) -> None:

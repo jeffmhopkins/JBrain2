@@ -59,7 +59,7 @@ async def test_logout_with_empty_token_is_noop() -> None:
     await service.logout(FakeAuthRepo(), "")
 
 
-@pytest.mark.parametrize("kind", ["device_key", "capability_token", "jcode_share_link"])
+@pytest.mark.parametrize("kind", ["device_key", "capability_token"])
 async def test_login_accepts_only_the_owner_key(kind: str) -> None:
     # The login form mints a session for the owner alone; another key hashed the same way
     # (a device key is) must not mint one for its own principal.
@@ -70,17 +70,20 @@ async def test_login_accepts_only_the_owner_key(kind: str) -> None:
     assert repo.sessions == []
 
 
-@pytest.mark.parametrize("kind", ["capability_token", "external_llm", "device_key"])
+@pytest.mark.parametrize(
+    "kind", ["capability_token", "external_llm", "device_key", "jcode_share_link"]
+)
 async def test_a_session_for_a_kind_that_never_holds_one_is_refused(kind: str) -> None:
-    # Such a session can only be left over from the old unfiltered login or the retired
-    # family dashboard; it must not keep authenticating now that nothing mints it.
+    # Such a session can only be left over from the old unfiltered login or the retired family
+    # dashboard or a retired jcode share link; it must not keep authenticating now that nothing
+    # mints it.
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "leftover")
     await repo.create_session(repo.principals[0].id, keys.hash_token("tok"), "old")
     assert await service.authenticate(repo, "tok", device=None) is None
 
 
-@pytest.mark.parametrize("kind", ["owner", "jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["owner", "intake_link"])
 async def test_the_session_holding_kinds_still_authenticate(kind: str) -> None:
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "holder")

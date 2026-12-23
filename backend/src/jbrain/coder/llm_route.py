@@ -1,7 +1,7 @@
 """`/api/coder/llm/v1`: a Coder sandbox's model calls, as its gateway forwards them
 (CODER_SESSIONS_PLAN §3 steps 5 and 8, C1 slice).
 
-It reuses the jcode proxy's core — `ensure_room` under the box-wide swap lock, the jcode
+It runs on the shared code-proxy core — `ensure_room` under the box-wide swap lock, the jcode
 slot role, the executor's engine effort — and differs where a hostile caller makes it:
 
 - **Admission happens before any response header.** The custom response's `__call__` runs

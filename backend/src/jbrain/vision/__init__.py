@@ -1,7 +1,7 @@
 """On-box vision service clients (docs/plans/RAPIDOCR_PLAN.md).
 
 The RapidOCR sidecar client — a deterministic CPU OCR engine that cross-validates the VLM
-text extraction and backs the direct `ocr` tools (jerv + the jcode sandbox).
+text extraction and backs the direct `ocr` tools (jerv's).
 """
 
 from jbrain.vision.rapidocr import (

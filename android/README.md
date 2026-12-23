@@ -51,6 +51,22 @@ CI leaves the build unsigned on the `android-latest` release. The box signs it o
 Settings → Devices; `Updater` passes a newer one to Android's installer. To sign one by hand the way the box does, with a
 throwaway key: `scripts/check-apk-signer.py`.
 
+## Watch test
+
+`watch-spike/` is a throwaway Wear OS app for `docs/plans/WATCH_APP_PLAN.md` wave 0, in two builds: build 1 carries
+build 2 and tries to install it on itself. The phone app carries build 1, and its **Watch test** screen (long-press the
+JBrain icon) finds the watch on the Wi-Fi, pairs with it over wireless debugging with the code the watch shows (Kadb),
+installs build 1, grants it the right to install its own updates and opens it. On the watch: update myself, time Wi-Fi,
+mic and speaker; then **Read the results** on the phone puts them in the trail the box reads (`GET /api/debug/phone-logs`).
+The phone keeps its debugging key in `noBackupFilesDir`, so the watch's Wireless debugging list shows one paired phone.
+
+Kadb pairs with SPAKE2 from `spake2-java` (GPL-3.0), which is only on JitPack; `settings.gradle.kts` lets that one
+module, and nothing else, come from there. Kadb also brings BouncyCastle, which puts about 3 MB on the phone app; the
+whole screen goes when the Add a watch walkthrough (wave 3) replaces it.
+
+The debugging key is a lasting shell on the watch. When the test is done, revoke it on the watch (Developer options →
+Revoke debugging authorizations) and turn Wireless debugging off.
+
 ## The owner CA
 
 `app/src/main/res/raw/owner_ca.pem` is the box's public owner certificate, read with `GET /api/debug/owner-ca`

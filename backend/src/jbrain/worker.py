@@ -277,9 +277,9 @@ async def process_one(
             await _finalize_run_step(maker, job.id, ok=False, toks=toks, logs=logs)
             await _after_exhaustion(maker, job, exhausted)
         except (ResidencyError, gpu_guard.GpuBudgetError) as exc:
-            # Code mode reserved the box mid-run: this job started before the run_loop pause
+            # A reservation took the box mid-run: this job started before the run_loop pause
             # engaged, and its model load was refused. DEFER (no attempt burned) so it simply
-            # waits for code mode to clear instead of exhausting its retry budget — the pause
+            # waits for the hold to clear instead of exhausting its retry budget — the pause
             # then keeps it un-claimed until the reservation lifts. The run step stays open (the
             # job isn't done), like a precondition defer.
             # GpuBudgetError joins it: a device refusal is the same answer as a residency
@@ -583,16 +583,16 @@ async def _run_jobs(
         if now - last_heartbeat >= HEARTBEAT_SECONDS:
             log.info("worker.heartbeat")
             last_heartbeat = now
-        # Code-mode box reservation: while jcode holds the box for the coder, PAUSE the
-        # background work that would load a model — the scheduler tick (which enqueues research
-        # like daily_news), the dispatcher, and the job claim below. Nothing then contends with
-        # the coder for unified memory (the OOM this guards; residency also refuses such a load
-        # as a backstop). Heartbeat + host-metrics keep running so the box stays observable
-        # through a code session; the paused work resumes the moment code mode toggles off.
+        # Box reservation: while a hold stands, PAUSE the background work that would load a
+        # model — the scheduler tick (which enqueues research like daily_news), the dispatcher,
+        # and the job claim below. Nothing then contends with the hold for unified memory (the
+        # OOM this guards; residency also refuses such a load as a backstop). Heartbeat +
+        # host-metrics keep running so the box stays observable; the paused work resumes the
+        # moment the hold lifts.
         held = False
         if settings is not None:
             with contextlib.suppress(Exception):
-                # Either box reservation — jcode power-on OR a jmolt night in flight — pauses the
+                # Either box reservation — a render OR a jmolt night in flight — pauses the
                 # background loop so nothing loads a competing local model into the shared box.
                 held = bool(await settings.box_hold_names(queue.SYSTEM_CTX))
             with contextlib.suppress(Exception):
@@ -664,8 +664,8 @@ async def _run_jobs(
                     retired_predicate_cards=retired_cards,
                     predicate_sync_jobs=predicate_syncs,
                 )
-            # Claim + run one job — UNLESS code mode holds the box (then no job runs, so nothing
-            # loads a model that would contend with the coder; the job waits in the queue).
+            # Claim + run one job — UNLESS a hold stands (then no job runs, so nothing loads a
+            # model that would contend with it; the job waits in the queue).
             if not held and await process_one(
                 maker, handlers, registry=registry, preconditions=preconditions
             ):
@@ -854,9 +854,9 @@ async def run() -> None:
             keep_loaded_loader=lambda: worker_settings_store.llm_local_keep_loaded(
                 queue.SYSTEM_CTX
             ),
-            # Code-mode box reservation: while jcode holds the box, a background job's model load
-            # is refused here too (belt-and-suspenders with the run_loop pause below), so it can
-            # never evict code mode's models or co-load past physical RAM.
+            # Box reservation: while a hold stands, a background job's model load is refused here
+            # too (belt-and-suspenders with the run_loop pause below), so it can never evict the
+            # hold's models or co-load past physical RAM.
             hold_loader=lambda: worker_settings_store.load_hold_names(queue.SYSTEM_CTX),
             # The operator's restore switch, read live — the SAME key the api's coordinator and
             # the WarmKeeper read. NOT reachable yet: `_auto_restore()` is consulted only inside

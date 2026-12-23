@@ -8,7 +8,6 @@ import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
-import { PresenceToast } from "./components/PresenceToast";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
@@ -38,7 +37,6 @@ import { type ComposeHandoff, HomeScreen } from "./screens/HomeScreen";
 import { ImageScreen } from "./screens/ImageScreen";
 import { IntakeLinksScreen } from "./screens/IntakeLinksScreen";
 import { JShareScreen } from "./screens/JShareScreen";
-import { JcodeScreen } from "./screens/JcodeScreen";
 import { JlaunchScreen } from "./screens/JlaunchScreen";
 import { JmoltScreen } from "./screens/JmoltScreen";
 import { JpanelScreen } from "./screens/JpanelScreen";
@@ -108,7 +106,6 @@ type Card =
   | "drills"
   | "rpg"
   | "endpoints"
-  | "jcode"
   | "coder"
   | "jlaunch"
   | "jmolt"
@@ -116,7 +113,7 @@ type Card =
   | "jshare"
   | "vitals";
 
-// Automations, Tasks, Image, Radio and jcode bring their own full-screen overlay (own
+// Automations, Tasks, Image, Radio and Coder bring their own full-screen overlay (own
 // back bar + slide-in), so they render outside the shared subscreen TopBar wrapper —
 // hence no entry here. Every Card that uses the wrapper needs a title.
 const SCREEN_TITLES: Record<
@@ -127,7 +124,6 @@ const SCREEN_TITLES: Record<
     | "image"
     | "music"
     | "radio"
-    | "jcode"
     | "coder"
     | "jlaunch"
     | "petcontrol"
@@ -172,7 +168,6 @@ const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
   "image",
   "music",
   "radio",
-  "jcode",
   "coder",
   "jlaunch",
   "petcontrol",
@@ -825,7 +820,6 @@ export function App() {
         card !== "petcontrol" &&
         card !== "jpanel" &&
         card !== "endpoints" &&
-        card !== "jcode" &&
         card !== "coder" &&
         card !== "jlaunch" && (
           <div className={`subscreen${cardClosing ? " subscreen-closing" : ""}`}>
@@ -1002,9 +996,6 @@ export function App() {
         />
       )}
 
-      {/* Code mode (jcode) is a self-contained full-screen overlay (its own back
-          bar + internal list↔session navigation), like Tasks/Automations. */}
-      {card === "jcode" && <JcodeScreen onClose={climbFromCard} />}
       {card === "coder" && (
         <CoderScreen
           onClose={climbFromCard}
@@ -1132,12 +1123,6 @@ export function App() {
           onRemoveAttachment={removeAttachmentFrom}
         />
       )}
-
-      {/* L7b: the app-open presence toast — the owner's own latest place, freshness-
-          honest (teal fresh / amber "last known"), self-dismissing. Keyed on the
-          principal so it raises once per app-open; "open" jumps to the Location
-          surface. Absent when there's no usable fix (the toast renders nothing). */}
-      <PresenceToast key={session.principal.principal_id} onOpen={() => openCard("location")} />
 
       {isOwner ? <CastFloat /> : null}
     </div>

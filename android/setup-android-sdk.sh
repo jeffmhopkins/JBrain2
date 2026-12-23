@@ -22,7 +22,8 @@ fi
 
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 log "accepting licenses + installing platform-37 / build-tools / platform-tools"
-yes | sdkmanager --licenses >/dev/null
+# `yes` dies of SIGPIPE once sdkmanager stops reading, which pipefail would call a failure.
+yes 2>/dev/null | sdkmanager --licenses >/dev/null || true
 sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
 
 log "done. Build with:"

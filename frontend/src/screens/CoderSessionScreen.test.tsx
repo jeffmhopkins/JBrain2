@@ -7,7 +7,7 @@ import { stubFullBrainDeps } from "../test/agentStubs";
 import { CoderSessionScreen, SESSION_POLL_MS } from "./CoderSessionScreen";
 
 // xterm draws on a canvas jsdom does not have; a stand-in lets the terminal pane mount and
-// dial its socket. The byte and resize wiring is unit-tested in jcode/terminal.test.ts.
+// dial its socket. The byte and resize wiring is unit-tested in terminal/terminal.test.ts.
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     loadAddon() {}

@@ -301,6 +301,11 @@ def _gufo_cache_ram_gb(m: Mapping[str, object]) -> float:
 
 
 _GUFO_MAX_REQUEST_BYTES = 128 * 1024 * 1024
+# Requests let through at once, by llama-swap and by Gufo's HTTP server. Unset, llama-swap
+# answers 429 past 10 (measured 2026-12-23) and Gufo 503 past 16 connections, status reads
+# included in both, so a fourteen-session engine never filled. At 64 the limit that applies is
+# the scheduler's own: its sessions plus the queue (`--max-pending`, 16 by default).
+_GUFO_MAX_REQUESTS = 64
 
 
 # Gufo's disk prompt cache, on the `gufo_cache` volume beside its weight-digest cache: the one
@@ -352,6 +357,7 @@ def _render_gufo(
         # Gufo's default body cap is far below a 1M-token prompt (4-5 MB of text) plus inline
         # images; G1's probe serves at 128 MiB, so the engine does too.
         cmd = ["gufo", "serve", "--host", "127.0.0.1", "--port", str(port)]
+        cmd += ["--max-connections", str(_GUFO_MAX_REQUESTS)]
         cmd += ["--max-request-bytes", str(_GUFO_MAX_REQUEST_BYTES), "llm"]
         cmd += ["--model", files["model"]]
         if "ngram" in files:
@@ -394,6 +400,7 @@ def _render_gufo(
         lines.append(f"  {m['served_model']}:")
         lines.append(f"    proxy: http://127.0.0.1:{port}")
         lines.append("    checkEndpoint: /ready")
+        lines.append(f"    concurrencyLimit: {_GUFO_MAX_REQUESTS}")
         lines.append("    cmd: >")
         lines.append("      " + " ".join(cmd))
     return "\n".join(lines) + "\n"

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatShareUrl } from "./agent/chatShare";
 import { api } from "./api/client";
 import { intakeShareUrl } from "./intake/share";
-import { shareUrl } from "./jcode/share";
 import { jlaunchShareUrl } from "./jlaunch/share";
 import { mcShareUrl } from "./minecraftMapSource";
 import { loadPublicOrigin, publicOrigin, setPublicOrigin } from "./publicOrigin";
@@ -61,7 +60,6 @@ describe("publicOrigin", () => {
   it("is where every share link starts", () => {
     setPublicOrigin("https://brain.example.com");
     const base = "https://brain.example.com";
-    expect(shareUrl("abc", "t0k")).toBe(`${base}/jcode/s/abc#t=t0k`);
     expect(researchShareUrl("r1")).toBe(`${base}/share/r1`);
     expect(chatShareUrl("c1")).toBe(`${base}/chat/s/c1`);
     expect(mcShareUrl("m1")).toBe(`${base}/mc/s/m1`);

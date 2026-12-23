@@ -68,4 +68,32 @@
     <string name="location_off">Location sharing is off</string>
     <string name="location_pause">Pause for an hour</string>
     <string name="location_resume">Resume</string>
+    <!-- Watch test (watch/WatchSetupActivity.kt, docs/plans/WATCH_APP_PLAN.md wave 0). -->
+    <string name="watch_shortcut">Watch test</string>
+    <string name="watch_title">Set up the watch test</string>
+    <string name="watch_intro">This puts a small test app on your Pixel Watch and checks three things: whether the watch can install its own updates, how fast its Wi-Fi comes up, and how its mic and speaker sound. Keep the watch and this phone on the same Wi-Fi.</string>
+    <string name="watch_step_1">1. On the watch, open Settings, then System, About, Versions, and tap Build number seven times until it says you are a developer.</string>
+    <string name="watch_step_2">2. Go back to Settings, open Developer options, and turn on ADB debugging, then Wireless debugging. Allow it on this network if the watch asks.</string>
+    <string name="watch_step_3">3. In Wireless debugging, tap Pair new device. The watch shows a six-digit code. Type it here and tap Pair. This phone finds the watch by itself; if a box below stays empty, type the address the watch shows.</string>
+    <string name="watch_step_4">4. On the watch, close Pair new device but leave Wireless debugging open. Tap Install here. The test app opens on the watch.</string>
+    <string name="watch_step_5">5. On the watch, tap each test in turn: Update myself to build 2 (then Install when the watch asks), Time Wi-Fi, and Mic and speaker. Then tap Read the results here. They go to the box too, so you can turn Wireless debugging off after.</string>
+    <string name="watch_code">Six-digit code</string>
+    <string name="watch_pair_at">Pairing address, like 192.168.1.20:37155</string>
+    <string name="watch_connect_at">Watch address, like 192.168.1.20:41233</string>
+    <string name="watch_pair">Pair</string>
+    <string name="watch_install">Install</string>
+    <string name="watch_read">Read the results</string>
+    <string name="watch_looking">Looking for the watch on this Wi-Fi…</string>
+    <string name="watch_found">Found the watch.</string>
+    <string name="watch_no_local">This phone needs the nearby-devices permission to find the watch. You can still type its address.</string>
+    <string name="watch_bad_address">That address doesn\'t look right. It is numbers, a colon, then the port, as the watch shows it.</string>
+    <string name="watch_bad_code">The code is the six digits under Pair new device.</string>
+    <string name="watch_pairing">Pairing…</string>
+    <string name="watch_paired">Paired. Now go to step 4.</string>
+    <string name="watch_pair_failed">Pairing didn\'t work: %1$s. The code lasts only while Pair new device is open; open it again and use the new code.</string>
+    <string name="watch_installing">Installing on the watch…</string>
+    <string name="watch_installed">Installed. The test app is open on the watch.</string>
+    <string name="watch_install_failed">Installing didn\'t work: %1$s. Check Wireless debugging is still on, and the watch address is the one on its Wireless debugging screen (not the pairing one).</string>
+    <string name="watch_no_results">No results yet. Run the tests on the watch first.</string>
+    <string name="watch_read_failed">Couldn\'t read the results: %1$s</string>
 </resources>
