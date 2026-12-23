@@ -54,7 +54,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
         // reads the engine's effective level, else what its model does with none sent.
         const engine = Object.values(s.engine_efforts ?? {}).find((e) => e.active);
         const turnSpec = s.tasks?.find((t) => t.id === "agent.turn")?.effective_spec;
-        const onEngine = !turnSpec || turnSpec.startsWith("local:");
+        const onEngine = turnSpec?.startsWith("local:") ?? false;
         if (engine && onEngine) {
           setRouteReasons(engine.levels.length > 0);
           if (engine.levels.length > 0) setLevels(engine.levels);

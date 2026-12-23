@@ -85,7 +85,7 @@ describe("ConversationModel", () => {
           {
             id: "agent.turn",
             reasoning_effort: "medium",
-            ...(spec === undefined ? {} : { effective_spec: spec }),
+            effective_spec: spec ?? "local:qwen4-35b-a3b-q8e-gufo",
           },
         ],
         reasoning_default: "low",

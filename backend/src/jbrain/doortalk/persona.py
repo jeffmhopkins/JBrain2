@@ -69,6 +69,7 @@ class Completer(Protocol):
         user_text: str,
         json_schema: dict[str, Any] | None = None,
         max_tokens: int = ...,
+        effort_override: str | None = None,
     ) -> Any: ...
 
 
@@ -126,6 +127,9 @@ async def door_reply(router: Completer, lines: Sequence[Line], *, ref: str) -> D
             user_text=render(lines),
             json_schema=SCHEMA,
             max_tokens=_MAX_TOKENS,
+            # A visitor waits at the camera for one line of JSON, which needs no thought; at
+            # the engine's one level a trace would fill the cap and every reply be the fallback.
+            effort_override="none",
         )
     text = getattr(result, "text", "") or ""
     reply = parse_reply(text)

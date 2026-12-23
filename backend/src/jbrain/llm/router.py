@@ -962,10 +962,10 @@ class LlmRouter:
         drops the effort param the resolved route would have carried.
 
         Effort precedence, lowest first: the task's bucket default, a stored Standard
-        effort, then — only when the route lands on a non-Standard engine's model after the
-        remap — the owner's per-engine level for the task, else its tier
-        (`_engine_effort`). A per-call `effort_override` is applied by the callers on top of
-        all of these (`converse`, `converse_stream`, `effective_reasoning_effort`)."""
+        effort, then — when the route lands on the engine's model after the remap and that model
+        has levels — the engine's one level, which replaces both (`_engine_effort`). A per-call
+        `effort_override` is applied by the callers on top of all of these (`converse`,
+        `converse_stream`, `effective_reasoning_effort`)."""
         provider, model = self._resolve(task, strength)
         # The task's bucket default (high/low deviations only) unless a stored
         # override replaces it below — so a fresh box runs at the right effort.
@@ -2007,8 +2007,8 @@ def build_router(
     `admission_gate` the engine switch's drain (jbrain.llm.drain); both production callers
     pass the same instances their residency coordinator reads.
 
-    `engine_efforts_loader` (an `engine_effort.EngineEffortCache`'s `get`) applies the owner's
-    per-engine reasoning levels to calls that run on Flash-Next; without it they keep their
+    `engine_efforts_loader` (an `engine_effort.EngineEffortCache`'s `get`) gives every call that
+    runs on the engine its one level (`engine_effort.level_on`); without it they keep their
     Standard effort."""
     extra: dict[str, Any] = {"transport": transport}
     if sleep is not None:
