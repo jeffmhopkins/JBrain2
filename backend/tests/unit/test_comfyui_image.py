@@ -59,7 +59,7 @@ def test_the_build_refuses_a_comfyui_that_does_not_start_with_its_nodes() -> Non
     text = _DOCKERFILE.read_text()
     assert "python main.py --cpu --quick-test-for-ci" in text
     assert "grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log" in text
-    assert "! grep 'IMPORT FAILED' /tmp/boot.log" in text
+    assert "! grep -E '(IMPORT|PRESTARTUP) FAILED' /tmp/boot.log" in text
 
 
 def test_compose_builds_the_patched_image_on_the_same_base() -> None:

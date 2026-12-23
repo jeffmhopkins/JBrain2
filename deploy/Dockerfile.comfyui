@@ -9,8 +9,8 @@
 # narrows the exposure; the kernel's own eviction races are fixed only by a newer kernel.
 #
 # ComfyUI is moved past the base's 0.31.0 (August 2026) for its FLUX.2 speedups, above all a
-# fused VAE decode for RDNA3; the decode was about half of a warm klein 4B picture on the box
-# (2026-12-23).
+# fused VAE decode for RDNA3; sampling is only about 4 of a warm klein 4B picture's 11 s
+# on the box (2026-12-23), and most of the rest is taken to be the decode.
 #
 # Everything else stays the base image's: same torch, same TheRock ROCm, same custom nodes.
 
@@ -139,7 +139,7 @@ RUN set -eu; cd /opt/ComfyUI; \
     python main.py --cpu --quick-test-for-ci > /tmp/boot.log 2>&1 \
         || { cat /tmp/boot.log; echo "FATAL: ComfyUI does not start"; exit 1; }; \
     grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log \
-        && ! grep 'IMPORT FAILED' /tmp/boot.log \
+        && ! grep -E '(IMPORT|PRESTARTUP) FAILED' /tmp/boot.log \
         || { cat /tmp/boot.log; echo "FATAL: a custom node does not load"; exit 1; }; \
     rm -rf /tmp/pins /tmp/boot.log
 # The base's ENTRYPOINT/CMD carry over; compose sets the command.

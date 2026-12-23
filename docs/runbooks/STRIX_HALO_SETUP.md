@@ -1486,8 +1486,8 @@ reason. It narrows the two-ROCm-process exposure; the kernel's own eviction
 races need 6.18.68 / 7.3.8 or later.
 
 **ComfyUI is newer than the base's.** The base carries ComfyUI 0.31.0 (August 2026); the image
-checks out v0.49.3 over it (`COMFYUI_COMMIT`) with the three packages that release pins newer
-(`deploy/comfyui-requirements.txt`), installed without dependencies so the base's ROCm torch is
+checks out v0.49.3 over it (`COMFYUI_COMMIT`) with three of the five packages that release
+pins newer (`deploy/comfyui-requirements.txt`; the web UI's templates and docs stay), installed without dependencies so the base's ROCm torch is
 never touched. It is there for speed: the FLUX.2 VAE decode runs through comfy-kitchen's fused
 fp16 kernels on this chip (the gain is not yet measured). The build starts ComfyUI on the CPU
 and fails if it or any custom node does not load, and Update then keeps the previous image.
