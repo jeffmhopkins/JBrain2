@@ -9566,6 +9566,28 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return json(row);
     }
   }
+  // The mock's task runs open chats whose ids start "mock-run"; any other chat has no task.
+  {
+    const m = path.match(/^\/api\/sessions\/([^/]+)\/task$/);
+    if (m && method === "GET")
+      return m[1]?.startsWith("mock-run")
+        ? json({ task_id: MOCK_TASK.id, name: MOCK_TASK.name, count: MOCK_TASK_ATTACHMENTS.length })
+        : json({ detail: "no task opened this chat" }, 404);
+  }
+  if (/^\/api\/sessions\/[^/]+\/add-to-task$/.test(path) && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { key?: string };
+    const title = (body.key ?? "file").split(":").slice(1).join(":") || "file";
+    const made = mockTaskAttachment(
+      `mock-att-${++mockAttSeq}`,
+      title,
+      `${title}.md`,
+      "text/markdown",
+      1200,
+      "",
+    );
+    MOCK_TASK_ATTACHMENTS.push(made);
+    return json(made, 201);
+  }
   if (/^\/api\/tasks\/[^/]+\/attachable$/.test(path) && method === "GET")
     return json([
       {

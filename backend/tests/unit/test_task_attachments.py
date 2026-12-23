@@ -438,6 +438,9 @@ class FakeTranscriptLoad:
 
 
 class FakeRuns:
+    async def task_for_session(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return TID if session_id in {"sess-1", "clinic"} else None
+
     async def list_for_task(self, ctx, task_id, *, limit=20):  # type: ignore[no-untyped-def]
         return [
             TaskRunInfo("r1", TID, "sess-1", None, "done", "schedule", "", None, 0, 0, NOW, NOW)
@@ -566,3 +569,24 @@ def test_the_picker_offers_runs_and_kept_with_what_the_task_can_read(world) -> N
     assert [(i["kept_id"], i["allowed"]) for i in kept] == [("k1", True), ("k3", False)]
     assert client.get(f"/api/tasks/{TID}/attachable?from=chat").status_code == 422
     assert client.get(f"/api/tasks/{TID}/attachable?from=chat&chat=not-a-uuid").status_code == 404
+
+
+def test_a_runs_chat_names_its_task_and_any_other_chat_none(world) -> None:  # type: ignore[no-untyped-def]
+    client, _ = world
+    _upload(client)
+    got = client.get("/api/sessions/sess-1/task").json()
+    assert (got["task_id"], got["count"]) == (TID, 1)
+    assert client.get("/api/sessions/elsewhere/task").status_code == 404
+
+
+def test_add_to_the_task_copies_a_runs_artifact_by_the_pickers_rules(world) -> None:  # type: ignore[no-untyped-def]
+    client, rows = world
+    resp = client.post("/api/sessions/sess-1/add-to-task", json={"key": "img:1"})
+    assert resp.status_code == 201
+    assert resp.json()["source"]["from"] == "chat"
+    assert rows.rows["a1"].sha256 == "ef" * 32
+    gone = client.post("/api/sessions/sess-1/add-to-task", json={"key": "img:gone"})
+    assert (gone.status_code, gone.json()["detail"]) == (409, "that picture is gone")
+    walled = client.post("/api/sessions/clinic/add-to-task", json={"key": "img:1"})
+    assert walled.status_code == 409 and "firewall" in walled.json()["detail"]
+    assert client.post("/api/sessions/x/add-to-task", json={"key": "img:1"}).status_code == 404
