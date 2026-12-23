@@ -73,3 +73,35 @@ describe("the engine banner under the top bar", () => {
     resetEngineStore();
   });
 });
+
+// Floating, the bar leaves the flow, so the chat only clears it if it knows its height.
+// jsdom lays nothing out, so offsetHeight is stubbed to a known value.
+describe("the floating top bar", () => {
+  it("publishes its height to its host, and takes it back on unmount", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(56);
+    const { container, unmount } = render(
+      <div className="host">
+        <TopBar floating syncStatus="synced" />
+      </div>,
+    );
+    const host = container.querySelector<HTMLElement>(".host");
+    expect(container.querySelector(".top-float .top-bar")).not.toBeNull();
+    expect(host?.style.getPropertyValue("--top-h")).toBe("56px");
+    unmount();
+    expect(host?.style.getPropertyValue("--top-h")).toBe("");
+    tall.mockRestore();
+  });
+
+  it("stays in the flow and publishes nothing unless asked to float", () => {
+    const { container } = render(
+      <div className="host">
+        <TopBar syncStatus="synced" />
+      </div>,
+    );
+    expect(container.querySelector(".top-float")).toBeNull();
+    expect(container.querySelector(".top-flow .top-bar")).not.toBeNull();
+    expect(container.querySelector<HTMLElement>(".host")?.style.getPropertyValue("--top-h")).toBe(
+      "",
+    );
+  });
+});

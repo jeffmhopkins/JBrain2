@@ -1952,6 +1952,11 @@ local append with an amber "pending sync" chip until the outbox clears.
   its own, so it reads over a picture. The scrollers pad themselves by the box's measured height
   (`--dock-h`), so the last line always scrolls clear. The lateral panels still stop at
   the box's top. Coder and the RPG keep their in-flow box.
+- **The top bar floats the same way** (owner 2026-12-23: "the same transparency to the very
+  top bar too"): on home the bar and the engine banner under it hold their spot but leave
+  the flow, in the same glass as the box (`--bg` at 45%, a 10px blur, `--glass-dim`), so
+  the chat scrolls up behind them. The scrollers pad by the bar's measured `--top-h`; the
+  reminder strip and its tucked bell step down below the bar. Other screens keep theirs.
 - **Type sizes**: composer body/placeholder 17px (the 22px draft read too
   big), segments 15px/500, footer 14px, destination row 15px.
 - Research / Full Brain sends hand off to the (Phase 4) conversation
