@@ -323,6 +323,37 @@ def test_owner_renames_a_phone(
     assert client.patch("/api/owner-devices/nope", json={"label": "a"}).status_code == 404
 
 
+def test_the_page_and_the_background_line_keep_a_session_each(
+    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
+) -> None:
+    # The app's page (the WebView names itself) and its background line (no User-Agent) each
+    # sign in. One session for both, and each sign-in ended the other's in a loop (2026-12-23).
+    _owner_token(repo)
+    phones.add(PHONE)
+    page_ua = {"user-agent": "Mozilla/5.0 (Linux; Android 17; wv) JBrainOwner/89"}
+
+    def mint(extra: dict[str, str]) -> str:
+        resp = client.post("/api/owner-devices/session", headers={**_site(PHONE), **extra})
+        assert resp.status_code == 204, resp.text
+        token = resp.cookies.get(_COOKIE)
+        assert token
+        client.cookies.clear()
+        return token
+
+    page = mint(page_ua)
+    line = mint({"user-agent": ""})
+    assert [s.label for s in repo.sessions][1:] == ["phone: Pixel", "phone: Pixel · background"]
+    assert _me(client, page, _site(PHONE)) == 200
+    assert _me(client, line, _site(PHONE)) == 200
+    # Each part's own re-mint still replaces its last, and only its own.
+    page_again = mint(page_ua)
+    line_again = mint({"user-agent": ""})
+    assert _me(client, page, _site(PHONE)) == 401
+    assert _me(client, line, _site(PHONE)) == 401
+    assert _me(client, page_again, _site(PHONE)) == 200
+    assert _me(client, line_again, _site(PHONE)) == 200
+
+
 def test_revoking_a_phone_ends_its_session(
     client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:

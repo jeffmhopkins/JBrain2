@@ -19,8 +19,8 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   Cloudflare. A phone paired before this learns the box's public address the first time the new app opens at
   home, or from the owner typing it once when the app can't find the box. Still to see on the real phone: moving between Wi-Fi and mobile data, and the battery.
 - **N (notifications) ✅** In detail in `archive/OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
-  per-phone acks, channels and replies, the phone's own alarm system, and the app's side, all
-  built. Battery and delay are still to be measured for a week.
+  per-phone acks, channels and replies, and the app's side, all built. The phone's own alarm
+  system was built too, then removed (owner, 2026-12-23): a timer or a wake-up is a reminder. Battery and delay are still to be measured for a week.
 - **L (location) ◻️** Modes, pause, on-demand precise fixes, history switch, place reminders. Then
   the last box support for the old app goes. Built on the box (owner 2026-12-23: "have this Android app as the location
   source", "quickly set my location settings as available or not"): one switch, `app.location_sharing` (on, paused
@@ -108,7 +108,7 @@ any owner session can fetch it.
    Wi-Fi does not cut the app off. When the box turns up late or the phone comes home,
    every connection in the tunnel, the notification stream included, is ended once it has been quiet for six seconds (or, after half a minute, for one) and is dialed again at home. Same origin on both paths, so cookies and storage carry over.
    The box takes only the post-quantum key exchange, which the WebView has but the platform's TLS may not, so the app's
-   own connections (notifications, alarms sync, location, the search at home) speak a bundled Conscrypt that offers
+   own connections (notifications, location, the search at home) speak a bundled Conscrypt that offers
    X25519MLKEM768 first (`BoxTls`). Without it Caddy refused every one with a single alert (2026-12-23). A machine
    that turns a handshake down anyway is tried by the page alone, until it hangs up on that too.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,

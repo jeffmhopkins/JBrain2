@@ -18,7 +18,8 @@ describe("parseOpenTarget", () => {
       camera: "a1b2c3d4e5f6",
       event: SID,
     });
-    expect(parseOpenTarget("screen:alarms")).toEqual({ kind: "screen", screen: "alarms" });
+    expect(parseOpenTarget("screen:ops")).toEqual({ kind: "screen", screen: "ops" });
+    expect(parseOpenTarget("screen:alarms")).toBeNull();
   });
 
   it("refuses anything the box would not mint", () => {

@@ -13,7 +13,6 @@ import com.jbrain.app.R
  * owner can quiet on its own in the phone's settings, plus the quiet one the listening
  * service has to show. */
 object Channels {
-    const val ALARMS = "alarms"
     const val NEEDS_YOU = "needs_you"
     const val CAMERA = "camera"
     const val REPLIES = "replies"
@@ -21,14 +20,12 @@ object Channels {
     const val RESULTS = "results"
     const val HEALTH = "health"
     const val LINK = "link"
-    // The phone's own: an alarm ringing (its sound is the ring's, never the channel's), and the
-    // quiet countdowns of running timers and snoozes.
-    const val RINGING = "ringing"
-    const val TIMERS = "timers"
-    const val TIMER_DONE = "timer_done"
+    // The phone's alarm and timer channels, gone with them (2026-12): an installed app still has
+    // them in its settings until they are deleted.
+    private val GONE = listOf("alarms", "ringing", "timers", "timer_done")
 
     /** The ones a notification from the box may name; anything else lands in [RESULTS]. */
-    val FROM_BOX = setOf(ALARMS, NEEDS_YOU, CAMERA, REPLIES, REMINDERS, RESULTS, HEALTH)
+    val FROM_BOX = setOf(NEEDS_YOU, CAMERA, REPLIES, REMINDERS, RESULTS, HEALTH)
 
     const val ACTION_OPEN = "com.jbrain.app.OPEN"
     const val EXTRA_OPEN = "open"
@@ -38,7 +35,6 @@ object Channels {
 
     fun create(context: Context) {
         val all = listOf(
-            Triple(ALARMS, R.string.channel_alarms, NotificationManager.IMPORTANCE_HIGH),
             Triple(NEEDS_YOU, R.string.channel_needs_you, NotificationManager.IMPORTANCE_HIGH),
             Triple(CAMERA, R.string.channel_camera, NotificationManager.IMPORTANCE_HIGH),
             Triple(REPLIES, R.string.channel_replies, NotificationManager.IMPORTANCE_HIGH),
@@ -46,21 +42,11 @@ object Channels {
             Triple(RESULTS, R.string.channel_results, NotificationManager.IMPORTANCE_DEFAULT),
             Triple(HEALTH, R.string.channel_health, NotificationManager.IMPORTANCE_LOW),
             Triple(LINK, R.string.channel_link, NotificationManager.IMPORTANCE_MIN),
-            Triple(RINGING, R.string.channel_ringing, NotificationManager.IMPORTANCE_HIGH),
-            Triple(TIMERS, R.string.channel_timers, NotificationManager.IMPORTANCE_LOW),
-            // A finished timer pops up with the phone's notification sound; only alarms ring.
-            Triple(TIMER_DONE, R.string.channel_timer_done, NotificationManager.IMPORTANCE_HIGH),
         )
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(
-            all.map { (id, name, importance) ->
-                NotificationChannel(id, context.getString(name), importance).apply {
-                    if (id == RINGING) {
-                        setSound(null, null)
-                        enableVibration(false)
-                        setBypassDnd(true)
-                    }
-                }
-            },
+        val manager = context.getSystemService(NotificationManager::class.java)
+        GONE.forEach { runCatching { manager.deleteNotificationChannel(it) } }
+        manager.createNotificationChannels(
+            all.map { (id, name, importance) -> NotificationChannel(id, context.getString(name), importance) },
         )
     }
 

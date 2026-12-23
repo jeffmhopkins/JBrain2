@@ -5,7 +5,7 @@ import java.io.IOException
 
 /** The phone's signed-in session with the box: minted from its certificate at
  * `POST /api/owner-devices/session`, kept in memory, minted again when the box says it lapsed.
- * Shared by the notification stream and the alarms, so they sign in once between them. */
+ * Held by the app, so each new notification stream starts from the session the last one had. */
 class BoxSession(
     private val link: BoxSend,
     /** The app's trail; each sign-in's answer goes in it. */

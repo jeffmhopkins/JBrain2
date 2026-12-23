@@ -11,7 +11,6 @@ import androidx.core.content.edit
 import com.jbrain.app.App
 import com.jbrain.app.BoxTls
 import com.jbrain.app.Trail
-import com.jbrain.app.alarms.Alarms
 
 /** Keeps the phone listening to the box while the app is closed. The box is self-hosted and
  * has no push service to wake the phone, so a held connection is the only way a reply or an
@@ -55,16 +54,13 @@ class NotifyService : Service() {
             stopSelf()
             return
         }
-        val alarms = Alarms.of(this)
         listener = Listener(
             BoxLink({ app.path.dial().also { trail.note("notify.dial", "road" to app.path.road(it)) } }, app::identity, app.ownerCa),
             PrefsMark(this, app.pairing.keyAlias.orEmpty()),
             post = { Channels.post(this, it) },
             session = app.box,
-            signal = { if (it.kind == Alarms.SIGNAL) alarms.syncSoon() },
             connected = {
                 heard = true
-                alarms.syncSoon()
                 // The box answered: the moment the trail kept while the line was down can go.
                 trail.shipSoon()
             },

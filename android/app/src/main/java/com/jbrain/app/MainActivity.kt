@@ -39,7 +39,6 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
-import com.jbrain.app.alarms.Alarms
 import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.Tapped
 import kotlin.concurrent.thread
@@ -253,7 +252,6 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private fun forget() {
         NotifyService.stop(this)
-        Alarms.of(this).forget()
         app.box.clear()
         pairing.forget()
         clearPage()

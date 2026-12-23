@@ -79,8 +79,6 @@ from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.spawn import SpawnRef, SpawnService
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
-from jbrain.alarms.repo import SqlAlarmRepo
-from jbrain.alarms.tools import build_alarm_handlers
 from jbrain.analysis.neighborhood import (
     DEFAULT_DEPTH,
     DEFAULT_TOTAL_CAP,
@@ -1494,10 +1492,6 @@ def build_registry(
             **build_pronunciation_handlers(settings or lexicon_store(maker)),
             # `reminder`: a timer or reminder that outlives the turn, fired by main's loop.
             **build_reminder_handlers(ReminderRepo(maker, AgentSessionRepo(maker))),
-            # `alarm`: the owner's phone alarms and timers, rung by the phone's own clock.
-            **build_alarm_handlers(
-                SqlAlarmRepo(maker), settings.owner_timezone if settings else None
-            ),
             # `future_task`: work booked for later in the chat (FUTURE_TASKS_PLAN.md).
             **build_future_task_handlers(FutureTaskRepo(maker, AgentSessionRepo(maker))),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A

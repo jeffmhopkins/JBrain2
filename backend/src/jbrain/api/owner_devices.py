@@ -138,7 +138,12 @@ async def mint_session(
     device = _phone(request)
     if device is None:
         raise HTTPException(status_code=403, detail="only from an enrolled phone")
-    token = await service.mint_device_owner_session(repo, device.id, f"phone: {device.label}")
+    # The page (the WebView, which always names itself) and the app's background line (its own
+    # HTTP, which sends no User-Agent) each keep a session of their own: one would end the other.
+    use = "" if request.headers.get("user-agent") else " · background"
+    token = await service.mint_device_owner_session(
+        repo, device.id, f"phone: {device.label}{use}"[:120]
+    )
     if token is None:
         raise HTTPException(status_code=409, detail="no owner")
     set_session_cookie(

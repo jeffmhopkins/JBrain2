@@ -133,7 +133,7 @@ def test_a_test_notification_goes_down_the_real_path_and_says_who_listens() -> N
     assert r.json() == {"channel": "needs_you", "listening": 1}
     bus.unsubscribe(q)
     assert [(n.kind, n.channel) for n in seen] == [("test", "replies"), ("test", "needs_you")]
-    # The phone's own alarm channel is never the box's to ring, and nothing made up is.
+    # Only a channel the phone has: the alarms one went with the phone's alarms.
     assert client.post("/api/notifications/test", json={"channel": "alarms"}).status_code == 422
     assert client.post("/api/notifications/test", json={"channel": "x"}).status_code == 422
 

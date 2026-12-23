@@ -176,12 +176,15 @@ class SqlAuthRepo:
     ) -> None:
         async with scoped_session(self._maker, _LOGIN) as session:
             if device_id:
-                # One live session per phone: a re-mint replaces the last, so a phone cannot
-                # pile up sessions, and revoking it never has more than one to end.
+                # One live session per phone and label: a re-mint replaces the last, so a phone
+                # cannot pile up sessions. The label tells the app's page from its background
+                # line (`api.owner_devices.mint_session`), which each sign in on their own; one
+                # session for both, and each sign-in ended the other's, for ever (2026-12-23).
                 await session.execute(
                     update(DeviceSession)
                     .where(
                         DeviceSession.device_id == uuid.UUID(device_id),
+                        DeviceSession.label == label,
                         DeviceSession.revoked_at.is_(None),
                     )
                     .values(revoked_at=func.now())

@@ -270,8 +270,9 @@ The location + family + intake slices shipped; build records are under
   `_APP_MAP_PLAN.md`) — MQTT ingest, pairing/view-scope, the live member map
   (migrations 0067/0075). *Deferred:* the M7c ops runbook. (Push notifications
   shipped **self-hosted** over an SSE connection to `/api/notifications/stream`,
-  now backed by a stored outbox with per-phone catch-up; the new app's side and the
-  phone's own alarms are `archive/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
+  now backed by a stored outbox with per-phone catch-up; the new app's side is
+  `archive/OWNER_NOTIFICATIONS_PLAN.md`. Its phone alarms and timers were removed 2026-12-23;
+  timers are reminders. The earlier "Android FCM
   registration hardening" line is moot.)
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits

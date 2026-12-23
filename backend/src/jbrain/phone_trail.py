@@ -1,8 +1,8 @@
 """The Android app's own trail of what it did, as the phones last sent it.
 
 A phone's background services fail where nothing on the box can see them: a listening service
-the system never started, a session mint refused through the tunnel, an alarm the phone could
-not arm. The owner has no adb and no terminal, so the app keeps a short log of its own and sends
+the system never started, a session mint refused through the tunnel, a stream that never
+connected. The owner has no adb and no terminal, so the app keeps a short log of its own and sends
 it here whenever the box answers (`POST /api/app/logs`), and whoever is debugging reads it back
 with `GET /api/debug/phone-logs`.
 

@@ -31,7 +31,8 @@ def test_a_named_channel_wins_and_an_unknown_one_falls_back() -> None:
     assert routed(Notification(kind="task_run", title="", body="", channel="loud")).channel == (
         "results"
     )
-    assert set(CHANNELS) >= {"alarms", "replies"}
+    assert set(CHANNELS) >= {"needs_you", "replies"}
+    assert "alarms" not in CHANNELS
 
 
 def test_tap_targets() -> None:
@@ -68,7 +69,7 @@ def test_only_the_known_targets_pass(target: str) -> None:
 
 def test_camera_targets() -> None:
     cam = "a1b2c3d4e5f6"
-    for target in (f"camera:{cam}", f"camera:{cam}:{SID}", "screen:alarms"):
+    for target in (f"camera:{cam}", f"camera:{cam}:{SID}", "screen:ops"):
         assert open_for(Notification(kind="camera_motion", title="", body="", open=target)) == (
             target
         )
