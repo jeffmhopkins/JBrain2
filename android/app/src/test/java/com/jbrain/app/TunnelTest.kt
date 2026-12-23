@@ -85,7 +85,8 @@ class TunnelTest {
             val asked = input.request()
             assertTrue(asked, asked.startsWith("GET /api/owner-tunnel/nonce HTTP/1.1\r\nHost: box.example\r\n"))
             // In pieces, as Cloudflare sends it.
-            val body = JSONObject().put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)).toString()
+            val body = if (nonces != "200 OK") "no".repeat(5_000) else
+                JSONObject().put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)).toString()
             s.getOutputStream().write(
                 "HTTP/1.1 $nonces\r\nTransfer-Encoding: chunked\r\n\r\n${body.length.toString(16)}\r\n$body\r\n0\r\n\r\n".toByteArray(),
             )

@@ -135,7 +135,8 @@ class Tunnel(
          * Under the 100 seconds after which Cloudflare drops a silent one. */
         private const val QUIET_MS = 45_000
         private const val CHUNK = 32 * 1024
-        private const val MAX_ANSWER = 4 * 1024
+        // Room for a page of Cloudflare's own saying no.
+        private const val MAX_ANSWER = 256 * 1024
         private val workers: ExecutorService =
             Executors.newCachedThreadPool { Thread(it, "tunnel").apply { isDaemon = true } }
 

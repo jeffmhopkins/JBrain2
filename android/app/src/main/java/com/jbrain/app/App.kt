@@ -53,7 +53,7 @@ class App : Application() {
     }
 
     /** Process-wide, as the WebView's proxy setting is. */
-    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST, { path.hungUp(it) }) { path.dial() }.apply { start() } }
+    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST, { path.hungUp(it) }) { path.dial(page = true) }.apply { start() } }
 
     /** The location tracker's own way to the box, with the same key and the same one CA. */
     val ownerSite: OwnerSite by lazy {

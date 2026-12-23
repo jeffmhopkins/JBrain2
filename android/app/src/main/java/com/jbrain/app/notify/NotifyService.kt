@@ -20,6 +20,9 @@ class NotifyService : Service() {
     private val lock = Object()
     @Volatile private var running = true
     @Volatile private var kicked = false
+
+    /** The box answered on the latest line, however that line then ended. */
+    @Volatile private var heard = false
     private var worker: Thread? = null
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -48,7 +51,10 @@ class NotifyService : Service() {
             post = { Channels.post(this, it) },
             session = app.box,
             signal = { if (it.kind == Alarms.SIGNAL) alarms.syncSoon() },
-            connected = alarms::syncSoon,
+            connected = {
+                heard = true
+                alarms.syncSoon()
+            },
         )
         connectivity = getSystemService(ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(network)
@@ -79,9 +85,13 @@ class NotifyService : Service() {
         var refusals = 0
         while (running) {
             val began = SystemClock.elapsedRealtime()
-            val heard = try {
+            heard = false
+            try {
                 // With notifications off nothing could be shown, so nothing is fetched to be acked unseen.
-                if (Channels.enabled(this)) listener.once().also { refusals = 0 } else false
+                if (Channels.enabled(this)) {
+                    listener.once()
+                    refusals = 0
+                }
             } catch (e: BoxSession.Refused) {
                 backoff.refused()
                 // Removed, or no longer let in: the app's next sign-in starts listening again.
@@ -89,9 +99,8 @@ class NotifyService : Service() {
                     stopSelf()
                     return
                 }
-                false
-            } catch (e: Exception) {
-                false
+            } catch (_: Exception) {
+                // Cut off, as one in the tunnel is when the phone comes home.
             }
             if (!running) return
             // A box that answers and then hangs up at once is not a line that held.

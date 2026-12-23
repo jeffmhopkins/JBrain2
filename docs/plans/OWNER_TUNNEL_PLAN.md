@@ -149,7 +149,8 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
   use the box as a relay nor make it buffer anything. A nonce is good for a minute and once, and the box keeps
   only those a real phone has used. This is not a confidentiality boundary: after a genuine
   device authenticates, Cloudflare could inject bytes into the stream, which only reach
-  `:8443`'s TLS handshake.
+  `:8443`'s TLS handshake, or send the WebSocket layer unfinished messages that cost the api up to 16 MB of memory a
+  pipe. That is a way to disturb the box, not to read it, and Cloudflare can already cut the box off.
 - **Byte pump** to the proxy's `:8443`, one WebSocket per proxied connection (HTTP/2 keeps them few),
   awaiting drain in both directions, 96 at once per phone, new ones limited per client address.
   uvicorn's pings keep it under Cloudflare's ~100 s idle cutoff, and the app pings after 45 s of silence.

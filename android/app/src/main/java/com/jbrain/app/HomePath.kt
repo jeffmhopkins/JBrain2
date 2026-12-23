@@ -48,7 +48,7 @@ class HomePath(
      * be another machine's. The one the box gave is tried beside its name, which can take seconds to
      * look up where nothing answers to it. */
     fun search(lan: Lan, on: Executor, proof: (Socket) -> Proof): Found? {
-        fun first(where: () -> List<InetAddress>) = where().firstNotNullOfOrNull { at ->
+        fun prove(at: InetAddress): Found? =
             try {
                 when (dial(lan, at).use(proof)) {
                     Proof.BOX -> Found(at, sure = true)
@@ -58,6 +58,16 @@ class HomePath(
             } catch (_: Exception) {
                 null
             }
+
+        // Past one that only might be the box, to where the box itself may be.
+        fun first(where: () -> List<InetAddress>): Found? {
+            var maybe: Found? = null
+            for (at in where()) {
+                val found = prove(at) ?: continue
+                if (found.sure) return found
+                maybe = maybe ?: found
+            }
+            return maybe
         }
         val known = CompletableFuture.supplyAsync({ first { find(lan, address()) } }, on)
         val named = CompletableFuture.supplyAsync({ first { candidates(lan) } }, on)

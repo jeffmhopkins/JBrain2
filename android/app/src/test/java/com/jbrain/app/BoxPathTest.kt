@@ -139,7 +139,7 @@ class BoxPathTest {
         wifi = false
         val path = path()
         val pipe = Socket(loop, gateway.localPort).let { Pipe(it, listOf(it)) }
-        val busy = BoxPath(HomePath({ "box" }, box.localPort), { { pipe } }, { lan.takeIf { wifi } }, { Proof.BOX }, quietMs = 200)
+        val busy = BoxPath(HomePath({ "box" }, box.localPort), { { pipe } }, { lan.takeIf { wifi } }, { Proof.BOX }, quietMs = 1_000)
         val road = path.dial()
         busy.dial()
         path.reset()
@@ -152,6 +152,34 @@ class BoxPathTest {
         assertTrue(pipe.open)
         assertFalse(road.isClosed)
         assertTrue(pipe.socket.ends())
+    }
+
+    @Test
+    fun `a page that keeps asking moves home in one of its pauses`() {
+        val pipe = Socket(loop, gateway.localPort).let { Pipe(it, listOf(it)) }
+        wifi = false
+        val path = BoxPath(HomePath({ "box" }, box.localPort), { { pipe } }, { lan.takeIf { wifi } }, { Proof.BOX }, quietMs = 600)
+        path.dial()
+        wifi = true
+        path.reset()
+        val began = System.nanoTime()
+        while (pipe.open && System.nanoTime() - began < 10_000_000_000) {
+            pipe.moved()
+            Thread.sleep(300)
+        }
+        assertFalse(pipe.open)
+    }
+
+    @Test
+    fun `the box is found past a machine that only might be it`() {
+        val asked = AtomicInteger()
+        val two = Lan({ listOf(loop, InetAddress.getByName("127.0.0.2")) }, ::Socket)
+        ServerSocket(0, 5, InetAddress.getByName("0.0.0.0")).use { both ->
+            val found = HomePath({ "box" }, both.localPort).search(two, Runnable::run) {
+                if (asked.incrementAndGet() == 1) Proof.MAYBE else Proof.BOX
+            }
+            assertEquals("127.0.0.2", found?.at?.hostAddress)
+        }
     }
 
     @Test
@@ -174,13 +202,16 @@ class BoxPathTest {
     fun `one that may be the box is taken for it until it hangs up on the page`() {
         proof = Proof.MAYBE
         val path = path()
-        val road = path.dial()
+        // Only the page tries it: the phone's own TLS has been turned away there already.
+        assertEquals("away", path.goes())
+        val road = path.dial(page = true)
         assertEquals(box.localPort, road.port)
         path.hungUp(road)
         time = 100_000
-        assertEquals("away", path.goes())
+        fun page() = path.dial(page = true).use { if (it.port == box.localPort) "home" else "away" }
+        assertEquals("away", page())
         path.reset()
-        assertEquals("home", path.goes())
+        assertEquals("home", page())
         // One that proved itself is the box, whatever becomes of a connection.
         proof = Proof.BOX
         path.reset()

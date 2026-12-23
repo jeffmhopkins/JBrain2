@@ -49,11 +49,13 @@ class BoxPath(
         if (pipes.any { it.open }) lan()?.let(::look)
     }
 
-    fun dial(): Socket {
+    /** [page] is for the WebView, which may reach a box that the phone's own TLS is too old for: it
+     * alone tries a machine that only might be the box. */
+    fun dial(page: Boolean = false): Socket {
         val tunnel = away() ?: return home.dial(lan() ?: Lan.DEFAULT)
         val near = lan() ?: return through(tunnel)
         val looking = look(near)
-        wait(looking, looking.began + looking.waitMs - now())?.let { found ->
+        wait(looking, looking.began + looking.waitMs - now())?.takeIf { it.sure || page }?.let { found ->
             try {
                 return home.dial(near, found.at)
             } catch (_: IOException) {
@@ -123,22 +125,26 @@ class BoxPath(
         }
     }
 
-    /** Ends each open pipe once it is quiet, for as long as the box is known to be at home. Quiet for
-     * a few seconds is also what waiting on a slow answer looks like: that one is asked for again. */
+    /** Ends each open pipe once it is quiet, for as long as the box is known to be at home. A page that
+     * keeps asking is never quiet for long, so after a while a shorter pause will do; an upload has
+     * none. Waiting on a slow answer looks quiet too, and that answer is lost, this once. */
     private fun moveHome() {
         synchronized(this) {
-            if (movingHome || search?.found == null || pipes.isEmpty()) return
+            if (movingHome || search?.found?.sure != true || pipes.isEmpty()) return
             movingHome = true
         }
         workers.execute {
+            val began = System.nanoTime()
             while (true) {
                 val left = synchronized(this) {
                     pipes.removeAll { !it.open }
-                    pipes.toList().takeIf { it.isNotEmpty() && search?.found != null }
+                    pipes.toList().takeIf { it.isNotEmpty() && search?.found?.sure == true }
                         .also { if (it == null) movingHome = false }
                 } ?: break
-                left.filter { it.quietMs() > quietMs }.forEach(Pipe::close)
-                Thread.sleep(quietMs / 4)
+                val late = (System.nanoTime() - began) / 1_000_000 > 5 * quietMs
+                val pause = if (late) quietMs / 6 else quietMs
+                left.filter { it.quietMs() > pause }.forEach(Pipe::close)
+                Thread.sleep(quietMs / 24)
             }
         }
     }
