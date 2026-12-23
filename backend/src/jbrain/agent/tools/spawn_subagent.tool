@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 13
+version: 14
 permission: web
 cost_class: expensive
 params:
@@ -16,16 +16,20 @@ params:
         properties:
           role:
             type: string
-            enum: [helper, builder]
+            enum: [helper, builder, reviewer]
             description: >-
               Optional, helper by default. helper = find things out on the web and return a
               cited summary. builder = make one big, separable thing (a page or figure, a
               document, a long table, a script's output) on the desk and hand back its files.
+              reviewer = check one piece of work you hand it (a canvas render or picture by
+              `handover`, a desk file by name) and report what is wrong and where, changing
+              nothing.
           persona:
             type: string
-            enum: [research, builder]
+            enum: [research, builder, reviewer]
             description: >-
-              Optional; the role sets it (helper runs as research, builder as builder).
+              Optional; the role sets it (helper runs as research, builder as builder,
+              reviewer as reviewer).
           brief:
             type: string
             description: >-
@@ -40,10 +44,12 @@ params:
             type: array
             items: {type: string}
             description: >-
-              Optional, at most 8. Pictures and tracks from this chat the child may use, as
-              `img:<id>` (an image), `att:<id>` (a photo the owner attached) or `music:<id>` (a
-              track to remix or loop), with the full id. A child reads
-              only what the crew made and what you hand it here; naming an id in the brief is not
+              Optional, at most 8, and only when helpers run beside you. Pictures and tracks
+              from this chat the child may use, as `img:<id>` (an image, such as a canvas
+              render to check), `att:<id>` (a photo the owner attached) or `music:<id>` (a
+              track to remix or loop), with the full id. A reviewer takes pictures, a builder
+              takes pictures and tracks, and a plain helper takes none. A child reads only
+              what the crew made and what you hand it here; naming an id in the brief is not
               enough.
           effort:
             type: string
@@ -91,7 +97,9 @@ Give each a self-contained `brief` (it cannot see this chat) and a short `label`
 built from what helpers found, a table of many rows, a figure set. Its brief says what to
 make, the format and file name, which desk files to use, and when it is done; it hands back
 its files on the desk. A child reads a picture by id only if the crew made it or you hand it
-over in the task's `handover`. Never start one for a single figure, a document you could write in a
+over in the task's `handover`. To have something checked (proofread a render, compare a
+picture with its brief), start a reviewer (`role: reviewer`) and hand it the picture: it
+reports findings and changes nothing. A builder is for making. Never start one for a single figure, a document you could write in a
 step, or a lookup. At most two builders run at once and four a turn, and only when helpers
 run beside you.
 

@@ -315,7 +315,7 @@ conversation onto, not the persistent `agent.turn` default.
 task. The one exception is a narrow, **jerv-only** `spawn_subagent` escape hatch
 for bounded web fan-out: `jerv` spawns a small, caps-bounded fan of
 **web-sandboxed** children drawn from a closed persona set
-(just `research`) that hold **web tools only — no knowledge base, no location, no
+(`research`, `builder`, `reviewer`) that hold **web tools and the crew's own work only — no knowledge base, no location, no
 memory** — as one flat fan (depth ≤ 1). Dependent stages are a plan, not a fan. Each child returns only a summary. It is bounded web fan-out, **not**
 the knowledge agent sharing its RLS-scoped tool set, and **not** a code-execution
 or privilege-escalation path. In a streaming chat turn the children run beside jerv as a crew
@@ -323,7 +323,13 @@ or privilege-escalation path. In a streaming chat turn the children run beside j
 own tool results, and can wait with a timeout, check, stop or message one; a helper can ask
 jerv, share a finding on the crew board, or tell another helper. A helper never holds an
 approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided goes to jerv,
-and only jerv brings it to the owner.
+and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
+out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
+it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
+reads the desk). jerv hands a child pictures by `handover` (beside jerv only): a reviewer takes
+`img:`/`att:` keys, a builder those and `music:`, a plain helper none, and a refusal names the
+`role` that would take them. A refused spawn is a plain result to the model but a failed step on
+the owner's screen.
 
 ### Ways into a turn
 

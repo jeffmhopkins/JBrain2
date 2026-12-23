@@ -15,7 +15,7 @@ from jbrain.agent.agents import AGENTS, JERV_TOOLS
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
-from jbrain.agent.loop import AgentResult, ToolContext
+from jbrain.agent.loop import AgentResult, ToolContext, ToolOutput
 from jbrain.agent.spawn import SpawnService, effective_child_tools
 from jbrain.agent.tree import (
     MAX_CHILDREN_PER_PARENT,
@@ -1360,12 +1360,69 @@ async def test_handover_grants_the_turn_its_keys_and_tells_the_child(service: Sp
     )
 
 
-async def test_only_a_builder_takes_a_handover(service: SpawnService) -> None:
+async def test_a_reviewer_takes_a_picture_to_check(service: SpawnService) -> None:
+    """jerv handing a canvas render to a check was refused as builder-only, and took three
+    launches (2026-12-23): a reviewer looks at pictures, so it takes them."""
     svc, tree = _beside(), TreeState()
-    task = {"brief": "find it", "label": "H", "handover": [f"img:{_IMG}"]}
-    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
-    assert "only a builder takes a `handover`" in out
+    _FakeLoop.calls = []
+    task = {
+        "role": "reviewer",
+        "brief": "proofread it",
+        "label": "R",
+        "handover": [f"img:{_IMG}", f"att:{_IMG}"],
+    }
+    out = await _fan(svc, _crew_ctx(tree), [task])
+    assert "refused" not in out.lower()
+    assert tree.handover == {f"img:{_IMG}", f"att:{_IMG}"}
+    call = _FakeLoop.calls[-1]
+    assert call["conversation"][-1].text.startswith(
+        f"proofread it\n\n(Handed to you by jerv: img:{_IMG}, att:{_IMG}.)"
+    )
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "reviewer"
+
+
+@pytest.mark.parametrize(
+    ("task", "fix"),
+    [
+        # A helper handed a picture is told both ways in, by the exact field to send.
+        ({"handover": [f"img:{_IMG}"]}, '`"role": "reviewer"` to check or proofread'),
+        ({"handover": [f"music:{_IMG}"]}, 'give this task `"role": "builder"` to use a track'),
+        (
+            {"role": "reviewer", "handover": [f"music:{_IMG}"]},
+            "a reviewer looks only at pictures",
+        ),
+    ],
+)
+async def test_a_handover_the_child_cannot_read_is_refused_with_the_fix(
+    service: SpawnService, task: dict, fix: str
+) -> None:
+    svc, tree = _beside(), TreeState()
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [{"brief": "b", "label": "H", **task}]})
+    assert out.startswith("Spawn refused: task 0 (H): ")
+    assert fix in out
     assert not tree.handover and tree.agents_spawned == 0
+
+
+async def test_a_refused_spawn_shows_as_a_failed_step(service: SpawnService) -> None:
+    """A refusal stays a plain observation for the model (not is_error, so it never trips the
+    error guardrail) but the owner's step row shows it failed, not ticked."""
+    out = await service.spawn_fan(_crew_ctx(TreeState()), {"tasks": []})
+    assert isinstance(out, ToolOutput) and out.failed
+    assert out.result_brief == "refused"
+
+
+async def test_a_handover_to_a_blocking_fan_is_refused(service: SpawnService) -> None:
+    """A blocking fan's child has no crew, so a handed id would reach nothing."""
+    tree = TreeState()
+    task = {"brief": "find it", "label": "H", "handover": [f"img:{_IMG}"]}
+    out = await service.spawn_fan(_ctx(tree=tree), {"tasks": [task]})
+    assert out.startswith("Spawn refused:")
+    assert not tree.handover and tree.agents_spawned == 0
+    task = {"role": "reviewer", "brief": "proofread it", "label": "R"}
+    out = await service.spawn_fan(_ctx(tree=tree), {"tasks": [task]})
+    assert "reviewers run only beside you" in out
+    assert tree.agents_spawned == 0
 
 
 @pytest.mark.parametrize(

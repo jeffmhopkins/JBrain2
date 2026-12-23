@@ -266,6 +266,19 @@ describe("builder lanes", () => {
     expect(screen.getByRole("button", { name: /^Specs, helper, / }).className).not.toContain("bld");
   });
 
+  it("marks a reviewer's lane as a reviewer, in a helper's color, saying it is looking", () => {
+    const reviewer = child({
+      childId: "r",
+      persona: "reviewer",
+      label: "Proof",
+      liveTrace: [{ kind: "tool", name: "view_images", arg: "", ok: true }],
+    });
+    render(<HelperLanes fan={fan([reviewer])} running onOpen={vi.fn()} />);
+    const lane = screen.getByRole("button", { name: /^Proof, reviewer, / });
+    expect(lane.className).not.toContain("bld");
+    expect(lane.querySelector(".fb-hl-role")?.textContent).toBe("reviewer");
+  });
+
   it("names no file once the builder deleted it", () => {
     const c = child({
       childId: "b",
