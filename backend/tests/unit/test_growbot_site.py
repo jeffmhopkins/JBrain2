@@ -2,8 +2,8 @@
 
 The box serves growbot/site/ straight from the bind mount, so these hold the plan's promises
 on the bytes that ship (docs/plans/GROWBOT_PLAN.md §2, §2a): every speech path goes through
-the box, nothing points the page at a third-party origin, the CSP hashes match the inline
-code they allow, the vendored assets are the pinned ones, and the firmware dials the box.
+the box, nothing points the page at a third-party origin, the vendored assets are the pinned
+ones, and the firmware dials the box.
 """
 
 from __future__ import annotations
