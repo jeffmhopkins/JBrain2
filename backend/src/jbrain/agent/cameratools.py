@@ -25,6 +25,7 @@ from collections.abc import Awaitable, Callable
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.camerachat import ChatCameraGate
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
     PROVENANCE_CAMERA,
@@ -36,7 +37,7 @@ from jbrain.agent.chat_images import (
     persist_chat_image,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.session import INTERACTIVE_ORIGINS, AgentSessionRepo
+from jbrain.agent.session import CAMERA_ALERT_ORIGIN, INTERACTIVE_ORIGINS, AgentSessionRepo
 from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import ACTIONS, Aimed, aim, describe, pct_of, view_at
 from jbrain.cameras.config import CameraConfig, CameraStore, find_camera, load_cameras
@@ -100,10 +101,12 @@ def build_camera_handlers(
     activity: ActivityLog | None = None,
     camera_factory: CameraFactory = _default_factory,
     chat_origin: ChatOrigin | None = None,
+    gate: ChatCameraGate | None = None,
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
     after startup); `camera_factory` lets tests hand in a driver on a fake camera, and
-    `chat_origin` a stand-in for the chat lookup."""
+    `chat_origin` a stand-in for the chat lookup. `gate` is the chat's per-camera switch
+    (`agent.camerachat`): a camera switched off asks first."""
 
     async def _origin(ctx: ToolContext) -> str | None:
         if not ctx.agent_session_id:
@@ -113,9 +116,16 @@ def build_camera_handlers(
         info = await AgentSessionRepo(maker).get(ctx.session, ctx.agent_session_id)
         return info.origin if info is not None else None
 
-    async def _camera(arguments: dict, ctx: ToolContext) -> CameraConfig | str:
+    async def _camera(arguments: dict, ctx: ToolContext) -> CameraConfig | ToolOutput | str:
         cameras = await load_cameras(store(), ctx.session)
-        return _which(cameras, str(arguments.get("camera") or ""))
+        camera = _which(cameras, str(arguments.get("camera") or ""))
+        if isinstance(camera, str) or gate is None:
+            return camera
+        # The Camera alerts chat runs unattended on the owner's own motion rules, with only
+        # the alert tools (`agents.CAMERA_ALERT_TOOLS`): a card there would wait on nobody.
+        if await _origin(ctx) == CAMERA_ALERT_ORIGIN:
+            return camera
+        return await gate.check(camera, ctx) or camera
 
     async def _views(ctx: ToolContext, camera: CameraConfig) -> list[CameraView]:
         return await views.list(ctx.session, camera.id) if views is not None else []
@@ -203,9 +213,9 @@ def build_camera_handlers(
             f" {describe(position, motors)}."
         )
 
-    async def camera_look_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def camera_look_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         camera = await _camera(arguments, ctx)
-        if isinstance(camera, str):
+        if not isinstance(camera, CameraConfig):
             return camera
         try:
             async with camera_factory(camera) as cam:
@@ -235,12 +245,12 @@ def build_camera_handlers(
         )
         return answer
 
-    async def camera_move_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def camera_move_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         action = str(arguments.get("action") or "").strip().lower()
         if action not in TOOL_ACTIONS:
             return f"action must be one of: {', '.join(TOOL_ACTIONS)}."
         camera = await _camera(arguments, ctx)
-        if isinstance(camera, str):
+        if not isinstance(camera, CameraConfig):
             return camera
         if action == "save_view":
             return await _save_view(camera, arguments, ctx)
