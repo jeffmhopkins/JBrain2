@@ -7854,3 +7854,44 @@ def test_dream_now_while_napping_wakes_him_and_dreams() -> None:
     assert got["stillPaused"] is True
     # A press dream() refuses anyway leaves the nap alone rather than waking him for nothing.
     assert got["tired"] == [0, True] and got["recent"] == [0, True]
+
+
+def test_after_goodnight_the_ear_is_off_until_the_dream_starts() -> None:
+    """Owner, 2026-12-22: told he could sleep, he woke about 30 s later on room noise and
+    never dreamed; the owner chose the ear off from goodnight until the dream starts. Heard
+    words are dropped while the leave stands and the dream's first 30 s, never after."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("var _gbDeafT=0") : page.index("var _humanT=0;")]
+    script = (
+        "var r={awake:gbSleepDeaf()};gbSleepGrant();r.leave=gbSleepDeaf();"
+        "r.drop=gbDeafDrop();r.talk=gbDeafDrop({gbSnap:{lane:'talk'}});_gbSleepOK=false;_gbDeafT=Date.now();r.dreamStart=gbSleepDeaf();"
+        "_gbDeafT=Date.now()-GB_DEAF_TAIL_MS-1;r.after=gbSleepDeaf();"
+        "_gbDeafT=0;gbSleepGrant();_gbSleepAt=Date.now()-GB_SLEEP_HOLD_MS-1;r.lapsed=gbSleepDeaf();"
+        "r.logs=logs;console.log(JSON.stringify(r));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{_SLEEP_HARNESS}\n{code}\n{script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    got = json.loads(out.stdout)
+    assert got["awake"] is False and got["leave"] is True and got["drop"] is True
+    assert got["talk"] is False  # the talk button is a deliberate press: it still reaches him
+    assert got["dreamStart"] is True and got["after"] is False and got["lapsed"] is False
+    assert ["heard_drop", {"why": "asleep"}] in got["logs"]
+    # Wired where heard words become a turn, and where the dream waits on the mic.
+    assert "_gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf" in page
+    assert "gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta);" in page
+    assert "if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf" in page
+    assert "vadOn&&!(typeof gbSleepAllowed" in page
+    assert "if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)" in page
+    # A sound he would name and answer is not a turn either while he goes to sleep.
+    react = page.index("function _earReact(")
+    assert page.index("gbSleepDeaf()) return 0;", react) < page.index("think(", react)
+    # The stop word still reaches the body first: gbEStop runs at heardText's top.
+    top = page.index("function heardText(")
+    assert page.index("window.gbEStop(txt)", top) < page.index("if(typeof gbSleepDeaf", top)
