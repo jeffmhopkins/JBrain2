@@ -544,6 +544,34 @@ async def test_an_alert_is_answered_once_the_owner_has_had_their_chance() -> Non
     await rig.talks.close()
 
 
+async def test_a_talk_the_owner_started_and_ended_inside_the_wait_is_not_answered_again() -> None:
+    rig, go, _ = _waiting_rig(turns=["hold"])
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    owners = await rig.talks.start(CTX, CAM, started_by="owner", owner_first=True)
+    # The owner chose: nothing waits any more, so the screen shows no countdown.
+    assert not rig.talks.waiting(CAM.id) and rig.talks.answers_in(CAM.id) is None
+    rig.talks.end(owners.talk.id)
+    await _done(rig, owners)
+    go.set()
+    await _settle()
+    assert rig.talks.live_on(CAM.id) is None and len(rig.repo.rows) == 1
+    await rig.talks.close()
+
+
+async def test_the_countdown_says_how_long_the_owner_has_left() -> None:
+    rig, go, _ = _waiting_rig()
+    assert rig.talks.answers_in(CAM.id) is None
+    assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)
+    rig.now[0] += 7
+    assert rig.talks.answers_in(CAM.id) == 13
+    rig.now[0] += 60
+    # Past due but not yet started: never a negative count.
+    assert rig.talks.answers_in(CAM.id) == 0
+    assert rig.talks.hold(CAM.id) and rig.talks.answers_in(CAM.id) is None
+    go.set()
+    await rig.talks.close()
+
+
 async def test_the_owner_choosing_first_or_leaving_it_means_no_answer() -> None:
     rig, go, _ = _waiting_rig(turns=["hold"])
     assert rig.talks.answer_later(CTX, CAM, event_id="e", started_by="motion", wait_s=20)

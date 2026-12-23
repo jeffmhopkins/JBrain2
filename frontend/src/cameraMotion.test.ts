@@ -380,6 +380,12 @@ describe("notifications", () => {
     expect(notificationTarget("camera_motion", "../settings")).toBeNull();
     expect(notificationTarget("camera_alert", "a".repeat(65))).toBeNull();
     expect(notificationTarget("camera_alert", "s 1")).toBeNull();
+    expect(
+      notificationTarget("door_talk", "a1b2c3d4e5f6:0b6c1f0e-2a4d-4f7e-9c11-3d5e7a9b1c2d"),
+    ).toEqual({
+      door: { camera: "a1b2c3d4e5f6", talk: "0b6c1f0e-2a4d-4f7e-9c11-3d5e7a9b1c2d" },
+    });
+    expect(notificationTarget("door_talk", "e1")).toBeNull();
   });
 
   it("read a tap handed over as the page's address", () => {
