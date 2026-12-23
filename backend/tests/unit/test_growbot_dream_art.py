@@ -449,6 +449,14 @@ def test_a_paint_answers_the_stages_shape() -> None:
     assert "square screen face" in prompt and "nothing frightening" not in prompt
 
 
+def test_a_paint_names_the_klein_it_ran_on() -> None:
+    painter, r = _painter()
+    r.model = GEN_HD_MODEL
+    body = {**WHO, "beats": ["me", "b", "c"], "budget_s": 20}
+    got = _client(_Repo(), painter).post("/internal/growbot/dream-art", json=body)
+    assert got.status_code == 200 and got.json()["model"] == GEN_HD_MODEL
+
+
 def test_a_kid_creature_or_one_with_no_settings_gets_the_kid_line() -> None:
     painter, r = _painter()
     repo = _Repo()

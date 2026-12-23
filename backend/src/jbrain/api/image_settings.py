@@ -452,6 +452,11 @@ async def switch_image_model(
     off = await _settings_store(request).set_gen_model_off(
         ctx_for(principal), model_id, not body.on
     )
+    # The painters' sync gates read the set the core last saw: a klein switched back on must
+    # not stay off for them until some unrelated render happens to reread it.
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        await render.models_off()
     return ModelSwitchOut(id=model_id, off=model_id in off)
 
 

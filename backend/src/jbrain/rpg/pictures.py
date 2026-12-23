@@ -442,7 +442,8 @@ class ScenePainter:
         try:
             # Painted once and never in play, so the slower HD klein's better reading of the
             # words is worth its time where the box has it (owner, 2026-12-15).
-            hd = bool(render.installed(GEN_HD_MODEL))
+            # Switched off counts as absent, so the fallback below isn't the same render twice.
+            hd = render.resolved("generate", GEN_HD_MODEL) == GEN_HD_MODEL
             try:
                 png, _spec, _stats = await render.render_generate(
                     prompt=row.prompt,

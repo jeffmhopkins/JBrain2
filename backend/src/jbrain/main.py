@@ -1512,6 +1512,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.comfyui_gateway,
                 ),
             )
+            # Dave's dream art and the RPG's pictures gate on the switches synchronously, so
+            # they must read the owner's set before the first render does, not after.
+            await app.state.image_render.models_off()
         else:
             app.state.image_gen = None
             app.state.comfyui_gateway = None

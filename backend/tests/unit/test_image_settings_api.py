@@ -705,6 +705,22 @@ def test_every_model_can_be_switched(client: tuple[TestClient, FastAPI]) -> None
     assert next(m for m in models if m["id"] == "flux2-klein-4b")["off"] is True
 
 
+def test_a_switch_tells_the_render_core_at_once(client: tuple[TestClient, FastAPI]) -> None:
+    """The painters gate on the set the core last read, so a switch rereads it then."""
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+    reads: list[str] = []
+
+    class Core:
+        async def models_off(self) -> frozenset[str]:
+            reads.append("read")
+            return frozenset()
+
+    app.state.image_render = Core()
+    resp = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": True})
+    assert resp.status_code == 200 and reads == ["read"]
+
+
 def test_a_junk_stored_switch_set_reads_as_every_model_on(
     client: tuple[TestClient, FastAPI],
 ) -> None:
