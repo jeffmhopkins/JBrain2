@@ -21,9 +21,9 @@ it as GROK_API_KEY). Contrast `external_llm`, a metered proxy for a REMOTE coder
 the model and refuses an unloaded one; here we honor the caller's choice and trigger the
 load — that is the whole point.
 
-While a non-Standard engine (Flash-Next) serves, both of code mode's roles run on its one model
-and carry the owner's Flash-Next level for that role (`_engine_level`): the executor is grok's
-default model, the planner its `plan` subagent, told apart by the model name grok sends.
+Both of code mode's roles run on the engine's one model and carry its one level
+(`_engine_level`), the same as every other task. The executor is grok's default model, the
+planner its `plan` subagent, told apart by the model name grok sends (for the model-call log).
 """
 
 from __future__ import annotations
@@ -285,7 +285,7 @@ async def chat_completions(request: Request) -> Response:
                     # other model's.
                     fit_openai_request(admitted, payload, JCODE_ROLE)
                 # Judged on the model actually sent, after admission, like the router's.
-                level = _engine_level(efforts, task, str(payload["model"]))
+                level = _engine_level(efforts, str(payload["model"]))
                 if level is not None:
                     _apply_level(payload, level)
                 # Stream the gateway's response back verbatim (SSE or whole JSON). The

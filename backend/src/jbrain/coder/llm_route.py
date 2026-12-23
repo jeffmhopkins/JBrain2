@@ -623,7 +623,7 @@ class CoderCompletion(Response):
                 409, f"the box now serves {admitted}, not this session's {model}", code="engine"
             )
         efforts = await engine_efforts(self._request)
-        level = engine_level(efforts, JCODE_EXECUTOR_TASK, model)
+        level = engine_level(efforts, model)
         if level is not None:
             apply_level(payload, level)
         apply_replay(payload, efforts, model)

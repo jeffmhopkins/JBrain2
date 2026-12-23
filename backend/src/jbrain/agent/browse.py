@@ -141,8 +141,9 @@ MAX_STEPS_CEILING = 30
 DEFAULT_WALL_SECONDS = 240.0
 DEFAULT_MAX_PAGES = 12
 DEFAULT_CONCURRENCY = 1
-# A step's model reply is a single tool call; a long thinking trace still has to fit.
-STEP_MAX_TOKENS = 4_096
+# A step's model reply is a single tool call; a full thinking trace at the engine's one level
+# still has to fit.
+STEP_MAX_TOKENS = 8_192
 # The same action this many times is a loop. The third try is refused with a note; the
 # fourth ends the run.
 REPEAT_REFUSE_AT = 3

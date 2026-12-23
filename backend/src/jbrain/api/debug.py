@@ -4956,22 +4956,20 @@ async def switch_llm(
     )
 
 
-@router.put("/llm/engine-effort/{engine}")
-async def put_llm_engine_efforts(
+@router.put("/llm/engine-thinking/{engine}")
+async def put_llm_engine_thinking(
     engine: str,
-    body: llm_settings.EngineEffortsPut,
+    body: llm_settings.EngineThinkingIn,
     request: Request,
     settings: SettingsDep,
     _p: DebugDep,
 ) -> LlmSettingsOut:
-    """Set/clear per-engine reasoning levels (null clears) — the owner's batch route, same
-    validation and one write."""
-    # Validated first, so the audit line only ever names known tiers, tasks and levels.
-    changes = llm_settings.validate_engine_efforts(engine, body)
-    request.state.debug_detail = ", ".join(
-        f"{scope}:{key}→{level}" for (_engine, scope, key), level in changes.items()
-    )
-    return await llm_settings.apply_engine_efforts(
+    """Set the engine's one reasoning level (null: the model's default) — the owner's route,
+    same validation and write."""
+    # Validated first, so the audit line only ever names a known engine and level.
+    target = llm_settings.validate_engine_thinking(engine, body)
+    request.state.debug_detail = f"{target} thinking→{body.level or 'default'}"
+    return await llm_settings.apply_engine_thinking(
         engine, body, settings, _store(request), _OWNER_CTX, _gateway(request)
     )
 
