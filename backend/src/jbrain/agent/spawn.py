@@ -29,6 +29,7 @@ gathered children.
 
 import asyncio
 import contextlib
+import copy
 import dataclasses
 import re
 import time
@@ -62,6 +63,7 @@ from jbrain.agent.crew import (
     HelperLink,
     HelperStats,
     clip,
+    said,
 )
 from jbrain.agent.crewroles import BUILDER, NEVER_CREW_TOOLS, ROLES, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
@@ -79,6 +81,12 @@ from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm import engine as engines
 from jbrain.llm.providers import REASONING_EFFORTS
 from jbrain.llm.slot_roles import SlotRole
+from jbrain.models.plan import (
+    TASK_STATUSES,
+    TaskError,
+    find_task,
+    normalize_tasks,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -154,6 +162,48 @@ def _handover_for(given: object, role: str) -> list[str] | str:
 _DESK_KINDS = ("doc:", "report:", "plan:")
 
 
+# What a child is told of the plan jerv gave it (owner 2026-12-23: pass a helper "a plan with
+# the instructions ... with no need for approval", worked like jerv's own: comments on steps,
+# its own sub-steps, each finished step told to jerv, the plan handed back filled in).
+_PLAN_BRIEF = (
+    "\n\njerv gave you this plan. Work it in order with `work_step`: mark each step active as"
+    " you start it and done with a one-line result as you finish it, add a comment where"
+    " there is something to say, and break a step into your own sub-steps when it has"
+    " several parts. It needs no one's approval. jerv hears of each step you finish and gets"
+    " the plan back with your summary.\n"
+)
+_STEP_NOTES_MAX = 6
+_STEP_NEWS_MAX = 30
+_STEP_RESULT_MAX = 300
+# The worked plan rides on the child's summary; past this it is cut, the summary kept whole.
+_WORKED_PLAN_MAX = 6000
+
+
+def _child_plan_text(steps: list[dict[str, Any]]) -> str:
+    """The plan as the child sees it: each step's id, since `work_step` names steps by id."""
+    lines = []
+    for t in steps:
+        for depth, st in [(0, t), *((1, sub) for sub in t.get("subtasks") or [])]:
+            res = f" — {st['result']}" if st.get("result") else ""
+            lines.append(f"{'  ' * depth}- [{st['status']}] {st['id']} {st['title']}{res}")
+    return "\n".join(lines)
+
+
+def _worked_plan(steps: list[dict[str, Any]], notes: dict[str, list[str]]) -> str:
+    """The plan as the child left it: each step with its status, result and comments."""
+    lines = ["The plan as worked (its own words in results and comments):"]
+    for t in steps:
+        for depth, st in [(0, t), *((1, sub) for sub in t.get("subtasks") or [])]:
+            res = f" — {said(st['result'])}" if st.get("result") else ""
+            pad = "  " * depth
+            lines.append(f"{pad}- [{st['status']}] {st['id']} {said(st['title'])}{res}")
+            lines.extend(f"{pad}  - comment: {said(n)}" for n in notes.get(st["id"], []))
+    text = "\n".join(lines)
+    if len(text) > _WORKED_PLAN_MAX:
+        text = text[: text.rfind("\n", 0, _WORKED_PLAN_MAX)] + "\n- [the rest of the plan cut]"
+    return text
+
+
 # What a reopened child is shown of its earlier run: its whole summary, up to a long report.
 _REOPEN_SUMMARY_MAX = 6000
 
@@ -198,7 +248,7 @@ def _reopened(ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str:
         return f"a reopened {crew.label(cid)} keeps its role, {role}."
     first = plan.reopen
     root = _Reopen(cid, first.label, first.brief, first.n + 1) if first else None
-    root = root or _Reopen(cid, plan.label, plan.brief_text, 1)
+    root = root or _Reopen(cid, plan.label, plan.bare_brief or plan.brief_text, 1)
     # Its own words, quoted: neither quote mark may close the quote early.
     summary = result.summary.strip().replace("<<<", "‹‹‹").replace(">>>", "›››")
     if len(summary) > _REOPEN_SUMMARY_MAX:
@@ -270,6 +320,11 @@ class _ChildPlan:
     effort: str | None = None
     # Set when this child continues a finished one (`reopen`).
     reopen: "_Reopen | None" = None
+    # The plan jerv gave it (`plan` on its task), as normalized steps; empty when none.
+    steps: tuple[dict[str, Any], ...] = ()
+    # The brief before the plan was added: a reopen is briefed from this, so a recheck
+    # without a plan is not told to work one, and a recheck with a new plan gets only it.
+    bare_brief: str = ""
 
 
 def _about_child(
@@ -318,6 +373,7 @@ _TOOL_ARG_KEY = {
     "ask_jerv": "question",
     "report_progress": "note",
     "tell_helper": "text",
+    "work_step": "step",
     # The desk and what a builder makes: the lane names the file it is on.
     "pad_read": "name",
     "pad_write": "name",
@@ -486,6 +542,7 @@ class SpawnService:
         #     fan on the first bad one so a malformed/injected persona never resolves -
         plans: list[_ChildPlan] = []
         handover: set[str] = set()
+        with_plan = False
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 return _refuse(f"task {i} is not an object.")
@@ -537,7 +594,18 @@ class SpawnService:
             handover.update(granted)
             if granted:
                 brief_text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
-            plans.append(_ChildPlan(persona, label, brief_text, effort, reopen))
+            steps: list[dict[str, Any]] = []
+            bare_brief = brief_text
+            if task.get("plan") is not None:
+                try:
+                    steps = normalize_tasks(task.get("plan"))
+                except TaskError as exc:
+                    return _refuse(f"task {i} ({label}): `plan`: {exc}")
+                with_plan = True
+                brief_text += _PLAN_BRIEF + _child_plan_text(steps)
+            plans.append(
+                _ChildPlan(persona, label, brief_text, effort, reopen, tuple(steps), bare_brief)
+            )
 
         # --- tree-wide total cap ---------------------------------------------
         tree = ctx.tree  # never None here (guarded above)
@@ -559,6 +627,12 @@ class SpawnService:
             )
         # A child reads a handed-over id through its crew (`chat_images.crew_reach`), which a
         # blocking fan's child has none of: the grant would reach nothing.
+        # A plan is worked with `work_step`, a crew tool: a blocking fan's child has no crew.
+        if with_plan and not beside:
+            return _refuse(
+                "this turn's helpers run one at a time, and a plan is worked only beside you; "
+                "put the steps in the brief instead, or drop `plan`."
+            )
         if handover and not beside:
             return _refuse(
                 "this turn's helpers run one at a time, and a helper reads pictures only "
@@ -700,6 +774,11 @@ class SpawnService:
                 stats.ended = stats.ended or time.monotonic()
             if stashed := crew.stashed(child.id):
                 res = dataclasses.replace(res, desk=stashed)
+            if worked := crew.steps.get(child.id):
+                notes = crew.step_notes.get(child.id, {})
+                res = dataclasses.replace(
+                    res, summary=f"{res.summary}\n\n{_worked_plan(worked, notes)}"
+                )
             settled.append(res)
             _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
@@ -707,6 +786,8 @@ class SpawnService:
         for plan, child in minted:
             crew.roles[child.id] = role_for(plan.persona).name
             crew.plans[child.id] = plan
+            if plan.steps:
+                crew.steps[child.id] = copy.deepcopy(list(plan.steps))
             if plan.reopen is not None:
                 crew.successors[plan.reopen.prior] = child.id
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
@@ -889,6 +970,72 @@ class SpawnService:
             result_brief="shared with the crew",
         )
 
+    async def work_step(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """A child's `work_step`: move one step of the plan jerv gave it. No approval: the plan
+        is the child's own to work, and jerv's own plan and its approvals are untouched."""
+        link = ctx.helper
+        steps = link.crew.steps.get(link.child_id) if link is not None else None
+        if link is None or not steps:
+            return "jerv gave you no plan: work from your brief."
+        sid = args.get("step")
+        step = find_task(steps, sid.strip()) if isinstance(sid, str) else None
+        if step is None:
+            return ToolOutput(
+                f"No step {sid!r}. Your plan:\n{_child_plan_text(steps)}", failed=True
+            )
+        status = args.get("status")
+        if status is not None and status not in TASK_STATUSES:
+            return ToolOutput(
+                f"`status` is one of {', '.join(TASK_STATUSES)}, not {status!r}.", failed=True
+            )
+        subs = args.get("add_substeps") or []
+        if subs and (
+            not isinstance(subs, list)
+            or not all(isinstance(t, str) and t.strip() for t in subs)
+            or "." in step["id"]
+        ):
+            return ToolOutput(
+                "Sub-steps go under a top-level step, as a list of non-empty titles.",
+                failed=True,
+            )
+        if subs:
+            kept = step.get("subtasks") or []
+            raw = [*kept, *({"title": t} for t in subs)]
+            try:
+                fresh = normalize_tasks(
+                    [{"id": step["id"], "title": step["title"], "subtasks": raw}]
+                )
+            except TaskError as exc:
+                return ToolOutput(f"Not added: {exc}", failed=True)
+            # The kept sub-steps keep their statuses and results; only the new ones are minted.
+            step["subtasks"] = [*kept, *fresh[0].get("subtasks", [])[len(kept) :]]
+        if isinstance(args.get("result"), str) and args["result"].strip():
+            step["result"] = clip(args["result"], _STEP_RESULT_MAX)
+        if isinstance(args.get("note"), str) and args["note"].strip():
+            notes = link.crew.step_notes.setdefault(link.child_id, {}).setdefault(step["id"], [])
+            notes[:] = [*notes, clip(args["note"])][-_STEP_NOTES_MAX:]
+        # jerv hears of a step once, the first time it is done, and of at most
+        # _STEP_NEWS_MAX steps: the child mints its own sub-steps, so without the cap a
+        # chatty or web-steered one would hold other helpers' news behind its backlog.
+        # Past it the steps still come back in the worked plan.
+        announced = link.crew.steps_announced.setdefault(link.child_id, set())
+        finished = (
+            status == "done" and step["id"] not in announced and len(announced) < _STEP_NEWS_MAX
+        )
+        if status is not None:
+            step["status"] = status
+        if finished:
+            announced.add(step["id"])
+            link.crew.step_done(link.child_id, step["id"], step["title"], step.get("result", ""))
+            text = f"Step {step['id']} done" + (f": {step['result']}" if step.get("result") else "")
+            _emit_link(
+                link, SubagentNoteEvent(child_id=link.child_id, kind="progress", text=clip(text))
+            )
+        return ToolOutput(
+            "Your plan now:\n" + _child_plan_text(steps),
+            result_brief=f"step {step['id']} {step['status']}",
+        )
+
     async def tell_helper(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
         """A helper's `tell_helper`: a message to another helper of this turn (jerv sees it)."""
         link, to, text = ctx.helper, args.get("to"), args.get("text")
@@ -1028,6 +1175,8 @@ class SpawnService:
             # helper with a crew to talk to holds them. The desk is the crew's too: a helper
             # reads it and stashes on it when jerv holds the pad (§4.2).
             child_tools = child_tools | HELPER_TOOLS
+            if plan.steps:
+                child_tools = child_tools | {"work_step"}
             if "pad_read" in ctx.agent_tools:
                 child_tools = child_tools | role.desk_tools
         child_tools = child_tools - NEVER_CREW_TOOLS
@@ -1557,6 +1706,11 @@ class SpawnRef:
         if self.service is None:
             return "Nothing to report to: put it in your summary."
         return await self.service.report_progress(ctx, args)
+
+    async def step(self, args: dict, ctx: ToolContext) -> ToolOutput | str:
+        if self.service is None:
+            return "jerv gave you no plan: work from your brief."
+        return await self.service.work_step(ctx, args)
 
     async def tell(self, args: dict, ctx: ToolContext) -> str:
         if self.service is None:

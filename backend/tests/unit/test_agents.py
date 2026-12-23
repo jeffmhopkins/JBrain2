@@ -870,9 +870,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v122: work to check goes to a reviewer, handed its pictures, not to a builder.
         # v123: a recheck after a fix reopens the same reviewer (`reopen`).
         # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
+        # v125: a child can be handed a `plan` it works with `work_step`.
         "jerv": (
-            "agent-jerv-v124",
-            "2375d380e096f3cbfb24b89f08da09f2f9ad953ca6e5802e170ce5bd86aa75bb",
+            "agent-jerv-v125",
+            "da70c0910d99d9cb37d2b178b17ed9750b7354f5c94cac7b762db23ad141574d",
         ),
         "archivist": (
             "agent-archivist-v16",
