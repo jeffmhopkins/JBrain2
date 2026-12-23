@@ -275,11 +275,13 @@ from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.objects import ObjectDetectClient
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
 from jbrain.cameras.talk_grants import TalkGrants
 from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraViewRepo
+from jbrain.cameras.watcher import MotionWatcher, run_watch_loop
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
@@ -891,6 +893,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.camera_motion_settings = MotionSettingsRepo(maker)
         app.state.camera_zones = ZoneRepo(maker)
         app.state.camera_motion_events = MotionEventRepo(maker)
+        app.state.camera_detector = ObjectDetectClient(settings.rapidocr_url)
         # The cameras' microphones and speakers (DOOR_TALK_PLAN.md A1), through the camaudio
         # sidecar; the grants say which chat holds each one.
         app.state.camera_talk_grants = TalkGrants()
@@ -2496,10 +2499,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
             camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
             keep_still=camera_still_keeper(maker, app.state.blob_store, app.state.agent_image_repo),
+            # YOLOX-nano in the rapidocr sidecar (W3f): the same pinned URL as OCR.
+            detector=app.state.camera_detector,
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
         )
+        # The box's own motion trigger (W3f): each armed camera's substream, read from the
+        # camaudio relay and differenced. Only with the relay: the api never reads a camera's
+        # video straight off it.
+        camera_watch_task: asyncio.Task[None] | None = None
+        if app.state.camera_audio is not None:
+            camera_audio = app.state.camera_audio
+
+            async def _video_url(camera: CameraConfig, again: bool) -> str:
+                return await camera_audio.video_url(camera, again=again)
+
+            app.state.motion_watcher = MotionWatcher(
+                pipeline=app.state.motion_pipeline,
+                settings=app.state.camera_motion_settings,
+                zones=app.state.camera_zones,
+                views=app.state.camera_views,
+                cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+                video_url=_video_url,
+                ctx=SYSTEM_CTX,
+            )
+            camera_watch_task = asyncio.create_task(run_watch_loop(app.state.motion_watcher))
         camera_alert_task = asyncio.create_task(
             run_camera_alert_loop(app.state.camera_alert_runner)
         )
@@ -2774,6 +2799,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.reminder_runner.drain()
         camera_alert_task.cancel()
         camera_return_task.cancel()
+        if camera_watch_task is not None:
+            camera_watch_task.cancel()
+            # Its finally stops every ffmpeg and in-flight pipeline run, and a run writes
+            # through the pool, so it must finish before the engine is disposed below.
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
+                )
         camera_retention_task.cancel()
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()

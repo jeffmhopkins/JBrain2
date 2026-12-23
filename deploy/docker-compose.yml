@@ -1301,7 +1301,8 @@ services:
   # box pays only the ~150-200 MB process baseline, not the loaded sessions — mem_limit caps
   # a burst. CPU-only (onnxruntime), no GPU. It also makes the depth maps for the video
   # helpers' parallax (Depth Anything V2 Small, ~350 MB resident while loaded), still under
-  # the 1 GB cap.
+  # the 1 GB cap. And it detects the cameras' objects (YOLOX-nano, ~47 MB loaded, one CPU
+  # thread; docs/plans/LAN_CAMERAS_PLAN.md W3f), asked only for frames where something moved.
   rapidocr:
     logging: *logbound
     image: jbrain2-rapidocr:local

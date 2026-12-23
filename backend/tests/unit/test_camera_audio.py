@@ -375,3 +375,17 @@ async def test_a_turn_cut_off_by_the_stream_keeps_what_was_said() -> None:
     audio, _, _ = _rig(FakeMic(said=_quiet(0.3) + _tone(1.0)))
     turn = await audio.listen_turn(CAM, wait_s=5)
     assert turn is not None and len(turn) >= 32000
+
+
+async def test_the_motion_detector_reads_the_substream_through_the_relay() -> None:
+    audio, go, _ = _rig()
+    url = await audio.video_url(CAM)
+    assert url == f"rtsp://jbrain:{TOKEN}@camaudio:8554/cam_a1b2c3d4e5f6_sub?video"
+    assert go.streams == {"cam_a1b2c3d4e5f6_sub": rtsp_url(CAM.host, CAM.user, CAM.password, "ch1")}
+    assert go.streams["cam_a1b2c3d4e5f6_sub"].endswith(":554/ch1")
+    await audio.video_url(CAM)
+    assert go.puts == 1
+    await audio.video_url(CAM, again=True)
+    assert go.puts == 2
+    with pytest.raises(ValueError):
+        rtsp_url(CAM.host, CAM.user, CAM.password, "ch2")
