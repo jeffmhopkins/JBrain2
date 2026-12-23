@@ -37,6 +37,7 @@ from sqlalchemy import ColumnElement, and_, func, not_, or_, select, text, updat
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.remindertools import (
     MAX_PROMPT_CHARS,
@@ -55,7 +56,7 @@ from jbrain.agent.remindertools import (
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import ChatReminder
+from jbrain.models.agent import AgentSession, ChatReminder
 
 TASK: Final = "task"
 # Shorter than this is a timer's job.
@@ -93,18 +94,46 @@ future_task_run: contextvars.ContextVar[bool] = contextvars.ContextVar(
 
 
 class BookingRefused(Exception):
-    """A limit held. `str(exc)` names it and the way forward, in words for jerv or the owner."""
+    """A limit held. `str(exc)` names it and the way forward, in words for jerv or the owner;
+    `limit` names which one for the chat's card, which words it to the owner itself."""
+
+    def __init__(self, message: str, limit: str = "other") -> None:
+        super().__init__(message)
+        self.limit = limit
+
+
+# A refusal in the owner's words, for a route answering the owner's own tap: the exception's
+# text is written for jerv ("action list shows them").
+_OWNER_WORDS: Final = {
+    "chat": "This chat already holds 3 future tasks. Cancel one first.",
+    "box": "Your chats already hold 50 future tasks. Cancel one on Tasks first.",
+    "soon": "Pick a time at least 15 minutes ahead.",
+    "far": "Every run has to fall within a year from now. Pick an earlier time.",
+    "expired": "Expired: its time passed before you answered.",
+    "never": "Future tasks are off in this chat. Allow them in its Settings first.",
+    "approved": "It's already scheduled, so its time can't change here. Cancel it to rebook.",
+}
+
+
+def owner_words(exc: BookingRefused) -> str:
+    return _OWNER_WORDS.get(exc.limit, str(exc))
 
 
 class ProposalExpired(BookingRefused):
     """The proposal's time passed before the owner answered."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__(message, "expired")
+
 
 @dataclass(frozen=True)
 class Booked:
     task: Reminder
-    # Open future tasks on the whole box after this one, for the receipt's "5 of 50 set".
+    # Open future tasks on the whole box after this one. It stays out of the turn's words and
+    # its card (a domain chat would learn what other domains booked); a test reads it.
     box_open: int
+    # The chat's own places taken after this one, for the card's "2 of 3 here".
+    chat_open: int = 0
 
 
 def _open_tasks(now: datetime) -> tuple:
@@ -203,12 +232,14 @@ def check_when(
     lead = fire_at - now
     if lead < MIN_LEAD:
         raise BookingRefused(
-            "A future task must be at least 15 minutes ahead. For sooner, set a reminder."
+            "A future task must be at least 15 minutes ahead. For sooner, set a reminder.",
+            "soon",
         )
     if propose and lead < MIN_PROPOSAL_LEAD:
         raise BookingRefused(
             "This one would have to ask the owner first, and an ask needs at least an hour so"
-            " they can answer it. Pick a later time, or set a plain reminder instead."
+            " they can answer it. Pick a later time, or set a plain reminder instead.",
+            "ask_lead",
         )
     last = fire_at
     if every_minutes and times:
@@ -217,9 +248,10 @@ def check_when(
         if last != fire_at:
             raise BookingRefused(
                 "The last run would be more than a year ahead. Use fewer runs or a shorter"
-                " gap, and tell the owner when it will stop; a repeat is never extended later."
+                " gap, and tell the owner when it will stop; a repeat is never extended later.",
+                "far",
             )
-        raise BookingRefused("A future task can be at most a year ahead.")
+        raise BookingRefused("A future task can be at most a year ahead.", "far")
 
 
 def check_caps(counts: Counts, *, propose: bool) -> None:
@@ -228,18 +260,21 @@ def check_caps(counts: Counts, *, propose: bool) -> None:
         raise BookingRefused(
             f"This chat already has {MAX_OPEN_PER_CHAT} future tasks, the most one chat can"
             " hold (a repeat counts as one, and so does one waiting for the owner's OK)."
-            " Cancel one first (action list shows them), or set a plain reminder instead."
+            " Cancel one first (action list shows them), or set a plain reminder instead.",
+            "chat",
         )
     if counts.box >= MAX_OPEN_BOX:
         raise BookingRefused(
             f"The box already has {MAX_OPEN_BOX} future tasks booked, the most it holds."
             " Tell the owner: they can cancel one on the Tasks page. Or set a plain"
-            " reminder instead."
+            " reminder instead.",
+            "box",
         )
     if propose and counts.chat_asks >= MAX_PROPOSALS_PER_CHAT:
         raise BookingRefused(
             "This chat already has a future task waiting for the owner's OK. Let them"
-            " answer that one before asking for another."
+            " answer that one before asking for another.",
+            "ask",
         )
 
 
@@ -342,7 +377,7 @@ class FutureTaskRepo:
             session.add(row)
             await session.flush()
             await session.refresh(row)
-            return Booked(_info(row), counts.box + 1)
+            return Booked(_info(row), counts.box + 1, counts.chat + 1)
 
     async def pending(self, ctx: SessionContext, session_id: str) -> list[Reminder]:
         """This chat's open future tasks, asks included, soonest first."""
@@ -358,6 +393,28 @@ class FutureTaskRepo:
                             ChatReminder.finished_at.is_(None),
                         )
                         .order_by(ChatReminder.fire_at)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_info(r) for r in rows]
+
+    async def booking(self, ctx: SessionContext, session_id: str, task_id: str) -> list[Reminder]:
+        """Every row of one booking in this chat, by its id or its series' id, in run order:
+        what the chat's card reads to show where it stands now. Empty when there is none."""
+        key = uuid.UUID(task_id)
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatReminder)
+                        .where(
+                            or_(ChatReminder.id == key, ChatReminder.series_id == key),
+                            ChatReminder.session_id == uuid.UUID(session_id),
+                            ChatReminder.kind == TASK,
+                        )
+                        .order_by(ChatReminder.repeat_index, ChatReminder.fire_at)
                     )
                 )
                 .scalars()
@@ -408,19 +465,27 @@ class FutureTaskRepo:
         """The ask card's *Schedule it* (or, with `fire_at`, *Pick another time*). The row is
         locked; one whose time passed is refused as expired; both caps are counted again under
         the same locks a booking takes, leaving this ask's own place out. None when there is
-        no open ask by that id; an already approved one comes back as it is. A chat whose
-        policy turned to Never since the ask was made refuses it: the owner's switch is the
-        later word."""
-        info = await self._sessions.get(ctx, session_id)
-        if info is None:
-            return None
-        if info.future_tasks_policy == "never":
-            raise BookingRefused(
-                "Future tasks are turned off in this chat now. Allow them in the chat's"
-                " Settings first, or let this ask go."
-            )
+        no open ask by that id; an already approved one comes back as it is, unless a new
+        time came with it, which it can no longer take. A chat whose policy turned to Never
+        since the ask was made refuses it: the owner's switch is the later word."""
         async with scoped_session(self._maker, ctx) as session:
             await _lock(session, session_id)
+            # Read under the lock, so a Never set while this waited still holds.
+            policy = (
+                await session.execute(
+                    select(AgentSession.future_tasks_policy).where(
+                        AgentSession.id == uuid.UUID(session_id)
+                    )
+                )
+            ).scalar_one_or_none()
+            if policy is None:
+                return None
+            if policy == "never":
+                raise BookingRefused(
+                    "Future tasks are turned off in this chat now. Allow them in the chat's"
+                    " Settings first, or let this ask go.",
+                    "never",
+                )
             row = (
                 await session.execute(
                     select(ChatReminder)
@@ -437,6 +502,11 @@ class FutureTaskRepo:
             if row is None:
                 return None
             if row.approved_at is not None:
+                if fire_at is not None:
+                    raise BookingRefused(
+                        "It is already scheduled. Cancel it and ask again for another time.",
+                        "approved",
+                    )
                 return _info(row)
             if row.fire_at <= now:
                 raise ProposalExpired(
@@ -748,6 +818,36 @@ def _runs_words(task: Reminder) -> str:
     return f"{every}, run {task.repeat_index + 1} of {task.repeat_count}"
 
 
+CARD_VIEW: Final = "future_task"
+
+
+def _card(
+    state: str,
+    session_id: str,
+    *,
+    title: str,
+    fire_at: datetime,
+    every: int | None,
+    times: int | None,
+    extra: dict[str, object],
+) -> ViewPayload:
+    """The chat's card for a booking (mock E), an ask (F) or a refusal (H). Data only: the
+    card words the state and the limit itself, and reads the booking again for where it
+    stands now, so a reload shows an answered ask answered."""
+    data: dict[str, object] = {
+        "state": state,
+        "session_id": session_id,
+        "title": title,
+        "fire_at": fire_at.isoformat(),
+        **extra,
+    }
+    if every and times:
+        data["every_minutes"] = every
+        data["times"] = times
+        data["last_at"] = (fire_at + timedelta(minutes=every * (times - 1))).isoformat()
+    return ViewPayload(view=CARD_VIEW, data=data)
+
+
 def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
     async def future_task_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         action = str(arguments.get("action") or "set").strip().lower()
@@ -858,25 +958,52 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
                 times=times,
             )
         except BookingRefused as exc:
-            return str(exc)
+            return ToolOutput(
+                str(exc),
+                view=_card(
+                    "refused",
+                    session_id,
+                    title=title,
+                    fire_at=when,
+                    every=every,
+                    times=times,
+                    extra={"limit": exc.limit},
+                ),
+                result_brief="not booked",
+            )
         task = booked.task
         local = _local(when, zone, now)
         cadence = ""
         if every and times:
             last = _local(when + timedelta(minutes=every * (times - 1)), zone, now)
             cadence = f", then {every_words(every)}, {times} runs in all (the last at {last})"
+        card = {
+            "task_id": task.series_id or task.id,
+            "chat_open": booked.chat_open,
+            "chat_max": MAX_OPEN_PER_CHAT,
+        }
         if propose:
             if policy == "ask":
-                why = "this chat asks first"
+                why, reason = "this chat asks first", "ask_first"
             elif owner_turn.get() and ctx.read_outside:
                 why = f"{outside_source(ctx.outside_reads)}, so the owner confirms it"
+                reason = "outside"
             else:
-                why = "only the owner's own turn can book one outright"
+                why, reason = "only the owner's own turn can book one outright", "not_owner"
             return ToolOutput(
                 f"Proposed future task {_short(task)}: {title!r} at {local}"
                 f" ({_until(when, now)}){cadence}. It is not booked yet ({why}): the owner sees"
                 " an ask card in this chat, and it runs only if they say Schedule it. Tell the"
                 " owner what you asked for and why.",
+                view=_card(
+                    "asking",
+                    session_id,
+                    title=title,
+                    fire_at=when,
+                    every=every,
+                    times=times,
+                    extra={**card, "note": note, "reason": reason},
+                ),
                 result_brief=f"asked, {local}",
             )
         return ToolOutput(
@@ -884,6 +1011,15 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
             f"{cadence}. When it comes due you get one turn in this chat on your note, and the"
             " owner's phone hears when the work is done. If it can't start within"
             f" {late} h of its time it is missed. Cancel this id to take it back.",
+            view=_card(
+                "scheduled",
+                session_id,
+                title=title,
+                fire_at=when,
+                every=every,
+                times=times,
+                extra=card,
+            ),
             result_brief=f"{local}, {_until(when, now)}",
         )
 

@@ -17,7 +17,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from jbrain.agent.contracts import ChatEvent
+from jbrain.agent.contracts import ChatEvent, UsageEvent
+from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.llm import LlmImage, LlmTurn, LlmVideo, ToolCall
 
 # A Coder `task` call's children, as the stored turn keeps them (`_subagent`).
@@ -115,6 +116,9 @@ class TranscriptAccumulator:
     # The round whose calls are running: what a Stop cuts (`open_round`).
     _open: RoundRecord | None = None
     _final: dict[str, str] | None = None
+    # How much of the answer and the thinking the rounds recorded so far cover: what streamed
+    # past it is the round the model is writing now, which no record holds until it ends.
+    _said_mark: tuple[int, int] = (0, 0)
     # The last recorded call's real (input, output) tokens, when the engine reported them.
     _usage: tuple[int, int] | None = None
     _recording: bool = False
@@ -127,6 +131,11 @@ class TranscriptAccumulator:
     # Thinking kept per stored Coder child, by (call, child), and children stored this turn.
     _thought: dict[tuple[str, str], int] = field(default_factory=dict)
     _stored_children: int = 0
+    # The live context meter as the stream last set it, for a client that attaches mid-turn:
+    # the frames before its resume offset are never replayed, so without this its meter sat
+    # at 0 until the next step ended (a new chat's first turn, minutes into a slow fetch).
+    _meter: dict[str, Any] | None = None
+    _meter_slots: SlotUsageTally = field(default_factory=SlotUsageTally)
 
     def _length(self, key: str, parts: list[str]) -> int:
         """`len("".join(parts))`, counting only the parts appended since the last ask. A
@@ -139,6 +148,17 @@ class TranscriptAccumulator:
         return total
 
     def feed(self, event: ChatEvent) -> None:
+        self._meter_slots.feed(event)
+        if isinstance(event, UsageEvent):
+            # The turn's first figure is its carried floor, as the PWA's own fold takes it.
+            base = event.input_tokens if self._meter is None else self._meter["base"]
+            self._meter = {
+                "used": event.input_tokens + event.output_tokens,
+                "base": base,
+                "window": event.context_window,
+                **({"slot": event.slot} if event.slot else {}),
+            }
+            return
         if event.type == "text_delta":
             self.answer.append(event.text)
         elif event.type == "reasoning_delta":
@@ -356,6 +376,7 @@ class TranscriptAccumulator:
         fills the record's suffixes, pictures and clips in as each call returns."""
         self._count(record)
         self._open = record
+        self._said_mark = (len(self.answer_text), len(self.reasoning_text))
 
     def _count(self, record: RoundRecord) -> None:
         self._recording = True
@@ -398,6 +419,7 @@ class TranscriptAccumulator:
         """The loop's `on_round` sink: keep the round as the model was sent it."""
         self._count(record)
         self._open = None
+        self._said_mark = (len(self.answer_text), len(self.reasoning_text))
         if not record.calls:
             self._final = self._round(record)
             return
@@ -461,17 +483,32 @@ class TranscriptAccumulator:
         return record
 
     def rounds_so_far(self) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        """The rounds recorded so far, the one whose calls are running included, and the final
-        round once there is one: the wire's shape, read while the turn runs (Box vitals' peek).
+        """The rounds recorded so far, the one whose calls are running or the one still being
+        written included, and the final round once there is one: the wire's shape, read while
+        the turn runs (Box vitals' peek).
         Non-mutating, unlike `wire`, which folds the open round in for good."""
         rounds = [dict(r) for r in self._rounds]
         if self._open is not None:
             rounds.append(self._round(self._open))
+        elif self._final is None:
+            # The round still streaming: no record holds it until its calls are known, so it
+            # is what the answer and the thinking hold past the last record.
+            text = self.answer_text[self._said_mark[0] :]
+            reasoning = self.reasoning_text[self._said_mark[1] :]
+            if text or reasoning:
+                rounds.append({"text": text, "reasoning": reasoning, "model": ""})
         return rounds, dict(self._final) if self._final is not None else None
 
     def steps_by_id(self) -> dict[str, dict[str, Any]]:
         """Each tool step as it stands, by call id, shallow-copied for a reader off the loop."""
         return {k: dict(v) for k, v in self._steps.items()}
+
+    def meter_snapshot(self) -> dict[str, Any] | None:
+        """The context meter's figure so far in the PWA's `ContextUsage` shape, with every slot
+        the turn filled; None before the turn's first usage event."""
+        if self._meter is None:
+            return None
+        return {**self._meter, "slots": {k: dict(v) for k, v in self._meter_slots.slots.items()}}
 
     def render_snapshot(self) -> dict[str, Any]:
         """The in-flight assistant turn's render SO FAR, in the transcript's own shape, so a

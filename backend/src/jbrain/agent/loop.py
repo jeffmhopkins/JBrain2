@@ -50,6 +50,8 @@ from jbrain.agent.contracts import (
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
 from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
+from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position, guarded
+from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -118,9 +120,19 @@ def _inert(text: str) -> str:
 # Tools whose results carry only the box's own words and numbers, never text from outside
 # (a page, a mail, a note, a file, another chat, a helper's report). Any other call marks the
 # turn as having read outside text (`ToolContext.read_outside`). An allowlist, so a tool added
-# later counts as outside until someone says otherwise.
+# later counts as outside until someone says otherwise. `alarm` lists the box's own rows, with
+# labels cleaned and cut to 80 characters, and its own gate depends on this flag.
 INSIDE_TOOLS: frozenset[str] = frozenset(
-    {"current_time", "calculate", "wait", "time_left", "reminder", "future_task", "ask_owner"}
+    {
+        "current_time",
+        "calculate",
+        "wait",
+        "time_left",
+        "reminder",
+        "future_task",
+        "ask_owner",
+        "alarm",
+    }
 )
 
 
@@ -140,6 +152,8 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "browse",
         "news",
         "news_briefing",
+        # Place names and hours anyone can edit on OpenStreetMap.
+        "nearby_places",
         "science_search",
         "image_search",
         "grokipedia",
@@ -1970,6 +1984,10 @@ class AgentLoop:
         live_q: asyncio.Queue[tuple[int, int, str | None, str | None] | ChatEvent | None] = (
             asyncio.Queue()
         )
+        if tree is not None and here is not None and tree.guard_here is None:
+            # The turn's helpers run with no position; the gate still checks their calls
+            # against the root's fix (agent/position_gate.py).
+            tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
             scopes=scopes,
@@ -2833,6 +2851,10 @@ class AgentLoop:
         tools = self._registry.schemas_for(scopes, tools_allow, extra_tools, hidden)
         allowed = self._registry.allowed_names(scopes, tools_allow, extra_tools, hidden)
         messages: list[LlmMessage] = list(conversation)
+        if tree is not None and here is not None and tree.guard_here is None:
+            # The turn's helpers run with no position; the gate still checks their calls
+            # against the root's fix (agent/position_gate.py).
+            tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
             scopes=scopes,
@@ -3185,6 +3207,13 @@ class AgentLoop:
             # worth investigating, and neither is visible if a refusal leaves no line.
             log.warning("agent.tool_refused", tool=call.name)
             self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            return _Dispatched(err, (), None, (), None, None)
+        if call.name in EGRESS_TOOLS and carries_position(call.arguments, guarded(tool_ctx)):
+            # The owner's fix never leaves the box in a query, however the model got there
+            # (agent/position_gate.py).
+            log.warning("agent.tool_refused_position", tool=call.name)
+            self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            err = ToolResult(tool_call_id=call.id, content=POSITION_REFUSAL, is_error=True)
             return _Dispatched(err, (), None, (), None, None)
         tool = self._registry.get(call.name)
         started = time.monotonic()

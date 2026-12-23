@@ -5,6 +5,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { type GeneratedMusicOut, type ShareItem, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { type RailAction, SwipeRow } from "../components/SwipeRow";
 import { useArm } from "../components/growbotArm";
@@ -309,19 +310,13 @@ export function MusicLibrary({
           ))}
         </fieldset>
       )}
-      <fieldset className="mumseg musort" aria-label="Sort the library by">
-        {SORTS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            aria-pressed={sort === s.id}
-            className={sort === s.id ? "on" : ""}
-            onClick={() => setSort(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </fieldset>
+      <PickOne
+        label="Sort the library by"
+        className="mupick musort"
+        options={SORTS.map((s) => ({ key: s.id, label: s.label }))}
+        value={sort}
+        onPick={setSort}
+      />
       {failed && (
         <p className="munote" role="alert">
           {failed}

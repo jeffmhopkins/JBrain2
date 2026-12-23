@@ -86,6 +86,11 @@ interface OmniboxProps {
    * captures a new note when no note is selected. One omnibox, as the owner settled it on
    * 2026-09-14: *"I want you to keep the one omnibox just like jerv."* */
   conversation?: boolean;
+  /** Float the box over the content above it instead of stacking under it: the dock leaves
+   * the flow at the exact spot it held, turns to frosted glass, and publishes its height as
+   * `--dock-h` on its parent so the scroller can pad itself clear. Home only — the owner
+   * wanted the chat to scroll behind the box rather than be cut off at its top edge. */
+  floating?: boolean;
   /** Override the mode's own placeholder — Entry's box says "Write an entry…" over the
    * notes list and "Reply about this note…" inside a note's conversation. */
   placeholder?: string | undefined;
@@ -179,6 +184,7 @@ export function Omnibox({
   onSend,
   onConversation,
   conversation,
+  floating = false,
   placeholder,
   busy = false,
   onStop,
@@ -223,6 +229,7 @@ export function Omnibox({
   useEffect(() => setSlotsOpen(false), [contextSessionId]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   // Long-press state for opening the chat's settings: a pending timer, the press origin (to
@@ -305,6 +312,22 @@ export function Omnibox({
     caretAfter.current = null;
     inputRef.current?.setSelectionRange(at, at);
   }, [text]);
+
+  // The box grows with what is typed, staged and banner'd, so its height is measured, not
+  // assumed: a fixed pad would let the last message hide behind a three-line draft.
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const host = dock?.parentElement;
+    if (!floating || !dock || !host) return;
+    const publish = () => host.style.setProperty("--dock-h", `${dock.offsetHeight}px`);
+    publish();
+    const sizer = new ResizeObserver(publish);
+    sizer.observe(dock);
+    return () => {
+      sizer.disconnect();
+      host.style.removeProperty("--dock-h");
+    };
+  }, [floating]);
 
   // The queued send goes the moment the turn ends (or was stopped by Send now).
   useEffect(() => {
@@ -504,7 +527,7 @@ export function Omnibox({
   const ModeIcon = MODE_ICON[seg.mode];
 
   return (
-    <div className="dock">
+    <div className={floating ? "dock dock-float" : "dock"} ref={dockRef}>
       <div
         className={`omnibox${dictation.state === "listening" ? " dictating" : ""}${
           dictation.state === "paused" ? " dictating-paused" : ""
@@ -688,15 +711,22 @@ export function Omnibox({
 
           {/* Vision off on a conversation mode just hides the paperclip — no stand-in
             line (capture modes always keep their attach). */}
-          {contextUsage && slotsOpen && contextSessionId && (
-            <ContextSheet
-              sessionId={contextSessionId}
-              usage={contextUsage}
-              onClose={() => setSlotsOpen(false)}
-              compactRequested={compactRequested}
-              onCompactRequest={onCompactRequest}
-            />
-          )}
+          {contextUsage &&
+            slotsOpen &&
+            contextSessionId &&
+            // Out of the box, like ShelveChoice: the floating box's backdrop-filter makes it
+            // the containing block for anything fixed inside it, which squashed the sheet's
+            // scrim into the composer.
+            createPortal(
+              <ContextSheet
+                sessionId={contextSessionId}
+                usage={contextUsage}
+                onClose={() => setSlotsOpen(false)}
+                compactRequested={compactRequested}
+                onCompactRequest={onCompactRequest}
+              />,
+              document.body,
+            )}
           <div className="composer-foot">
             {contextUsage && (
               <ContextMeter

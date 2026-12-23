@@ -363,7 +363,9 @@ describe("asking to search past chats", () => {
     b.setChat({ shared: true, past_chats_allowed: false });
     // Anything that reads the session list again, here the searchable switch, brings the news.
     const tab = await panelTab("Settings");
-    fireEvent.click(within(tab).getByRole("switch", { hidden: true }));
+    fireEvent.click(
+      within(tab).getByRole("switch", { hidden: true, name: "Future chats can search this one" }),
+    );
     expect(await receipt(/then stopped/)).toBeTruthy();
   });
 
@@ -375,7 +377,9 @@ describe("asking to search past chats", () => {
     b.setAsk({ answer: "chat", state: "ready" });
     b.setChat({ past_chats_allowed: true });
     const tab = await panelTab("Settings");
-    fireEvent.click(within(tab).getByRole("switch", { hidden: true }));
+    fireEvent.click(
+      within(tab).getByRole("switch", { hidden: true, name: "Future chats can search this one" }),
+    );
     expect(await screen.findByRole("button", { name: "Continue" })).toBeEnabled();
     expect(screen.queryByText("Search your past chats?")).not.toBeInTheDocument();
   });
@@ -420,7 +424,10 @@ describe("the chat panel's Settings tab", () => {
     b.open();
     await screen.findByText("I need your OK first.");
     const tab = await panelTab("Settings");
-    const sw = within(tab).getByRole("switch", { hidden: true });
+    const sw = within(tab).getByRole("switch", {
+      hidden: true,
+      name: "Future chats can search this one",
+    });
     fireEvent.click(sw);
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(b.searchable).toHaveBeenCalledWith("s1", false);
@@ -433,7 +440,9 @@ describe("the chat panel's Settings tab", () => {
     box({ chat: { search_eligible: false }, ask: { state: "done" } }).open();
     await screen.findByText("I need your OK first.");
     const tab = await panelTab("Settings");
-    expect(within(tab).queryByRole("switch", { hidden: true })).not.toBeInTheDocument();
+    expect(
+      within(tab).queryByRole("switch", { hidden: true, name: "Future chats can search this one" }),
+    ).not.toBeInTheDocument();
     expect(within(tab).getByText("Jerv searching your past chats")).toBeInTheDocument();
   });
 

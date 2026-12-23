@@ -40,6 +40,7 @@ import { startSdrSpectrum, stopSdrSpectrum } from "../sdrSpectrum";
 import { formatSize } from "../sdrTrim";
 import { whyNotTunable } from "../sdrTunable";
 import { confidenceColor } from "./AudioTranscript";
+import { PickOne } from "./PickOne";
 import { SdrTape } from "./SdrTape";
 import { SdrTuningView } from "./SdrTuningView";
 import { PauseIcon, PlayIcon, RecordIcon } from "./icons";
@@ -530,36 +531,22 @@ export function SdrTunerControls({ listening, onReleased }: ControlsProps) {
           </div>
         )}
         {stepOpen && !counting && (
-          <div className="sdr-steps" aria-label="Tuning step">
-            {STEPS_HZ.map((hz) => (
-              <button
-                key={hz}
-                type="button"
-                aria-pressed={hz === stepHz}
-                className={`sdr-stepopt${hz === stepHz ? " sdr-stepopt-on" : ""}`}
-                onClick={() => {
-                  setPickedStep(hz);
-                  setStepOpen(false);
-                }}
-              >
-                {stepLabel(hz)}
-              </button>
-            ))}
-            {plan && (
-              // Back to counting. Only offered where a plan covers the radio, so it is
+          <PickOne
+            label="Tuning step"
+            className="sdr-steps"
+            value={String(stepHz)}
+            repick
+            onPick={(key) => {
+              // Back to counting is offered only where a plan covers the radio, so it is
               // never a control that does nothing.
-              <button
-                type="button"
-                className="sdr-stepopt"
-                onClick={() => {
-                  setPickedStep(null);
-                  setStepOpen(false);
-                }}
-              >
-                Channels
-              </button>
-            )}
-          </div>
+              setPickedStep(key === "ch" ? null : Number(key));
+              setStepOpen(false);
+            }}
+            options={[
+              ...STEPS_HZ.map((hz) => ({ key: String(hz), label: stepLabel(hz) })),
+              ...(plan ? [{ key: "ch", label: "Channels" }] : []),
+            ]}
+          />
         )}
       </div>
 
@@ -611,23 +598,21 @@ export function SdrTunerControls({ listening, onReleased }: ControlsProps) {
           })}
         </div>
         {bwOpen && adjustable && (
-          <div className="sdr-steps" aria-label={`${listening.mode.toUpperCase()} bandwidth`}>
-            {ladder.map((hz) => (
-              <button
-                key={hz}
-                type="button"
-                aria-pressed={hz === width}
-                className={`sdr-stepopt${hz === width ? " sdr-stepopt-on" : ""}`}
-                disabled={busy}
-                onClick={() => {
-                  setBwOpen(false);
-                  void setWidth(hz);
-                }}
-              >
-                {bandwidthSpoken(hz)}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label={`${listening.mode.toUpperCase()} bandwidth`}
+            className="sdr-steps"
+            value={String(width)}
+            repick
+            onPick={(key) => {
+              setBwOpen(false);
+              void setWidth(Number(key));
+            }}
+            options={ladder.map((hz) => ({
+              key: String(hz),
+              label: bandwidthSpoken(hz),
+              disabled: busy,
+            }))}
+          />
         )}
       </fieldset>
 

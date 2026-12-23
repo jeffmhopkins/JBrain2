@@ -24,6 +24,42 @@ function Harness({ onSend, onConversation }: HarnessProps) {
 }
 
 describe("Omnibox", () => {
+  // The floating box is out of the flow, so the scroller only clears it if it knows its
+  // height. jsdom lays nothing out, so offsetHeight is stubbed to a known value.
+  it("publishes a floating dock's height to its host, and takes it back on unmount", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(180);
+    const { container, unmount } = render(
+      <div className="host">
+        <Omnibox
+          floating
+          seg={{ row: "main", mode: "entry" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+        />
+      </div>,
+    );
+    const host = container.querySelector<HTMLElement>(".host");
+    expect(container.querySelector(".dock.dock-float")).not.toBeNull();
+    expect(host?.style.getPropertyValue("--dock-h")).toBe("180px");
+    unmount();
+    expect(host?.style.getPropertyValue("--dock-h")).toBe("");
+    tall.mockRestore();
+  });
+
+  it("stays in the flow and publishes nothing unless asked to float", () => {
+    const { container } = render(
+      <div className="host">
+        <Harness />
+      </div>,
+    );
+    expect(container.querySelector(".dock-float")).toBeNull();
+    expect(container.querySelector<HTMLElement>(".host")?.style.getPropertyValue("--dock-h")).toBe(
+      "",
+    );
+  });
+
   it("seeds the composer from a draft handoff and consumes it", () => {
     const onConsumeDraft = vi.fn();
     render(

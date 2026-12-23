@@ -3559,3 +3559,45 @@ def test_outside_seed_marks_an_owners_attachment() -> None:
         "history",
         "attachments",
     ]
+
+
+async def test_a_web_call_carrying_the_owners_fix_is_refused_at_dispatch() -> None:
+    """2026-12-23: jerv reasoned past its prompt and web-searched the owner's coordinates.
+    The loop refuses that call whatever the model thought (agent/position_gate.py)."""
+    calls: list[str] = []
+
+    async def web_handler(arguments: dict, ctx: ToolContext) -> str:
+        calls.append(arguments["query"])
+        return "results"
+
+    turns = [
+        LlmTurn(
+            "",
+            (ToolCall("c1", "web_search", {"query": "gas near 35.2271, -80.843"}),),
+            "tool_use",
+            LlmUsage(1, 1),
+        ),
+        LlmTurn(
+            "",
+            (ToolCall("c2", "web_search", {"query": "gas Cocoa FL"}),),
+            "tool_use",
+            LlmUsage(1, 1),
+        ),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    registry = registry_with(make_tool("web_search", web_handler, permission="web"))
+    events = [
+        ev
+        async for ev in AgentLoop(router, registry).run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="nearest gas?")],
+            tools_allow=frozenset({"web_search"}),
+            here=(35.22710, -80.84310),
+        )
+    ]
+    assert any(e.type == "done" for e in events)
+    assert calls == ["gas Cocoa FL"]
+    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert [r.ok for r in results] == [False, True]

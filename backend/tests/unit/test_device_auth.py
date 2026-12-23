@@ -132,14 +132,6 @@ def test_owntracks_dependency_refuses_a_panel_key() -> None:
     assert resp.status_code == 401
 
 
-def test_mint_refuses_a_panel_key_and_mints_for_a_phone() -> None:
-    panel = _repo_with_role("jb1-PANEL", "display")
-    assert asyncio.run(auth_service.mint_dashboard_session(panel, "jb1-PANEL")) is None
-    assert panel.sessions == []
-    phone = _repo_with_role("jb1-PHONE", None)
-    assert asyncio.run(auth_service.mint_dashboard_session(phone, "jb1-PHONE")) is not None
-
-
 def _panel_probe(repo: FakeAuthRepo) -> TestClient:
     app = FastAPI()
 

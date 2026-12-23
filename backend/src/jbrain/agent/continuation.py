@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from jbrain.notify import NotifyBus
     from jbrain.settings_store import SqlSettingsStore
     from jbrain.storage import BlobStore
-    from jbrain.tasks.runner import LoopTurnExecutor, PushPoke
+    from jbrain.tasks.runner import LoopTurnExecutor
 
 log = structlog.get_logger()
 
@@ -418,8 +418,6 @@ class PlanContinuationRunner:
     notify: NotifyBus | None = None
     # Announces each step's run to an open PWA chat, which attaches to it live (`run_bus`).
     runs: RunBus | None = None
-    push: PushPoke | None = None
-    push_tokens: Callable[[], Awaitable[list[str]]] | None = field(default=None)
     # Persists the continuation turn's context fill onto the AgentSession row, so the PWA's
     # context meter restores to the true value when the chat is reopened after plan work (the
     # live stream already carries the UsageEvents; this is the reopen seed). None → skip.
@@ -766,7 +764,6 @@ class PlanContinuationRunner:
                             WATCHED_DELAY_S if self._client_present(sid) else CONTINUATION_DELAY_S
                         ),
                     )
-                await self._nudge()
         finally:
             live.done = True
             if self.live_turns.pop(active_key, None) is not None and run_id == active_key:
@@ -782,15 +779,6 @@ class PlanContinuationRunner:
         except Exception:  # noqa: BLE001 - a transcript hiccup must not sink the step
             log.warning("plan.continuation_sites_unread", session_id=sid, exc_info=True)
             return None
-
-    async def _nudge(self) -> None:
-        """Best-effort, content-free wake so a backgrounded PWA fetches the new turn."""
-        if self.push is None or self.push_tokens is None:
-            return
-        with contextlib.suppress(Exception):
-            tokens = await self.push_tokens()
-            if tokens:
-                await self.push.poke(tokens)
 
 
 def _progress(plan: AgentSessionPlan) -> tuple[object, int]:

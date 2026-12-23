@@ -14,6 +14,7 @@ import {
   pairingNote,
   swatch,
 } from "../jcontrol";
+import { PickOne } from "./PickOne";
 
 /** How often to re-read while a PC is waiting on Approve, and for how long at most:
  *  JControl's Agent pairing switch turns itself off after two minutes. */
@@ -118,20 +119,15 @@ export function JControlCard() {
 
       <div className="settings-field">
         Jerv's access
-        <div className="theme-picker" aria-label="Jerv's access to JControl">
-          {[true, false].map((on) => (
-            <button
-              key={on ? "on" : "off"}
-              type="button"
-              aria-pressed={enabled === on}
-              className={`seg${enabled === on ? " seg-on" : ""}`}
-              disabled={enabled === null || busy !== null}
-              onClick={() => void setAccess({ enabled: on })}
-            >
-              {on ? "On" : "Off"}
-            </button>
-          ))}
-        </div>
+        <PickOne
+          label="Jerv's access to JControl"
+          value={enabled === null ? null : enabled ? "on" : "off"}
+          onPick={(k) => void setAccess({ enabled: k === "on" })}
+          options={[
+            { key: "on", label: "On", disabled: enabled === null || busy !== null },
+            { key: "off", label: "Off", disabled: enabled === null || busy !== null },
+          ]}
+        />
         {enabled === false && (
           <p className="settings-meta">
             off: Jerv can't see or use JControl. Your PCs stay paired, ready for when you turn it
@@ -142,20 +138,16 @@ export function JControlCard() {
 
       <div className="settings-field">
         What Jerv may do
-        <div className="theme-picker" aria-label="What Jerv may do on your PCs">
-          {[false, true].map((on) => (
-            <button
-              key={on ? "write" : "read"}
-              type="button"
-              aria-pressed={write === on}
-              className={`seg${write === on ? " seg-on" : ""}`}
-              disabled={write === null || enabled !== true || busy !== null}
-              onClick={() => void setAccess({ write: on })}
-            >
-              {on ? "Read and write" : "Read only"}
-            </button>
-          ))}
-        </div>
+        <PickOne
+          label="What Jerv may do on your PCs"
+          value={write === null ? null : write ? "write" : "read"}
+          onPick={(k) => void setAccess({ write: k === "write" })}
+          options={(["read", "write"] as const).map((key) => ({
+            key,
+            label: key === "write" ? "Read and write" : "Read only",
+            disabled: write === null || enabled !== true || busy !== null,
+          }))}
+        />
         <p className="settings-meta">
           {write
             ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It is told to ask before anything that sends, deletes or can't be undone, and never presses Ctrl+Alt+Del or Ctrl+Shift+Esc. Moving your mouse takes control back."
@@ -166,20 +158,16 @@ export function JControlCard() {
       {write === true && (
         <div className="settings-field">
           Clicks, text and Windows-key shortcuts
-          <div className="theme-picker" aria-label="Clicks, text and Windows-key shortcuts">
-            {(["ask", "allow"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={text === mode}
-                className={`seg${text === mode ? " seg-on" : ""}`}
-                disabled={text === null || enabled !== true || busy !== null}
-                onClick={() => void setAccess({ text: mode })}
-              >
-                {mode === "ask" ? "Ask me first" : "Always allow"}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label="Clicks, text and Windows-key shortcuts"
+            value={text}
+            onPick={(mode) => void setAccess({ text: mode })}
+            options={(["ask", "allow"] as const).map((mode) => ({
+              key: mode,
+              label: mode === "ask" ? "Ask me first" : "Always allow",
+              disabled: text === null || enabled !== true || busy !== null,
+            }))}
+          />
           <p className="settings-meta">
             {text === "allow"
               ? "always allow: Jerv clicks, types any text and presses shortcuts like Win+R without asking, in every chat. Anything on a screen it looks at could then get it to open Run and run a command on that PC."

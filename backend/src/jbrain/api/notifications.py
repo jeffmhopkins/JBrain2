@@ -63,6 +63,7 @@ def wire(note: Notification) -> dict[str, object]:
         "open": note.open,
         "collapse": note.collapse,
         "private": note.private,
+        "signal": note.signal,
         "seq": note.seq,
         "id": note.id,
     }

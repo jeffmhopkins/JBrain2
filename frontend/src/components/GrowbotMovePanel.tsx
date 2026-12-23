@@ -32,6 +32,7 @@ import {
   skillSet,
   walkKind,
 } from "./GrowbotPoliciesSheet";
+import { PickOne } from "./PickOne";
 import { Sheet } from "./Sheet";
 import { gistOf, shortName } from "./growbotNames";
 import { ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, RotateCwIcon, StopIcon } from "./icons";
@@ -374,33 +375,26 @@ export function GrowbotMovePanel({
       </button>
 
       {steerable && (
-        <fieldset className="gb-seg pick gb-mode" aria-label="How the pad drives">
-          <button
-            type="button"
-            className={steering ? "" : "on"}
-            aria-pressed={!steering}
-            onClick={() => {
+        <PickOne
+          label="How the pad drives"
+          className="gb-pick"
+          options={[
+            { key: "tap", label: "Tap a move" },
+            { key: "steer", label: "Steer live" },
+          ]}
+          value={steering ? "steer" : "tap"}
+          onPick={(k) => {
+            if (k === "tap") {
               // Leaving live steering ends the drive now, not when its lease runs out.
               if (driving) stop();
-              setMode("tap");
-            }}
-          >
-            Tap a move
-          </button>
-          <button
-            type="button"
-            className={steering ? "on" : ""}
-            aria-pressed={steering}
-            onClick={() => {
+            } else if (running || busy) {
               // A timed move still under way stops here, since its pad and bar go away.
               // busy covers a move whose answer is still on its way, and untimed tricks.
-              if (running || busy) stop();
-              setMode("steer");
-            }}
-          >
-            Steer live
-          </button>
-        </fieldset>
+              stop();
+            }
+            setMode(k);
+          }}
+        />
       )}
 
       <p className={`gb-move-tip${blocked ? " blocked" : ""}`}>
@@ -480,19 +474,13 @@ export function GrowbotMovePanel({
       {!sheet && saidLine}
 
       {!steering && (
-        <fieldset className="gb-seg pick gb-secs" aria-label="Walks and spins run for">
-          {SECS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={secs === s ? "on" : ""}
-              aria-pressed={secs === s}
-              onClick={() => setSecs(s)}
-            >
-              {s} s
-            </button>
-          ))}
-        </fieldset>
+        <PickOne
+          label="Walks and spins run for"
+          className="gb-pick"
+          options={SECS.map((s) => ({ key: String(s), label: `${s} s` }))}
+          value={String(secs)}
+          onPick={(k) => setSecs(Number(k))}
+        />
       )}
 
       <div className="gb-move-h">Tricks</div>

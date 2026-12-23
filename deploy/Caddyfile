@@ -73,7 +73,7 @@
 		# its token is checked, so its moves are capped the same.
 		@unauthed_post {
 			method POST
-			path /api/auth/session /api/session/mint /api/intake/redeem /api/jcode/share/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
+			path /api/auth/session /api/intake/redeem /api/jcode/share/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
 		}
 		request_body @unauthed_post {
 			max_size 64KB
@@ -103,14 +103,7 @@
 	handle {
 		root * /srv/www
 
-		# The member dashboard (JBrain360) is a second SPA entry served at /dash
-		# (loaded inside the forked app's WebView). It has no client-side router,
-		# so /dash and /dash/ both resolve to its built entry; its hash-named
-		# assets are shared with the owner app under /assets/.
-		@dash path /dash /dash/
-		rewrite @dash /dash.html
-
-		# The owner debug console is a third standalone entry; the clean /debug-console
+		# The owner debug console is a second standalone entry; the clean /debug-console
 		# path resolves to its built page (token-authed, opened from the PWA).
 		@console path /debug-console /debug-console/
 		rewrite @console /debug-console.html

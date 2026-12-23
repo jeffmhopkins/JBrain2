@@ -117,8 +117,11 @@ AUTHORED: dict[str, str] = {
         "'pull that part out'."
     ),
     "current_location": (
-        "Where the owner is right now: 'where am I', 'what's near me'. Gives a city name "
-        "unless asked for more."
+        "Where the owner is right now: 'where am I'. Gives a city name unless asked for more."
+    ),
+    "nearby_places": (
+        "Businesses and amenities near the owner: 'nearest gas station', 'coffee near me', "
+        "'is there a Publix close by'."
     ),
     "current_time": (
         "The time right now, or the time somewhere else: 'what time is it in Tokyo'. Today's "

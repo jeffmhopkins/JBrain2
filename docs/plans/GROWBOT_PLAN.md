@@ -127,7 +127,7 @@ needs no new mDNS alias, which would otherwise only be installed by a host updat
 | `/api/config`, `/api/models` | the box's settings (§2b): model per lane (`fast`/`active`/`dream`), vision, voice |
 | `/api/llm[-stream]?target=openrouter` | a new api router (`api/growbot_llm.py`), residency-aware with its own slot role, authenticated by `growbot.token` — the `jcode_llm.py` shape, not its routes or token. Never the llama-swap gateway directly (compose's "freeze the host" rule) |
 | `/api/llm?target=*-audio` | `tts-stt` whisper `/v1/audio/transcriptions`, its `verbose_json` normalized to the Groq shape upstream reads (`segments[].no_speech_prob`, `avg_logprob`), since whisper.cpp builds differ |
-| `/api/fish-tts` | `tts-stt` Kokoro `/tts` (WAV). This is the creature's only voice (§2a) |
+| `/api/fish-tts` | `tts-stt` Kokoro `/tts` (WAV). This is the creature's only voice (§2a). Each line is respelled first by the owner's pronunciation list (Settings and the voice cards), read from `GET /internal/growbot/pronunciation` and cached 30 s, by the same whole-word rule as `/api/brain/tts` (owner, 2026-12-23: Dave kept mispronouncing a word fixed there) |
 | `/api/device`, `/api/redeem`, `/api/transfer` | one owned device, no metering |
 | `/api/journal`, `/api/episodes`, `/api/gallery`, `/api/ev`, `/api/hit`, `/api/feedback` | 204, stored nowhere (a `DELETE` of journal or episodes answers `{"ok":true}`, which the app's erase flow reads). The feedback widget is not served; `analytics.js` is, because the page calls it unguarded, but it only posts to `/api/ev`, which goes nowhere. The creature's memory stays on the phone until G4 |
 

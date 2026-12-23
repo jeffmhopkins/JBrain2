@@ -112,7 +112,7 @@ def future_task_marker(tasks: list[Reminder]) -> dict[str, str]:
 
 def _who(task: Reminder) -> str:
     if task.set_by == "owner_ui":
-        return "The owner wrote this note on the Tasks page."
+        return "The owner last edited this note on the Tasks page."
     if task.set_by == "owner_turn" and task.proposed_at is None:
         return "You wrote this note in a turn the owner was in, and booked it then."
     return (

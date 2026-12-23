@@ -24,7 +24,7 @@ import hashlib
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import quote
@@ -34,6 +34,7 @@ import structlog
 
 from jbrain.api.internal_auth import CAMAUDIO_USER
 from jbrain.audio.pcm import RATE, wav_duration_s
+from jbrain.audio.vad import Endpointer
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.thingino import rtsp_url
 
@@ -158,6 +159,9 @@ class Go2rtcApi:
         return set(body) if isinstance(body, dict) else set()
 
 
+# How much audio before the endpointer's start a turn keeps (in stream chunks).
+PRE_ROLL_CHUNKS = 3
+
 # ffmpeg echoes the input URL on errors, and go2rtc's RTSP URL carries `camaudio.token`.
 _USERINFO = re.compile(rb"://[^/@\s]*@")
 
@@ -167,30 +171,70 @@ class PcmSource(Protocol):
         """`seconds` of the stream's audio as 16 kHz mono s16le."""
         ...
 
+    def stream(self, url: str, seconds: float) -> AsyncIterator[bytes]:
+        """The same audio as it arrives, in short chunks, for at most `seconds`. Closing the
+        iterator early stops the reader."""
+        ...
+
+
+def _ffmpeg_args(url: str, seconds: float) -> list[str]:
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-rtsp_transport",
+        "tcp",
+        "-i",
+        url,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(RATE),
+        "-t",
+        f"{seconds:.2f}",
+        "-f",
+        "s16le",
+        "pipe:1",
+    ]
+
+
+# A tenth of a second of 16 kHz s16le: what the stream hands on at a time.
+STREAM_CHUNK = RATE // 10 * 2
+
 
 class FfmpegPcm:
     """ffmpeg (in the api's image) reading go2rtc's RTSP into PCM on its stdout."""
 
+    async def stream(self, url: str, seconds: float) -> AsyncIterator[bytes]:
+        proc = await asyncio.create_subprocess_exec(
+            *_ffmpeg_args(url, seconds),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        assert proc.stdout is not None
+        got = False
+        try:
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(proc.stdout.read(STREAM_CHUNK), LISTEN_CONNECT_S)
+                except TimeoutError:
+                    raise CameraAudioError("the camera's microphone stopped answering") from None
+                if not chunk:
+                    break
+                got = True
+                yield chunk
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
+        if not got:
+            raise CameraAudioError("couldn't read the camera's microphone")
+
     async def read(self, url: str, seconds: float) -> bytes:
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg",
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-rtsp_transport",
-            "tcp",
-            "-i",
-            url,
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            str(RATE),
-            "-t",
-            f"{seconds:.2f}",
-            "-f",
-            "s16le",
-            "pipe:1",
+            *_ffmpeg_args(url, seconds),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -286,6 +330,38 @@ class CameraAudio:
             # A restarted go2rtc has forgotten the stream: put it again, once.
             await self._ensure(camera, again=True)
             return await self._pcm.read(url, seconds)
+
+    async def listen_turn(
+        self, camera: CameraConfig, *, wait_s: float, max_s: float = 20.0
+    ) -> bytes | None:
+        """One visitor's turn: wait up to `wait_s` for speech to start, then take it until
+        the endpointer hears them stop (or `max_s`). None when nobody spoke. A little audio
+        from before the start is kept, so the first word isn't clipped."""
+        name = await self._ensure(camera)
+        ear = Endpointer(max_ms=int(max_s * 1000))
+        before: list[bytes] = []
+        heard: list[bytes] = []
+        started = False
+        chunks = self._pcm.stream(self._listen_url(name), wait_s + max_s)
+        try:
+            async for chunk in chunks:
+                if started:
+                    heard.append(chunk)
+                else:
+                    before = [*before[-PRE_ROLL_CHUNKS:], chunk]
+                marks = ear.feed(chunk)
+                if any(m.kind == "start" for m in marks) and not started:
+                    started = True
+                    heard = list(before)
+                if any(m.kind == "end" for m in marks):
+                    return b"".join(heard)
+                if not started and ear.at_ms >= wait_s * 1000:
+                    return None
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close is not None:
+                await close()
+        return b"".join(heard) if started else None
 
     async def say(self, camera: CameraConfig, wav: bytes) -> Said:
         if len(wav) > MAX_CLIP_BYTES:

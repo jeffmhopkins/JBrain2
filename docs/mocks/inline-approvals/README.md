@@ -1,8 +1,8 @@
 # Inline approvals — moving Proposal approval into the conversation
 
-> **Status:** GUI gate settled — **owner chose variant D** (`d-one-tree.html`), the binding
-> spec, now **shipped** (`docs/archive/INLINE_APPROVALS_PLAN.md`; backend + `agent/InlineProposal`).
-> A–C retained as the record.
+> **Status:** Superseded — the card is now the question card of `../approval-cards/`
+> (owner's pick A, 2026-12-23). Variant D (`d-one-tree.html`) was the binding spec from
+> `docs/archive/INLINE_APPROVALS_PLAN.md` until then; A–D are kept as the record.
 
 ## The problem
 

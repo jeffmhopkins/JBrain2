@@ -1156,7 +1156,7 @@ export function Seg<T extends string>({
   }
   return (
     <div
-      className={`mc-seg${four ? " four" : ""}`}
+      className={`seg-row mc-seg${four ? " four" : ""}`}
       role="radiogroup"
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
@@ -1172,6 +1172,7 @@ export function Seg<T extends string>({
             // biome-ignore lint/a11y/useSemanticElements: a styled option card or segment; a native radio can't carry this 44px button layout.
             role="radio"
             key={o}
+            className={`seg${o === value ? " seg-on" : ""}`}
             ref={(el) => {
               refs.current[i] = el;
             }}

@@ -416,7 +416,7 @@ def test_an_upload_to_an_invisible_note_stores_no_blob(
     assert _files(tmp_path) == before
 
 
-@pytest.mark.parametrize("kind", ["device_key", "jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["jcode_share_link", "intake_link"])
 def test_a_non_owner_session_cannot_upload_and_stores_no_blob(
     client: tuple[TestClient, FakeNotesRepo, FakeJobQueue], tmp_path: Path, kind: str
 ) -> None:

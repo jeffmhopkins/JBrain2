@@ -14,6 +14,7 @@ import {
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   ChevronLeftIcon,
@@ -531,14 +532,16 @@ function DeviceView({
       )}
       <div className="hn-log-head">
         <h2 className="hn-h">Recent lookups</h2>
-        <div className="hn-seg">
-          <button type="button" aria-pressed={blockedOnly} onClick={() => onBlockedOnly(true)}>
-            Blocked
-          </button>
-          <button type="button" aria-pressed={!blockedOnly} onClick={() => onBlockedOnly(false)}>
-            All
-          </button>
-        </div>
+        <PickOne
+          label="Recent lookups shown"
+          className="hn-seg"
+          options={[
+            { key: "blocked", label: "Blocked" },
+            { key: "all", label: "All" },
+          ]}
+          value={blockedOnly ? "blocked" : "all"}
+          onPick={(k) => onBlockedOnly(k === "blocked")}
+        />
       </div>
       <section className="hn-card">
         {rows === null ? (

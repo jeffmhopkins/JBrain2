@@ -43,7 +43,6 @@ __all__ = [
     "PlaceGeofence",
     "NearbyPlace",
     "RosterEntry",
-    "MemberSubject",
     "SqlLocationRepo",
 ]
 
@@ -192,30 +191,6 @@ class RosterEntry:
     last_seen: datetime | None
 
 
-@dataclass(frozen=True)
-class MemberSubject:
-    """One subject a member may see, for the dashboard's map + presence roster: its
-    label and latest activity, including the latest fix's coordinate so the map can
-    pin everyone without a per-subject round-trip. `last_seen`/`latitude`/`longitude`
-    are None until the subject's first fix lands (the subject still appears so the
-    picker can list it). The coordinate is scoped exactly like `last_seen` — the
-    `location_fixes` RLS (0067) restricts the latest-fix join to self + family group,
-    so a non-visible subject's position can never surface here."""
-
-    subject_id: str
-    label: str
-    last_seen: datetime | None
-    battery_pct: int | None
-    connection: str | None
-    latitude: float | None
-    longitude: float | None
-    # The latest fix's speed (m/s), for the "current speed (if moving)" readout; null
-    # until the first fix. `is_self` marks the viewer's own device so the live map can
-    # update it on every fix while others coalesce.
-    velocity_mps: float | None = None
-    is_self: bool = False
-
-
 class SqlLocationRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
@@ -286,33 +261,6 @@ class SqlLocationRepo:
             return None
         return OwnerFix(captured_at=row.captured_at, latitude=row.latitude, longitude=row.longitude)
 
-    async def record_view(
-        self,
-        ctx: SessionContext,
-        *,
-        viewer_principal_id: str,
-        viewer_subject_id: str,
-        target_subject_id: str,
-        path: str,
-    ) -> None:
-        """Append a who-saw-whom row for a location view (JBrain360 M3a). Runs under
-        the viewer's ctx, so the view_audit WITH CHECK attributes the view correctly:
-        the owner may write any row; a device only one about its own subject."""
-        async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                text(
-                    "INSERT INTO app.view_audit"
-                    " (viewer_principal_id, viewer_subject_id, target_subject_id, path)"
-                    " VALUES (:vp, :vs, :ts, :path)"
-                ),
-                {
-                    "vp": viewer_principal_id or None,
-                    "vs": viewer_subject_id or None,
-                    "ts": target_subject_id,
-                    "path": path,
-                },
-            )
-
     async def device_activity(self, ctx: SessionContext) -> dict[str, DeviceActivity]:
         """Per-device last-seen + latest battery/connection + total fix count, keyed
         by subject id. Runs under the owner ctx, so RLS shows every device's rows; a
@@ -347,53 +295,6 @@ class SqlLocationRepo:
             )
             for r in rows
         }
-
-    async def member_roster(
-        self, ctx: SessionContext, *, viewer_subject_id: str
-    ) -> list[MemberSubject]:
-        """The subjects a member may see (itself + its family-group members) with
-        each one's label and latest activity — the dashboard device-picker + presence
-        roster (JBrain360 M4b). Runs under the member's `device_context`.
-
-        Labels resolve through `app.visible_subjects` (SECURITY DEFINER — core
-        `subjects` RLS would hide a group member's name); the latest activity reads
-        `location_fixes`, whose own RLS (0067) already scopes the rows to self +
-        group, so the join can never surface a subject the member may not see. A
-        visible subject with no fixes yet still appears (LEFT JOIN, null activity)."""
-        async with scoped_session(self._maker, ctx) as session:
-            rows = (
-                await session.execute(
-                    text(
-                        "WITH vis AS ("
-                        "  SELECT subject_id, display_name FROM app.visible_subjects(:viewer)"
-                        "), latest AS ("
-                        "  SELECT DISTINCT ON (subject_id) subject_id, captured_at,"
-                        "    battery_pct, connection, latitude, longitude, velocity_mps"
-                        "  FROM app.location_fixes ORDER BY subject_id, captured_at DESC"
-                        ")"
-                        " SELECT v.subject_id::text AS sid, v.display_name AS label,"
-                        "   l.captured_at AS last_seen, l.battery_pct, l.connection,"
-                        "   l.latitude, l.longitude, l.velocity_mps"
-                        " FROM vis v LEFT JOIN latest l ON l.subject_id = v.subject_id"
-                        " ORDER BY v.display_name"
-                    ),
-                    {"viewer": viewer_subject_id},
-                )
-            ).all()
-        return [
-            MemberSubject(
-                subject_id=r.sid,
-                label=r.label or "a device",
-                last_seen=r.last_seen,
-                battery_pct=r.battery_pct,
-                connection=r.connection,
-                latitude=r.latitude,
-                longitude=r.longitude,
-                velocity_mps=r.velocity_mps,
-                is_self=r.sid == viewer_subject_id,
-            )
-            for r in rows
-        ]
 
     async def fixes(
         self,
@@ -588,8 +489,8 @@ class SqlLocationRepo:
         """The subject's enter→exit stays overlapping `[since, until)`, by pairing
         `location.geofence_transition` events in time order.
 
-        Reads `app.events`, whose RLS admits any location-scoped owner (narrowed
-        too) and, since 0247, a device's own/family crossings — so this MUST gate on
+        Reads `app.events`, whose RLS admits any location-scoped owner, narrowed
+        too — so this MUST gate on
         `require_full_owner` first: RLS will NOT fail it closed. An enter still open
         at `until` is clamped to `until`; an exit with no preceding enter is dropped,
         as is any non-positive interval. `place_entity_id` optionally restricts to one place."""
@@ -702,113 +603,6 @@ class SqlLocationRepo:
             )
             for r in rows
         ]
-
-    async def member_places(self, ctx: SessionContext) -> list[PlaceGeofence]:
-        """The SHARED geofences only, for a member's map overlay (JBrain360 M4c).
-
-        Runs under the member's `device_context`. The owner-only opt-in is the
-        `place_share` join (a row = the owner shared this place); `place_geofence`'s
-        own RLS additionally limits a device to subject-less / own-subject fences, so
-        an un-shared or owner-private fence never reaches a member. Names come from
-        `place_geofence`, never `entities`: a device's location scope is honored only
-        by the explicit device arms (migration 0247), and `entities` has none, so no
-        fence the owner did not share is ever named to a member."""
-        async with scoped_session(self._maker, ctx) as session:
-            rows = (
-                await session.execute(
-                    text(
-                        "SELECT pg.place_entity_id::text AS eid,"
-                        "   NULLIF(pg.name, '') AS name, pg.enabled, pg.radius_m,"
-                        "   ST_Y(pg.center::geometry) AS lat, ST_X(pg.center::geometry) AS lon,"
-                        "   ST_AsGeoJSON(pg.polygon::geometry) AS polygon_geojson"
-                        " FROM app.place_geofence pg"
-                        " JOIN app.place_share ps ON ps.place_entity_id = pg.place_entity_id"
-                        " ORDER BY name"
-                    )
-                )
-            ).all()
-        return [
-            PlaceGeofence(
-                place_entity_id=r.eid,
-                name=r.name or "Place",
-                enabled=r.enabled,
-                center=(r.lat, r.lon) if r.lat is not None and r.lon is not None else None,
-                radius_m=r.radius_m,
-                polygon=_polygon_ring(r.polygon_geojson),
-            )
-            for r in rows
-        ]
-
-    async def member_timeline(
-        self,
-        ctx: SessionContext,
-        *,
-        viewer_subject_id: str,
-        since: datetime,
-        until: datetime,
-        limit: int,
-    ) -> list[TimelineEntry]:
-        """A member's timeline: geofence crossings at SHARED places for the subjects
-        the member may see (JBrain360 M4c). RLS (`events_device_geofence_read`, 0247)
-        already limits a device to geofence crossings about its own or a family
-        subject; the SQL repeats that subject predicate and adds the `place_share`
-        join, which admits only owner-shared places. The place name comes from
-        `place_geofence` (device-readable for a shared subject-less fence), never
-        `entities`."""
-        async with scoped_session(self._maker, ctx) as session:
-            rows = (
-                await session.execute(
-                    text(
-                        "SELECT e.occurred_at,"
-                        "   e.payload->>'subject_id' AS sid,"
-                        "   e.payload->>'transition' AS transition,"
-                        "   e.payload->>'place_entity_id' AS eid,"
-                        "   pg.name AS place_name"
-                        " FROM app.events e"
-                        " JOIN app.place_share ps"
-                        "   ON ps.place_entity_id = cast(e.payload->>'place_entity_id' AS uuid)"
-                        " JOIN app.place_geofence pg ON pg.place_entity_id = ps.place_entity_id"
-                        " WHERE e.type = 'location.geofence_transition'"
-                        "   AND e.domain_code = 'location'"
-                        "   AND e.occurred_at >= :since AND e.occurred_at < :until"
-                        "   AND (e.payload->>'subject_id' = :viewer"
-                        "        OR app.viewer_may_see(:viewer, e.payload->>'subject_id'))"
-                        " ORDER BY e.occurred_at DESC LIMIT :lim"
-                    ),
-                    {"viewer": viewer_subject_id, "since": since, "until": until, "lim": limit},
-                )
-            ).all()
-        return [
-            TimelineEntry(
-                occurred_at=r.occurred_at,
-                subject_id=r.sid,
-                transition=r.transition,
-                place_entity_id=r.eid,
-                place_name=r.place_name or "a place",
-            )
-            for r in rows
-        ]
-
-    async def set_place_shared(
-        self, ctx: SessionContext, *, place_entity_id: str, shared: bool
-    ) -> None:
-        """Toggle a place's member-visibility (owner only — `place_share` write RLS
-        is full-owner). Sharing inserts the opt-in row (idempotent); un-sharing
-        deletes it, so the place drops out of every member's overlay + timeline."""
-        async with scoped_session(self._maker, ctx) as session:
-            if shared:
-                await session.execute(
-                    text(
-                        "INSERT INTO app.place_share (place_entity_id) VALUES (cast(:eid AS uuid))"
-                        " ON CONFLICT (place_entity_id) DO NOTHING"
-                    ),
-                    {"eid": place_entity_id},
-                )
-            else:
-                await session.execute(
-                    text("DELETE FROM app.place_share WHERE place_entity_id = cast(:eid AS uuid)"),
-                    {"eid": place_entity_id},
-                )
 
     async def nearby(
         self,

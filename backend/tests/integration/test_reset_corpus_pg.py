@@ -392,9 +392,9 @@ async def test_no_kept_table_can_block_the_wipe(
     Ordering inside the set only matters if the set can be emptied at all. A table the
     wipe KEEPS that holds a NO ACTION / RESTRICT key into it cannot be ordered around —
     its row blocks the parent's delete outright, aborts the migration, and takes every
-    `Ops -> Update` on the release with it. Today all three keepers that reach in declare
-    a resolution (`list_items.source_note_id` SET NULL, `agent_episode_refs` and
-    `place_share` CASCADE), which is why 0202 ran. Nothing made that true on purpose, and
+    `Ops -> Update` on the release with it. Today both keepers that reach in declare
+    a resolution (`list_items.source_note_id` SET NULL, `agent_episode_refs` CASCADE), which
+    is why 0202 ran. Nothing made that true on purpose, and
     a new feature that FKs `notes` and forgets `ondelete` would make it false silently —
     on the box, never in CI, where these tables are empty and no key is ever tested.
 

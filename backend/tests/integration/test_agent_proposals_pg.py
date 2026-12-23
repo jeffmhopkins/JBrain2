@@ -398,15 +398,19 @@ async def test_a_leaf_the_executor_refuses_is_held_and_the_proposal_is_not_enact
     plan = await repo.enact(OWNER, prop_id, refusing)
 
     assert plan.enactable == ()
-    assert plan.held == (leaf,)
+    # Refused, not held: held is a declined prerequisite, and the two read alike until a
+    # TV's refusal showed the owner "1 held, not run" (owner, 2026-12-23).
+    assert plan.held == ()
+    assert plan.refused == ((leaf, "rule 2 has changed since this edit was staged"),)
     proposal, nodes = await repo.load(OWNER, prop_id)
     assert [n.status for n in nodes if n.type == "leaf"] == ["held"]
     assert proposal.status != "enacted"
-    # And the server-authored summary the owner reads says so, rather than counting a
-    # refusal as an approval.
+    # And the server-authored summary says it was tried and why it failed, rather than
+    # counting a refusal as an approval or calling it held.
     summary = enact_outcome_summary(proposal, nodes, plan)
-    assert "Enacted nothing" in summary
-    assert "1 held, not run" in summary
+    assert "didn't go through" in summary
+    assert "failed 1 (stop splitting ingredients: rule 2 has changed" in summary
+    assert "held" not in summary
 
 
 async def test_a_refusal_does_not_roll_back_the_sibling_leaves_that_ran(
@@ -444,7 +448,7 @@ async def test_a_refusal_does_not_roll_back_the_sibling_leaves_that_ran(
     plan = await repo.enact(OWNER, prop_id, executor)
 
     assert ran == ["lands"]
-    assert plan.enactable == (good,) and plan.held == (bad,)
+    assert plan.enactable == (good,) and plan.refused == ((bad, "no longer applies"),)
     proposal, nodes = await repo.load(OWNER, prop_id)
     assert {n.id: n.status for n in nodes if n.type == "leaf"} == {good: "enacted", bad: "held"}
     assert proposal.status == "enacted"

@@ -666,3 +666,84 @@ async def test_the_chats_future_task_settings_stay_the_owners(
                 text("UPDATE app.agent_sessions SET future_tasks_policy = 'always' WHERE id = :id"),
                 {"id": session_id},
             )
+
+
+async def test_a_health_chats_ask_is_read_and_answered_only_under_health(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """The chat's card routes (`/sessions/{id}/future-tasks/...`) run under the chat's own
+    narrowed context: a narrower or another domain's sees no booking and can answer none."""
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    health = read_context(pid, ("health",))
+    asked = await _task(
+        tasks, health, session_id, "health", propose=True, fire_at=NOW + timedelta(days=1)
+    )
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("health",))
+    then = NOW - timedelta(days=1)
+    for other in (read_context(pid, ("general",)), read_context(pid, ("finance",)), UNSCOPED):
+        assert await tasks.booking(other, session_id, asked.id) == []
+        assert await tasks.approve(other, session_id, asked.id, now=then) is None
+        assert not await tasks.decline(other, session_id, asked.id)
+    assert await tasks.booking(token, session_id, asked.id) == []
+    assert not await tasks.decline(token, session_id, asked.id)
+
+    [row] = await tasks.booking(health, session_id, asked.id)
+    assert row.awaiting_approval and row.prompt == "search it"
+    done = await tasks.approve(health, session_id, asked.id, now=then)
+    assert done is not None and done.approved_at is not None
+    # Another chat's id never reaches this booking, even under the right scope.
+    elsewhere = await _session(sessions, owner, ("health",))
+    assert await tasks.booking(health, elsewhere, asked.id) == []
+    assert await tasks.cancel(health, session_id, asked.id)
+
+
+async def test_a_series_booking_reads_as_all_its_runs(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    made = await _task(
+        tasks,
+        general,
+        session_id,
+        "general",
+        fire_at=NOW + timedelta(hours=1),
+        every_minutes=60,
+        times=3,
+    )
+    assert made.series_id == made.id
+    rows = await tasks.booking(general, session_id, made.id)
+    assert [r.id for r in rows] == [made.id]
+    assert await tasks.cancel(general, session_id, made.id)
+
+
+async def test_the_settings_tab_writes_the_chats_two_controls_and_only_the_owner_can(
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    await sessions.set_future_tasks(owner, session_id, policy="ask")
+    await sessions.set_future_tasks(owner, session_id, listed=False)
+    info = await sessions.get(owner, session_id)
+    assert info is not None
+    assert (info.future_tasks_policy, info.future_tasks_listed) == ("ask", False)
+    with pytest.raises(ValueError, match="policy"):
+        await sessions.set_future_tasks(owner, session_id, policy="always")
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+    for ctx in (UNSCOPED, token):
+        await sessions.set_future_tasks(ctx, session_id, policy="never", listed=True)
+    info = await sessions.get(owner, session_id)
+    assert info is not None
+    assert (info.future_tasks_policy, info.future_tasks_listed) == ("ask", False)
+    # Nothing to write is a no-op, not an empty UPDATE.
+    await sessions.set_future_tasks(owner, session_id)

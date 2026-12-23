@@ -381,6 +381,22 @@ async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionma
     assert (call["preview"], call["live_text"]) == ("", None)
 
 
+async def test_a_live_peek_names_its_stream_position_unless_its_chat_is_firewalled(
+    wired: async_sessionmaker,
+) -> None:
+    """The sheet follows a live turn's own stream from `frames`; a walled turn's peek gives
+    no position, so its words never reach the vitals screen that way either."""
+    said = ([{"reasoning": "Thinking it over", "text": "", "tools": []}], None)
+    _, run = await _chat_turn(wired, ["general"])
+    open_ = await vitals_turns.peek(wired, OWNER, run, live_said=said, live_frames=5)
+    assert open_ is not None
+    assert (open_["source"], open_["frames"], open_["rounds"]) == ("live", 5, said[0])
+    _, walled = await _chat_turn(wired, ["general", "health"])
+    shut = await vitals_turns.peek(wired, OWNER, walled, live_said=said, live_frames=5)
+    assert shut is not None
+    assert (shut["source"], shut["frames"], shut["rounds"]) == ("calls", None, [])
+
+
 @pytest.mark.parametrize(
     ("scopes", "ref", "parent_scopes"),
     [

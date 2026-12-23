@@ -762,8 +762,8 @@ describe("the bandwidth control", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^AM/ }));
     // Every rung the SESSION offered, said in full where there is room for it.
-    const ladder = screen.getByRole("group", { name: /bandwidth$/ });
-    expect([...ladder.querySelectorAll(".sdr-stepopt")].map((b) => b.textContent)).toEqual([
+    const ladder = screen.getByRole("group", { name: "AM bandwidth" });
+    expect([...ladder.querySelectorAll(".seg")].map((b) => b.textContent)).toEqual([
       "8 kHz",
       "6 kHz",
       "4 kHz",
@@ -780,8 +780,8 @@ describe("the bandwidth control", () => {
     render(<SdrTunerControls listening={NARROW} onReleased={() => {}} />);
 
     fireEvent.click(screen.getByRole("button", { name: /^AM/ }));
-    const ladder = screen.getByRole("group", { name: /bandwidth$/ });
-    fireEvent.click([...ladder.querySelectorAll(".sdr-stepopt")][1] as HTMLElement);
+    const ladder = screen.getByRole("group", { name: "AM bandwidth" });
+    fireEvent.click([...ladder.querySelectorAll(".seg")][1] as HTMLElement);
 
     expect(tune).toHaveBeenCalledWith(5, undefined, "abc123", 6000);
   });
@@ -818,7 +818,7 @@ describe("the bandwidth control", () => {
     expect(screen.getByRole("group", { name: "Demodulation mode" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^WBFM/ }).textContent).toBe("WBFM180k");
     fireEvent.click(screen.getByRole("button", { name: /^WBFM/ }));
-    expect(document.querySelectorAll(".sdr-stepopt").length).toBe(0);
+    expect(document.querySelectorAll(".sdr-steps .seg").length).toBe(0);
     expect(tune).not.toHaveBeenCalled();
   });
 
