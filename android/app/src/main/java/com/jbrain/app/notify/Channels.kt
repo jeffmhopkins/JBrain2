@@ -25,6 +25,7 @@ object Channels {
     // quiet countdowns of running timers and snoozes.
     const val RINGING = "ringing"
     const val TIMERS = "timers"
+    const val TIMER_DONE = "timer_done"
 
     /** The ones a notification from the box may name; anything else lands in [RESULTS]. */
     val FROM_BOX = setOf(ALARMS, NEEDS_YOU, CAMERA, REPLIES, REMINDERS, RESULTS, HEALTH)
@@ -47,6 +48,8 @@ object Channels {
             Triple(LINK, R.string.channel_link, NotificationManager.IMPORTANCE_MIN),
             Triple(RINGING, R.string.channel_ringing, NotificationManager.IMPORTANCE_HIGH),
             Triple(TIMERS, R.string.channel_timers, NotificationManager.IMPORTANCE_LOW),
+            // A finished timer pops up with the phone's notification sound; only alarms ring.
+            Triple(TIMER_DONE, R.string.channel_timer_done, NotificationManager.IMPORTANCE_HIGH),
         )
         context.getSystemService(NotificationManager::class.java).createNotificationChannels(
             all.map { (id, name, importance) ->
