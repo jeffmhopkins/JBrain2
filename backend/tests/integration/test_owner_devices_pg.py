@@ -190,6 +190,25 @@ async def test_a_new_mint_replaces_the_phones_last_session(
     assert await _live_sessions(maker, device_id) == 1
 
 
+async def test_the_page_and_the_background_line_each_keep_one(
+    maker: async_sessionmaker, phone: str, other: str
+) -> None:
+    auth, phones, device_id, page = await _bound(maker, phone, other)
+    label = "phone: Pixel · background"
+    line = await auth_service.mint_device_owner_session(auth, device_id, label)
+    assert line is not None
+    assert await auth_service.authenticate(auth, page, device=phone) is not None
+    assert await auth_service.authenticate(auth, line, device=phone) is not None
+    again = await auth_service.mint_device_owner_session(auth, device_id, label)
+    assert again is not None
+    assert await auth_service.authenticate(auth, line, device=phone) is None
+    assert await auth_service.authenticate(auth, page, device=phone) is not None
+    assert await _live_sessions(maker, device_id) == 2
+    # Revoking the phone still ends both.
+    assert await phones.revoke(OWNER, device_id)
+    assert await _live_sessions(maker, device_id) == 0
+
+
 async def test_revoking_a_phone_revokes_its_sessions_only(
     maker: async_sessionmaker, phone: str, other: str
 ) -> None:

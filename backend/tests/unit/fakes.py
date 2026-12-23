@@ -105,7 +105,7 @@ class FakeAuthRepo:
     ) -> None:
         if device_id is not None:
             for s in self.sessions:
-                if s.device_id == device_id:
+                if s.device_id == device_id and s.label == label:
                     s.revoked = True
         self.sessions.append(FakeSession(principal_id, token_hash, label, device_id=device_id))
 
