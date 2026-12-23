@@ -543,14 +543,22 @@ busy:
 | Workers | 4 | 8 | 12 |
 |---|---|---|---|
 | Full render, one encoder | 23 s | 22 s | |
-| Draft | 25 s | 14 s | 14 s |
+| Full render, an encoder per worker | 22 s | 15 s | 13 s |
+| Draft, one encoder | 25 s | 14 s | 14 s |
 
 - The limit was the encoder's input: HyperFrames sends every worker's frames to one FFmpeg,
   which decodes the JPEGs on one thread. The image now patches HyperFrames so each worker
   encodes its own stretch of an MP4 and the parts are joined by copy, the pool it already had
   for WebM. On a 4-core sandbox the file came out the same size with SSIM 0.996 against the
   old path (two encodes of one capture differ by that much), with keyframes still placed by
-  the encoder. The full render at 8 workers on the box is still to be measured.
+  the encoder.
+- On the box, 60 s of a page where every pixel changes went from 49 s (4 workers, one encoder)
+  to 34 s (8 workers, one each), of which 14 s is the delivery pass. The default stays at 8:
+  12 saves two more seconds and leaves less CPU for everything else.
+- A render shares the CPU with speech. While 8 workers rendered, a read-aloud's sentences took
+  two to three times as long to synthesise (about 2 to 6 s for 3 to 13 s of audio) and still
+  kept ahead of playback; the 60 s render took 19 to 21 s instead of 15. Chat speed during a render
+  has not been measured.
 - Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
   the MP4 28% (q95) and 65% (q90) larger, so captures stay at 100.
 - 8 workers failed on long videos, most likely on the container's thread limit. A 10-minute probe
@@ -558,8 +566,10 @@ busy:
   Reproduced off the box at 32 reported CPUs: 8 workers peak near 980 threads while a long
   track is mixed (840 for a short one), and at the limit threads are refused and the render
   degrades or fails. The sandbox stayed just under 1024, so the box must run slightly higher for this to
-  be the cause. `pids_limit` went to 2048; rerun the 10-minute probe after deploy to confirm.
-- The memory limit went from 10 to 20 GB as headroom: 8 workers used about 3 GB on 4 minutes,
+  be the cause. `pids_limit` went to 2048 and memory to 20 GB, and the same 10-minute probe then
+  held 8 workers and took 123 s. Both limits and the encoders changed together, so the probe
+  shows the failure gone, not which change removed it.
+- The memory limit went from 10 to 20 GB as headroom: 8 workers used about 5 GB on 10 minutes,
   and HyperFrames redoes a render on one worker if its Chromes pass 75% of the limit.
 - With one encoder, a capture that stalls resumes from the first unwritten frame; with one per
   worker HyperFrames starts the capture over.
