@@ -287,14 +287,14 @@ export function VideoAnalysis({
       )}
 
       {tabs.length > 1 && (
-        <div className="tv-vid-tabs" role="tablist">
+        <div className="seg-row tv-vid-tabs" role="tablist">
           {tabs.map((t) => (
             <button
               type="button"
               key={t}
               role="tab"
               aria-selected={t === active}
-              className={`tv-vid-tab${t === active ? " on" : ""}`}
+              className={`seg${t === active ? " seg-on" : ""}`}
               onClick={() => setTab(t)}
             >
               {t === "summary" ? "Summary" : "Transcript"}

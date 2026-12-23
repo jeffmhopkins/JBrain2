@@ -870,6 +870,15 @@ button.chip-ask {
   flex: none;
 }
 
+/* A .seg-row is often a <fieldset>, for its group role, and the browser's own fieldset padding
+   left the picked segment's fill short of the bar's edges (the Data screen's Backup / Restore /
+   Reset). :where keeps this at zero specificity, so a caller's own margin still wins. */
+:where(fieldset.seg-row) {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 /* In the omnibox the segment row IS the box header: it sheds its own pill border
    and radius (the box clips the top corners to --r-box) and keeps only a divider
    beneath it. Elsewhere — .onbox-tabs, note tabs, the location screen — the
@@ -925,11 +934,13 @@ button.chip-ask {
 .seg-on {
   color: var(--text);
   font-weight: 600;
-  background: var(--mode-tint);
+  /* Only the omnibox and a few screens set a mode tint; elsewhere (Location's Phones /
+     Timeline / Map) the picked segment drew no fill at all, so it falls back to the accent. */
+  background: var(--mode-tint, var(--accent-tint));
 }
 
 .seg-on .seg-ic {
-  color: var(--mode);
+  color: var(--mode, var(--accent));
 }
 
 .seg-ic {
@@ -953,10 +964,6 @@ button.chip-ask {
 .pick-one {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
-  /* A <fieldset>, for its group role: shed the browser's own box so .seg-row's stands. */
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
 }
 
 .pick-one .seg {
@@ -4369,14 +4376,11 @@ a.devices-primary {
   background: var(--rose-tint);
 }
 
-/* The ambient --mode-tint that .seg-on fills with isn't set on this screen, so
-   a selected segment had no fill and was nearly invisible in both themes. Tie
-   the selected reasoning/provider segment to its tier accent — a tinted fill
-   plus a hairline ring reads clearly on light and dark surfaces alike. */
-.llm-group .seg-on {
-  color: var(--text);
-  background: var(--llm-accent-tint, var(--accent-tint));
-  box-shadow: inset 0 0 0 1px var(--llm-accent, var(--accent));
+/* A group's reasoning bars pick in that tier's accent; .pick-one's own accent would
+   otherwise win. */
+.llm-group .seg-row {
+  --mode: var(--llm-accent, var(--accent));
+  --mode-tint: var(--llm-accent-tint, var(--accent-tint));
 }
 
 .llm-group-head {
@@ -4430,19 +4434,6 @@ a.devices-primary {
   padding: 9px 10px;
   font-size: var(--fs-secondary);
   font-family: inherit;
-}
-
-/* The reasoning control is a <fieldset> for its native group semantics; strip
-   the element's default chrome so it renders as a plain segmented row. */
-.llm-seg-row {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  /* Square the row: a selected end segment fills with a square inset ring, which
-     the rounded `.seg-row` corner + overflow:hidden would otherwise clip, leaving
-     the highlight looking cropped. Flush corners let the fill read whole. */
-  border-radius: 0;
 }
 
 /* Shown in place of the reasoning segments when the provider isn't grok. */
@@ -4514,12 +4505,10 @@ a.devices-primary {
   font-size: var(--fs-micro);
 }
 /* Single-letter (N/L/M/H) segments: a fixed compact width keeps the four
-   buttons legible and inside the card. Square corners so the selection ring on
-   the end buttons (N, H) sits flush instead of clashing with a rounded edge. */
+   buttons legible and inside the card, beside the provider select. */
 .llm-member-seg {
   width: auto;
   flex: none;
-  border-radius: 0;
 }
 .llm-member-seg .seg {
   min-width: 26px;
@@ -4615,30 +4604,11 @@ a.devices-primary {
   cursor: pointer;
 }
 
+/* The shared .seg-row, picked in the calendar's steel. */
 .cal-seg {
-  flex: none;
-  display: flex;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 6px 14px 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
-}
-.cal-seg button {
-  flex: 1;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-.cal-seg button.on {
-  background: var(--steel);
-  color: #0e0f11;
 }
 
 .cal-view {
@@ -5211,18 +5181,6 @@ a.devices-primary {
 .cal-link {
   color: var(--steel);
   text-decoration: underline;
-}
-
-.theme-picker {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-}
-
-.theme-picker .seg-on {
-  --mode: var(--accent);
-  --mode-tint: var(--accent-tint);
 }
 
 /* ===== Login ===== */
@@ -6330,30 +6288,13 @@ button.small {
   gap: 8px;
   padding: 12px 14px 4px;
 }
+/* The shared .seg-row in the steel of the ops screen, taking the row's width beside Refresh. */
 .ops-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 3px;
-}
-.ops-seg button {
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  padding: 5px 12px;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-}
-.ops-seg button.on {
-  background: var(--steel-tint);
-  color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  flex: 1;
 }
 .ops-mem-refresh {
-  margin-left: auto;
   font-size: var(--fs-micro);
 }
 
@@ -6786,17 +6727,8 @@ button.small {
   color: var(--text-2);
 }
 
+/* The note's tabs pick in the accent, not whatever mode tint the chrome around them carries. */
 .note-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-  /* Keep its height regardless of how tall the chrome column gets; the sibling
-     .seg-row guards the same way. */
-  flex: none;
-}
-
-.note-tabs .seg-on {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
 }
@@ -6957,21 +6889,6 @@ button.small {
 }
 
 /* Attachments tab: manifest list (docs/reference/DESIGN.md "Note view"). */
-
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-}
 
 .att-summary {
   margin: 0;
@@ -8107,56 +8024,6 @@ button.small {
   }
 }
 
-/* Segmented filter: pill row on --surface-2, accent-tint active. */
-.review-segs {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  flex: none;
-}
-
-.review-seg {
-  flex: 1;
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  /* Reset the global button chrome — the border lives on the .review-segs
-     track, not each segment, so inactive pills stay flush on --surface-2. */
-  background: transparent;
-  border: none;
-  border-radius: calc(var(--r-seg) - 3px);
-  font-size: var(--fs-note);
-  color: var(--text-2);
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-
-.review-seg.seg-active {
-  background: var(--accent-tint);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.seg-count {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  min-width: 18px;
-  padding: 0 5px;
-  line-height: 16px;
-}
-
-.review-seg.seg-active .seg-count {
-  color: var(--accent);
-  border-color: transparent;
-}
-
 .rlane-empty {
   padding: 32px 8px;
   text-align: center;
@@ -8210,30 +8077,12 @@ button.small {
   border-color: transparent;
 }
 
-/* group-by segmented toggle (entity | time) */
-.rgroup-toggle {
-  display: inline-flex;
-  padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button {
-  appearance: none;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button[aria-pressed="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+/* The group-by pick (entity | time) in the review steel, a fixed width so the tools beside it
+   keep theirs; .pick-one is doubled in to outrank its own accent. */
+.pick-one.rgroup-toggle {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  width: 160px;
 }
 
 /* per-entity groups: one collapsible card per subject */
@@ -10014,10 +9863,6 @@ button.small {
   .rbulk,
   .review-snack {
     animation: none;
-  }
-
-  .review-seg {
-    transition: none;
   }
 }
 
@@ -12206,7 +12051,7 @@ button.small {
   font-size: calc(10.5px * var(--font-scale));
 }
 /* what became of the write. Tinted ground with the label in --text (the shipped
-   seg-active recipe), never an accent-colored word on its own — the WORD is what
+   seg-on recipe), never an accent-colored word on its own — the WORD is what
    carries the state, the tint only reinforces it. */
 .fb-shell .fbw-verb {
   padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
@@ -15136,7 +14981,9 @@ button.small {
   --mode: var(--steel);
   --mode-tint: var(--steel-tint);
 }
-.fb-shell .seg-n {
+/* A count in a tab bar segment (Chats' Today 2, GrowBot's Personas 2): the one count badge
+   every .seg-row uses. */
+.seg-n {
   font-size: calc(11px * var(--font-scale));
   color: var(--text-3);
   background: var(--surface-2);
@@ -15145,9 +14992,10 @@ button.small {
   min-width: calc(18px * var(--font-scale));
   text-align: center;
 }
-.fb-shell .seg-on .seg-n {
-  background: var(--steel-tint);
-  color: var(--steel);
+.seg-on .seg-n {
+  /* The bar's own hue, so a picked count reads on an amber or teal bar as well as a steel one. */
+  background: color-mix(in srgb, var(--mode, var(--accent)) 20%, transparent);
+  color: var(--mode, var(--accent));
 }
 .fb-shell .sect {
   font-size: var(--fs-micro);
@@ -17431,35 +17279,14 @@ button.small {
 .fb-shell .tv-hu-alert-head {
   color: var(--text-2);
 }
-/* tab bar */
+/* tab bar: the house bar in the storm's rose, as is the Impact tab's view pick */
+.fb-shell .tv-hu-tabs,
+.fb-shell .tv-hu-seg {
+  --mode: var(--rose);
+  --mode-tint: var(--rose-tint);
+}
 .fb-shell .tv-hu-tabs {
-  display: flex;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-.fb-shell .tv-hu-tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 9px 6px;
-  cursor: pointer;
-  position: relative;
-}
-.fb-shell .tv-hu-tabs button.on {
-  color: var(--text);
-}
-.fb-shell .tv-hu-tabs button.on::after {
-  content: "";
-  position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: -1px;
-  height: 2px;
-  background: var(--rose);
-  border-radius: 2px;
+  margin: 10px 13px 0;
 }
 /* Track tab — the cone/path/points map */
 .fb-shell .tv-hu-track {
@@ -17631,29 +17458,6 @@ button.small {
 /* Impact tab — the hazard grid + My-impact/Storm-stats toggle */
 .fb-shell .tv-hu-impact {
   padding: 11px 13px 12px;
-}
-.fb-shell .tv-hu-seg {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-}
-.fb-shell .tv-hu-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-.fb-shell .tv-hu-seg button.on {
-  background: var(--surface);
-  color: var(--text);
 }
 .fb-shell .tv-hu-grid {
   display: grid;
@@ -21192,33 +20996,9 @@ button.auto-sect[aria-expanded="true"] > svg {
    automation-card chrome and the Catalog rows are new. */
 
 .auto-tabs {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  padding: 10px 14px 4px;
-}
-
-.auto-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 9px;
-  border-radius: 11px;
-  min-height: 42px;
-  cursor: pointer;
-}
-.auto-tab[aria-selected="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  border-color: transparent;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  margin: 10px 14px 4px;
 }
 
 .auto-card {
@@ -23834,31 +23614,15 @@ button.auto-sect[aria-expanded="true"] > svg {
 }
 
 /* History sheet: Trail/Heat toggle + dual-handle time window. */
-.lm-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
+/* The member sheet's pick rows in the location teal; .pick-one is doubled in to outrank its
+   own accent. */
+.pick-one.lm-seg {
+  --mode: var(--location);
+  --mode-tint: var(--location-tint);
   margin: 2px 0 14px;
 }
-.lm-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.lm-seg button.on {
-  background: var(--location);
-  color: #04100f;
-}
 /* The 1h/8h/1d/7d time-window presets. */
-.lm-winpick {
+.pick-one.lm-winpick {
   margin: 0 0 12px;
 }
 /* Heat-view tuning sliders (Spot radius / Fix weight) — only shown in Heat mode. */
@@ -24275,27 +24039,11 @@ span.atx-w {
   height: calc(var(--fs-secondary) * 1.45 * 4);
   overflow-y: auto;
 }
-/* Tabs: a steel underline marks the active panel (self-contained, no --mode dep). */
+/* The house bar, inset to the panel's gutter, in the steel this card is drawn in. */
 .tv-vid-tabs {
-  display: flex;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
-}
-.tv-vid-tab {
-  flex: 1;
-  padding: 0.7em 4px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  cursor: pointer;
-}
-.tv-vid-tab.on {
-  color: var(--text);
-  border-bottom-color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  margin: 10px 14px 0;
 }
 .tv-vid-panel {
   padding: 13px 14px;
@@ -26047,31 +25795,14 @@ button.task-band:active {
   color: var(--steel);
   font-weight: 600;
 }
-.ted-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+/* The task editor's pick rows and tabs, picked in its steel; .seg-row is doubled in so this
+   outranks .pick-one's own accent. */
+.seg-row.ted-seg {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
-.ted-segbtn {
-  flex: 1;
-  border: none;
-  border-left: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 11px 6px;
-  cursor: pointer;
-}
-.ted-segbtn:first-child {
-  border-left: none;
-}
-.ted-segbtn.on {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+.ted-seg-gap {
+  margin-top: 10px;
 }
 .ted-hint {
   font-size: var(--fs-secondary);
@@ -26497,49 +26228,10 @@ button.task-band:active {
 }
 
 /* buckets */
-.seg-tabs,
 .jcode-buckets {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
   margin-bottom: 11px;
-}
-.seg-tab,
-.jcode-bk {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0.6em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.seg-tab + .seg-tab,
-.jcode-bk + .jcode-bk {
-  border-left: 1px solid var(--border);
-}
-.seg-tab.on,
-.jcode-bk.on {
-  color: var(--text);
-  background: var(--steel-tint);
-}
-.jcode-bkpill {
-  font-size: 10.5px;
-  padding: 0 6px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-3);
-  min-width: 16px;
-}
-.jcode-bk.on .jcode-bkpill {
-  background: var(--steel);
-  color: var(--bg);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 
 /* session rows */
@@ -26654,28 +26346,9 @@ button.task-band:active {
 
 /* new-session sheet content */
 .jcode-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin-bottom: 11px;
-}
-.jcode-segbtn {
-  flex: 1;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.jcode-segbtn + .jcode-segbtn {
-  border-left: 1px solid var(--border);
-}
-.jcode-segbtn.on {
-  color: var(--text);
-  background: var(--steel-tint);
 }
 .jcode-inp {
   width: 100%;
@@ -26818,42 +26491,21 @@ button.task-band:active {
   margin: 4px 6px;
 }
 
-/* Session views as compact icon-only tabs, inline in the top bar beside the coder pill. */
-.jcode-tabsinline {
+/* Session views as icon-only tabs inline in the top bar beside the coder pill: the shared
+   .seg-row, each segment a fixed thumb-wide square since there is no label to share out a width.
+   Preview picks in teal, Terminal in the plain raised surface. */
+.jcode-tabsinline .seg {
   flex: none;
-  display: flex;
-  gap: 4px;
+  width: 44px;
+  padding: 0;
 }
-.jcode-tabin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
+.jcode-tabsinline .term {
+  --mode: var(--text);
+  --mode-tint: var(--surface-2);
 }
-/* Pin the glyph's box: the SVG carries only width/height attributes, which mobile
-   WebKit/WebView collapse to ~0 for a flex item inside this fixed-size button (the
-   icon vanishes, leaving an empty tab). An explicit CSS size — the convention used
-   by the app's other icon buttons — keeps it laid out everywhere. */
-.jcode-tabin svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  display: block;
-}
-.jcode-tabin.term.on {
-  background: var(--surface-2);
-  color: var(--text);
-}
-.jcode-tabin.prev.on {
-  background: var(--location-tint);
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 40%, var(--border));
+.jcode-tabsinline .prev {
+  --mode: var(--teal);
+  --mode-tint: var(--location-tint);
 }
 
 /* The terminal stage: fills the screen below the tabs and hosts either the live terminal
@@ -27366,16 +27018,17 @@ button.task-band:active {
 .imgtabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the image violet, as Music's is in its teal. */
-.imgtabs .seg-on {
-  color: var(--text);
-  background: var(--violet-tint);
-  box-shadow: inset 0 0 0 1px var(--violet);
+/* The tabs and pick-ones fill their picked segment in the image violet, as Music's do in its
+   teal; .pick-one's own accent would win over the screen's, so each bar names it. */
+.imgtabs,
+.pick-one.imgseg {
+  --mode: var(--img-accent);
+  --mode-tint: var(--img-tint);
 }
-.imgtabs-cnt {
-  margin-left: 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
+/* An option shown only as the setting in force (an edit's "matches source image") stays
+   legible, not faded like one the box can't offer. */
+.imgseg .seg-on:disabled {
+  opacity: 1;
 }
 
 .imgscreen-residency {
@@ -27516,39 +27169,6 @@ button.task-band:active {
   color: var(--text-3);
   margin-left: auto;
   text-align: right;
-}
-
-/* mini segmented (config knobs) */
-.imgmseg {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.imgmseg button {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  cursor: pointer;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-2);
-  border-radius: 10px;
-  padding: 9px 6px;
-  transition: 0.13s;
-  white-space: nowrap;
-}
-.imgmseg button.on {
-  background: var(--violet-tint);
-  border-color: transparent;
-  color: var(--violet);
-}
-.imgmseg button:disabled {
-  cursor: default;
-}
-.imgmseg.five button {
-  flex: 0 0 calc((100% - 24px) / 5);
 }
 
 /* steps slider — visibly locks off the quality path */
@@ -28286,37 +27906,8 @@ button.task-band:active {
   opacity: 0.55;
 }
 
-/* mood presets: one row of chips, scrolling sideways on a narrow phone */
 .mumoods {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 14px -16px 0;
-  padding: 0 16px 2px;
-}
-.mumoods::-webkit-scrollbar {
-  display: none;
-}
-.mumood {
-  flex: none;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.13s, color 0.13s;
-}
-.mumood.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
+  margin: 14px 0 0;
 }
 
 .mufield {
@@ -28481,11 +28072,24 @@ button.task-band:active {
   flex: 1;
   min-width: 0;
 }
-.mumseg {
+/* Music's tabs and pick-ones fill their picked segment in its teal; .pick-one's own accent
+   would win over the screen's, so each bar names it. */
+.mutabs,
+.musongtabs,
+.mupick {
+  --mode: var(--mu);
+  --mode-tint: var(--mu-tint);
+}
+/* Custom in the stem presets is only the mix in force, never tappable: picked, it stays legible. */
+.mupick .seg-on:disabled {
+  opacity: 1;
+}
+/* The loop lengths cut a loop on a tap: actions, so loose buttons rather than a pick-one bar. */
+.mucuts {
   display: flex;
   gap: 6px;
 }
-.mumseg button {
+.mucuts button {
   flex: 1;
   min-width: 0;
   font: inherit;
@@ -28501,12 +28105,7 @@ button.task-band:active {
   white-space: nowrap;
   transition: background 0.13s, color 0.13s;
 }
-.mumseg button.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
-}
-.mumseg button:disabled {
+.mucuts button:disabled {
   color: var(--text-3);
   cursor: default;
 }
@@ -28791,13 +28390,6 @@ button.task-band:active {
 .mutabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the music teal, not only brighter text (owner, 2026-12-14):
-   `.seg-on` reads `--mode-tint`, which this screen never set. */
-.mutabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 .mueq {
   display: inline-flex;
   align-items: flex-end;
@@ -28831,9 +28423,6 @@ button.task-band:active {
     animation: none;
     height: 8px;
   }
-}
-.mutabs .mucnt {
-  margin-left: 4px;
 }
 .mucustom {
   display: flex;
@@ -29228,12 +28817,6 @@ button.task-band:active {
 }
 .musort {
   margin: 4px 0 10px;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.musort button {
-  min-height: 36px;
 }
 .mutaghead {
   margin: 14px 2px 2px;
@@ -29323,8 +28906,7 @@ button.task-band:active {
   .murowx.fresh {
     animation: none;
   }
-  .mumood,
-  .mumseg button,
+  .mucuts button,
   .mucard-caret,
   .muwave rect {
     transition: none;
@@ -29388,31 +28970,11 @@ button.task-band:active {
 .fb-shell .tv-cc-delta.flat {
   color: var(--text-2);
 }
+/* A chart card's view tabs: the house bar, inset to the card's gutter, in chat's steel. */
 .fb-shell .tv-cc-seg {
-  display: flex;
-  gap: 2px;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 8px 12px 4px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.fb-shell .tv-cc-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px;
-  border-radius: 9px;
-  cursor: pointer;
-  min-height: 36px;
-}
-.fb-shell .tv-cc-seg button.on {
-  background: var(--surface);
-  color: var(--text);
 }
 .fb-shell .tv-cc-readout {
   display: flex;
@@ -29779,16 +29341,9 @@ button.task-band:active {
   justify-content: flex-end;
   margin: 0 2px 4px;
 }
-.fb-shell .tv-bar-mode .tv-cc-seg {
-  margin: 0;
-  width: max-content;
-  padding: 2px;
-}
-.fb-shell .tv-bar-mode .tv-cc-seg button {
-  flex: 0 0 auto;
-  padding: 5px 12px;
-  min-height: 32px;
-  font-size: 11.5px;
+/* Two words over the chart's right edge, so each segment takes its word's width. */
+.fb-shell .tv-bar-mode .seg {
+  padding-inline: 1em;
 }
 .fb-shell .tv-bar-svg {
   width: 100%;
@@ -29897,17 +29452,6 @@ button.task-band:active {
 }
 .rl-seg {
   margin-bottom: 10px;
-}
-.rl-seg .seg-on {
-  color: var(--amber);
-}
-.rl-seg-n {
-  font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.rl-seg .seg-on .rl-seg-n {
-  color: var(--amber);
 }
 
 .rl-searchbar {
@@ -30936,13 +30480,6 @@ button.task-band:active {
 }
 
 /* tab counts */
-.jl-tab-n {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-left: 6px;
-  font-family: var(--font-mono);
-}
-
 /* job and run rows wear the Chats list's swipe menu (components/SwipeRow) */
 .jl-screen .swipe-tap {
   padding: 12px 13px;
@@ -31030,30 +30567,11 @@ button.task-band:active {
 }
 
 /* tabs */
+/* The shared .seg-row, picked in the launcher's amber. */
 .jl-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
+  --mode: var(--amber);
+  --mode-tint: var(--amber-tint);
   margin: 4px 0 12px;
-}
-.jl-tab {
-  flex: 1;
-  border-radius: 0;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-.jl-tab + .jl-tab {
-  border-left: 1px solid var(--border);
-}
-.jl-tab.on {
-  color: var(--text);
-  background: var(--amber-tint);
 }
 .jl-tab-live {
   display: inline-block;
@@ -32898,25 +32416,7 @@ button.task-band:active {
   color: var(--accent);
 }
 .sdr-steps {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
   margin-top: 10px;
-}
-.sdr-stepopt {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-.sdr-stepopt-on {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-tint);
 }
 /* Counting in channels rather than kilohertz. The pill reads as a NAME rather than a
    setting — "Ch 19", not "10 KHZ" — so the case is dropped and the tracking with it. */
@@ -34129,12 +33629,12 @@ button.task-band:active {
 
 /* --- the station roster (F3, docs/mocks/aprs/e-stations.html) --------------------- */
 
-/* The range control REUSES `.seg-tabs`/`.seg-tab` — the same segmented control the Radio
+/* The range control REUSES `.seg-row`/`.seg` — the same segmented control the Radio
    tabs and the session list use. This screen's own test forbids inventing another one
    ("this screen had invented an underline tab bar — a second answer to a settled
    question"), and a near-identical clone under a different class name would have slipped
-   past that test while being exactly what it was written against. Only the count pill and
-   the tighter spacing are new. */
+   past that test while being exactly what it was written against. Only the tighter spacing
+   is new. */
 /* THE COMPACT VARIANT (DESIGN.md: "compact-variant rows may reduce to 36px height but
    never shrink tap areas below 44px including padding"). Measured on the owner's phone,
    these two rows plus their labels ate roughly a third of the screen before the first
@@ -34143,22 +33643,22 @@ button.task-band:active {
    two neighboring filters can never overlap into one another's target. */
 .aprs-ranges {
   margin-bottom: 8px;
-  /* The hit pad below reaches past the pill, and `.seg-tabs` clips to its radius — which
+  /* The hit pad below reaches past the pill, and `.seg-row` clips to its radius — which
      clips hit-testing too, not only paint. So this row keeps the radius on its segments
      (next rule) instead of on the container. */
   overflow: visible;
 }
-.aprs-ranges .seg-tab {
+.aprs-ranges .seg {
   position: relative;
   min-height: 36px;
   font-size: var(--fs-micro);
 }
 /* What `overflow: hidden` was doing for the container: without it the active segment's
    tint squares off the pill's rounded ends. Inset by the container's 1px border. */
-.aprs-ranges .seg-tab:first-child {
+.aprs-ranges .seg:first-child {
   border-radius: calc(var(--r-seg) - 1px) 0 0 calc(var(--r-seg) - 1px);
 }
-.aprs-ranges .seg-tab:last-child {
+.aprs-ranges .seg:last-child {
   border-radius: 0 calc(var(--r-seg) - 1px) calc(var(--r-seg) - 1px) 0;
 }
 /* The 8px the row gave up, handed back as tap area it does not have to paint. Invisible,
@@ -34167,25 +33667,12 @@ button.task-band:active {
    padding plus a negative margin, which cannot work for either of these: the segment is
    inside a clipping pill, and the chips WRAP, where negative margins would pull two rows
    of targets through each other. */
-.aprs-ranges .seg-tab::before,
+.aprs-ranges .seg::before,
 .aprs-chip::before {
   content: "";
   position: absolute;
   inset: -4px 0;
 }
-.seg-count {
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-/* The counts are the reason these chips are worth their space, so they come UP to the
-   type scale's floor as the rows come down — scoped, because `.seg-count` is shared. */
-.aprs-ranges .seg-count {
-  font-size: var(--fs-micro);
-}
-.seg-tab.on .seg-count {
-  color: inherit;
-}
-
 /* Row-gap 8px is load-bearing: it is what the two chip rows' hit pads occupy when the row
    wraps. Column-gap can be tighter — nothing extends sideways. */
 .aprs-chips {
@@ -34514,36 +34001,10 @@ button.task-band:active {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
-.wf-seg {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-}
-/* A real <legend> so the group is named for a screen reader, taken out of the flow
-   because the control is three words wide and the name would double its height. */
-.wf-seg legend {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.wf-seg button {
-  padding: 3px 9px;
-  border: 0;
-  background: transparent;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  cursor: pointer;
-}
-.wf-seg button.on {
-  background: var(--surface-2);
-  color: var(--text);
+/* Three short words beside the Signals title: the segments take the label's own width
+   plus room, not an equal share of a full-width bar. */
+.wf-marks-pick .seg {
+  padding-inline: 0.9em;
 }
 .wf-clear {
   padding: 3px 9px;
@@ -34732,47 +34193,17 @@ button.wf-sigpill {
 /* --- the omnibox radio sheet (SdrRadiosSheet.tsx, shape D) ------------------------
    docs/mocks/omnibox-radios/d-radio-then-task.html: pick the radio, then see and change
    what it is doing. The row is drawn only when there is more than one radio. */
-.radio-tabs {
-  display: flex;
-  gap: 6px;
+.radio-pick {
   margin-bottom: 10px;
-}
-.radio-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-}
-.radio-tab[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--surface-2);
-  color: var(--text);
-}
-.radio-tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.radio-tab-job {
-  margin-left: auto;
-  font-size: var(--fs-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
 }
 /* Colored by JOB, unlike `.dot` on the Radios tab, which is colored by health: on
    this row every radio is working, and the only question is which one is doing what. */
 .radio-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
-  flex: none;
+  margin-right: 6px;
+  vertical-align: middle;
   border-radius: 50%;
   background: var(--text-3);
 }
@@ -39021,48 +38452,28 @@ button.wf-sigpill {
   font-weight: 400;
 }
 
-/* A segmented control: a real 44px per segment, 2×2 for four at phone-narrow widths. */
+/* Minecraft's radio groups draw as the app's segmented bar (.seg-row), tinted steel; four
+   fold 2×2 at phone-narrow widths. */
 .mc-seg {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 
-.mc-seg button {
-  appearance: none;
-  flex: 1;
+.mc-seg .seg {
   min-width: 0;
-  min-height: 44px;
   padding: 0 4px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 500;
 }
 
-.mc-seg button[aria-checked="true"] {
-  background: var(--steel-tint);
-  color: var(--text);
-}
-
-.mc-seg button[aria-busy="true"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mc-seg .seg[aria-busy="true"] {
   gap: 4px;
   white-space: nowrap;
 }
 
-.mc-seg button[aria-busy="true"] .mc-spin {
+.mc-seg .seg[aria-busy="true"] .mc-spin {
   color: var(--warn-text);
 }
 
-.mc-seg button[aria-disabled="true"] {
+.mc-seg .seg[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -39070,6 +38481,14 @@ button.wf-sigpill {
   .mc-seg.four {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .mc-seg.four .seg + .seg {
+    border-left: none;
+  }
+
+  .mc-seg.four .seg {
+    box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border);
   }
 }
 
@@ -39841,6 +39260,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
+/* Floats over the map, so it carries the card surface and shadow the map's other chrome does. */
 .mc-map-dims {
   flex: 1;
   max-width: 280px;
@@ -39849,7 +39269,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
-.mc-map-dims button {
+.mc-map-dims .seg {
   font-size: 13px;
   white-space: nowrap;
 }
@@ -40133,27 +39553,21 @@ span.mc-map-world {
 
 .mc-map-tabs {
   margin-left: auto;
-  flex: none;
 }
 
-.mc-map-tabs button {
-  display: inline-flex;
-  align-items: center;
+/* Sized by their words beside the world's title, not stretched across the header. */
+.mc-map-tabs .seg {
+  flex: none;
   gap: 6px;
   padding: 0 10px;
-  font-size: var(--fs-head);
-}
-
-.mc-map-tabs button:disabled {
-  color: var(--text-3);
 }
 
 @media (max-width: 360px) {
-  .mc-map-tabs svg {
+  .mc-map-tabs .seg-ic {
     display: none;
   }
 
-  .mc-map-tabs button {
+  .mc-map-tabs .seg {
     padding: 0 8px;
   }
 }
@@ -43042,11 +42456,6 @@ button.lyc-pill {
 .musongtabs {
   margin: 14px 0 10px;
 }
-.musongtabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 /* Notation reads as paper in both themes: abcjs draws in currentColor on a light sheet. */
 .munotation {
   margin: 0 0 10px;
@@ -43098,18 +42507,6 @@ button.lyc-pill {
   border: 1px solid var(--mu);
   border-radius: 14px;
   background: var(--surface);
-}
-.muabswitch .seg {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.muabswitch .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
 }
 .muabrow {
   display: flex;
@@ -43231,28 +42628,7 @@ button.lyc-pill {
   background: var(--mu);
 }
 .mustempresets {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
   margin: 0 0 8px;
-}
-.mustempresets button {
-  padding: 7px 0;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-}
-.mustempresets button.on {
-  border-color: var(--mu);
-  background: var(--mu-tint);
-  color: var(--text);
-  font-weight: 600;
-}
-.mustempresets button:disabled:not(.on) {
-  opacity: 0.6;
 }
 .mustemrow {
   display: flex;
@@ -44369,28 +43745,7 @@ span.cm-link {
 }
 
 .vc-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
   margin: 0 0 10px;
-  border-radius: var(--r-seg);
-  background: var(--surface-2);
-}
-
-.vc-tabs button {
-  flex: 1;
-  min-height: 36px;
-  border: 0;
-  border-radius: calc(var(--r-seg) - 3px);
-  background: none;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-}
-
-.vc-tabs button.on {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
 }
 
 .vc-run {

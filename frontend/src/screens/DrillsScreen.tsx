@@ -162,12 +162,12 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
           <ChevronRightIcon size={18} />
         </button>
       )}
-      <div className="dr-segs" role="tablist" aria-label="Drills">
+      <div className="seg-row dr-segs" role="tablist" aria-label="Drills">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "scenarios"}
-          className={tab === "scenarios" ? "on" : ""}
+          className={`seg${tab === "scenarios" ? " seg-on" : ""}`}
           onClick={() => setTab("scenarios")}
         >
           Scenarios
@@ -176,10 +176,10 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
           type="button"
           role="tab"
           aria-selected={tab === "runs"}
-          className={tab === "runs" ? "on" : ""}
+          className={`seg${tab === "runs" ? " seg-on" : ""}`}
           onClick={() => setTab("runs")}
         >
-          Past runs {runs.length > 0 && <span className="dr-n">{runs.length}</span>}
+          Past runs {runs.length > 0 && <span className="seg-n">{runs.length}</span>}
         </button>
       </div>
       {error && <p className="dr-msg bad">{error}</p>}
@@ -399,12 +399,12 @@ function RunView({
         </section>
       )}
       {run && p !== "running" && (
-        <div className="dr-segs" role="tablist" aria-label="Run">
+        <div className="seg-row dr-segs" role="tablist" aria-label="Run">
           <button
             type="button"
             role="tab"
             aria-selected={shown === "result"}
-            className={shown === "result" ? "on" : ""}
+            className={`seg${shown === "result" ? " seg-on" : ""}`}
             onClick={() => setView("result")}
           >
             Result
@@ -413,7 +413,7 @@ function RunView({
             type="button"
             role="tab"
             aria-selected={shown === "transcript"}
-            className={shown === "transcript" ? "on" : ""}
+            className={`seg${shown === "transcript" ? " seg-on" : ""}`}
             onClick={() => setView("transcript")}
           >
             Transcript

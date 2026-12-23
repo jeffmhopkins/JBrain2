@@ -50,28 +50,12 @@
   flex: none;
   padding: 12px 14px 0;
 }
-.coder-seg {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 13px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.coder-seg button {
-  flex: 1;
-  min-height: 44px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  cursor: pointer;
-}
-.coder-seg button.on {
-  background: var(--steel-tint);
-  border-color: var(--steel);
-  color: var(--text);
+/* The shared .seg-row bar, picked in the screen's steel rather than the accent; the
+   .pick-one selector is there so its own accent tint doesn't win. */
+.coder-screen .seg-row,
+.coder-screen .pick-one {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 .coder-body {
   flex: 1;
@@ -535,33 +519,10 @@
   font-weight: 500;
 }
 .coder-tabs {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  margin: 8px 10px 0;
 }
-.coder-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  cursor: pointer;
-}
-.coder-tabs button.on {
-  background: var(--surface-2);
-  border-color: var(--border);
-  color: var(--text);
-}
-.coder-tabs button.ghost {
+/* Preview, not built yet: a tab you can see but not pick. */
+.coder-tabs .seg:disabled {
   color: var(--text-3);
   cursor: default;
 }

@@ -404,33 +404,15 @@
 }
 /* Table talk's *To* row, above the text. */
 .rpg-talk-to {
-  margin: 0;
-  border: 0;
-  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 10px 14px 0;
 }
-.rpg-talk-to legend {
-  float: left;
-  padding: 0;
-  margin-right: 2px;
-}
-.rpg-talk-chip {
-  min-height: 44px;
-  padding: 0 11px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-}
-.rpg-talk-chip.on {
-  border-color: var(--amber);
-  background: var(--amber-tint);
-  color: var(--warn-text);
+.rpg-talk-to .pick-one {
+  flex: 1;
+  --mode: var(--amber);
+  --mode-tint: var(--amber-tint);
 }
 .rpg-compose-hint {
   flex: 1;
@@ -919,14 +901,11 @@
 .rpg-head-flush {
   padding: 0;
 }
-.rpg-mini .seg {
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: var(--fs-micro);
-}
-.rpg-mini .seg-on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
+/* The game's pickers are the house bar in the game's steel; a stage not yet reachable
+   still has to read as unavailable, which the base .seg has no state for. */
+.rpg-mini {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 .rpg-mini .seg:disabled:not(.seg-on) {
   opacity: 0.45;
@@ -1146,9 +1125,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.rpg-plays .seg {
-  min-height: 44px;
 }
 .rpg-dt-row {
   flex-wrap: wrap;
@@ -1683,21 +1659,8 @@
   color: var(--text-3);
 }
 .tv-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border);
-}
-.tv-tabs button {
-  flex: 1;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  border-bottom: 2px solid transparent;
-}
-.tv-tabs button.on {
-  color: inherit;
-  border-bottom-color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 .tv-upp {
   font-family: var(--font-mono);
@@ -1736,26 +1699,6 @@
   color: var(--text-2);
 }
 
-.tv-seg {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-}
-.tv-seg button {
-  flex: 1;
-  min-height: 40px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-}
-.tv-seg button.on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-}
 .tv-opt {
   display: flex;
   flex-direction: column;

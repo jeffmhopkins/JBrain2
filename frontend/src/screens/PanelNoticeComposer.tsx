@@ -29,6 +29,7 @@ import {
   panelNoticeImageUrl,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { PickOne } from "../components/PickOne";
 import { ChevronLeftIcon, ImageIcon, SendIcon } from "../components/icons";
 import {
   ANSWERS_MAX,
@@ -530,14 +531,14 @@ function Compose({
           caption={captions[layout]}
         />
       </div>
-      <div className="pn-tabs" role="tablist" aria-label="Photo, Text or Question">
+      <div className="seg-row pn-tabs" role="tablist" aria-label="Photo, Text or Question">
         {tabs.map(([key, label, on]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
-            className={tab === key ? "on" : ""}
+            className={`seg${tab === key ? " seg-on" : ""}`}
             onClick={() => setTab(key)}
           >
             {label}
@@ -864,21 +865,15 @@ function Review({
                 : "Then it hides itself; a tap hides it sooner"}
             </span>
           </span>
-          <div className="pn-seg">
-            {opts.map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={chosen === v}
-                className={chosen === v ? "on" : ""}
-                onClick={() =>
-                  setDraft((d) => (d.ask ? { ...d, stayAsk: v } : { ...d, stayPlain: v }))
-                }
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label={draft.ask ? "Waits for an answer" : "Stays on the panel"}
+            options={opts.map(([v, label]) => ({ key: String(v), label }))}
+            value={String(chosen)}
+            onPick={(k) => {
+              const v = Number(k);
+              setDraft((d) => (d.ask ? { ...d, stayAsk: v } : { ...d, stayPlain: v }));
+            }}
+          />
         </div>
       </div>
       {!refused && (

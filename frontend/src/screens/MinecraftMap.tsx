@@ -2313,13 +2313,14 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
             View only
           </span>
         )}
-        <div className="mc-seg mc-map-dims" role="radiogroup" aria-label="Dimension">
+        <div className="seg-row mc-seg mc-map-dims" role="radiogroup" aria-label="Dimension">
           {DIMS.map((d) => (
             <button
               key={d.id}
               type="button"
               // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
               role="radio"
+              className={`seg${dim === d.id ? " seg-on" : ""}`}
               aria-checked={dim === d.id}
               onClick={() => changeDim(d.id)}
             >
@@ -2388,25 +2389,29 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
             ) : (
               <span className="mc-map-world">{title}</span>
             )}
-            <div className="mc-seg mc-map-tabs" role="tablist" aria-label="Panel">
+            <div className="seg-row mc-seg mc-map-tabs" role="tablist" aria-label="Panel">
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === "layers"}
-                aria-checked={tab === "layers"}
+                className={`seg${tab === "layers" ? " seg-on" : ""}`}
                 onClick={() => setTab("layers")}
               >
-                <LayersIcon size={16} />
+                <span className="seg-ic">
+                  <LayersIcon size={16} />
+                </span>
                 Layers
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === "time"}
-                aria-checked={tab === "time"}
+                className={`seg${tab === "time" ? " seg-on" : ""}`}
                 onClick={openTimeline}
               >
-                <ClockIcon size={16} />
+                <span className="seg-ic">
+                  <ClockIcon size={16} />
+                </span>
                 Timeline
               </button>
             </div>

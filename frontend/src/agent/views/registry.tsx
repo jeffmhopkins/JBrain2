@@ -38,6 +38,7 @@ import {
   InteractiveChart,
   type PointFlag,
 } from "../../components/InteractiveChart";
+import { PickOne } from "../../components/PickOne";
 import { TaskStatus } from "../../components/TaskStatus";
 import { TimeSeriesPlot } from "../../components/TimeSeriesPlot";
 import { VideoAnalysis, type VideoFrame } from "../../components/VideoAnalysis";
@@ -2452,22 +2453,16 @@ function HuImpact({
 
   return (
     <div className="tv-hu-impact">
-      <div className="tv-hu-seg">
-        <button
-          type="button"
-          className={view === "impact" ? "on" : ""}
-          onClick={() => setView("impact")}
-        >
-          My impact
-        </button>
-        <button
-          type="button"
-          className={view === "storm" ? "on" : ""}
-          onClick={() => setView("storm")}
-        >
-          Storm stats
-        </button>
-      </div>
+      <PickOne
+        label="Impact view"
+        className="tv-hu-seg"
+        value={view}
+        onPick={setView}
+        options={[
+          { key: "impact", label: "My impact" },
+          { key: "storm", label: "Storm stats" },
+        ]}
+      />
       <div className="tv-hu-grid">{view === "impact" ? myImpact : stormStats}</div>
     </div>
   );
@@ -2572,18 +2567,19 @@ function HurricaneCard({ data }: ViewProps): ReactNode {
 
       {tabs.length > 0 && (
         <>
-          <div className="tv-hu-tabs">
+          <fieldset className="seg-row tv-hu-tabs" aria-label="Storm views">
             {tabs.map((t) => (
               <button
                 type="button"
                 key={t}
-                className={active === t ? "on" : ""}
+                aria-pressed={active === t}
+                className={`seg${active === t ? " seg-on" : ""}`}
                 onClick={() => setTab(t)}
               >
                 {t === "timeline" ? "Timeline" : t === "track" ? "Track" : "Impact"}
               </button>
             ))}
-          </div>
+          </fieldset>
           {active === "timeline" && <HuTimeline cells={timeline} arrival={arrival} />}
           {active === "track" && <HuTrackMap track={track} cone={cone} you={you} />}
           {active === "impact" && <HuImpact impact={impact} storm={storm} />}
@@ -3036,14 +3032,14 @@ function ChartCard({ data }: ViewProps): ReactNode {
           </span>
         </div>
       )}
-      <div className="tv-cc-seg" role="tablist" aria-label={`${title} views`}>
+      <div className="seg-row tv-cc-seg" role="tablist" aria-label={`${title} views`}>
         {tabs.map((t) => (
           <button
             type="button"
             key={t}
             role="tab"
             aria-selected={tab === t}
-            className={tab === t ? "on" : ""}
+            className={`seg${tab === t ? " seg-on" : ""}`}
             onClick={() => setTab(t)}
           >
             {t === "trend" ? "Trend" : t === "table" ? "Table" : t === "range" ? "Range" : "Stats"}
@@ -3487,14 +3483,14 @@ function BarChartCard({ data }: ViewProps): ReactNode {
           ))}
         </div>
       )}
-      <div className="tv-cc-seg" role="tablist" aria-label={`${title} views`}>
+      <div className="seg-row tv-cc-seg" role="tablist" aria-label={`${title} views`}>
         {(["chart", "table", "stats"] as BarTab[]).map((t) => (
           <button
             type="button"
             key={t}
             role="tab"
             aria-selected={tab === t}
-            className={tab === t ? "on" : ""}
+            className={`seg${tab === t ? " seg-on" : ""}`}
             onClick={() => setTab(t)}
           >
             {t === "chart" ? "Chart" : t === "table" ? "Table" : "Stats"}
@@ -3505,32 +3501,19 @@ function BarChartCard({ data }: ViewProps): ReactNode {
         <div className="tv-bar-body">
           {multi && (
             <div className="tv-bar-mode">
-              <div className="tv-cc-seg" role="tablist" aria-label="bar layout">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stacked}
-                  className={stacked ? "on" : ""}
-                  onClick={() => {
-                    setStacked(true);
-                    setSel(null);
-                  }}
-                >
-                  Stacked
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!stacked}
-                  className={!stacked ? "on" : ""}
-                  onClick={() => {
-                    setStacked(false);
-                    setSel(null);
-                  }}
-                >
-                  Grouped
-                </button>
-              </div>
+              <PickOne
+                label="bar layout"
+                repick
+                value={stacked ? "stacked" : "grouped"}
+                onPick={(k) => {
+                  setStacked(k === "stacked");
+                  setSel(null);
+                }}
+                options={[
+                  { key: "stacked", label: "Stacked" },
+                  { key: "grouped", label: "Grouped" },
+                ]}
+              />
             </div>
           )}
           <BarPlot cats={cats} series={series} stacked={stacked} sel={sel} onSel={setSel} />

@@ -565,7 +565,7 @@ export function CallsSection({
         <p className="vitals-quiet">No model calls in the last {rangeLabel}.</p>
       ) : (
         <>
-          <div className="vc-tabs" role="tablist" aria-label="Model calls">
+          <div className="seg-row vc-tabs" role="tablist" aria-label="Model calls">
             {tabs.map((t, i) => (
               <button
                 key={t.key}
@@ -575,7 +575,7 @@ export function CallsSection({
                 aria-selected={tab === t.key}
                 aria-controls="vc-tabpanel"
                 tabIndex={tab === t.key ? 0 : -1}
-                className={tab === t.key ? "on" : ""}
+                className={`seg${tab === t.key ? " seg-on" : ""}`}
                 onClick={() => setTab(t.key)}
                 onKeyDown={(e) => {
                   // The tab pattern: arrows move along the row, one stop in the tab order.

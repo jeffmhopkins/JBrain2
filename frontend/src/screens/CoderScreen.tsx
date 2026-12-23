@@ -22,6 +22,7 @@ import {
   stateLabel,
 } from "../coder/format";
 import type { CoderSession, NetworkMode } from "../coder/types";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { TopBarVitals } from "../components/TopBarVitals";
 import { AlertTriangleIcon, ChevronLeftIcon, CodeIcon } from "../components/icons";
@@ -139,14 +140,14 @@ export function CoderScreen({
         </span>
       </header>
       <div className="coder-segwrap">
-        <div className="coder-seg" role="tablist" aria-label="When">
+        <div className="seg-row" role="tablist" aria-label="When">
           {(["today", "older"] as const).map((b) => (
             <button
               key={b}
               type="button"
               role="tab"
               aria-selected={bucket === b}
-              className={bucket === b ? "on" : ""}
+              className={`seg${bucket === b ? " seg-on" : ""}`}
               onClick={() => setBucket(b)}
             >
               {b === "today" ? "Today" : "Older"}
@@ -372,19 +373,12 @@ function NewSessionSheet({
         </div>
         <div className="coder-field">
           <span className="coder-k">Network</span>
-          <div className="coder-seg" aria-label="Network">
-            {NETWORK_MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={mode === m.id}
-                className={mode === m.id ? "on" : ""}
-                onClick={() => setMode(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label="Network"
+            options={NETWORK_MODES.map((m) => ({ key: m.id, label: m.label }))}
+            value={mode}
+            onPick={setMode}
+          />
           <span className="coder-modeline">{modeLine}</span>
         </div>
         <DesktopSwitch on={desktop} onChange={setDesktop} />

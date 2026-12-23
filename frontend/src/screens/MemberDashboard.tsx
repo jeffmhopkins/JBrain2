@@ -21,6 +21,7 @@ import {
   type TimelineEntry,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import {
   type LocationMapHandle,
   type MapMode,
@@ -1001,24 +1002,16 @@ function HistorySheet({
     >
       <button type="button" className="lm-grab" aria-label="Collapse" onClick={onClose} />
       <div className="lm-sec-h">Show</div>
-      <div className="lm-seg">
-        <button
-          type="button"
-          className={mode === "trail" ? "on" : ""}
-          aria-pressed={mode === "trail"}
-          onClick={() => onMode("trail")}
-        >
-          Trail
-        </button>
-        <button
-          type="button"
-          className={mode === "heat" ? "on" : ""}
-          aria-pressed={mode === "heat"}
-          onClick={() => onMode("heat")}
-        >
-          Heat
-        </button>
-      </div>
+      <PickOne
+        label="Show"
+        className="lm-seg"
+        options={[
+          { key: "trail", label: "Trail" },
+          { key: "heat", label: "Heat" },
+        ]}
+        value={mode}
+        onPick={onMode}
+      />
       {mode === "heat" && (
         <HeatTuning
           radius={heatRadius}
@@ -1087,19 +1080,13 @@ function WindowPresets({
   onPreset: (p: WindowPreset) => void;
 }) {
   return (
-    <div className="lm-seg lm-winpick">
-      {WINDOW_PRESETS.map((p) => (
-        <button
-          key={p}
-          type="button"
-          className={preset === p ? "on" : ""}
-          aria-pressed={preset === p}
-          onClick={() => onPreset(p)}
-        >
-          {p}
-        </button>
-      ))}
-    </div>
+    <PickOne
+      label="Time window"
+      className="lm-seg lm-winpick"
+      options={WINDOW_PRESETS.map((p) => ({ key: p, label: p }))}
+      value={preset}
+      onPick={onPreset}
+    />
   );
 }
 

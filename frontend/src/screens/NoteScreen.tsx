@@ -414,7 +414,7 @@ export function NoteScreen({
           )}
         </div>
 
-        <div className="note-tabs" role="tablist">
+        <div className="seg-row note-tabs" role="tablist">
           <button
             type="button"
             role="tab"
@@ -433,7 +433,7 @@ export function NoteScreen({
           >
             Files
             {(view.attachments?.length ?? view.attachmentCount) > 0 && (
-              <span className="tab-count">{view.attachments?.length ?? view.attachmentCount}</span>
+              <span className="seg-n">{view.attachments?.length ?? view.attachmentCount}</span>
             )}
           </button>
         </div>
