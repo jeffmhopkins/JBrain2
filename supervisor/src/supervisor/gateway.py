@@ -352,6 +352,34 @@ class ContainerMemory:
     mem_bytes: int
 
 
+# What a secret is called, at the END of a flag, variable or parameter name, so
+# `--max-tokens 4096` and `--password-store=basic` stay readable.
+_SECRET_NAME = (
+    r"(?:token|passw(?:or)?d|passphrase|secret|credentials?"
+    r"|(?:api|access|private|secret|auth)[-_]?key|bearer)"
+)
+_COMMAND_SECRETS = (
+    # --token X, --api-key=X
+    re.compile(rf"(?i)(--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
+    # TUNNEL_TOKEN=X, ?password=X, X-Api-Key: X, "secret":"X"
+    re.compile(rf"(?i)((?:\b|_){_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?)[^\s&\"']+"),
+    # Authorization: Bearer X
+    re.compile(r"(?i)(\b(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
+    # rtsp://user:pass@host. To the last @ before the path: a password may hold one.
+    re.compile(r"(\w://)[^\s/]+(?=@)"),
+    # A bare JSON-shaped token (a JWT, a tunnel token) under any name at all.
+    re.compile(r"()\beyJ[\w.+/=-]{16,}"),
+)
+
+
+def redact_command(command: str) -> str:
+    """A command line with its secrets blanked. The process list reaches the debug
+    console and the PWA, and a Cloudflare tunnel token was read there (2026-12-23)."""
+    for pattern in _COMMAND_SECRETS:
+        command = pattern.sub(r"\1[hidden]", command)
+    return command
+
+
 @dataclass(frozen=True, slots=True)
 class ProcessMemory:
     """RSS of one process running inside a compose container.
@@ -583,7 +611,7 @@ class ComposeDockerGateway:
                         service=service,
                         pid=pid,
                         rss_bytes=rss_kib * 1024,
-                        command=row[cmd_i],
+                        command=redact_command(row[cmd_i]),
                     )
                 )
         return procs

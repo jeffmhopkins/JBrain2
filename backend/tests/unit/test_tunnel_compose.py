@@ -27,6 +27,13 @@ def test_tunnel_connector_is_opt_in_and_can_reach_the_proxy() -> None:
     assert "proxy" in cloudflared["depends_on"]
 
 
+def test_the_tunnel_token_never_rides_the_command_line() -> None:
+    # Argv shows in every process list, the debug console's included.
+    cloudflared = _spec()["services"]["cloudflared"]
+    assert "TOKEN" not in " ".join(cloudflared["command"]).upper()
+    assert cloudflared["environment"]["TUNNEL_TOKEN"] == "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+
+
 def test_proxy_site_address_defaults_to_the_domain() -> None:
     # Pre-tunnel installs set only JBRAIN_DOMAIN; the default keeps their auto-TLS
     # behavior untouched after they pull this compose file.

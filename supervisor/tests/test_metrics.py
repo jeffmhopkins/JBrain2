@@ -1,10 +1,18 @@
 """Host metrics parsing and the /metrics route."""
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
+import pytest
 from fastapi.testclient import TestClient
 
 from supervisor import host_metrics
+from supervisor.gateway import (
+    COMPOSE_SERVICE_LABEL,
+    ComposeDockerGateway,
+    redact_command,
+)
 from tests.conftest import AUTH
 
 MEMINFO = """MemTotal:        4030000 kB
@@ -415,3 +423,62 @@ def test_processes_route(client: TestClient) -> None:
     assert first["rss_bytes"] == 50 << 20
     assert first["pid"] == 1000
     assert "--serve" in first["command"]
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ("cloudflared run --token s3cr3t", "cloudflared run --token [hidden]"),
+        ("x --token -s3cr3t --port 80", "x --token [hidden] --port 80"),
+        ("x --api-key=s3cr3t --port 80", "x --api-key=[hidden] --port 80"),
+        ("env TUNNEL_TOKEN=s3cr3t x", "env TUNNEL_TOKEN=[hidden] x"),
+        ("curl -H X-Api-Key: s3cr3t u", "curl -H X-Api-Key: [hidden] u"),
+        ('x {"password":"s3cr3t","a":1}', 'x {"password":"[hidden]","a":1}'),
+        (
+            "curl Authorization: Bearer s3cr3t-abc",
+            "curl Authorization: Bearer [hidden]",
+        ),
+        ("ffmpeg -i rtsp://me:s3@cr3t@cam/1", "ffmpeg -i rtsp://[hidden]@cam/1"),
+        ("get http://cam/?user=me&password=s3cr3t&ch=1", None),
+        ("x eyJhbGciOiJzM2NyM3QifQ.s3cr3t", "x [hidden]"),
+    ],
+)
+def test_secrets_on_a_command_line_are_hidden(command: str, shown: str | None) -> None:
+    out = redact_command(command)
+    assert "s3cr3t" not in out and "cr3t@" not in out
+    if shown is not None:
+        assert out == shown
+    else:
+        assert out.endswith("?user=me&password=[hidden]&ch=1")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gufo serve llm --shared-state-tokens 2097152 --draft-tokens 6 --kv-type q8_fit",
+        "x11vnc --password-store=basic",
+        "uvicorn jbrain.main:app --host 0.0.0.0 --port 8000",
+        "postgres: jbrain_app jbrain 172.21.0.10(34760) idle",
+        "ffmpeg -i http://camaudio:1984/api/stream.mp4?src=cam_1",
+    ],
+)
+def test_an_ordinary_command_line_is_left_alone(command: str) -> None:
+    assert redact_command(command) == command
+
+
+def test_the_process_list_is_redacted_at_its_source() -> None:
+    container = SimpleNamespace(
+        labels={COMPOSE_SERVICE_LABEL: "cloudflared"},
+        top=lambda ps_args: {
+            "Titles": ["PID", "RSS", "COMMAND"],
+            "Processes": [["7", "10", "cloudflared run --token s3cr3t"]],
+        },
+    )
+    client = SimpleNamespace(
+        containers=SimpleNamespace(list=lambda filters: [container])
+    )
+
+    gateway = ComposeDockerGateway(cast(Any, client), "jbrain", "/opt/jbrain2")
+    assert [p.command for p in gateway.container_processes()] == [
+        "cloudflared run --token [hidden]"
+    ]
