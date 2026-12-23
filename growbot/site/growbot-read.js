@@ -34,6 +34,7 @@
   var NEXT_MS = 1500;              // from the last sentence of a picture to the next picture
   var EMPTY_MS = [3000, 3000, 4000, 5000, 6000, 8000];  // nothing new: look again, slower each time
   var GAP_MS = 300;                // between sentences, so the ear has a beat to catch "stop"
+  var ECHO_MS = 6000;              // after his last line, words alike to it are his own echo
   var BARGED_MS = 1500;            // after a talk-over, the room is quiet this long before he goes on
   var IDLE_STOP_MS = 3 * 60 * 1000;  // three minutes with nothing new to read ends reading mode
   var EYELESS_MAX = 6;             // pictures with no eye open before he says so and stops
@@ -83,8 +84,9 @@
     }
     return fuzzy <= Math.max(1, Math.floor(A.length / 5));
   }
-  /* A line already read: the same line, or three or more of its words in a row (the camera
-     caught part of it). */
+  /* A line already read: the same line, or three or more of its words in a row with no end to
+     them (the camera caught part of it). A whole sentence inside a longer one ("Chicka chicka
+     boom boom!") is a line of its own. */
   function seen(s, lines) {
     var n = norm(s), i, o;
     if (!n) return true;
@@ -92,7 +94,7 @@
       o = norm(lines[i]);
       if (!o) continue;
       if (alike(n, o)) return true;
-      if (n.split(" ").length >= 3 && (" " + o + " ").indexOf(" " + n + " ") >= 0) return true;
+      if (!/[.!?\u2026"\u201d']\s*$/.test(s) && n.split(" ").length >= 3 && (" " + o + " ").indexOf(" " + n + " ") >= 0) return true;
     }
     return false;
   }
@@ -115,9 +117,10 @@
 
   /* What one picture's answer means. st: {cur: lines said on this page, q: lines waiting to be
      said, prev: lines of the page before}. Returns {page: true when it is a new page, say: the
-     lines to say, in order}. The brain is shown what was read, so the only overlap to drop is at
-     the start of its answer (a pan back over the last lines read); from the first new line on,
-     every line is read, a refrain's repeat too. */
+     lines to say, in order}. The brain is shown what was read, so the only overlap to drop is an
+     answer that opens by repeating, in order, the very end of what was read (a pan back over the
+     last lines), or by finishing the line an earlier picture cut short. Everything after that is
+     read, a refrain coming round again too. */
   function plan(st, ans) {
     var cur = (st && st.cur) || [], q = (st && st.q) || [], prev = (st && st.prev) || [];
     var out = { page: false, say: [] };
@@ -125,20 +128,25 @@
     var raw = Array.isArray(ans.sentences) ? ans.sentences : typeof ans.sentences === "string" ? [ans.sentences] : [];
     var lines = raw.slice(0, SENTS_MAX).map(clean).filter(function (s) { return !!norm(s); });
     if (!lines.length) return out;
-    var turned = ans.new_page === true || ans.new_page === "true", all = cur.concat(q, prev);
-    // Nothing but lines already read: the page shown again, turned or not.
-    if (lines.every(function (s) { return seen(s, all); })) return out;
-    var here = cur.concat(q), recent = turned ? [] : here.slice(-RECENT_N).concat(here.length ? [] : prev.slice(-RECENT_N)),
-      leading = recent.length > 0;
-    lines.forEach(function (s) {
-      if (leading) {
-        var r = rest(s, recent);
-        if (r !== s) { leading = false; if (norm(r)) out.say.push(r); return; }
-        if (seen(s, recent)) return;
-        leading = false;
+    var turned = ans.new_page === true || ans.new_page === "true", here = cur.concat(q);
+    // Only lines already read: the page shown again. A turned page that is one line only (a
+    // refrain on a page of its own) is read.
+    var again = turned ? (lines.length >= 2 ? here.concat(prev) : here) : here.concat(prev);
+    if (lines.every(function (s) { return turned ? again.some(function (o) { return alike(s, o); }) : seen(s, again); })) return out;
+    var recent = turned ? [] : (here.length ? here : prev).slice(-RECENT_N), R = recent.length, L = lines.length, k, j, i, ok;
+    var from = 0;
+    for (k = Math.min(L, R); k >= 1 && !from; k--) {
+      for (ok = true, i = 0; i < k && ok; i++) ok = alike(lines[i], recent[R - k + i]);
+      if (ok) from = k;
+    }
+    if (!from && R) {
+      for (j = Math.min(L - 1, R - 1); j >= 0 && !from; j--) {
+        for (ok = true, i = 0; i < j && ok; i++) ok = alike(lines[i], recent[R - 1 - j + i]);
+        var cut = ok ? rest(lines[j], [recent[R - 1]]) : lines[j];
+        if (ok && cut !== lines[j]) { lines = lines.slice(); lines[j] = cut; from = j; break; }
       }
-      out.say.push(s);
-    });
+    }
+    lines.slice(from).forEach(function (s) { if (norm(s)) out.say.push(s); });
     out.page = turned && out.say.length > 0;
     return out;
   }
@@ -206,10 +214,12 @@
   // A stop word, at most two small words, then reading (or read with nothing after it): "stop
   // reading", "that's enough reading", "we're done with reading", "Dave, stop read". Not "done,
   // read the next page" or "read it over again".
-  var STOP_READ = /\b(stop|quit|done|finish(?:ed)?|pause|enough|no more)\b(?:[\s,]+(?:the|with|now|dave|your|this|that|all|this))*[\s,]+(?:reading\b|read\b(?![\s,]+\w))/i;
-  var NOT_BEFORE = /\b(don'?t|do not|never|keep|not|no need to)[\s,]*$/i;
-  var STOP_ALONE = /^[\s\W]*(?:(?:hey|ok(?:ay)?|dave)[\s\W]+){0,2}stop(?:[\s\W]+(?:it|now|dave|please)){0,2}[\s\W]*$/i;
-  var FILLER = { dave: 1, please: 1, now: 1, okay: 1, ok: 1, hey: 1, thanks: 1, thank: 1, you: 1, for: 1, tonight: 1, today: 1, buddy: 1, it: 1 };
+  var STOP_READ = /\b(stop|quit|done|finished|pause|enough|no more)\b(?:[\s,]+(?:the|with|now|dave|your|this|that|all))*[\s,]+(?:reading\b|read\b(?![\s,]+\w))/i;
+  // "don't stop reading", "I can't stop reading", "when you're done reading this page ...".
+  var NOT_BEFORE = /\b(don'?t|do not|never|keep|not|no need to|can'?t|cannot|won'?t|when|after|once|until|before|if)\b(?:[\s,]+[^\s,]+){0,2}[\s,]*$/i;
+  var STOP_ALONE = /^[\s\W]*(?:(?:hey|ok(?:ay)?|dave|please)[\s\W]+){0,3}stop(?:[\s\W]+(?:it|now|dave|please)){0,2}[\s\W]*$/i;
+  var FILLER = { dave: 1, please: 1, now: 1, okay: 1, ok: 1, hey: 1, thanks: 1, thank: 1, you: 1, for: 1, tonight: 1, today: 1, buddy: 1, it: 1,
+    the: 1, book: 1, to: 1, me: 1, a: 1, bit: 1, this: 1, that: 1, page: 1, story: 1, more: 1, anymore: 1, any: 1, while: 1, little: 1, us: 1 };
   /* Words that end reading mode: "stop reading" said while he reads (not "don't stop reading"),
      or a bare "stop". 1: a stop and nothing else; 2: a stop with an ask after it, which still
      goes on to a turn; 0: no stop. */
@@ -301,12 +311,18 @@
     try {
       var st = g("camStream"); if (!st) return;
       st.getVideoTracks().forEach(function (t) {
-        if (!on) { if (t._gbReadSharp && typeof root.applyPowerCamera === "function") root.applyPowerCamera(t); t._gbReadSharp = false; return; }
+        if (!on) {
+          if (t._gbReadSharp && typeof root.applyPowerCamera === "function") root.applyPowerCamera(t);
+          t._gbReadSharp = false; t._gbReadAsked = 0; t._gbReadW = 0; return;
+        }
         if (typeof t.applyConstraints !== "function" || t.readyState !== "live") return;
         var w = 0; try { w = +(t.getSettings() || {}).width || 0; } catch (e) {}
         if (t._gbReadSharp && w >= 1280) return;
         if (t._gbReadAsked && Date.now() - t._gbReadAsked < 10000) return;
-        t._gbReadAsked = Date.now(); t._gbReadSharp = true;
+        // Asked once and no bigger: this camera has no more to give, and asking again would
+        // only reset it mid-picture.
+        if (t._gbReadAsked && w <= t._gbReadW) return;
+        t._gbReadAsked = Date.now(); t._gbReadSharp = true; t._gbReadW = w;
         t.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1440 },
           frameRate: { ideal: g("LOW_POWER") ? 10 : (t._gbNormalFps || 30) } }).catch(function () {});
       });
@@ -342,7 +358,8 @@
     var now = Date.now(), m = S.mine;
     if (m) {
       var vg = g("_voiceGen"), act = !!g("_voiceActive");
-      if (vg === m.vg && !act && !m.ended) m.ended = now;
+      if (act) m.wasAct = true;
+      if (vg === m.vg && !act && !m.ended && (m.wasAct || now >= m.until)) m.ended = now;
       if (vg !== m.vg && !m.ended) {
         // Cut off (a talk-over, a reply of his, a stop): that line again from its start.
         S.q.unshift(m.line); S.mine = null; S.quiet = now + BARGED_MS; log("read_cut", {});
@@ -355,7 +372,7 @@
         if (typeof root.silence === "function") { try { root.silence(); } catch (e) {} }
       }
       else if (vg === m.vg && (act || now < m.until)) return;
-      S.mine = null; S.cur.push(m.line); keep(m.line, m.page); S.lastNew = now;
+      S.mine = null; S.cur.push(m.line); keep(m.line, m.page); S.lastNew = now; S.lineEnd = now;
       S.quiet = now + (S.q.length ? GAP_MS : NEXT_MS);
       if (!S.q.length) S.nextShot = now + NEXT_MS;
     }
@@ -457,7 +474,8 @@
       var w = stopWords(txt);
       if (!w) {
         var mine = S.prev.slice(-2).concat(S.cur.slice(-4), S.mine ? [S.mine.line] : []);
-        var echo = !!g("_voiceActive") || Date.now() < (+g("speakingUntil") || 0) + 2000;
+        // A cloud transcript of his own tail can land seconds after the line ended.
+        var echo = !!g("_voiceActive") || Date.now() < Math.max((+g("speakingUntil") || 0) + 2000, (S.lineEnd || 0) + ECHO_MS);
         if (echo && norm(txt).length >= 8 && seen(txt, mine)) { log("read_echo", {}); return true; }
         return false;
       }

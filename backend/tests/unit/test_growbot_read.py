@@ -144,6 +144,25 @@ def test_a_rhyme_and_a_refrain_on_the_same_page_are_each_read() -> None:
     ]
 
 
+def test_a_refrain_that_opens_the_next_picture_is_read() -> None:
+    """Re-review: a line matching any recent one was dropped when it began an answer. Only an
+    in-order repeat of the very end of what was read is overlap."""
+    got = _node(
+        "const cur=['Would you eat them with a ham?','I do not like them, Sam-I-am.','In a box?'];"
+        "console.log(JSON.stringify([R.plan({cur,q:[],prev:[]},{see:'text',"
+        "sentences:['I do not like them, Sam-I-am.','Not in a box.']}),"
+        "R.plan({cur,q:[],prev:[]},{see:'text',sentences:['In a box?','Not in a box.']}),"
+        "R.plan({cur:['Chicka chicka boom boom, will there be enough room?'],q:[],prev:[]},"
+        "{see:'text',sentences:['Chicka chicka boom boom!']}),"
+        "R.plan({cur:['Wow.'],q:[],prev:['Boom!']},{see:'text',new_page:true,sentences:['Boom!']})]))"
+    )
+    assert got[0]["say"] == ["I do not like them, Sam-I-am.", "Not in a box."]
+    assert got[1]["say"] == ["Not in a box."]
+    assert got[2]["say"] == ["Chicka chicka boom boom!"]
+    # A turned page of one refrain line that the page before held is still its own page.
+    assert got[3] == {"page": True, "say": ["Boom!"]}
+
+
 def test_a_cut_line_with_a_hyphen_keeps_every_word() -> None:
     got = _node(
         "console.log(JSON.stringify([R.rest('The cat sat on a well-known mat and then left.',"
@@ -201,6 +220,14 @@ def test_an_odd_answer_reads_nothing_it_does_not_hold(answer: Any) -> None:
         ("I'm done, read the next page", 0),
         ("I read that book over the summer", 0),
         ("stop the fox", 0),
+        ("finish reading the page", 0),
+        ("I can't stop reading this book", 0),
+        ("when you're done reading this page tell me what happens", 0),
+        ("please stop", 1),
+        ("Dave please stop", 1),
+        ("stop reading the book", 1),
+        ("stop reading for a bit", 1),
+        ("Dave stop reading now", 1),
         ("what does stop mean", 0),
     ],
 )
