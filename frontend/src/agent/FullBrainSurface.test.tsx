@@ -1492,12 +1492,16 @@ describe("FullBrainSurface", () => {
 
   it("brings the chat down to a message the owner sends mid-turn, even scrolled up", async () => {
     let release: () => void = () => {};
+    const gate = () =>
+      new Promise<void>((r) => {
+        release = r;
+      });
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "run", run_id: "r1" };
       yield { type: "reasoning_delta", text: "working it out" };
-      await new Promise<void>((r) => {
-        release = r;
-      });
+      await gate();
+      yield { type: "reasoning_delta", text: " and more" };
+      await gate();
       yield { type: "done", stop_reason: "end_turn" };
     }
     const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
@@ -1518,10 +1522,12 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(screen.getByText("use a white logo")).toBeInTheDocument());
     await waitFor(() => expect(chat.scrollTop).toBe(700));
 
-    // Only a new message pins: scrolled up again, the same waiting one leaves the view be.
+    // Only a new message pins: scrolled up again, the turn going on with the same message
+    // still waiting leaves the view be.
     chat.scrollTop = 120;
     fireEvent.scroll(chat);
-    chat.appendChild(document.createElement("pre"));
+    act(() => release());
+    await waitFor(() => expect(chat.textContent).toContain("and more"));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(chat.scrollTop).toBe(120);
     act(() => release());
