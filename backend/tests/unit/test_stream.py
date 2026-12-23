@@ -624,7 +624,7 @@ def test_channel_ref_names_a_channel_and_nothing_else(link: str, ref: str | None
     assert stream_mod.channel_ref(link) == ref
 
 
-def _flat_ydl(monkeypatch: pytest.MonkeyPatch, entries: list[dict]) -> dict:
+def _flat_ydl(monkeypatch: pytest.MonkeyPatch, entries: list[dict | None]) -> dict:
     import yt_dlp
 
     seen: dict = {}
