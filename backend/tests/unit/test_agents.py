@@ -948,9 +948,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
         # jerv on the watch (WATCH_APP_PLAN.md W1): spoken answers, a look-up, a hand-off.
+        # v2: the time, sums and reminders as reply tags the box fills in.
         "jerv_light": (
-            "agent-jerv-light-v1",
-            "58f237728d2af786fe97da3cd8a5c719d10cd527228d176f7bcd2be922812661",
+            "agent-jerv-light-v2",
+            "8ec5b5654957f0452b94d76303bb35c71787e64969e8eb554989e930d92b1fb9",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

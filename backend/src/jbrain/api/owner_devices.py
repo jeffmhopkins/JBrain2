@@ -273,6 +273,10 @@ class ShowOut(BaseModel):
     expires_at: datetime
     # Only when no TV was picked.
     qr_svg: str | None = None
+    # What the QR holds, beside its picture: a watch has no camera, so the phone app hands
+    # these to it over wireless debugging (WATCH_APP_PLAN.md "Installing it"). The same
+    # one-time code as the picture, behind the same guards; nothing more.
+    qr_text: str | None = None
 
 
 @router.post("/enroll/show")
@@ -304,7 +308,7 @@ async def show_code(
         tv.take_down_soon()
         window.hand_out(code)
         response.headers["Cache-Control"] = "no-store"
-        return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload))
+        return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload), qr_text=payload)
     try:
         await tv.show(
             body.tv_id,

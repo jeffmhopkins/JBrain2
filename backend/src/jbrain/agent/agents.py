@@ -22,7 +22,8 @@ call, and whether it reads the owner's knowledge base:
   and reads no note/entity/list/appointment.
 - `jerv_light` — jerv on the owner's watch (docs/plans/WATCH_APP_PLAN.md): answers in one to
   three spoken sentences under its own quick router task (`agent.voice_turn`), with only the
-  web look-up and `pass_to_jerv`, which starts a new jerv chat for anything bigger. No
+  web look-up and `pass_to_jerv`, which starts a new jerv chat for anything bigger, and the
+  time, sums and reminders as reply tags the box fills in (`agent/reply_fields.py`). No
   knowledge base and no notes, like jerv. Engine-opened, so no picker offers it.
 - `minecraft_dave` — the owner's Minecraft helper for the family Bedrock server: the
   server, players and worldgen tools, each player's goals, progress log and line-level
@@ -394,8 +395,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
 # few spoken words, so a short closed list keeps its prompt small and its prefix cheap to keep
 # primed. Like jerv it reads and writes no notes (owner, 2026-12-23). The web look-up jerv uses,
 # and the hand-off that starts a new jerv chat for anything bigger (agent/handoff.py).
-# The time, sums and reminders come later as fields of its reply, not as agent-loop calls, so
-# a plain answer costs one model call.
+# The time, sums and reminders are tags in its reply that the box fills in
+# (agent/reply_fields.py), not agent-loop calls, so a plain answer costs one model call.
 JERV_LIGHT_AGENT = "jerv_light"
 HANDOFF_TOOL = "pass_to_jerv"
 JERV_LIGHT_TOOLS = WEB_TOOLS | frozenset({HANDOFF_TOOL})

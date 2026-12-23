@@ -25,6 +25,9 @@ THE FORMAT. `JT2`, then records until the body ends. Every record is
     0x0A IDS     asked: u64 | answer: u64, little-endian: the `seq` of the question and of the
                  answer this turn filed, once it has — what the panel names them by to Listen
                  and to Load earlier (0.0.21)
+    0x0B REMINDER  at: u64 little-endian unix seconds | UTF-8, at most STEP_BYTES: a reminder
+                 the turn set, as its chip reads in the owner's zone ("6:00 PM · call Mum");
+                 the watch's turns only (`api/watch_talk.py`), before the ANSWER
 
 THE STEPS (firmware-c6 0.0.14, asked for with `steps=1`). Owner, 2026-10-12: "if Jerv is using
 tools we should be able to see that too … you could say using xtool or whatever the tool
@@ -71,6 +74,7 @@ MAGIC = b"JT2"
 HEARD, STATUS, ALIVE, ANSWER, PCM, END = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06
 STEP_START, STEP_DONE = 0x07, 0x08
 SPOKEN, IDS = 0x09, 0x0A
+REMINDER = 0x0B
 ANSWER_SPEECH, ANSWER_CUT = 0x01, 0x02
 END_OK, END_NOTHING, END_FAILED = 0, 1, 2
 
@@ -159,6 +163,10 @@ def spoken_record(start: int, end: int, pcm_bytes: int) -> bytes:
 
 def ids_record(asked: int, answer: int) -> bytes:
     return record(IDS, struct.pack("<QQ", asked, answer))
+
+
+def reminder_record(at: int, chip: str) -> bytes:
+    return record(REMINDER, struct.pack("<Q", max(at, 0)) + fit_line(chip, STEP_BYTES))
 
 
 def pcm_records(pcm: bytes) -> list[bytes]:
@@ -439,6 +447,8 @@ class Turn:
     steps: bool = False
     #: The question's and the answer's `seq` once the turn has filed them (IDS, 0.0.21).
     ids: Callable[[panel_agent.Started], Awaitable[tuple[int, int] | None]] | None = None
+    #: Records sent just before the ANSWER of a finished turn: the watch's reminder chips.
+    extras: Callable[[panel_agent.Started], list[bytes]] | None = None
     stats: dict[str, Any] = field(default_factory=dict)
 
 
@@ -563,6 +573,14 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
     full = answer.full or answer.words
     text, cut = panel_agent.screen_text(full, TEXT_BYTES)
     synth = await turn.synth(started) if turn.voice else None
+    if turn.extras is not None and started.early is None and started.live.task.done():
+        try:
+            extra = turn.extras(started)
+        except Exception as exc:  # noqa: BLE001 — a chip is a nicety, the answer is not
+            log.warning("panel_stream.extras_failed", error=repr(exc))
+            extra = []
+        for rec in extra:
+            yield rec
     yield answer_record(text, speech=synth is not None, cut=cut)
     if turn.ids is not None and answer.stop_reason != "still_running" and started.early is None:
         try:

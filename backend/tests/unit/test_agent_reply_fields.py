@@ -1,0 +1,70 @@
+"""/chat fills jerv light's reply tags before the answer is filed (api/agent.py)."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from jbrain.agent.live_turn import _LiveTurn
+from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+from jbrain.api import agent as agent_api
+from jbrain.db.session import SessionContext
+from tests.unit.test_remindertools import FakeRepo
+
+HEARD = "remind me in ten minutes to take the bread out"
+REPLY = "Okay, I'll remind you [[remind: in 10 min | the bread]]."
+
+
+def _parts(*, agent: str = "jerv_light", debug: bool = False, origin: str = "watch"):
+    repo = FakeRepo()
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(reminders=repo)),
+        state=SimpleNamespace(debug_turn=debug),
+    )
+    body = agent_api.ChatRequest(session_id="watch-chat", message=HEARD, spoken=True)
+    session = SimpleNamespace(agent=agent, id="watch-chat", origin=origin)
+    acc = TranscriptAccumulator()
+    acc.answer[:] = [REPLY[:20], REPLY[20:]]
+    return repo, request, body, session, acc, _LiveTurn("watch-chat")
+
+
+async def _fill(request, body, session, acc, live) -> None:
+    owner = SessionContext(principal_id="p", principal_kind="owner")
+    await agent_api.fill_reply_fields(request, body, session, owner, "America/New_York", acc, live)
+
+
+@pytest.mark.asyncio
+async def test_a_watch_turn_sets_the_reminder_on_his_words_and_files_the_filled_reply() -> None:
+    repo, request, body, session, acc, live = _parts()
+    await _fill(request, body, session, acc, live)
+    (row,) = repo.rows
+    assert (row.session_id, row.message, row.prompt) == ("watch-chat", "the bread", HEARD)
+    assert "[[" not in acc.answer_text and acc.answer_text.startswith("Okay, I'll remind you at ")
+    assert [r.id for r in live.reminders_set] == [row.id]
+
+
+@pytest.mark.asyncio
+async def test_another_agent_s_reply_is_left_as_it_is() -> None:
+    repo, request, body, session, acc, live = _parts(agent="jerv")
+    await _fill(request, body, session, acc, live)
+    assert acc.answer_text == REPLY and repo.rows == [] and live.reminders_set == []
+
+
+@pytest.mark.parametrize("kw", [{"debug": True}, {"origin": "debug"}])
+@pytest.mark.asyncio
+async def test_a_turn_the_owner_did_not_speak_sets_no_reminder(kw: dict) -> None:
+    repo, request, body, session, acc, live = _parts(**kw)
+    await _fill(request, body, session, acc, live)
+    assert repo.rows == [] and live.reminders_set == []
+    assert acc.answer_text == "I can't set a reminder from here."
+
+
+@pytest.mark.asyncio
+async def test_a_composed_message_is_not_his_words() -> None:
+    repo, request, _body, session, acc, live = _parts()
+    body = agent_api.ChatRequest(
+        session_id="watch-chat",
+        message=HEARD,
+        deferred_outcome=True,  # type: ignore[call-arg]
+    )
+    await _fill(request, body, session, acc, live)
+    assert repo.rows == []
