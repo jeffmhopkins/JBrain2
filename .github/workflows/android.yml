@@ -56,11 +56,15 @@ jobs:
         with:
           packages: platform-tools platforms;android-37.0 build-tools;37.0.0
       # The version is this workflow's run number, which only grows: a phone refuses an older one.
+      # Every module's release: the phone app, the shared boxlink and the watch app (android/watch),
+      # whose own signing and delivery come in WATCH_APP_PLAN.md wave 3.
       - run: ./gradlew assembleRelease --no-daemon
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
-      # `source` is what the app is made of. Publishing only when it changes is what keeps a
-      # change to its tests, docs or CI from asking the owner to install the same app again.
+      # `source` is what the phone app is made of, boxlink included. Publishing only when it changes
+      # is what keeps a change to its tests, docs or CI from asking the owner to install the same
+      # app again. Not the watch app: the phone APK carries it only from WATCH_APP_PLAN.md wave 3,
+      # when its paths join this list.
       - name: Set the build aside with its description
         id: aside
         working-directory: .
@@ -68,6 +72,7 @@ jobs:
           mkdir out
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jbrain-unsigned.apk
           source=$(git ls-tree -r HEAD android/app/src/main android/app/build.gradle.kts android/watch-spike android/settings.gradle.kts \
+            android/boxlink/src/main android/boxlink/build.gradle.kts \
             android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
           printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
             "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json
@@ -112,8 +117,9 @@ jobs:
           path: ${{ env.DOWNLOADS }}
           key: android-downloads-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
           restore-keys: android-downloads-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
-      # testDebugUnitTest runs the JVM suite, screens included (Robolectric); lintDebug fails
-      # on errors only. On-device (emulator) tests need KVM and are out of CI scope.
+      # testDebugUnitTest runs the JVM suite of every module (app, boxlink, watch), screens
+      # included (Robolectric); lintDebug fails on errors only. On-device (emulator) tests need
+      # KVM and are out of CI scope.
       - run: ./gradlew testDebugUnitTest lintDebug :watch-spike:lintFirstDebug --no-daemon
       # Named after the files in it, so a run that fetched nothing new saves nothing. A failed
       # run saves too: one cut short by a 429 leaves the next that much less to fetch.

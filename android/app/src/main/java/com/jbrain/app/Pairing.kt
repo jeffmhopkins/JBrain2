@@ -1,5 +1,7 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.Enrollment
+import com.jbrain.boxlink.DeviceKey
 import android.content.Context
 import androidx.core.content.edit
 import java.security.cert.X509Certificate

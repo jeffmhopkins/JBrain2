@@ -1,0 +1,120 @@
+package com.jbrain.watch
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.KeyguardManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.IBinder
+import android.os.PowerManager
+
+/** The talk, run as a while-in-use foreground service for the mic and the speaker: Wear OS 7 lets an
+ * app use them in the background only from a service it started while open, so a wrist lowered
+ * mid-talk keeps going. Started only from [MainActivity] on screen. A talk goes on only on the
+ * owner's wrist: it ends when the watch locks, and when the off-body sensor (where the watch has
+ * one) says it came off, before Wear OS's own wrist lock has caught up. */
+class TalkService : Service(), SensorEventListener {
+    @Volatile private var talk: Talk? = null
+    @Volatile private var awake: PowerManager.WakeLock? = null
+    private val sensors by lazy { getSystemService(SensorManager::class.java) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) {
+            talk?.stop() ?: stopSelf()
+            return START_NOT_STICKY
+        }
+        // Every start asked for with startForegroundService must be answered so, a second tap's too.
+        startForeground(
+            NOTE_ID,
+            note(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        )
+        if (talk != null) return START_NOT_STICKY
+        letGo()
+        // A talk ends itself on quiet; the cap is the box's longest talk, should that ever fail.
+        awake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jbrain:talk")
+            .apply { acquire(TALK_MAX_MS) }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val next = Talk(WatchBox.of(this), keyguard::isDeviceLocked) { _ ->
+            talk = null
+            letGo()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        // Before start: a talk that cannot begin ends inside start, and that end must find it here.
+        talk = next
+        sensors?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)?.let {
+            sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        next.start()
+        return START_NOT_STICKY
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT && event.values.firstOrNull() == OFF_BODY) {
+            talk?.stop("off wrist")
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onDestroy() {
+        talk?.stop("gone")
+        letGo()
+        super.onDestroy()
+    }
+
+    private fun letGo() {
+        awake?.takeIf { it.isHeld }?.release()
+        awake = null
+        sensors?.unregisterListener(this)
+    }
+
+    private fun note(): Notification {
+        val system = getSystemService(NotificationManager::class.java)
+        system.createNotificationChannel(NotificationChannel(CHANNEL, "Talking to jerv", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.jbrain_logo)
+            .setContentTitle("Talking to jerv")
+            .setContentText("Tap to see it")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_CALL)
+            .build()
+    }
+
+    companion object {
+        private const val STOP = "com.jbrain.watch.STOP"
+        private const val CHANNEL = "talk"
+        private const val NOTE_ID = 1
+        private const val TALK_MAX_MS = 20 * 60_000L
+
+        /** The off-body sensor's reading for a watch off the wrist (1.0 is on it). */
+        private const val OFF_BODY = 0f
+
+        val talking: Boolean get() = Talks.ui.value.phase != TalkUi.Phase.IDLE
+
+        fun start(context: Context) = context.startForegroundService(Intent(context, TalkService::class.java))
+
+        fun stop(context: Context) {
+            if (talking) context.startService(Intent(context, TalkService::class.java).setAction(STOP))
+        }
+    }
+}

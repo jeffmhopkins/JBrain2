@@ -1,5 +1,6 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.HomePath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

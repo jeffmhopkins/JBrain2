@@ -30,6 +30,10 @@ android {
     dependenciesInfo.includeInApk = false
 
     testOptions.unitTests.isIncludeAndroidResources = true
+
+    // The exchange the box made (backend tests/unit/test_android_vector.py), kept beside the
+    // enrollment code that is tested against it; the pairing screen's tests read it too.
+    sourceSets.getByName("test").resources.directories += "../boxlink/src/test/resources"
 }
 
 // The watch test build rides inside this app (docs/plans/WATCH_APP_PLAN.md, wave 0): build 1 of
@@ -61,7 +65,7 @@ androidComponents {
 
 // A build that trusts a stand-in can pair with nothing, and would look like a broken box.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    val ca = file("src/main/res/raw/owner_ca.pem")
+    val ca = rootProject.file("boxlink/src/main/res/raw/owner_ca.pem")
     doFirst {
         val cert = ca.inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
         check("PLACEHOLDER" !in (cert as X509Certificate).subjectX500Principal.name) {
@@ -78,8 +82,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-view:1.7.0")
     implementation("com.google.zxing:core:3.5.4")
-    // The phone's own TLS with the post-quantum key exchange the owner site requires (BoxTls).
-    implementation("org.conscrypt:conscrypt-android:2.10.0")
+    // The road to the box, its TLS and pairing, shared with the watch app (Conscrypt comes with it).
+    implementation(project(":boxlink"))
     // Wear OS's wireless debugging from the phone, to put the watch app on the watch (watch/). Its
     // pairing uses the Conscrypt above; the hidden-API bypass it would fall back to is left out.
     implementation("com.flyfishxu:kadb-android:2.1.1") {

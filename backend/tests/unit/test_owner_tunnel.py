@@ -409,8 +409,10 @@ def test_a_phones_tls_ends_at_the_real_owner_site(
 
 def test_the_app_signs_what_the_box_checks() -> None:
     # Two languages, one handshake: each side's own tests would pass with the label changed.
-    app = Path(__file__).resolve().parents[3] / "android/app/src/main/java/com/jbrain/app"
-    tunnel = (app / "Tunnel.kt").read_text()
+    android = Path(__file__).resolve().parents[3] / "android"
+    app = android / "app/src/main/java/com/jbrain/app"
+    # The tunnel is the phone app's and the watch app's, shared (W2 of WATCH_APP_PLAN.md).
+    tunnel = (android / "boxlink/src/main/java/com/jbrain/boxlink/Tunnel.kt").read_text()
     label = owner_tunnel.HELLO_LABEL.decode().replace("\0", "\\u0000")
     assert f'LABEL = "{label}"' in tunnel
     assert 'PATH = "/api/owner-tunnel"' in tunnel
