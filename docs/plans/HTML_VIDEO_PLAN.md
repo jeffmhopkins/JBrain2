@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-22 (narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -150,7 +150,7 @@ no terminal step.
   `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-10g}`.
   The CLI runs in its own process group, and a cancel or timeout kills the whole group
   (Chrome workers and ffmpeg included). At most two lint or snapshot runs beside a render.
-- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) by default; a job may ask for 1 to 12 workers
+- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (8) by default; a job may ask for 1 to 12 workers
   (never more than the container's cores). No
   `cpus` cap: Docker refuses one above the host's core count. A `cpuset` away from
   llama.cpp's and Kokoro's cores is decided from V0's tokens-per-second measurement.
@@ -527,6 +527,32 @@ quality through the probe:
   a single request from the page (canary paths were searched for and absent).
 - About 8 Mbit/s at `looks` makes a 10-minute video 591 MB, too much to send to a phone as
   is. V1 picks the delivery bitrate (a lower quality, or a CRF re-encode for long videos).
+
+**Render speed (2026-12-23, 85 W mode, through the probe, 60 s of 1080p30).** Full renders
+stopped at about 90 frames a second however many workers captured, with under half the CPU
+busy:
+
+| Workers | 4 | 8 | 12 |
+|---|---|---|---|
+| Full render, one encoder | 23 s | 22 s | |
+| Draft | 25 s | 14 s | 14 s |
+
+- The limit was the encoder's input: HyperFrames sends every worker's frames to one FFmpeg,
+  which decodes the JPEGs on one thread. The image now patches HyperFrames so each worker
+  encodes its own stretch of an MP4 and the parts are joined by copy, the pool it already had
+  for WebM. On a 4-core sandbox the file came out the same size with SSIM 0.996 against the
+  old path (two encodes of one capture differ by that much), with keyframes still placed by
+  the encoder. The full render at 8 workers on the box is still to be measured.
+- Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
+  the MP4 28% (q95) and 65% (q90) larger, so captures stay at 100.
+- 8 workers need more memory than the old 10 GB limit: a 10-minute probe on 8 fell to the
+  speed of one worker, which is what HyperFrames does when its Chromes pass 75% of the
+  limit. The limit is 20 GB.
+- The delivery pass took 12.8 s for 60 s of a page where every pixel changes, against 34 s of
+  capture, so about 2 minutes for a 10-minute video (the 0.5-0.9 s a second below is a 4-core
+  sandbox). 21 of the last 100 renders needed it. The chip's hardware encoder would save most
+  of that, but it means giving a GPU device to the container that runs model-written pages.
+- The job's `timings` and the probe's give the wall seconds of each stage.
 
 V0 is done (2026-12-15): the owner gave the go and skipped the 8-workers-against-4 and
 carved-narration checks; both move to V3 tuning.

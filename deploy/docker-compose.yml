@@ -1363,7 +1363,9 @@ services:
   # worker count (VIDEORENDER_WORKERS by default; a job may ask for 1-12, never more than
   # the cores) rather than a `cpus` cap (Docker refuses a cap above the host's
   # cores); mem_limit is overridable because a 1080p render is the heaviest thing on the
-  # box after the models. Lengths are capped at VIDEORENDER_MAX_VIDEO_SECONDS, and a render
+  # box after the models. HyperFrames stops a capture whose Chromes pass 75% of it and redoes
+  # the whole render on one worker, and a worker grows to about 1 GB over a 10-minute video,
+  # so 8 workers need the headroom. Lengths are capped at VIDEORENDER_MAX_VIDEO_SECONDS, and a render
   # that leaves under VIDEORENDER_MIN_FREE_GB of disk is stopped.
   # Stock stack (no profile): a plain `up -d` — what a PWA update runs — brings it up.
   videorender:
@@ -1380,12 +1382,12 @@ services:
     volumes:
       - videorender_scratch:/scratch
     shm_size: 2gb  # headless Chromium crashes on the default 64m /dev/shm
-    mem_limit: ${VIDEORENDER_MEM_LIMIT:-10g}
+    mem_limit: ${VIDEORENDER_MEM_LIMIT:-20g}
     pids_limit: 1024
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
-      VIDEORENDER_WORKERS: ${VIDEORENDER_WORKERS:-4}
+      VIDEORENDER_WORKERS: ${VIDEORENDER_WORKERS:-8}
     networks: [video]
 
   # Python code in, stdout + final value + error out (docs/archive/EXACT_MATH_TOOLS_PLAN.md).
