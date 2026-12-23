@@ -211,6 +211,14 @@ def test_the_brief_fences_the_facts_and_attaches_the_still() -> None:
     assert breakout not in sneaky.text
 
 
+def test_a_heard_sound_is_named_as_heard_with_the_still_kept() -> None:
+    event = _event(source="sound", classes=("knock",), zone_name="Front door", confidence=0.3)
+    _, seed = alert_conversation(event, None, still=jpeg())
+    assert "heard: knock (30% sure)" in seed.text and "seen:" not in seed.text
+    assert "microphone heard" in seed.text and len(seed.images) == 1
+    assert hit_line(event) == "Knock at Front door"
+
+
 async def test_a_tell_reaches_the_phone_from_the_camera_alerts_chat() -> None:
     rig = Rig()
     event = await rig.wake()

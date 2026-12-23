@@ -33,10 +33,10 @@ image larger than the whole cap is refused as permanent, not retryable.
  16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 2d15a347..51eb9a6d 100644
+index e4dc2527..201e50a0 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -581,11 +581,15 @@ std::size_t Model::ResidentBytes() const noexcept {
+@@ -534,11 +534,15 @@ std::size_t Model::ResidentBytes() const noexcept {
  
  std::size_t Model::SessionBytes(core::SessionMode mode,
                                  std::uint32_t context) const {
@@ -57,7 +57,7 @@ index 2d15a347..51eb9a6d 100644
    // session, grammar forced tokens in an autoregressive one.
    return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index fa0ba7dd..d7949b23 100644
+index 17b84832..c5d12772 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -223,6 +223,10 @@ public:
@@ -71,7 +71,7 @@ index fa0ba7dd..d7949b23 100644
    /// Caps wide copy verification (Executor::LimitCopyRows); call before any
    /// session is created.
    void LimitCopyRows(std::uint32_t rows) noexcept;
-@@ -259,6 +263,7 @@ private:
+@@ -266,6 +270,7 @@ private:
    std::unique_ptr<rocm::DeviceModel> device_;
    std::unique_ptr<rocm::Executor> executor_;
    std::shared_ptr<qwen::vision::Encoder> vision_;
@@ -80,10 +80,10 @@ index fa0ba7dd..d7949b23 100644
    /// MTP drafts may use the small head (draft_vocab.hpp).
    bool draft_subset_{false};
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 592e3aa0..01b57e7b 100644
+index f5540cfa..69d7f081 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -1439,11 +1439,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1487,11 +1487,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    s->index_capacity_ = IndexerCapacity(c, options_.max_batch, max_context);
    s->linear_.resize(c.num_layers);
    s->attention_.resize(c.num_layers);
@@ -97,9 +97,9 @@ index 592e3aa0..01b57e7b 100644
 +  // to the shared state budget (#715), and its margin covers the tile
 +  // EnsureKv backs past the frontier. Checkpoints share both kinds of pages.
    const SessionStateLayout layout = DeclareSessionState(mode, max_context);
-   s->state_ = gufo::mem::SessionState::Create(layout.state, error_msg);
-   if (!s->state_)
-@@ -1899,15 +1898,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
+   if (layout.frontier_bytes) {
+     if (!Check(s->frontier_storage_.Allocate(
+@@ -1974,15 +1973,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
      }
      return true;
    };
@@ -132,7 +132,7 @@ index 592e3aa0..01b57e7b 100644
  }
  
  void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
-@@ -1916,6 +1926,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
+@@ -1991,6 +2001,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
      region->MapAhead(trunk_end + kKvAheadRows);
    for (const auto& region : session.mtp_kv_regions_)
      region->MapAhead(mtp_end + kKvAheadRows);
@@ -145,7 +145,7 @@ index 592e3aa0..01b57e7b 100644
  }
  
  bool Executor::UnshareKv(Session& session, bool draft, std::uint32_t first,
-@@ -1958,7 +1974,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -2033,7 +2049,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      ids.k = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.v = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.index_k = state.Fixed(index_bytes);
@@ -155,7 +155,7 @@ index 592e3aa0..01b57e7b 100644
    };
    layout.layers.resize(c.num_layers);
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 95378c33..673ce179 100644
+index 43a0d88b..5cb62e11 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -35,6 +35,7 @@
@@ -177,7 +177,7 @@ index 95378c33..673ce179 100644
    }
    [[nodiscard]] std::optional<std::size_t> SharedStateCapBytes(
        gufo::core::SessionMode mode) const {
-@@ -1267,6 +1272,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1271,6 +1276,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
          std::max<std::size_t>(1, options.session_count);
      // Under --shared-state-tokens the sessions hold their fixed state plus
      // one shared cap, which may be more than every session at full context.
@@ -429,10 +429,10 @@ index ff125a19..2f599a98 100644
  
  #endif  // GUFO_MEM_ACCOUNT_HPP_
 diff --git a/src/runtime/mem/ledger.hpp b/src/runtime/mem/ledger.hpp
-index 138b55da..8fddbaa1 100644
+index 2ec9122f..4aa9a5b2 100644
 --- a/src/runtime/mem/ledger.hpp
 +++ b/src/runtime/mem/ledger.hpp
-@@ -87,6 +87,17 @@ public:
+@@ -92,6 +92,17 @@ public:
    [[nodiscard]] bool LendingEnabled() const noexcept {
      return lending_.load(std::memory_order_relaxed);
    }
@@ -450,19 +450,19 @@ index 138b55da..8fddbaa1 100644
  
    /// Caps the bytes sessions may charge (StateAccount), and the promise
    /// every other budget sees, at `bytes`: set when more sessions are
-@@ -175,6 +186,7 @@ private:
+@@ -180,6 +191,7 @@ private:
    std::atomic<std::size_t> cap_{0};
    std::atomic<std::size_t> charged_{0};
    std::atomic<bool> lending_{false};
 +  std::atomic<bool> request_charges_{false};
  };
  
- /// `available` less the state the host has promised but not committed.
+ /// Borrowable state a host can back from `available` memory above `floor`.
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 628345a8..459593e2 100644
+index d38bcb76..dee73173 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
-@@ -217,7 +217,9 @@ public:
+@@ -221,7 +221,9 @@ public:
    // lost), then the live frontiers of idle sessions, the cheapest to lose
    // first, never the one `prompt` would continue. Unmapping waits for the
    // device: call it where no model work is in flight (the scheduler, between
@@ -474,7 +474,7 @@ index 628345a8..459593e2 100644
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index a2aec6bc..092714c0 100644
+index bc062cbd..f0c6d418 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -26,6 +26,7 @@
@@ -688,6 +688,3 @@ index 09e47e7e..64459bb5 100644
    std::puts("shared_cap_test: ok");
    return 0;
  }
--- 
-2.43.0
-

@@ -5,9 +5,14 @@
 # it on every update, from the updater container or from `jbrain update` on the host, and
 # scripts/comfyui-setup.sh runs it for a first-time enable.
 #
-#   sh image-models-sync.sh [catalog ids...]   # no ids = the recommended set plus every
-#                                              # other entry already installed
-#   sh image-models-sync.sh --remove ids...    # delete opt-in models (never a recommended one)
+#   sh image-models-sync.sh [catalog ids...]   # no ids = the recommended set (less what the
+#                                              # owner removed) plus every entry installed
+#   sh image-models-sync.sh --remove ids...    # delete these models' files, keeping any file
+#                                              # another installed model still reads
+#
+# A recommended model the owner removes is written to OWNER_REMOVED in the models dir, so the
+# next update leaves it out instead of downloading it again; naming it in a download takes it
+# off that list (Settings → Models → Catalog, owner 2026-12-22).
 #
 # PRUNE FIRST, then download. Retiring a model (Qwen-Image's ~106 GB, 2026-12-13) is what frees
 # the disk the new one needs, and the prune is safe on its own: a file the catalog no longer
@@ -99,6 +104,32 @@ nested = os.environ.get("NESTED", "")
 # A pinned folder records the repo and revision its files came from, so a new revision in the
 # catalog downloads them again rather than keeping the old files because they exist.
 marker_name = ".revision"
+# The recommended models the owner removed (jbrain.image_gen.weights.OWNER_REMOVED reads it).
+removed_path = os.path.join(root, ".owner-removed")
+
+
+def read_removed():
+    # Unreadable or malformed reads as none removed: the worst case is one download too many,
+    # never a model the owner kept going missing.
+    try:
+        with open(removed_path) as fh:
+            ids = json.load(fh)
+    except (OSError, ValueError):
+        return set()
+    return {i for i in ids if isinstance(i, str)} if isinstance(ids, list) else set()
+
+
+def write_removed(ids):
+    # A fresh file, never one already there: a planted link at the temp name is not followed.
+    tmp = removed_path + ".tmp"
+    try:
+        os.remove(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(sorted(ids), fh)
+    os.replace(tmp, removed_path)
 
 
 def dest_of(f):
@@ -122,24 +153,41 @@ def current(f):
         return False
 
 
+# A pinned entry counts as installed by its markers (written only once a folder is whole), so a
+# revision that adds a file is still fetched; an unpinned one by all its files.
+def installed(m):
+    pinned = [f for f in m["files"] if f.get("revision")]
+    if pinned:
+        return any(
+            os.path.exists(os.path.join(root, f["dest_subdir"], marker_name)) for f in pinned
+        )
+    return all(os.path.exists(dest_of(f)) for f in m["files"])
+
+
+full = json.loads(os.environ["FULL"])
 keep = {}
-for model in json.loads(os.environ["FULL"]):
+for model in full:
     for f in model["files"]:
         keep.setdefault(f["dest_subdir"], set()).add(os.path.basename(f["repo_path"]))
 selected = json.loads(os.environ["SELECTED"])
+removed = read_removed()
 if os.environ.get("AUTO") == "1":
-    # Update keeps the box as it is: the recommended set, and an opt-in entry the box has.
-    # A pinned entry counts as installed by its markers (written only once a folder is whole),
-    # so a revision that adds a file is still fetched; an unpinned one by all its files.
-    def installed(m):
-        pinned = [f for f in m["files"] if f.get("revision")]
-        if pinned:
-            return any(
-                os.path.exists(os.path.join(root, f["dest_subdir"], marker_name)) for f in pinned
-            )
-        return all(os.path.exists(dest_of(f)) for f in m["files"])
+    # Update keeps the box as it is: the recommended set less what the owner removed, and any
+    # other entry the box has.
+    selected = [
+        m for m in selected if (m.get("recommended") and m["id"] not in removed) or installed(m)
+    ]
+# Asked for by name: the owner wants it back, so once it is in, the updates keep it. Cleared
+# only on success, so a download that fails leaves Update leaving it out, as it was.
+wanted_back = set()
+if os.environ.get("AUTO") != "1" and os.environ.get("REMOVE") != "1":
+    wanted_back = removed & {m["id"] for m in selected}
 
-    selected = [m for m in selected if m.get("recommended") or installed(m)]
+
+def finish():
+    if wanted_back:
+        write_removed(removed - wanted_back)
+    sys.exit(0)
 # A manifest that names nothing, or a selection outside it, is a broken catalog read, never
 # "retire everything": refuse before the prune can touch a file.
 if not keep or not all(
@@ -151,29 +199,53 @@ if not keep or not all(
     sys.exit(1)
 
 if os.environ.get("REMOVE") == "1":
-    # The Remove in Settings: an opt-in model, its own folders, whole. A recommended model would only
-    # come back with the next update, and a flat ComfyUI file may be shared, so neither is
-    # removed here.
+    # The Remove in Settings. A nested model (a folder per model, ours alone) goes whole. A flat
+    # ComfyUI file goes only when no installed model left behind reads it: the klein generate and
+    # edit share every file, so removing one of them alone frees nothing.
+    gone = {m["id"] for m in selected}
+    shared = set()
+    for m in full:
+        if m["id"] not in gone and installed(m):
+            shared.update((f["dest_subdir"], os.path.basename(f["repo_path"])) for f in m["files"])
     folders = set()
+    files = set()
+    real_root = os.path.realpath(root)
     for m in selected:
-        if m.get("recommended"):
-            print("[image-models] refusing to remove recommended model", m["id"], flush=True)
-            sys.exit(1)
         for f in m["files"]:
             parts = f["dest_subdir"].split("/")
-            if parts[0] != nested or len(parts) < 2 or parts[1] in ("", ".", ".."):
-                print("[image-models] refusing to remove", m["id"], "(not a nested model)", flush=True)
+            if parts[0] == nested:
+                if len(parts) < 2 or parts[1] in ("", ".", ".."):
+                    print("[image-models] refusing to remove", m["id"], "(outside a model folder)", flush=True)
+                    sys.exit(1)
+                folders.add(os.path.join(root, parts[0], parts[1]))
+                continue
+            if len(parts) != 1 or parts[0] in ("", ".", "..") or parts[0] not in os.environ["MANAGED"].split():
+                print("[image-models] refusing to remove", m["id"], "(not a managed folder)", flush=True)
                 sys.exit(1)
-            folders.add(os.path.join(root, parts[0], parts[1]))
-    # Resolved, so a linked parent folder can never carry the removal outside it.
-    base = os.path.join(os.path.realpath(root), nested)
+            if (f["dest_subdir"], os.path.basename(f["repo_path"])) in shared:
+                continue
+            files.add(dest_of(f))
+    # Resolved, so a linked parent folder can never carry the removal outside the models dir.
+    base = os.path.join(real_root, nested)
     for folder in sorted(folders):
         if os.path.dirname(os.path.realpath(folder)) != base:
             print("[image-models] refusing to remove", os.path.relpath(folder, root), flush=True)
             sys.exit(1)
+    for path in sorted(files):
+        if os.path.dirname(os.path.realpath(path)) != os.path.join(real_root, os.path.basename(os.path.dirname(path))):
+            print("[image-models] refusing to remove", os.path.relpath(path, root), flush=True)
+            sys.exit(1)
+    for folder in sorted(folders):
         if os.path.isdir(folder) and not os.path.islink(folder):
             print("[image-models] removing", os.path.relpath(folder, root), flush=True)
             shutil.rmtree(folder)
+    for path in sorted(files):
+        if os.path.isfile(path) and not os.path.islink(path):
+            print("[image-models] removing", os.path.relpath(path, root), flush=True)
+            os.remove(path)
+    recommended = {m["id"] for m in selected if m.get("recommended")}
+    if recommended - removed:
+        write_removed(removed | recommended)
     print("[image-models] removed", flush=True)
     sys.exit(0)
 
@@ -223,7 +295,7 @@ for model in selected:
                 wanted.append((f["hf_repo"], f["repo_path"], dest, f.get("revision"), f["dest_subdir"]))
 if not wanted:
     print("[image-models] all weights present", flush=True)
-    sys.exit(0)
+    finish()
 
 # Refuse rather than fill the disk the database and the backups share: the next update
 # retries once there is room. Sized from the catalog estimate plus a margin for hf staging.
@@ -283,5 +355,6 @@ for repo, repo_path, dest, revision, subdir in wanted:
                 fh.write(pinned[subdir] + "\n")
 shutil.rmtree(stage, ignore_errors=True)
 print("[image-models] download complete", flush=True)
+finish()
 PY
 '

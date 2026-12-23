@@ -23,7 +23,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-ObjectClass = Literal["person", "vehicle", "animal", "package", "motion"]
+ObjectClass = Literal[
+    "person", "vehicle", "animal", "package", "motion", "knock", "doorbell", "speech"
+]
+# What the camera's microphone hears (DOOR_TALK_PLAN.md A2): no place in the picture, so a
+# sound matches only a watch zone that names it, no ignore zone masks it, and it has no dwell.
+SOUND_CLASSES: frozenset[str] = frozenset({"knock", "doorbell", "speech"})
 # What a watch zone does with a hit: wake jerv with the still, tell the owner's phone
 # straight away with no jerv, or only log it.
 Action = Literal["wake_jerv", "notify", "log"]
@@ -119,7 +124,7 @@ class WatchRule(BaseModel):
     """What a watch zone alerts on, for how long it must stay, when, and who hears."""
 
     model_config = ConfigDict(extra="forbid")
-    classes: list[ObjectClass] = Field(default_factory=lambda: ["person"], max_length=5)
+    classes: list[ObjectClass] = Field(default_factory=lambda: ["person"], max_length=8)
     min_dwell_s: float = Field(default=0, ge=0, le=600)
     hours: Hours | None = None
     action: Action = "wake_jerv"
@@ -131,6 +136,14 @@ class IgnoreRule(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     classes: list[ObjectClass] | None = None
+
+    @field_validator("classes")
+    @classmethod
+    def _no_sounds(cls, value: list[ObjectClass] | None) -> list[ObjectClass] | None:
+        # A sound has no place in the picture for an ignore zone to cover.
+        if value is not None and SOUND_CLASSES & set(value):
+            raise ValueError("an ignore zone covers a place in the picture, not a sound")
+        return value
 
 
 class DetectionSettings(BaseModel):
@@ -157,6 +170,9 @@ class DetectionSettings(BaseModel):
     keep_dropped_stills: bool = True
     # How long the camera's looks, moves and stills are kept (the camera log).
     history_days: int = Field(default=30, ge=1, le=365)
+    # Listen at the door for a knock, a doorbell or speech (DOOR_TALK_PLAN.md A2): each one
+    # goes through the zones like motion. Nothing heard is kept.
+    listen: bool = False
     # Send the camera back to its watch view after this long without a move (None: never).
     return_after_s: int | None = Field(default=120, ge=30, le=3600)
 
@@ -471,7 +487,10 @@ def _try_one(
     seen: list[PresenceKey],
 ) -> tuple[_Try, list[_Try]]:
     """How far one detection got, and each watch zone it hit (one per zone, unlimited)."""
-    if det.confidence < settings.min_confidence:
+    sound = det.cls in SOUND_CLASSES
+    # A sound's score already cleared its own floor (`audio.tagger.DOOR_SOUNDS`); the
+    # picture's sensitivity says nothing about it.
+    if not sound and det.confidence < settings.min_confidence:
         return _Try(_rank("low_confidence"), "low_confidence", None, det), []
     if det.box is not None and det.box.area_pct < settings.min_area_pct:
         return _Try(_rank("too_small"), "too_small", None, det), []
@@ -494,7 +513,7 @@ def _try_one(
         seen.append(key)
         sighting = presence.get(key)
         first = sighting.first if sighting is not None else situation.now
-        if (situation.now - first).total_seconds() < rule.min_dwell_s:
+        if not sound and (situation.now - first).total_seconds() < rule.min_dwell_s:
             best = max(best, _Try(_rank("too_short"), "too_short", zone, det), key=_by)
             continue
         actions.append(_Try(len(REASONS), None, zone, det, rule.action))

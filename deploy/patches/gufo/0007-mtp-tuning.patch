@@ -24,10 +24,10 @@ records what was set.
  create mode 100644 tests/families/qwen/qwen4exp/mtp_tuning_test.cpp
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 8974f907..f5c09a68 100644
+index 10e89317..60073e55 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -1435,6 +1435,8 @@ struct Session::PendingDecode {
+@@ -1226,6 +1226,8 @@ struct Session::PendingDecode {
    bool gated{false};
    /// The greedy gate: kMtpAloneGateProbability for a request decoding alone.
    float gate{kMtpGateProbability};
@@ -36,7 +36,7 @@ index 8974f907..f5c09a68 100644
    /// Greedy and decoding alone (the gate is kMtpAloneGateProbability).
    bool alone{false};
    float draft_confidence{1.0F};
-@@ -1483,7 +1485,7 @@ bool Session::GateStops(const PendingDecode& pending) {
+@@ -1274,7 +1276,7 @@ bool Session::GateStops(const PendingDecode& pending) {
    if (!pending.gated)
      return false;
    return pending.sampled
@@ -45,10 +45,10 @@ index 8974f907..f5c09a68 100644
               : pending.draft_confidence < pending.gate;
  }
  
-@@ -2185,8 +2187,9 @@ bool Session::PrepareDecode(const DecodeRequest& request,
-   pending->width = width;
-   pending->gated = true;
-   pending->alone = !sampled && !batch_drafts && occupancy <= 1;
+@@ -1992,8 +1994,9 @@ bool Session::PrepareDecode(const DecodeRequest& request,
+       !request.drafts && !sampler.HasConstraint() &&
+       sampler.config().can_use_unmodified_argmax())
+     pending->backoff_mode = MtpBackoff::kSoloGreedy;
 -  pending->gate =
 -      pending->alone ? kMtpAloneGateProbability : kMtpGateProbability;
 +  pending->gate = pending->alone ? model_->options_.mtp_gates.alone
@@ -57,7 +57,7 @@ index 8974f907..f5c09a68 100644
    pending->base = base;
    pending->grammar_cap = cap;
    pending->speculative = true;
-@@ -2805,7 +2808,8 @@ bool Session::DecodeBatchImpl(std::span<const DecodeRequest> requests,
+@@ -2665,7 +2668,8 @@ bool Session::DecodeBatchImpl(std::span<const DecodeRequest> requests,
          continue;
        if (GateStops(p)) {
          if (batch_drafts && !p.sampled &&
@@ -68,7 +68,7 @@ index 8974f907..f5c09a68 100644
            // the catch-up already wrote its predictor row.
            p.chain.pop_back();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index c1debb15..d1e3f681 100644
+index 332f39e7..f59bd359 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -23,6 +23,7 @@
@@ -183,7 +183,7 @@ index 00000000..c1b56741
 +
 +#endif  // GUFO_FAMILIES_QWEN_QWEN4EXP_ENGINE_MTP_TUNING_HPP_
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index da271ed5..f67dd07c 100644
+index eed82ba2..32fdd1d5 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -32,6 +32,7 @@
@@ -194,7 +194,7 @@ index da271ed5..f67dd07c 100644
  #include "src/families/qwen/qwen4exp_engine/rocm/executor.hpp"
  #include "src/families/qwen/qwen4exp_engine/stages.hpp"
  #include "src/families/qwen/qwen4exp_engine/weight_source.hpp"
-@@ -1209,6 +1210,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1213,6 +1214,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            " MTP decoding requires --mtp-model or a GGUF with its MTP block";
      return nullptr;
    }
@@ -223,7 +223,7 @@ index da271ed5..f67dd07c 100644
    std::string load_error;
    auto model = Model::Load(
        options.model_path,
-@@ -1217,6 +1240,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1221,6 +1244,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .mtp_model_path = use_mtp ? mtp_path : std::string{},
            .dflash_model_path =
                use_dflash ? options.speculative.draft_model_path : std::string{},
@@ -231,7 +231,7 @@ index da271ed5..f67dd07c 100644
            .vision_model_path = options.vision_model_path,
            .decode_concurrency =
                DecodeConcurrencyForSessions(options.session_count),
-@@ -1226,6 +1250,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1230,6 +1254,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .tp_communicator = std::move(tp_communicator),
            .ngram_table_path = ngram_table_path,
            .kv_type = kv_type,
@@ -239,7 +239,7 @@ index da271ed5..f67dd07c 100644
        },
        std::move(stages), std::move(weights), &load_error);
    if (!model) {
-@@ -1327,9 +1352,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1331,9 +1356,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
    }
    const auto& runner_ids = disk ? ids : given;
    auto runner = std::make_shared<Qwen4expTextRunner>(
@@ -253,7 +253,7 @@ index da271ed5..f67dd07c 100644
    runner->FitCopyRows(options.session_count);
    runner->SetTpModelIdentity(std::move(tp_identity));
 diff --git a/src/models/qwen38_flash_next/extension.json b/src/models/qwen38_flash_next/extension.json
-index a2216c24..92eb5e30 100644
+index 55e07ca3..65b81408 100644
 --- a/src/models/qwen38_flash_next/extension.json
 +++ b/src/models/qwen38_flash_next/extension.json
 @@ -143,6 +143,61 @@
@@ -319,7 +319,7 @@ index a2216c24..92eb5e30 100644
    ],
    "targets": {
 diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
-index 2ee684c1..881d89b4 100644
+index 96cbc41b..c5864419 100644
 --- a/src/models/qwen4_35b_a3b/extension.json
 +++ b/src/models/qwen4_35b_a3b/extension.json
 @@ -201,6 +201,61 @@
@@ -385,7 +385,7 @@ index 2ee684c1..881d89b4 100644
    ],
    "targets": {
 diff --git a/tests/families/qwen/qwen4exp/CMakeLists.txt b/tests/families/qwen/qwen4exp/CMakeLists.txt
-index c507b250..f40b6bd6 100644
+index 22f1d020..3c31b431 100644
 --- a/tests/families/qwen/qwen4exp/CMakeLists.txt
 +++ b/tests/families/qwen/qwen4exp/CMakeLists.txt
 @@ -33,6 +33,14 @@ set_tests_properties(qwen4exp.ngram_table_option PROPERTIES
@@ -496,6 +496,3 @@ index 00000000..31c00564
 +  std::cout << "mtp_tuning: ok\n";
 +  return 0;
 +}
--- 
-2.43.0
-
