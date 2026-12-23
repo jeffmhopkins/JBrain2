@@ -3,7 +3,7 @@
 The owner opens a five-minute window from Settings → Devices and its single-use code is shown
 as a QR on a TV or in the PWA; the box's own monitor shows it too. So the code is not a secret
 and proves nothing about who scanned it: enrolling still takes the home network, and the phone
-gets in only once the owner confirms it with the owner key or from a paired phone.
+gets in only once the owner confirms it.
 
 The code lives only in this process's memory, never on disk or in the database, so nothing
 `/sql` or a backup can read derives it, and a restart simply closes the window. The api runs
@@ -126,6 +126,7 @@ class _Window:
     expires_at: datetime
     claimed: bool = False
     enrolled: Enrolled | None = None
+    handed_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,16 @@ class EnrollmentWindow:
 
     def close(self) -> None:
         self._window = None
+
+    def hand_out(self, code: bytes) -> None:
+        """`code` left the house: it went to a browser, which may be anywhere."""
+        if self._window is not None and self._window.code == code:
+            self._window.handed_out = True
+
+    @property
+    def handed_out(self) -> bool:
+        window = self._live()
+        return window is not None and window.handed_out
 
     def withdraw(self, code: bytes) -> None:
         """End the window that showed `code`, unless it was scanned or replaced meanwhile."""
