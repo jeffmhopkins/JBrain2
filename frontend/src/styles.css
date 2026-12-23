@@ -7258,6 +7258,11 @@ button.small {
   text-decoration: none;
 }
 
+.art-addtask-note {
+  margin: 4px 4px 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
 .sheet-action-edit {
   color: var(--amber);
   background: var(--amber-tint);
