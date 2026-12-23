@@ -22,7 +22,7 @@ from jbrain.llm import (
     UserMessage,
     openai_compat,
 )
-from jbrain.llm.errors import LlmEngineBusyError, LlmStreamTruncatedError
+from jbrain.llm.errors import LlmEngineBusyError, LlmStreamTruncatedError, busy_engine
 from tests.unit.streamed import whole_answer
 
 _PNG = LlmImage(media_type="image/png", data="aGk=")
@@ -154,3 +154,13 @@ async def test_a_refusal_after_the_model_began_reads_as_a_cut_stream() -> None:
     with pytest.raises(LlmStreamTruncatedError):
         async for _ in client.converse_stream(model="m", system="s", messages=[UserMessage("hi")]):
             pass
+
+
+def test_a_busy_engine_is_told_apart_however_it_was_raised() -> None:
+    busy = LlmEngineBusyError("local", "memory_pressure")
+    try:
+        raise LlmStreamTruncatedError("local stream refused partway") from busy
+    except LlmStreamTruncatedError as cut:
+        assert busy_engine(cut)
+    assert busy_engine(busy)
+    assert not busy_engine(LlmStreamTruncatedError("cut"))

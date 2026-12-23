@@ -56,6 +56,12 @@ class LlmEngineBusyError(LlmTransientError):
         self.code = code
 
 
+def busy_engine(exc: BaseException) -> bool:
+    """Whether `exc` is, or was raised from, the engine having no memory free: a refusal after
+    the model began reads as a cut stream (`openai_compat._engine_parts`) but is still this."""
+    return isinstance(exc, LlmEngineBusyError) or isinstance(exc.__cause__, LlmEngineBusyError)
+
+
 class LlmStreamInterruptedError(LlmTransientError):
     """The connection dropped after the provider accepted a streamed request. Not retried by
     the transport, because a stream that has shown its reader text cannot be replayed; a

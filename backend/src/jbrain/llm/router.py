@@ -1311,8 +1311,9 @@ class LlmRouter:
         )
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
-        # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # role: the base cap cut one off inside a 16k-token tool call (2026-12-17). Gufo backs a
+        # is the owner's too (`owner_watching`), though it runs in the scheduled role and whether
+        # or not the owner has it open: the base cap cut one off inside a 16k-token tool call
+        # (2026-12-17) and another mid-think, unwatched (2026-12-23). Gufo backs a
         # session's K/V page by page and reclaims idle sessions itself, so nothing tends the room
         # as it grows; the base stop point had cut a Research turn off mid-think (2026-12-19). No
         # ceiling under the slot's room: a 32k one meant only for runaways cut real work off, and

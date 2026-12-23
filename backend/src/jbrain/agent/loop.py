@@ -246,8 +246,9 @@ TURN_MAX_TOKENS: int = 16384
 # A STREAMED step of the owner's chat on a pooled local model may run past it (`fill_slot`, to
 # its slot's room): this cap cut a 4-page SVG comic off after 16,384 tokens of thinking
 # (~4m50s) with no answer. The loop watch and the owner's Stop guard a
-# runaway, and the owner sees one as it streams (tool arguments included). Only on a step the
-# owner watches: a whole-answer `converse` has no loop watch and no Stop in front of it.
+# runaway, and the owner sees one as it streams (tool arguments included). Only on the owner's
+# own steps (a chat turn, a step of a plan they approved): a whole-answer `converse` has no loop
+# watch and no Stop in front of it.
 
 
 # Live context-meter cadence: while a step generates, emit a running token count at most this
