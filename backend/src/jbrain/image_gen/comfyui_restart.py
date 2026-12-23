@@ -33,7 +33,7 @@ _READY_POLL_S = 1.0
 
 class ComfyUiProcess(Protocol):
     async def held_gb(self) -> float | None:
-        """The memory ComfyUI holds, in its container's RAM or its GPU pool (the larger), or
+        """The memory ComfyUI holds, in its container's RAM or its GPU pool, or
         None when neither can be read (or there is no container)."""
         ...
 
@@ -76,6 +76,8 @@ class SupervisorComfyUi:
                     ram: float | None = float(row["mem_bytes"]) / _GB
                 except (KeyError, TypeError, ValueError):
                     ram = None
+                # The larger, not the sum: an idle ComfyUI keeps a little of each, and adding
+                # them up would restart one that has let its models go.
                 pool = (await self._gateway.status()).process_gb
                 return max((gb for gb in (ram, pool) if gb is not None), default=None)
         return None

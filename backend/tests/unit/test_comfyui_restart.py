@@ -1,6 +1,6 @@
-"""`SupervisorComfyUi`: ComfyUI's container memory read off the supervisor's `/metrics`, and its
-restart through `/restart`, waited out until ComfyUI answers. httpx's mock transport stands in
-for both the supervisor and ComfyUI."""
+"""`SupervisorComfyUi`: ComfyUI's container memory read off the supervisor's `/metrics` and its
+GPU pool off ComfyUI, and its restart through `/restart`, waited out until ComfyUI answers.
+httpx's mock transport stands in for both the supervisor and ComfyUI."""
 
 import json
 
@@ -65,6 +65,8 @@ async def test_held_reads_what_comfyui_kept_in_gpu_memory() -> None:
     assert await SupervisorComfyUi(lambda: client, _TOKEN, kept).held_gb() == 8.0
     empty = _comfyui([True], pool_bytes=0)
     assert await SupervisorComfyUi(lambda: client, _TOKEN, empty).held_gb() == 1.5
+    unreadable = _supervisor(_metrics([{"service": "comfyui", "mem_bytes": "lots"}]))
+    assert await SupervisorComfyUi(lambda: unreadable, _TOKEN, kept).held_gb() == 8.0
     down = _comfyui([False])
     assert await SupervisorComfyUi(lambda: client, _TOKEN, down).held_gb() == 1.5
 

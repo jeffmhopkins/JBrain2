@@ -115,7 +115,8 @@ def test_comfyui_keeps_one_copy_of_its_weights() -> None:
 
 
 def test_comfyui_never_pins_weights_to_copy_them() -> None:
-    # This base's ROCm pins mmap-backed weights to copy them to the GPU, which crawls on
-    # gfx1151. The value is in MiB, so it must exceed any single weight to mean "never".
+    # This base's ROCm pins mmap-backed weights to copy them to the GPU, where later ROCm
+    # stages them on gfx1151. The value is in MiB, so it must exceed any single weight to mean
+    # "never".
     env = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["environment"]
     assert int(env["GPU_PINNED_MIN_XFER_SIZE"]) >= 65536

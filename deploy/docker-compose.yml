@@ -624,7 +624,7 @@ services:
     # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
     # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
     # --gpu-only: every model's offload device is the GPU rather than the CPU. The two are the
-    # same RAM here, so offloading only copies weights, and ComfyUI held 6-9 GB of its own RAM
+    # same RAM here, so offloading only copies weights, and ComfyUI held 3-9 GB of its own RAM
     # after a free until a restart (image_gen/comfyui_restart.py, which stays: it reads the GPU
     # pool too). The cost: ComfyUI can no longer shed a model in the middle of a render.
     command:

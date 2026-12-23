@@ -1503,12 +1503,14 @@ mid-render (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs by i
 **ComfyUI keeps one copy of its weights** (`--gpu-only`, `GPU_PINNED_MIN_XFER_SIZE=65536`). Both
 come from GPU and CPU memory being the same RAM here:
 
-- By default ComfyUI offloads models to the CPU, and here a free left 6-9 GB in its own RAM until
+- By default ComfyUI offloads models to the CPU, and here a free left 3-9 GB in its own RAM until
   a restart. With `--gpu-only` there is no CPU copy to keep, which should let a free give the
   memory back (not yet measured). The restart (`image_gen/comfyui_restart.py`) stays for a free
   that still leaves 3 GB or more, and reads ComfyUI's GPU pool as well as its container's RAM,
   since the container's figure leaves GPU memory out. The cost is that ComfyUI can no longer shed
-  a model in the middle of a render, so a long XL track leans on admission and the floor watch.
+  a model in the middle of a render, so a long ACE-Step XL track may be stopped at the
+  memory floor. XL's 20 GB allowance is to be measured again: it rests on a cold peak (15.8 GB)
+  below XL's own 18.5 GB of weights.
 - This image's ROCm (July 2026) pins the host pages of any copy of 64 KiB or more; later ROCm
   never pins on gfx1151, because its authors found the staged copy faster (ROCM-28901). The
   variable (in MiB) sends every weight through the staging buffer. Drop it when the base image's
