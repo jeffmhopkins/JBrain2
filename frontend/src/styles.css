@@ -23224,7 +23224,6 @@ span.atx-w {
   gap: 6px;
   padding: 9px 12px;
   overflow-x: auto;
-  scrollbar-width: thin;
   border-bottom: 1px solid var(--border);
 }
 .tv-vid-frame {
