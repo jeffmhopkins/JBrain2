@@ -19,8 +19,16 @@ view are paused while it follows (the pipeline treats a following camera as off 
 view).
 
 It yields at once to the owner or a chat aiming the camera (`yield_now`, called by both move
-paths before they move, with the activity log read before every move as a backstop), and
-does not start again until the camera is seen at its watch view. When nothing followed has
+paths as their move goes out, once `aim` has found it good, with the activity log read
+before every move and before the way back as a backstop), and does not start again until
+the camera is seen at its watch view. What it sees is also handed to the package watch
+(`PackageWatch.looked`): the pipeline doesn't run while it follows, so a delivery driver
+first seen out on the street and followed to the door still opens a visit there.
+
+A follow that fails for any reason but a yield tries once to put the camera back on its
+watch view; one that can't is left to the box's return loop, which sends home at once a
+camera whose last move was the follow's. At shutdown each follow is ended and its camera
+sent home, for a few seconds at most. When nothing followed has
 been seen for `return_after_s`, or `max_follow_s` is up, it goes back: to the watch view, or
 to the door view while a package visit is open there, so the visit's after still is taken
 from the same place as its before (the way back to the watch view then waits for the visit,
@@ -78,6 +86,8 @@ FRESH_S = 1.5
 REST_S = 30.0
 # Two slow moves in a row, not one: a single long one may be a big jump.
 SLOW_MOVES = 2
+# At shutdown, how long the box waits for the cameras it was following with to go home.
+STOP_HOME_S = 5.0
 
 EndReason = Literal["lost", "timeout"]
 # Moves that leave the camera on the view it started from, as far as the stream's calm
@@ -258,6 +268,7 @@ class FollowStatus:
 
 @dataclass
 class _Run:
+    ctx: SessionContext
     camera: CameraConfig
     task: asyncio.Task[None]
     started_wall: datetime
@@ -357,7 +368,7 @@ class CameraFollow:
         if not boxes:
             return False
         task = asyncio.create_task(self._follow(ctx, camera, settings, boxes))
-        self._runs[camera.id] = _Run(camera, task, self._wall())
+        self._runs[camera.id] = _Run(ctx, camera, task, self._wall())
         task.add_done_callback(lambda t: self._done(camera.id, t))
         return True
 
@@ -370,11 +381,41 @@ class CameraFollow:
             log.warning("camera.follow_failed", camera_id=camera_id, error=repr(task.exception()))
 
     async def stop(self) -> None:
-        tasks = [r.task for r in self._runs.values()]
+        """At shutdown: end every follow, then try, for a few seconds at most, to send its
+        camera home, so a restart doesn't leave one pointing wherever it last looked."""
+        runs = list(self._runs.values())
         self._runs.clear()
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        for run in runs:
+            run.task.cancel()
+        await asyncio.gather(*(r.task for r in runs), return_exceptions=True)
+        if not runs:
+            return
+        homes = [self._send_home(r.ctx, r.camera, "the box stopped") for r in runs]
+        try:
+            await asyncio.wait_for(asyncio.gather(*homes, return_exceptions=True), STOP_HOME_S)
+        except TimeoutError:
+            log.warning("camera.follow_stop_home_timeout", cameras=[r.camera.id for r in runs])
+
+    async def _send_home(self, ctx: SessionContext, camera: CameraConfig, why: str) -> None:
+        """Best effort, after a follow that ended without its own way back: to the watch
+        view, on a fresh connection, logged as the follow's return. Never raises."""
+        try:
+            views = await self._views.list(ctx, camera.id)
+            watch = _watch(views)
+            if watch is None:
+                return
+            async with self._factory(camera) as cam:
+                motors = await cam.motor_range()
+                at = view_at(views, *pct_of(await cam.position(), motors))
+                if at is not None and at.id == watch.id:
+                    return
+                moved = await aim(cam, motors, {"view": watch.name}, "view", views)
+        except Exception:  # noqa: BLE001 — the box's return loop tries again (`motion`)
+            log.warning("camera.follow_home_failed", camera_id=camera.id, exc_info=True)
+            return
+        if isinstance(moved, Aimed):
+            before, after = pct_of(moved.before, motors), pct_of(moved.after, motors)
+            await self._record(ctx, camera, "return", before, after, watch.name, f"back: {why}")
 
     async def _frame(self, camera_id: str, cam: MotionCamera, rule: FollowRule) -> bytes:
         moved = self._moved.get(camera_id)
@@ -389,14 +430,42 @@ class CameraFollow:
 
     async def _look(
         self, camera_id: str, cam: MotionCamera, settings: DetectionSettings
-    ) -> list[Box]:
+    ) -> list[Detection]:
         assert self._detector is not None
         frame = await self._frame(camera_id, cam, settings.follow)
         try:
-            found = await self._detector.detect(frame, None)
+            return list(await self._detector.detect(frame, None))
         except DetectorUnavailable:
             return []
-        return followed(found, settings.follow, settings.min_confidence)
+
+    async def _at_door(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        settings: DetectionSettings,
+        views: Sequence[CameraView],
+        at: CameraView | None,
+        found: Sequence[Detection],
+    ) -> None:
+        """What a follow saw, for the package watch: the pipeline doesn't run while the
+        camera follows, so a person followed to the door view is seen there only here.
+        Never fails the follow."""
+        if self._packages is None or not found:
+            return
+        try:
+            await self._packages.looked(ctx, camera, views, at, found, settings)
+        except Exception:  # noqa: BLE001 — the follow goes on without the sighting
+            log.warning("camera.follow_sighting_failed", camera_id=camera.id, exc_info=True)
+
+    def _rest(self, camera_id: str, for_s: float = REST_S) -> None:
+        self._rest_until[camera_id] = self._clock() + for_s
+
+    async def _moved_by_someone_else(self, ctx: SessionContext, camera_id: str) -> bool:
+        """`_someone_else_moved` for a best-effort way home: unknown counts as no."""
+        try:
+            return await self._someone_else_moved(ctx, camera_id)
+        except Exception:  # noqa: BLE001
+            return False
 
     async def _someone_else_moved(self, ctx: SessionContext, camera_id: str) -> bool:
         """The backstop for `yield_now`: a move by anyone but the follow (or the box's own
@@ -450,16 +519,24 @@ class CameraFollow:
         views = await self._views.list(ctx, camera.id)
         watch = _watch(views)
         if watch is None:
+            self._rest(camera.id)
             return
         mode: FollowMode = "views" if camera.id in self._slow else rule.mode
         if mode == "views" and len(views) < 2:
             self._notes[camera.id] = "Can't follow by views: save a view or two in Aim"
+            self._rest(camera.id)
             return
         what = " or ".join(rule.classes)
         try:
             async with self._factory(camera) as cam:
                 motors = await cam.motor_range()
                 pan, tilt = pct_of(await cam.position(), motors)
+                start_at = view_at(views, pan, tilt)
+                if start_at is None or start_at.id != watch.id:
+                    # Aimed away between the pipeline's look and now: a follow only ever
+                    # starts from the watch view, the place its way back returns to.
+                    self._rest(camera.id)
+                    return
                 track = Tracker(rule, self._clock(), pan, tilt, mode)
                 self._notes[camera.id] = f"Following a {what}"
                 await self._record(
@@ -484,10 +561,19 @@ class CameraFollow:
                             return
                         await self._move(ctx, camera, cam, motors, views, track, decision)
                     await self._sleep(self._tick)
-                    boxes = await self._look(camera.id, cam, settings)
+                    found = await self._look(camera.id, cam, settings)
+                    at = view_at(views, track.pan, track.tilt)
+                    await self._at_door(ctx, camera, settings, views, at, found)
+                    boxes = followed(found, rule, settings.min_confidence)
         except CameraError as exc:
             log.info("camera.follow_unreachable", camera_id=camera.id, error=str(exc))
             self._notes[camera.id] = f"Stopped following: {exc}"
+        except Exception as exc:  # noqa: BLE001 — not CancelledError: a yield stays put
+            log.warning("camera.follow_crashed", camera_id=camera.id, exc_info=True)
+            self._notes[camera.id] = f"Stopped following: {exc!r}"
+            self._rest(camera.id)
+            if not await self._moved_by_someone_else(ctx, camera.id):
+                await self._send_home(ctx, camera, "the follow failed")
 
     async def _move(
         self,
@@ -532,9 +618,7 @@ class CameraFollow:
         end: End,
     ) -> None:
         rule = track.rule
-        self._rest_until[camera.id] = self._clock() + (
-            rule.max_follow_s if end.reason == "timeout" else REST_S
-        )
+        self._rest(camera.id, rule.max_follow_s if end.reason == "timeout" else REST_S)
         door = await self._door(ctx, camera.id, views)
         home = door or watch
         why = (
@@ -545,6 +629,10 @@ class CameraFollow:
         self._notes[camera.id] = f"Last follow ended: {why}"
         at = view_at(views, track.pan, track.tilt)
         if at is not None and at.id == home.id:
+            return
+        if await self._someone_else_moved(ctx, camera.id):
+            # Aimed by the owner or a chat since the last move: the camera stays put.
+            self._release(camera.id)
             return
         moved = await aim(cam, motors, {"view": home.name}, "view", views)
         if not isinstance(moved, Aimed):

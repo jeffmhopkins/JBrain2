@@ -123,14 +123,23 @@ starts only when the camera sits at its watch view and the model sees what it fo
 so the Amazon driver walking up from the street is followed to the door. *How it moves* is
 *Smoothly* (small turns that keep them near the middle) or *By saved views* (jumps to the
 saved view nearest them, so save a view or two in Aim first). It goes back once they've been
-out of sight for *Back home* (10 s unless changed) or after *Follow for at most* (90 s);
-someone still standing there isn't followed again for as long. *Turn at most once every*
-(2 s) keeps it from twitching. While it follows, the watch view's zones are paused (the
-camera's own turning is never counted as motion, and the picture is left to settle after each
-turn). Aiming it yourself, or asking jerv to, stops the follow at once; it starts again only
-once the camera is back at its watch view. With a package visit open, it ends at the Door view
-instead, so the after still is taken from the same place as the before. Every start, turn and
-return is in Activity as *follow*.
+out of sight for *Back home* (10 s unless changed) or after *Follow for at most* (90 s, and
+never more than 180 s); someone still standing there isn't followed again for as long. *Turn
+at most once every* (2 s) keeps it from twitching. **While it follows, the watch view's zones
+are paused:** nothing there alerts until it is home (the camera's own turning is never counted
+as motion, and the picture is left to settle after each turn). A knock or the doorbell the
+microphone hears still alerts as usual. Aiming it yourself, or asking jerv to, stops the
+follow at once; it starts again only once the camera is back at its watch view.
+
+**A follow and the package drop-off.** What the camera sees while it follows still counts for
+the package watch: a driver first seen out by the street and followed to the Door view opens
+a visit there, just as if the camera had been sitting at the door, so the drop-off is caught
+even though the zones were paused. With a package visit open, the follow ends at the Door
+view instead of going home, so the after still is taken from the same place as the before.
+Every start, turn and return is in Activity as *follow*. If a follow fails part way (the
+camera stops answering, or the box hits an error), it tries to send the camera home at once,
+and if that fails too the box's own way back sends it home on its next round, whatever *Back
+to the watch view after* is set to. A restart of the box sends a following camera home too.
 
 The cameras' motor speed is only known second-hand, so the turns are slow on purpose. The box
 times each turn; a camera whose turns keep taking longer than 4 s follows by saved views

@@ -187,7 +187,7 @@ class FollowRule(BaseModel):
     # smooth: small moves that keep the box near the middle; views: a jump to the saved view
     # nearest where it is.
     mode: FollowMode = "smooth"
-    max_follow_s: int = Field(default=90, ge=10, le=600)
+    max_follow_s: int = Field(default=90, ge=10, le=180)
     # Nothing followed seen for this long: back to the watch view.
     return_after_s: int = Field(default=10, ge=3, le=120)
     move_every_s: float = Field(default=2.0, ge=0.5, le=10)

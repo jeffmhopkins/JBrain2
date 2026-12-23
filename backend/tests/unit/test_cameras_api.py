@@ -339,5 +339,8 @@ def test_a_move_from_the_pwa_stops_a_follow_before_it_goes(rig: Rig) -> None:
     rig.app.state.motion_pipeline = Pipeline()
     rig.client.post("/api/cameras/porch/move", json={"action": "where"})
     assert yielded == []
+    # Refused by `aim`: nothing goes out, so nothing gives way.
+    rig.client.post("/api/cameras/porch/move", json={"action": "goto"})
+    assert yielded == []
     rig.client.post("/api/cameras/porch/move", json={"action": "home"})
     assert yielded == ["porch"]

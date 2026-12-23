@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -106,9 +107,10 @@ def build_camera_handlers(
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
     after startup); `camera_factory` lets tests hand in a driver on a fake camera, and
-    `chat_origin` a stand-in for the chat lookup. `on_aim` hears a camera id before a move
-    goes out, so a camera following someone gives way at once (`cameras.follow`). `gate` is
-    the chat's per-camera switch (`agent.camerachat`): a camera switched off asks first."""
+    `chat_origin` a stand-in for the chat lookup. `on_aim` hears a camera id as a move goes
+    out (once `aim` has found it good), so a camera following someone gives way at once
+    (`cameras.follow`). `gate` is the chat's per-camera switch (`agent.camerachat`): a
+    camera switched off asks first."""
 
     async def _origin(ctx: ToolContext) -> str | None:
         if not ctx.agent_session_id:
@@ -258,12 +260,17 @@ def build_camera_handlers(
             return await _save_view(camera, arguments, ctx)
         look_after = arguments.get("look_after") is True and action != "where"
         saved = await _views(ctx, camera)
-        if on_aim is not None and action != "where":
-            on_aim(camera.id)
         try:
             async with camera_factory(camera) as cam:
                 motors = await cam.motor_range()
-                moved = await aim(cam, motors, arguments, action, saved)
+                moved = await aim(
+                    cam,
+                    motors,
+                    arguments,
+                    action,
+                    saved,
+                    on_send=partial(on_aim, camera.id) if on_aim is not None else None,
+                )
                 if not isinstance(moved, Aimed):
                     return moved.reason
                 where = describe(moved.after, motors)

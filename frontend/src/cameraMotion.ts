@@ -114,7 +114,6 @@ export const CAP_CHOICES = [5, 10, 20, 50] as const;
 
 // --- the object model and packages at the door (W3g)
 
-/** How long nobody at the door ends a visit. */
 /** The follow's picks (W3h): how long at most, and how long without them before home. */
 export const FOLLOW_FOR_CHOICES = [30, 60, 90, 180] as const;
 export const FOLLOW_LOST_CHOICES = [5, 10, 30] as const;
@@ -146,6 +145,7 @@ export function followLine(
   return status?.note || "Turns to keep them in the picture, then goes back";
 }
 
+/** How long nobody at the door ends a visit. */
 export const GONE_CHOICES = [30, 60, 120, 300] as const;
 /** Hours a package may stay out before a second line; null is never. */
 export const STILL_OUT_CHOICES = [null, 2, 4, 8] as const;

@@ -305,9 +305,6 @@ async def camera_move(
     camera = await _camera(store, ctx, camera_id)
     saved = await views.list(ctx, camera.id)
     _status_cache(request).pop(camera.id, None)
-    if body.action != "where":
-        # A camera following someone gives way before the owner's move goes out (W3h).
-        yield_follow(request, camera.id)
 
     def entry(**kw: object) -> ActivityEntry:
         return ActivityEntry(
@@ -322,7 +319,15 @@ async def camera_move(
     try:
         async with open_camera(request, camera) as cam:
             motors = await cam.motor_range()
-            moved = await aim(cam, motors, body.model_dump(exclude_none=True), body.action, saved)
+            # A camera following someone gives way as the owner's move goes out (W3h).
+            moved = await aim(
+                cam,
+                motors,
+                body.model_dump(exclude_none=True),
+                body.action,
+                saved,
+                on_send=lambda: yield_follow(request, camera.id),
+            )
     except CameraError as exc:
         if body.action != "where":
             await record_activity(activity, ctx, entry(ok=False, detail=str(exc)))

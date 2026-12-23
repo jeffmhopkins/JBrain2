@@ -542,6 +542,9 @@ async def test_a_move_tells_a_following_camera_to_give_way_first(
     )
     await handlers["camera_move"]({"action": "where"}, _ctx())
     assert heard == []
+    # A move that is refused (no such view) moves nothing, so the follow keeps on.
+    await handlers["camera_move"]({"action": "view", "view": "Nowhere"}, _ctx())
+    assert heard == []
     await handlers["camera_move"]({"action": "nudge", "direction": "left"}, _ctx())
     # Heard before the motor moved.
     assert heard == [(heard[0][0], 0)] and len(rig.fake.motor_calls()) == 1

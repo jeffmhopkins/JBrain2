@@ -197,6 +197,9 @@ def test_settings_say_how_the_camera_follows(rig: Rig) -> None:
     assert put["settings"]["follow"]["enabled"] is True
     bad = {**body, "follow": {"enabled": True, "classes": ["knock"]}}
     assert rig.client.put(path, json=bad).status_code == 422
+    # The Detection page offers at most 180 s, and the API takes no more.
+    long = {**body, "follow": {"enabled": True, "max_follow_s": 181}}
+    assert rig.client.put(path, json=long).status_code == 422
 
 
 def test_the_webhook_token_is_shown_once_and_kept_hashed(rig: Rig) -> None:

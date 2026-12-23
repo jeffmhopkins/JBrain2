@@ -336,6 +336,28 @@ class PackageWatch:
         zones = await self._zones.list(ctx, camera_id, door.id)
         return at_door(found, settings, *door_zones(zones, settings.packages))
 
+    async def looked(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        views: Sequence[CameraView],
+        at: CameraView | None,
+        found: Sequence[Detection],
+        settings: DetectionSettings,
+    ) -> bool:
+        """What the detector saw with the camera sitting at `at`: a person at the door area
+        of the door view opens or extends a visit (True). The pipeline's looks and a
+        follow's both come here, so a person followed to the door still counts."""
+        if not settings.packages.enabled or at is None:
+            return False
+        door = door_view(views, settings.packages)
+        if door is None or door.id != at.id:
+            return False
+        if not await self.at_door(ctx, camera.id, door, found, settings):
+            return False
+        await self.sighted(ctx, camera, door)
+        return True
+
     def calm(self, camera_id: str, jpeg: Callable[[], bytes]) -> None:
         """A settled frame with no motion in it, from the stream; `jpeg` encodes it only when
         it is kept."""

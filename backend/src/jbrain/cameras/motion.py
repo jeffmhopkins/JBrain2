@@ -29,6 +29,7 @@ from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import Aimed, aim, pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
+from jbrain.cameras.follow import ACTOR as FOLLOW_ACTOR
 from jbrain.cameras.follow import CameraFollow
 from jbrain.cameras.motion_rules import (
     Box,
@@ -262,11 +263,14 @@ class MotionPipeline:
                     tz=tz,
                     has_watch_view=watch is not None,
                     # A camera following someone has left its watch view in all but the
-                    # motors' last step: the zones drawn there are paused (W3h).
-                    at_watch_view=at is not None
-                    and watch is not None
-                    and at.id == watch.id
-                    and not self.following(camera.id),
+                    # motors' last step: the zones drawn there are paused (W3h). Not for
+                    # what the microphone heard: a knock is heard wherever the camera
+                    # points, and the follow went out from the watch view.
+                    at_watch_view=watch is not None
+                    and (
+                        (heard is not None and self.following(camera.id))
+                        or (at is not None and at.id == watch.id and not self.following(camera.id))
+                    ),
                     moving=moving,
                     woken_today=await self._events.woken_since(
                         ctx, camera.id, local_midnight(now, tz)
@@ -367,14 +371,10 @@ class MotionPipeline:
     ) -> None:
         """A person at the camera's door view opens or extends a package visit (W3g). Never
         fails the trigger: the motion event stands on its own."""
-        if self._packages is None or not settings.packages.enabled or at is None:
-            return
-        door = door_view(views, settings.packages)
-        if door is None or door.id != at.id:
+        if self._packages is None:
             return
         try:
-            if await self._packages.at_door(ctx, camera.id, door, detections, settings):
-                await self._packages.sighted(ctx, camera, door)
+            await self._packages.looked(ctx, camera, views, at, detections, settings)
         except Exception:  # noqa: BLE001
             log.warning("camera.package_sighting_failed", camera_id=camera.id, exc_info=True)
 
@@ -509,8 +509,9 @@ class MotionPipeline:
 
     async def return_to_watch(self, ctx: SessionContext) -> int:
         """Send each camera that was aimed off its watch view, and left there longer than its
-        `return_after_s`, back to it; how many went. Read from the activity log, so a quiet
-        camera is not polled: the last move says where it was left and when."""
+        `return_after_s` (or left there by a follow that never came back), back to it; how
+        many went. Read from the activity log, so a quiet camera is not polled: the last move
+        says where it was left and when."""
         now = self._clock()
         sent = 0
         for camera in await self._cameras(ctx):
@@ -523,7 +524,7 @@ class MotionPipeline:
 
     async def _return_one(self, ctx: SessionContext, camera: CameraConfig, now: datetime) -> bool:
         settings = await self._settings.get(ctx, camera.id)
-        if not settings.enabled or settings.return_after_s is None:
+        if not settings.enabled:
             return False
         if self.following(camera.id):
             # The follow brings it back itself, and its moves are its own.
@@ -536,7 +537,13 @@ class MotionPipeline:
         last = next((m for m in moves if m.ok), None)
         if last is None or last.view_name == watch.name:
             return False
-        if (now - last.created_at).total_seconds() < settings.return_after_s:
+        # A follow that is over but left the camera away (it failed before its own way
+        # back) is due home now, whatever the owner's own wait says: nobody aimed it there.
+        stranded = last.actor == FOLLOW_ACTOR
+        if not stranded and (
+            settings.return_after_s is None
+            or (now - last.created_at).total_seconds() < settings.return_after_s
+        ):
             return False
         if self._packages is not None and await self._packages.holding(ctx, camera.id, watch.id):
             # A package visit is open at the camera's door view: it stays for the after still.
@@ -565,7 +572,11 @@ class MotionPipeline:
                 to_pan=tp,
                 to_tilt=tt,
                 view_name=watch.name,
-                detail=f"back to the watch view after {settings.return_after_s} s",
+                detail=(
+                    "back to the watch view: a follow left it away"
+                    if stranded
+                    else f"back to the watch view after {settings.return_after_s} s"
+                ),
             ),
         )
         return True

@@ -517,7 +517,7 @@ position."
 
 - **The setting** is `DetectionSettings.follow`, a `FollowRule` (JSON, no column), off by
   default: the classes to follow (person, vehicle, animal; person by default), the mode
-  (`smooth` or `views`), `max_follow_s` (90), `return_after_s` (10 s out of sight), and the
+  (`smooth` or `views`), `max_follow_s` (90, at most 180, the Detection page's longest pick), `return_after_s` (10 s out of sight), and the
   motor numbers, all guesses until W2: `move_every_s` (2 s), `settle_s` (1.5 s),
   `slow_move_s` (4 s), `dead_zone_pct` (15 % of the picture each way from the middle) and the
   share of each axis's travel one picture spans (`fov_pan_pct` 25, `fov_tilt_pct` 30).
@@ -538,12 +538,24 @@ position."
   differencer, resets the background and keeps no calm frame. The follow reads the newest
   frame once the settle is over, or a still when the stream has none. The pipeline treats a
   following camera as off its watch view, so the zones are paused and a webhook trigger drops
-  as `off_watch_view`; the box's way back (`return_to_watch`) leaves a following camera alone.
-- **Yielding**: the PWA's move route and `camera_move` call `yield_now` before they move (the
-  tool through `build_camera_handlers(on_aim=…)`), which ends the follow at once with no way
-  back; the activity log is read before every follow move as a backstop (a move by anyone but
-  `follow` or `motion` since it began ends it the same way). It starts again only from the
-  watch view.
+  as `off_watch_view`, but not for what the microphone heard (`heard`): a knock or the
+  doorbell during a follow still goes through the zones. The box's way back
+  (`return_to_watch`) leaves a following camera alone.
+- **The package watch while it follows**: each look's detections also go to
+  `PackageWatch.looked` (the same door-view check, door area and `sighted` the pipeline's
+  `_door_seen` uses), since the pipeline doesn't run while a camera follows: a driver first
+  seen out by the street and followed to the door view still opens a visit.
+- **Yielding**: the PWA's move route and `camera_move` call `yield_now` as their move goes out,
+  through `aim(on_send=…)`, so only once `aim` has found the request good (the tool through
+  `build_camera_handlers(on_aim=…)`); it ends the follow at once with no way back. The
+  activity log is read before every follow move and before the way back as a backstop (a
+  move by anyone but `follow` or `motion` since it began ends it the same way). It starts
+  only from the watch view: the follow reads the position first and rests if it is elsewhere.
+- **Failing safe**: a follow that raises anything but a cancel (the yield) tries once, on a
+  fresh connection, to put the camera on its watch view (logged as `follow` `return`); the
+  box's `return_to_watch` sends home at once, whatever `return_after_s` says, a camera whose
+  last move was the follow's and not at the watch view. `CameraFollow.stop()` at shutdown
+  ends each follow and sends its camera home within `STOP_HOME_S` (5 s).
 - **Going back**: lost for `return_after_s`, or `max_follow_s` up: to the watch view, or, with
   a package visit open (`PackageWatch.open_view`), to that visit's door view, where
   `return_to_watch` already waits while the visit is open there. `PackageWatch._last_move`

@@ -38,12 +38,13 @@ from jbrain.cameras.motion_rules import (
     PackageRule,
     WatchRule,
 )
+from jbrain.cameras.packages import PackageWatch
 from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraView
 from jbrain.cameras.watcher import MotionWatcher, _Watched
 from jbrain.db.session import SessionContext
 from tests.unit.fake_cameras import FakeActivity, FakeViews
-from tests.unit.fake_motion import FakeEvents, FakeMotionSettings, FakeZones
+from tests.unit.fake_motion import FakeEvents, FakeMotionSettings, FakePackages, FakeZones
 from tests.unit.fake_thingino import HOME, STEPS_PAN, FakeThingino
 
 CTX = SessionContext(principal_id="owner", principal_kind="owner")
@@ -424,6 +425,141 @@ async def test_an_unreachable_camera_ends_the_follow_and_says_why() -> None:
     assert "motor stuck" in rig.follow.status("porch", RULE).note
 
 
+async def test_a_follow_starts_only_from_the_watch_view_and_rests_if_not() -> None:
+    rig = Rig(Script([_box(90)] * 5))
+    await rig.arm()
+    assert rig.start(_box(90))
+    rig.fake.x = 0
+    await rig.run()
+    assert rig.follow_rows() == [] and rig.fake.x == 0
+    assert not rig.start(_box(90))
+
+
+async def test_the_early_ends_rest_too() -> None:
+    rig = Rig(Script([]))
+    await rig.settings.put(CTX, "porch", DetectionSettings(enabled=True, follow=RULE))
+    assert rig.start(_box(90))  # no watch view saved
+    await rig.run()
+    assert not rig.start(_box(90))
+    views = Rig(Script([]), rule=FollowRule(enabled=True, mode="views"))
+    await views.arm()
+    assert views.start(_box(90))
+    await views.run()
+    assert not views.start(_box(90))
+
+
+async def test_the_way_back_yields_to_a_move_made_since_the_last_turn() -> None:
+    rig = Rig(Script([]))
+
+    class Aimer(Script):
+        async def detect(
+            self, frame: bytes, regions: Sequence[Box] | None = None
+        ) -> list[Detection]:
+            if self.calls == 1:
+                await rig.activity.record(
+                    CTX,
+                    ActivityEntry("porch", "Porch", "move", "jerv", "nudge", to_pan=10, to_tilt=50),
+                )
+            return await super().detect(frame, regions)
+
+    rig.detector = rig.follow._detector = Aimer([None])  # type: ignore[assignment]
+    await rig.arm()
+    assert rig.start(_box(90))
+    await rig.run()
+    assert [e.action for e in rig.follow_rows()] == ["follow_start", "follow"]
+    assert (rig.fake.x, rig.fake.y) != HOME
+    assert "aimed it" in rig.follow.status("porch", RULE).note
+
+
+class Flaky(FakeActivity):
+    """The activity log failing once the follow has made its first turn."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    async def list(self, ctx: SessionContext, **kw: object):  # type: ignore[override]
+        self.reads += 1
+        if self.reads > 1:
+            raise RuntimeError("database down")
+        return await super().list(ctx, **kw)  # type: ignore[arg-type]
+
+
+async def test_a_follow_that_crashes_sends_the_camera_home() -> None:
+    rule = FollowRule(enabled=True, move_every_s=0.5, settle_s=0.3)
+    rig = Rig(Script([_box(90)] * 20), rule=rule)
+    flaky = Flaky()
+    flaky.clock = rig.activity.clock
+    rig.activity = rig.follow._activity = flaky  # type: ignore[assignment]
+    await rig.arm()
+    assert rig.start(_box(90))
+    await rig.run()
+    assert (rig.fake.x, rig.fake.y) == HOME
+    last = rig.follow_rows()[-1]
+    assert last.action == "return" and "the follow failed" in last.detail
+    assert "database down" in rig.follow.status("porch", rule).note
+    assert not rig.follow.following("porch") and not rig.start(_box(90))
+
+
+async def test_stopping_the_box_sends_a_following_camera_home() -> None:
+    rule = FollowRule(enabled=True, move_every_s=0.5, settle_s=0.3)
+    rig = Rig(Script([_box(90)] * 200), rule=rule)
+    await rig.arm()
+    assert rig.start(_box(90))
+    for _ in range(50):
+        await asyncio.sleep(0)
+        if any(e.action == "follow" for e in rig.follow_rows()):
+            break
+    assert (rig.fake.x, rig.fake.y) != HOME
+    await rig.follow.stop()
+    assert (rig.fake.x, rig.fake.y) == HOME
+    assert "the box stopped" in rig.follow_rows()[-1].detail
+
+
+async def test_a_person_followed_to_the_door_view_opens_a_visit() -> None:
+    # Seen first out by the street at the watch view, which is no door view, then followed
+    # to the door: the pipeline doesn't run while it follows, so the follow tells the watch.
+    rule = FollowRule(enabled=True, mode="views")
+    rig = Rig(Script([Box(40, 50, 10, 40), None]), rule=rule)
+    gate = await rig.arm()
+    door = await rig.views.create(CTX, "porch", "Door", 62, 50)
+    zones = FakeZones()
+    step = [[30, 60], [70, 60], [70, 100], [30, 100]]
+    await zones.create(CTX, "porch", door.id, "Step", "watch", step, WatchRule())
+    store = FakePackages(clock=lambda: NOW)
+
+    async def keep(_ctx: SessionContext, _c: CameraConfig, _f: bytes) -> str | None:
+        return "img"
+
+    async def load(_ctx: SessionContext, _id: str) -> bytes | None:
+        return None
+
+    async def cameras(_ctx: SessionContext) -> list[CameraConfig]:
+        return [PORCH]
+
+    rig.follow._packages = PackageWatch(
+        store=store,
+        settings=rig.settings,
+        views=rig.views,
+        zones=zones,
+        activity=rig.activity,
+        cameras=cameras,
+        camera_factory=rig._camera,
+        keep_still=keep,
+        load_still=load,
+        clock=lambda: NOW,
+    )
+    settings = DetectionSettings(
+        enabled=True, follow=rule, packages=PackageRule(enabled=True, view_id=door.id)
+    )
+    await rig.settings.put(CTX, "porch", settings)
+    assert rig.follow.spotted(CTX, PORCH, settings, [Detection("person", 0.9, _box(85))])
+    await rig.run()
+    assert [(r.state, r.view_id) for r in store.rows] == [("visit", door.id)]
+    # It stays at the door view for the visit's after still.
+    assert rig.follow_rows()[-1].view_name == "Door" and gate.id != door.id
+
+
 # --- the pipeline and the watcher around it
 
 
@@ -509,3 +645,36 @@ async def test_the_watcher_arms_for_follow_and_drops_frames_while_it_moves() -> 
     watcher.frame(watched, rgb)
     assert watched.diff._background is None and "porch" in rig.follow._frames
     await rig.follow.stop()
+
+
+async def test_a_knock_while_it_follows_is_still_heard() -> None:
+    rig = PipelineRig(Script([_box(90)] * 30 + [None]))
+    view = await rig.arm()
+    await rig.zones.create(
+        CTX, "porch", view.id, "Door", "watch", GROUND, WatchRule(classes=["person", "knock"])
+    )
+    assert rig.start(_box(90))
+    knock = [Detection("knock", 0.6, None)]
+    heard = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=knock)
+    assert heard is not None and heard.verdict.outcome == "wake"
+    await rig.follow.stop()
+
+
+async def test_a_camera_a_follow_left_away_is_sent_home_at_once() -> None:
+    rig = PipelineRig(Script([]))
+    await rig.arm()
+    await rig.settings.put(
+        CTX, "porch", DetectionSettings(enabled=True, follow=RULE, return_after_s=None)
+    )
+    rig.fake.x = 0
+    await rig.activity.record(
+        CTX, ActivityEntry("porch", "Porch", "move", "follow", "follow", to_pan=0, to_tilt=50)
+    )
+    assert await rig.pipeline._return_one(CTX, PORCH, NOW)
+    assert (rig.fake.x, rig.fake.y) == HOME
+    assert "a follow left it away" in rig.activity.entries[-1].detail
+    # The owner's own move left there waits for the owner's setting, here never.
+    await rig.activity.record(
+        CTX, ActivityEntry("porch", "Porch", "move", "owner", "goto", to_pan=0, to_tilt=50)
+    )
+    assert not await rig.pipeline._return_one(CTX, PORCH, NOW + timedelta(hours=9))
