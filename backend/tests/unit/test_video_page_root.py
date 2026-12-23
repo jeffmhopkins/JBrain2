@@ -162,3 +162,46 @@ def test_a_stray_quote_before_the_root_does_not_hide_it(before: str) -> None:
     root = page_root.find_root(before + "<div data-composition-id='main' data-duration='5'>")
     assert root is not None
     assert (root.attrs["data-composition-id"], root.seconds()) == ("main", 5.0)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '<script>var s="<!--";</script><div data-composition-id="x" data-duration="7">',
+        '<div title="<!--" data-composition-id="x" data-duration="7">',
+        "<!--><div data-composition-id=x data-duration=7>",
+        "<!-- a --!><div data-composition-id=x data-duration=7>",
+        "<!DOCTYPE html><?xml x?><div data-composition-id=x data-duration=7>",
+    ],
+)
+def test_comment_openers_count_only_where_markup_starts(page: str) -> None:
+    assert page_root.declared_seconds(page) == 7.0
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '</p title="<div data-composition-id=hid>"><div data-composition-id=x data-duration=7>',
+        "<template><template></template><div data-composition-id=hid></template>"
+        "<div data-composition-id=x data-duration=7>",
+    ],
+)
+def test_end_tags_and_nested_templates_hide_what_the_browser_hides(page: str) -> None:
+    root = page_root.find_root(page)
+    assert root is not None and root.attrs["data-composition-id"] == "x"
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        '<div data-duration="5"a=1 data-composition-id=x>',
+        '<div a=1 data-duration="5"b=2 data-composition-id=x>',
+        '<div data-composition-id="x"data-duration="5"class="c">',
+        "<my:el data-composition-id=x data-duration=5 a=1>",
+    ],
+)
+def test_the_canonical_rewrite_keeps_every_other_attribute_apart(tag: str) -> None:
+    before = page_root.attrs(tag)
+    after = page_root.canonical_root(tag)
+    assert page_root.attrs(after) == {**before, "data-duration": "5"}
+    assert after.startswith(tag[: tag.index(" ") if " " in tag else 5])

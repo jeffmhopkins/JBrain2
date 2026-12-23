@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 # rescanned the rest of the page from every unclosed opener (16 000 `<!--` took 4.9 s).
 _INERT_OPEN = re.compile(r"<!--|<template\b", re.IGNORECASE)
 _TEMPLATE_CLOSE = re.compile(r"</template\s*>", re.IGNORECASE)
-_TAG_OPEN = re.compile(r"<[A-Za-z]")
+_MARKUP = re.compile(r"<(?:!--|[A-Za-z]|/|!|\?)")
 _TAG_NAME = re.compile(r"[^\s/>]*")
 _GAP = re.compile(r"[\s/]*")
 _ATTR_NAME = re.compile(r"=?[^\s/>=]*")
@@ -100,16 +100,49 @@ def _read_tag(text: str, start: int) -> tuple[str, int, list[Span]] | None:
 
 
 def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
-    """(start, end, attribute spans) of each start tag in `text`, skipping the content of
-    raw-text elements to their end tag."""
-    at = 0
-    while (m := _TAG_OPEN.search(text, at)) is not None:
-        read = _read_tag(text, m.start())
+    """(start, end, attribute spans) of each start tag the browser would build an element
+    from, outside templates. Comments, end tags and `<!…>`/`<?…>` are recognised only where
+    markup can start, so a `<!--` inside a script or a value hides nothing; raw-text content
+    is skipped to its end tag. Foreign content (`<svg><style>`) is read as HTML: close enough
+    for finding a root."""
+    at, depth = 0, 0
+    while (m := _MARKUP.search(text, at)) is not None:
+        start, lead = m.start(), m.group(0)
+        if lead == "<!--":
+            short = next((s for s in ("<!-->", "<!--->") if text.startswith(s, start)), None)
+            if short is not None:
+                at = start + len(short)
+                continue
+            closes = [
+                i for i in (text.find("-->", start + 4), text.find("--!>", start + 4)) if i >= 0
+            ]
+            if not closes:
+                return
+            at = min(closes) + (3 if text.startswith("-->", min(closes)) else 4)
+            continue
+        if lead in ("<!", "<?") or lead == "</" and not text[start + 2 : start + 3].isalpha():
+            shut = text.find(">", start + 2)
+            if shut < 0:
+                return
+            at = shut + 1
+            continue
+        end_tag = lead == "</"
+        read = _read_tag(text, start + 1 if end_tag else start)
         if read is None:
             return
         name, length, spans = read
-        yield m.start(), m.start() + length, spans
-        at = m.start() + length
+        at = start + (1 if end_tag else 0) + length
+        if end_tag:
+            if name == "template" and depth > 0:
+                depth -= 1
+            continue
+        if name == "template":
+            depth += 1
+            continue
+        if name == "plaintext":
+            return
+        if depth == 0:
+            yield start, at, spans
         if name in _RAW_TEXT:
             shut = _RAW_CLOSE[name].search(text, at)
             if shut is None:
@@ -161,7 +194,7 @@ class Root:
 
 
 def find_root(page: str) -> Root | None:
-    for start, end, spans in _tags(visible(page)):
+    for start, end, spans in _tags(page):
         # Read by name, so `data-composition-id-ref` alone is no root.
         if _ROOT_NAME in (found := _attrs_of(spans)):
             return Root(start, end, page[start:end], found, spans)
@@ -197,13 +230,17 @@ def canonical_root(page: str) -> str:
     values = {k: root.attrs[k] for k in _CANONICAL if k in root.attrs}
     if (seconds := root.seconds()) is not None:
         values["data-duration"] = _number(seconds)
+    # Each cut leaves a space, so neighbours written with no gap (`"5"a=1`) stay apart.
     kept, at = [], 0
     for name, start, end, _ in root.spans:
         if name in _CANONICAL:
-            kept.append(root.tag[at:start])
+            follows = root.tag[end : end + 1]
+            kept += [
+                root.tag[at:start],
+                "" if follows in ("", ">", "/") or follows.isspace() else " ",
+            ]
             at = end
     tag = "".join(kept) + root.tag[at:]
-    name_end = re.match(r"<[\w-]+", tag)
-    at = name_end.end() if name_end else 1
+    at = _end(_TAG_NAME, tag, 1)
     written = "".join(f' {k}="{htmlmod.escape(v, quote=True)}"' for k, v in values.items())
     return page[: root.start] + tag[:at] + written + tag[at:] + page[root.end :]
