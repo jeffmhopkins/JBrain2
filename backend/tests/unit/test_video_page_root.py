@@ -5,6 +5,7 @@ canonical rewrite that lets the sidecar's double-quote-only reader agree."""
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -82,42 +83,37 @@ def test_the_canonical_root_is_double_quoted_and_keeps_the_rest() -> None:
     assert page_root.canonical_root("<div>no root</div>") == "<div>no root</div>"
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        "<" + "a" * 2_000_000,
-        "<!--" * 500_000,
-        "<template" * 200_000,
-        "<a" * 1_000_000,
-        '<a "' * 500_000,
-        "<a '" * 500_000,
-        " data-composition-id" * 100_000,
-        "<a data-composition-id-x " * 80_000,
-        "<div " + "x=1 " * 500_000,
-        "<div data-composition-id " + "x='>' " * 150_000 + ">",
-        "<div data-composition-id " + "data-width=1 " * 100_000 + ">",
-    ],
-    ids=[
-        "open-tag",
-        "comments",
-        "templates",
-        "tags",
-        "dquotes",
-        "squotes",
-        "names",
-        "refs",
-        "attrs",
-        "root",
-        "repeats",
-    ],
-)
-def test_a_pathological_page_reads_in_linear_time(page: str) -> None:
+_SHAPES: dict[str, Callable[[int], str]] = {
+    "open-tag": lambda n: "<" + "a" * (2 * n),
+    "comments": lambda n: "<!--" * (n // 2),
+    "templates": lambda n: "<template" * (n // 5),
+    "tags": lambda n: "<a" * n,
+    "dquotes": lambda n: '<a "' * (n // 2),
+    "squotes": lambda n: "<a '" * (n // 2),
+    "names": lambda n: " data-composition-id" * (n // 10),
+    "refs": lambda n: "<a data-composition-id-x " * (n // 12),
+    "attrs": lambda n: "<div " + "x=1 " * (n // 2),
+    "root": lambda n: "<div data-composition-id " + "x='>' " * (n // 7) + ">",
+    "repeats": lambda n: "<div data-composition-id " + "data-width=1 " * (n // 10) + ">",
+}
+
+
+def _seconds(read: Callable[[str], object], page: str) -> float:
+    started = time.perf_counter()
+    read(page)
+    return time.perf_counter() - started
+
+
+@pytest.mark.parametrize("shape", list(_SHAPES))
+def test_a_pathological_page_reads_in_linear_time(shape: str) -> None:
     # Pages run to 2 MB and are read on the api's event loop: a backtracking scan took 4.9 s
-    # over 16 000 openers, so 2 MB of them is held to well under a second.
+    # over 16 000 openers and grew fourfold per doubling. Held to linear growth, judged by
+    # the ratio rather than a wall-clock limit a slow runner would trip.
+    build = _SHAPES[shape]
     for read in (page_root.find_root, page_root.canonical_root):
-        started = time.perf_counter()
-        read(page)
-        assert time.perf_counter() - started < 1.0
+        small, large = _seconds(read, build(250_000)), _seconds(read, build(1_000_000))
+        assert large < 3.0
+        assert large < 8 * small + 0.05
 
 
 def test_a_root_after_a_quote_that_never_closes_is_still_found() -> None:

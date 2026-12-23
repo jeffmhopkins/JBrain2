@@ -25,9 +25,9 @@ _TEMPLATE_CLOSE = re.compile(r"</template\s*>", re.IGNORECASE)
 _MARKUP = re.compile(r"<(?:!--|[A-Za-z]|/|!|\?)")
 _TAG_NAME = re.compile(r"[^\s/>]*")
 _GAP = re.compile(r"[\s/]*")
-_ATTR_NAME = re.compile(r"=?[^\s/>=]*")
-_EQUALS = re.compile(r"\s*=\s*")
-_BARE = re.compile(r"[^\s>]*")
+# One attribute and the gap before it. A quote opens a value only straight after `=`; when
+# that quote never closes, the bare branch takes it and the reader sees the page end there.
+_ATTR_STEP = re.compile(r"""[\s/]*(=?[^\s/>=]*)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?""")
 _ROOT_NAME = "data-composition-id"
 # Elements whose content the browser reads as text up to their own end tag: a `<div` or a
 # stray quote inside a script is not markup, so it can neither be the root nor hide it.
@@ -70,33 +70,22 @@ def _read_tag(text: str, start: int) -> tuple[str, int, list[Span]] | None:
     taking the gap before it. Read as the browser's tokenizer reads it: a quote opens a value
     only after `=`, and a value left open runs to the end of the page (None), so nothing here
     searches the same text twice."""
-    n = len(text)
     name_end = _end(_TAG_NAME, text, start + 1)
     spans: list[Span] = []
     i = name_end
-    while True:
-        gap = i
-        i = _end(_GAP, text, i)
-        if i >= n:
+    while (m := _ATTR_STEP.match(text, i)) is not None and m.group(1):
+        raw = m.group(2) or ""
+        if raw[:1] in ("'", '"') and (len(raw) < 2 or raw[-1] != raw[0]):
+            # The quoted branch failed, so this quote never closes: the page ends inside it.
             return None
-        if text[i] == ">":
-            return text[start + 1 : name_end].lower(), i + 1 - start, spans
-        name_at = i
-        i = _end(_ATTR_NAME, text, i)
-        name = text[name_at:i].lower()
-        value = ""
-        if (eq := _EQUALS.match(text, i)) is not None:
-            i = eq.end()
-            if i < n and text[i] in "\"'":
-                close = text.find(text[i], i + 1)
-                if close < 0:
-                    return None
-                value, i = text[i + 1 : close], close + 1
-            else:
-                bare_end = _end(_BARE, text, i)
-                # Unquoted, as in `data-width=1920/>`, the slash closes the tag.
-                value, i = text[i:bare_end].rstrip("/"), bare_end
-        spans.append((name, gap - start, i - start, htmlmod.unescape(value)))
+        # Unquoted, as in `data-width=1920/>`, the slash closes the tag.
+        value = raw[1:-1] if raw[:1] in ("'", '"') else raw.rstrip("/")
+        spans.append((m.group(1).lower(), i - start, m.end() - start, htmlmod.unescape(value)))
+        i = m.end()
+    i = _end(_GAP, text, i)
+    if i >= len(text):
+        return None
+    return text[start + 1 : name_end].lower(), i + 1 - start, spans
 
 
 def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
