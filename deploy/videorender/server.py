@@ -69,6 +69,7 @@ CHECK_ARGS = [
 # The runtime findings `check` raises because of the page itself; the rest of its errors are
 # its own stops, not the page's (`lint_report`).
 PAGE_RUNTIME_ERRORS = frozenset({"page_error"})
+JBFX_ISSUE = "JBFX issue: "
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
 # The page declares its own length, so the sidecar bounds it: a page saying ten hours would
@@ -983,6 +984,15 @@ def lint_report(lint_out: str, check_out: str) -> dict[str, object]:
         if isinstance(f, dict) and f.get("code") in PAGE_RUNTIME_ERRORS
     ]
     findings.extend(thrown)
+    # jb-fx.js says what it could not do (an unknown option or name, a lost WebGL context) as
+    # "JBFX issue: ..." console warnings; they come back apart, as the page's own warnings.
+    report["jbfx_issues"] = [
+        f["message"].removeprefix(JBFX_ISSUE).split(" (repeated ")[0]
+        for f in (listed if isinstance(listed, list) else [])
+        if isinstance(f, dict)
+        and f.get("code") == "console_warning"
+        and str(f.get("message", "")).startswith(JBFX_ISSUE)
+    ]
     if thrown:
         report["ok"] = False
         report["errorCount"] = int(report.get("errorCount") or 0) + len(thrown)

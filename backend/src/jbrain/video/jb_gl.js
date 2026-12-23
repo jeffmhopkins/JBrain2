@@ -162,7 +162,7 @@
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
         ok = false;
         var log = gl.getShaderInfoLog(sh);
-        if (root.console) root.console.warn("[JBFX] shader " + key + ": " + log);
+        U.warn("shader " + key + " does not compile, so it is skipped: " + String(log).slice(0, 120));
       }
       gl.attachShader(p, sh);
     });
@@ -311,6 +311,24 @@
     return [Number(v)];
   }
 
+  // A cut's params by its uniforms' names and types: one it has no uniform for, or a colour it
+  // cannot read ("orange"), was dropped and the cut drew with its default.
+  function checkParams(key, params) {
+    var types = GLT[key].types, kept = {};
+    for (var k in params || {}) {
+      var bad = types[k] && numbers(params[k]).some(function (x) { return x !== x; });
+      if (types[k] && !bad) kept[k] = params[k];
+      else if (bad) {
+        U.warn("gl:" + key + ": param " + k + " " + JSON.stringify(params[k]) +
+          " is not a number, #hex, rgb() or [r, g, b] in 0-1; used the default");
+      } else {
+        U.warn("gl:" + key + ": unknown param \"" + k + "\"" + U.near(k, Object.keys(types)) +
+          ", ignored");
+      }
+    }
+    return kept;
+  }
+
   function uniforms(gl, prog, types, params) {
     for (var k in types) {
       var at = loc(prog, k), v = params[k], ty = types[k];
@@ -425,8 +443,15 @@
   // `pair` is the two shots the cut joins, `shots` every shot on the host (for stacking).
   function prepare(name, params, host, pair, shots) {
     var key = lookup(GLT, name);
+    if (!key) U.warn("unknown gl cut \"" + name + "\", playing a crossfade" + U.near(
+      String(name).replace(/^gl:/i, ""), Object.keys(GLT)));
+    else params = checkParams(key, params);
     // A shot with no picture would leave the canvas empty: a crossfade suits it better.
-    if (!key || !host || !pair.every(drawable)) return null;
+    if (!key || !host) return null;
+    if (!pair.every(drawable)) {
+      U.warn("gl:" + key + " needs an img, video or canvas in both shots; played a crossfade");
+      return null;
+    }
     var sf = surface(host, shots);
     if (!sf || lost()) return null;
     stack(sf, shots);
@@ -647,7 +672,10 @@
       ? Array.prototype.slice.call(list) : [list]).map(function (x) {
       return x && x.el ? x.el : U.el(x);
     }).filter(Boolean);
-    if (!def) return false;
+    if (!def) {
+      U.warn("unknown look \"" + name + "\", none drawn" + U.near(name, Object.keys(LOOKS)));
+      return false;
+    }
     var src = LOOK_HEAD + LOOK_LIB + def[1].join("\n") + LOOK_MAIN, ok = false;
     els.forEach(function (e, i) {
       var p = pictureOf(e);
@@ -674,7 +702,7 @@
       sf.look = what;
       return true;
     }
-    U.warn(what + " skipped on a shot that already has " + sf.look + ": one look per shot");
+    U.warn(what + " skipped: the shot already has " + sf.look + ", and a shot takes one look");
     return false;
   }
 
@@ -773,7 +801,10 @@
     var list = typeof target === "string" ? root.document.querySelectorAll(target) : target;
     var items = list && typeof list.length === "number" && !list.tagName
       ? Array.prototype.slice.call(list) : [list];
-    if (!move) return false;
+    if (!move) {
+      U.warn("unknown move \"" + name + "\", none made" + U.near(name, Object.keys(MOVES)));
+      return false;
+    }
     // Overscale so the largest shift of any layer never reaches past the picture's edge: the
     // whole path's largest, so the zoom does not breathe as the camera moves.
     var reach = 0;
@@ -889,10 +920,10 @@
   };
 
   FX._gl = { prepare: prepare, runCuts: runCuts };
-  FX.glCut = glCut;
-  FX.shaderLook = shaderLook;
+  FX.glCut = U.checked("glCut", glCut);
+  FX.shaderLook = U.checked("shaderLook", shaderLook);
   FX.shaderLooks = Object.keys(LOOKS);
-  FX.depthParallax = depthParallax;
+  FX.depthParallax = U.checked("depthParallax", depthParallax);
   FX.depthMoves = Object.keys(MOVES);
   // Name -> rough ms per 1080p frame on SwiftShader, for choosing and for check_video.
   FX.glTransitions = Object.keys(GLT).reduce(function (m, k) {

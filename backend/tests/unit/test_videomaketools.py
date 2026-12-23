@@ -15,6 +15,7 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -38,6 +39,7 @@ from jbrain.agent.videomaketools import (
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
 from jbrain.video import render
+from jbrain.video.audio_data import jb_fx_reference
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -127,6 +129,7 @@ class Sidecar(FakeSidecar):
     """The render API plus /lint and /snapshots, scripted."""
 
     findings: list[dict[str, Any]] = field(default_factory=list)
+    jbfx_issues: list[str] = field(default_factory=list)
     lint_status: int = 200
     snapshot_calls: list[str] = field(default_factory=list)
     snapshot_spare: list[str | None] = field(default_factory=list)
@@ -135,7 +138,8 @@ class Sidecar(FakeSidecar):
         if request.url.path == "/lint":
             if self.lint_status != 200:
                 return httpx.Response(self.lint_status, json={"detail": "lint broke"})
-            return httpx.Response(200, json={"ok": True, "findings": self.findings})
+            report = {"ok": True, "findings": self.findings, "jbfx_issues": self.jbfx_issues}
+            return httpx.Response(200, json=report)
         if request.url.path == "/snapshots":
             at = request.url.params["at"]
             self.snapshot_calls.append(at)
@@ -713,6 +717,53 @@ async def test_lint_errors_are_listed_and_hold_back_the_stills() -> None:
     assert "- warning font: unknown font" in out
     assert rig.sidecar.snapshot_calls == []
     assert isinstance(out, ToolOutput) and out.result_brief == "1 errors"
+
+
+async def test_jbfx_issues_are_listed_beside_the_lint_and_keep_the_stills() -> None:
+    rig = _rig()
+    rig.sidecar.jbfx_issues = [
+        'titleCard: unknown option "durration" (did you mean "dur"?), ignored',
+        'grade: unknown look "teal_orange", used "warm" (did you mean "teal-orange"?)',
+    ]
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "Lint is clean." in out
+    assert (
+        "JBFX issues (each fell back to what it names; fix the page, and see"
+        " check_video reference=true for every helper's options):\n"
+        '- titleCard: unknown option "durration" (did you mean "dur"?), ignored\n'
+        '- grade: unknown look "teal_orange"'
+    ) in out
+    # A fallback is not a lint error: the stills are still taken and make_video offered.
+    assert len(rig.sidecar.snapshot_calls) == 1 and "Next: make_video" in out
+    assert (
+        isinstance(out, ToolOutput) and out.result_brief == "lint clean · 2 JBFX issues · 4 stills"
+    )
+
+
+async def test_the_jbfx_reference_is_answered_on_request_and_stores_nothing() -> None:
+    rig = _rig()
+    out = await rig.call("check_video", {"reference": True})
+    assert isinstance(out, ToolOutput) and out.result_brief == "JBFX reference"
+    assert "slides(tl, shots" in out and "LightningFlash" in out and "JBFX.drawLoop" in out
+    assert rig.drafts.rows == {} and rig.sidecar.snapshot_calls == []
+    mixed = await rig.call("check_video", {"reference": True, "html": PAGE})
+    assert "reference goes alone" in mixed and rig.drafts.rows == {}
+
+
+def test_the_reference_names_every_helper_the_library_checks() -> None:
+    js = (Path(videomaketools.__file__).parents[1] / "video" / "jb_fx.js").read_text()
+    table = js[js.index("var KEYS = {") : js.index("};", js.index("var KEYS = {"))]
+    helpers = re.findall(r"^\s+(\w+): ", table, re.M)
+    assert len(helpers) > 40
+    reference = jb_fx_reference()
+    assert [h for h in helpers if h not in reference] == []
+
+
+def test_check_video_tool_text_stays_small() -> None:
+    # The JBFX catalogue moved to `reference=true` (2026-12-23): the tool text rides on every
+    # turn of every chat, so it holds the page rules and the helper names only.
+    tool = Path(videomaketools.__file__).parent / "tools" / "check_video.tool"
+    assert len(tool.read_bytes()) < 7_000
 
 
 async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:

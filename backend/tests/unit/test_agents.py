@@ -852,8 +852,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v120",
-            "d2fefbbe4775dc7afd9e9980e4a4f3f5e5fbba8dfbf9b6c1ab27c5b2cc6ed0ec",
+            "agent-jerv-v121",
+            "0a88e89c266ef76740df5c75a7da6e527f1e3f1436879d6b139713ef8ae4f084",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -865,8 +865,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
-            "agent-builder-v9",
-            "47996f6ce4ae35cc42a89d9b4e232944c4ddfe2ea10e2f2ffad037b575e5e0f3",
+            "agent-builder-v10",
+            "fe4b64412c468c880f8e794d96b7130d910bdcd8792314c193290fce04daf5c2",
         ),
         "intake": (
             "agent-intake-v2",

@@ -92,6 +92,10 @@ elif cmd == "check":
             "code": "page_error", "severity": "error", "message": "SyntaxError: '#cd1.5'",
             "sourceFile": str(project / "index.html"),
         })
+    if "FXISSUE" in page:
+        runtime.append({"code": "console_warning", "severity": "warning",
+                        "message": 'JBFX issue: grade: unknown look "teal" (repeated 3 times)'})
+        runtime.append({"code": "console_warning", "severity": "warning", "message": "other"})
     print("Checking...")
     print(json.dumps({
         "ok": False,
@@ -693,6 +697,13 @@ def test_a_check_that_hangs_times_out_and_frees_its_slot(
     assert client.post("/lint", content=_project("CHECKSTALL")).status_code == 504
     assert server._one_shots == 0
     assert client.post("/lint", content=_project()).status_code == 200
+
+
+def test_jbfx_issues_come_back_apart_from_the_findings(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("FXISSUE")).json()
+    assert report["jbfx_issues"] == ['grade: unknown look "teal"']
+    assert report["ok"] is True and [f["code"] for f in report["findings"]] == ["w"]
+    assert client.post("/lint", content=_project()).json()["jbfx_issues"] == []
 
 
 def test_a_check_that_fails_whole_leaves_lints_report(client: TestClient) -> None:
