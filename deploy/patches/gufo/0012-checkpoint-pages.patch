@@ -15,15 +15,15 @@ frees next to nothing. When the backing is short by more than one checkpoint hol
 alone, the deepest of them now stays, so a cancelled reply re-reads only the rows
 past it.
 ---
- .../qwen4exp_engine/continuation_layout.cpp   | 18 ++++++-
- src/runtime/cache/retention.cpp               | 18 ++++++-
+ .../qwen4exp_engine/continuation_layout.cpp   | 18 +++++-
+ src/runtime/cache/retention.cpp               | 18 +++++-
  src/runtime/cache/retention.hpp               |  4 ++
- src/runtime/hip/component_cache_resources.cpp |  3 ++
+ src/runtime/hip/component_cache_resources.cpp |  3 +
  src/serving/text/component_text_cache.cpp     | 26 ++++++++-
  .../qwen4exp/continuation_layout_test.cpp     | 26 +++++++++
- tests/runtime/cache/retention_test.cpp        | 18 +++++++
- .../text/component_text_cache_test.cpp        | 54 +++++++++++++++++++
- 8 files changed, 164 insertions(+), 3 deletions(-)
+ tests/runtime/cache/retention_test.cpp        | 18 ++++++
+ .../component_text_cache_assignment_test.cpp  | 56 +++++++++++++++++++
+ 8 files changed, 166 insertions(+), 3 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
 index 4a3c0ed6..a548560c 100644
@@ -55,7 +55,7 @@ index 4a3c0ed6..a548560c 100644
    if (budget <= header)
      return {};
 diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
-index 72842638..a1116aad 100644
+index ddef0634..40f05162 100644
 --- a/src/runtime/cache/retention.cpp
 +++ b/src/runtime/cache/retention.cpp
 @@ -554,7 +554,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
@@ -92,10 +92,10 @@ index 72842638..a1116aad 100644
    // preserve_source protects byte admission while capture is incomplete. At
    // full-record publication, advance a redundant source before another
 diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
-index 4c7591d6..2101ac21 100644
+index edb765e8..e57ee41e 100644
 --- a/src/runtime/cache/retention.hpp
 +++ b/src/runtime/cache/retention.hpp
-@@ -131,6 +131,10 @@ struct RetentionRequest {
+@@ -133,6 +133,10 @@ struct RetentionRequest {
    // retained one stands in for, or a generated copy never restored, never a
    // conversation's last prompt boundary.
    bool covered_only{false};
@@ -107,10 +107,10 @@ index 4c7591d6..2101ac21 100644
  // Caller serializes policy, index and history operations. Ledger and index
  // outlive this object; sink, if present, does too. Callbacks/sinks cannot
 diff --git a/src/runtime/hip/component_cache_resources.cpp b/src/runtime/hip/component_cache_resources.cpp
-index 1458fd92..3ba63208 100644
+index 2f8b428b..42e57547 100644
 --- a/src/runtime/hip/component_cache_resources.cpp
 +++ b/src/runtime/hip/component_cache_resources.cpp
-@@ -149,7 +149,10 @@ CreateHipComponentCacheResources(std::unique_ptr<cache::Adapter> adapter,
+@@ -160,7 +160,10 @@ CreateHipComponentCacheResources(std::unique_ptr<cache::Adapter> adapter,
      // Commit segments from state pages that sessions can borrow back, when
      // the state backend can lend them. The pages are device heap pages, so
      // the heap reserve applies from the first segment.
@@ -122,10 +122,10 @@ index 1458fd92..3ba63208 100644
        limited->charged = true;
      const bool lends = lendable != nullptr;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index 6319c5e0..cf3007a1 100644
+index bdd7a6ae..160dac0c 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
-@@ -3643,7 +3643,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3650,7 +3650,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
    auto positions =
        cache.resources->adapter->Positions(request.slot.Execution());
    const auto bytes = request.entry->history->NewPayloadBytes(positions);
@@ -134,7 +134,7 @@ index 6319c5e0..cf3007a1 100644
    // Logs why the capture was refused and returns the exception to throw.
    // `requested` is what `site` asked for: the payload for RAM, the metadata
    // or staged bytes for the disk-only path.
-@@ -3688,7 +3688,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3695,7 +3695,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
        throw;
      }
    }
@@ -242,11 +242,11 @@ index 1d481617..829a42cc 100644
 +  LargeCaptureKeepsItsDeepestPrefix();
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
-diff --git a/tests/serving/text/component_text_cache_test.cpp b/tests/serving/text/component_text_cache_test.cpp
-index 8ce41c0f..e55949c7 100644
---- a/tests/serving/text/component_text_cache_test.cpp
-+++ b/tests/serving/text/component_text_cache_test.cpp
-@@ -2044,6 +2044,58 @@ void DeclinedDiskCaptureTakesOnlyCoveredCheckpoints() {
+diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
+index 78ab413b..505c6334 100644
+--- a/tests/serving/text/component_text_cache_assignment_test.cpp
++++ b/tests/serving/text/component_text_cache_assignment_test.cpp
+@@ -1097,6 +1097,62 @@ TEST_CASE("DeclinedDiskCaptureTakesOnlyCoveredCheckpoints") {
      next->Invalidate();
    }
  }
@@ -302,15 +302,10 @@ index 8ce41c0f..e55949c7 100644
 +  chat.push_back(9);
 +  assert(prompt(chat) == 72);
 +}
- void DeclinedRequestsLeaveRamCheckpointsAlone() {
++TEST_CASE("OversizedCaptureKeepsTheConversationsCheckpoint") {
++  for (const bool limited : {false, true})
++    OversizedCaptureKeepsTheConversationsCheckpoint(limited);
++}
+ TEST_CASE("DeclinedRequestsLeaveRamCheckpointsAlone") {
    // A request with `keep_ram` false retains nothing in RAM, so however many
    // run, a conversation's checkpoint outlives them and serves the message
-@@ -8853,6 +8905,8 @@ int main() {
-   ColdAssignmentKeepsLiveFrontiers();
-   ColdAssignmentTakesSacrificialSessionsFirst();
-   DeclinedRequestsLeaveRamCheckpointsAlone();
-+  OversizedCaptureKeepsTheConversationsCheckpoint(false);
-+  OversizedCaptureKeepsTheConversationsCheckpoint(true);
-   DeclinedDiskCaptureTakesOnlyCoveredCheckpoints();
-   ColdSideRequestsKeepPreservedDeepFrontier();
-   ReuseAndBranches();

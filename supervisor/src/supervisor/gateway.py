@@ -76,10 +76,11 @@ IMAGE_PROVISION_COMMAND = (
 )
 
 
-# One opt-in model installed or removed by id (YUE2_MUSIC_PLAN Y0), the per-model
-# Download and Remove in Settings. No ComfyUI recreate: an opt-in model is not
-# ComfyUI's. The ids are shape-checked at the HTTP layer and shell-quoted here, and the
-# sync ignores an id its catalog does not know and refuses to remove a recommended one.
+# Models installed or removed by id, the per-model Download and Remove in Settings
+# (any model, owner 2026-12-22). No ComfyUI recreate: the api checks a model's files
+# before every render, so one added or removed takes effect on the next. The ids are
+# shape-checked at the HTTP layer and shell-quoted here, and the sync ignores an id its
+# catalog does not know.
 def image_models_target(ids: list[str] | None, *, remove: bool) -> str:
     """The image-provision run's target label: empty for the whole set."""
     if not ids:

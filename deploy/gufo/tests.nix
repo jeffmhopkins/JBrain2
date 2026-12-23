@@ -29,6 +29,8 @@ let
     "component_text_cache_test"
     # Which checkpoint goes when the cache is full, which patch 0012 changes.
     "cache_retention_test"
+    # How the API reads the cache fields patches 0010 and 0011 add.
+    "openai_chat_test"
   ];
 in
 checked.overrideAttrs (old: {
@@ -47,13 +49,18 @@ checked.overrideAttrs (old: {
   installPhase = ''
     runHook preInstall
     mkdir -p $out
-    ctest --output-on-failure -j"$NIX_BUILD_CORES" \
+    ctest --output-on-failure -j"$NIX_BUILD_CORES" --no-tests=error \
       -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
     test "''${PIPESTATUS[0]}" -eq 0
-    ctest --output-on-failure \
-      -R '^(text_model_runner_test|chat_request_test|component_text_cache_test|cache_retention_test|generation_parse_.*_test)$' 2>&1 \
-      | tee $out/ctest-text-model-runner.log
-    test "''${PIPESTATUS[0]}" -eq 0
+    # A suite is one CTest test, or one `<suite>.<case>` for each case once upstream moves it
+    # to doctest. One run per suite, so a suite that is renamed away fails here instead of
+    # matching nothing.
+    for suite in text_model_runner_test chat_request_test component_text_cache_test \
+      cache_retention_test openai_chat_test 'generation_parse_.*_test'; do
+      ctest --output-on-failure -j"$NIX_BUILD_CORES" --no-tests=error -R "^$suite(\..*)?$" 2>&1 \
+        | tee -a $out/ctest-text-model-runner.log
+      test "''${PIPESTATUS[0]}" -eq 0
+    done
     runHook postInstall
   '';
   doCheck = false;

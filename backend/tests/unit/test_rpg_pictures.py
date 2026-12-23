@@ -60,6 +60,14 @@ class FakeRender:
             return self.hd_installed
         return self.installed_ if model_id == GEN_MODEL else self.edit_installed
 
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        # As the core: a named model that is on but not here is refused, not swapped.
+        if kind == "edit":
+            return EDIT_MODEL if self.edit_installed and model in (None, EDIT_MODEL) else None
+        if model is not None:
+            return model if self.installed(model) else None
+        return next((m for m in (GEN_MODEL, GEN_HD_MODEL) if self.installed(m)), None)
+
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
         self.edits.append(kw)
         if self.error is not None:
@@ -338,6 +346,12 @@ async def test_a_failed_render_says_why_on_the_picture(error: BaseException, rea
     await drain(p)
     assert store.rows[number]["status"] == "failed"
     assert store.rows[number]["reason"].startswith(reason) and blobs.kept == {}
+
+
+async def test_a_box_with_only_the_hd_klein_still_paints() -> None:
+    """The owner removed the 4B: pictures go on with the 9B rather than switching off."""
+    p = painter(FakeRender(installed_=False, hd_installed=True), FakeStore(), FakeBlobs())
+    assert p.available()
 
 
 async def test_no_model_or_no_render_core_refuses_and_the_gm_skips() -> None:
@@ -724,7 +738,7 @@ async def test_a_pack_s_art_paints_once_on_the_hd_model_and_repaints_what_change
     p = painter(render, store, FakeBlobs(), art=art)
     await p.load_art(CTX, STATION)
     await p._art_task  # type: ignore[misc]
-    assert [a["model"] for a in render.asked] == [GEN_HD_MODEL] * 3
+    assert [a.get("model") for a in render.asked] == [GEN_HD_MODEL] * 3
     rows = await store.pack_art(CTX, "station")
     assert {r.status for r in rows} == {"ready"} and len(art.kept) == 3
     # The same art again is not synced or painted again in this process.
@@ -754,7 +768,8 @@ async def test_pack_art_waits_for_the_model_and_keeps_a_failure() -> None:
     render.error = NoRoomError("No room beside the model.")
     await p.load_art(CTX, STATION)
     await p._art_task  # type: ignore[misc]
-    assert {a["model"] for a in render.asked} == {GEN_MODEL} and len(render.asked) == 3
+    # Blank is the standard klein, or the HD when the owner switched it off or removed it.
+    assert {a.get("model") for a in render.asked} == {None} and len(render.asked) == 3
     failed = list(store.art.values())
     assert {r.status for r in failed} == {"failed"} and failed[0].reason
     assert art.kept == {}
@@ -772,7 +787,7 @@ async def test_the_hd_model_without_room_falls_back_to_the_standard_one() -> Non
     @dataclass
     class Crowded(FakeRender):
         async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
-            if kw["model"] == GEN_HD_MODEL:
+            if kw.get("model") == GEN_HD_MODEL:
                 self.asked.append(kw)
                 raise NoRoomError("No room for the 9B.")
             return await super().render_generate(**kw)
@@ -781,7 +796,7 @@ async def test_the_hd_model_without_room_falls_back_to_the_standard_one() -> Non
     p = painter(render, store, FakeBlobs(), art=FakeBlobs())
     await p.load_art(CTX, packed(mood=(ArtPiece("feel", "Cold."),)))
     await p._art_task  # type: ignore[misc]
-    assert [a["model"] for a in render.asked] == [GEN_HD_MODEL, GEN_MODEL]
+    assert [a.get("model") for a in render.asked] == [GEN_HD_MODEL, None]
     assert {r.status for r in store.art.values()} == {"ready"}
 
 
