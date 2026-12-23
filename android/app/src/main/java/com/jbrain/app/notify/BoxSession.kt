@@ -14,6 +14,11 @@ class BoxSession(private val link: BoxSend) {
 
     fun cookie(held: (Closeable) -> Unit = {}): String = cookie ?: signIn(held)
 
+    /** Unpaired: the next pairing signs in afresh. */
+    fun clear() {
+        cookie = null
+    }
+
     /** The box said 401: the next [cookie] signs in again. */
     fun lapsed(seen: String) {
         if (cookie == seen) cookie = null

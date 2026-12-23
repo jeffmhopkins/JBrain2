@@ -7,9 +7,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.edit
 import com.jbrain.app.App
-import com.jbrain.app.MainActivity
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.Channels
+import com.jbrain.app.notify.Opened
+import com.jbrain.app.notify.Tapped
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.Executors
@@ -76,9 +77,9 @@ class Alarms private constructor(private val context: Context) {
             val show = PendingIntent.getActivity(
                 context,
                 0,
-                Intent(context, MainActivity::class.java)
+                Intent(context, Opened::class.java)
                     .setAction(Channels.ACTION_OPEN)
-                    .putExtra(Channels.EXTRA_OPEN, "screen:alarms"),
+                    .putExtra(Channels.EXTRA_OPEN, Tapped.ALARMS),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             // One alarm the system refuses must not leave every one after it unarmed.
@@ -91,6 +92,8 @@ class Alarms private constructor(private val context: Context) {
         runCatching { Timers.show(context, book.all().filter { it.timer && book.next(it.id, now) != null }, now) }
         // Due while the phone was off or asleep past it: a little late still rings; later is a miss.
         for (late in book.late(now)) {
+            // Ringing now, or waiting its turn behind another: it is being rung, not missed.
+            if (RingService.busy(late.alarm.id)) continue
             if (book.missed(late, now, LATE)) {
                 book.rang(late.alarm.id, late.due)
                 book.tell(late.alarm.id, MISSED, now)
@@ -108,6 +111,17 @@ class Alarms private constructor(private val context: Context) {
         if (event == SNOOZED) book.get(id)?.let { book.snooze(id, Instant.now() + Duration.ofMinutes(it.snoozeMin.toLong())) }
         arm()
         work.execute { runCatching(::flush) }
+    }
+
+    /** The phone no longer belongs to that box: nothing of its alarms stays armed, shown or kept. */
+    @Synchronized
+    fun forget() {
+        val armed = prefs().getStringSet(ARMED, emptySet()).orEmpty() + book.all().map { it.id }
+        armed.forEach { runCatching { manager.cancel(ring(it, 0)) } }
+        prefs().edit { remove(ARMED) }
+        book.reset("")
+        RingService.send(context, RingService.STOP)
+        Channels.clearAll(context)
     }
 
     fun cancelTimer(id: String) {

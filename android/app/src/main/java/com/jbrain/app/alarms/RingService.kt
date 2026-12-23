@@ -53,9 +53,11 @@ class RingService : Service() {
             RING -> {
                 // Promised to the system by startForegroundService, whatever turns out to be due.
                 foreground()
+                Waking.release()
                 val id = intent.getStringExtra(RingReceiver.EXTRA_ID)
                 val at = intent.getLongExtra(RingReceiver.EXTRA_AT, System.currentTimeMillis())
                 if (id != null && current?.id != id && queue.none { it.first == id }) queue.addLast(id to at)
+                queued = queue.map { it.first }.toSet()
                 if (current == null) next() else foreground()
             }
             STOP -> end(Alarms.STOPPED)
@@ -69,6 +71,8 @@ class RingService : Service() {
     override fun onDestroy() {
         silence()
         current = null
+        queued = emptySet()
+        Waking.release()
         super.onDestroy()
     }
 
@@ -76,8 +80,10 @@ class RingService : Service() {
         val alarms = Alarms.of(this)
         while (queue.isNotEmpty()) {
             val (id, at) = queue.removeFirst()
-            // Switched off or deleted since it was armed: the system's call is stale.
+            queued = queue.map { it.first }.toSet()
+            // Switched off or deleted since it was armed, or this ring already rang: stale.
             val alarm = alarms.book.get(id)?.takeIf { it.enabled } ?: continue
+            if (alarms.book.done(id, Instant.ofEpochMilli(at))) continue
             current = Ringing(id, at, System.currentTimeMillis())
             val last = noteId
             noteId = if (noteId >= RING_NOTE + 99) RING_NOTE + 1 else noteId + 1
@@ -256,7 +262,31 @@ class RingService : Service() {
         @Volatile var current: Ringing? = null
             private set
 
+        @Volatile private var queued: Set<String> = emptySet()
+
+        /** Ringing now, or waiting behind the one that is. */
+        fun busy(id: String) = current?.id == id || id in queued
+
+        /** Holds the CPU from the system's alarm call to the service's start: the call keeps it
+         * awake only while the receiver runs, and in Doze the start could wait for the next wake. */
+        private object Waking {
+            private var lock: PowerManager.WakeLock? = null
+
+            @Synchronized fun hold(context: Context) {
+                val held = lock ?: context.getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jbrain:ring-start")
+                    .apply { setReferenceCounted(false) }
+                    .also { lock = it }
+                held.acquire(30_000)
+            }
+
+            @Synchronized fun release() {
+                lock?.takeIf { it.isHeld }?.release()
+            }
+        }
+
         fun ring(context: Context, id: String, at: Long) {
+            Waking.hold(context)
             context.startForegroundService(
                 Intent(context, RingService::class.java).setAction(RING)
                     .putExtra(RingReceiver.EXTRA_ID, id).putExtra(RingReceiver.EXTRA_AT, at),

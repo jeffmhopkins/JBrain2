@@ -69,6 +69,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Every tap of the app's own lands here first: not exported, so no other app can steer
+             the app to a chat or screen (notify/Opened.kt). -->
+        <activity
+            android:name=".notify.Opened"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <activity
             android:name=".alarms.RingActivity"
             android:directBootAware="true"

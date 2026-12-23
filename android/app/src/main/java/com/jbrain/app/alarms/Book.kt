@@ -39,6 +39,10 @@ class Book(private val load: () -> String?, private val save: (String) -> Unit) 
 
     @Synchronized fun snoozedUntil(id: String): Instant? = snoozed[id]
 
+    /** Whether the ring due at [at] already began (or was reported missed): a second call for
+     * it, a stale broadcast or a late ring queued behind another, must not ring it again. */
+    @Synchronized fun done(id: String, at: Instant): Boolean = handled[id]?.let { it >= at } ?: false
+
     /** Forget everything: a new pairing, or a box that was restored behind what the phone holds. */
     @Synchronized fun reset(owner: String) {
         this.owner = owner
@@ -64,7 +68,7 @@ class Book(private val load: () -> String?, private val save: (String) -> Unit) 
             }
             // A new time, or switched back on, is a new promise: what rang and any snooze are past.
             val renewed = old != null && (
-                old.minute != row.minute || old.days != row.days || old.ringAt != row.ringAt ||
+                old.minute != row.minute || old.days != row.days || old.zone != row.zone || old.ringAt != row.ringAt ||
                     old.fireAt != row.fireAt || (!old.enabled && row.enabled)
                 )
             if (renewed) handled.remove(row.id)

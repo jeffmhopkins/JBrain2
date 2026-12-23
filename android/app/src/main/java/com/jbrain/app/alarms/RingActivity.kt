@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -20,7 +21,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import com.jbrain.app.MainActivity
 import com.jbrain.app.R
-import com.jbrain.app.notify.Channels
+import com.jbrain.app.notify.Tapped
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,9 +63,23 @@ class RingActivity : ComponentActivity() {
     }
 
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow()
+    }
+
+    /** One screen for every ring in turn: the next one queued arrives here, not as a new one. */
+    private fun follow() {
+        val now = RingService.current ?: return finish()
+        if (now != shown) {
+            shown = now
+            setContentView(screen(now))
+        }
+    }
+
     private fun update() {
+        follow()
         val ringing = shown ?: return
-        if (RingService.current?.id != ringing.id) return finish()
         val alarm = Alarms.of(this).book.get(ringing.id)
         val gone = (System.currentTimeMillis() - ringing.since) / 1000
         // A timer counts from when it ended, which a late ring (the phone was off) is past.
@@ -95,7 +110,9 @@ class RingActivity : ComponentActivity() {
         val day = if (timer) getString(R.string.times_up) else SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date(ringing.at))
         root.addView(text(day, 16f, R.color.text_2), below(4))
         root.addView(text(alarm?.label?.ifEmpty { null } ?: getString(if (timer) R.string.timer else R.string.alarm), 30f, R.color.text), below(12))
-        alarm?.sessionId?.let { session ->
+        // Before the first unlock after a restart the app itself can't open: no chat to offer.
+        val unlocked = getSystemService(UserManager::class.java).isUserUnlocked
+        alarm?.sessionId?.takeIf { unlocked }?.let { session ->
             root.addView(
                 text(getString(R.string.open_chat), 15f, R.color.steel).apply {
                     background = shape(R.color.steel_tint, 20)
@@ -168,15 +185,21 @@ class RingActivity : ComponentActivity() {
 
     private fun openChat(session: String) {
         RingService.send(this, RingService.STOP)
-        // The chat is behind the lock: ask for the unlock, then open it.
-        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, null)
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .setAction(Channels.ACTION_OPEN)
-                .putExtra(Channels.EXTRA_OPEN, "chat:$session")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Tapped.hold("chat:$session")
+        // The chat is behind the lock: open it once the owner unlocks, not before.
+        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    startActivity(Intent(this@RingActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    finish()
+                }
+
+                override fun onDismissCancelled() = finish()
+
+                override fun onDismissError() = finish()
+            },
         )
-        finish()
     }
 
     private fun text(value: String, size: Float, color: Int) = TextView(this).apply {

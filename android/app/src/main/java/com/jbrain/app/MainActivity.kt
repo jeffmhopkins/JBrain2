@@ -39,6 +39,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.alarms.Alarms
 import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.Tapped
 import kotlin.concurrent.thread
@@ -104,15 +105,13 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
-        // A restore from recents re-delivers the first launch's intent: an old tap, not a new one.
-        val fresh = savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
-        if (fresh) tapped = Tapped.target(intent)
+        tapped = Tapped.take()
         open()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val target = Tapped.target(intent) ?: return
+        val target = Tapped.take() ?: return
         val page = box
         if (page != null && page.web.parent === root) page.open(target) else tapped = target
     }
@@ -254,6 +253,8 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private fun forget() {
         NotifyService.stop(this)
+        Alarms.of(this).forget()
+        app.box.clear()
         pairing.forget()
         clearPage()
         notifications().cancel(WORDS_NOTE)

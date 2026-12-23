@@ -1,6 +1,8 @@
 package com.jbrain.app.notify
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,5 +16,14 @@ class TappedTest {
         for (bad in listOf("javascript:alert(1)", "screen:settings", "$chat\"", "chat:x", "", "task:a/b", "camera:A1B2C3D4E5F6")) {
             assertFalse(bad, Tapped.allowed(bad))
         }
+    }
+
+    @Test
+    fun `a held target is taken once, and only an allowed one is held`() {
+        Tapped.hold("screen:alarms")
+        assertEquals("screen:alarms", Tapped.take())
+        assertNull(Tapped.take())
+        Tapped.hold("javascript:alert(1)")
+        assertNull(Tapped.take())
     }
 }

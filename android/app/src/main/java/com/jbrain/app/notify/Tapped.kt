@@ -23,10 +23,17 @@ object Tapped {
             "|screen:(alarms|cameras|growbot|jmolt|ops)",
     )
 
-    fun target(intent: Intent?): String? {
-        if (intent?.action != Channels.ACTION_OPEN) return null
-        return intent.getStringExtra(Channels.EXTRA_OPEN)?.takeIf(::allowed)
+    const val ALARMS = "screen:alarms"
+
+    @Volatile private var held: String? = null
+
+    /** Set only from inside the app ([Opened], the ring screen), never from an intent's extra. */
+    fun hold(target: String?) {
+        held = target?.takeIf(::allowed)
     }
+
+    /** The target a tap left, once. */
+    fun take(): String? = held.also { held = null }
 
     fun allowed(target: String) = TARGET.matches(target)
 

@@ -101,6 +101,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     /** Sends the page already showing to [target]; reloads with it if the page can't be told. */
     fun open(target: String) {
+        // Only the box's own page is told: a guest page (a creature) could answer for it.
+        if (!isBox(view())) return openApp(target)
         web.evaluateJavascript("window.__jbrainOpen?.(${JSONObject.quote(target)}) ?? null") { result ->
             if (result == "null") openApp(target)
         }

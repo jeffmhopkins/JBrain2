@@ -197,4 +197,17 @@ class BookTest {
         val before = ZonedDateTime.of(2027, 3, 14, 1, 0, 0, 0, ny).toInstant()
         assertEquals(ZonedDateTime.of(2027, 3, 14, 3, 30, 0, 0, ny).toInstant(), a.nextRing(before))
     }
+
+    @Test
+    fun `a new zone is a new promise, and a begun ring is done`() {
+        val b = book()
+        b.apply(listOf(alarm(days = 127)), 1, now)
+        b.rang("a", at(23, 7, 0))
+        assertTrue(b.done("a", at(23, 6, 30)))
+        assertFalse(b.done("a", at(24, 6, 30)))
+        // Moved to Los Angeles at 9:30 New York: 6:30 there is still ahead, nothing is late.
+        b.apply(listOf(alarm(days = 127, version = 2).copy(zone = "America/Los_Angeles")), 2, at(23, 9, 30))
+        assertFalse(b.done("a", at(23, 6, 30)))
+        assertTrue(b.late(at(23, 9, 31)).isEmpty())
+    }
 }

@@ -63,9 +63,8 @@ object Channels {
 
     /** What a tap opens: the app, told where to go once its page is up. */
     fun tap(context: Context, open: String, request: Int, key: String = open): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, Opened::class.java)
             .setAction(ACTION_OPEN)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             // Each note its own PendingIntent, whatever its request code collides with.
             .setIdentifier("note:$key")
         if (open.isNotEmpty()) intent.putExtra(EXTRA_OPEN, open)
@@ -93,7 +92,9 @@ object Channels {
         if (body.isNotEmpty()) builder.setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
         if (note.channel == REPLIES) builder.setCategory(Notification.CATEGORY_MESSAGE)
         if (note.private) {
-            builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(
+            // SECRET, not PRIVATE: PRIVATE still shows the words on a lock screen set to show
+            // everything, which is the default. The stand-in shows instead wherever it can.
+            builder.setVisibility(Notification.VISIBILITY_SECRET).setPublicVersion(
                 Notification.Builder(context, note.channel)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.getString(R.string.private_title))
@@ -108,6 +109,11 @@ object Channels {
     fun clear(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications.filter { it.id == NOTE_ID }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    /** Every note this app has up, for a phone that no longer belongs to the box. */
+    fun clearAll(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
     fun link(context: Context): Notification =
