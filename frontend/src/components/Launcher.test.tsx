@@ -399,12 +399,16 @@ describe("Launcher tasks badge (unviewed count)", () => {
   });
 
   // The launcher fires two badge fetches: the review queue and the tasks list.
-  function stubFetch(tasks: unknown[]): void {
+  function stubFetch(tasks: unknown[], future: unknown[] = []): void {
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL) => {
         const path = String(input);
-        const body = path.includes("/api/tasks") ? tasks : { items: [] };
+        const body = path.includes("/api/tasks")
+          ? tasks
+          : path.includes("/api/future-tasks")
+            ? { upcoming: [], ran: future, open: 0, max: 50, hidden: 0 }
+            : { items: [] };
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -425,6 +429,26 @@ describe("Launcher tasks badge (unviewed count)", () => {
       task("opened", T1), // marker == latest → viewed, not counted
       task("never", null), // never ran → not counted
     ]);
+    render(<Launcher open onClose={noop} onNavigate={noop} />);
+
+    await flush();
+    expect(screen.getByText("2")).toBeInTheDocument();
+  });
+
+  it("adds finished future tasks whose chat hasn't been opened here since", async () => {
+    const done = "2026-07-07T05:00:00.000Z";
+    // The heater chat was opened after its run finished; the garden chat never was.
+    localStorage.setItem(
+      "jb.tasks.viewedRunAt",
+      JSON.stringify({ "ft:c-heater": "2026-07-07T06:00:00.000Z" }),
+    );
+    stubFetch(
+      [task("a", done)],
+      [
+        { session_id: "c-heater", finished_at: done },
+        { session_id: "c-garden", finished_at: done },
+      ],
+    );
     render(<Launcher open onClose={noop} onNavigate={noop} />);
 
     await flush();

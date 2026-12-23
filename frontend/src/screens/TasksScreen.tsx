@@ -14,6 +14,8 @@ import {
   ApiError,
   type CastTv,
   type CommandKey,
+  type FutureTaskBoard,
+  type FutureTaskRow,
   type ScheduleFreq,
   type ScheduleKind,
   type Task,
@@ -47,6 +49,8 @@ import {
   TrashIcon,
   XIcon,
 } from "../components/icons";
+import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
+import { UpcomingSection, upcomingCount } from "../tasks/Upcoming";
 import { UNGROUPED_KEY, loadCollapsed, writeCollapsed } from "../tasks/collapsed";
 import { isUnviewed, loadViewed, writeViewed } from "../tasks/viewed";
 
@@ -77,6 +81,7 @@ const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]; // stable ke
 /** The chip filter value: everything, one group, or the trailing ungrouped bucket. */
 const ALL = "all";
 const UNGROUPED = "ungrouped";
+const UPCOMING = "upcoming";
 
 function fmtAgo(iso: string): string {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -1367,6 +1372,10 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const [renameText, setRenameText] = useState("");
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
   const dragId = useRef<string | null>(null);
+  // Every chat's future tasks (FUTURE_TASKS_PLAN §7): null until read, or when the read failed,
+  // which leaves the standing tasks as they were.
+  const [board, setBoard] = useState<FutureTaskBoard | null>(null);
+  const [sheetRow, setSheetRow] = useState<FutureTaskRow | null>(null);
 
   // Opening the newest run's session clears that task's "new" band on this device.
   // Persist OUTSIDE the state updater: opening a session unmounts this screen, and
@@ -1390,9 +1399,14 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [t, g] = await Promise.all([api.tasks(), api.taskGroups()]);
+      const [t, g, b] = await Promise.all([
+        api.tasks(),
+        api.taskGroups(),
+        api.futureTaskBoard().catch(() => null),
+      ]);
       setTasks(t);
       setGroups(g);
+      setBoard(b);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -1782,6 +1796,18 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
 
   const ungroupedCount = tasksInBucket(null).length;
   const hasAny = (tasks?.length ?? 0) > 0;
+  const futureCount = upcomingCount(board);
+  const upcoming = (only: boolean) =>
+    board !== null && (only || futureCount > 0 || board.ran.length > 0) ? (
+      <UpcomingSection
+        board={board}
+        only={only}
+        onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+        onOpenTask={setSheetRow}
+        onChanged={() => void refresh()}
+        onToast={setToast}
+      />
+    ) : null;
 
   return (
     <section className="runs-screen">
@@ -1817,7 +1843,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
       </header>
       <EngineBanner />
 
-      {hasAny && (
+      {(hasAny || futureCount > 0) && (
         <div className="task-chiprow" role="tablist" aria-label="Group filter">
           <button
             type="button"
@@ -1828,6 +1854,17 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
           >
             All <span className="task-chip-n">{tasks?.length ?? 0}</span>
           </button>
+          {board !== null && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === UPCOMING}
+              className={`task-chip upcoming${filter === UPCOMING ? " on" : ""}`}
+              onClick={() => setFilter(UPCOMING)}
+            >
+              Upcoming <span className="task-chip-n">{futureCount}</span>
+            </button>
+          )}
           {groups.map((g) => (
             <button
               type="button"
@@ -1870,12 +1907,18 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
 
         {tasks === null && error === null ? (
           <p className="muted">Loading tasks…</p>
+        ) : filter === UPCOMING ? (
+          upcoming(true)
         ) : !hasAny ? (
-          <p className="muted runs-empty">
-            No tasks yet — create one to have an agent run a prompt for you.
-          </p>
+          <>
+            {upcoming(false)}
+            <p className="muted runs-empty">
+              No tasks yet — create one to have an agent run a prompt for you.
+            </p>
+          </>
         ) : filter === ALL ? (
           <>
+            {upcoming(false)}
             {groups.map((g) => renderBucket(g.id, g.name, true))}
             {renderBucket(null, "Ungrouped", true)}
           </>
@@ -1900,6 +1943,15 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
           </div>
         )}
       </div>
+
+      {sheetRow !== null && (
+        <FutureTaskSheet
+          row={sheetRow}
+          onClose={() => setSheetRow(null)}
+          onChanged={() => void refresh()}
+          onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+        />
+      )}
 
       {keyReveal !== null && (
         <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />

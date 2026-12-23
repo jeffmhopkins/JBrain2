@@ -24,7 +24,7 @@ import { readyCount } from "../cast";
 import { drillTile } from "../drills";
 import { tileLine } from "../growbot";
 import { tileOf } from "../minecraft";
-import { countUnviewed, loadViewed } from "../tasks/viewed";
+import { countUnseenFuture, countUnviewed, loadViewed } from "../tasks/viewed";
 import { useForeground } from "../visibility";
 import {
   BookIcon,
@@ -483,10 +483,12 @@ export function Launcher({
       // Count tasks with an unviewed latest run — recomputed each poll against the
       // device-local viewed markers, so returning from a task's session (which stamps
       // its marker) drops the badge on the next tick.
-      api
-        .tasks()
-        .then((tasks) => {
-          if (!stale) setTaskCount(countUnviewed(tasks, loadViewed()));
+      // Plus future tasks that finished in a chat not opened since (FUTURE_TASKS_PLAN §7).
+      Promise.all([api.tasks(), api.futureTaskBoard().catch(() => null)])
+        .then(([tasks, board]) => {
+          if (stale) return;
+          const viewed = loadViewed();
+          setTaskCount(countUnviewed(tasks, viewed) + countUnseenFuture(board?.ran ?? [], viewed));
         })
         .catch(() => {});
       api

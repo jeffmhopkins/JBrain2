@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type Task, type TaskGroup, type TaskRun, api } from "../api/client";
+import { type FutureTaskBoard, type Task, type TaskGroup, type TaskRun, api } from "../api/client";
+import { ftBoard } from "../tasks/ftTestData";
 import { TasksScreen } from "./TasksScreen";
 
 // Edit task is summary rows (layout B); each opens a sheet holding that setting's controls.
@@ -90,9 +91,15 @@ const RUN: TaskRun = {
   ended_at: new Date(Date.now() - 7100_000).toISOString(),
 };
 
-function mount(tasks: Task[] = [GROUPED, UNGROUPED_TASK], groups: TaskGroup[] = GROUPS) {
+function mount(
+  tasks: Task[] = [GROUPED, UNGROUPED_TASK],
+  groups: TaskGroup[] = GROUPS,
+  board: FutureTaskBoard | null = null,
+) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
   vi.spyOn(api, "taskGroups").mockResolvedValue(groups);
+  if (board) vi.spyOn(api, "futureTaskBoard").mockResolvedValue(board);
+  else vi.spyOn(api, "futureTaskBoard").mockRejectedValue(new Error("offline"));
   vi.spyOn(api, "taskRuns").mockResolvedValue([RUN]);
   const onClose = vi.fn();
   const onOpenSession = vi.fn();
@@ -688,5 +695,56 @@ describe("TasksScreen", () => {
     expect(
       await screen.findByText("On command · GATE · armed weekdays 06:00–09:00"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("TasksScreen: Upcoming (future tasks)", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("adds an amber Upcoming chip and, in All, puts Upcoming above the standing tasks", async () => {
+    mount(undefined, undefined, ftBoard());
+    const chip = await screen.findByRole("tab", { name: /^Upcoming/ });
+    expect(chip.className).toContain("upcoming");
+    expect(within(chip).getByText("7")).toBeTruthy();
+    const upcoming = screen.getByRole("heading", { name: "Upcoming" });
+    const money = screen.getByRole("heading", { name: "Money" });
+    expect(upcoming.compareDocumentPosition(money) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The standing cards are unchanged beside it.
+    expect(screen.getByText("Morning brief")).toBeTruthy();
+  });
+
+  it("filters to future tasks only, with the budget bar", async () => {
+    mount(undefined, undefined, ftBoard({ open: 5 }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Upcoming/ }));
+    expect(screen.queryByText("Morning brief")).toBeNull();
+    expect(screen.getByText(/of 50 set/).textContent).toBe("5 of 50 set");
+    expect(screen.getByText("Ask how the new shoes feel")).toBeTruthy();
+  });
+
+  it("leaves Upcoming alone in organize mode: no grips on its rows", async () => {
+    mount(undefined, undefined, ftBoard());
+    await screen.findByRole("tab", { name: /^Upcoming/ });
+    fireEvent.click(screen.getByRole("button", { name: "Organize groups and order" }));
+    expect(screen.getByText("Ask how the new shoes feel")).toBeTruthy();
+    const grips = screen.getAllByRole("button", { name: /^Reorder / });
+    expect(grips.map((g) => g.getAttribute("aria-label"))).toEqual([
+      expect.stringContaining("Morning brief"),
+      expect.stringContaining("Ad hoc digest"),
+    ]);
+  });
+
+  it("opens a chat from its card's head and a row's detail sheet from the row", async () => {
+    const { onOpenSession } = mount(undefined, undefined, ftBoard());
+    fireEvent.click(await screen.findByRole("button", { name: "Open the chat Garden plan" }));
+    expect(onOpenSession).toHaveBeenCalledWith("c-garden", "jerv");
+    fireEvent.click(screen.getByRole("button", { name: /^Which seeds to start indoors: details/ }));
+    expect(screen.getByRole("dialog", { name: "Future task" })).toBeTruthy();
+    expect(screen.getByDisplayValue("Which seeds to start indoors")).toBeTruthy();
+  });
+
+  it("shows the page as before when the future tasks can't be read", async () => {
+    mount();
+    expect(await screen.findByText("Morning brief")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /^Upcoming/ })).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-22
+> **Status:** Living · **Last verified:** 2026-12-23
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -694,8 +694,8 @@ are not swept up; a count of them and the owner's word come first.
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
 turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
-owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool), F2 (the run lane) and F3 (the chat's cards and its
-Settings section) are built; the Tasks page is next. Mocks: `docs/mocks/future-tasks/`.
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool), F2 (the run lane), F3 (the chat's cards and its
+Settings section) and F4 (the Tasks page's Upcoming section and detail sheet) are built; the on-box sign-off is next. Mocks: `docs/mocks/future-tasks/`.
 
 **Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),

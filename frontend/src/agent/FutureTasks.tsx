@@ -5,6 +5,7 @@
 
 import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { ApiError, type ChatReminder, type FutureTaskState, api } from "../api/client";
+import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { CoderAskContext } from "./CoderAskCard";
 import { OpenChatContext } from "./openChat";
 import type { AgentSession, FutureTasksPolicy, SessionPolicy } from "./types";
@@ -280,10 +281,13 @@ function Fold({ text, action }: { text: ReactNode; action?: ReactNode }): ReactN
 export function FutureTaskCard({ data }: ViewProps): ReactNode {
   const card = parse(data);
   // Absent (a share page, a note thread), the card only reads.
-  const openSettings = useContext(OpenChatContext)?.settings;
+  const chat = useContext(OpenChatContext);
+  const openSettings = chat?.settings;
   const ask = useContext(CoderAskContext);
   const { now, set } = useBooking(card);
   const [busy, setBusy] = useState(false);
+  // *Edit* opens the Tasks page's detail sheet over the chat (F4); absent where it only reads.
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState("");
@@ -575,13 +579,23 @@ export function FutureTaskCard({ data }: ViewProps): ReactNode {
       </div>
       <p className="ft-fine">{fine}</p>
       <div className="ft-acts">
-        {openSettings && (
-          <button type="button" className="plan-mini" onClick={openSettings}>
+        {chat && taskId && (
+          <button type="button" className="plan-mini" onClick={() => setEditing(true)}>
             Edit
           </button>
         )}
         {cancel}
       </div>
+      {editing && taskId && (
+        <FutureTaskSheet
+          taskId={taskId}
+          onClose={() => setEditing(false)}
+          onChanged={() => {
+            void api.futureTask(sessionId, taskId).then(set, () => {});
+            bookingChanged(sessionId);
+          }}
+        />
+      )}
       {error && (
         <p className="pc-error" role="alert">
           {error}

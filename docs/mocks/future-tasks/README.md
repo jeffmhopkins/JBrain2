@@ -1,6 +1,6 @@
 # Future tasks: the Tasks page, the chat cards, the chat setting
 
-> **Status:** Living, decisions locked by the owner on 2026-12-22; the plan is in progress (F1 to F3 built: the chat screens E to H are in the app; the Tasks page screens come in F4) · **Last verified:** 2026-12-22
+> **Status:** Living, decisions locked by the owner on 2026-12-22; the plan is in progress (F1 to F4 built: the chat screens E to H and the Tasks page screens A, D and I are in the app) · **Last verified:** 2026-12-23
 
 The mocks for `docs/plans/FUTURE_TASKS_PLAN.md`. `gen.py` builds `mock.html` over the real
 tokens (`tokens.css`, copied from `../chat-panel-tabs/`, which lifted them verbatim from

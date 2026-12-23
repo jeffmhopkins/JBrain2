@@ -165,6 +165,77 @@ export interface FutureTaskState {
   listed?: boolean;
 }
 
+/** A row's place on the Tasks page (FUTURE_TASKS_PLAN §7): due and waiting on its busy chat,
+ * queued in the lane, running, asking for the owner's OK, missed or failed with actions, or done. */
+export type FutureTaskRowState =
+  | "asking"
+  | "scheduled"
+  | "waiting"
+  | "queued"
+  | "running"
+  | "missed"
+  | "failed"
+  | "done";
+
+/** One future-task run on the Tasks page. A repeat shows only its open run (and a missed one). */
+export interface FutureTaskRow {
+  id: string;
+  series_id: string | null;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  domain: string;
+  title: string;
+  note: string;
+  fire_at: string;
+  state: FutureTaskRowState;
+  /** Its place in the lane's line while due; 1 is next. */
+  place: number | null;
+  /** 0 is *Skip it*; otherwise how many hours late it may still start. */
+  late_hours: number;
+  late_until: string | null;
+  notify_done: boolean;
+  every_minutes: number | null;
+  repeat_count: number | null;
+  repeat_index: number | null;
+  runs_left: number | null;
+  next_at: string | null;
+  last_at: string | null;
+  finished_at: string | null;
+  last_error: string | null;
+  set_by: string;
+  created_at: string | null;
+}
+
+export interface FutureTaskChat {
+  session_id: string;
+  title: string;
+  agent: string;
+  domain: string;
+  /** Off when the chat's Settings hide it from Tasks: its rows still run and count. */
+  listed: boolean;
+  rows: FutureTaskRow[];
+}
+
+/** `GET /api/future-tasks`: Upcoming by chat, what ran this week, the budget, the hidden count. */
+export interface FutureTaskBoard {
+  upcoming: FutureTaskChat[];
+  ran: FutureTaskRow[];
+  open: number;
+  max: number;
+  hidden: number;
+}
+
+/** The detail sheet's Save: only the fields that changed. */
+export interface FutureTaskEdit {
+  fire_at?: string;
+  title?: string;
+  note?: string;
+  late_hours?: number;
+  notify_done?: boolean;
+  repeat_count?: number;
+}
+
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
  * `version` is its newest kept version; a versions list carries one row per version. */
 export interface PadFile {
@@ -10098,6 +10169,34 @@ export const api = {
   async cancelFutureTask(sessionId: string, id: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
     await request(path, { method: "DELETE" });
+  },
+
+  /** Every chat's future tasks, for the Tasks page's Upcoming section (owner only). */
+  async futureTaskBoard(): Promise<FutureTaskBoard> {
+    return (await (await request("/api/future-tasks")).json()) as FutureTaskBoard;
+  },
+
+  /** One future task by its id or its series' id, for the detail sheet. */
+  async futureTaskRow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskRow;
+  },
+
+  /** The detail sheet's Save; a 409 carries the limit in the owner's words. */
+  async editFutureTask(id: string, body: FutureTaskEdit): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path, jsonInit("PATCH", body))).json()) as FutureTaskRow;
+  },
+
+  /** Cancel a future task (a repeat as a whole), or drop a missed one from the page. */
+  async removeFutureTask(id: string): Promise<void> {
+    await request(`/api/future-tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Run now: due at once, in the lane, behind any that runs. */
+  async runFutureTaskNow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}/run`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskRow;
   },
 
   /** The chat's pad files, by name. */

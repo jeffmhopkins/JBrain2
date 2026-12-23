@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4◻️ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4✅ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -12,8 +12,9 @@ before any build starts.
 
 This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
 (section 10), so the decisions are locked. The mocks are `../mocks/future-tasks/`, drawn to
-those rulings. F1 (the model and the tool), F2 (the lane that runs them) and F3 (the chat's
-cards and its Settings section) are built (section 9); the Tasks page is next. Paths are relative to `docs/`.
+those rulings. F1 (the model and the tool), F2 (the lane that runs them), F3 (the chat's
+cards and its Settings section) and F4 (the Tasks page) are built (section 9); the on-box
+sign-off is next. Paths are relative to `docs/`.
 
 ## 1. What exists today
 
@@ -419,8 +420,27 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   PATCH (`AgentSessionRepo.set_future_tasks`). The receipt's *Edit* opens the chat's Settings tab
   until F4's detail sheet exists; a refusal's *Just remind me* sends the owner's ask for a plain
   reminder as the next message, offered only on the chat's last, settled turn.
-- **F4 · Tasks page.** The routes, the Upcoming chip and section, row states, budget bar, ran
+- **F4 · Tasks page.** ✅ The routes, the Upcoming chip and section, row states, budget bar, ran
   recently, the detail sheet, the hidden-chat line, the tile badge. DESIGN.md "Tasks" updated.
+  *As built:* `backend/src/jbrain/agent/future_task_board.py` (`FutureTaskBoard`, a
+  `FutureTaskRepo` that reads every chat at once on the caller's own RLS session: the route
+  passes the owner's whole context, anything narrower sees only its scope, a non-owner none)
+  behind `backend/src/jbrain/api/future_tasks.py`. Beside the plan's routes there is `GET
+  /api/future-tasks/{id}` (a row by its id or its series'), which the sheet opens on when the
+  chat's card *Edit* calls it; the card's *Edit* now opens that sheet over the chat instead of
+  the Settings tab. *Waiting* and *Queued · 2nd in line* are read from this process's live
+  turns, the registry the lane checks, in the order the lane takes due tasks. *Skip it* is a
+  ten-minute late window (`SKIP_GRACE`), so the lane's tick still gets to it. *Run now* moves
+  the run's time to now, so it queues in the lane; on a repeat the anchor stays and the next run
+  keeps its own time. A missed or failed run stays under Upcoming for a week with *Run now ·
+  Reschedule · Drop*; putting it back on the books takes a place again, under both locks and
+  caps, and *Drop* cancels the finished row so it leaves the page. A repeat's missed run offers
+  *Run now* and *Drop* only, its next run being already booked. An ask on Tasks opens its chat
+  at the card; PATCH and *Run now* refuse it (`POST …/approve` and `/decline` exist, reusing
+  F3's repo calls under the chat's scope). *Ran this week* rows open the chat, not yet at the
+  run's own turn. The tile badge marks a chat seen whenever it opens on this device
+  (`markChatOpened`, `ft:<chat id>` in `tasks/viewed.ts`). The mocks' fixture is
+  `frontend/src/api/mock.ts` (`npm run dev:mock`).
 - **F5 · On-box sign-off.** The owner books three from a real chat, one of them an hourly repeat
   of 3 runs, hides one, lets one go missed, and confirms the pings and the Tasks page on the
   phone.

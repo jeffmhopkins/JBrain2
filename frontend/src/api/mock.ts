@@ -25,6 +25,8 @@ import type {
   EntityListItem,
   EntityOut,
   FactOut,
+  FutureTaskBoard,
+  FutureTaskRow,
   GeneratedImageOut,
   GeneratedMusicOut,
   GraphEdge,
@@ -4318,6 +4320,126 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
   return n.choices.length
     ? { ...shown, state: "answered", answer: n.choices[0] ?? null, finished_at: iso(ends) }
     : { ...shown, state: "expired", finished_at: iso(ends) };
+}
+
+// --- Future tasks on the Tasks page (FUTURE_TASKS_PLAN §7, mocks A and I): every row state, a
+// repeat, a firewalled chat, a hidden chat and one that ran this morning. Times count from now.
+const MOCK_FT_DROPPED = new Set<string>();
+
+function mockFtRow(
+  id: string,
+  chat: { id: string; title: string; domain?: string },
+  title: string,
+  at: number,
+  extra: Partial<FutureTaskRow> = {},
+): FutureTaskRow {
+  return {
+    id,
+    series_id: null,
+    session_id: chat.id,
+    chat_title: chat.title,
+    agent: "jerv",
+    domain: chat.domain ?? "general",
+    title,
+    note: "",
+    fire_at: new Date(at).toISOString(),
+    state: "scheduled",
+    place: null,
+    late_hours: 6,
+    late_until: new Date(at + 6 * 3_600_000).toISOString(),
+    notify_done: true,
+    every_minutes: null,
+    repeat_count: null,
+    repeat_index: null,
+    runs_left: null,
+    next_at: null,
+    last_at: null,
+    finished_at: null,
+    last_error: null,
+    set_by: "owner_turn",
+    created_at: new Date(at - 8 * 86_400_000).toISOString(),
+    ...extra,
+  };
+}
+
+function mockFtBoard(): FutureTaskBoard {
+  const now = Date.now();
+  const day = 86_400_000;
+  const at = (days: number, h: number, m = 0) => {
+    const d = new Date(now + days * day);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  const blender = { id: "ft-chat-blender", title: "Refund for the blender" };
+  const garden = { id: "ft-chat-garden", title: "Garden plan" };
+  const health = { id: "ft-chat-health", title: "Health check-ins", domain: "health" };
+  const fair = { id: "ft-chat-fair", title: "Quorra’s science fair" };
+  const swim = { id: "ft-chat-swim", title: "Tamsin’s swim lessons" };
+  const quiet = { id: "ft-chat-quiet", title: "Gift ideas" };
+  const due = now - 4 * 60_000;
+  const swimAt = at(14, 18);
+  const rows: FutureTaskRow[] = [
+    mockFtRow("ft-1", blender, "Check whether the blender refund landed", due, {
+      state: "waiting",
+      place: 1,
+      note: "Look at the order page for order 5521 and read the refund line.",
+    }),
+    mockFtRow("ft-2", garden, "Which seeds to start indoors", due, { state: "queued", place: 2 }),
+    mockFtRow("ft-3", health, "Ask how the new shoes feel", at(-1, 15), {
+      state: "missed",
+      late_until: new Date(at(-1, 21)).toISOString(),
+      finished_at: new Date(at(-1, 21)).toISOString(),
+    }),
+    mockFtRow("ft-4", fair, "Poster checklist for the science fair", at(21, 16), {
+      note: "use what we listed today",
+    }),
+    mockFtRow("ft-5", fair, "What to bring to judging", at(32, 7, 30), {
+      note: "Quorra’s table is B-14",
+    }),
+    mockFtRow("ft-6", swim, "Check if spring swim sign-ups opened", swimAt, {
+      series_id: "ft-series-swim",
+      every_minutes: 14 * 24 * 60,
+      repeat_count: 6,
+      repeat_index: 3,
+      runs_left: 3,
+      last_at: new Date(swimAt + 2 * 14 * day).toISOString(),
+      note: "Look at the rec center’s swim page for spring Saturday sessions for Tamsin. If sign-up is open, lead with that, then the dates and price. If not, say when it opens if the page says.",
+    }),
+    mockFtRow("ft-7", quiet, "Birthday gift shortlist", at(40, 10)),
+  ].filter((r) => !MOCK_FT_DROPPED.has(r.id));
+  const chats: { id: string; title: string; domain?: string }[] = [
+    health,
+    blender,
+    garden,
+    fair,
+    swim,
+    quiet,
+  ];
+  const upcoming = chats
+    .map((c) => ({
+      session_id: c.id,
+      title: c.title,
+      agent: "jerv",
+      domain: c.domain ?? "general",
+      listed: c !== quiet,
+      rows: rows.filter((r) => r.session_id === c.id),
+    }))
+    .filter((c) => c.rows.length > 0);
+  const heater = { id: "ft-chat-heater", title: "Space heater" };
+  const ranAt = at(0, 7);
+  const ran = [
+    mockFtRow("ft-8", heater, "Price check on the heater", ranAt, {
+      state: "done",
+      series_id: "ft-series-heater",
+      every_minutes: 7 * 24 * 60,
+      repeat_count: 4,
+      repeat_index: 1,
+      runs_left: 2,
+      next_at: new Date(ranAt + 7 * day).toISOString(),
+      finished_at: new Date(ranAt + 2 * 60_000).toISOString(),
+    }),
+  ];
+  return { upcoming, ran, open: 46, max: 50, hidden: rows.filter((r) => r.id === "ft-7").length };
 }
 
 const MOCK_TASK: Task = {
@@ -9199,6 +9321,20 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   // --- Tasks: one jerv routine that may cast to a TV without asking, so the editor's
   // summary rows and their sheets show real values.
+  if (path === "/api/future-tasks" && method === "GET") return json(mockFtBoard());
+  {
+    const ft = /^\/api\/future-tasks\/([^/]+)(\/run)?$/.exec(path);
+    if (ft) {
+      const rows = [...mockFtBoard().upcoming.flatMap((c) => c.rows), ...mockFtBoard().ran];
+      const row = rows.find((r) => r.id === ft[1] || r.series_id === ft[1]);
+      if (!row) return json({ detail: "no such future task" }, 404);
+      if (method === "DELETE") {
+        MOCK_FT_DROPPED.add(row.id);
+        return new Response(null, { status: 204 });
+      }
+      return json(row);
+    }
+  }
   if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);

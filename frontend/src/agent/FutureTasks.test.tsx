@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type ChatReminder, type FutureTaskState, api } from "../api/client";
+import {
+  ApiError,
+  type ChatReminder,
+  type FutureTaskRow,
+  type FutureTaskState,
+  api,
+} from "../api/client";
 import { CoderAskContext } from "./CoderAskCard";
 import { FutureTasksSection, cadence } from "./FutureTasks";
 import { OpenChatContext } from "./openChat";
@@ -38,6 +44,35 @@ function booking(over: Partial<FutureTaskState> = {}): FutureTaskState {
   };
 }
 
+function sheetRow(): FutureTaskRow {
+  return {
+    id: "t1",
+    series_id: null,
+    session_id: "s1",
+    chat_title: "Refund for the blender",
+    agent: "jerv",
+    domain: "general",
+    title: base.title,
+    note: "Open the order page for order 5521.",
+    fire_at: FIRE,
+    state: "scheduled",
+    place: null,
+    late_hours: 6,
+    late_until: null,
+    notify_done: true,
+    every_minutes: null,
+    repeat_count: null,
+    repeat_index: null,
+    runs_left: null,
+    next_at: null,
+    last_at: null,
+    finished_at: null,
+    last_error: null,
+    set_by: "owner_turn",
+    created_at: null,
+  };
+}
+
 function nav() {
   return { open: vi.fn(), has: () => true, settings: vi.fn() };
 }
@@ -68,8 +103,13 @@ describe("future_task card", () => {
     expect(screen.getByText("Shows on Tasks under Upcoming.")).toBeTruthy();
     // No box-wide count reaches a chat's card.
     expect(document.body.textContent).not.toMatch(/of 50/);
+    // Edit opens the Tasks page's detail sheet over the chat, read from the box (F4).
+    const row = vi.spyOn(api, "futureTaskRow").mockResolvedValue(sheetRow());
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(n.settings).toHaveBeenCalled();
+    expect(await screen.findByDisplayValue(base.title)).toBeTruthy();
+    expect(row).toHaveBeenCalledWith("t1");
+    expect(n.settings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByText("Canceled")).toBeTruthy());
     expect(cancel).toHaveBeenCalledWith("s1", "t1");
