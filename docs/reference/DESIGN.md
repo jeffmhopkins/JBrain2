@@ -2246,7 +2246,7 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
 - **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app) and, inside the app, the **Add a watch** row (**Open**), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Add a watch** row (**Open**), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
@@ -4042,12 +4042,13 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
 - **A chat's row.** A root Jerv chat's Settings tab has a *Shared pads* row (*Off*, or *On · N in
   use*) whose sheet holds a switch, off by
-  default and disabled under a public link. On, a row per pad gives its initial, size and an
+  default and disabled under a public link. Turning it on gives every pad without a mode here
+  Edit; a pad made later starts Off. On, a row per pad gives its initial, size and an
   **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
-- **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*, and
-  from a receipt. The list shows *N of 12*, then a row per pad: name, size, chats, *loads its
-  top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
+- **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*,
+  from a receipt, and from the Artifacts tab. The list shows *N of 12*, then a row per pad:
+  name, size, chats, *loads its top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
   deleted*, which has *Bring back*.
 - **One pad.** A pad has **Text · History · Chats** tabs.
   - *Text* is the monospace listing. A green rule marks the lines of the top. A marked block
@@ -4059,8 +4060,12 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
   - *Chats* lists the chats that may use the pad and their mode.
 - **Receipt** (`shared_pad_receipt`, withheld from shared chats). It shows the pad's initial,
   *what name*, then detail, a *marked as from outside* note when it applies, and the version.
-  It has **View** and **Undo**. A pad Jerv just made offers **Rename** instead of View, and
-  its Undo deletes the pad.
+  It has **Open** and **Undo**. Open reads the pad, where Rename lives too (owner, 2026-12-23:
+  a just-made pad's *Rename* hid that it opened the pad). A pad Jerv just made has its Undo
+  delete the pad.
+- **Artifacts tab.** Above the chat's own *Pad* rows, *Shared pads · N* lists the pads this
+  chat may use (switch on, mode Read or Edit): initial by mode, name, *Edit* or *Read* and
+  size. A tap opens that pad in the All pads sheet. A chat with pads off shows no row.
 - **Context sheet.** Under the live view, *Shared pads, every turn* lists the pad list and
   each loaded top with about how many tokens it costs.
 

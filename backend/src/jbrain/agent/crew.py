@@ -172,6 +172,12 @@ class HelperCrew:
     # A reopened member's id to the id of the child that continues it, so a later `reopen` of
     # either reaches the newest run of the chain.
     successors: dict[str, str] = field(default_factory=dict)
+    # The plan jerv gave each member (`plan` on a spawn task), as the steps it works and the
+    # comments it wrote on them by step id; handed back with its summary.
+    steps: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    step_notes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # The steps each member has been announced finishing, so jerv hears of each one once.
+    steps_announced: dict[str, set[str]] = field(default_factory=dict)
     # What each helper saved on the desk this turn: name to "version N, size".
     _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 
@@ -368,6 +374,15 @@ class HelperCrew:
         self._news.append(f"- {h.label} ({child_id}) reports: {text}")
         self.board.append((h.label, text))
         return None
+
+    def step_done(self, child_id: str, step: str, title: str, result: str) -> None:
+        """A member finished a step of its plan: news for jerv, once per step (the caller
+        keeps `steps_announced` and its cap), so bounded per helper."""
+        h = self.helpers.get(child_id)
+        if h is None:
+            return
+        outcome = f": {said(result)}" if result else ""
+        self._news.append(f"- {h.label} ({child_id}) finished step {step}, {said(title)}{outcome}")
 
     def tell(self, from_id: str, to_ref: str, text: str) -> str | None:
         """One helper messages another; jerv hears of it. Returns why it was refused, or None."""

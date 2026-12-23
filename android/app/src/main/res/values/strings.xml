@@ -44,6 +44,7 @@
     <string name="channel_pairing">Pairing</string>
     <string name="saved">Saved to Downloads</string>
     <string name="update_failed">Couldn\'t update the app</string>
+    <string name="updating">Downloading the update…</string>
     <string name="channel_downloads">Downloads</string>
     <string name="downloading">Downloading %1$s…</string>
     <string name="download_of">%1$s of %2$s</string>

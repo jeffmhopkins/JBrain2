@@ -4,6 +4,7 @@ import { ApiError, type ChatSharedPads, type SharedPad, api } from "../api/clien
 import {
   PadContextLines,
   SharedPadReceipt,
+  SharedPadShelf,
   SharedPadsSection,
   SharedPadsSheet,
   ago,
@@ -348,25 +349,57 @@ describe("SharedPadReceipt", () => {
     stubPadLight();
     const del = vi.spyOn(api, "deleteSharedPad").mockResolvedValue();
     render(<SharedPadReceipt data={{ ...data, what: "Made", version: 1, detail: "" }} />);
-    expect(screen.queryByRole("button", { name: "View" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(del).toHaveBeenCalledWith("p1");
     expect(await screen.findByText(/Recently deleted keeps it/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
-  it("opens a made pad from Rename", async () => {
+  it("opens a made pad from Open", async () => {
     stubPadLight();
     render(<SharedPadReceipt data={{ ...data, what: "Made", version: 1 }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByRole("tab", { name: /Text/ })).toBeInTheDocument();
   });
 
-  it("opens the pad from View", async () => {
+  it("opens the pad from Open", async () => {
     stubPadLight();
     render(<SharedPadReceipt data={data} />);
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByRole("tab", { name: /Text/ })).toBeInTheDocument();
+  });
+});
+
+describe("SharedPadShelf", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("lists the pads this chat may use and opens one", async () => {
+    stubPadLight();
+    const load = vi.fn().mockResolvedValue(SECTION);
+    const counts: number[] = [];
+    render(
+      <SharedPadShelf sessionId="c1" shown stamp={0} load={load} onCount={(n) => counts.push(n)} />,
+    );
+    expect(await screen.findByText("Shared pads · 2")).toBeInTheDocument();
+    expect(screen.getByText("Edit · 3.1 KB")).toBeInTheDocument();
+    expect(screen.getByText("Read · 1.4 KB")).toBeInTheDocument();
+    expect(screen.queryByText("Meal plan")).toBeNull();
+    expect(counts.at(-1)).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: /House projects/ }));
+    expect(await screen.findByRole("tab", { name: /Text/ })).toBeInTheDocument();
+  });
+
+  it("shows nothing while the chat's pads are off", async () => {
+    const load = vi.fn().mockResolvedValue({ ...SECTION, on: false });
+    const { container } = render(<SharedPadShelf sessionId="c1" shown stamp={0} load={load} />);
+    await waitFor(() => expect(load).toHaveBeenCalledWith("c1"));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("doesn't read while the panel is hidden", () => {
+    const load = vi.fn().mockResolvedValue(SECTION);
+    render(<SharedPadShelf sessionId="c1" shown={false} stamp={0} load={load} />);
+    expect(load).not.toHaveBeenCalled();
   });
 });
 

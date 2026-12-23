@@ -315,6 +315,7 @@ export function StackedGpuPlot({
         {drawn.map((l) => (
           <g key={l.key} className={`plot-line ${l.className}`}>
             <path d={l.d} />
+            <path className="live-under" d={l.live} />
             <path className="live" d={l.live} />
           </g>
         ))}

@@ -30,6 +30,7 @@ const ARG_KEY: Record<string, string> = {
   ask_jerv: "question",
   report_progress: "note",
   tell_helper: "text",
+  work_step: "step",
   message_helper: "text",
 };
 

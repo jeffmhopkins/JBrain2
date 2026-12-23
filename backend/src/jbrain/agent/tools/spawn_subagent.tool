@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 16
+version: 17
 permission: web
 cost_class: expensive
 params:
@@ -62,6 +62,15 @@ params:
               builder takes every kind, and a plain helper takes none. A document or report
               goes on the desk with `desk_share`, not here. A child reads only what the crew
               made and what you hand it here; naming an id in the brief is not enough.
+          plan:
+            type: array
+            description: >-
+              Optional, only when helpers run beside you. A step-by-step plan for this child
+              to work, as short step titles in order. It needs no approval: the child
+              marks each step done with a one-line result, adds comments and its own
+              sub-steps, you hear of each step it finishes, and its summary comes back with
+              the plan filled in. Use it when the order of the work matters.
+            items: {type: string}
           effort:
             type: string
             enum: [none, low, medium, high]

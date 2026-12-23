@@ -57,10 +57,23 @@ function AddWatch() {
   );
 }
 
+/** How long an update reads as downloading: a 30 MB file from away, with room to spare. */
+export const GETTING_MS = 60_000;
+
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
  *  file to Android's installer (android Updater.kt). */
 function AppLink() {
   const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
+  // The file takes a while to come over before Android's installer shows (owner 2026-12-23:
+  // "like 10s until anything happens"), and nothing tells the page when it has.
+  const [getting, setGetting] = useState(false);
+  // The page never hears how it ended: a failed download or a cancelled installer leaves
+  // the app open on this, so after a while the tap is offered again.
+  useEffect(() => {
+    if (!getting) return;
+    const t = setTimeout(() => setGetting(false), GETTING_MS);
+    return () => clearTimeout(t);
+  }, [getting]);
   useEffect(() => {
     let live = true;
     api
@@ -87,7 +100,12 @@ function AppLink() {
             (current
               ? `Up to date · version ${mine}`
               : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
-          {offer && !current && mine !== null && ". It closes when it's done; open it again."}
+          {offer &&
+            !current &&
+            mine !== null &&
+            (getting
+              ? ". Downloading… the installer opens when it's done."
+              : ". It closes when it's done; open it again.")}
         </p>
       </div>
       {offer && !current && (
@@ -95,9 +113,21 @@ function AppLink() {
           className="devices-app-get"
           href={APP_URL}
           download="jbrain.apk"
-          aria-label={mine === null ? "Get the Android app" : "Update this app"}
+          aria-label={
+            mine === null
+              ? "Get the Android app"
+              : getting
+                ? "Downloading the update"
+                : "Update this app"
+          }
+          aria-disabled={getting || undefined}
+          onClick={(e) => {
+            // A second tap would fetch the whole file again behind the first.
+            if (getting) e.preventDefault();
+            else if (mine !== null) setGetting(true);
+          }}
         >
-          {mine === null ? "Get" : "Update"}
+          {mine === null ? "Get" : getting ? "Downloading…" : "Update"}
         </a>
       )}
     </div>

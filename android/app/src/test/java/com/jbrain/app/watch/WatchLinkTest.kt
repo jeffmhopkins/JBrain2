@@ -63,4 +63,11 @@ class WatchLinkTest {
         assertEquals("content write --uri content://com.jbrain.watch.handover/qr", WatchLink.HAND_OVER)
         assertEquals("am start -n com.jbrain.watch/.MainActivity", WatchLink.OPEN_WATCH_APP)
     }
+
+    @Test
+    fun `hands the watch its code through its own provider, not the command line`() {
+        // HandoverDrop in android/watch answers this authority and takes only the qr path.
+        assertEquals("content write --uri content://com.jbrain.watch.handover/qr", WatchLink.HAND_OVER)
+        assertEquals("am start -n com.jbrain.watch/.MainActivity", WatchLink.OPEN_WATCH_APP)
+    }
 }

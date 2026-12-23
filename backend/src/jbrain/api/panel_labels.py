@@ -80,6 +80,7 @@ STEP_LABELS: dict[str, str] = {
     "ask_jerv": "Asked jerv",
     "report_progress": "Reported progress",
     "tell_helper": "Told another helper",
+    "work_step": "Worked a step of its plan",
     "desk_share": "Shared a file on the desk",
     "desk_handoff": "Handed a desk file over",
     "queued": "Queued a job",

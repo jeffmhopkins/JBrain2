@@ -46,6 +46,8 @@ const TOOL_WORD: Record<string, string> = {
   // What a reviewer (or a builder) looks at.
   view_images: "Looking",
   analyze_image: "Looking",
+  // Working the plan jerv gave it.
+  work_step: "Working its plan",
 };
 
 export function isBuilder(c: SubagentChild): boolean {
