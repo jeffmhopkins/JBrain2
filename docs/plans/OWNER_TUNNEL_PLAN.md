@@ -322,7 +322,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 |---|---|---|
 | Cloudflare or a Cloudflare-account attacker reads or alters owner traffic | Yes | No: ciphertext only |
 | Edge-injected JS in the owner app / a tampered PWA update | Yes | No: assets arrive over the box-CA channel |
-| Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/jcode/llm` 404 and body caps, as it would today |
+| Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/coder/llm*` and `/api/coder/mcp*` 404s and body caps, as it would today |
 | Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, a TV or the PWA) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
