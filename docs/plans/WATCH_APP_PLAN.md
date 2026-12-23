@@ -75,9 +75,11 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   `_adb-tls-connect` on the Wi-Fi, and fixed for each step (Kadb 2.1.1 trusts every TLS peer and does not
   expose its certificate, so the host is what is pinned). Send the code first wipes the watch app
   (`pm clear`), so a watch added again joins instead of keeping its old pairing, and the watch puts a
-  handed-over code ahead of any pairing and forgets the old one when it joins. Both ends show a
-  four-character check of the handed-over code (`Enrollment.handoverCheck`) for the owner to compare
-  before tapping Join. **Update the watch** (Settings → Devices, and Done) runs over wireless debugging
+  handed-over code ahead of any pairing and forgets the old one when it joins. The gate is the six
+  words: nothing is let in until the owner confirms that the watch shows the box's words for the device
+  that joined (a four-character check of the code was tried and dropped: anyone holding the code can show
+  it). Say hello keeps asking the box for about 90 s, since the box stamps a device's last word at most
+  once a minute. **Update the watch** (Settings → Devices, and Done) runs over wireless debugging
   (wireless debugging, pairing only if the watch forgot the phone, install). **The watch** asks the box
   for a newer build when its screen opens, at most daily once the box has answered that nothing is new;
   with the install right it streams the build into Android's installer for the owner's tap, and without
@@ -169,6 +171,7 @@ The watch listens, plays and holds its own connection to the box. The box does t
 | Delay | A web look-up or hand-off adds a full model call on top of the \~2 s target | Own voice role with a warm slot and primed prompt, background work paused, time and reminders as reply fields; stream everything; speak the first clause early as GrowBot does; log each turn’s wait by road, like GrowBot’s `voice_wait` |
 | Post-quantum TLS on the watch | The box’s owner site takes only X25519MLKEM768, and the watch’s own TLS may not offer it, as on the phone | Bundle the same Conscrypt the phone app uses (PR 2717) and check the handshake on the watch first |
 | Pairing without a camera | Phones pair by scanning the QR, and the box hands out only a picture of it | The box also returns the QR’s contents to the phone app, which passes them on as a private file; the six-word check and the box’s signature stay the same; the watch enrolls bound to home Wi-Fi |
+| The code exposed during the hand-over | Kadb 2.1.1 exposes no peer certificate, so only the watch’s host is pinned: an active attacker on the home Wi-Fi can relay the six-digit pairing to the real watch and then take the one-time code handed over at its own address, and join with it | The six-word check and the owner’s confirm are the gate: the phone says to confirm only if the watch shows those exact words, and anything that joined but is not confirmed is never let in. A real pin would need the paired peer’s key, which Kadb does not expose |
 | The mic is cut when the app is not on screen | Wear OS 7, which the watch runs now, limits background mic and audio to services started while you use the app | The talk runs in a mic service started from the open app, so a wrist-down mid-talk keeps going |
 
 ## Choices for Jeff

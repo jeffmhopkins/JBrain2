@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
     private sealed interface Shown {
         data object Talk : Shown
         data object Unpaired : Shown
-        data class CanJoin(val check: String) : Shown
+        data object CanJoin : Shown
         data object Joining : Shown
         data class Words(val words: List<String>) : Shown
         data class Problem(val text: String, val again: Boolean) : Shown
@@ -55,9 +55,9 @@ class MainActivity : ComponentActivity() {
             when (val s = shown) {
                 Shown.Talk -> TalkScreen(ui, update, onTap = ::tapped, onAddNetwork = ::addNetwork) { WatchUpdater.install(this) }
                 Shown.Unpaired -> Message("Pair from your phone", "In the JBrain app: Settings → Devices → Add a watch.")
-                is Shown.CanJoin -> Message(
+                Shown.CanJoin -> Message(
                     "Join your box",
-                    "Your phone passed this watch a pairing code. The phone shows the check ${s.check}: tap Join only if it does. Joining works on home Wi-Fi.",
+                    "Your phone passed this watch a pairing code. Tap Join, then check the words shown here against the phone's. Joining works on home Wi-Fi.",
                     "Join",
                 ) { join() }
                 Shown.Joining -> Message("Joining…", "Asking the box for this watch's own key.")
@@ -108,9 +108,8 @@ class MainActivity : ComponentActivity() {
      * (talking at once when [talkNow]), or the pairing. */
     private fun route(talkNow: Boolean) {
         val pairing = box.pairing
-        val handedOver = Handover.live(filesDir)?.let { file -> runCatching { file.readText() }.getOrNull() }
         shown = when {
-            handedOver != null -> Shown.CanJoin(Enrollment.handoverCheck(handedOver))
+            Handover.live(filesDir) != null -> Shown.CanJoin
             pairing.paired && !keyguard.isDeviceSecure -> Shown.NoLock
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
             pairing.paired -> Shown.Talk.also { if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk) }

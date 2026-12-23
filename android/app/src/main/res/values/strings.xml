@@ -116,12 +116,12 @@
     <string name="watch_join_title">Join the box</string>
     <string name="watch_join_body">Tap Send the code. The jerv app opens on the watch: tap Join there. The watch joins only on home Wi-Fi.</string>
     <string name="watch_join_button">Send the code</string>
-    <string name="watch_join_waiting">The watch should show the check %1$s. If it shows that, tap Join on the watch; if it shows anything else or nothing, don\'t: tap Back and start again. Waiting for the watch to join…</string>
+    <string name="watch_join_waiting">Tap Join on the watch. Waiting for the watch to join…</string>
     <string name="watch_menu_join_title">Join your box</string>
     <string name="watch_menu_join">Join</string>
 
     <string name="watch_words_title">Check the words</string>
-    <string name="watch_words_body">The watch shows six words. They should be these. If they are not, do not go on: remove it in Settings → Devices.</string>
+    <string name="watch_words_body">Confirm only if your watch shows these exact words. If it shows other words, or none, don\'t tap They match: tap Back and remove it in Settings → Devices. These words, not anything before them, are what keep another device from joining as your watch.</string>
     <string name="watch_words_loading">Asking the box for its words…</string>
     <string name="watch_words_button">They match</string>
 

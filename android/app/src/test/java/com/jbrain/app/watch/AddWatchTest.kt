@@ -140,4 +140,35 @@ class AddWatchTest {
         ).forEach { assertEquals(it.toString(), Walk(), AddWatch.restore(it)) }
         assertNull(AddWatch.restore(mapOf("mode" to "ADD", "at" to "1", "self_update" to "yes")).selfUpdate)
     }
+
+    private class Clock {
+        var ms = 0L
+        val asks = mutableListOf<Long>()
+    }
+
+    private fun Clock.hello(heardAt: Long?, asked: () -> Boolean = { true }) = AddWatch.waitForHello(
+        AddWatch.HELLO_MS, AddWatch.HELLO_POLL_MS, { ms }, { ms += it }, asked,
+    ) { asks += ms; heardAt != null && ms >= heardAt }
+
+    @Test
+    fun `say hello waits out the box's once-a-minute stamp before it gives up`() {
+        val late = Clock()
+        assertTrue(late.hello(heardAt = 61_000))
+        assertTrue(late.ms in 61_000..64_000)
+
+        val never = Clock()
+        assertFalse(never.hello(heardAt = null))
+        assertTrue(never.ms >= 90_000 && never.ms < 90_000 + AddWatch.HELLO_POLL_MS)
+
+        val now = Clock()
+        assertTrue(now.hello(heardAt = 0))
+        assertEquals(listOf(0L), now.asks)
+    }
+
+    @Test
+    fun `say hello stops asking once the owner leaves the step`() {
+        val left = Clock()
+        assertFalse(left.hello(heardAt = null) { left.ms < 6_000 })
+        assertEquals(listOf(0L, 3_000L, 6_000L), left.asks)
+    }
 }

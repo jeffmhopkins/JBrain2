@@ -147,6 +147,30 @@ object AddWatch {
         }
     }
 
+    /** How long Say hello keeps asking the box before it says the watch was not heard: the box
+     * stamps a device's last word at most once a minute, so a watch that talked just before the
+     * confirm shows as heard only at its next stamp, up to a minute on. */
+    const val HELLO_MS = 90_000L
+    const val HELLO_POLL_MS = 3_000L
+
+    /** Asks [heard] until it says yes, the owner leaves the step ([asked] false), or [forMs] pass;
+     * it always asks once, so a watch already heard passes at once. */
+    fun waitForHello(
+        forMs: Long,
+        everyMs: Long,
+        now: () -> Long,
+        sleep: (Long) -> Unit,
+        asked: () -> Boolean,
+        heard: () -> Boolean,
+    ): Boolean {
+        val until = now() + forMs
+        while (true) {
+            if (heard()) return true
+            if (!asked() || now() >= until) return false
+            sleep(everyMs)
+        }
+    }
+
     /** Mock D's welcome back: "Steps 1–3 are still done." */
     fun welcome(at: Int): String = when (at) {
         0 -> ""

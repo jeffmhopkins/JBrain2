@@ -35,7 +35,6 @@ import com.jbrain.app.Trail
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.watch.AddWatch.Fix
 import com.jbrain.app.watch.AddWatch.Step
-import com.jbrain.boxlink.Enrollment
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -335,7 +334,7 @@ class AddWatchActivity : Activity() {
             return settle(asOf) { it.failed(Fix.WATCH_UNREACHABLE) }
         }
         trail.note("watch.code_handed_over")
-        show(asOf, getString(R.string.watch_join_waiting, Enrollment.handoverCheck(qr)))
+        show(asOf, getString(R.string.watch_join_waiting))
         val until = System.currentTimeMillis() + JOIN_MS
         while (System.currentTimeMillis() < until && asOf == turn) {
             Thread.sleep(JOIN_POLL_MS)
@@ -378,7 +377,10 @@ class AddWatchActivity : Activity() {
     /** The box has had the watch over the owner site: it is talking to the box on its own. */
     private fun hello(asOf: Int) {
         val id = walk.watchId ?: return settle(asOf) { it.checked() }
-        val seen = runCatching { devices() }.getOrNull()?.firstOrNull { it.id == id }?.heardSinceConfirmed == true
+        val seen = AddWatch.waitForHello(
+            AddWatch.HELLO_MS, AddWatch.HELLO_POLL_MS, System::currentTimeMillis, Thread::sleep,
+            asked = { asOf == turn },
+        ) { runCatching { devices() }.getOrNull()?.firstOrNull { it.id == id }?.heardSinceConfirmed == true }
         settle(asOf) { if (seen) it.passed() else it.failed(Fix.NOT_HEARD) }
     }
 

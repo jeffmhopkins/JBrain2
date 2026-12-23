@@ -82,11 +82,13 @@ so it resumes where it stopped:
    right to install its own updates granted (`appops`) and read back, and the installed version checked.
 5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), wipes the watch app
    (`pm clear`, so a watch added again does not keep its old pairing), hands the code to it (`WatchHandOver`, on
-   standard input into its `HandoverDrop`), and both show the same four-character check of it
-   (`Enrollment.handoverCheck`); the owner taps Join on the watch if they match, and the phone waits for it in
+   standard input into its `HandoverDrop`); the owner taps Join on the watch, and the phone waits for it in
    Settings → Devices's list.
-6. Check the words: the box's six words beside the watch's own; They match confirms it.
+6. Check the words: the box's six words beside the watch's own; They match confirms it, and the phone says to tap it
+   only if the watch shows those exact words. This is the gate (see Pairing below).
 7. Say hello: passes once the box has heard from the watch since it was confirmed (`last_seen_at` past `confirmed_at`).
+   It keeps asking for about 90 s (`AddWatch.waitForHello`): the box stamps `last_seen_at` at most once a minute, so
+   a watch heard just before the confirm shows only at the next stamp.
 
 **Update the watch** (Settings → Devices, and the walk's Done screen): wireless debugging on again, then the newest
 build installed over the old one. That is how a watch that will not install its own builds is updated after each Ops →
@@ -126,6 +128,11 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
   owner CA, makes its own P-384 key, one that signs only while the watch is unlocked, enrolls exactly as a phone does
   over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. It refuses to join without a screen lock,
   and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
+  The one-time code can be exposed during the hand-over to an active attacker on the home Wi-Fi: Kadb 2.1.1 exposes
+  no peer certificate, so only the watch's host is pinned, and such an attacker can relay the six-digit pairing to the
+  real watch and then take the code at its own address. The six-word check and the owner's confirm are the gate:
+  nothing that joins is let in until the owner confirms the real watch shows the box's words for it. A real pin would
+  need the paired peer's key, which Kadb doesn't expose.
 
 - **Updates.** When its screen opens the watch asks the box for a newer build (`SelfUpdate`, `WatchUpdater`), at most
   daily once the box has answered that nothing is new. With the install right Add a watch granted, the talk screen offers *Update ready*, and a

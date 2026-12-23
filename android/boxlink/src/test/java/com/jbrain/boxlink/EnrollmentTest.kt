@@ -37,17 +37,6 @@ class EnrollmentTest {
         assertEquals(problem, assertThrows(Enrollment.Refused::class.java) { run() }.problem)
 
     @Test
-    fun `both ends of a hand-over show the same four characters, of the code alone`() {
-        val text = v.getString("qr")
-        val check = Enrollment.handoverCheck(text)
-        assertEquals(true, check.matches(Regex("[0-9A-F]{4}")))
-        assertEquals(check, Enrollment.handoverCheck("$text\n"))
-        // Pinned, so a change to it on one end alone fails here, not in the owner's hands.
-        assertEquals("2CF2", Enrollment.handoverCheck("hello"))
-        assertEquals(false, check == Enrollment.handoverCheck(text.replaceFirst('"', ' ')))
-    }
-
-    @Test
     fun `reads the box's own code`() {
         assertEquals("https://jbrain.local", qr.lan)
         assertEquals("https://example.test", qr.away)
