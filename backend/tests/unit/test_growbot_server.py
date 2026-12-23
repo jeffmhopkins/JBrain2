@@ -1677,7 +1677,12 @@ def test_fish_tts_speaks_through_kokoro(run: _Running) -> None:
     assert resp.status == 200
     assert resp.getheader("Content-Type") == "audio/wav"
     query = urllib.parse.parse_qs(resp.read()[4:].decode())
-    assert query == {"text": ["hello there"], "voice": ["kokoro-af_heart"], "speed": ["1.250"]}
+    assert query == {
+        "text": ["hello there"],
+        "lead": ["80"],
+        "voice": ["kokoro-af_heart"],
+        "speed": ["1.250"],
+    }
     for voice in ("", "fish-voice-123", None):
         body = json.dumps({"text": "hi", "voice": voice, "speed": 9, "pitch": -2}).encode()
         query = urllib.parse.parse_qs(
@@ -1685,6 +1690,22 @@ def test_fish_tts_speaks_through_kokoro(run: _Running) -> None:
         )
         assert "voice" not in query
         assert query["speed"] == ["2.000"] and query["pitch"] == ["-2.000"]
+
+
+@pytest.mark.parametrize(
+    ("line", "lead"),
+    [
+        ({"text": "Hi."}, "80"),  # a reply's first line starts at once
+        ({"text": "How are you?", "cont": 1}, "320"),  # the pause between sentences
+        ({"text": "I like to rest.", "cont": 0}, "80"),
+    ],
+)
+def test_a_line_is_led_by_no_more_silence_than_it_needs(
+    run: _Running, line: dict[str, Any], lead: str
+) -> None:
+    """tts-stt puts 400 ms ahead of a clip that does not say, and every reply waited for it."""
+    resp = run.request("POST", "/api/fish-tts", json.dumps(line).encode())
+    assert urllib.parse.parse_qs(resp.read()[4:].decode())["lead"] == [lead]
 
 
 def _spoken(run: _Running, text: str) -> str:
