@@ -1,5 +1,5 @@
 """jerv's `alarm` tool (agent/tools/alarm.tool): set, list, move, switch and delete the owner's
-phone alarms and timers (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N3).
+phone alarms and timers (docs/archive/OWNER_NOTIFICATIONS_PLAN.md N3).
 
 Unlike a reminder, an alarm belongs to the owner, not to a chat: it shows on the Alarms screen
 and rings on the phone from its own clock. The chat that set it is kept so the ring screen can

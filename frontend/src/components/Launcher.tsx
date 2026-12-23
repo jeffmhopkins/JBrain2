@@ -115,7 +115,7 @@ const TILES: Tile[] = [
   { title: "Wiki", icon: <BookIcon size={24} />, target: "wiki" },
   { title: "Calendar", icon: <CalendarIcon size={24} />, target: "calendar" },
   // The phone's own alarms and timers, beside Calendar: the other "when" door
-  // (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N5). The desk panel's stay on jpanel.
+  // (docs/archive/OWNER_NOTIFICATIONS_PLAN.md N5). The desk panel's stay on jpanel.
   { title: "Alarms", icon: <BellIcon size={24} />, target: "alarms" },
   { title: "Lists", icon: <ListIcon size={24} />, target: "lists" },
   { title: "Entities", icon: <UsersIcon size={24} />, target: "entities" },

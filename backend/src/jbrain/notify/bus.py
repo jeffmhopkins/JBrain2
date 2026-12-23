@@ -10,7 +10,7 @@ slow or stuck connection can neither stall the others nor grow memory without bo
 
 With a store (`notify.outbox`), a published event is written first and fanned out with the
 sequence number it was stored under, so a phone that was offline catches up from the outbox
-on reconnect instead of losing it (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N1). The write
+on reconnect instead of losing it (docs/archive/OWNER_NOTIFICATIONS_PLAN.md N1). The write
 happens on the bus's own task: `publish` stays synchronous and never waits on the database,
 because a reminder's ping must not be late behind a slow commit.
 """

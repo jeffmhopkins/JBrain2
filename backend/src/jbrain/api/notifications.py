@@ -5,7 +5,7 @@ server streams `Notification` events it renders as local device notifications. N
 party, no FCM: the owner's own device talking to the owner's own server. Auth is the owner
 gate (a non-owner 403s); publishing lives in `jbrain.notify`.
 
-Catch-up (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N1): each event carries its outbox `seq` as
+Catch-up (docs/archive/OWNER_NOTIFICATIONS_PLAN.md N1): each event carries its outbox `seq` as
 the SSE `id`. A reconnect names where it got to (`?after=`, or the standard `Last-Event-ID`
 header); an enrolled phone that names nothing resumes from the cursor it last acknowledged
 (`POST /notifications/ack`). The stored events after that point replay first, then live ones,

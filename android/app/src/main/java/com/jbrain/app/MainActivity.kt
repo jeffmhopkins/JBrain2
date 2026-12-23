@@ -39,6 +39,8 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.notify.NotifyService
+import com.jbrain.app.notify.Tapped
 import kotlin.concurrent.thread
 
 /** The whole app: the camera until this phone is paired, its words until the owner confirms it, and
@@ -63,6 +65,9 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     private var picked: ((Array<Uri>?) -> Unit)? = null
     private var capture: Uri? = null
     private var photoFile: File? = null
+
+    // A notification's tap that came before the web app was up to take it.
+    private var tapped: String? = null
 
     private val askPermissions = registerForActivityResult(RequestMultiplePermissions()) {
         asked.also { asked = null }?.invoke()
@@ -99,7 +104,17 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
+        // A restore from recents re-delivers the first launch's intent: an old tap, not a new one.
+        val fresh = savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        if (fresh) tapped = Tapped.target(intent)
         open()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val target = Tapped.target(intent) ?: return
+        val page = box
+        if (page != null && page.web.parent === root) page.open(target) else tapped = target
     }
 
     override fun onResume() {
@@ -238,6 +253,7 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     }
 
     private fun forget() {
+        NotifyService.stop(this)
         pairing.forget()
         clearPage()
         notifications().cancel(WORDS_NOTE)
@@ -299,13 +315,21 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             StartPage.Answer.IN -> {
                 pairing.confirmed = true
                 notifications().cancel(WORDS_NOTE)
+                // Notifications first: two system prompts at once and one is lost.
+                ask(listOf(Manifest.permission.POST_NOTIFICATIONS)) { Tapped.signedIn(this) }
                 val page = page()
                 show(page.web)
                 // Not before it has a size: the app would measure itself against a window of none.
-                page.web.doOnLayout { if (box === page) page.openApp() }
+                page.web.doOnLayout {
+                    if (box === page) {
+                        page.openApp(tapped)
+                        tapped = null
+                    }
+                }
             }
             StartPage.Answer.WAITING -> {
                 pairing.confirmed = false
+                NotifyService.stop(this)
                 // The box lets no phone in that waited longer than this.
                 if (pairing.waitedTooLong()) {
                     forget()
