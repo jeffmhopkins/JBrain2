@@ -87,7 +87,14 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
     }
 
-    fun openApp() = web.loadUrl("$OWNER_ORIGIN/")
+    /** Between asking for the app and its page arriving. The WebView's own URL can't tell: it names
+     * the page asked for from the start. */
+    private var opening = false
+
+    fun openApp() {
+        opening = true
+        web.loadUrl("$OWNER_ORIGIN/")
+    }
 
     /** Lets the page close its top layer, if it has one open. */
     fun back() {
@@ -141,6 +148,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            opening = false
             bridge.reset()
             // Whatever got past the checks above, a POST's redirect say, ends here.
             if (!isBox(Uri.parse(url)) && !url.startsWith("blob:$OWNER_ORIGIN/")) openApp()
@@ -162,8 +170,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         // Whatever is wrong with it, it is not the box: there is no "proceed anyway".
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            // Cancelled, a page that was to replace the start page is dropped without another word.
-            if (view().path == StartPage.PATH) host.lost()
+            // Cancelled, the page is dropped without another word.
+            if (opening) host.lost()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
