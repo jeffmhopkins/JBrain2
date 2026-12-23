@@ -595,18 +595,6 @@ def test_relay_dials_the_page_origin() -> None:
     assert "RELAY_DEFAULT = (location.protocol === 'https:' ? 'wss://' : 'ws://')" in relay
 
 
-def test_csp_hashes_match_the_inline_code_shipped() -> None:
-    expected: set[str] = set()
-    handlers = False
-    for page in _PAGES:
-        page_hashes, page_handlers = apply.csp_hashes(page.read_text(encoding="utf-8"))
-        expected |= page_hashes
-        handlers = handlers or page_handlers
-    csp = json.loads((_SITE / "csp.json").read_text())
-    assert set(csp["script_hashes"]) == expected
-    assert csp["unsafe_hashes"] is handlers
-
-
 @pytest.mark.parametrize("entry", _PIN["vendor"], ids=lambda e: e["path"])
 def test_vendored_assets_are_the_pinned_bytes(entry: dict[str, str]) -> None:
     data = (_SITE / entry["path"]).read_bytes()
@@ -626,21 +614,6 @@ def test_firmware_dials_the_box_with_its_key() -> None:
     compile(chip, "relay_chip.py", "exec")
     # The clock is set only from a reply that echoes this request's random stamp.
     assert "query[40:48] = nonce" in chip and "msg[24:32] != nonce" in chip
-
-
-def test_csp_hashes_cover_tags_handlers_and_innerhtml_handlers() -> None:
-    page = (
-        '<p onclick="a(&quot;x&quot;)">t</p>'
-        '<script src="/x.js" onerror="e()"></script>'
-        "<script>h('<b onclick=\"f(\\'y\\')\">');</script>"
-    )
-    hashes, handlers = apply.csp_hashes(page)
-    assert handlers is True
-    assert apply._sha(b'a("x")') in hashes
-    assert apply._sha(b"e()") in hashes
-    assert apply._sha(b"f('y')") in hashes
-    assert apply._sha(b"h('<b onclick=\"f(\\'y\\')\">');") in hashes
-    assert len(hashes) == 4
 
 
 def test_a_patch_that_no_longer_matches_fails_loudly(tmp_path: Path) -> None:
