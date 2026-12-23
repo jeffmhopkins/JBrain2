@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../runbooks/STRIX_HALO_SETUP.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation").
 

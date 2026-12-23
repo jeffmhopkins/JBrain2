@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../runbooks/EXTERNAL_VIDEO_WATCH.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 (A video whose captions fail (YouTube often answers the caption fetch 429) is transcribed on the box again: YouTube offers no combined audio+video format, so the resolve picks a video and an audio leg and the audio pass reads the audio one; before this every such video came back with no transcript.
 

@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/ANALYSIS.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 **Audio transcribes on Parakeet alone** (`../../plans/PARAKEET_STT_PLAN.md` R1): whisper is retired, transcription is English only and on whenever `brain_tts_url` is set.
 

@@ -90,8 +90,10 @@ done < <( { find "$DOCS" -name '*.md' 2>/dev/null; for f in "${OUTSIDE_DOCS[@]}"
 # second status line this looks for is what a badly resolved one of those left behind.
 for f in "$DOCS"/reference/*.md "$DOCS"/runbooks/*.md; do
   [ -e "$f" ] || continue
-  if head -n 6 "$f" | grep -qE 'Last verified:\*\* *[0-9]{4}-[0-9]{2}-[0-9]{2}.*[^[:space:]0-9-]'; then
-    err "$f — the header line goes on after the date; end it there: git says what changed, the body says how it is now (R2)"
+  # `grep -c`, not -q: -q stops reading at its match, and under pipefail a header longer than
+  # the pipe (they reached 120 KB) then kills `head` and passes.
+  if [ "$(head -n 6 "$f" | grep -cE 'Last verified:\*\* *[0-9]{4}-[0-9]{2}-[0-9]{2}.*[^[:space:]0-9-]|^> .*Prior( \([^)]*\))?:')" -gt 0 ]; then
+    err "$f — the header carries a note or a log after the date; end it there: git says what changed, the body says how it is now (R2)"
   fi
   [ "$(head -n 20 "$f" | grep -c '^> \*\*Status:\*\*')" -le 1 ] \
     || err "$f — more than one status line at the top; a merge left an old header behind (R2)"

@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/ARCHITECTURE.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 Gufo is the only on-box LLM engine (`../../plans/GUFO_ONLY_ENGINE_PLAN.md`).
 

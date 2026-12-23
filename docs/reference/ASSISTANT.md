@@ -122,6 +122,13 @@ instead enforced by RLS, by an owner confirmation, or by a fail-closed default.
     or redact the episode, not merely repair pointers — with a test asserting no
     agent-memory row retains content derived from a deleted note.
 
+**No outward tool carries the owner's coordinates.** The dispatch refuses a call to any tool that
+sends its arguments off the box (`EGRESS_TOOLS`: the web tools, `run_python`, helper briefs) when
+they hold both halves of the turn's position fix to two decimals or finer, whatever the model
+reasoned (`agent/position_gate.py`). "What is near me" goes through `nearby_places` instead: it
+asks the Overpass server in `overpass_url` (empty turns it off) for a kind of place or a name
+inside a square snapped outward to a 0.05° grid, and ranks the answer on the box.
+
 ## What we steal, and what we refuse
 
 **Steal (the lean core):** **two-tier memory** with self-edited working blocks

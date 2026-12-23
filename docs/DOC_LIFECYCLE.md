@@ -106,7 +106,7 @@ Rules for the header:
   header: `✅` done, `◻️` not done, `⏸️` on hold (an owner pause; it counts as not
   done, so it keeps the plan open). `Waves:` mirrors the body's wave sections;
   when a body wave flips to ✅, the header marker flips in the same edit.
-- **The line ends there: no note on what changed.** Git holds that, and the rules in
+- **The line ends there (only a plan adds `Waves:`): no note on what changed.** Git holds that, and the rules in
   the body say how things are now. The header used to carry a running log ("Prior: …"),
   so every PR that touched a doc rewrote the same line, and the second to merge always
   conflicted. In December 2026, 109 of 207 conflicted merges into PR branches conflicted

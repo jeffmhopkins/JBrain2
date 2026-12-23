@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../runbooks/DEBUG_ACCESS.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 A debug token minted in the Android app names the box's public address, never the app's own `owner.jbrain.home.arpa`; with no reachable address minting is a 422.
 

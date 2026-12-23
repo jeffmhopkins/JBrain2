@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/PROMPT_CACHE.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 **A task with tool groups switched off re-reads the tool block** (accepted; see "Every runtime-hidden tool is hidden in the prime too").
 

@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/DESIGN.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 **Every tab bar and pick-one row is one bar** (owner 2026-12-23: "Standardize it to the correct one. Do scrubs and everything"): about forty home-made variants (pills in a track, underlines, inset rings, loose chips) across GrowBot, Music, Image, Tasks, Settings, Coder, Radio, RPG, Minecraft, the wall panel and chat cards now draw `.seg-row` tabs or `PickOne`, a picked tab's count takes the bar's own hue, and `segBarGuard.test.ts` fails a new one ("Segmented control").
 

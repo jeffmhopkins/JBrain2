@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/MODEL_PROMPTING.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 `entity.disambiguate` moves to medium reasoning, and the vision tasks are sent the `low` level the screen always showed (a thinking vision model, Qwen4, ran them at its own default).
 

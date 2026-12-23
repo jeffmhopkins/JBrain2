@@ -2,7 +2,7 @@
 
 > **Status:** Superseded by git history · 2026-12 — this was the running log in the header of
 > `../../reference/ASSISTANT.md`, moved here whole and in its order (newest first). It records
-> past edits; that doc says how things are now.
+> past edits: where the two disagree, that doc is right.
 
 **An approval that failed says so** (owner 2026-12-23): a leaf its executor refused comes back as `failed` with the reason, not `held`, in the enact result and the outcome jerv reads, and that outcome turn is kept answer-only, never as the owner's bubble ("Acting on a Proposal inline").
 
