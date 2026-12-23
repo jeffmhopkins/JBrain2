@@ -1,6 +1,6 @@
 ---
 name: read_video
-version: 1
+version: 2
 permission: web
 side_effecting: true
 cost_class: cheap
@@ -14,6 +14,7 @@ params:
 ---
 Read back a video made in this chat: its title, status, length, size and recipe, an outline
 of its scenes (times and the assets each one shows) and the asset names, plus a fresh
-draft_id of its page. To change the video, revise that draft with check_video edits and
-render it with make_video; for a recipe video, make_video again with changed params is
-simpler. The page itself is not returned.
+draft_id of its page. The page is put in the pad as `video-<first 8 of the id>.html` (the
+result names it) and the draft follows that file: `pad_edit` it, then `check_video
+draft_id=...` alone, and render it with make_video. For a recipe video, make_video again with
+changed params is simpler. The page itself is not returned.

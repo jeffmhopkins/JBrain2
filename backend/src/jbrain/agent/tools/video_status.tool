@@ -1,6 +1,6 @@
 ---
 name: video_status
-version: 3
+version: 4
 permission: web
 cost_class: cheap
 params:
@@ -31,3 +31,7 @@ A made video carries `audio`: its loudness (`lufs`, aimed at `target_lufs`), `tr
 and `ok` with `notes` when it came out off target, loud somewhere (with the time) or over the
 peak ceiling. When it isn't ok, fix the page (a quieter trim, a volume lane over that stretch)
 and render again; tell the owner the sound was checked only when it is.
+A made video's answer also names what the automatic checks found (silent, too loud or
+clipping, shorter or longer than the page declares, black at the start or end). Before you
+tell the owner a video is done, watch it once with `watch_video` at its defaults, then fix
+or flag what you saw and what the checks found.

@@ -1717,11 +1717,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
-        # true peak, notes) and what to do when it's off.
+        # true peak, notes) and what to do when it's off. v4: the automatic checks' flags, and
+        # watch a made video once before telling the owner it is done.
         "video_status.tool": (
             "video_status",
-            3,
-            "37c20c38d98ce57ff3447a88ad2df17514216e7c36ef89fef6f8ea667c86fd93",
+            4,
+            "9721ed9d5d0e66968c25d3a10eb1071a4229efbae70be92302319d4b50654d5d",
         ),
         # Stop a render the turn no longer wants (a stale page), freeing the renderer.
         "stop_video.tool": (
@@ -1746,15 +1747,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
         # (and a length's `dur` takes `duration`), and transition names are forgiving (an
         # explicit hard `cut`).
+        # v24: a draft follows its pad file, its one copy: draft_id alone checks the file again
+        # and edits are saved to it.
         "check_video.tool": (
             "check_video",
-            23,
-            "c168e97ea29ca5342166e31173deb45ae15163225a5d0ecacffd9e4a8e9d9b12",
+            24,
+            "06107f8b8e42bcea428cab09b6793d015c5ba8189f498eabae358f129f59347c",
         ),
+        # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (
             "read_video",
-            1,
-            "d6c71f487ffb9703645e3815dacbcf2ca6e2e8f772171365ef4376f73f1cfd1d",
+            2,
+            "28a723471b63bc0adb0ef31fbf38e20705f6d54f083914ae553c696cf70e8d88",
         ),
         # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
         # model that sees images but takes no video.

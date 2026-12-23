@@ -17,6 +17,8 @@ stills. It sets no count of revisions, drafts or stills: the owner wants jerv to
 page has been looked at enough (2026-12-20), and the turn's own tool budget is what ends a loop.
 `make_video` renders whatever draft exists. `read_video` gives an outline and a fresh draft of a
 stored video, never the page itself, which would pour thousands of tokens back into context.
+A draft follows one pad file, the only copy of its page (`page_source`), so an edit made one
+way is never undone by a revision made the other.
 
 Every failure is a sentence for the model.
 """
@@ -24,6 +26,7 @@ Every failure is a sentence for the model.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -45,11 +48,18 @@ from jbrain.agent.clock import (
     until_ended,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import EditError, apply_edits, chat_of, has_pad, scope_of
+from jbrain.agent.padtools import (
+    PAD_SOURCE,
+    EditError,
+    apply_edits,
+    chat_of,
+    has_pad,
+    scope_of,
+)
 from jbrain.agent.renderqueue import admit_render, refund_render
 from jbrain.db.session import scoped_session
 from jbrain.models.agent import AgentSession
-from jbrain.models.pad import PadError, PadRepo
+from jbrain.models.pad import NAME, PadError, PadRepo
 from jbrain.models.video import (
     GeneratedVideo,
     GeneratedVideoRepo,
@@ -59,7 +69,7 @@ from jbrain.models.video import (
     VideoDraftRepo,
 )
 from jbrain.storage import BlobStore
-from jbrain.video import page_root
+from jbrain.video import page_root, qc
 from jbrain.video.audio_data import gl_transitions
 from jbrain.video.recipes import (
     RECIPES,
@@ -112,6 +122,25 @@ _NO_DRAFT = (
 # Seconds of render per second of video, as measured on the box: standard ~1.3 s
 # (deploy/videorender/server.py), a draft about a third of that.
 _RENDER_S_PER_S = {"standard": 1.3, "draft": 0.45}
+
+
+# The pad file a draft follows, kept in the draft's stored page as a comment after </html> (one
+# before the doctype would put the page in quirks mode). video_drafts has no column for it, and
+# the page goes wherever the draft does, so no migration is needed to carry it.
+_SOURCE_MARK = re.compile(rf"\n<!-- jbrain pad: ({NAME.pattern}) -->\n?\Z")
+
+
+def page_source(stored: str) -> tuple[str, str | None]:
+    """A stored page as the pad holds it, and the pad file its draft follows (None if none)."""
+    found = _SOURCE_MARK.search(stored)
+    return (stored[: found.start()], found.group(1)) if found else (stored, None)
+
+
+def with_source(page: str, source: str | None) -> str:
+    """The page to store for a draft that follows `source`; a mark the text already carried,
+    typed in by the model, is never kept."""
+    page = page_source(page)[0]
+    return f"{page}\n<!-- jbrain pad: {source} -->\n" if source else page
 
 
 class _Invalid(ValueError):
@@ -457,11 +486,13 @@ def _rendered(
     card: bool = True,
     crew: bool = False,
     draft_id: uuid.UUID | None = None,
+    flags: list[str] | None = None,
 ) -> ToolOutput:
     """The sentence for a render where it now stands. `card` is False for a status check: the
     chat already shows make_video's card, which follows the render by itself. `crew` is a
     builder's render: the owner is not notified of it, and jerv places it. `draft_id` is the
-    chat's draft holding the page, named when a failure sends the model back to it."""
+    chat's draft holding the page, named when a failure sends the model back to it. `flags`
+    are a status check's automatic checks of a made video (`jbrain.video.qc`), None unchecked."""
     size = brief_size = f"{row.width}x{row.height}"
     if row.quality == "draft":
         small = "x".join(str(side) for side in draft_size(row.width, row.height))
@@ -480,11 +511,19 @@ def _rendered(
             made
             + ("; its card also offers Render full quality" if row.quality == "draft" else "")
             + (
-                ". You can watch it with watch_video to check how it came out; do not paste a link."
+                # The owner saw renders reported done that were broken (2026-12-23): looking
+                # first is the step, not an offer.
+                ". Before you say it is done, watch it with watch_video at its defaults, then"
+                " fix what looks or sounds wrong (or say what you could not); skip the watch"
+                " only when the owner asked not to wait. Do not paste a link."
+                if can_watch and flags is not None
+                else ". You can watch it with watch_video to check how it came out; do not"
+                " paste a link."
                 if can_watch
                 else ". You cannot watch it: describe it from what you asked for, and do not"
                 " paste a link."
             )
+            + (_checked(row.audio_check, flags) if flags is not None else "")
             + (
                 " To change it, check_video its page again and make_video the new draft."
                 if crew
@@ -527,6 +566,18 @@ def _rendered(
         )
         brief = "failed"
     return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
+
+
+def _checked(audio: dict[str, Any] | None, flags: list[str]) -> str:
+    sound = ""
+    if audio and isinstance(audio.get("lufs"), int | float):
+        peak = audio.get("true_peak_dbtp")
+        sound = f" Sound: {audio['lufs']:g} LUFS (aiming for {audio.get('target_lufs', -16):g})" + (
+            f", peaks {peak:g} dBTP." if isinstance(peak, int | float) else "."
+        )
+    if not flags:
+        return sound + " The automatic checks (sound, length, black start or end) found nothing."
+    return sound + " The automatic checks found: " + "; ".join(flags) + ". Fix or flag each one."
 
 
 class StillsLog:
@@ -605,40 +656,54 @@ def build_video_make_handlers(
     it drops them all from the registry."""
     pad_files = pad or PadRepo()
 
-    async def to_pad(
-        ctx: ToolContext, chat: uuid.UUID, name: str, page: str, by: str, *, keep: bool = False
-    ) -> str:
-        """Put a page the model never wrote (or must now fix by hand) in the chat's pad, so it
-        reads and edits the real text instead of recalling it; the sentence says where. With
-        `keep`, a file already there is left as it is: it may hold the model's fixes."""
-        if not has_pad(ctx):
+    def pad_name(ctx: ToolContext, name: str) -> str | None:
+        """Where a page the tool puts in the pad goes: a builder's pad is the desk, in jerv's
+        chat, so its page goes under desk/. None for a turn that holds no pad."""
+        if not has_pad(ctx) or chat_of(ctx) is None:
+            return None
+        return f"desk/{name}" if ctx.depth > 0 else name
+
+    async def pad_text(ctx: ToolContext, name: str) -> str | None:
+        pad_chat = chat_of(ctx)
+        if not has_pad(ctx) or pad_chat is None:
+            return None
+        async with scoped_session(maker, ctx.session) as session:
+            return await pad_files.get(session, pad_chat, name, scope=scope_of(ctx))
+
+    async def to_pad(ctx: ToolContext, name: str, page: str, by: str, *, keep: bool = False) -> str:
+        """Put a draft's page in its pad file, so the model reads and edits the real text
+        instead of recalling it, and one copy is all there is; the sentence says what changed.
+        With `keep`, a file already there is left as it is: it may hold the model's fixes."""
+        pad_chat = chat_of(ctx)
+        if not has_pad(ctx) or pad_chat is None:
             return ""
-        if ctx.depth > 0:
-            # A builder's pad is the desk, in jerv's chat: its page goes there, under desk/.
-            pad_chat, name = chat_of(ctx), f"desk/{name}"
-            if pad_chat is None:
-                return ""
-            chat = pad_chat
-        use = f' pad_read and pad_edit it, and pass html="pad:{name}".'
         try:
             async with scoped_session(maker, ctx.session) as session:
-                if (
-                    keep
-                    and (there := await pad_files.get(session, chat, name, scope=scope_of(ctx)))
-                    is not None
-                ):
-                    if there != page:
-                        return f" Its page is in the pad as {name}, with changes made there:{use}"
-                    return f" Its page is in the pad as {name}:{use}"
-                version = await pad_files.put(session, chat, name, page, by, scope=scope_of(ctx))
+                there = await pad_files.get(session, pad_chat, name, scope=scope_of(ctx))
+                if there == page:
+                    return ""
+                if keep and there is not None:
+                    return (
+                        f" The pad file {name} is kept as it is, with changes made there; the"
+                        " draft holds them."
+                    )
+                version = await pad_files.put(
+                    session, pad_chat, name, page, by, scope=scope_of(ctx)
+                )
         except PadError as exc:
-            return f" Its page could not be put in the pad: {exc}"
+            return f" Its page could not be put in the pad file {name}: {exc}"
         older = (
             f" (version {version}; pad_read diff={version - 1} shows what it replaced)"
             if version > 1
             else ""
         )
-        return f" Its page is in the pad as {name}{older}:{use}"
+        return f" The pad file {name} now holds this page{older}."
+
+    def follow(source: str, draft_id: uuid.UUID) -> str:
+        return (
+            f" To revise it, pad_edit {source} and call check_video draft_id={str(draft_id)[:8]}"
+            " again (no html needed: it reads that file); make_video renders it."
+        )
 
     async def current_manifest(ctx: ToolContext, chat: uuid.UUID) -> VideoAssets | None:
         async with scoped_session(maker, ctx.session) as session:
@@ -680,9 +745,20 @@ def build_video_make_handlers(
                 return found
             draft = found.id
             try:
-                size = declared_size(await _page(blobs, found.html_sha256))
+                page, source = page_source(await _page(blobs, found.html_sha256))
             except VideoProjectError as exc:
                 return _start_failed(exc, crew=ctx.depth > 0)
+            there = await pad_text(ctx, source) if source else None
+            if there is not None and there != page:
+                # The pad file is the draft's page: rendering the stored copy would quietly
+                # render an older page than the one the model has since edited.
+                return (
+                    f"Nothing was started: the pad file {source} has changes check_video has"
+                    f" not stored, so draft {draft} would render an older page. Call"
+                    f" check_video draft_id={str(draft)[:8]} first (no html needed), then"
+                    " make_video it."
+                )
+            size = declared_size(page)
             if size is None:
                 return (
                     "The draft's page declares no size: give its composition root data-width"
@@ -785,6 +861,22 @@ def build_video_make_handlers(
             # A builder's video, whether the builder or jerv asks after it.
             crew=ctx.depth > 0 or row.agent_session_id != chat,
             draft_id=draft_id,
+            flags=await made_flags(row) if row.status == "ready" else None,
+        )
+
+    async def made_flags(row: GeneratedVideo) -> list[str]:
+        """What a made video's automatic checks find; a check that cannot run is skipped, as
+        the flags are a head start on watching it, never a verdict."""
+        declared = None
+        with contextlib.suppress(VideoProjectError):
+            declared = declared_duration(page_source(await _page(blobs, row.html_sha256))[0])
+        black = None
+        if row.blob_sha256 and row.duration_s and await blobs.exists(row.blob_sha256):
+            black = await qc.black_ends(
+                row.blob_sha256, blobs.path_for(row.blob_sha256), row.duration_s
+            )
+        return qc.red_flags(
+            row.audio_check, duration=row.duration_s, declared=declared, black=black
         )
 
     async def stop_video_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
@@ -823,23 +915,30 @@ def build_video_make_handlers(
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
+        # Set by the pad wrapper alone: the pad file `html` was read from.
+        given = arguments.get(PAD_SOURCE)
+        from_pad = given if isinstance(given, str) and NAME.fullmatch(given) else None
         modes = [k for k in ("html", "draft_id", "recipe") if arguments.get(k)]
         # draft_id with html is a revision that replaces the draft's whole page, so a page kept
         # in the pad ("pad:video.html") revises its draft without being typed out again.
         replacing = set(modes) == {"draft_id", "html"}
         if len(modes) != 1 and not replacing:
             return (
-                "check_video needs exactly one of html (a new page), draft_id with edits or"
-                " html (a fix to a draft), or recipe with params (a recipe's page as a draft)."
+                "check_video needs exactly one of html (a new page), draft_id (a draft again from"
+                " its pad file, or with edits or html to fix it), or recipe with params (a"
+                " recipe's page as a draft)."
             )
         mode = "draft_id" if replacing else modes[0]
-        if arguments.get("edits") and (mode != "draft_id" or replacing):
+        edits = arguments.get("edits")
+        if edits and (mode != "draft_id" or replacing):
             return (
                 "edits go with a draft_id alone: they change a stored draft's page. To replace"
                 " the page, give draft_id and html instead."
             )
         manifest = await current_manifest(ctx, chat)
         manifest_id = manifest.id if manifest else None
+        source: str | None = None
+        notes: list[str] = []
         try:
             if mode == "draft_id":
                 async with scoped_session(maker, ctx.session) as session:
@@ -848,18 +947,36 @@ def build_video_make_handlers(
                     return found
                 key = found.id
                 try:
-                    page = await _page(blobs, found.html_sha256)
+                    page, source = page_source(await _page(blobs, found.html_sha256))
                 except VideoProjectError as exc:
                     return f"The draft's page cannot be read: {exc}."
                 if replacing:
                     page = arguments["html"] if isinstance(arguments["html"], str) else ""
                     if not page.strip():
                         return "html must be the page's text."
+                    if from_pad and from_pad != source:
+                        if source:
+                            notes.append(
+                                f"The draft now follows the pad file {from_pad}, not {source}."
+                            )
+                        source = from_pad
                 else:
-                    page = apply_edits(page, arguments.get("edits"), "page")
+                    # The pad file is the page: edits land on it as it now stands, so a
+                    # pad_edit made since the last check is never rolled back.
+                    there = await pad_text(ctx, source) if source else None
+                    if there is not None:
+                        page = there
+                    elif not edits:
+                        return (
+                            f"Draft {key} has no pad file to read"
+                            + (f" ({source} is not in the pad)" if source else "")
+                            + ": give edits to change its page, or html to replace it."
+                        )
+                    if edits:
+                        page = apply_edits(page, edits, "page")
                 if len(page.encode()) > MAX_HTML_BYTES:
                     return "Those edits take the page over 2 MB; nothing was changed."
-                sha = await blobs.put(page.encode())
+                sha = await blobs.put(with_source(page, source).encode())
                 async with scoped_session(maker, ctx.session) as session:
                     draft = await drafts.revise(
                         session,
@@ -880,6 +997,7 @@ def build_video_make_handlers(
                     page = arguments["html"] if isinstance(arguments["html"], str) else ""
                     if not page.strip():
                         return "html must be the page's text."
+                    source = from_pad
                 else:
                     width, height = _size(arguments)
                     recipe, params = _recipe(arguments)
@@ -893,23 +1011,24 @@ def build_video_make_handlers(
                         ).html
                     except RecipeError as exc:
                         return str(exc)
+                    # One file per recipe, so trying recipes does not fill the pad: a new try
+                    # is a new version of it.
+                    source = pad_name(
+                        ctx, f"recipe-{re.sub(r'[^A-Za-z0-9._-]', '-', recipe)[:40]}.html"
+                    )
                 if len(page.encode()) > MAX_HTML_BYTES:
                     return "The page is over 2 MB; make it smaller (no inline media)."
-                sha = await blobs.put(page.encode())
+                sha = await blobs.put(with_source(page, source).encode())
                 async with scoped_session(maker, ctx.session) as session:
                     draft = await drafts.create(
                         session, agent_session_id=chat, html_sha256=sha, manifest_id=manifest_id
                     )
         except (_Invalid, EditError) as exc:
             return str(exc)
-        head = f"Draft {draft.id} stored."
-        if mode == "recipe":
-            # One file per recipe, so trying recipes does not fill the pad: a new try is a
-            # new version of it.
-            recipe = re.sub(r"[^A-Za-z0-9._-]", "-", str(arguments.get("recipe")))[:40]
-            head += await to_pad(
-                ctx, chat, f"recipe-{recipe}.html", page, f"check_video, recipe {recipe}"
-            )
+        head = f"Draft {draft.id} stored" + (f", from the pad file {source}." if source else ".")
+        if source:
+            head += await to_pad(ctx, source, page, f"check_video {str(draft.id)[:8]}")
+        head += "".join(f" {note}" for note in notes)
         if with_track(page, manifest.manifest if manifest else None)[1]:
             head += (
                 " The page played no audio, so the chat's track plays from 0 s"
@@ -950,7 +1069,12 @@ def build_video_make_handlers(
                 parts.append(hint)
         images: list = []
         if errors:
-            parts.append("Fix them with check_video draft_id + edits before taking stills.")
+            parts.append(
+                f"Fix them in {source} with pad_edit, then check_video draft_id={str(draft.id)[:8]}"
+                " again, before taking stills."
+                if source
+                else "Fix them with check_video draft_id + edits before taking stills."
+            )
         else:
             try:
                 times = snapshot_times(arguments, duration or 10.0)
@@ -975,7 +1099,8 @@ def build_video_make_handlers(
             # The renderer refuses a page with lint errors, so make_video is offered only once
             # the page lints clean (the model rendered a broken draft on 2026-12-17).
             parts.append(
-                "Next: make_video with this draft_id, or check_video with draft_id and edits."
+                "Next: make_video with this draft_id."
+                + (follow(source, draft.id) if source else " Or check_video draft_id + edits.")
             )
         brief = f"{errors} errors" if errors else "lint clean"
         if images:
@@ -996,14 +1121,20 @@ def build_video_make_handlers(
             found = await assets.get(session, row.manifest_id) if row.manifest_id else None
             manifest = found.manifest if found and found.agent_session_id == chat else None
         try:
-            page = await _page(blobs, row.html_sha256)
+            page = page_source(await _page(blobs, row.html_sha256))[0]
         except VideoProjectError as exc:
             return f"Video {row.id}'s page cannot be read: {exc}."
+        # Keyed by the video, so reading it again is a new version of one file, not another
+        # file filling the pad; a file already there may hold fixes, and the draft takes them.
+        source = pad_name(ctx, f"video-{str(row.id)[:8]}.html")
+        there = await pad_text(ctx, source) if source else None
+        held = there if there is not None else page
+        sha = await blobs.put(with_source(held, source).encode()) if source else row.html_sha256
         async with scoped_session(maker, ctx.session) as session:
             draft = await drafts.create(
                 session,
                 agent_session_id=chat,
-                html_sha256=row.html_sha256,
+                html_sha256=sha,
                 manifest_id=row.manifest_id if manifest is not None else None,
                 origin="read",
             )
@@ -1019,20 +1150,19 @@ def build_video_make_handlers(
             lines.append(f"- ... and {len(scenes) - _MAX_SCENES} more")
         names = _names(manifest)
         lines.append("Assets: " + (", ".join(names) if names else "none"))
-        lines.append(
-            f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits (or"
-            " html from the pad) and render it with make_video. The page itself is not shown"
-            " here."
-            # Keyed by the video, so reading it again is a new version of one file, not
-            # another file filling the pad.
-            + await to_pad(
-                ctx,
-                chat,
-                f"video-{str(row.id)[:8]}.html",
-                page,
-                f"read_video {str(row.id)[:8]}",
-                keep=True,
+        if source:
+            said = await to_pad(ctx, source, page, f"read_video {str(row.id)[:8]}", keep=True)
+            held_by = (
+                f"Draft {draft.id} holds its page, which is the pad file {source} (the page"
+                " itself is not shown here)." + said + follow(source, draft.id)
             )
+        else:
+            held_by = (
+                f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits"
+                " and render it with make_video. The page itself is not shown here."
+            )
+        lines.append(
+            held_by
             + (
                 f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
                 " is simpler."

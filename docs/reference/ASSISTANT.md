@@ -943,9 +943,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   stores a free-form page (or a recipe's page, or `{find, replace}` edits, each find exactly
   once) as a `video_drafts` row, lints it and takes 3-8 stills, handed to a seeing model
   as pictures on every lint-clean check, with no set count of revisions, drafts or stills
-  (the owner left that to jerv, 2026-12-20; `check_video` v20); **`read_video`**
-  gives a video's outline, sizes and asset names and a fresh draft of its page, never the
-  page. A page comes in only as text, a recipe or the chat's own draft, and assets only as
+  (the owner left that to jerv, 2026-12-20; `check_video` v20). A draft follows one pad
+  file, its only copy: edits are saved to it and `draft_id` alone checks it again
+  (`check_video` v24, 2026-12-23); **`read_video`** gives a video's outline, sizes and
+  asset names and a fresh draft of its page in the pad file it names, never the page. A made
+  video's `video_status` names what cheap checks found (silent, loud, length, black ends,
+  `video/qc.py`) and asks jerv to watch it before saying it is done (`video_status` v4). A page comes in only as text, a recipe or the chat's own draft, and assets only as
   the chat's current manifest: none of the tools takes a blob sha from the model.
   Its URL-sourced
   sibling **`analyze_stream`** reads a video **URL** — a live stream or an on-demand

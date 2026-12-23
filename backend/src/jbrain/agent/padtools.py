@@ -141,6 +141,13 @@ TAKES_REFS = frozenset(
 )
 
 
+# The tools told which pad file their `html` came from, under this key: check_video keeps a
+# draft tied to that file so its edits land there too, never in a second copy that a later
+# pad_edit would silently undo. Only the wrapper sets it; a model's own value is dropped.
+PAD_SOURCE = "_pad_source"
+_KEEPS_SOURCE = frozenset({"check_video"})
+
+
 def has_pad(ctx: ToolContext) -> bool:
     """Whether this turn's persona holds the pad: a persona without pad_read must not reach the
     pad sideways, through another tool's `pad:` reference or run_python."""
@@ -312,6 +319,8 @@ def with_pad_refs(
         return await handler(arguments, ctx)
 
     async def run(arguments: dict, ctx: ToolContext) -> Any:
+        if name in _KEEPS_SOURCE:
+            arguments = {k: v for k, v in arguments.items() if k != PAD_SOURCE}
         named: set[str] = set()
         # pad_write's `name` is where it writes, which may itself be a shared pad.
         scanned = (
@@ -380,6 +389,10 @@ def with_pad_refs(
             )
         swapped = _swap(arguments, files)
         assert isinstance(swapped, dict)
+        html = arguments.get("html")
+        if name in _KEEPS_SOURCE and isinstance(html, str) and (ref := _ref(html)) is not None:
+            # A version restores old text into the file's place; the file is still the source.
+            swapped[PAD_SOURCE] = ref[0]
         return await _go(swapped, ctx)
 
     return run

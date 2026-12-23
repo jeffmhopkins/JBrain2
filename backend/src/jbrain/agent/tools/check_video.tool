@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 23
+version: 24
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -11,13 +11,13 @@ params:
   properties:
     html:
       type: string
-      description: 'A whole video page (HyperFrames, at most 2 MB), best as a pad file ("pad:video.html"). Alone it becomes a new draft; with draft_id it replaces that draft''s page as a revision.'
+      description: 'A whole video page (HyperFrames, at most 2 MB), best as a pad file ("pad:video.html"), which the draft then follows. Alone it becomes a new draft; with draft_id it replaces that draft''s page as a revision.'
     draft_id:
       type: string
-      description: A draft from this chat, to revise with `edits` or a whole new `html`.
+      description: A draft from this chat. Alone, it stores and checks the draft's pad file as it now stands (after your pad_edit); with `edits` or a whole new `html`, it revises it.
     edits:
       type: array
-      description: "Changes to the draft's page, applied in order: each {find, replace}. Every find must occur exactly once in the page as it then stands."
+      description: "Changes to the draft's page, applied in order: each {find, replace}. Every find must occur exactly once in the page as it then stands. They are saved to the draft's pad file too."
       items:
         type: object
         properties:
@@ -40,18 +40,19 @@ params:
 examples:
   - {html: "<!doctype html><html><head><script src=\"vendor/gsap.min.js\"></script></head><body><div id=\"root\" data-composition-id=\"main\" data-start=\"0\" data-duration=\"10\" data-width=\"1920\" data-height=\"1080\">...</div></body></html>"}
   - {html: "pad:video.html"}
-  - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", html: "pad:video.html"}
+  - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001"}
   - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", edits: [{find: "font-size: 40px", replace: "font-size: 64px"}]}
   - {recipe: "slideshow", params: {transition: "cut"}}
 ---
 Store a video page as a draft, lint it on the renderer and take a few stills, without
-rendering. Give one of `html` (new page), `draft_id` with `edits` or `html` (a fix), or
-`recipe` with `params`. Replies with the draft_id, lint findings, length and stills.
+rendering. Give one of `html` (new page), `draft_id` (alone, or with `edits` or `html`), or
+`recipe` with `params`. Replies with the draft_id, its pad file, lint findings, length and stills.
 
 Write the page in the pad, never inline: `pad_write` it (in parts with `append`; repetitive
-parts from `run_python` with `pad: true`), then `check_video html="pad:video.html"`. To fix:
-`pad_read`, `pad_edit`, `check_video draft_id=... html="pad:video.html"`. Recipe and
-`read_video` pages land in the pad too, so you edit the real text.
+parts from `run_python` with `pad: true`), then `check_video html="pad:video.html"`. A draft
+follows its pad file, the one copy of its page: to fix it, `pad_read` and `pad_edit` that file,
+then `check_video draft_id=...` alone. `edits` are saved to the file too. Recipe and `read_video`
+pages land in the pad under their own names (the result says which), so you edit the real text.
 
 Page rules: root `<div id="root" data-composition-id="main" data-start="0" data-duration="S"
 data-width="W" data-height="H">`; timed elements `class="clip"` with data-start and
