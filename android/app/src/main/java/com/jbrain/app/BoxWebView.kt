@@ -151,6 +151,12 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // The creature may leave for the box only by the way it came: it must not pick which
+            // of the box's pages loads with the app's key and bridge.
+            if (isBox(request.url) && request.isForMainFrame && isGuest(view())) {
+                leaveCreature()
+                return true
+            }
             if (isBox(request.url) || isGuest(request.url)) return false
             // A frame may show what the page's own policy lets it; only the page itself is held.
             if (!request.isForMainFrame) return false
