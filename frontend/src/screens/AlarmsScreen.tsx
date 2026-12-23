@@ -14,6 +14,7 @@ import {
   type PhoneAlarmSound,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { MinusIcon, PlusIcon, TrashIcon, XIcon } from "../components/icons";
 import "./alarms.css";
@@ -35,6 +36,12 @@ const SOUND_NAMES: Record<PhoneAlarmSound, string> = {
 };
 const WEEKDAYS = 0x1f;
 const EVERY_DAY = 0x7f;
+type RepeatKey = "once" | "weekdays" | "every";
+const REPEATS: readonly (readonly [RepeatKey, string, number])[] = [
+  ["once", "Once", 0],
+  ["weekdays", "Weekdays", WEEKDAYS],
+  ["every", "Every day", EVERY_DAY],
+];
 
 /** "Once", "Weekdays", "Weekends", "Every day", or the days Monday-first. */
 export function repeatText(days: number): string {
@@ -495,25 +502,12 @@ function AlarmSheet({
 
         <div className="al-field">
           <span className="al-lab">Repeat</span>
-          <div className="al-seg">
-            {(
-              [
-                ["once", "Once", 0],
-                ["weekdays", "Weekdays", WEEKDAYS],
-                ["every", "Every day", EVERY_DAY],
-              ] as const
-            ).map(([key, name, days]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={preset === key}
-                className={preset === key ? "on" : ""}
-                onClick={() => setForm({ ...form, days })}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label="Repeat"
+            options={REPEATS.map(([key, name]) => ({ key, label: name }))}
+            value={REPEATS.find(([key]) => key === preset)?.[0] ?? null}
+            onPick={(key) => setForm({ ...form, days: REPEATS.find(([k]) => k === key)?.[2] ?? 0 })}
+          />
           <div className="al-days">
             {CHIPS.map((chip, k) => {
               const on = (form.days & (1 << k)) !== 0;
@@ -548,19 +542,12 @@ function AlarmSheet({
 
         <div className="al-field">
           <span className="al-lab">Sound</span>
-          <div className="al-seg">
-            {PHONE_ALARM_SOUNDS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={form.sound === s}
-                className={form.sound === s ? "on" : ""}
-                onClick={() => setForm({ ...form, sound: s })}
-              >
-                {SOUND_NAMES[s]}
-              </button>
-            ))}
-          </div>
+          <PickOne
+            label="Sound"
+            options={PHONE_ALARM_SOUNDS.map((key) => ({ key, label: SOUND_NAMES[key] }))}
+            value={form.sound}
+            onPick={(sound) => setForm({ ...form, sound })}
+          />
         </div>
 
         <div className="al-field al-snooze">

@@ -314,7 +314,6 @@
   margin-left: 6px;
 }
 .al-ampm button,
-.al-seg button,
 .al-days button,
 .al-presets button {
   border: 0;
@@ -330,7 +329,6 @@
   height: 44px;
 }
 .al-ampm button.on,
-.al-seg button.on,
 .al-days button.on,
 .al-presets button.on {
   background: var(--steel-tint);
@@ -340,19 +338,6 @@
 .al-rings {
   text-align: center;
   margin: 0;
-}
-.al-seg {
-  display: flex;
-  background: var(--surface-2);
-  border-radius: var(--r-seg);
-  padding: 4px;
-  gap: 2px;
-}
-.al-seg button {
-  flex: 1;
-  background: none;
-  border-radius: 11px;
-  min-height: 40px;
 }
 .al-days {
   display: flex;
