@@ -11,8 +11,9 @@ only by the pipeline, only when the differencer found motion, at most every
 `TRIGGER_EVERY_S` per camera.
 
 A camera is read only while it could alert: detection on, a watch view saved and a watch
-zone drawn on it. Every `REFRESH_S` the list is read again, so a camera switched on in the
-PWA is watched within a minute and one switched off stops being read.
+zone drawn on it, or its package rule on (W3g), which needs no zone. Every `REFRESH_S` the
+list is read again, so a camera switched on in the PWA is watched within a minute and one
+switched off stops being read.
 
 The relay's URL carries the camaudio token as userinfo, so it sits in each long-running
 ffmpeg's argv, readable in /proc by anything else in the api container. That is accepted:
@@ -244,7 +245,9 @@ class MotionWatcher:
         if watch is None:
             return None
         zones = [z.as_zone() for z in await self._zones.list(self._ctx, camera.id, watch.id)]
-        if not any(z.kind == "watch" for z in zones):
+        # A package rule watches the door with no zone to alert on (its door area may be
+        # the whole picture), so it alone arms the read.
+        if not any(z.kind == "watch" for z in zones) and not settings.packages.enabled:
             return None
         masks = [
             z.points

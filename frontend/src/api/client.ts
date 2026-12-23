@@ -2235,6 +2235,9 @@ export interface MotionSettingsOut {
   has_webhook: boolean;
   /** Whether the object model answered its last call; null before the first. */
   detector_ready: boolean | null;
+  /** Whether the box reads the cameras' streams (the camaudio relay is set up): a package
+   *  visit's before still comes only from the stream. Absent from an older box. */
+  stream_ready?: boolean;
 }
 
 /** One visit to a camera's door (GET /api/cameras/motion/packages/{id}): visit, pending,

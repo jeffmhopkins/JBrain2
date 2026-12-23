@@ -19,7 +19,6 @@ from jbrain.agent.cameraeventtools import (
     MAX_SHOWN,
     NO_CAMERAS,
     build_camera_event_handlers,
-    keeps,
     outcome_words,
     window,
 )
@@ -27,7 +26,7 @@ from jbrain.agent.crewroles import NEVER_CREW_TOOLS
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.readtools import OPTIONAL_CAMERA_TOOLS
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
-from jbrain.cameras.motion_store import MotionEvent, NewEvent
+from jbrain.cameras.motion_store import MAX_PAGE, MotionEvent, NewEvent
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import CAMERAS_KEY
 from jbrain.tasks.allowances import TOOL_GROUPS, TaskAllowances
@@ -297,8 +296,6 @@ def test_outcome_words_and_filters() -> None:
     assert outcome_words(ev(outcome="logged")) == "logged"
     assert outcome_words(ev(outcome="wake")) == "woke jerv"
     assert outcome_words(ev(outcome="wake", alert_state="expired")).startswith("woke jerv (too")
-    assert keeps(ev(outcome="logged"), "not_dropped") and not keeps(ev(), "not_dropped")
-    assert keeps(ev(outcome="wake"), "wake") and not keeps(ev(), "logged")
 
 
 def test_where_it_sits_among_jervs_tools() -> None:
@@ -314,3 +311,17 @@ async def test_a_junk_limit_is_the_default(raw: object) -> None:
     rig = Rig(gate=False)
     await rig.at_minutes_ago(5)
     assert "1 event:" in str(await rig.tool({"limit": raw}, _ctx()))
+
+
+async def test_a_camera_with_more_than_a_page_says_its_counts_are_partial() -> None:
+    rig = Rig()
+    await rig.on("porch", "garage")
+    for i in range(MAX_PAGE + 1):
+        await rig.at_minutes_ago(50 - i * 0.2, outcome="wake" if i % 2 else "dropped")
+    text = str(await rig.tool({}, _ctx()))
+    assert f"at least {MAX_PAGE} events" in text
+    assert f"More than {MAX_PAGE} on Porch" in text and "partial" in text
+    # The outcome is filtered by the store: the alerts alone fit in a page, counted whole.
+    alerts = str(await rig.tool({"outcome": "alerts"}, _ctx()))
+    assert f"{MAX_PAGE // 2} events: {MAX_PAGE // 2} woke jerv" in alerts
+    assert "partial" not in alerts

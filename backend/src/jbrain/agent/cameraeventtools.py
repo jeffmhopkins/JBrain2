@@ -39,7 +39,16 @@ DEFAULT_LIMIT = 100
 MAX_SHOWN = 4
 SAID_CHARS = 160
 OUTCOMES = ("any", "alerts", "not_dropped", "dropped", "logged", "notify", "wake")
-_STORE_OUTCOMES = {"dropped", "logged", "notify", "wake"}
+# Each `outcome` as the store's outcomes, filtered in SQL so a page is all of what was asked.
+_STORE_OUTCOMES: dict[str, tuple[str, ...] | None] = {
+    "any": None,
+    "alerts": ("notify", "wake"),
+    "not_dropped": ("logged", "notify", "wake"),
+    "dropped": ("dropped",),
+    "logged": ("logged",),
+    "notify": ("notify",),
+    "wake": ("wake",),
+}
 
 NO_CAMERAS = (
     "No cameras are set up yet. The owner adds one in Settings → Devices → Cameras"
@@ -81,16 +90,6 @@ def window(arguments: dict, tz: tzinfo, now: datetime) -> tuple[datetime, dateti
     return since, until
 
 
-def keeps(event: MotionEvent, outcome: str) -> bool:
-    if outcome == "any":
-        return True
-    if outcome == "alerts":
-        return event.outcome in ("notify", "wake")
-    if outcome == "not_dropped":
-        return event.outcome != "dropped"
-    return event.outcome == outcome
-
-
 _WAKE_STATES = {
     "sent": "told you",
     "quiet": "kept quiet",
@@ -126,13 +125,14 @@ def event_line(event: MotionEvent, tz: tzinfo) -> str:
     return line
 
 
-def summary(events: list[MotionEvent]) -> str:
+def summary(events: list[MotionEvent], *, partial: bool = False) -> str:
     counts = {k: 0 for k in ("wake", "notify", "logged", "dropped")}
     for e in events:
         counts[e.outcome] = counts.get(e.outcome, 0) + 1
+    at_least = "at least " if partial else ""
     return (
-        f"{len(events)} event{'' if len(events) == 1 else 's'}: {counts['wake']} woke jerv,"
-        f" {counts['notify']} told you straight away, {counts['logged']} logged,"
+        f"{at_least}{len(events)} event{'' if len(events) == 1 else 's'}: {counts['wake']}"
+        f" woke jerv, {counts['notify']} told you straight away, {counts['logged']} logged,"
         f" {counts['dropped']} dropped"
     )
 
@@ -235,16 +235,30 @@ def build_camera_event_handlers(
             else DEFAULT_LIMIT
         )
         found: list[MotionEvent] = []
+        cut: list[str] = []
         for camera in cameras:
-            found += await events.list(
+            page = await events.list(
                 ctx.session,
                 camera_id=camera.id,
-                outcome=outcome if outcome in _STORE_OUTCOMES else None,
+                outcomes=_STORE_OUTCOMES[outcome],
                 since=since,
                 before=until,
                 limit=MAX_PAGE,
             )
-        found = sorted((e for e in found if keeps(e, outcome)), key=lambda e: e.created_at)
+            # A full page: one more past its oldest says whether the window held more (the
+            # store's page stops at MAX_PAGE), so the counts are never passed off as whole.
+            if len(page) >= MAX_PAGE and await events.list(
+                ctx.session,
+                camera_id=camera.id,
+                outcomes=_STORE_OUTCOMES[outcome],
+                since=since,
+                before=page[-1].created_at,
+                before_id=page[-1].id,
+                limit=1,
+            ):
+                cut.append(camera.name)
+            found += page
+        found.sort(key=lambda e: e.created_at)
         more = len(found) > limit
         listed = found[-limit:]
         names = ", ".join(c.name for c in cameras)
@@ -252,8 +266,13 @@ def build_camera_event_handlers(
             f"Motion on {names} from {since.astimezone(tz):%Y-%m-%d %H:%M} to"
             f" {until.astimezone(tz):%H:%M} ({ctx.timezone or 'UTC'})"
             + ("" if outcome == "any" else f", outcome {outcome}")
-            + f": {summary(found)}."
+            + f": {summary(found, partial=bool(cut))}."
         )
+        if cut:
+            head += (
+                f" More than {MAX_PAGE} on {', '.join(cut)}: only the newest {MAX_PAGE} there"
+                " are counted, so the counts are partial; narrow the window or the outcome."
+            )
         if more:
             head += f" Showing the newest {limit}; narrow the window for the rest."
         if off:

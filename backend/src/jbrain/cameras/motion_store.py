@@ -434,6 +434,7 @@ class MotionEventStore(Protocol):
         before_id: str | None = None,
         limit: int = 50,
         since: datetime | None = None,
+        outcomes: Sequence[str] | None = None,
     ) -> list[MotionEvent]: ...
 
     async def daily_counts(
@@ -568,6 +569,7 @@ class MotionEventRepo:
         before_id: str | None = None,
         limit: int = 50,
         since: datetime | None = None,
+        outcomes: Sequence[str] | None = None,
     ) -> list[MotionEvent]:
         async with scoped_session(self._maker, ctx) as session:
             rows = await session.execute(
@@ -575,6 +577,8 @@ class MotionEventRepo:
                     f"SELECT {_EVENT_COLUMNS} FROM app.camera_motion_events"
                     " WHERE (CAST(:cid AS text) IS NULL OR camera_id = :cid)"
                     " AND (CAST(:outcome AS text) IS NULL OR outcome = :outcome)"
+                    " AND (CAST(:outcomes AS text[]) IS NULL"
+                    "  OR outcome = ANY(CAST(:outcomes AS text[])))"
                     " AND (CAST(:since AS timestamptz) IS NULL"
                     "  OR created_at >= CAST(:since AS timestamptz))"
                     + _CURSOR
@@ -583,6 +587,7 @@ class MotionEventRepo:
                 {
                     "cid": camera_id,
                     "outcome": outcome,
+                    "outcomes": list(outcomes) if outcomes is not None else None,
                     "before": before,
                     "before_id": _uuid(before_id),
                     "since": since,

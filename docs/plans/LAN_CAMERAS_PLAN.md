@@ -405,26 +405,42 @@ and dropping off boxes but not knocking"; and the W3f follow-up, a switch for th
   `NEVER_CREW_TOOLS` and the owner reads like `camera_look`, in the *Cameras* task tool
   group, and **not** in `CAMERA_ALERT_TOOLS`: a woken jerv judges one event and never reads
   the history.
-- **A task stays quiet** (`tasks/runner.py` `quiet_answer`). A finished run whose answer's
-  first line is `QUIET` sends no notification or push; the run and its answer are kept in the
-  task's history as always. `TELL:` is the other way to start, and is stripped from the line
-  the owner hears. Any other answer notifies as before, so existing tasks are unchanged.
+- **A task stays quiet** (`tasks/runner.py` `quiet_answer`). Opt-in: only a task whose own
+  prompt contains the word `QUIET` (in capitals) has its answer read for it. The answer is
+  read after the turn's last tool call (the last tool step's `text_offset`), so a "Let me
+  check…" preamble doesn't hide it. One whose first word is `QUIET`, in capitals, sends no
+  notification or push; the run and its answer are kept in the task's history as always.
+  `TELL:` is the other way to start: the rest of the answer is told, without the word, with
+  links removed (`camera_alerts.without_links`) and capped at 200 characters. Any other
+  answer, and every task that doesn't name `QUIET`, notifies as before. The review is a
+  second layer over the live alerts and can be talked into staying quiet by what it reads.
 - **Packages at the door** (`cameras/packages.py`, `cameras/package_store.py`, the
   `camera_packages` migration, table `app.camera_packages`, owner-only RLS with jmolt denied).
   Per camera, off by default, a `PackageRule` in `DetectionSettings.packages`: on, the door
   view (the watch view, or a saved view a pan/tilt camera turns to), the door area (all
-  watch zones, one zone, or the whole picture), *gone after* (no person for 30 s to 5 min,
-  default 60 s), *still there after* (never, or 2, 4 or 8 h) and *tell me when it's taken*.
+  watch zones, one zone of the door view, or the whole picture), *gone after* (no person for
+  15 s to 15 min, `PackageRule.gone_after_s` 15-900, default 60 s; the PWA offers 30 s to
+  5 min), *still there after* (never, or 2, 4 or 8 h) and *tell me when it's taken*.
+  - The before still comes only from the box's own stream read (the watcher, through the
+    camaudio relay). A box without the relay, with only the camera's webhook as a trigger,
+    skips every visit as `no_before_still`; the settings answer `stream_ready` and the PWA
+    says so. The rule alone arms the watcher and the detector, so a door area of the whole
+    picture works with no watch zone drawn.
   - The watcher keeps the last 6 calm frames per camera (one every 5 s, only when the
-    differencer is settled and saw nothing). A person the detector finds at the door view
-    opens a *visit*, keeping the newest calm frame from 1 s to 30 min before as the before
-    still (none if the camera moved within 8 s of it). A camera parked on a door view that
+    differencer is settled and saw nothing). A person the detector finds at the door view,
+    feet in or within 10 % of the door area and not in an ignore-everything zone, opens or
+    extends a *visit*, keeping the newest calm frame from 1 s to 30 min before as the before
+    still (none if the camera moved within 8 s of it, or the frame is from before the
+    camera's previous visit ended). A camera parked on a door view that
     is not its watch view has no zones to alert there; the detector still looks so a person
     counts toward the visit.
   - Every 5 s, an open visit whose person has been gone for *gone after* is checked: the
-    camera must be at the door view and not moving (otherwise the visit is **skipped** with
-    the reason: `off_door_view`, `camera_moving`, `no_door_view`, `unreachable`), a fresh
-    still is taken, and if a person is still in it the visit goes on. The after still is
+    camera must be at the door view and not moving. One turned away (`off_door_view`) or
+    swinging (`camera_moving`) is asked again each tick until 30 min from the visit's start,
+    then **skipped** with that reason; `no_door_view` and `unreachable` skip at once, and a
+    visit with no before still is skipped `no_before_still`. While a visit is open at a door
+    view that is not the watch view, the way back to the watch view waits. A fresh still is
+    taken, and if a person is still in it the visit goes on. The after still is
     compared with the before by frame difference over the door area (brightness shift
     removed by the whole picture's median): under 0.5 % changed is *nothing left*, and over
     45 % (a light, the IR switch) still goes to jerv, flagged `scene_changed`. A visit still
@@ -434,9 +450,12 @@ and dropping off boxes but not knocking"; and the W3f follow-up, a switch for th
     `CAMERA_ALERT_TOOLS`. jerv answers `PACKAGE` or `NONE`; only `PACKAGE` sends the one line
     **"Package left at Front door"** (kind `camera_package`, a tap opens the visit page with
     the after still, the new area boxed, and the before still). A pending check unclaimed in
-    10 min, or a running one whose turn is lost, is failed and never told.
-  - Follow-ups for a day, one look every 10 min: the door area back as before is *taken*
-    (told only with the switch on), and the *still there after* line once.
+    3 h (`package_store.CHECK_EXPIRES_S`) is failed and told as the box's own **"Something
+    was left at Front door, not checked"**, with no model text; a running one whose turn is
+    lost is failed and never told.
+  - Follow-ups for a day, one look every 10 min, over the new thing's box: the door like the
+    after still is *still there* (the *still there after* line once, when due); like the
+    before still, *taken* (told only with the switch on); like neither, nothing is said.
   - The stills of open and recent visits are spared by camera retention; closed visits
     older than the retention window are deleted with their events.
   - `GET /cameras/motion/packages` and `…/packages/{id}` (owner only) serve the rows; a

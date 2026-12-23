@@ -109,12 +109,22 @@ async def test_a_motion_wake_goes_first() -> None:
     assert still is not None and still.state == "pending"
 
 
-async def test_a_look_that_waited_too_long_or_was_left_running_fails_quietly() -> None:
+async def test_a_look_that_waited_its_hours_out_tells_the_plain_unchecked_line() -> None:
+    assert CHECK_EXPIRES_S >= 3600
     rig = PackageRig()
     late = await rig.check(checked=NOW - timedelta(seconds=CHECK_EXPIRES_S + 5))
     assert await rig.run() == 0
     done = await rig.packages.get(CTX, late.id)
     assert done is not None and (done.state, done.reason) == ("failed", "expired")
+    assert [(n.kind, n.body, n.ref) for n in rig.bus.notes] == [
+        ("camera_package", "Something was left at Front door, not checked", late.id)
+    ]
+    # Reaped once: the next tick tells nothing more.
+    await rig.run()
+    assert len(rig.bus.notes) == 1
+
+
+async def test_a_look_left_running_fails_quietly() -> None:
     rig = PackageRig()
     row = await rig.check()
     await rig.packages.update(CTX, row.id, state="running")

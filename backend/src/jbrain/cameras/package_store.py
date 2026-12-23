@@ -23,8 +23,10 @@ PackageState = Literal["visit", "pending", "running", "left", "taken", "none", "
 OPEN_STATES: tuple[PackageState, ...] = ("visit", "pending", "running", "left")
 MAX_PAGE = 200
 MAX_SAID_CHARS = 1000
-# A look that waits longer than this for jerv's turn is no longer worth one (as a wake's).
-CHECK_EXPIRES_S = 600
+# A look waits this long for jerv's turn: hours, not a wake's ten minutes, because a box left
+# at the door is still there after jmolt's night or a busy box, and a stale look is still
+# worth one. Past it the owner hears the plain line (`camera_alerts`), never nothing.
+CHECK_EXPIRES_S = 3 * 3600
 
 
 def _uuid(raw: str | None) -> uuid.UUID | None:
@@ -140,7 +142,7 @@ class PackageStore(Protocol):
         now: datetime,
         running_for_s: float,
         skip: Collection[str] = (),
-    ) -> int: ...
+    ) -> list[CameraPackage]: ...
 
     async def finish_check(
         self,
@@ -315,10 +317,10 @@ class PackageRepo:
         now: datetime,
         running_for_s: float,
         skip: Collection[str] = (),
-    ) -> int:
-        """Fail the looks no turn will answer: one that waited too long, and one a box that
-        went down left running. Nothing is told for either: a package alert is only ever
-        jerv's confirmed one."""
+    ) -> list[CameraPackage]:
+        """Fail the looks no turn will answer, and return them: one that waited too long
+        (`reason` expired, whose caller tells the plain unchecked line) and one a box that
+        went down left running (turn_lost)."""
         async with scoped_session(self._maker, ctx) as session:
             gone = await session.execute(
                 text(
@@ -329,6 +331,7 @@ class PackageRepo:
                     " OR (state = 'running' AND NOT (id = ANY(CAST(:skip AS uuid[])))"
                     "   AND COALESCE(claimed_at, checked_at, created_at)"
                     "   < CAST(:now AS timestamptz) - make_interval(secs => :running))"
+                    f" RETURNING {_COLUMNS}"
                 ),
                 {
                     "now": now,
@@ -337,7 +340,7 @@ class PackageRepo:
                     "skip": [u for u in (_uuid(i) for i in skip) if u is not None],
                 },
             )
-            return int(gone.rowcount)  # type: ignore[attr-defined]
+            return [_row(r) for r in gone]
 
     async def finish_check(
         self,

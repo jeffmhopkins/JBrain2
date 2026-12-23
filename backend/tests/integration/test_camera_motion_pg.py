@@ -238,6 +238,8 @@ async def test_events_page_count_and_queue(
     assert len(rest) == 1
     assert await repo.list(owner, camera_id=cam, before=first[-1].created_at) == []
     assert [e.id for e in await repo.list(owner, camera_id=cam, outcome="wake")] == [b.id]
+    alerts = await repo.list(owner, camera_id=cam, outcomes=("wake", "logged"))
+    assert sorted(e.id for e in alerts) == sorted([b.id, c.id])
     assert await repo.get(owner, "nope") is None
 
     noon = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)

@@ -5137,6 +5137,7 @@ function mockMotion(path: string, method: string, url: URL, init?: RequestInit):
       settings: MOCK_MOTION_SETTINGS[cam.id],
       has_webhook: MOCK_MOTION_HOOKS.has(cam.id),
       detector_ready: true,
+      stream_ready: true,
     });
   }
   if (what === "motion/webhook") {

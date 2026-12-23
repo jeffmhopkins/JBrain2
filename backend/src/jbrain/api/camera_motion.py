@@ -54,6 +54,7 @@ from jbrain.cameras.motion_store import (
     token_matches,
 )
 from jbrain.cameras.package_store import CameraPackage, PackageStore
+from jbrain.cameras.packages import door_view
 from jbrain.cameras.views import CameraViewStore
 from jbrain.db.session import SessionContext
 from jbrain.queue import SYSTEM_CTX
@@ -124,6 +125,13 @@ class SettingsOut(BaseModel):
     # Whether the box's object detector answered its last call (None: not asked yet), so the
     # settings screen can say the "detector" switch has nothing behind it.
     detector_ready: bool | None = None
+    # Whether the box reads the cameras' streams (the camaudio relay is set up): a package
+    # visit's before still comes only from the stream, so without it none is ever checked.
+    stream_ready: bool = False
+
+
+def _stream_ready(request: Request) -> bool:
+    return getattr(request.app.state, "camera_audio", None) is not None
 
 
 def _detector_ready(request: Request) -> bool | None:
@@ -291,6 +299,7 @@ async def get_settings(
         settings=await motion.get(ctx, camera.id),
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
+        stream_ready=_stream_ready(request),
     )
 
 
@@ -310,20 +319,24 @@ async def put_settings(
     rule = body.packages
     # A door view or area that names nothing of this camera's would leave the rule on with
     # nothing behind it, so it is refused rather than saved.
-    if rule.view_id is not None and not any(
-        v.id == rule.view_id for v in await views.list(ctx, camera.id)
-    ):
+    saved_views = await views.list(ctx, camera.id)
+    if rule.view_id is not None and not any(v.id == rule.view_id for v in saved_views):
         raise HTTPException(422, "the door view is not one of this camera's saved views")
-    if rule.zone_id is not None and not any(
-        z.id == rule.zone_id for z in await zones.list(ctx, camera.id)
-    ):
-        raise HTTPException(422, "the door area is not one of this camera's zones")
+    if rule.zone_id is not None:
+        # The door area is read on the door view's own picture: a zone drawn on another view
+        # would mask a place the door view never shows.
+        door = door_view(saved_views, rule)
+        if door is None or not any(
+            z.id == rule.zone_id for z in await zones.list(ctx, camera.id, door.id)
+        ):
+            raise HTTPException(422, "the door area is not one of the door view's zones")
     saved = await motion.put(ctx, camera.id, body)
     return SettingsOut(
         camera_id=camera.id,
         settings=saved,
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
+        stream_ready=_stream_ready(request),
     )
 
 

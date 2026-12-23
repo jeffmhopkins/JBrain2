@@ -124,7 +124,8 @@ async def test_a_look_that_waits_or_is_left_running_fails(maker: async_sessionma
     await repo.update(owner, stuck.id, state="pending", checked_at=now)
     assert (await repo.claim_check(owner, now=now)).id == stuck.id  # type: ignore[union-attr]
     # This runner's own turn is left alone; then, past the wall clock, it is failed too.
-    assert await repo.reap_checks(owner, now=now, running_for_s=60, skip=[stuck.id]) >= 1
+    reaped = await repo.reap_checks(owner, now=now, running_for_s=60, skip=[stuck.id])
+    assert [(r.id, r.reason) for r in reaped if r.id == late.id] == [(late.id, "expired")]
     assert (await repo.get(owner, late.id)).reason == "expired"  # type: ignore[union-attr]
     assert (await repo.get(owner, stuck.id)).state == "running"  # type: ignore[union-attr]
     await repo.reap_checks(owner, now=now + timedelta(seconds=120), running_for_s=60)
@@ -144,7 +145,7 @@ async def test_nobody_but_the_owner_reads_or_writes_them(maker: async_sessionmak
         assert await repo.list(ctx) == [], ctx
         assert await repo.open_rows(ctx) == [], ctx
         assert await repo.claim_check(ctx, now=datetime.now(UTC)) is None, ctx
-        assert await repo.reap_checks(ctx, now=datetime.now(UTC), running_for_s=0) == 0, ctx
+        assert await repo.reap_checks(ctx, now=datetime.now(UTC), running_for_s=0) == [], ctx
         with pytest.raises(DBAPIError):
             await _visit(repo, ctx, _cam())
         await repo.update(ctx, made.id, state="skipped", reason="taken over")

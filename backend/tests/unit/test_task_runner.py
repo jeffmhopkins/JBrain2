@@ -673,40 +673,67 @@ async def test_a_task_without_pads_runs_with_none_and_closes_nothing() -> None:
     assert executor.passes == [None] and pads.closed == []
 
 
-def _answering(text: str) -> FakeExecutor:
-    return FakeExecutor(
-        ExecutedTurn(result=AgentResult(text=text, stop_reason="end_turn", steps=1, cost_tokens=1))
+REVIEW = "Review the last hour of motion. If nothing needs me, answer with just QUIET."
+
+
+async def _told(text: str, prompt: str = REVIEW, tools: list | None = None) -> list[str]:
+    bus = NotifyBus()
+    q = bus.subscribe()
+    executor = FakeExecutor(
+        ExecutedTurn(
+            result=AgentResult(text=text, stop_reason="end_turn", steps=1, cost_tokens=1),
+            tools=tools or [],
+        )
     )
+    run = await _runner(notify=bus, executor=executor).run(
+        OWNER, _task(notify_push=True, prompt=prompt), trigger="schedule"
+    )
+    assert run.status == "done" and run.summary == text[:240]
+    return [q.get_nowait().body for _ in range(q.qsize())]
 
 
 @pytest.mark.asyncio
 async def test_a_run_that_answers_quiet_tells_nobody() -> None:
     # The hourly camera review (LAN_CAMERAS_PLAN.md W3g): "tell me only if something needs me".
-    for text in ("QUIET: nothing at the doors this hour.", "**QUIET**\nAll calm.", "quiet"):
-        bus = NotifyBus()
-        q = bus.subscribe()
-        runner = _runner(notify=bus, executor=_answering(text))
-        run = await runner.run(OWNER, _task(notify_push=True), trigger="schedule")
-        assert run.status == "done" and run.summary == text[:240]
-        assert q.empty(), text
+    for text in ("QUIET: nothing at the doors this hour.", "**QUIET**\nAll calm.", "QUIET"):
+        assert await _told(text) == [], text
+
+
+@pytest.mark.asyncio
+async def test_quiet_is_the_word_in_capitals_and_only_for_a_task_that_asks_for_it() -> None:
+    for text in ("quiet", "Quiet: markets flat.", "QUIETLY done."):
+        assert await _told(text) == [text], text
+    # A task that never asked for the convention is told whatever its answer says.
+    assert await _told("QUIET day on the markets.", prompt="Give me the news.") == [
+        "QUIET day on the markets."
+    ]
+    assert await _told("TELL: hi", prompt="Give me the news.") == ["TELL: hi"]
+
+
+@pytest.mark.asyncio
+async def test_the_answer_is_read_after_the_last_tool_call() -> None:
+    preamble = "Let me check the cameras first. "
+    text = preamble + "QUIET: only the postman."
+    tools = [{"id": "c1", "name": "camera_events", "ok": True, "text_offset": len(preamble)}]
+    assert await _told(text, tools=tools) == []
+    # A preamble with no tool after it is the answer itself: it is told.
+    assert await _told(text) == [text]
+    # A tail of nothing reads the whole answer.
+    assert await _told("QUIET", tools=[{"id": "c", "ok": True, "text_offset": 5}]) == []
 
 
 @pytest.mark.asyncio
 async def test_a_run_that_answers_tell_is_told_without_the_word() -> None:
     for text, body in [
         (
-            "TELL: A person at the side gate at 14:12.\nDetails…",
-            "A person at the side gate at 14:12.",
+            "TELL: A person at the side gate at 14:12.\nThey tried the latch.",
+            "A person at the side gate at 14:12. They tried the latch.",
         ),
         ("TELL:\nSomeone tried the garage door.", "Someone tried the garage door."),
-        ("Quiet day: nothing to report.", "Quiet day: nothing to report."),
+        ("**TELL:** Go to evil.example.com/x now", "Go to now"),
+        ("TELL: " + "x" * 400, "x" * 200),
     ]:
-        bus = NotifyBus()
-        q = bus.subscribe()
-        await _runner(notify=bus, executor=_answering(text)).run(
-            OWNER, _task(notify_push=True), trigger="schedule"
-        )
-        assert q.get_nowait().body == body
+        assert await _told(text) == [body], text
 
 
 @pytest.mark.asyncio

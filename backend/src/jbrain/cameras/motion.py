@@ -49,7 +49,7 @@ from jbrain.cameras.motion_store import (
     NewEvent,
     ZoneStore,
 )
-from jbrain.cameras.packages import PackageWatch, door_view, persons
+from jbrain.cameras.packages import PackageWatch, door_view
 from jbrain.cameras.thingino import CameraError, MotorRange, Position
 from jbrain.cameras.views import CameraView, CameraViewStore
 from jbrain.db.session import SessionContext
@@ -259,7 +259,8 @@ class MotionPipeline:
                     return await self._record(
                         ctx, camera, source, settings, Verdict("dropped", stopped), None
                     )
-                if not any(z.kind == "watch" for z in zones):
+                door_only = not any(z.kind == "watch" for z in zones)
+                if door_only and not self._door_looks(settings):
                     # Nothing to alert on: no still is taken, and one sent with the alarm
                     # is not kept.
                     return await self._record(
@@ -272,6 +273,16 @@ class MotionPipeline:
             return await self._record(
                 ctx, camera, source, settings, Verdict("dropped", "unreachable"), None
             )
+        if door_only:
+            # No zone to alert on, but the door area is the whole picture (or a zone that
+            # is no watch zone): the detector looks only for a package visit, and the
+            # event is the plain drop, its still not kept.
+            if heard is None and (not regions or motion_in_view(regions, zones)):
+                found = await self._detect(camera, frame, regions, settings, zones)
+                await self._door_seen(ctx, camera, settings, views, at, found)
+            return await self._record(
+                ctx, camera, source, settings, Verdict("dropped", "no_zones"), None
+            )
         if heard is not None:
             verdict = evaluate(list(heard), zones, settings, situation)
         elif regions is not None and regions and not motion_in_view(regions, zones):
@@ -282,6 +293,14 @@ class MotionPipeline:
             await self._door_seen(ctx, camera, settings, views, at, detections)
         self._presence[camera.id] = dict(verdict.presence)
         return await self._record(ctx, camera, source, settings, verdict, frame)
+
+    def _door_looks(self, settings: DetectionSettings) -> bool:
+        return (
+            self._packages is not None
+            and settings.packages.enabled
+            and self._detector is not None
+            and settings.detector
+        )
 
     async def _door_seen(
         self,
@@ -297,10 +316,11 @@ class MotionPipeline:
         if self._packages is None or not settings.packages.enabled or at is None:
             return
         door = door_view(views, settings.packages)
-        if door is None or door.id != at.id or not persons(detections, settings):
+        if door is None or door.id != at.id:
             return
         try:
-            await self._packages.sighted(ctx, camera, door)
+            if await self._packages.at_door(ctx, camera.id, door, detections, settings):
+                await self._packages.sighted(ctx, camera, door)
         except Exception:  # noqa: BLE001
             log.warning("camera.package_sighting_failed", camera_id=camera.id, exc_info=True)
 
@@ -316,10 +336,10 @@ class MotionPipeline:
     ) -> None:
         """The camera sits at a door view that is not its watch view: no zone alerts there,
         but a person still counts toward a package visit, so the detector looks."""
-        if self._packages is None or self._detector is None or not settings.detector:
+        if not self._door_looks(settings) or self._detector is None:
             return
         rule = settings.packages
-        door = door_view(views, rule) if rule.enabled else None
+        door = door_view(views, rule)
         if door is None or at is None or door.id != at.id:
             return
         try:
@@ -453,6 +473,9 @@ class MotionPipeline:
         if last is None or last.view_name == watch.name:
             return False
         if (now - last.created_at).total_seconds() < settings.return_after_s:
+            return False
+        if self._packages is not None and await self._packages.holding(ctx, camera.id, watch.id):
+            # A package visit is open at the camera's door view: it stays for the after still.
             return False
         try:
             async with self._factory(camera) as cam:

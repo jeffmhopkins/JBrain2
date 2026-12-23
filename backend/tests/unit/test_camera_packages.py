@@ -67,6 +67,14 @@ def scene(box: tuple[int, int, int, int] | None = None, light: int = 0) -> bytes
     return out.getvalue()
 
 
+def _scene_with(box: tuple[int, int, int, int], fill: tuple[int, int, int]) -> bytes:
+    pic = Image.open(io.BytesIO(scene()))
+    ImageDraw.Draw(pic).rectangle(box, fill=fill)
+    out = io.BytesIO()
+    pic.save(out, format="JPEG", quality=90)
+    return out.getvalue()
+
+
 BEFORE = scene()
 AFTER = scene((280, 260, 360, 320))
 
@@ -229,6 +237,9 @@ def test_the_before_is_the_newest_calm_frame_from_this_view() -> None:
     assert pick_before(calm, NOW, NOW - timedelta(seconds=25)) is None
     # Too old to compare with.
     assert pick_before([(NOW - timedelta(hours=2), b"x")], NOW, None) is None
+    # From before the last visit ended: what that visit left would read as new.
+    assert pick_before(calm, NOW, None, NOW - timedelta(seconds=30)) == calm[1]
+    assert pick_before(calm, NOW, None, NOW - timedelta(seconds=10)) is None
     assert pick_before([], NOW, None) is None
 
 
@@ -248,7 +259,12 @@ def test_a_visit_is_over_once_nobody_is_seen() -> None:
     row = _row(state="visit")
     assert visit_state(row, rule, NOW + timedelta(seconds=30)) == "on"
     assert visit_state(row, rule, NOW + timedelta(seconds=61)) == "over"
-    assert visit_state(row, rule, NOW + timedelta(hours=1)) == "too_long"
+    # Gone long ago is still over: its check may have waited on the camera.
+    assert visit_state(row, rule, NOW + timedelta(hours=1)) == "over"
+    there = _row(state="visit", last_seen_at=NOW + timedelta(minutes=29, seconds=50))
+    assert visit_state(there, rule, NOW + timedelta(minutes=30)) == "too_long"
+    stayed = _row(state="visit", last_seen_at=NOW + timedelta(minutes=31))
+    assert visit_state(stayed, rule, NOW + timedelta(minutes=40)) == "too_long"
 
 
 def test_the_followups() -> None:
@@ -285,6 +301,16 @@ async def test_a_visit_opens_with_its_before_still_and_a_second_sighting_extends
     assert len(rig.stills) == 1
 
 
+async def test_a_visit_right_after_another_takes_no_before_from_the_first() -> None:
+    rig = Rig()
+    view = await rig.arm()
+    await rig.visit(view)  # Calm at NOW - 30 s, seen at NOW.
+    await rig.store.update(CTX, rig.store.rows[0].id, state="none")
+    rig.now = NOW + timedelta(seconds=40)
+    second = await rig.watch.sighted(CTX, PORCH, view)
+    assert second is not None and second.before_image_id is None
+
+
 async def test_a_box_left_behind_waits_for_jervs_look_and_tells_nothing_yet() -> None:
     rig = Rig()
     view = await rig.arm()
@@ -311,16 +337,32 @@ async def test_nothing_left_is_closed_quietly() -> None:
     assert rig.checks == 0 and rig.bus.notes == []
 
 
-async def test_a_camera_off_its_door_view_is_skipped_with_the_reason() -> None:
+async def test_a_camera_off_its_door_view_waits_for_it_then_is_skipped_with_the_reason() -> None:
+    rig = Rig()
+    view = await rig.arm()
+    await rig.visit(view)
+    rig.fake.x = STEPS_PAN
+    rig.now = NOW + timedelta(seconds=90)
+    assert await rig.watch.tick(CTX) == 0
+    assert rig.store.rows[0].state == "visit"
+    assert not any(r.url.path.endswith("dl0.jpg") for r in rig.fake.requests)
+    rig.now = NOW + timedelta(seconds=pk.MAX_VISIT_S)
+    assert await rig.watch.tick(CTX) == 1
+    row = rig.store.rows[0]
+    assert (row.state, row.reason) == ("skipped", "off_door_view")
+
+
+async def test_a_camera_back_at_its_door_view_in_time_is_checked() -> None:
     rig = Rig()
     view = await rig.arm()
     await rig.visit(view)
     rig.fake.x = STEPS_PAN
     rig.now = NOW + timedelta(seconds=90)
     await rig.watch.tick(CTX)
-    row = rig.store.rows[0]
-    assert (row.state, row.reason) == ("skipped", "off_door_view")
-    assert not any(r.url.path.endswith("dl0.jpg") for r in rig.fake.requests)
+    rig.fake.x = STEPS_PAN // 2
+    rig.now = NOW + timedelta(minutes=10)
+    assert await rig.watch.tick(CTX) == 1
+    assert rig.store.rows[0].state == "pending"
 
 
 async def test_a_camera_still_swinging_is_asked_again() -> None:
@@ -407,6 +449,21 @@ async def test_still_out_after_the_hours_is_told_once() -> None:
     rig.now = told + timedelta(hours=3)
     await rig.watch.tick(CTX)
     assert len(rig.bus.notes) == 1
+
+
+async def test_a_door_like_neither_still_says_nothing() -> None:
+    rig = Rig(tell_taken=True, still_out_after_h=2)
+    view = await rig.arm()
+    await _left(rig, view)
+    told = rig.now
+    # Something else in the box's place: not as it was left, nor as it was before.
+    rig.fake.snapshot_body = _scene_with((280, 260, 360, 320), (240, 240, 250))
+    rig.now = told + timedelta(minutes=11)
+    assert await rig.watch.tick(CTX) == 0
+    rig.now = told + timedelta(hours=2, minutes=1)
+    assert await rig.watch.tick(CTX) == 0
+    row = rig.store.rows[0]
+    assert row.state == "left" and row.reminded_at is None and rig.bus.notes == []
 
 
 async def test_taken_is_told_when_the_door_looks_as_it_did() -> None:
@@ -561,3 +618,74 @@ async def test_a_failed_sighting_never_fails_the_trigger(monkeypatch: pytest.Mon
     monkeypatch.setattr(rig.watch, "sighted", boom)
     result = await _pipeline(rig, detector).trigger(CTX, PORCH, source="webhook")
     assert result is not None and result.event is not None
+
+
+async def test_only_a_person_at_the_door_area_counts() -> None:
+    far = Detection("person", 0.9, Box(0, 5, 5, 20))  # Feet at (2.5, 25): far from the step.
+    near = Detection("person", 0.9, Box(20, 40, 10, 15))  # Feet at (25, 55): just off it.
+    settings = DetectionSettings(enabled=True)
+    step = [(30.0, 60.0), (70.0, 60.0), (70.0, 100.0), (30.0, 100.0)]
+    assert pk.at_door([far, near, PERSON], settings, [step]) == [near, PERSON]
+    # The whole picture: anyone; an ignore-all zone: nobody in it.
+    assert pk.at_door([far], settings) == [far]
+    assert pk.at_door([far], settings, (), [[(0, 0), (10, 0), (10, 30), (0, 30)]]) == []
+    # Through the pipeline: a passer-by far from the step opens nothing.
+    rig = Rig(FakeDetector([far]))
+    await rig.arm()
+    rig.watch.calm("porch", lambda: BEFORE)
+    await _pipeline(rig, rig.detector).trigger(CTX, PORCH, source="stream", frame=AFTER)  # type: ignore[arg-type]
+    assert rig.store.rows == []
+
+
+async def test_a_door_area_of_the_whole_picture_opens_visits_with_no_watch_zone() -> None:
+    detector = FakeDetector([PERSON])
+    rig = Rig(detector)
+    await rig.views.create(CTX, "porch", "Door", 50, 50, watch=True)
+    await rig.settings.put(CTX, "porch", DetectionSettings(enabled=True, packages=rig.rule))
+    rig.watch.calm("porch", lambda: BEFORE)
+    rig.now = NOW + timedelta(seconds=10)
+    result = await _pipeline(rig, detector).trigger(CTX, PORCH, source="webhook")
+    assert result is not None and result.verdict.reason == "no_zones"
+    assert result.event is not None and result.event.image_id is None
+    assert [r.state for r in rig.store.rows] == ["visit"]
+    # With the rule off, no still is even taken.
+    rig2 = Rig(FakeDetector([PERSON]))
+    await rig2.views.create(CTX, "porch", "Door", 50, 50, watch=True)
+    await rig2.settings.put(CTX, "porch", DetectionSettings(enabled=True))
+    await _pipeline(rig2, rig2.detector).trigger(CTX, PORCH, source="webhook")  # type: ignore[arg-type]
+    assert rig2.store.rows == [] and rig2.detector.calls == []  # type: ignore[union-attr]
+
+
+async def test_the_way_back_to_the_watch_view_waits_for_a_visit_at_the_door_view() -> None:
+    detector = FakeDetector([PERSON])
+    rig = Rig(detector)
+    await rig.arm()
+    door = await rig.views.create(CTX, "porch", "Steps", 0, 50)
+    rule = PackageRule(enabled=True, view_id=door.id)
+    await rig.settings.put(
+        CTX, "porch", DetectionSettings(enabled=True, packages=rule, return_after_s=30)
+    )
+    rig.fake.x = 0
+    await rig.activity.record(
+        CTX,
+        ActivityEntry(
+            camera_id="porch",
+            camera_name="Front door",
+            kind="move",
+            actor="jerv",
+            view_name="Steps",
+        ),
+    )
+    await rig.store.open_visit(
+        CTX,
+        camera_id="porch",
+        camera_name="Front door",
+        view_id=door.id,
+        before_image_id=None,
+        now=rig.now,
+    )
+    pipeline = _pipeline(rig, detector)
+    rig.now = NOW + timedelta(minutes=5)
+    assert await pipeline.return_to_watch(CTX) == 0
+    await rig.store.update(CTX, rig.store.rows[0].id, state="skipped")
+    assert await pipeline.return_to_watch(CTX) == 1

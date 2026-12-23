@@ -14,7 +14,7 @@ import numpy as np
 
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.framediff import WARMUP, FrameDiff
-from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, WatchRule
+from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, PackageRule, WatchRule
 from jbrain.cameras.watcher import (
     FRAME_H,
     FRAME_W,
@@ -120,6 +120,15 @@ async def test_only_a_camera_that_could_alert_is_read() -> None:
     )
     await watcher.refresh()
     assert watcher.watching == []  # an ignore zone alone alerts on nothing
+    # A package rule watches the door with no watch zone (its door area the whole picture).
+    await rig.settings.put(
+        CTX, "porch", DetectionSettings(enabled=True, packages=PackageRule(enabled=True))
+    )
+    await watcher.refresh()
+    assert watcher.watching == ["porch"] and watcher._watched["porch"].packages
+    await rig.settings.put(CTX, "porch", DetectionSettings(enabled=True))
+    await watcher.refresh()
+    assert watcher.watching == []
     await rig.zones.create(
         CTX,
         "porch",

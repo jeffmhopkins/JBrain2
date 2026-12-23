@@ -76,7 +76,8 @@ the zones on the watch view.
 
 **What watches the cameras.** The box reads each camera's small stream itself (its 640 x 360
 `ch1`, through the same `camaudio` restream as the microphones), three frames a second, while
-the camera's detection is on and it has a watch view with a watch zone. A cheap frame
+the camera's detection is on and it has a watch view with a watch zone (or *Packages at the
+door* is on). A cheap frame
 comparison finds what moved; only then does a small object model (YOLOX-nano, in the
 `rapidocr` service) say whether it is a person, a vehicle or an animal, and only things that
 moved count, so a parked car never alerts. It is all CPU: no GPU and no video memory.
@@ -96,28 +97,42 @@ as an extra trigger.
 switched on, and it needs the Object model) watches for someone who comes to the door,
 leaves something and goes without knocking. When nobody has been at the door for *Gone
 after* (60 s unless changed), the box compares a still from just before they came with one
-from after, over the *Door area* (the watch zones, one zone, or the whole picture). Only if
+from after, over the *Door area* (the watch zones, one zone of the door view, or the whole
+picture). Only someone whose feet are in or near the door area counts as at the door. Only if
 something new is there does jerv look at the pair, and only if jerv sees a package do you get
 one line: **"Package left at Front door"**. A tap opens the visit: the after still with the
 new thing boxed, and the before still. Nothing else is sent: a visitor who leaves nothing, a
 knock you answered, a car going by. Two follow-ups, each off unless picked: a second line if
 it is *Still there after* 2, 4 or 8 hours, and *Tell me when it's taken*. A pan/tilt camera
 compares only at its *Door view* (its watch view, or a saved view it is pointed at for the
-porch): if it was turned elsewhere when the visit ended, that visit is not checked, and the
-visit's record says why.
+porch). While a visit is open at a door view that is not the watch view, the camera stays
+there instead of going back to its watch view. If it was turned elsewhere when the visit
+ended, the box waits for it to come back, up to 30 minutes from the visit's start; past
+that, the visit is not checked, and its record says why. If jerv can't get to a check for 3
+hours, you get **"Something was left at Front door, not checked"**.
+
+The still from before a visit comes only from the box's own read of the stream, so package
+alerts need the `camaudio` relay (the same one the microphones and live casts use). A box that
+hears only the camera's own alarm (the webhook) skips every visit as *there was no still from
+before*, and the Detection page says the relay is missing.
 
 **A task that reviews the motion.** Make a scheduled task with its **Cameras** tool group on,
 and jerv can read the motion history with `camera_events` (every event in the window: time,
 zone, what it was, what happened to it, and a few stills it picks to look at). A finished run
-whose answer starts with `QUIET` sends you nothing (it is still in the task's history), so a
-review can speak up only when it should. For example:
+whose answer starts with `QUIET` (in capitals) sends you nothing (it is still in the task's
+history), so a review can speak up only when it should. Only a task whose own instructions
+say `QUIET` works this way, and only what jerv says after its last look counts. A `TELL:`
+answer is sent without the word and without links, cut to 200 characters. For example:
 
 > Every hour: review the last hour of motion on all cameras and tell me only if something
 > needs my attention. Look at the stills of anything that isn't plainly a delivery, family or
 > the wind. If nothing needs me, answer with just `QUIET`. Otherwise start with `TELL:` and
 > say what you saw in one or two lines.
 
-A camera switched off in the task's camera switches is left out of the review.
+A camera switched off in the task's camera switches is left out of the review. The review is
+a second layer: it reads the cameras' pictures, so what it reads can talk it into staying
+quiet. The live motion alerts are unaffected by it. If an hour has more than 200 events on a
+camera, jerv is told the counts are partial.
 **On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
 the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
 runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,

@@ -97,7 +97,7 @@ function errorText(e: unknown): string {
 }
 
 /** A page inside the Cameras screen: its own header, and back closes it first. */
-function Page({
+export function Page({
   title,
   onBack,
   action,
@@ -123,7 +123,7 @@ function Page({
   );
 }
 
-function Switch({
+export function Switch({
   on,
   label,
   disabled,
@@ -307,6 +307,7 @@ export function DetectionPage({
   const [settings, setSettings] = useState<DetectionSettings | null>(null);
   const [hasHook, setHasHook] = useState(false);
   const [detectorReady, setDetectorReady] = useState<boolean | null>(null);
+  const [streamReady, setStreamReady] = useState<boolean | undefined>(undefined);
   const [views, setViews] = useState<CameraView[]>([]);
   const [doorZones, setDoorZones] = useState<CameraZone[]>([]);
   const [zones, setZones] = useState<CameraZone[] | null>(null);
@@ -344,6 +345,7 @@ export function DetectionPage({
         saved.current = out.settings;
         setHasHook(out.has_webhook);
         setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
       })
       .catch((e) => live && setLoadError(errorText(e)));
     api
@@ -383,6 +385,7 @@ export function DetectionPage({
         show(out.settings);
         onSettings(out.settings);
         setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
       }
       return true;
     } catch (e) {
@@ -636,9 +639,22 @@ export function DetectionPage({
                     </span>
                   </div>
                 )}
+                {streamReady === false && (
+                  <div className="mo-row mo-note-row">
+                    <span className="mo-row-s cam-warn">
+                      Needs the box to read the camera&apos;s stream (the camaudio relay), which
+                      this box doesn&apos;t have: the still from before a visit comes only from it,
+                      so no visit is checked. The camera&apos;s own alarm can&apos;t stand in.
+                    </span>
+                  </div>
+                )}
                 <div className="mo-row mo-col">
                   <span className="mo-row-t">
-                    Door view <span className="mo-row-s">a pan/tilt camera checks only here</span>
+                    Door view{" "}
+                    <span className="mo-row-s">
+                      a pan/tilt camera checks only here, and while a visit is open there it waits
+                      there instead of going back to the watch view
+                    </span>
                   </span>
                   <Choices
                     label="Door view"

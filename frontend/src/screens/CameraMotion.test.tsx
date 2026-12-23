@@ -856,6 +856,33 @@ describe("the object model and packages at the door", () => {
     detection();
     expect(await screen.findByText(/Needs the object model on/)).toBeTruthy();
   });
+
+  it("says package alerts need the stream when the box has no camaudio relay", async () => {
+    const on = { ...SETTINGS, packages: { ...SETTINGS.packages, enabled: true } };
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: on,
+      has_webhook: false,
+      detector_ready: true,
+      stream_ready: false,
+    });
+    detection();
+    expect(await screen.findByText(/the camaudio relay/)).toBeTruthy();
+    expect(screen.getByText(/instead of going back to the watch view/)).toBeTruthy();
+  });
+
+  it("says nothing of the stream when the box reads it", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, packages: { ...SETTINGS.packages, enabled: true } },
+      has_webhook: false,
+      detector_ready: true,
+      stream_ready: true,
+    });
+    detection();
+    await screen.findByRole("group", { name: "Door view" });
+    expect(screen.queryByText(/the camaudio relay/)).toBeNull();
+  });
 });
 
 describe("the package visit an alert opens", () => {

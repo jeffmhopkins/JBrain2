@@ -2,17 +2,19 @@
 (owner, 2026-12-23; docs/plans/LAN_CAMERAS_PLAN.md W3g).
 
 A visit opens when the motion pipeline sees a person at the camera's door view (its watch
-view, or the saved view its `PackageRule` names), keeping the stream's last calm frame from
-before they came as the *before* still. Once no person has been seen for the rule's
-`gone_after_s`, the camera is read again: only at the door view (a pan/tilt camera that
-points elsewhere is skipped, with the reason recorded) and with nobody in the picture. The
+view, or the saved view its `PackageRule` names) with their feet in or near the door area,
+keeping the stream's last calm frame from before they came as the *before* still. Once no
+person has been seen for the rule's `gone_after_s`, the camera is read again: only at the
+door view (a pan/tilt camera that points elsewhere is waited for until `MAX_VISIT_S`, then
+skipped with the reason recorded) and with nobody in the picture. The
 *after* still is compared with the before over the door area by frame difference; if
 something new stays there, the row is left for jerv's look (`agent.camera_alerts`), a turn
 with the closed alert tools and the pair attached, which alone decides whether it is a
 package and so whether the owner hears "Package left at Front door". Nothing else is told.
 
 Follow-ups, each off unless switched on: a second line if it is still there after some
-hours, and one when a later look finds the door area back as it was before (taken).
+hours (a later look like the after still), and one when a later look finds the door area
+back as it was before (taken). A look like neither says nothing.
 
 The decisions are pure functions; `PackageWatch` holds the per-camera calm frames in
 memory (a restart only costs the next visit its before still) and moves the rows along.
@@ -37,8 +39,15 @@ from jbrain.cameras.aim import pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
 from jbrain.cameras.framediff import changed_between, mask_of, to_gray
-from jbrain.cameras.motion_rules import Box, Detection, DetectionSettings, PackageRule
-from jbrain.cameras.motion_store import MotionSettingsStore, ZoneStore
+from jbrain.cameras.motion_rules import (
+    Box,
+    Detection,
+    DetectionSettings,
+    IgnoreRule,
+    PackageRule,
+    point_in_polygon,
+)
+from jbrain.cameras.motion_store import CameraZone, MotionSettingsStore, ZoneStore
 from jbrain.cameras.package_store import CameraPackage, PackageStore
 from jbrain.cameras.thingino import CameraError
 from jbrain.cameras.views import CameraView, CameraViewStore
@@ -62,8 +71,13 @@ BEFORE_GAP_S = 1.0
 BEFORE_MAX_AGE_S = 30 * 60
 # A camera moved this recently is still swinging (as `motion.MOVE_SETTLE_S`).
 MOVE_SETTLE_S = 8.0
-# Someone seen at the door for this long is not a drop-off (a gardener, a party).
+# Someone seen at the door for this long is not a drop-off (a gardener, a party). Also how
+# long a visit that is over waits for the camera to be back at its door view.
 MAX_VISIT_S = 30 * 60
+# A person counts for a visit when their feet are in the door area or this near it (percent
+# of the picture): someone stepping up to it is at the door, a passer-by on the far pavement
+# is not.
+NEAR_DOOR_PCT = 10.0
 # A package still out is looked at this often for the follow-ups, and for this long at most.
 LOOK_EVERY_S = 10 * 60
 FOLLOW_FOR_S = 24 * 3600
@@ -112,6 +126,59 @@ def door_area(
     return [p for _zid, kind, p in zones if kind == "watch"]
 
 
+Polygon = Sequence[tuple[float, float]]
+
+
+def door_zones(
+    zones: Sequence[CameraZone], rule: PackageRule
+) -> tuple[list[Polygon], list[Polygon]]:
+    """The door view's door area (`door_area`) and its ignore zones that take every class,
+    where nobody counts."""
+    area = door_area([(z.id, z.kind, z.points) for z in zones], rule)
+    ignored: list[Polygon] = [
+        z.points
+        for z in zones
+        if z.kind == "ignore" and isinstance(z.rule, IgnoreRule) and z.rule.classes is None
+    ]
+    return area, ignored
+
+
+def _off_segment(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    span = dx * dx + dy * dy
+    t = 0.0 if span == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / span))
+    return float(np.hypot(px - (ax + t * dx), py - (ay + t * dy)))
+
+
+def near(point: tuple[float, float], polygon: Polygon, within: float = NEAR_DOOR_PCT) -> bool:
+    if point_in_polygon(*point, polygon):
+        return True
+    n = len(polygon)
+    return any(_off_segment(point, polygon[i], polygon[(i + 1) % n]) <= within for i in range(n))
+
+
+def at_door(
+    found: Sequence[Detection],
+    settings: DetectionSettings,
+    area: Sequence[Polygon] = (),
+    ignored: Sequence[Polygon] = (),
+) -> list[Detection]:
+    """The persons who count for a visit: feet in or near the door area (anywhere, for the
+    whole picture), and not in an ignore zone that takes everything."""
+    out = []
+    for d in persons(found, settings):
+        if d.box is None:
+            continue
+        foot = d.box.foot
+        if any(point_in_polygon(*foot, z) for z in ignored):
+            continue
+        if area and not any(near(foot, poly) for poly in area):
+            continue
+        out.append(d)
+    return out
+
+
 def compare(
     before: np.ndarray,
     after: np.ndarray,
@@ -138,14 +205,20 @@ def box_area(box: Box) -> list[tuple[float, float]]:
 
 
 def pick_before(
-    calm: Sequence[tuple[datetime, bytes]], start: datetime, last_move: datetime | None
+    calm: Sequence[tuple[datetime, bytes]],
+    start: datetime,
+    last_move: datetime | None,
+    last_visit: datetime | None = None,
 ) -> tuple[datetime, bytes] | None:
     """The newest calm frame from before the visit, at this view: taken after the camera's
-    last move settled, so it shows what the door view showed."""
+    last move settled, so it shows what the door view showed, and after the camera's last
+    visit ended, so a box that visit left is in it and not read as new."""
     for at, frame in reversed(calm):
         if (start - at).total_seconds() < BEFORE_GAP_S:
             continue
         if (start - at).total_seconds() > BEFORE_MAX_AGE_S:
+            return None
+        if last_visit is not None and at <= last_visit:
             return None
         if last_move is not None and (at - last_move).total_seconds() < MOVE_SETTLE_S:
             return None
@@ -156,10 +229,13 @@ def pick_before(
 def visit_state(
     row: CameraPackage, rule: PackageRule, now: datetime
 ) -> Literal["on", "over", "too_long"]:
+    """Someone still there; gone (its check may still wait on the camera, up to
+    `MAX_VISIT_S` from the start); or someone there for `MAX_VISIT_S`."""
+    stayed = (row.last_seen_at - row.started_at).total_seconds() >= MAX_VISIT_S
+    if (now - row.last_seen_at).total_seconds() >= rule.gone_after_s:
+        return "too_long" if stayed else "over"
     if (now - row.started_at).total_seconds() >= MAX_VISIT_S:
         return "too_long"
-    if (now - row.last_seen_at).total_seconds() >= rule.gone_after_s:
-        return "over"
     return "on"
 
 
@@ -188,6 +264,11 @@ def followup(row: CameraPackage, rule: PackageRule, now: datetime) -> Followup |
 
 def left_line(camera_name: str) -> str:
     return f"Package left at {camera_name}"
+
+
+def unchecked_line(camera_name: str) -> str:
+    """A change at the door jerv never got to look at."""
+    return f"Something was left at {camera_name}, not checked"
 
 
 def persons(found: Sequence[Detection], settings: DetectionSettings) -> list[Detection]:
@@ -227,6 +308,26 @@ class PackageWatch:
         self._on_check = on_check
         self._calm: dict[str, deque[tuple[datetime, bytes]]] = {}
 
+    async def holding(self, ctx: SessionContext, camera_id: str, watch_id: str) -> bool:
+        """Whether a visit is open at a door view that is not the watch view: the camera
+        must stay there for its after still, so the way back to the watch view waits."""
+        open_ = await self._store.visit_of(ctx, camera_id)
+        return open_ is not None and open_.view_id is not None and open_.view_id != watch_id
+
+    async def at_door(
+        self,
+        ctx: SessionContext,
+        camera_id: str,
+        door: CameraView,
+        found: Sequence[Detection],
+        settings: DetectionSettings,
+    ) -> list[Detection]:
+        """`at_door` over the door view's own zones."""
+        if not persons(found, settings):
+            return []
+        zones = await self._zones.list(ctx, camera_id, door.id)
+        return at_door(found, settings, *door_zones(zones, settings.packages))
+
     def calm(self, camera_id: str, jpeg: Callable[[], bytes]) -> None:
         """A settled frame with no motion in it, from the stream; `jpeg` encodes it only when
         it is kept."""
@@ -250,8 +351,12 @@ class PackageWatch:
         if open_ is not None:
             await self._store.seen(ctx, open_.id, now)
             return open_
+        last = await self._store.list(ctx, camera_id=camera.id, limit=1)
         before = pick_before(
-            self._calm.get(camera.id, ()), now, await self._last_move(ctx, camera.id)
+            self._calm.get(camera.id, ()),
+            now,
+            await self._last_move(ctx, camera.id),
+            last[0].last_seen_at if last else None,
         )
         image_id = None
         if before is not None:
@@ -337,21 +442,32 @@ class PackageWatch:
             return None, "unreachable"
         return frame, ""
 
-    async def _someone(self, frame: bytes, settings: DetectionSettings) -> bool:
+    async def _someone(
+        self,
+        ctx: SessionContext,
+        row: CameraPackage,
+        frame: bytes,
+        settings: DetectionSettings,
+    ) -> bool:
         if self._detector is None or not settings.detector:
             return False
         try:
-            return bool(persons(await self._detector.detect(frame, None), settings))
+            found = await self._detector.detect(frame, None)
         except DetectorUnavailable:
             return False
+        if not persons(found, settings):
+            return False
+        if row.view_id is None:
+            return True
+        zones = await self._zones.list(ctx, row.camera_id, row.view_id)
+        return bool(at_door(found, settings, *door_zones(zones, settings.packages)))
 
     async def _area(
         self, ctx: SessionContext, camera_id: str, view_id: str | None, rule: PackageRule
-    ) -> list[Sequence[tuple[float, float]]]:
+    ) -> list[Polygon]:
         if view_id is None:
             return []
-        zones = await self._zones.list(ctx, camera_id, view_id)
-        return door_area([(z.id, z.kind, z.points) for z in zones], rule)
+        return door_zones(await self._zones.list(ctx, camera_id, view_id), rule)[0]
 
     async def _finish_visit(
         self,
@@ -366,11 +482,17 @@ class PackageWatch:
             return 1
         after, why = await self._at_door(ctx, camera, row, settings.packages)
         if after is None:
-            if why == "camera_moving":
-                return 0  # Asked again next tick; a visit that never settles runs too long.
+            # A camera swinging, or turned away for a while (jerv or the owner looking
+            # about), is asked again each tick until the visit's MAX_VISIT_S.
+            waiting = (now - row.started_at).total_seconds() < MAX_VISIT_S
+            if why in ("camera_moving", "off_door_view") and waiting:
+                return 0
             await self._store.update(ctx, row.id, state="skipped", reason=why)
             return 1
-        if await self._someone(after, settings):
+        if await self._someone(ctx, row, after, settings):
+            if (now - row.started_at).total_seconds() >= MAX_VISIT_S:
+                await self._store.update(ctx, row.id, state="skipped", reason="person_stayed")
+                return 1
             await self._store.seen(ctx, row.id, now)
             return 0
         before = await self._load(ctx, row.before_image_id)
@@ -417,11 +539,12 @@ class PackageWatch:
     ) -> int:
         rule = settings.packages
         now_frame, _why = await self._at_door(ctx, camera, row, rule)
-        if now_frame is None or await self._someone(now_frame, settings) or not row.before_image_id:
+        if now_frame is None or await self._someone(ctx, row, now_frame, settings):
             await self._store.update(ctx, row.id, looked_at=now)
             return 0
-        before = await self._load(ctx, row.before_image_id)
-        if before is None:
+        before = await self._load(ctx, row.before_image_id) if row.before_image_id else None
+        after = await self._load(ctx, row.after_image_id) if row.after_image_id else None
+        if before is None or after is None:
             await self._store.update(ctx, row.id, closed_at=now)
             return 1
         area = (
@@ -429,18 +552,25 @@ class PackageWatch:
             if row.box
             else await self._area(ctx, camera.id, row.view_id, rule)
         )
-        got = await asyncio.to_thread(
-            compare, gray_of(before), gray_of(now_frame), settings.sensitivity, area
-        )
-        if got.change == "none":
-            await self._store.update(ctx, row.id, state="taken", looked_at=now, closed_at=now)
-            if rule.tell_taken:
-                self._tell(camera, row, f"Package taken from {camera.name}")
-            return 1
-        if remind:
+        current = gray_of(now_frame)
+        # Read against the after still first: as it was left means still there; as it was
+        # before means taken; like neither (the light, something else put down) says nothing.
+        kept = await asyncio.to_thread(compare, gray_of(after), current, settings.sensitivity, area)
+        if kept.change == "none":
+            if not remind:
+                await self._store.update(ctx, row.id, looked_at=now)
+                return 0
             hours = rule.still_out_after_h or 0
             self._tell(camera, row, f"Package still at {camera.name} ({hours} h)")
             await self._store.update(ctx, row.id, looked_at=now, reminded_at=now)
+            return 1
+        gone = await asyncio.to_thread(
+            compare, gray_of(before), current, settings.sensitivity, area
+        )
+        if gone.change == "none":
+            await self._store.update(ctx, row.id, state="taken", looked_at=now, closed_at=now)
+            if rule.tell_taken:
+                self._tell(camera, row, f"Package taken from {camera.name}")
             return 1
         await self._store.update(ctx, row.id, looked_at=now)
         return 0

@@ -177,13 +177,19 @@ class FakeEvents:
         before_id: str | None = None,
         limit: int = 50,
         since: datetime | None = None,
+        outcomes: Sequence[str] | None = None,
     ) -> list[MotionEvent]:
         rows = [
             e
             for e in reversed(self.rows)
             if (camera_id is None or e.camera_id == camera_id)
             and (outcome is None or e.outcome == outcome)
-            and (before is None or e.created_at < before)
+            and (outcomes is None or e.outcome in outcomes)
+            and (
+                before is None
+                or e.created_at < before
+                or (before_id is not None and e.created_at == before and e.id < before_id)
+            )
             and (since is None or e.created_at >= since)
         ]
         return rows[:limit]
@@ -390,20 +396,18 @@ class FakePackages:
         now: datetime,
         running_for_s: float,
         skip: Collection[str] = (),
-    ) -> int:
-        n = 0
+    ) -> list[CameraPackage]:
+        gone: list[CameraPackage] = []
         for p in list(self.rows):
             if p.state == "pending" and (p.checked_at or p.created_at) < now - timedelta(
                 seconds=CHECK_EXPIRES_S
             ):
-                self._set(p.id, state="failed", reason="expired")
-                n += 1
+                gone.append(self._set(p.id, state="failed", reason="expired"))
             elif p.state == "running" and p.id not in skip:
                 since = self.claimed_at.get(p.id, p.created_at)
                 if since < now - timedelta(seconds=running_for_s):
-                    self._set(p.id, state="failed", reason="turn_lost")
-                    n += 1
-        return n
+                    gone.append(self._set(p.id, state="failed", reason="turn_lost"))
+        return gone
 
     async def finish_check(
         self,

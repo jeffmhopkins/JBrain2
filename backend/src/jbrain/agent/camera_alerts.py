@@ -18,8 +18,10 @@ running by a box that went down mid-turn.
 A package check (`cameras.packages`, W3g) runs the same way in the same chat, after any
 motion wake waiting: the before and after stills of a visit to the door, and jerv's first
 line `PACKAGE: …` or `NONE: …`. Only PACKAGE tells ("Package left at Front door", kind
-`camera_package`, `ref` the package row); an unclear answer, a failed turn, or a look that
-waited too long tells nothing.
+`camera_package`, `ref` the package row); an unclear answer, a failed turn, or one a box
+that went down left running tells nothing. A look that waited its hours out
+(`package_store.CHECK_EXPIRES_S`) tells the box's own "Something was left at Front door, not
+checked", with no model text in it.
 
 The turn runs unattended on a picture anyone in front of the camera can write on, so it
 holds only `agents.CAMERA_ALERT_TOOLS` (look again, the clock, image analysis) and no crew:
@@ -55,7 +57,7 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.cameras.motion import zone_of
 from jbrain.cameras.motion_store import MotionEvent, MotionEventStore
 from jbrain.cameras.package_store import CameraPackage, PackageState, PackageStore
-from jbrain.cameras.packages import PACKAGE_KIND, left_line
+from jbrain.cameras.packages import PACKAGE_KIND, left_line, unchecked_line
 from jbrain.db.session import SessionContext
 from jbrain.llm import UserMessage
 from jbrain.notify import Notification, NotifyBus, notify_owner
@@ -371,13 +373,6 @@ class CameraAlertRunner:
                 told_at=datetime.now(UTC) if state == "sent" else None,
             )
 
-        def tell(line: str, _sid: str) -> None:
-            # `ref` is the package row: a tap opens its after still in the Cameras screen.
-            notify_owner(
-                self.notify,
-                Notification(kind=PACKAGE_KIND, title=row.camera_name, body=line, ref=row.id),
-            )
-
         return _Job(
             id=row.id,
             camera_name=row.camera_name,
@@ -388,7 +383,14 @@ class CameraAlertRunner:
             # tells nothing.
             fail_line=None,
             finish=finish,
-            tell=tell,
+            tell=lambda line, _sid: self._package_tell(row, line),
+        )
+
+    def _package_tell(self, row: CameraPackage, line: str) -> None:
+        # `ref` is the package row: a tap opens its after still in the Cameras screen.
+        notify_owner(
+            self.notify,
+            Notification(kind=PACKAGE_KIND, title=row.camera_name, body=line, ref=row.id),
         )
 
     async def _reap(self, ctx: SessionContext, now: datetime) -> None:
@@ -407,11 +409,17 @@ class CameraAlertRunner:
             return
         if self.packages is not None:
             try:
-                await self.packages.reap_checks(
+                lapsed = await self.packages.reap_checks(
                     ctx, now=now, running_for_s=STALE_RUNNING_S, skip=frozenset(self._running)
                 )
             except Exception:  # noqa: BLE001
                 log.warning("camera_alerts.package_reap_failed", exc_info=True)
+                lapsed = []
+            for row in lapsed:
+                # Only a look that waited its hours out: nobody looked, so the box's own words
+                # go out, with no model text. A turn lost mid-look tells nothing, as a failed one.
+                if row.reason == "expired":
+                    self._package_tell(row, unchecked_line(row.camera_name))
         if not stale:
             return
         tz = await self._timezone(ctx)

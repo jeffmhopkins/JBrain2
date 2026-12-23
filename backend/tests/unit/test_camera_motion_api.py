@@ -515,6 +515,19 @@ def test_the_package_rule_must_name_this_cameras_view_and_zone(rig: Rig) -> None
     for bad in [{"view_id": "other"}, {"zone_id": "other"}, {"gone_after_s": 1}]:
         r = rig.client.put(path, json={**base, "packages": {**rule, **bad}})
         assert r.status_code == 422, bad
+    # A zone of this camera's drawn on another view is no door area for the door view.
+    gate = asyncio.run(rig.views.create(CTX, "porch", "Gate", 10, 50))
+    elsewhere = asyncio.run(
+        rig.zones.create(CTX, "porch", gate.id, "Lawn", "watch", GROUND, WatchRule())
+    )
+    r = rig.client.put(path, json={**base, "packages": {**rule, "zone_id": elsewhere.id}})
+    assert r.status_code == 422 and "door view" in r.json()["detail"]
+    named = {**rule, "view_id": gate.id, "zone_id": elsewhere.id}
+    assert rig.client.put(path, json={**base, "packages": named}).status_code == 200
+    # No camaudio relay in this app: the settings say package checks have no stream.
+    assert put.json()["stream_ready"] is False
+    rig.client.app.state.camera_audio = object()  # type: ignore[attr-defined]
+    assert rig.client.get(path).json()["stream_ready"] is True
     # Settings saved before W3g read as the rule's defaults.
     rig.motion.rows.clear()
     assert rig.client.get(path).json()["settings"]["packages"]["enabled"] is False
