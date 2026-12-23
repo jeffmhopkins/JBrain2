@@ -4036,8 +4036,8 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
   **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
 - **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*,
-  from a receipt, and from the Artifacts tab. The list shows *N of 12*, then a row per pad: name, size, chats, *loads its
-  top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
+  from a receipt, and from the Artifacts tab. The list shows *N of 12*, then a row per pad:
+  name, size, chats, *loads its top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
   deleted*, which has *Bring back*.
 - **One pad.** A pad has **Text · History · Chats** tabs.
   - *Text* is the monospace listing. A green rule marks the lines of the top. A marked block

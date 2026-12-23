@@ -926,7 +926,12 @@ export function SharedPadShelf({
   const [tick, setTick] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: stamp and tick only trigger a re-read
   useEffect(() => {
-    if (!sessionId || !shown) return;
+    if (!sessionId) {
+      // One panel serves every chat: a new chat with no id yet holds none of the last one's.
+      setSt(null);
+      return;
+    }
+    if (!shown) return;
     let live = true;
     load(sessionId).then(
       (got) => {
