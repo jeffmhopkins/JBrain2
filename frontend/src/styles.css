@@ -16867,9 +16867,17 @@ button.small {
   stroke: var(--bg);
   stroke-width: 2;
 }
+/* Any Leaflet map in a chat turn: contain its z 400+ panes so they stay under the
+   floating omnibox when it scrolls behind it. */
+.fb-shell .fb-chat .leaflet-container {
+  isolation: isolate;
+}
 /* location_map: collapsed thumbnail the owner taps to expand. */
 .fb-shell .loc-map-thumb {
   position: relative;
+  /* Keeps Leaflet's panes (z 400+) and the z 500 overlay inside the card, or they paint
+     over the floating omnibox when the map scrolls behind it. */
+  isolation: isolate;
   height: 120px;
   border-radius: 12px;
   overflow: hidden;
@@ -16919,6 +16927,7 @@ button.small {
   background: var(--amber);
 }
 .fb-shell .loc-map-full {
+  isolation: isolate;
   height: 0;
   overflow: hidden;
   transition: height 0.18s ease-out;
