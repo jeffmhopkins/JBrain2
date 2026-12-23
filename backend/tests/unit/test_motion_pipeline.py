@@ -445,4 +445,27 @@ async def test_every_verdict_reaches_the_hook_and_a_failing_hook_costs_nothing()
     result = await rig.pipeline.trigger(CTX, PORCH, source="webhook", frame=jpeg())
     assert result is not None and result.event is not None and result.event.outcome == "notify"
     assert seen == [("porch", "notify", jpeg())]
-    # A stream drop the limit swallows is still seen first.
+
+
+async def test_a_heard_knock_runs_the_zones_with_a_still_and_skips_the_detector() -> None:
+    detector = FakeDetector([_person()])
+    rig = Rig(detector)
+    await rig.arm(rule=WatchRule(classes=["person", "knock"]))
+    result = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=[Detection("knock", 0.3)])
+    assert result is not None and result.verdict.outcome == "wake"
+    assert result.event is not None and result.event.source == "sound"
+    assert tuple(result.event.classes) == ("knock",)
+    # The still the camera showed when it was heard, kept with the event for jerv to judge.
+    assert result.event.image_id is not None and len(rig.kept) == 1
+    assert detector.calls == []
+
+
+async def test_a_sound_drop_is_recorded_once_per_reason_for_a_while() -> None:
+    rig = Rig()
+    await rig.arm(rule=WatchRule(classes=["knock"]))
+    heard = [Detection("speech", 0.9)]
+    first = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=heard)
+    assert first is not None and first.event is not None
+    rig.now = NOW + timedelta(seconds=10)
+    again = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=heard)
+    assert again is not None and again.event is None

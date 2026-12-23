@@ -56,7 +56,7 @@ from jbrain.notify import Notification, NotifyBus, notify_owner
 
 log = structlog.get_logger()
 
-Source = Literal["webhook", "stream"]
+Source = Literal["webhook", "stream", "sound"]
 # A zone set to tell the owner straight away: `ref` is the motion event's id. jerv's own
 # alerts are `agent.camera_alerts.ALERT_KIND`, whose `ref` is the Camera alerts chat.
 NOTIFY_KIND = "camera_motion"
@@ -195,14 +195,17 @@ class MotionPipeline:
         source: Source,
         frame: bytes | None = None,
         regions: Sequence[Box] | None = None,
+        heard: Sequence[Detection] | None = None,
     ) -> MotionResult | None:
         """Run one trigger to its outcome. None when the camera is already mid-trigger: its
-        alarm repeats every few seconds while something moves, and the one running covers it."""
+        alarm repeats every few seconds while something moves, and the one running covers it.
+        `heard` is what the microphone heard (`cameras.ear`): it goes through the zones in
+        place of the detector, with the still taken as for motion."""
         if camera.id in self._busy:
             return None
         self._busy.add(camera.id)
         try:
-            return await self._run(ctx, camera, source, frame, regions)
+            return await self._run(ctx, camera, source, frame, regions, heard)
         finally:
             self._busy.discard(camera.id)
 
@@ -213,6 +216,7 @@ class MotionPipeline:
         source: Source,
         frame: bytes | None,
         regions: Sequence[Box] | None,
+        heard: Sequence[Detection] | None = None,
     ) -> MotionResult:
         settings = await self._settings.get(ctx, camera.id)
         now = self._clock()
@@ -265,7 +269,9 @@ class MotionPipeline:
             return await self._record(
                 ctx, camera, source, settings, Verdict("dropped", "unreachable"), None
             )
-        if regions is not None and regions and not motion_in_view(regions, zones):
+        if heard is not None:
+            verdict = evaluate(list(heard), zones, settings, situation)
+        elif regions is not None and regions and not motion_in_view(regions, zones):
             verdict = Verdict("dropped", "ignore_zone", presence=presence)
         else:
             detections = await self._detect(camera, frame, regions, settings, zones)
@@ -318,7 +324,7 @@ class MotionPipeline:
                 self._on_hit(ctx, camera, settings, verdict, frame)
             except Exception:  # noqa: BLE001 — a hook never costs the event
                 log.warning("camera.motion_hook_failed", camera_id=camera.id, exc_info=True)
-        if source == "stream" and verdict.outcome == "dropped":
+        if source in ("stream", "sound") and verdict.outcome == "dropped":
             now = self._clock()
             key = (camera.id, verdict.reason or "")
             last = self._dropped.get(key)

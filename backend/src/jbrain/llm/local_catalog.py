@@ -425,6 +425,8 @@ class LocalModel:
     # field, so the flag and the booking move together. 0 on a Gufo entry is `off`, never
     # Gufo's own `0` (an automatic budget of up to 32 GiB the box never booked).
     cache_ram_gb: float = 0.0
+    # GiB of host RAM the engine may keep prepared pictures in, beside `cache_ram_gb`.
+    picture_cache_gb: float = 0.0
     # The RAM cache sizes (GiB) the owner may pick instead, 0 for off; empty for an entry whose
     # size is fixed. `cache_ram_gb` is the default among them (`served_cache_ram_gb`).
     cache_ram_choices: tuple[int, ...] = ()
@@ -633,6 +635,10 @@ _GUFO_QWEN4_RUNTIME_OVERHEAD_GB = 4.0
 # (`checkpoint_tokens`); one larger than the budget gets none. A chat's own checkpoints share
 # their rows.
 _GUFO_QWEN4_CACHE_RAM_GB = 10.0
+# What patch 0013 lets Gufo's qwen4exp runner (this shape and Flash-Next's) keep of a long
+# chat's prepared pictures (`ImageCache::kLongContextCapacityBytes`). It fills only as chats
+# carry pictures, but the ledger charges a resident engine for what it can reach.
+_GUFO_PICTURE_CACHE_GB = 1.0
 # The disk tier holds primed prefixes only (a persona's ~30-60k tokens is under a GiB at q8_0),
 # so this is room for every persona and learned prefix several times over.
 _GUFO_QWEN4_CACHE_DISK_GB = 32.0
@@ -704,6 +710,7 @@ CATALOG = CATALOG + (
         default_kv_type=GUFO_KV_Q8_0,
         runtime_overhead_gb=_GUFO_QWEN4_RUNTIME_OVERHEAD_GB,
         cache_ram_gb=_GUFO_QWEN4_CACHE_RAM_GB,
+        picture_cache_gb=_GUFO_PICTURE_CACHE_GB,
         cache_ram_choices=(0, 5, 10, 16),
         cache_disk_gb=_GUFO_QWEN4_CACHE_DISK_GB,
         file_backed_gb=_GUFO_QWEN4_FILE_BACKED_GB,
@@ -800,6 +807,7 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     default_kv_type="",
     runtime_overhead_gb=_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
     cache_ram_gb=_GUFO_FLASH_NEXT_CACHE_RAM_GB,
+    picture_cache_gb=_GUFO_PICTURE_CACHE_GB,
     cache_ram_choices=(),
     file_backed_gb=_GUFO_FLASH_NEXT_FILE_BACKED_GB,
     gguf_context_length=slot_roles.FLASH_NEXT_CTX_TRAIN,
@@ -1302,13 +1310,13 @@ def footprint_gb(
 
 
 def engine_cache_host_gb(model: LocalModel, gb: float | None = None) -> float:
-    """Host GiB the engine's own prompt cache pins: its RAM budget (`gb` prices a size that is
-    not saved), or with that off and a disk tier on, the capture backing Gufo keeps for disk
-    writes."""
+    """Host GiB the engine's own caches pin: its prepared pictures, and its prompt cache's RAM
+    budget (`gb` prices a size that is not saved), or with that off and a disk tier on, the
+    capture backing Gufo keeps for disk writes."""
     ram = served_cache_ram_gb(model) if gb is None else gb
-    if ram:
-        return ram
-    return GUFO_DISK_CAPTURE_BACKING_GB if model.cache_disk_gb else 0.0
+    if not ram and model.cache_disk_gb:
+        ram = GUFO_DISK_CAPTURE_BACKING_GB
+    return model.picture_cache_gb + ram
 
 
 def _runtime_overhead_gb(model: LocalModel) -> float:

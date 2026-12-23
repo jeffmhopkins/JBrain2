@@ -134,13 +134,15 @@ async def dream_art_paint(request: Request, body: PaintIn) -> PaintOut | JSONRes
     shown = prefs[1] or {}
     # Upstream's own switch (prompts.js gbTalkGrown): anything but "grownup" is kid talk.
     kid = shown.get("gb_talk") != "grownup"
+    # Read first: the answer names the klein this paint runs on, the 4B or the 9B beside it.
+    model = painter.model() or GEN_MODEL
     try:
         png = await painter.paint(
             ask, face=held.face, kid=kid, budget_s=body.budget_s, later=body.later
         )
     except Refused as exc:
         raise HTTPException(status_code=_STATUS[exc.why], detail=exc.why) from None
-    return PaintOut(dataUrl=dream_art.data_url(png), model=GEN_MODEL, usage={"cost": 0})
+    return PaintOut(dataUrl=dream_art.data_url(png), model=model, usage={"cost": 0})
 
 
 class PicIn(PhoneIn):

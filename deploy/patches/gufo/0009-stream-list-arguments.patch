@@ -20,20 +20,20 @@ rewrites, say) stops the prefix there and leaves the rest to the final
 parse. The corpus's assembled arguments are unchanged; only where its
 stream deltas split moves.
 ---
- .../generation_parse/src/args/json_out.rs     | 134 +++++++++++++
+ .../generation_parse/src/args/json_out.rs     | 137 +++++++++++++
  .../text/generation_parse/src/args/schema.rs  |  12 ++
  .../text/generation_parse/src/markup/qwen.rs  |  26 ++-
  .../text/generation_parse/src/tests.rs        | 182 +++++++++++++++++-
  .../generation_parse/expected/mutations.json  |   6 +-
  .../expected/trace-flash-next-q4.json         |   2 +-
  .../expected/trace-qwen27-q4.json             |   4 +-
- 7 files changed, 348 insertions(+), 18 deletions(-)
+ 7 files changed, 351 insertions(+), 18 deletions(-)
 
 diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
-index 92f6e594..5d92e5e6 100644
+index 92f6e594..82fcba3a 100644
 --- a/src/serving/text/generation_parse/src/args/json_out.rs
 +++ b/src/serving/text/generation_parse/src/args/json_out.rs
-@@ -60,3 +60,137 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
+@@ -60,3 +60,140 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
      call.partial_arguments = Some(out);
      Ok(())
  }
@@ -43,9 +43,12 @@ index 92f6e594..5d92e5e6 100644
 +/// already known. `dump` will spell the whole value compactly, so the prefix
 +/// drops whitespace, re-escapes strings, and holds back a number, a literal
 +/// or an escape until it ends; the deltas then only grow. As in
-+/// `partial_string`, a name already present adds nothing.
++/// `partial_string`, a name already present adds nothing. Nor does a value that
++/// opens no list or object: the schema rejects it, so the call will fail.
 +pub fn partial_json(call: &mut Call, name: &str, value: &str) -> Result<(), Error> {
-+    if call.arguments.iter().any(|argument| argument.name == name) {
++    if call.arguments.iter().any(|argument| argument.name == name)
++        || !value.trim_start().starts_with(['[', '{'])
++    {
 +        return Ok(());
 +    }
 +    let mut out = prefix(call)?;
@@ -506,6 +509,3 @@ index 930c6483..a778a00a 100644
    "buffered": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning",","],["reasoning"," copying"],["reasoning"," the"],["reasoning"," constant"],["reasoning"," values"],["reasoning"," from"],["reasoning"," its"],["reasoning"," schema"],["reasoning"," exactly"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," extract"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","-"],["reasoning"," `"],["reasoning","text"],["reasoning","`:"],["reasoning"," \""],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \\\""],["reasoning","quotes"],["reasoning","\\\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning",".\\"],["reasoning","n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["tool",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}","begin","complete"],["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "parse": [["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "split_dependence": {}},
--- 
-2.43.0
-

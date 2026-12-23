@@ -274,6 +274,7 @@ from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.door_cast import DoorCast
+from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
@@ -1503,13 +1504,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
-                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                # ComfyUI's free can leave gigabytes held here: a restart gives them back.
                 comfyui_process=SupervisorComfyUi(
                     lambda: getattr(app.state, "supervisor_client", None),
                     settings.supervisor_token,
                     app.state.comfyui_gateway,
                 ),
             )
+            # Dave's dream art and the RPG's pictures gate on the switches synchronously, so
+            # they must read the owner's set before the first render does, not after.
+            await app.state.image_render.models_off()
         else:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
@@ -2514,6 +2518,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
         # video straight off it.
         camera_watch_task: asyncio.Task[None] | None = None
+        camera_ear_task: asyncio.Task[None] | None = None
         if app.state.camera_audio is not None:
             camera_audio = app.state.camera_audio
 
@@ -2530,6 +2535,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ctx=SYSTEM_CTX,
             )
             camera_watch_task = asyncio.create_task(run_watch_loop(app.state.motion_watcher))
+            # The ear (DOOR_TALK_PLAN.md A2): a knock, a doorbell or speech at a camera whose
+            # zones listen for one runs the same pipeline. Needs the box's sound tagger.
+            if app.state.sound_tagger is not None:
+
+                def _talking(camera_id: str) -> bool:
+                    talks = getattr(app.state, "door_talks", None)
+                    return talks is not None and talks.live_on(camera_id) is not None
+
+                app.state.camera_ear = Ear(
+                    pipeline=app.state.motion_pipeline,
+                    microphone=camera_audio,
+                    tagger=app.state.sound_tagger,
+                    settings=app.state.camera_motion_settings,
+                    zones=app.state.camera_zones,
+                    views=app.state.camera_views,
+                    cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+                    ctx=SYSTEM_CTX,
+                    talking=_talking,
+                )
+                camera_ear_task = asyncio.create_task(run_ear_loop(app.state.camera_ear))
         camera_alert_task = asyncio.create_task(
             run_camera_alert_loop(app.state.camera_alert_runner)
         )
@@ -2811,6 +2836,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(
                     asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
+                )
+        if camera_ear_task is not None:
+            camera_ear_task.cancel()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(camera_ear_task, return_exceptions=True), timeout=5.0
                 )
         camera_retention_task.cancel()
         # After the watcher: no new visit can start. The cast's own time takes it down.

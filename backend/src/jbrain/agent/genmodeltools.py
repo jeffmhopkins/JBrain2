@@ -144,8 +144,14 @@ def _line(model: ImageModel, installed: bool, off: bool = False) -> str:
         knobs.append(f"planner CFG {s['cfg_scale']:g}, temperature {s.get('temperature', '?')}")
     state = "installed" if installed else "NOT installed on this box"
     if off:
-        # The owner's switch wins over the weights: an off model is refused whatever is on disk.
-        state += "; SWITCHED OFF by the owner in Settings, so it is refused"
+        # The owner's switch wins over the weights: an off model is never rendered on, whatever
+        # is on disk. A picture asked of an off klein runs on the other one of its kind.
+        state += (
+            "; SWITCHED OFF by the owner in Settings, so it is refused"
+            if model.kind == "music"
+            else "; SWITCHED OFF by the owner in Settings, so a render naming it runs on the"
+            " other model of its kind"
+        )
     return (
         f"- {model.label} (id {model.id}; {state}). {NOTES.get(model.id, '')} "
         f"Rendered at {', '.join(knobs)}."
@@ -161,7 +167,9 @@ def report(render: ImageRenderService, off: frozenset[str] = frozenset()) -> str
     music = [m for m in catalog.CATALOG if m.kind == "music" and not m.probe_only]
     parts = ["Image models (generate_image, edit_image; pick with the `model` argument):"]
     for m in images:
-        parts.append(f"{_line(m, render.installed(m.id))} model={_IMAGE_ARG.get(m.id, m.id)}.")
+        parts.append(
+            f"{_line(m, render.installed(m.id), m.id in off)} model={_IMAGE_ARG.get(m.id, m.id)}."
+        )
     parts.append(
         "generate_image sizes: tiny 512, small 768, medium 1024, large 1280 px on the long "
         "edge; aspects square, portrait 3:4, landscape 4:3, tall 9:16, wide 16:9. edit_image "

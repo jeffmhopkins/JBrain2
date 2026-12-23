@@ -24,7 +24,7 @@ import hashlib
 import re
 import secrets
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import quote
@@ -362,6 +362,24 @@ class CameraAudio:
             if close is not None:
                 await close()
         return b"".join(heard) if started else None
+
+    async def hear(self, camera: CameraConfig, seconds: float) -> AsyncGenerator[bytes, None]:
+        """The camera's audio as it comes, 16 kHz s16le in about 100 ms chunks, for up to
+        `seconds` (the ear's long read, `cameras.ear`)."""
+        name = await self._ensure(camera)
+        chunks = self._pcm.stream(self._listen_url(name), seconds)
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close is not None:
+                await close()
+
+    def speaking(self, camera_id: str) -> bool:
+        """Whether the camera's speaker is playing a saying now."""
+        lock = self._speaking.get(camera_id)
+        return lock is not None and lock.locked()
 
     async def say(self, camera: CameraConfig, wav: bytes) -> Said:
         if len(wav) > MAX_CLIP_BYTES:

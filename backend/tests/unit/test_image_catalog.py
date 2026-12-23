@@ -238,3 +238,17 @@ def test_an_unpinned_model_needs_only_its_files(tmp_path: Path) -> None:
     assert model is not None
     _place(tmp_path, model)
     assert weights.is_provisioned(str(tmp_path), model)
+
+
+def test_file_siblings_pair_each_kleins_generate_and_edit() -> None:
+    """One download used two ways: removing either alone would free nothing."""
+
+    def ids(model_id: str) -> list[str]:
+        model = catalog.get(model_id)
+        assert model is not None
+        return [m.id for m in catalog.file_siblings(model)]
+
+    assert ids("flux2-klein-4b-edit") == ["flux2-klein-4b", "flux2-klein-4b-edit"]
+    assert ids("flux2-klein-9b") == ["flux2-klein-9b", "flux2-klein-9b-edit"]
+    assert ids("ace-step-1.5-turbo") == ["ace-step-1.5-turbo"]
+    assert ids("yue2-3b") == ["yue2-3b"]

@@ -221,6 +221,18 @@
     img.src = "data:image/jpeg;base64," + j;
   }
 
+  /* The history was just halved, so the box has to read what is left again (4 to 8 s, measured
+     2026-12-22). Read it now, while nobody waits for it: tried until the lane is free and nobody is
+     talking, and sent once, so a box that answers with errors is not asked over and over. */
+  function sealSoon(tries) {
+    setTimeout(function () {
+      try {
+        if (!_personTalking() && !_gbWarmBusy) { gbSeal(); if (_gbWarmBusy) return; }
+      } catch (e) {}
+      if (tries > 1) sealSoon(tries - 1);
+    }, 2000);
+  }
+
   root.gbLooks = {
     /* From think(), with the picture this thought sends (its time and base64 jpeg), the eye,
        when the thought began, and whether it was a tick. */
@@ -237,6 +249,7 @@
         var before = pile;
         pile = trim(since(pile.concat([l]), dreamT()));
         drop(before.filter(function (x) { return pile.indexOf(x) < 0; }));
+        if (pile.length < before.length) sealSoon(15);
         tx(function (s) { s.put(l); });
         try { logEv("look_kept", { n: pile.length, kb: Math.round(j.length / 1024) }); } catch (e) {}
       });
