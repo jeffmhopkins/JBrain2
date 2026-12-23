@@ -1338,6 +1338,173 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() => expect(keep.value).toBe("-1"));
   });
 
+  it("removes a recommended klein with its twin, and both rows follow the run", async () => {
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const klein = (id: string, kind: string) => ({
+      id,
+      label: `FLUX.2 klein 4B · ${kind}`,
+      kind,
+      enabled: true,
+      recommended: true,
+      size_gb: 15,
+      disk_gb: 15,
+      vram_gb: 16.5,
+      note: "",
+      switchable: true,
+    });
+    const img = {
+      enabled: true,
+      reachable: true,
+      models: [klein("flux2-klein-4b", "generate"), klein("flux2-klein-4b-edit", "edit")],
+      memory: null,
+    };
+    const posts: string[] = [];
+    let provision: Record<string, unknown> = { state: "none" };
+    const resp = (o: unknown, status = 200) =>
+      new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image" && method === "GET") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp(provision);
+        if (method === "POST") {
+          posts.push(path);
+          provision = {
+            state: "running",
+            exit_code: null,
+            log_tail: "[image-models] removing vae/flux2-vae.safetensors\n",
+            target: "remove flux2-klein-4b flux2-klein-4b-edit",
+          };
+          return resp({ oneshot: "jbrain-image-provision-1" }, 202);
+        }
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const row = async (kind: string) =>
+      (await screen.findByText(`FLUX.2 klein 4B · ${kind}`)).closest(".llm-img-row") as HTMLElement;
+    const gen = await row("generate");
+    expect(within(gen).getByText(/and edit's with it/)).toBeInTheDocument();
+    await waitFor(() => within(gen).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(gen).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(gen).getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() =>
+      expect(posts).toEqual(["/api/settings/image/models/flux2-klein-4b/remove"]),
+    );
+    await waitFor(() =>
+      expect(within(gen).getByRole("button", { name: "Removing…" })).toBeDisabled(),
+    );
+    const edit = await row("edit");
+    await waitFor(() =>
+      expect(within(edit).getByRole("button", { name: "Removing…" })).toBeDisabled(),
+    );
+  });
+
+  it("offers Download again once a klein is removed, though a shared file stays", async () => {
+    // Removing the 4B keeps the VAE the 9B reads, so the 4B has a disk size but isn't whole.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const img = {
+      enabled: true,
+      reachable: true,
+      models: [
+        {
+          id: "flux2-klein-4b",
+          label: "FLUX.2 klein 4B · generate",
+          kind: "generate",
+          enabled: false,
+          recommended: true,
+          removed: true,
+          size_gb: 15,
+          disk_gb: 0.3,
+          vram_gb: 16.5,
+          note: "",
+          switchable: true,
+        },
+      ],
+      memory: null,
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp({ state: "none" });
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    // The image list's Catalog tab, after the language models' own.
+    fireEvent.click(
+      (await screen.findAllByRole("tab", { name: /Catalog/i })).at(-1) as HTMLElement,
+    );
+    const gen = (await screen.findByText("FLUX.2 klein 4B · generate")).closest(
+      ".llm-img-row",
+    ) as HTMLElement;
+    expect(within(gen).getByText(/not provisioned/)).toBeInTheDocument();
+    expect(within(gen).getByRole("button", { name: "Download" })).toBeInTheDocument();
+    expect(within(gen).queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("offers no whole-set download for a model the owner removed", async () => {
+    // Update leaves a removed model out on purpose, so Settings must not nag to fetch it back.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const img = {
+      enabled: true,
+      reachable: true,
+      models: [
+        {
+          id: "flux2-klein-9b",
+          label: "FLUX.2 klein 9B · generate",
+          kind: "generate",
+          enabled: false,
+          recommended: true,
+          removed: true,
+          size_gb: 14,
+          disk_gb: null,
+          vram_gb: 15.5,
+          note: "",
+        },
+      ],
+      memory: null,
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp({ state: "none" });
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    expect(await screen.findByText("Image · ComfyUI")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download image model" })).toBeNull();
+  });
+
   it("downloads a missing image model from Settings and starts ComfyUI", async () => {
     // No terminal on the box (CLAUDE.md #10): the image model must never wait on an update.
     const s = initialSettings();
@@ -1477,14 +1644,17 @@ describe("LLMSettingsScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
     const tabs = await screen.findByRole("tablist", { name: "Image models" });
     fireEvent.click(within(tabs).getByRole("tab", { name: /Catalog/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    const yueRow = () => screen.getByText(/YuE2 3B/).closest(".llm-img-row") as HTMLElement;
+    await screen.findByText(/YuE2 3B/);
+    fireEvent.click(within(yueRow()).getByRole("button", { name: "Download" }));
     await waitFor(() => expect(calls).toEqual(["download"]));
     expect(screen.queryByRole("button", { name: "Download image model" })).toBeNull();
     expect(screen.queryByText(/The remove stopped|The download stopped/)).toBeNull();
     // Remove deletes gigabytes, so it takes a second tap to confirm.
-    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => within(yueRow()).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(yueRow()).getByRole("button", { name: "Remove" }));
     expect(calls).toEqual(["download"]);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    fireEvent.click(within(yueRow()).getByRole("button", { name: "Confirm remove" }));
     await waitFor(() => expect(calls).toEqual(["download", "remove"]));
     expect(await screen.findByRole("button", { name: "Download" })).toBeInTheDocument();
   });

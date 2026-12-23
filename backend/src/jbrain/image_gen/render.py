@@ -86,9 +86,12 @@ EDIT_MODEL = "flux2-klein-4b-edit"
 # The high-def klein, a per-render switch like ACE-Step XL (owner, 2026-12-15).
 GEN_HD_MODEL = "flux2-klein-9b"
 EDIT_HD_MODEL = "flux2-klein-9b-edit"
-# The image models a request may name, per graph; blank is the standard 4B.
-GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL})
-EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL})
+# The image models a request may name, per graph; blank is the first of them switched on and
+# installed, the standard 4B before the HD.
+GEN_ORDER: tuple[str, ...] = (GEN_MODEL, GEN_HD_MODEL)
+EDIT_ORDER: tuple[str, ...] = (EDIT_MODEL, EDIT_HD_MODEL)
+GEN_MODELS: frozenset[str] = frozenset(GEN_ORDER)
+EDIT_MODELS: frozenset[str] = frozenset(EDIT_ORDER)
 MUSIC_MODEL = "ace-step-1.5-turbo"
 MUSIC_XL_MODEL = "ace-step-1.5-xl-turbo"
 # The ACE-Step models a request may name; blank is the first of them that is switched on.
@@ -450,6 +453,9 @@ class ImageRenderService:
         # The models the owner switched off in Settings, read per request so a switch applies to
         # the next render without a restart.
         self._models_off_loader = models_off_loader
+        # The set as last read, for the sync callers that ask which model a blank render would
+        # get (`resolved`); every read refreshes it, so it is one render behind at worst.
+        self._off_seen: frozenset[str] = frozenset()
         # Room the reservation ledger leaves, or None when it has no say (see `gufo_ledger_room`).
         self._ledger_room = ledger_room
         # Why renders are refused outright right now, or None (see `gufo_render_pause`).
@@ -516,10 +522,12 @@ class ImageRenderService:
         if self._models_off_loader is None:
             return frozenset()
         try:
-            return frozenset(await self._models_off_loader())
+            off = frozenset(await self._models_off_loader())
         except Exception:
             log.warning("image_gen.models_off_unreadable", exc_info=True)
             return frozenset()
+        self._off_seen = off
+        return off
 
     async def usable_music_models(self) -> list[str]:
         """The music models a new track may use right now (`MUSIC_ORDER`): installed, switched
@@ -611,7 +619,7 @@ class ImageRenderService:
         blank is the standard 4B. `steps` overrides the catalog's (a warm-up's single step);
         `lock_wait_s` bounds the wait for another render's lock (RenderBusyError past it, at
         once for 0), for a caller that would rather answer "not now" than queue."""
-        entry = self.image_model("generate", model)
+        entry = await self.image_model("generate", model)
         width, height = self._resolve_dims(aspect, resolution)
         if steps is not None and not 1 <= steps <= entry.steps:
             raise RenderValidationError(f"steps must be between 1 and {entry.steps}.")
@@ -642,7 +650,7 @@ class ImageRenderService:
         """The edit without the store, for a caller that keeps the picture elsewhere (an RPG
         portrait lives in its own namespace, not the owner's image gallery). `model` is an edit
         catalog id; blank is the standard 4B."""
-        entry = self.image_model("edit", model)
+        entry = await self.image_model("edit", model)
         if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
             raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         spec = EditSpec(
@@ -1058,23 +1066,49 @@ class ImageRenderService:
                 row_id=row_id,
             )
 
-    def image_model(self, kind: str, model: str | None) -> ImageModel:
-        """The installed catalog entry a generate or edit request names (blank is the 4B), or the
-        typed refusal. Public so a caller about to lend the language model can refuse a bad
-        request before unloading anything for it."""
-        default, allowed = (
-            (GEN_MODEL, GEN_MODELS) if kind == "generate" else (EDIT_MODEL, EDIT_MODELS)
-        )
-        model_id = model or default
-        if model_id not in allowed:
-            raise RenderValidationError(f"model {model_id!r} isn't an image {kind} model.")
-        return self._require(model_id)
+    async def image_model(self, kind: str, model: str | None) -> ImageModel:
+        """The installed catalog entry a generate or edit request runs on, or the typed refusal.
+        Public so a caller about to lend the language model can refuse a bad request before
+        unloading anything for it.
+
+        Blank is the first of the kind switched on and installed. A named model the owner switched
+        off gives way to the other of its kind: the picture callers (covers, the RPG, avatars) have
+        no picker to send another, and the owner turned it off, not pictures. A named model that is
+        on but not installed is refused, as before, so an HD ask never quietly renders standard."""
+        order = GEN_ORDER if kind == "generate" else EDIT_ORDER
+        if model and model not in order:
+            raise RenderValidationError(f"model {model!r} isn't an image {kind} model.")
+        off = await self.models_off()
+        on = [m for m in order if m not in off]
+        if not on:
+            raise RenderValidationError(
+                f"Every image {kind} model is switched off in Settings: switch one on there."
+            )
+        if model and model in on:
+            return self._require(model)
+        picked = self._pick(on)
+        return self._require(picked or on[0])
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        """The model `image_model` would render a `kind` ask on, or None when it would refuse:
+        for a caller that must name what it warms and checks (Dave's dream art, the RPG's
+        pictures) before any render. Sync, so it reads the off set as last seen."""
+        order = GEN_ORDER if kind == "generate" else EDIT_ORDER
+        on = [m for m in order if m not in self._off_seen]
+        if model and model in on:
+            return model if self.installed(model) else None
+        return self._pick(on)
+
+    def _pick(self, on: Sequence[str]) -> str | None:
+        return next((m for m in on if self.installed(m)), None)
 
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
         if model is None or not weights.is_provisioned(self._models_dir, model):
-            if model is not None and not model.recommended:
-                # Update keeps an opt-in model but never fetches one unasked.
+            if model is not None and (
+                not model.recommended or model.id in weights.owner_removed(self._models_dir)
+            ):
+                # Update never fetches an opt-in model unasked, nor one the owner removed.
                 name = model.label.split(" · ")[0]
                 raise ModelNotInstalledError(
                     f"{name} isn't downloaded on this box yet. Download it in Settings "
