@@ -226,6 +226,67 @@ def test_unload_keeps_going_when_one_model_refuses(
     assert released == ["b-model"]
 
 
+class _KeepSettings:
+    local_llm_enabled = True
+    local_llm_url = "http://local-llm:8080/v1"
+    database_url = "postgresql+asyncpg://u:p@db/x"
+
+
+@pytest.mark.parametrize(
+    ("states", "answers", "queued", "says"),
+    [
+        ({"gufo-a": "ready"}, True, {}, None),
+        ({"gufo-a": "ready"}, True, {"llm_local_provision_requested": ["m"]}, "queued"),
+        ({"gufo-a": "ready"}, True, {"llm_local_remove_requested": ["m"]}, "queued"),
+        # An Update is how a stuck engine is recovered with no terminal, so it is not kept.
+        ({"gufo-a": "ready"}, False, {}, "not answering"),
+        ({"gufo-a": "starting"}, True, {}, "not answering"),
+        ({}, True, {}, "no model"),
+        (None, True, {}, "no model"),
+    ],
+)
+def test_an_update_keeps_only_an_engine_that_is_ready_and_has_nothing_queued(
+    states: dict[str, str] | None,
+    answers: bool,
+    queued: dict[str, list[str]],
+    says: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    patched_store: FakeSettingsStore,
+) -> None:
+    import jbrain.llm.local_gateway as gateway_mod
+
+    class _Gateway:
+        def __init__(self, _url: str, **_kw: object) -> None: ...
+
+        async def running_states(self) -> dict[str, str] | None:
+            return states
+
+        async def answers(self, _served: str) -> bool:
+            assert states is not None and states[_served] == "ready", "it would load the model"
+            return answers
+
+    waited: list[bool] = []
+
+    async def wait() -> int:
+        waited.append(True)
+        return 0
+
+    monkeypatch.setattr(cli, "get_settings", lambda: _KeepSettings())
+    monkeypatch.setattr(gateway_mod, "LocalGatewayClient", _Gateway)
+    monkeypatch.setattr(cli, "wait_for_coder_streams", wait)
+    patched_store.values.update(queued)
+
+    code = cli.main(["local-llm-keep"])
+    out = capsys.readouterr().out
+    if says is None:
+        # The api is recreated either way, which cuts a Coder completion mid-stream.
+        assert code == 0 and waited == [True]
+    else:
+        assert code == cli.KEEP_ENGINE_REFUSED_EXIT and waited == []
+        assert says in out
+
+
 def test_local_engine_prints_gufo_whatever_is_stored(
     patched_store: FakeSettingsStore, capsys: Any
 ) -> None:

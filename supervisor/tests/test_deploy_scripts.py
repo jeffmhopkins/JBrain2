@@ -2901,7 +2901,7 @@ def test_the_update_selects_after_the_image_build_and_before_the_recreate() -> N
         "select after the api image is rebuilt (it answers the catalog reads), inside "
         "the quiesced window"
     )
-    assert 'if [ -n "$LOCAL_LLM_RUNNING" ]; then' in lines[select - 1]
+    assert 'if [ -n "$LOCAL_LLM_RUNNING" ]' in lines[select - 1]
 
 
 def test_the_update_builds_the_engine_nowhere_but_the_helper() -> None:
@@ -3529,7 +3529,9 @@ def _run_refresh(
 ) -> tuple[list[str], int | None]:
     """Run the real refresh-and-build block with a fake `docker` that logs its argv."""
     text = (DEPLOY / "update-inner.sh").read_text()
-    start = text.index('BASE_REFRESH_STATE="')
+    rules = text[text.index('BASE_REFRESH_STATE="') :]
+    rules = rules[: rules.index("# Free the on-box LLM engine's memory")]
+    start = text.index('echo "[update] building images')
     build = text.index("$SDR_PROFILE build; then", text.index("# Always:"))
     end = text.index("\nfi\n", build) + 3
     bin_dir = tmp_path / "bin"
@@ -3559,7 +3561,7 @@ def _run_refresh(
         "set -eu\nJCODE_PROFILE= TUNNEL_PROFILE= SDR_PROFILE= JBRAIN_GIT_DESCRIBE=t\n"
         "BASE_REFRESH_TIMEOUT_S=1 TOGGLE_TIMEOUT_S=1 BUILD_RETRY_WAIT_S=0\n"
         'run_bounded() { shift; "$@"; }\n'
-        f"{text[start:end]}\n"
+        f"{rules + text[start:end]}\n"
     )
     env = {
         **os.environ,
@@ -4305,3 +4307,316 @@ def test_the_build_cache_survives_between_updates() -> None:
     text = (DEPLOY / "update-inner.sh").read_text()
     assert "--keep-storage 10GB" not in text
     assert "docker builder prune -f --filter until=336h" in text
+
+
+# --- an update leaves Gufo loaded when nothing it runs changed ----------------
+#
+# Every open chat lives in the engine's memory, and a long one takes minutes to read
+# again. The scripts run here with a fake `docker` and `git`; only the memory reading
+# and the page-cache drop are replaced.
+
+
+def _keep_box(tmp_path: Path, **env: str) -> dict[str, str]:
+    """An install dir whose running Gufo is the image on disk, and the fakes' knobs."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$DOCKER_LOG"\n'
+        'case "$*" in\n'
+        '  *"--profile gufo config gufo") echo "$SERVICE" ;;\n'
+        '  *"ps -q --status running gufo") printf "%s" "$RUNNING" ;;\n'
+        '  *"ps -q gufo") : ;;\n'
+        '  "image inspect -f {{.Id}} jbrain2-gufo:local") echo "$IMAGE" ;;\n'
+        '  "inspect -f {{.Image}} "*) echo "$CONTAINER_IMAGE" ;;\n'
+        '  *"local-llm-keep") exit "$KEEP_RC" ;;\n'
+        '  *" build gufo") exit "$BUILD_RC" ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "git").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in *"HEAD:$GONE") exit 1 ;; esac\n'
+        'echo "$SOURCE $*" | cksum\n'
+    )
+    for fake in ("docker", "git"):
+        (bin_dir / fake).chmod(0o755)
+    (tmp_path / ".env").write_text("LOCAL_LLM_ENABLED=true\n")
+    return {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "DOCKER_LOG": str(tmp_path / "docker.log"),
+        "LOCAL_ENGINE_POLL_S": "0",
+        "SERVICE": "abc",
+        "SOURCE": "main",
+        "GONE": "nothing",
+        "RUNNING": "cid",
+        "IMAGE": "sha256:1",
+        "CONTAINER_IMAGE": "sha256:1",
+        "KEEP_RC": "0",
+        "BUILD_RC": "0",
+        **env,
+    }
+
+
+def _run_keep(
+    tmp_path: Path, body: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    script = f'set -eu\n. "{DEPLOY}/local-engine.sh"\n{body}\n'
+    return subprocess.run(
+        ["sh", "-c", script],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+_STAMP = "local_engine_record"
+
+
+@pytest.mark.parametrize(
+    ("changed", "kept"),
+    [
+        ({}, True),
+        ({"SOURCE": "newer"}, False),
+        ({"SERVICE": "def"}, False),
+        ({"GONE": "deploy/patches/gufo"}, False),
+        ({"RUNNING": ""}, False),
+        ({"CONTAINER_IMAGE": "sha256:0"}, False),
+        # An engine refresh from the PWA or the console, then a revert on main.
+        ({"CONTAINER_IMAGE": "sha256:2", "IMAGE": "sha256:2"}, False),
+        ({"KEEP_RC": "3"}, False),
+        ({"KEEP_RC": "2"}, False),  # an api image from before the command
+    ],
+)
+def test_gufo_is_kept_only_when_nothing_it_runs_changed(
+    tmp_path: Path, changed: dict[str, str], kept: bool
+) -> None:
+    env = _keep_box(tmp_path)
+    assert _run_keep(tmp_path, _STAMP, env).returncode == 0
+
+    result = _run_keep(tmp_path, "local_engine_keepable", {**env, **changed})
+
+    assert (result.returncode == 0) is kept, result.stdout + result.stderr
+    # Consumed either way: an update that dies from here on must be followed by one that
+    # starts clean, or a bad state could never be fixed by updating again.
+    assert not (tmp_path / ".jbrain-gufo-built").exists()
+
+
+def test_gufo_is_not_kept_without_a_record_of_its_build(tmp_path: Path) -> None:
+    assert (
+        _run_keep(tmp_path, "local_engine_keepable", _keep_box(tmp_path)).returncode
+        != 0
+    )
+
+
+def test_the_kept_engines_inputs_all_exist_in_the_tree() -> None:
+    """A path that moved would make every update take the engine down, silently."""
+    text = (DEPLOY / "local-engine.sh").read_text()
+    value = text.split('LOCAL_ENGINE_INPUTS="', 1)[1].split('"', 1)[0]
+    assert len(value.split()) >= 8
+    for path in value.split():
+        assert (DEPLOY.parent / path).exists(), path
+
+
+def test_an_engine_with_a_graft_owed_is_not_kept(tmp_path: Path) -> None:
+    env = _keep_box(tmp_path)
+    _run_keep(tmp_path, _STAMP, env)
+    (tmp_path / ".jbrain-gufo-graft-owed").touch()
+
+    assert _run_keep(tmp_path, "local_engine_keepable", env).returncode != 0
+
+
+def _final_start(
+    tmp_path: Path, env: dict[str, str], setup: str
+) -> tuple[str, list[str], bool]:
+    """The update's last engine step: its log, the docker calls, and whether it left a
+    record for the next update."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    step = text[text.index('  _ready_final="$(local_engine_ready)"') :]
+    step = step[: step.index("\nfi\n")]
+    body = f"""
+JBRAIN_ENGINE_KEPT= MODEL_SYNC_FAILED= GUFO_BUILT=1
+drop_page_cache() {{ :; }}
+take_engine_down() {{ echo down; }}
+local_engine_retire() {{ :; }}
+local_engine_ready() {{ echo 1; }}
+{setup}
+{step}
+"""
+    result = _run_keep(tmp_path, body, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    return result.stdout, calls, (tmp_path / ".jbrain-gufo-built").exists()
+
+
+@pytest.mark.parametrize(
+    ("setup", "recorded"),
+    [
+        ("", True),
+        ("GUFO_BUILT= JBRAIN_ENGINE_KEPT=1", True),
+        ("GUFO_BUILT=", False),
+        ("MODEL_SYNC_FAILED=1", False),
+        ("local_engine_ready() { :; }", False),
+    ],
+)
+def test_only_an_update_that_finished_the_engine_records_it(
+    tmp_path: Path, setup: str, recorded: bool
+) -> None:
+    _, _, stamped = _final_start(tmp_path, _keep_box(tmp_path), setup)
+    assert stamped is recorded
+
+
+@pytest.mark.parametrize(("answer", "down"), [("no", True), ("unknown", False)])
+def test_a_kept_model_uninstalled_mid_update_is_unloaded(
+    tmp_path: Path, answer: str, down: bool
+) -> None:
+    out, calls, _ = _final_start(
+        tmp_path,
+        _keep_box(tmp_path),
+        "JBRAIN_ENGINE_KEPT=1\nlocal_engine_ready() { :; }\n"
+        f"local_engine_answer() {{ echo {answer}; }}",
+    )
+    assert ("down\n" in out) is down
+    # A catalog read that failed must not stop a working engine or call it uninstalled.
+    assert any("up -d --no-build gufo" in c for c in calls) is not down
+
+
+@pytest.mark.parametrize(
+    ("answer", "build_rc", "built"),
+    [("yes", "0", "1"), ("yes", "1", ""), ("unknown", "0", "")],
+)
+def test_only_an_image_built_from_this_source_counts_as_built(
+    tmp_path: Path, answer: str, build_rc: str, built: str
+) -> None:
+    """A catalog read that times out skips the build and keeps the old image; recording
+    that as current would keep the old engine on every later update."""
+    body = f"local_engine_answer() {{ echo {answer}; }}\nlocal_engine_select\n"
+    body += 'echo "built:$GUFO_BUILT."'
+    out = _run_keep(tmp_path, body, _keep_box(tmp_path, BUILD_RC=build_rc)).stdout
+    assert f"built:{built}." in out
+
+
+def _engine_phase(
+    tmp_path: Path, env: dict[str, str], room: str, refresh_due: bool = False
+) -> tuple[str, list[str]]:
+    """The update's own engine section, then its two memory checks, printing what it
+    decided. `room` is the free GB each check finds, in order."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    section = text[text.index('JBRAIN_ENGINE_KEPT=""') :]
+    section = section[: section.index("# The retired engines (standard")]
+    (tmp_path / "room").write_text(room)
+    body = f"""
+QUIESCE_KEEP="db api"
+run_bounded() {{ shift; "$@"; }}
+BASE_REFRESH={"yes" if refresh_due else "no"}
+mem_available_gb() {{ echo "?"; }}
+LOCAL_ENGINE_MEMINFO={tmp_path / "meminfo"}
+# MemAvailable counts the weights Gufo has mapped, which it holds on to.
+set_room() {{
+  read -r gb rest < room || true
+  echo "$rest" > room
+  printf 'MemFree: %d kB\nMemAvailable: 99999999 kB\nSReclaimable: %d kB\n' \
+    $(((gb - 2) * 1048576)) 2097152 > "$LOCAL_ENGINE_MEMINFO"
+}}
+drop_page_cache() {{ echo dropped; set_room; }}
+sleep() {{ :; }}
+{section}
+echo "first:$JBRAIN_ENGINE_KEPT keep:$QUIESCE_KEEP"
+keep_engine_or_take_it_down
+echo "quiesced:$JBRAIN_ENGINE_KEPT"
+keep_engine_or_take_it_down
+echo "built:$JBRAIN_ENGINE_KEPT"
+"""
+    result = _run_keep(tmp_path, body, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    return result.stdout, [c for c in calls if "rm -sf gufo" in c]
+
+
+def test_an_unchanged_gufo_stays_up_through_the_whole_update(tmp_path: Path) -> None:
+    env = _keep_box(tmp_path)
+    _run_keep(tmp_path, _STAMP, env)
+
+    out, removals = _engine_phase(tmp_path, env, "45 40")
+
+    assert "first:1 keep:db api gufo" in out, "the quiesce must not stop it either"
+    assert "quiesced:1" in out and "built:1" in out
+    assert removals == []
+
+
+@pytest.mark.parametrize(
+    ("room", "states"),
+    [("29 80", ("quiesced:\n", "built:\n")), ("45 29", ("quiesced:1\n", "built:\n"))],
+)
+def test_too_little_memory_beside_gufo_takes_it_down(
+    tmp_path: Path, room: str, states: tuple[str, str]
+) -> None:
+    env = _keep_box(tmp_path)
+    _run_keep(tmp_path, _STAMP, env)
+
+    out, removals = _engine_phase(tmp_path, env, room)
+
+    assert all(state in out for state in states), out
+    assert len(removals) == 1
+    assert "dropped" in out, "cache counts as available until it is really dropped"
+
+
+def test_the_weekly_rebuild_on_fresh_bases_takes_gufo_down(tmp_path: Path) -> None:
+    env = _keep_box(tmp_path)
+    _run_keep(tmp_path, _STAMP, env)
+
+    out, removals = _engine_phase(tmp_path, env, "90 90", refresh_due=True)
+
+    assert "first: keep:db api\n" in out and len(removals) == 1
+
+
+def test_a_kept_engine_is_checked_after_the_quiesce_and_never_rebuilt() -> None:
+    lines = _update_lines()
+    checks = [i for i, ln in enumerate(lines) if ln == "keep_engine_or_take_it_down"]
+    quiesce = _call_idx(lines, "quiesce_stack")
+    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    select = _cmd_idx(lines, "  local_engine_select")
+    assert quiesce is not None and build is not None and select is not None
+    comfy = _cmd_idx(lines, "--profile comfyui build comfyui")
+    assert comfy is not None and len(checks) == 3
+    assert quiesce < checks[0] < build < checks[1] < comfy < checks[2] < select
+    assert '[ -z "$JBRAIN_ENGINE_KEPT" ]' in lines[select - 1]
+
+
+@pytest.mark.parametrize(
+    ("kept", "running", "graft_rc", "wanted", "owed"),
+    [
+        ("1", "cid", "0", "0a", False),
+        ("", "cid", "0", "0a", True),
+        ("", "", "1", "0a", True),
+        ("", "", "0", "0a", False),
+        ("", "", "0", "", False),  # the catalog no longer asks for one
+    ],
+)
+def test_an_mtp_graft_still_owed_takes_the_engine_down_next_time(
+    tmp_path: Path, kept: str, running: str, graft_rc: str, wanted: str, owed: bool
+) -> None:
+    """The graft only runs with no engine up, so an update that kept leaving Gufo loaded
+    would put it off for good."""
+    sync = (DEPLOY / "local-models-sync.sh").read_text()
+    graft = sync[sync.index("graft_mtp() {") :]
+    graft = graft[: graft.index("\n}\n") + 3]
+    body = f"""
+say() {{ echo "$*"; }}
+docker() {{
+  case "$*" in
+    "ps -q"*) printf '%s' "{running}" ;;
+    "run --rm --name jbrain-mtp-graft"*) return {graft_rc} ;;
+  esac
+}}
+manifest='{{"mtp_graft_from": "{wanted}"}}'
+[ -n "{kept}" ] || touch .jbrain-gufo-graft-owed
+JBRAIN_ENGINE_KEPT="{kept}"
+{graft}
+graft_mtp
+"""
+    result = _run_keep(tmp_path, body, dict(os.environ))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / ".jbrain-gufo-graft-owed").exists() is owed

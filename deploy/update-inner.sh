@@ -23,7 +23,8 @@
 #
 #   1. backup, source refresh, .env backfills      — stack up, cheap
 #   2. heal a stale quiesce, sweep renamed-service orphans, empty and REMOVE the engine
-#      (and whatever the retired engines left behind)
+#      (and whatever the retired engines left behind) — unless nothing Gufo runs changed and
+#      memory allows, when it stays loaded through the whole update (local_engine_keepable)
 #   3. QUIESCE: stop everything but the control plane (db/api/supervisor/proxy/cloudflared)
 #   4. reclaim hardening, image build, the Gufo image when a Gufo model is installed — quiesced
 #   5. migrate, recreate the stack, restore everything the quiesce stopped
@@ -609,6 +610,54 @@ sed -i -E '/^WHISPER_(URL|ENABLED|MODEL|GPU|IMAGE)=/d' .env
 # by the `docker compose build` below. It is driven entirely by the Settings toggle
 # (brain_read_aloud) at runtime — no env var, no host download, no provisioning step.
 
+# ---- Base-image refresh ----------------------------------------------------------
+#
+# A plain `build` reuses whatever `python:3.12-slim`, `node:22-slim`, `caddy:…` the box
+# pulled the first time, so OS-level security fixes in those bases (OpenSSL, glibc, …)
+# never reached the images, and nothing short of a host shell could change that — which
+# the owner does not have (CLAUDE.md #10). So the update itself rebuilds on fresh bases
+# once a week, not every run: a full re-pull is slow, and a registry outage should cost
+# one skipped refresh, not a deploy. The off switch is the owner's PWA setting (Settings →
+# Updates), read through the api image.
+#
+# Only OUR images are rebuilt; image-only services (db, cloudflared, the embedder, …) are
+# not pulled here — a floating tag moving under them has no smoke test and no rollback, so
+# they move when the repo pins a new version. `tts-stt` is left out too: its base is
+# llama-swap's floating `:vulkan` tag, i.e. a new ffmpeg and distro under Kokoro with nothing to
+# vet it. The engine (`gufo`) is not in these profiles: its bases are pinned by digest, and
+# local_engine_select builds it below.
+BASE_REFRESH_STATE=".jbrain-base-refresh"
+BASE_REFRESH_DAYS=7
+
+base_refresh_due() {
+  _last="$(cat "$BASE_REFRESH_STATE" 2>/dev/null || true)"
+  case "$_last" in
+    '' | *[!0-9]*) return 0 ;;
+  esac
+  [ $(($(date +%s) - _last)) -ge $((BASE_REFRESH_DAYS * 86400)) ]
+}
+
+# Exit 3 is the owner's "off" (not 1, which a crash or a compose error also returns).
+# Anything else reads as on: a timeout, a DB hiccup, an api image built before this command
+# existed (argparse exits 2) — failing closed would silently freeze the bases again, which
+# is the problem this exists to fix.
+base_refresh_enabled() {
+  if run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
+    python -m jbrain.cli base-image-refresh; then
+    return 0
+  else
+    _rc=$?
+  fi
+  [ "$_rc" -ne 3 ]
+}
+
+# Decided once: the engine section below keeps Gufo loaded only when no refresh is coming, and
+# a second read could answer differently.
+BASE_REFRESH=no
+if base_refresh_due; then
+  if base_refresh_enabled; then BASE_REFRESH=yes; else BASE_REFRESH=off; fi
+fi
+
 # Free the on-box LLM engine's memory BEFORE the rebuild + recreate. The engine
 # keeps its resident model set (tens of GB on the Strix Halo box) pinned in unified
 # memory, and it is profile-gated — the plain `up -d` below never recreates it, so
@@ -636,9 +685,12 @@ LOCAL_ENGINE_RUNNER="run_bounded $TOGGLE_TIMEOUT_S"
 LOCAL_ENGINE_UNLOAD_RUNNER="run_bounded $UNLOAD_TIMEOUT_S"
 # shellcheck disable=SC2034  # read by the sourced helpers
 LOCAL_ENGINE_BUILD_RUNNER="run_bounded $PULL_TIMEOUT_S"
-if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
-  LOCAL_LLM_RUNNING=1
+# Set while this update leaves Gufo up (local_engine_keepable). Exported so the model sync
+# knows the running engine is meant to be there.
+JBRAIN_ENGINE_KEPT=""
+export JBRAIN_ENGINE_KEPT
 
+take_engine_down() {
   # 1. Ask the gateway to RELEASE its models first. Killing the container alone leaves the
   #    kernel to reclaim tens of gigabytes as the process dies, at exactly the moment the
   #    build and recreate start allocating — which is the race the note above describes.
@@ -674,6 +726,36 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   [ "$_waited" -lt 60 ] \
     || echo "[update] WARNING: gateway still present after ${_waited}s — continuing anyway"
   echo "[update] gateway down after ${_waited}s; memory released"
+}
+
+# Go on with Gufo loaded only while there is room to: an update that finds less than
+# LOCAL_ENGINE_KEEP_MIN_GB takes the engine down here, before the next heavy step, and
+# continues as one that never kept it. The cache goes first: what a build left in it is not
+# free, and reclaiming it under pressure is what froze this box.
+keep_engine_or_take_it_down() {
+  [ -n "$JBRAIN_ENGINE_KEPT" ] || return 0
+  drop_page_cache
+  if local_engine_keep_room; then
+    echo "[update] Gufo stays loaded ($(($(_le_mem_free_kb) / 1048576)) GB free)"
+    return 0
+  fi
+  echo "[update] only $(($(_le_mem_free_kb) / 1048576)) GB free beside Gufo (${LOCAL_ENGINE_KEEP_MIN_GB} needed) — unloading it"
+  JBRAIN_ENGINE_KEPT=""
+  take_engine_down
+}
+
+if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
+  LOCAL_LLM_RUNNING=1
+  # The keepable check runs first: it also consumes the last update's record. The weekly
+  # rebuild on fresh bases is the heaviest build there is, so it gets the memory, and it
+  # bounds how long one Gufo process runs.
+  if local_engine_keepable && [ "$BASE_REFRESH" != yes ]; then
+    JBRAIN_ENGINE_KEPT=1
+    QUIESCE_KEEP="$QUIESCE_KEEP gufo"
+    echo "[update] nothing Gufo runs changed — leaving it loaded so open chats keep their place"
+  else
+    take_engine_down
+  fi
 fi
 
 # The retired engines (standard `local-llm`, Pooled `flash-next`): their containers, images and
@@ -746,6 +828,7 @@ if grep -q '^COMFYUI_ENABLED=true' .env; then
     || echo "[update] could not prefetch the ComfyUI base — the build will pull it"; }
 fi
 quiesce_stack
+keep_engine_or_take_it_down
 
 # OOM hardening, applied BEFORE the memory-heavy phase rather than after it, which is
 # where it used to sit — protection installed after the thing it protects against has
@@ -824,51 +907,10 @@ if sdr_dvb_claimed; then
   fi
 fi
 
-# ---- Base-image refresh ----------------------------------------------------------
-#
-# A plain `build` reuses whatever `python:3.12-slim`, `node:22-slim`, `caddy:…` the box
-# pulled the first time, so OS-level security fixes in those bases (OpenSSL, glibc, …)
-# never reached the images, and nothing short of a host shell could change that — which
-# the owner does not have (CLAUDE.md #10). So the update itself rebuilds on fresh bases
-# once a week, not every run: a full re-pull is slow, and a registry outage should cost
-# one skipped refresh, not a deploy. The off switch is the owner's PWA setting (Settings →
-# Updates), read through the api image.
-#
-# Only OUR images are rebuilt; image-only services (db, cloudflared, the embedder, …) are
-# not pulled here — a floating tag moving under them has no smoke test and no rollback, so
-# they move when the repo pins a new version. `tts-stt` is left out too: its base is
-# llama-swap's floating `:vulkan` tag, i.e. a new ffmpeg and distro under Kokoro with nothing to
-# vet it. The engine (`gufo`) is not in these profiles: its bases are pinned by digest, and
-# local_engine_select builds it below.
-BASE_REFRESH_STATE=".jbrain-base-refresh"
-BASE_REFRESH_DAYS=7
-
-base_refresh_due() {
-  _last="$(cat "$BASE_REFRESH_STATE" 2>/dev/null || true)"
-  case "$_last" in
-    '' | *[!0-9]*) return 0 ;;
-  esac
-  [ $(($(date +%s) - _last)) -ge $((BASE_REFRESH_DAYS * 86400)) ]
-}
-
-# Exit 3 is the owner's "off" (not 1, which a crash or a compose error also returns).
-# Anything else reads as on: a timeout, a DB hiccup, an api image built before this command
-# existed (argparse exits 2) — failing closed would silently freeze the bases again, which
-# is the problem this exists to fix.
-base_refresh_enabled() {
-  if run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-    python -m jbrain.cli base-image-refresh; then
-    return 0
-  else
-    _rc=$?
-  fi
-  [ "$_rc" -ne 3 ]
-}
-
 echo "[update] building images (rev $JBRAIN_GIT_DESCRIBE)"
-if ! base_refresh_due; then
+if [ "$BASE_REFRESH" = no ]; then
   :
-elif ! base_refresh_enabled; then
+elif [ "$BASE_REFRESH" = off ]; then
   echo "[update] base-image refresh is OFF (Settings → Updates) — building on the cached bases"
 else
   echo "[update] base-image refresh due (every ${BASE_REFRESH_DAYS}d) — rebuilding on fresh bases"
@@ -909,6 +951,7 @@ fi
 # it: the quiesce restore starts it if it was running, and an owner who switched it off keeps
 # it off. Best-effort and bounded, since the stack is down meanwhile: a failed or stalled build
 # keeps the old image and container serving. The base was fetched before the quiesce.
+keep_engine_or_take_it_down
 if grep -q '^COMFYUI_ENABLED=true' .env; then
   if run_bounded "$COMFYUI_BUILD_TIMEOUT_S" docker compose --profile comfyui build comfyui; then
     docker compose --profile comfyui up -d --no-start comfyui \
@@ -926,7 +969,9 @@ fi
 # bounded, here in the quiesced window, and only when a Gufo model is installed or queued. Run
 # AFTER the build, so the api image that answers the catalog reads is the new one. It sets
 # GUFO_READY, and logs plainly when Gufo is not installed (nothing local will start).
-if [ -n "$LOCAL_LLM_RUNNING" ]; then
+# An engine left up has its image already, and is checked again now the builds are behind it.
+keep_engine_or_take_it_down
+if [ -n "$LOCAL_LLM_RUNNING" ] && [ -z "$JBRAIN_ENGINE_KEPT" ]; then
   local_engine_select
 fi
 
@@ -974,7 +1019,9 @@ unquiesce_stack
 # can read on-disk bytes through the live api. Best-effort: a sync failure must
 # never abort the update — the queue persists and the next update retries.
 echo "[update] syncing local models"
-sh src/deploy/local-models-sync.sh || echo "[update] local-model sync skipped (will retry next update)"
+MODEL_SYNC_FAILED=""
+sh src/deploy/local-models-sync.sh \
+  || { MODEL_SYNC_FAILED=1; echo "[update] local-model sync skipped (will retry next update)"; }
 
 # The Coder sandbox runtime (gVisor, its host slice and INPUT rule, and the coder image):
 # docs/plans/CODER_SESSIONS_PLAN.md §4. Its own script, called by path, so a change to it
@@ -1002,10 +1049,28 @@ sh src/deploy/recovery-watchdog.sh || echo "[update] self-recovery step skipped 
 # box reclaims that cache (2026-10-04).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
   _ready_final="$(local_engine_ready)"
+  if [ -n "$JBRAIN_ENGINE_KEPT" ] && [ -z "$_ready_final" ]; then
+    # Uninstalled from the PWA while the images built: the sync removed its files, and the
+    # engine still holds them. A catalog read that failed says nothing about it.
+    if [ "$(local_engine_answer "$(local_engine_installed_ids)")" = no ]; then
+      echo "[update] the Gufo model was uninstalled during the update — unloading it"
+      JBRAIN_ENGINE_KEPT=""
+      take_engine_down
+    else
+      _ready_final=1
+    fi
+  fi
   drop_page_cache
-  echo "[update] restarting the local engine"
+  if [ -n "$JBRAIN_ENGINE_KEPT" ]; then echo "[update] checking the local engine is still up"
+  else echo "[update] restarting the local engine"; fi
   ENGINE_REMOVED=""
   local_engine_start "$_ready_final" || true
+  # Only an update that finished all it does to the engine lets the next one keep it, and only
+  # with an image known to hold this source: kept from the last such update, or built here.
+  if [ -n "$LOCAL_ENGINE_STARTED" ] && [ -n "$JBRAIN_ENGINE_KEPT${GUFO_BUILT:-}" ] \
+    && [ -z "$MODEL_SYNC_FAILED" ]; then
+    local_engine_record || true
+  fi
 fi
 
 # On-box image generation: sync its models with the catalog — prune what the catalog retired,
