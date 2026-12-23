@@ -5,7 +5,7 @@ API tests. The SQL repos behind them are covered against Postgres in
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -92,11 +92,16 @@ class FakeActivity:
         self.entries: list[ActivityEntry] = []
         self.fail = fail
         self._t0 = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+        # When each entry was written: a minute apart from noon, unless a test sets a clock.
+        self.clock: Callable[[], datetime] | None = None
+        self.times: list[datetime] = []
 
     async def record(self, ctx: SessionContext, entry: ActivityEntry) -> str:
         if self.fail:
             raise RuntimeError("database down")
         self.entries.append(entry)
+        at = self.clock() if self.clock else self._t0 + timedelta(minutes=len(self.times))
+        self.times.append(at)
         return str(len(self.entries))
 
     async def list(
@@ -105,6 +110,8 @@ class FakeActivity:
         *,
         camera_id: str | None = None,
         before: datetime | None = None,
+        before_id: str | None = None,
+        kind: str | None = None,
         limit: int = 50,
     ) -> list[ActivityRow]:
         rows = [
@@ -127,7 +134,7 @@ class FakeActivity:
                 image_id=e.image_id,
                 ok=e.ok,
                 detail=e.detail,
-                created_at=self._t0 + timedelta(minutes=i),
+                created_at=self.times[i],
             )
             for i, e in enumerate(self.entries)
         ]
@@ -135,6 +142,11 @@ class FakeActivity:
             r
             for r in rows
             if (camera_id is None or r.camera_id == camera_id)
-            and (before is None or r.created_at < before)
+            and (kind is None or r.kind == kind)
+            and (
+                before is None
+                or r.created_at < before
+                or (before_id is not None and r.created_at == before and int(r.id) < int(before_id))
+            )
         ]
         return list(reversed(rows))[:limit]
