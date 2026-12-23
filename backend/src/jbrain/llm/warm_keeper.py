@@ -29,7 +29,8 @@ Gufo keeps its own prompt cache, and nothing here can see whether that cache sti
 prefix, so a settled tick
 sends the prime again every `SELF_CACHED_REPRIME_S` while the engine is idle. It also reads the
 chats the owner replied in last again after the engine has restarted (`_reread_chats`), since that
-drops every chat it held.
+drops every chat it held. jerv light's prefix (the watch's spoken turn, `agent.voice_turn` in the
+voice role) is sent on the same cadence (`_refresh_voice`), so a talk's first answer starts warm.
 
 Best-effort throughout: a down gateway, a full box, the code-mode hold, or a failed prime is
 logged and retried on the next tick, never raised into boot or a turn.
@@ -52,12 +53,13 @@ from jbrain.agent.priming import (
     PersonaPrompt,
     jerv_prime_inputs,
     prime_inputs,
+    voice_prime_inputs,
 )
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.llm import cache_capture, gufo_cache, local_catalog
 from jbrain.llm.local_gateway import LocalGatewayClient
-from jbrain.llm.router import LlmRouter
-from jbrain.llm.slot_roles import WARM_ROLE, SlotRole
+from jbrain.llm.router import VOICE_TURN_EFFORT, VOICE_TURN_TASK, LlmRouter
+from jbrain.llm.slot_roles import VOICE_ROLE, WARM_ROLE, SlotRole
 from jbrain.llm.types import LlmTool, LlmTurn, UserMessage
 from jbrain.settings_store import RENDER_HOLD_NAME
 
@@ -162,6 +164,8 @@ class WarmKeeper:
         self._persona_failures: dict[tuple[str, str], int] = {}
         # When jerv's prefix last reached an engine that keeps its own cache (monotonic).
         self._self_cached_at = float("-inf")
+        # When jerv light's prefix last did (`_refresh_voice`).
+        self._voice_at = float("-inf")
 
     def note_prefix_lost(self, served_model: str) -> None:
         """Forget the primed memo for `served_model` — registered with the residency
@@ -175,6 +179,7 @@ class WarmKeeper:
             self._primed = None
         if self._chats_of in (None, served_model):
             self._note_chats_lost()
+        self._voice_at = float("-inf")
         # Invalidate any prime currently in flight: it was priming a cache that no longer
         # exists, and letting it record success would re-assert the memo this just cleared.
         self._generation += 1
@@ -202,6 +207,7 @@ class WarmKeeper:
         if cold:
             self._primed = None  # evicted (or never loaded) → the cache no longer holds our prime
             self._note_chats_lost()
+            self._voice_at = float("-inf")
             # Gufo serves one model and every local task runs on it, so it is kept loaded
             # whatever the auto-reload switch says (owner, 2026-10-03: "defaulted to having
             # Flash loaded").
@@ -222,7 +228,10 @@ class WarmKeeper:
         want = (served, hidden, effort)
         if served in running and self._primed == want:
             await self._refresh_self_cached(served, system, tools)
+            # The owner's own chats are read back first: the voice prefix is short, and its
+            # file on Gufo's disk restores in a moment meanwhile.
             if await self._reread_chats(served):
+                await self._refresh_voice(served)
                 await self._prime_self_cached_prefixes(served, effort)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
@@ -317,6 +326,40 @@ class WarmKeeper:
             cached_tokens=usage.cached_tokens,
             # A miss is the cache having dropped jerv's prefix: this resend just put it back.
             missed=usage.cached_tokens < usage.input_tokens // 2,
+        )
+
+    async def _refresh_voice(self, served: str) -> None:
+        """Send jerv light's prefix as its spoken turn does (`agent.voice_turn`, the voice role,
+        its own level), on the same cadence and idle rule as jerv's. A talk on the watch wants
+        its first word in about two seconds, so its prefix is kept in Gufo's cache rather than
+        read cold at the first tap; it is a short prompt with three tools, so a resend that
+        hits costs a restore and a token. Waits for the owner to be quiet for
+        `REREAD_QUIET_S`. Primed inside `gufo_cache.priming()`, so it also
+        lands on Gufo's disk and survives an engine restart."""
+        if time.monotonic() - self._voice_at < SELF_CACHED_REPRIME_S:
+            return
+        # Unlike jerv's resend, never under a turn the owner waits on: `/slots` reads idle
+        # between a chat's tool rounds, and a talk on the watch keeps this prefix warm itself.
+        if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S or await self._engine_busy(served):
+            return
+        try:
+            system, tools, _hidden = await voice_prime_inputs(self._registry, served)
+        except Exception:  # noqa: BLE001 — never wedge the keeper over the watch's prefix
+            log.warning("warm_keeper.voice_inputs_failed", model=served, exc_info=True)
+            return
+        self._voice_at = time.monotonic()
+        turn = await self._prime(
+            served, system, tools, VOICE_ROLE, VOICE_TURN_EFFORT, task=VOICE_TURN_TASK
+        )
+        if turn is None:
+            # Tried again on the next tick rather than in ten minutes.
+            self._voice_at = float("-inf")
+            return
+        log.info(
+            "warm_keeper.voice_primed",
+            model=served,
+            input_tokens=turn.usage.input_tokens,
+            cached_tokens=turn.usage.cached_tokens,
         )
 
     async def _reread_chats(self, served: str) -> bool:
@@ -474,12 +517,14 @@ class WarmKeeper:
         tools: list[LlmTool],
         role: SlotRole,
         effort: str | None = None,
+        *,
+        task: str = AGENT_TURN_TASK,
     ) -> LlmTurn | None:
-        """One prime turn as `role`, or None on any failure."""
+        """One prime turn of `task` as `role`, or None on any failure."""
         try:
             with gufo_cache.priming():
                 return await self._router.converse(
-                    AGENT_TURN_TASK,
+                    task,
                     system=system,
                     messages=[UserMessage(text="warmup")],
                     tools=tools,

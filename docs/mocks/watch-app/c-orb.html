@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch app mock C: the orb, and the phone checks for you</title>
+<meta name="claude:search" content="A clickable mock of a round smartwatch voice assistant beside a phone setup walkthrough. Tap buttons to play a spoken exchange on the watch and step through adding a watch on the phone, including a failed step and coming back later. Dark interface, design study.">
+<style>
+/* Tokens from frontend/src/styles/tokens.css (dark), as in ../android-app/tokens.css. */
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);
+--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--violet:#a493c9;--r-card:16px;--r-pill:999px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#08090a;color:var(--text);padding:24px;font-size:14px}
+h1{font-size:18px;margin:0 0 4px}p.lede{color:var(--text-2);margin:0 0 20px;max-width:760px}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.col h2{font-size:13px;color:var(--text-2);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
+.watch{width:300px;height:300px;border-radius:50%;background:#000;border:10px solid #2a2c30;position:relative;overflow:hidden}
+.pane{position:absolute;inset:0;transition:transform .35s}
+.orbwrap{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:30px;text-align:center}
+.orb{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#a9c4dc,var(--steel) 45%,#2c3d4c 100%);transition:all .4s;filter:saturate(.8)}
+.orb.listen{animation:pulse 1.6s ease-in-out infinite}
+.orb.think{background:radial-gradient(circle at 40% 35%,#e0c79c,var(--amber) 45%,#4a3a22 100%);animation:wob 1s ease-in-out infinite}
+.orb.speak{background:radial-gradient(circle at 40% 35%,#c2dcc8,var(--green) 45%,#2c4433 100%);animation:pulse .5s ease-in-out infinite}
+.orb.idle{transform:scale(.55);opacity:.6}.orb.off{background:radial-gradient(circle,#55393b,#2a1c1d);transform:scale(.7)}
+@keyframes pulse{50%{transform:scale(1.08)}}@keyframes wob{50%{transform:scale(.94) rotate(8deg);border-radius:46% 54% 50% 50%}}
+.line{margin-top:14px;font-size:14px;min-height:40px;max-width:200px;line-height:1.35}
+.hint{position:absolute;bottom:18px;left:0;right:0;text-align:center;font-size:10px;color:var(--text-3)}
+.road{position:absolute;top:20px;left:0;right:0;text-align:center;font-size:10px;color:var(--text-3)}
+.hist{transform:translateY(100%);background:#000;padding:44px 36px;overflow:auto;font-size:12px;line-height:1.4}
+.hist .you{color:var(--text-2);text-align:right;margin:6px 0}.hist .j{margin:6px 0}
+.chip{display:inline-block;margin-top:6px;padding:3px 9px;border-radius:var(--r-pill);font-size:11px;background:var(--amber-tint);color:var(--amber)}
+.chip.v{background:rgba(164,147,201,.13);color:var(--violet)}
+.ctl{margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:300px}
+button{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:7px 11px;font-size:12px;cursor:pointer}
+button.p{background:var(--steel);color:#0e0f11;border-color:var(--steel);font-weight:600}
+.phone{width:360px;min-height:660px;background:var(--bg);border:10px solid #2a2c30;border-radius:36px;padding:22px 16px}
+.phone h3{font-size:18px;margin:6px 0 2px}.sub{color:var(--text-2);font-size:12px;margin-bottom:12px}
+.lane{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:10px;font-size:12px;line-height:1.45;color:var(--text-2)}
+.card h4{margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)}
+.card b{color:var(--text)}
+.check{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px}
+.check:last-child{border:none}
+.ic{width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;border:2px solid var(--text-3)}
+.check.ok .ic{background:var(--green);border-color:var(--green);color:#0e0f11}
+.check.wait .ic{border-color:var(--steel);border-top-color:transparent;animation:sp 1s linear infinite}
+.check.bad .ic{border-color:var(--rose);color:var(--rose)}
+.check.todo{color:var(--text-3)}
+@keyframes sp{to{transform:rotate(360deg)}}
+.check .why{display:block;font-size:11px;color:var(--rose);margin-top:2px}
+.check .ok-why{display:block;font-size:11px;color:var(--text-3);margin-top:2px}
+.code{display:flex;gap:4px;margin:6px 0}.code input{width:28px;height:34px;text-align:center;font-size:16px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;color:var(--text)}
+.words{font-family:ui-monospace,monospace;color:var(--text)}
+.note{color:var(--text-3);font-size:11px;margin-top:20px;max-width:760px}
+</style>
+</head>
+<body>
+<h1>C · The orb, and the phone checks for you</h1>
+<p class="lede">The watch shows one colored orb (blue listening, amber thinking, green speaking) and only the line being said right now; swipe up for the whole talk. The phone's walkthrough splits every step into "on the watch" and "on this phone" and then checks for itself: it watches for the watch on the Wi-Fi and ticks each line on its own, so you rarely press Next.</p>
+<div class="row">
+<div class="col">
+<h2>Watch</h2>
+<div class="watch" id="w"><div class="pane" id="main"></div><div class="pane hist" id="hist"></div></div>
+<div class="ctl">
+<button class="p" onclick="idle()">Idle</button>
+<button onclick="talk('What time is it in Tokyo?','10:42 in the morning, Thursday.')">Time</button>
+<button onclick="talk('Remind me at 6 to call Mum','Okay, at 6 tonight.','<span class=chip>⏰ 6:00 PM</span>')">Reminder</button>
+<button onclick="talk('What\'s 18% of 64?','11.52.')">Math</button>
+<button onclick="talk('Plan our trip to Lisbon','Passed to jerv. It\'ll be in the app.','<span class=\'chip v\'>→ jerv chat</span>')">Hand-off</button>
+<button onclick="swipe()">Swipe up / down</button>
+<button onclick="off()">No connection</button>
+</div>
+</div>
+<div class="col">
+<h2>Phone · Add a watch</h2>
+<div class="phone" id="ph"></div>
+<div class="ctl"><button onclick="failNext=true">Make the next check fail</button><button onclick="leave()">Leave and come back</button><button onclick="at=0;bad=-1;draw()">Start over</button></div>
+</div>
+</div>
+<p class="note">Made-up times and names. A tap on the orb ends a talk; about 20 s of quiet or "thanks" does too. The history pane holds this talk only; the whole Watch chat is in the phone app.</p>
+<script>
+const M=document.getElementById('main'),H=document.getElementById('hist');let tm=[],hist=[],up=false;const later=(f,ms)=>tm.push(setTimeout(f,ms));const stop=()=>{tm.forEach(clearTimeout);tm=[]};
+function view(cls,line,road,extra=''){M.innerHTML=`<div class="road">${road||''}</div><div class="orbwrap"><div class="orb ${cls}"></div><div class="line">${line}</div>${extra}</div><div class="hint">${cls=='idle'?'tap to talk':'swipe up for the talk'}</div>`;}
+function idle(){stop();view('idle','','');}
+function off(){stop();view('off',"Can't reach the box",'No Wi-Fi · phone not near');}
+function talk(you,say,chip=''){stop();if(up)swipe();const road=['Home Wi-Fi','Tunnel','Via phone'][Math.floor(Math.random()*3)];
+view('listen','',road);later(()=>view('listen',`<span style="color:var(--text-2)">${you}</span>`,road),900);
+later(()=>view('think','',road),2000);later(()=>view('speak',say,road,chip),3000);
+later(()=>view('listen','',road,chip),5600);later(idle,9000);
+hist.push(`<div class="you">${you}</div><div class="j">${say}</div>${chip}`);H.innerHTML=hist.join('');}
+function swipe(){up=!up;H.style.transform=up?'translateY(0)':'translateY(100%)';}
+M.addEventListener('click',()=>{if(M.querySelector('.orb.idle'))talk('What time is it in Tokyo?','10:42 in the morning, Thursday.');else idle();});
+idle();
+
+const steps=[
+{w:'Settings → System → About → Versions. Tap <b>Build number</b> 7 times.',p:'Nothing yet. I\'ll tick this when I can see wireless debugging.',checks:[['Developer options on','I see it once step 2 is done']],auto:false,btn:'Done on the watch',fix:'Keep tapping Build number until the watch says you are a developer.'},
+{w:'Developer options → <b>ADB debugging</b> on, then <b>Wireless debugging</b> on.',p:'Looking for your watch on this Wi-Fi…',checks:[['Same Wi-Fi as this phone','Both on "Home Wi-Fi"'],['Watch found','Pixel Watch 3 at 192.168.1.48']],auto:true,fix:'I can\'t see the watch. Is it on the same Wi-Fi name as this phone?'},
+{w:'Tap <b>Pair new device</b>. It shows six numbers.',p:'Type them:<div class="code">'+'<input maxlength=1>'.repeat(6)+'</div>',checks:[['Paired','This phone is on the watch\'s list']],auto:false,btn:'Pair',fix:'The watch said no. The code is new each time Pair new device opens.'},
+{w:'Back out of Pair new device. Leave Wireless debugging open.',p:'Installing jerv on the watch…',checks:[['Copied to the watch','2.9 MB'],['Installed','version 1'],['Allowed to update itself','from the box, from now on']],auto:true,fix:'The watch fell asleep. Wake it; I\'ll carry on from where it stopped.'},
+{w:'Stay on home Wi-Fi. The watch shows six words.',p:'They should match:<div class="words">amber lantern otter quiet seven harbor</div>',checks:[['On home Wi-Fi',''],['Joined the box','its own key, in its Keystore']],auto:false,btn:'The words match',fix:'Joining only works on home Wi-Fi.'},
+{w:'Tap the orb and ask "what time is it".',p:'Listening for the watch\'s first talk…',checks:[['First talk heard','"It is 5:44"'],['Wireless debugging','safe to turn off now']],auto:true,fix:''},
+];
+let at=0,bad=-1,failNext=false,ticked=0;const PH=document.getElementById('ph');
+function draw(back){
+const head=`<div class="sub">Settings → Devices</div><h3>Add a watch</h3><div class="sub">${at<steps.length?`Step ${at+1} of ${steps.length}`:'All done'}${back?' · welcome back, you\'re where you left off':''}</div>`;
+if(at>=steps.length){PH.innerHTML=head+steps.flatMap(s=>s.checks).map(c=>`<div class="check ok"><span class="ic">✓</span><span>${c[0]}</span></div>`).join('');return;}
+const s=steps[at];
+PH.innerHTML=head+`<div class="lane"><div class="card"><h4>On the watch</h4>${s.w}</div><div class="card"><h4>On this phone</h4>${s.p}</div></div><div class="card">`+
+s.checks.map((c,i)=>{const st=bad==i?'bad':i<ticked?'ok':i==ticked&&s.auto?'wait':'todo';return `<div class="check ${st}"><span class="ic">${st=='ok'?'✓':st=='bad'?'!':''}</span><span>${c[0]}${st=='ok'&&c[1]?`<span class="ok-why">${c[1]}</span>`:''}${st=='bad'?`<span class="why">${s.fix}</span>`:''}</span></div>`}).join('')+
+`</div><div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px">${bad>=0?'<button class="p" onclick="retry()">Try again</button>':s.auto?'':`<button class="p" onclick="manual()">${s.btn}</button>`}</div>`;
+if(s.auto&&bad<0)run();}
+function run(){const s=steps[at];later(()=>{if(failNext){failNext=false;bad=ticked;draw();return;}ticked++;if(ticked>=s.checks.length){draw();later(()=>{at++;ticked=0;draw();},700);}else draw();},1100);}
+function manual(){const s=steps[at];if(failNext){failNext=false;bad=0;draw();return;}ticked=s.checks.length;draw();later(()=>{at++;ticked=0;draw();},600);}
+function retry(){bad=-1;draw();}
+function leave(){stop();PH.innerHTML='<div class="sub" style="margin-top:220px;text-align:center">(you left the app)</div>';setTimeout(()=>draw(true),900);}
+draw();
+</script>
+</body>
+</html>

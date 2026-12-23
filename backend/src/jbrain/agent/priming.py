@@ -24,6 +24,7 @@ from typing import Any, Protocol
 
 from jbrain.agent.agents import (
     AGENTS,
+    JERV_LIGHT_AGENT,
     MINECRAFT_DAVE_AGENT,
     OWNER_AGENTS,
     SUBAGENT_PERSONAS,
@@ -137,6 +138,15 @@ async def prime_inputs(
     )
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)
     return profile.prompt, tools, hidden
+
+
+async def voice_prime_inputs(
+    registry: ToolRegistry,
+    served_model: str | None = None,
+) -> tuple[str, list[LlmTool], frozenset[str]]:
+    """jerv light's prefix, as its spoken turn sends it: its own prompt and three tools. Engine-
+    opened, so `DISK_PRIMED_PERSONAS` never lists it; the keeper primes it in its own role."""
+    return await prime_inputs(registry, served_model, JERV_LIGHT_AGENT)
 
 
 async def jerv_prime_spec(

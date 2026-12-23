@@ -165,6 +165,7 @@ async def test_unwired_records_nothing_and_still_runs_the_call() -> None:
 
 def test_router_tasks_are_listed_in_the_owners_words() -> None:
     assert model_calls.router_caller("agent.turn") == ("assistant", "assistant turn")
+    assert model_calls.router_caller("agent.voice_turn") == ("assistant", "jerv light answering")
     assert model_calls.router_caller("pet.thought") == ("pet", "pet daydreaming")
     assert model_calls.router_caller("vision.ocr") == ("background", "reading text in an image")
     # A task added later still lists, by its own name.

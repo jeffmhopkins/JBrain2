@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from jbrain.web.fetch import WebFetcher
     from jbrain.web.search import SearxngClient
 
+from jbrain.agent.agents import HANDOFF_TOOL
 from jbrain.agent.appointmenttools import (
     build_appointment_handlers,
     build_appointment_write_handlers,
@@ -204,6 +205,9 @@ OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
 OPTIONAL_CHAT_SEARCH_TOOL = frozenset({"search_chats"})
 # jerv's message to another chat, wired in main.py: like search, only /chat gives the pass.
 OPTIONAL_CHAT_MESSAGE_TOOL = frozenset({"message_chat", "ask_back", "edit_linked", "link_back"})
+# jerv light's hand-off to a new jerv chat, wired in main.py over the /chat engine's turn runner;
+# a registry built for anything else (the worker, tests) drops it.
+OPTIONAL_HANDOFF_TOOL = frozenset({HANDOFF_TOOL})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1278,6 +1282,7 @@ def build_registry(
     desktop_handlers: dict[str, ToolHandler] | None = None,
     chat_search_handlers: dict[str, ToolHandler] | None = None,
     chat_message_handlers: dict[str, ToolHandler] | None = None,
+    handoff_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1396,6 +1401,8 @@ def build_registry(
             **(chat_search_handlers or {}),
             # jerv's `message_chat` (`web`-gated): a message to another chat.
             **(chat_message_handlers or {}),
+            # jerv light's `pass_to_jerv` (agent/handoff.py): a new jerv chat for a bigger ask.
+            **(handoff_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1542,6 +1549,7 @@ def build_registry(
             | OPTIONAL_DESKTOP_TOOL
             | OPTIONAL_CHAT_SEARCH_TOOL
             | OPTIONAL_CHAT_MESSAGE_TOOL
+            | OPTIONAL_HANDOFF_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL

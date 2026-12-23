@@ -205,6 +205,8 @@ _AUTHORS_BRIEF = {
     "desktop",
     "search_chats",
     "message_chat",
+    # jerv light's hand-off names the new chat it opened (agent/handoff.py).
+    "pass_to_jerv",
     "ask_back",
     "edit_linked",
     "link_back",

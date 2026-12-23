@@ -3981,7 +3981,8 @@ a.devices-primary {
   background: var(--steel-tint);
   border-radius: 10px;
 }
-.kvp-role-interactive {
+.kvp-role-interactive,
+.kvp-role-voice {
   --kvp-c: var(--steel);
   --kvp-tint: var(--steel-tint);
   --kvp-o: 1;
@@ -4004,6 +4005,7 @@ a.devices-primary {
   --kvp-tint: var(--green-tint);
   --kvp-o: 1;
 }
+.kvp-role-voice,
 .kvp-role-scheduled,
 .kvp-role-jcode,
 .kvp-role-pet {
