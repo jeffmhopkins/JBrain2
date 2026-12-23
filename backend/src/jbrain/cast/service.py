@@ -102,6 +102,23 @@ class LiveUp:
     tv_names: dict[str, str]
 
 
+@dataclass(frozen=True)
+class NowUp:
+    """One TV showing one of the box's casts, as far as the record knows: what the floating
+    cast button lists (docs/mocks/cast-float/). A TV the remote turned off still reads up
+    until its time runs out; the sidecar can't say so yet."""
+
+    notice_id: str
+    tv_id: str
+    tv_name: str
+    sender: str
+    title: str
+    started_at: datetime
+    until: datetime
+    #: "live" for a camera's live picture, else "cast"; a finer kind is the record's to add.
+    kind: str
+
+
 def live_stream(camera_id: str) -> str:
     """The camera's go2rtc stream name (the camaudio restream's own naming)."""
     return f"cam_{camera_id}"
@@ -113,6 +130,9 @@ class CastService:
         self._blobs = blobs
         self.screens = Screens(sidecar)
         self._live: dict[str, LiveUp] = {}
+        #: (notice, TV) pairs taken down one TV at a time: the notice stays open for the rest,
+        #: so the record alone would still read them up. In memory like `_live`.
+        self._ended: set[tuple[str, str]] = set()
 
     async def tvs(self) -> dict[str, Any]:
         return await self.screens.list()
@@ -460,6 +480,8 @@ class CastService:
                 continue
             stopped[tv.tv_id] = await self.screens.stop(tv.tv_id, tv.cast_id)
         if tv_ids is not None:
+            # Quit or taken over since, it is no longer ours on that TV either way.
+            self._ended.update((notice_id, t) for t in stopped)
             up = self._live.get(notice_id)
             if up is not None:
                 left = {k: v for k, v in up.casts.items() if k not in tv_ids}
@@ -471,6 +493,45 @@ class CastService:
         self._live.pop(notice_id, None)
         await self._mark_stopped(notice_id)
         return stopped
+
+    async def now(self) -> list[NowUp]:
+        """Every TV showing a cast of ours: the newest cast that went up on it (a later one
+        replaced the rest), not taken down and still within its time. Newest first."""
+        async with scoped_session(self._maker, _OWNER) as s:
+            rows = (
+                await s.execute(
+                    text(
+                        """
+                        SELECT DISTINCT ON (t.tv_id) n.id, n.sender, n.title, n.created_at,
+                               n.created_at + make_interval(secs => n.seconds) AS until,
+                               n.stopped_at, t.tv_id, t.tv_name
+                        FROM app.cast_notice n
+                        JOIN app.cast_notice_tv t ON t.notice_id = n.id
+                        WHERE t.cast_id IS NOT NULL AND t.outcome IN ('shown', 'woke')
+                        ORDER BY t.tv_id, n.created_at DESC
+                        """
+                    )
+                )
+            ).all()
+        at = datetime.now(UTC)
+        live = {k for k, v in self._live.items() if v.until > at}
+        out = [
+            NowUp(
+                notice_id=str(r.id),
+                tv_id=r.tv_id,
+                tv_name=r.tv_name,
+                sender=r.sender,
+                title=r.title,
+                started_at=r.created_at,
+                until=r.until,
+                kind="live" if str(r.id) in live else "cast",
+            )
+            for r in rows
+            if r.stopped_at is None and r.until > at and (str(r.id), r.tv_id) not in self._ended
+        ]
+        # A pair whose TV has a newer cast since can never be listed again.
+        self._ended &= {(str(r.id), r.tv_id) for r in rows}
+        return sorted(out, key=lambda u: u.started_at, reverse=True)
 
     async def _mark_stopped(self, notice_id: str) -> None:
         async with scoped_session(self._maker, _OWNER) as s:

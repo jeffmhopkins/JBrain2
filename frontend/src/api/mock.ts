@@ -13,6 +13,7 @@ import type {
   CameraLiveCast,
   CameraView,
   CastNotice,
+  CastNow,
   CastSendIn,
   CastTv,
   ChatReminder,
@@ -4430,6 +4431,42 @@ const MOCK_CAST_TVS: CastTv[] = [
   castable: state === "idle" || state === "standby",
   reading: { app_id: app ?? null, display_name: app ?? null, connected: state !== "unknown" },
 }));
+
+const MOCK_NOW_T0 = Date.now();
+const mockAgo = (min: number) => new Date(MOCK_NOW_T0 - min * 60_000).toISOString();
+/** The floating cast button's rows: a video, a live camera and a notice in its last seconds. */
+const MOCK_CAST_NOW: CastNow[] = [
+  {
+    notice_id: "mock-now-yt",
+    tv_id: "tv-parents",
+    tv_name: "Parents",
+    sender: "jerv",
+    title: "Starbase pad cam",
+    started_at: mockAgo(24),
+    until: mockAgo(24 - 12 * 60),
+    kind: "cast",
+  },
+  {
+    notice_id: "mock-now-cam",
+    tv_id: "tv-living",
+    tv_name: "Living room",
+    sender: "owner",
+    title: "Porch · live",
+    started_at: mockAgo(2),
+    until: mockAgo(2 - 120),
+    kind: "live",
+  },
+  {
+    notice_id: "mock-now-note",
+    tv_id: "tv-kitchen",
+    tv_name: "Kitchen",
+    sender: "owner",
+    title: "Dinner's ready",
+    started_at: mockAgo(0.2),
+    until: mockAgo(-4),
+    kind: "cast",
+  },
+];
 
 const MOCK_CASTS: CastNotice[] = [
   {
@@ -9410,6 +9447,23 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (path === "/api/cast/sent" && method === "GET") {
     return json({ notices: MOCK_CASTS, kept_s: 604800 });
+  }
+  // The floating cast button: what is up on each TV, one row per TV (docs/mocks/cast-float/).
+  if (path === "/api/cast/now" && method === "GET") {
+    return json({ casts: MOCK_CAST_NOW.filter((c) => Date.parse(c.until) > Date.now()) });
+  }
+  const nowStop = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/stop$/);
+  if (nowStop && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { tv_ids?: string[] };
+    const stopped: Record<string, boolean> = {};
+    for (let i = MOCK_CAST_NOW.length - 1; i >= 0; i--) {
+      const c = MOCK_CAST_NOW[i];
+      if (c && c.notice_id === nowStop[1] && (!body.tv_ids || body.tv_ids.includes(c.tv_id))) {
+        stopped[c.tv_id] = true;
+        MOCK_CAST_NOW.splice(i, 1);
+      }
+    }
+    return json({ id: nowStop[1], stopped });
   }
   if (path === "/api/cast/send" && method === "POST") {
     const body = JSON.parse(String(init?.body ?? "{}")) as CastSendIn;

@@ -1,0 +1,132 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type CastNow, api } from "../api/client";
+import { CastFloat } from "./CastFloat";
+
+vi.mock("../api/client", () => ({
+  api: { castNow: vi.fn(), castStop: vi.fn(async () => ({ id: "n1", stopped: {} })) },
+  castFrameUrl: (id: string) => `/api/cast/${id}/frame`,
+}));
+const castNow = vi.mocked(api.castNow);
+const castStop = vi.mocked(api.castStop);
+
+function row(over: Partial<CastNow> = {}): CastNow {
+  const now = Date.now();
+  return {
+    notice_id: "n1",
+    tv_id: "parents",
+    tv_name: "Parents",
+    sender: "jerv",
+    title: "Starbase pad cam",
+    started_at: new Date(now - 60_000).toISOString(),
+    until: new Date(now + 3600_000).toISOString(),
+    kind: "cast",
+    ...over,
+  };
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+describe("CastFloat", () => {
+  it("shows nothing while nothing is casting", async () => {
+    castNow.mockResolvedValue([]);
+    const { container } = render(<CastFloat />);
+    await settle();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("floats one button with the TV count and opens the list", async () => {
+    castNow.mockResolvedValue([
+      row(),
+      row({
+        notice_id: "n2",
+        tv_id: "living",
+        tv_name: "Living room",
+        kind: "live",
+        sender: "owner",
+        title: "Porch · live",
+      }),
+    ]);
+    render(<CastFloat />);
+    const button = await screen.findByRole("button", { name: "Casting to 2 TVs: show what's on" });
+    expect(button).toHaveTextContent("2");
+    fireEvent.click(button);
+    expect(screen.getByText("Casting to 2 TVs")).toBeInTheDocument();
+    expect(screen.getByText("Parents · started by Jerv")).toBeInTheDocument();
+    expect(screen.getByText("Living room · from Cameras")).toBeInTheDocument();
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+  });
+
+  it("stops one TV and lets the box's next read drop it", async () => {
+    castNow.mockResolvedValue([row(), row({ tv_id: "kitchen", tv_name: "Kitchen" })]);
+    render(<CastFloat />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 2 TVs/ }));
+    await settle();
+    castNow.mockResolvedValue([row({ tv_id: "kitchen", tv_name: "Kitchen" })]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop Starbase pad cam on Parents" }));
+    });
+    expect(castStop).toHaveBeenCalledWith("n1", ["parents"]);
+    expect(screen.getByText("Casting to 1 TV")).toBeInTheDocument();
+    expect(screen.queryByText(/^Parents ·/)).toBeNull();
+  });
+
+  it("asks a second tap before Stop all, and stops each cast on its own TVs", async () => {
+    castNow.mockResolvedValue([
+      row(),
+      row({ tv_id: "kitchen", tv_name: "Kitchen" }),
+      row({ notice_id: "n2", tv_id: "den", tv_name: "Den" }),
+    ]);
+    render(<CastFloat />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 3 TVs/ }));
+    await settle();
+    castNow.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
+    expect(castStop).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Tap again to stop all" }));
+    });
+    expect(castStop).toHaveBeenCalledWith("n1", ["parents", "kitchen"]);
+    expect(castStop).toHaveBeenCalledWith("n2", ["den"]);
+    expect(screen.queryByRole("button", { name: /^Casting to/ })).toBeNull();
+  });
+
+  it("closes on Escape and on the scrim", async () => {
+    castNow.mockResolvedValue([row()]);
+    const { container } = render(<CastFloat />);
+    const button = await screen.findByRole("button", { name: /^Casting to 1 TV/ });
+    fireEvent.click(button);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByText("Casting to 1 TV")).toBeNull();
+    fireEvent.click(button);
+    const scrim = container.querySelector(".cast-float-scrim");
+    expect(scrim).not.toBeNull();
+    fireEvent.click(scrim as Element);
+    expect(screen.queryByText("Casting to 1 TV")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop all" })).toBeNull();
+  });
+
+  it("says when the TV can't be reached, and picks up a cast that starts later", async () => {
+    castNow.mockResolvedValueOnce([]);
+    render(<CastFloat />);
+    await settle();
+    castNow.mockResolvedValue([row({ on_screen: "unknown" })]);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
+    expect(screen.getByText(/^Can't reach the TV right now · /)).toBeInTheDocument();
+  });
+});

@@ -5837,6 +5837,25 @@ export interface CastNotice {
   tvs: CastTvOutcome[];
 }
 
+/** GET /api/cast/now: one row per TV showing one of the box's casts (the floating cast
+ *  button, docs/mocks/cast-float/). */
+export interface CastNow {
+  notice_id: string;
+  tv_id: string;
+  tv_name: string;
+  sender: string;
+  title: string;
+  started_at: string;
+  until: string;
+  /** "live" for a camera's live picture; finer kinds may follow. */
+  kind: string;
+  /** The box's own check that the cast is still up on that TV, once it makes one: absent
+   *  reads as on screen, "unknown" while the TV can't be reached. */
+  on_screen?: string | null;
+  /** When the box saw it leave the TV, once it watches for that. */
+  ended_at?: string | null;
+}
+
 export interface CastNoticeList {
   notices: CastNotice[];
   kept_s: number;
@@ -11814,10 +11833,18 @@ export const api = {
     return (await (await request(`/api/cast/sent?limit=${limit}`)).json()) as CastNoticeList;
   },
 
-  async castStop(id: string): Promise<{ id: string; stopped: Record<string, boolean> }> {
+  async castNow(): Promise<CastNow[]> {
+    return ((await (await request("/api/cast/now")).json()) as { casts: CastNow[] }).casts;
+  },
+
+  /** Take a cast down, on every TV showing it or on `tvIds` alone. */
+  async castStop(
+    id: string,
+    tvIds?: string[],
+  ): Promise<{ id: string; stopped: Record<string, boolean> }> {
     const response = await request(
       `/api/cast/${encodeURIComponent(id)}/stop`,
-      jsonInit("POST", {}),
+      jsonInit("POST", tvIds ? { tv_ids: tvIds } : {}),
     );
     return (await response.json()) as { id: string; stopped: Record<string, boolean> };
   },
