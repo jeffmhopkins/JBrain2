@@ -9,6 +9,7 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
 import { fmtContext } from "../components/ContextSheet";
+import { PickOne } from "../components/PickOne";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
@@ -177,37 +178,6 @@ function nextLapse(chat: AgentSession, days: number, action: RetentionAction): s
   return at.getTime() <= Date.now() ? `${verb} within the hour` : `${verb} ${DAY.format(at)}`;
 }
 
-/** A row of choices, one on: the mock's segmented options. */
-function Choice({
-  label,
-  options,
-  value,
-  onPick,
-}: {
-  label: string;
-  options: { key: string; label: string; warn?: boolean }[];
-  value: string;
-  onPick: (key: string) => void;
-}): ReactNode {
-  return (
-    <fieldset className="cp-opts" aria-label={label}>
-      {options.map((o) => (
-        <button
-          key={o.key}
-          type="button"
-          className={`cp-opt${o.warn ? " warn" : ""}`}
-          aria-pressed={o.key === value}
-          onClick={() => {
-            if (o.key !== value) onPick(o.key);
-          }}
-        >
-          {o.label}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
-
 function ChatSettings({
   fb,
   chat,
@@ -369,7 +339,7 @@ function ChatSettings({
               pastChats && <PastChatsRow st={pastChats} stoppable={!searchPolicy} />
             )}
             {searchPolicy && (
-              <Choice
+              <PickOne
                 label="Jerv searching your past chats"
                 options={[
                   { key: "ask", label: "Ask each time" },
@@ -393,7 +363,7 @@ function ChatSettings({
               title="Keep for"
               hint="Counted from the last message. Set the default for new chats in Settings."
             />
-            <Choice
+            <PickOne
               label="Keep this chat"
               options={RETENTION_DAYS.map((d) => ({ key: String(d), label: keepLabel(d) }))}
               value={String(days)}
@@ -411,7 +381,7 @@ function ChatSettings({
                       : "A reminder still to go off holds it."
                   }
                 />
-                <Choice
+                <PickOne
                   label="When it runs out"
                   options={[
                     { key: "archive", label: "Archive it" },
