@@ -466,6 +466,7 @@ def test_secrets_on_a_command_line_are_hidden(command: str, shown: str | None) -
         "gufo serve llm --shared-state-tokens 2097152 --kv-type q8_fit",
         "chrome --password-store=basic --use-mock-keychain",
         "docker run -u 1000:1000 alpine",
+        "llama-server -m /models/x.gguf -b 2048 -ub 512",
         "python3 -u main.py --listen 0.0.0.0:8188",
         "x --bypass 4 compass=north",
         "uvicorn jbrain.main:app --host 0.0.0.0 --port 8000",

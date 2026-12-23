@@ -362,9 +362,10 @@ _SECRET_NAME = (
 # Best effort: `ps` drops the quoting, so a secret holding a space is only half hidden.
 _COMMAND_SECRETS = (
     # Whole header values, up to the next flag.
-    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"),
+    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|\n|$)"),
     re.compile(r"(?i)((?<![\w=-])(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
-    re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=))\S+"),
+    # curl's cookies are name=X; llama-server's -b is a batch size.
+    re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=)(?=[^\s=]+=))\S+"),
     # --token X, --api-key=X. Anchored at the flag's start: free to begin at any dash it
     # is quadratic, and a sandbox can put 100 KB of dashes on a command line.
     re.compile(rf"(?i)((?<![\w-])--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
