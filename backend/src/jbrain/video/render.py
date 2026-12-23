@@ -561,6 +561,16 @@ def _transient(exc: VideoRenderError) -> bool:
     return exc.status is None or exc.status >= 500
 
 
+_NOT_REFUSED = (401, 403, 404, 409)
+
+
+def refused(exc: VideoRenderError) -> bool:
+    """A refusal of the project itself (too long, too big), which a retry cannot change. A 409
+    is a busy slot, a 404 a lost job and a 401 or 403 the api's own credentials: none is the
+    page's to fix."""
+    return exc.status is not None and 400 <= exc.status < 500 and exc.status not in _NOT_REFUSED
+
+
 class VideoRenderService:
     def __init__(
         self,
@@ -892,9 +902,9 @@ class VideoRenderService:
             try:
                 return await self._client.start(project, fps=live.fps, quality=live.quality)
             except VideoRenderError as exc:
-                if exc.status is not None and 400 <= exc.status < 500 and exc.status != 409:
-                    # The project itself refused (too long, too big): its words say what to
-                    # change, where FAILED would send the model to check a page that lints.
+                if refused(exc):
+                    # Its words say what to change, where FAILED would send the model to check
+                    # a page that lints.
                     raise VideoProjectError(f"{REFUSED}: {exc}") from exc
                 if exc.status != 409 or time.monotonic() + self._poll_s > deadline:
                     raise

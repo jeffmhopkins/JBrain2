@@ -154,9 +154,9 @@ class HtmlRenderClient:
             if status >= 500:
                 # The renderer itself broke (a crashed browser, say), not the page: a model
                 # told its page was rejected rewrites markup that was fine.
+                # Its detail stays in the log above: a renderer's own text is no help to a model.
                 raise HtmlRenderError(
-                    f"the HTML renderer failed ({detail}) — this is not a fault in the page;"
-                    " try again once"
+                    "the HTML renderer failed — this is not a fault in the page; try again once"
                 ) from exc
             raise HtmlRenderError(f"the renderer rejected that page: {detail}") from exc
         except (httpx.HTTPError, ValueError) as exc:

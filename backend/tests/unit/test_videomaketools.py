@@ -874,6 +874,9 @@ async def test_check_video_failures_on_the_way_are_sentences() -> None:
     rig.sidecar.lint_status = 413
     refused = await rig.call("check_video", {"html": PAGE})
     assert "The renderer refused it: lint broke." in refused and "try again" not in refused
+    # The api's own credentials turned away are no fault of the page.
+    rig.sidecar.lint_status = 403
+    assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
     rig.sidecar.lint_status = 200
     bad_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
     assert "at takes 3 to 8 times" in bad_at

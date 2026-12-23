@@ -1735,12 +1735,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # page_error); ids hold no dots; a tween's duration is a length, never an end time.
         # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
         # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
-        # v23: drawers all take t, `colors` takes one colour, dur and duration are one
-        # option, and transition names are forgiving (an explicit hard `cut`).
+        # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
+        # (and a length's `dur` takes `duration`), and transition names are forgiving (an
+        # explicit hard `cut`).
         "check_video.tool": (
             "check_video",
             23,
-            "b075af68fec6dd795c5157d4ea079435b9df37aed392133a108cf7b2b7763a3f",
+            "c168e97ea29ca5342166e31173deb45ae15163225a5d0ecacffd9e4a8e9d9b12",
         ),
         "read_video.tool": (
             "read_video",
@@ -2037,10 +2038,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
         # call with calc() widths and a viewBox in data units, no run_python first.
         # v16: which ops need a measured model or a height, and the per-figure show cap.
+        # v17: scripts do not run (the renderer turns JavaScript off).
         "canvas.tool": (
             "canvas",
-            16,
-            "7a4cab8049df612ee955cd192db8169b1ad7384c033cc7c083e7f165dc9335c2",
+            17,
+            "bfe0c525537b1403a8caeb9e72958bd1607fee4ccd03d1735e35741ee53ea3dc",
         ),
         "crop_regions.tool": (
             "crop_regions",

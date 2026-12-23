@@ -43,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import os
 import re
 import struct
@@ -104,6 +105,7 @@ THEMES = {
 DEFAULT_THEME = "dark"
 
 app = FastAPI()
+log = logging.getLogger("htmlrender")
 
 _browser: Browser | None = None
 _playwright = None
@@ -130,7 +132,8 @@ class RenderRequest(BaseModel):
     # Extra settling time for webfont-free layout/animation. Bounded; the page has no
     # network, so nothing legitimate needs to be waited on for long.
     wait_ms: int = Field(default=0, ge=0, le=3000)
-    scale: float = Field(default=1.0, gt=0, le=4.0)
+    # Floored: near zero, a full MAX_CSS_SIDE page is laid out to be shot into a few pixels.
+    scale: float = Field(default=1.0, ge=0.05, le=4.0)
 
 
 class RenderResponse(BaseModel):
@@ -266,7 +269,10 @@ async def _render_in_slot(body: RenderRequest, ceiling: int) -> RenderResponse:
             timezone_id="UTC",
         )
     except Exception as exc:  # noqa: BLE001 - the renderer's fault, not the page's
-        raise HTTPException(status_code=503, detail=f"the browser is unavailable: {exc}") from exc
+        # Logged, not returned: Playwright's text holds call logs and paths, and the detail
+        # reaches the model, which can do nothing with them.
+        log.exception("browser unavailable")
+        raise HTTPException(status_code=503, detail="the browser is unavailable") from exc
     clipped = False
     try:
         async def _block(route: object) -> None:
@@ -317,8 +323,9 @@ async def _render_in_slot(body: RenderRequest, ceiling: int) -> RenderResponse:
         if not browser.is_connected():
             # The browser died under this page: the next render relaunches it, and the
             # api must not tell the model to fix markup that was fine.
+            log.exception("browser crashed during a render")
             raise HTTPException(
-                status_code=503, detail=f"the browser crashed during the render: {exc}"
+                status_code=503, detail="the browser crashed during the render"
             ) from exc
         raise HTTPException(status_code=400, detail=f"render failed: {exc}") from exc
     finally:

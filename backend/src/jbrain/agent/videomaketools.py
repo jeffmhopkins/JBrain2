@@ -74,6 +74,7 @@ from jbrain.video.render import (
     VideoProjectError,
     VideoRenderService,
     build_project,
+    refused,
 )
 from jbrain.video.view import video_view
 from jbrain.videorender import (
@@ -552,12 +553,6 @@ class StillsLog:
         self.times.setdefault(chat, deque()).append(self._clock())
 
 
-def _refused(exc: VideoRenderError) -> bool:
-    """A refusal of the project itself (too long, too big), which a retry cannot change; a
-    409 is a busy slot and a 404 a lost job, both worth asking again."""
-    return exc.status is not None and 400 <= exc.status < 500 and exc.status not in (404, 409)
-
-
 async def _settled(ended: asyncio.Event) -> bool:
     try:
         await asyncio.wait_for(ended.wait(), timeout=STOP_SETTLE_S)
@@ -934,7 +929,7 @@ def build_video_make_handlers(
             report = await client.lint(packed)
         except VideoRenderError as exc:
             log.info("agent.check_video.lint_failed", error=str(exc))
-            if _refused(exc):
+            if refused(exc):
                 return (
                     f"{head} The renderer refused it: {exc}. Change the page: as it is, it"
                     " fails the same way every time."

@@ -88,7 +88,9 @@ when there is one. Use JBFX for everything below; never redefine lerp, ease or n
 a scope or bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
 `JBFX.drawLoop(tl, (t) => ...)` on `JBFX.canvas(el)` (`glow(ctx, t, (ctx) => ..., {...})`); a
 `colors` option takes one colour or a list. Filter and move helpers on one element
-stack (grade first); tween your own filter on a wrapper. `duration` and `dur` are one option.
+stack (grade first); tween your own filter on a wrapper. A `duration` option also takes `dur`,
+and countUp, scramble, focusPull and letterbox take either; a title's, lower third's,
+kinetic line's or montage's `dur` is its time on screen, never `duration`.
 `slides` shows and hides its shots itself, so never animate their visibility;
 `captions` clear a `letterbox` bar.
 - scenes: `cutTimes(n, {on: "bar"|"beat"})`; `slides(tl, shots, {transition, duration,

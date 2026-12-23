@@ -25,8 +25,10 @@ from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
 log = structlog.get_logger()
 
 # Bound the fan-out: a scene may legitimately hold several blocks, but each is a real
-# browser page and the box is memory-constrained.
-MAX_CONCURRENT_BLOCKS = 3
+# browser page and the box is memory-constrained. No more than the sidecar's own render
+# slots (deploy/htmlrender/server.py MAX_CONCURRENT_RENDERS): a block queued there spends
+# the client's timeout waiting, and a slow figure's last block timed out unrendered.
+MAX_CONCURRENT_BLOCKS = 2
 
 
 async def compose_png(

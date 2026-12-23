@@ -87,9 +87,9 @@ async def test_sidecar_rejection_surfaces_its_reason_to_the_model() -> None:
 @pytest.mark.asyncio
 async def test_non_json_error_body_still_produces_a_message() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(502, text="bad gateway")
+        return httpx.Response(400, text="bad markup")
 
-    with pytest.raises(HtmlRenderError, match="bad gateway"):
+    with pytest.raises(HtmlRenderError, match="bad markup"):
         await _client(handler).render("<b>x</b>", width=10, height=10)
 
 
@@ -260,11 +260,12 @@ async def test_a_renderer_failure_is_not_blamed_on_the_page() -> None:
     # A crashed browser is a 5xx; telling the model its page was rejected sends it off to
     # rewrite markup that was fine.
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(503, json={"detail": "the browser crashed during the render"})
+        return httpx.Response(503, json={"detail": "crashed: /tmp/pw-1 call log: =>"})
 
     with pytest.raises(HtmlRenderError) as caught:
         await _client(handler).render("<b>x</b>", width=10, height=10)
     assert "the HTML renderer failed" in str(caught.value)
+    assert "call log" not in str(caught.value) and "/tmp" not in str(caught.value)
     assert "not a fault in the page" in str(caught.value)
     assert "rejected" not in str(caught.value)
 

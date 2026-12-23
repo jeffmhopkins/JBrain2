@@ -65,9 +65,11 @@
     return ctx;
   }
 
-  // An ignored `dur` ran a 7.5 s Ken Burns for a 140 s video (2026-12-17), and an ignored
-  // `duration` ended countUp({duration: 10}) at 2 s: one option, as no helper reads both.
-  var ALIAS = { duration: "dur", dur: "duration" };
+  // An ignored `dur` ran a 7.5 s Ken Burns for a 140 s video (2026-12-17), so where a helper
+  // reads `duration` it takes `dur` too. Not the other way round: a title's, a lower third's,
+  // a kinetic line's and a montage's `dur` is their time on screen, where `duration` is how
+  // long they take to come in. The helpers whose `dur` is their whole length read `duration`.
+  var ALIAS = { duration: "dur" };
 
   function opt(o, k, d) {
     if (!o) return d;
@@ -528,7 +530,7 @@
     return ctx;
   }
 
-  var grainTiles = {}, grainKeys = [];
+  var grainTiles = {}, grainKeys = [], grainLayers = [];
 
   // Overlay inside a canvas over the picture blends with its transparent pixels, leaving the
   // tile's grey as a veil that lifted black ~10/255. So a page's canvas gets its grain on a
@@ -542,6 +544,7 @@
       g = cv.__jbfxGrain = root.document.createElement("canvas");
       g.style.cssText = "position:absolute;pointer-events:none;mix-blend-mode:overlay;z-index:8500";
       host.appendChild(g);
+      grainLayers.push(g);
     }
     if (g.width !== cv.width) g.width = cv.width;
     if (g.height !== cv.height) g.height = cv.height;
@@ -765,7 +768,12 @@
       var prev = tl.eventCallback("onUpdate"), params = (tl.vars && tl.vars.onUpdateParams) || [];
       // A drawer that throws must not blank the ones after it, but its error is rethrown once
       // all have drawn: only an uncaught throw is a page_error to check_video.
+      // Grain sits on its own layer, which a drawer's clear never reaches: one that grains only
+      // part of the timeline would leave a frame's grain on whichever frame is seeked next.
       tl.eventCallback("onUpdate", function () {
+        grainLayers.forEach(function (g) {
+          g.getContext("2d").clearRect(0, 0, g.width, g.height);
+        });
         if (prev) prev.apply(tl, params);
         var t = tl.time(), err = null;
         for (var i = 0; i < list.length; i++) {
@@ -1591,7 +1599,7 @@
   // A number counting from `from` to `to`, its text worked out from t every frame.
   function countUp(tl, target, o) {
     var e = el(target), a = opt(o, "from", 0), b = opt(o, "to", 100), start = opt(o, "start", 0);
-    var dur = Math.max(0.001, opt(o, "dur", 2)), dec = opt(o, "decimals", 0);
+    var dur = Math.max(0.001, opt(o, "duration", 2)), dec = opt(o, "decimals", 0);
     var sep = opt(o, "separator", ",");
     var pre = opt(o, "prefix", ""), suf = opt(o, "suffix", ""), name = opt(o, "ease", "out");
     return drawLoop(tl, function (t) {
@@ -1603,7 +1611,7 @@
   // Never GSAP's ScrambleTextPlugin: its unseeded random changed the letters on every seek.
   function scramble(tl, target, o) {
     var e = el(target), text = opt(o, "text", e.textContent), start = opt(o, "start", 0);
-    var dur = opt(o, "dur", 1.5), seed = opt(o, "seed", 1);
+    var dur = opt(o, "duration", 1.5), seed = opt(o, "seed", 1);
     var chars = opt(o, "chars", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*");
     var f = fps();
     return drawLoop(tl, function (t) {
@@ -1892,7 +1900,7 @@
   // Cinema bars for a wider frame (2.39:1 by default), sliding in at `at`, out at `until`.
   function letterbox(tl, o) {
     var fs = frameSize(), h = Math.max(0, (fs[1] - fs[0] / opt(o, "ratio", 2.39)) / 2);
-    var at = opt(o, "at", 0), dur = Math.max(0.001, opt(o, "dur", 1.2)), until = opt(o, "until", 0);
+    var at = opt(o, "at", 0), dur = Math.max(0.001, opt(o, "duration", 1.2)), until = opt(o, "until", 0);
     var bars = [0, 1].map(function (i) {
       var e = overlay(opt(o, "color", "#000000"), 8600);
       e.style.height = h.toFixed(1) + "px";
@@ -2075,7 +2083,7 @@
   // A rack focus: blur from `from` to `to` px, with the slight zoom a real lens breathes.
   function focusPull(target, tl, o) {
     var e = el(target), a = opt(o, "from", 14), b = opt(o, "to", 0), start = opt(o, "start", 0);
-    var dur = Math.max(0.001, opt(o, "dur", 1.2)), name = opt(o, "ease", "inOut");
+    var dur = Math.max(0.001, opt(o, "duration", 1.2)), name = opt(o, "ease", "inOut");
     var br = opt(o, "breathe", 0.03), top = Math.max(a, b, 0.001);
     return drawLoop(tl, function (t) {
       var px = lerp(a, b, ease((t - start) / dur, name));

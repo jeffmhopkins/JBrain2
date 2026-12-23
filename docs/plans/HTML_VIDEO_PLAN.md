@@ -433,7 +433,8 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
   it has made none for 10 minutes; a third is refused at once (409). A stop lands between
   build steps, so a render stopped while it packs never tars or starts. A page declaring
   over 900 s, or an odd width or height (x264 needs even sides), is refused at the check
-  with the number; a sidecar 4xx on start reaches the row in its own words. A render is followed no longer than the
+  with the number; a sidecar refusal on start (a 4xx but a 401, 403, 404 or 409) reaches the
+  row in its own words. A render is followed no longer than the
   sidecar's own timeout plus a margin, and whatever stops it deletes its sidecar job.
 - A row's error is one short sentence per kind of failure; the sidecar's detail is logged.
 - When a render finishes, a push notification says so, through

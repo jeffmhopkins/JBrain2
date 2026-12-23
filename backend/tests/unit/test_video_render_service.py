@@ -630,6 +630,24 @@ async def test_a_sidecar_refusal_of_the_project_says_what_it_refused() -> None:
     assert row.error == "the renderer refused the project: video is 1200 s; the most is 900 s"
 
 
+@pytest.mark.parametrize("status", [401, 403, 404])
+async def test_a_start_the_api_was_denied_or_lost_is_not_the_projects_refusal(status: int) -> None:
+    rig = await _rig()
+
+    def deny(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/jobs":
+            return httpx.Response(status, json={"detail": "no"})
+        return rig.sidecar.handler(request)
+
+    rig.service._client = VideoRenderClient(  # noqa: SLF001 - one route answered differently
+        "http://videorender", transport=httpx.MockTransport(deny)
+    )
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert row.status == "failed"
+    assert row.error is not None and "refused the project" not in row.error
+
+
 def render_orphan(rig: Rig) -> FakeJob:
     """A running sidecar job no row names, which answers 409 to every start while it lives."""
     job = FakeJob(id="orphan", script=[_running(1, 2)])

@@ -1536,7 +1536,7 @@ console.log(JSON.stringify(same));
 
 
 @needs_node
-def test_dur_and_duration_name_one_option(tmp_path: Path) -> None:
+def test_a_length_takes_dur_or_duration_but_time_on_screen_is_only_dur(tmp_path: Path) -> None:
     got = _run(
         tmp_path,
         """
@@ -1545,17 +1545,21 @@ JBFX.countUp(a, n, {to: 100, duration: 10, ease: "linear"});
 JBFX.countUp(b, m, {to: 100, dur: 10, ease: "linear"});
 a.seek(5);
 b.seek(5);
-const title = (k) => { const tl = makeTl(20); JBFX.titleCard(tl, makeEl("", "t"), {[k]: 6});
+const at = (fn, o) => { const tl = makeTl(20); JBFX[fn](tl, makeEl("", "t"), o);
   return tl.tweens.map((x) => x[2]); };
 const bars = (k) => { const tl = makeTl(20); JBFX.letterbox(tl, {[k]: 3});
   return tl.tweens.map((x) => x[1].duration); };
 console.log(JSON.stringify({count: [n.textContent, m.textContent],
-  title: [title("duration"), title("dur")], bars: [bars("duration"), bars("dur")]}));
+  title: [at("titleCard", {start: 2, duration: 0.5}), at("titleCard", {start: 2, dur: 6})],
+  third: [at("lowerThird", {start: 2, duration: 0.5}), at("lowerThird", {start: 2, dur: 5})],
+  bars: [bars("duration"), bars("dur")]}));
 """,
         with_track=False,
     )
     assert got["count"] == ["50", "50"]
-    assert got["title"][0] == got["title"][1] and got["title"][0][-1] == 5.4
+    # A title's `duration` is not its time on screen: it once exited before it came in.
+    assert got["title"] == [[2], [2, 7.4]]
+    assert got["third"][0] == got["third"][1]
     assert got["bars"] == [[3], [3]]
 
 
@@ -1617,6 +1621,28 @@ console.log(JSON.stringify({layers: rootBox.children.length, blend: layer.style.
     assert got["same"]
     # The page's canvas and its grain layer.
     assert got["cleared"] == 2
+
+
+@needs_node
+def test_grain_for_part_of_the_timeline_leaves_none_on_a_frame_after_it(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GRAIN_DOM
+        + """
+const ctx = cv.getContext(), tl = makeTl(10);
+JBFX.drawLoop(tl, (t) => { if (t < 2) JBFX.grain(ctx, t, {}); });
+const layer = rootBox.children[0], cleared = [];
+for (const t of [1, 5, 0.5, 8, 1.5, 6]) {
+  log.length = 0;
+  tl.seek(t);
+  cleared.push(log.some((c) => c[0] === "clearRect" && c[3] === layer.width));
+}
+console.log(JSON.stringify({cleared, layers: rootBox.children.length}));
+""",
+        with_track=False,
+    )
+    # Every seek, in any order, starts from a clear layer, so a frame past the grain has none.
+    assert got == {"cleared": [True] * 6, "layers": 1}
 
 
 @needs_node

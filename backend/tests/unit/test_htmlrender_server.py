@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 _SERVER = Path(__file__).resolve().parents[3] / "deploy" / "htmlrender" / "server.py"
 
@@ -257,6 +258,8 @@ async def test_a_browser_that_will_not_start_is_a_503(
     with pytest.raises(server.HTTPException) as caught:
         await server.render(server.RenderRequest(html="<p>hi</p>", width=10, height=20))
     assert caught.value.status_code == 503
+    # Playwright's own words (call logs, paths) are logged, never sent on to the model.
+    assert caught.value.detail == "the browser is unavailable"
 
 
 class _CrashingPage(_Page):
@@ -292,6 +295,7 @@ async def test_a_browser_dying_mid_render_is_a_503_not_a_bad_page(
     with pytest.raises(server.HTTPException) as caught:
         await server.render(server.RenderRequest(html="<p>hi</p>", width=10, height=20))
     assert caught.value.status_code == 503  # and the dead context's close didn't mask it
+    assert caught.value.detail == "the browser crashed during the render"
 
 
 async def test_the_reaper_survives_a_browser_that_will_not_close(
@@ -332,6 +336,20 @@ async def test_renders_run_at_most_two_at_a_time(
     request = server.RenderRequest(html="<p>hi</p>", width=10, height=20)
     await asyncio.gather(*(server.render(request) for _ in range(5)))
     assert peak == server.MAX_CONCURRENT_RENDERS == 2
+
+
+def test_the_api_fans_out_no_wider_than_the_sidecar_renders(server: Any) -> None:
+    # Past the sidecar's slots a block waits there on the client's clock and times out.
+    from jbrain.draw.compose import MAX_CONCURRENT_BLOCKS
+
+    assert MAX_CONCURRENT_BLOCKS <= server.MAX_CONCURRENT_RENDERS
+
+
+@pytest.mark.parametrize("scale", [0, 0.01, 0.049])
+def test_a_scale_near_zero_is_refused(server: Any, scale: float) -> None:
+    with pytest.raises(ValidationError):
+        server.RenderRequest(html="x", width=100, scale=scale)
+    assert server.RenderRequest(html="x", width=100, scale=0.05).scale == 0.05
 
 
 def test_a_wide_viewport_is_accepted_when_the_output_fits(server: Any) -> None:

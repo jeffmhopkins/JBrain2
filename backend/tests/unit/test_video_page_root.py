@@ -4,6 +4,8 @@ canonical rewrite that lets the sidecar's double-quote-only reader agree."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from jbrain.video import page_root
@@ -78,3 +80,69 @@ def test_the_canonical_root_is_double_quoted_and_keeps_the_rest() -> None:
     root = page_root.find_root(out)
     assert root is not None and (root.seconds(), root.size()) == (600.0, (1920, 1080))
     assert page_root.canonical_root("<div>no root</div>") == "<div>no root</div>"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<" + "a" * 2_000_000,
+        "<!--" * 500_000,
+        "<template" * 200_000,
+        "<a" * 1_000_000,
+        '<a "' * 500_000,
+        "<a '" * 500_000,
+        " data-composition-id" * 100_000,
+        "<a data-composition-id-x " * 80_000,
+        "<div " + "x=1 " * 500_000,
+        "<div data-composition-id " + "x='>' " * 150_000 + ">",
+        "<div data-composition-id " + "data-width=1 " * 100_000 + ">",
+    ],
+    ids=[
+        "open-tag",
+        "comments",
+        "templates",
+        "tags",
+        "dquotes",
+        "squotes",
+        "names",
+        "refs",
+        "attrs",
+        "root",
+        "repeats",
+    ],
+)
+def test_a_pathological_page_reads_in_linear_time(page: str) -> None:
+    # Pages run to 2 MB and are read on the api's event loop: a backtracking scan took 4.9 s
+    # over 16 000 openers, so 2 MB of them is held to well under a second.
+    for read in (page_root.find_root, page_root.canonical_root):
+        started = time.perf_counter()
+        read(page)
+        assert time.perf_counter() - started < 1.0
+
+
+def test_a_root_after_a_quote_that_never_closes_is_still_found() -> None:
+    page = "<img alt=don't><div data-composition-id=v data-duration=3></div>"
+    assert page_root.declared_seconds(page) == 3.0
+
+
+def test_an_unclosed_comment_hides_the_rest() -> None:
+    assert page_root.find_root('<!-- <div data-composition-id="v">') is None
+
+
+def test_a_longer_name_is_not_the_root() -> None:
+    page = '<i data-composition-id-ref="x"></i><div data-composition-id="v" data-duration="4">'
+    root = page_root.find_root(page)
+    assert root is not None and root.attrs["data-composition-id"] == "v"
+    assert root.seconds() == 4.0
+    assert page_root.find_root('<i data-composition-id-ref="x">') is None
+    assert page_root.canonical_root('<i data-composition-id-ref="x">') == (
+        '<i data-composition-id-ref="x">'
+    )
+
+
+def test_a_value_that_does_not_parse_is_requoted_not_dropped() -> None:
+    page = "<div data-composition-id=v data-duration=10s data-width=1080.0 data-height='1920'>"
+    out = page_root.canonical_root(page)
+    assert out == (
+        '<div data-composition-id="v" data-duration="10s" data-width="1080.0" data-height="1920">'
+    )
