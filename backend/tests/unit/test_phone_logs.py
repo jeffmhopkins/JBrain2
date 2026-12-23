@@ -159,11 +159,14 @@ def test_a_phone_that_floods_is_slowed(client: TestClient) -> None:
 
 
 def test_the_debug_read_filters_and_needs_a_token(client: TestClient, auth: FakeAuthRepo) -> None:
+    # The phone's clock, now: `since` below is against the real clock, so not a time from import.
+    now = datetime.now(UTC)
+    now_ms = int(now.timestamp() * 1000)
     body = {
         "lines": [
-            _line("notify.start", NOW_MS - 60_000),
-            _line("notify.cut", NOW_MS - 1000),
-            _line("alarms.sync", NOW_MS),
+            _line("notify.start", now_ms - 60_000),
+            _line("notify.cut", now_ms - 1000),
+            _line("alarms.sync", now_ms),
         ]
     }
     assert client.post("/api/app/logs", json=body, headers=_site(PHONE)).status_code == 204
@@ -173,10 +176,10 @@ def test_the_debug_read_filters_and_needs_a_token(client: TestClient, auth: Fake
     got = client.get("/api/debug/phone-logs", params={"event": "notify."}, headers=bearer).json()
     assert [ln["event"] for ln in got["lines"]] == ["notify.start", "notify.cut"]
     assert got["phones"][0]["lines"] == 3
-    since = (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
+    since = (now - timedelta(seconds=30)).isoformat()
     got = client.get("/api/debug/phone-logs", params={"since": since}, headers=bearer).json()
     assert [ln["event"] for ln in got["lines"]] == ["notify.cut", "alarms.sync"]
-    naive = (datetime.now(UTC) - timedelta(seconds=30)).replace(tzinfo=None).isoformat()
+    naive = (now - timedelta(seconds=30)).replace(tzinfo=None).isoformat()
     got = client.get("/api/debug/phone-logs", params={"since": naive}, headers=bearer).json()
     assert [ln["event"] for ln in got["lines"]] == ["notify.cut", "alarms.sync"]
     got = client.get("/api/debug/phone-logs", params={"limit": 1}, headers=bearer).json()
