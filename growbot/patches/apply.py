@@ -6017,7 +6017,8 @@ READ_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");',
         'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");'
-        " if(window.gbRead) _gbLive+=window.gbRead.live(!!_hreqAtIssue);",
+        " if(window.gbRead) _gbLive+=window.gbRead.live(_hreqAtIssue&&extra"
+        '&&typeof extra.visualUser==="string"?extra.visualUser:"");',
         1,
     ),
     (
