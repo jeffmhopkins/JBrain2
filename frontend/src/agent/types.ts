@@ -552,6 +552,17 @@ export interface ReminderWentOff {
   fire_at: string;
 }
 
+/** The owner moved or stopped one of the chat's reminders by hand, and jerv's turn after it
+ * was told (owner 2026-12-23). `fire_at` is the new time, or a stopped one's old time; `left`
+ * counts the occurrences a stop ended; `changes`, how many this one turn covers. */
+export interface ReminderChanged {
+  reminder_change: "moved" | "stopped";
+  reminder: string;
+  fire_at: string;
+  left: number;
+  changes?: number;
+}
+
 /** The future task (or two of a chat's, merged) whose due time started this turn
  * (docs/plans/FUTURE_TASKS_PLAN.md §8): its title, and when it was booked for. */
 export interface FutureTaskRan {
@@ -610,6 +621,7 @@ export interface RelayReplyCameIn {
  *  chat, or another chat's reply. Drawn above it. */
 export type TurnMarker =
   | PlanContinuation
+  | ReminderChanged
   | ReminderWentOff
   | FutureTaskRan
   | RelayCameIn

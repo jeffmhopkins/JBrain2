@@ -231,3 +231,25 @@ def test_the_chats_list_counts_a_chats_reminders(
     assert datetime.fromisoformat(rows[some]["next_reminder_at"]) == FIRE
     assert rows[none]["reminder_count"] == 0
     assert rows[none]["next_reminder_at"] is None
+
+
+def test_moving_or_stopping_one_by_hand_tells_jerv(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    changes: list[Any] = []
+    runner = client.app.state.reminder_runner  # type: ignore[attr-defined]
+    monkeypatch.setattr(runner, "owner_changed", changes.append)
+    later = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert client.patch(f"{_base()}/{RID}", json={"fire_at": later}).status_code == 200
+    assert client.delete(f"{_base()}/{RID}").status_code == 204
+    # A miss tells nobody.
+    assert client.delete(f"{_base()}/{RID}").status_code == 404
+    assert [(c.action, c.message, c.session_id) for c in changes] == [
+        ("moved", "Check the oven", SID),
+        ("stopped", "Check the oven", SID),
+    ]
+    assert changes[1].left == 1

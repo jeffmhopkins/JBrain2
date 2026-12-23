@@ -2609,7 +2609,15 @@ sheet, not on the row** (owner's pick A of `mocks/reminder-stop/`, 2026-12-23, a
 on the row's old ✕ lost a reminder): a quiet danger-text *Stop this reminder* (or *Stop all N
 left*) at the sheet's left asks again in a red-edged box, *Stop it? It won't go off, and jerv
 won't get its turn.* (or *Stop all N still to come?*), with *Keep it* and *Stop it*; a failed
-stop says so in the sheet. Moving a reminder
+stop says so in the sheet. **jerv hears about it** (owner 2026-12-23: "Add a line to the chat … that says it was
+modified or deleted, and then start a turn for jerv that tells him what happened"): a move or
+stop from the strip queues a short turn in that chat (`ReminderRunner.owner_changed`), run once
+the chat is free, under an amber divider like *Reminder went off*: *You moved a reminder · to
+4:54 PM · Check the oven*, *You stopped a reminder · …*, or *You stopped a repeating reminder ·
+8 left · …* (`ReminderChangedDivider`, marker `{"reminder_change", "reminder", "fire_at",
+"left"}`). Changes made while a turn runs wait and go as one turn (*· and 1 more*). Its answer
+never pings the phone. The queue is in memory: a box restart in those seconds loses the turn,
+not the change. Moving a reminder
 pings the phone again at the new time, and its dot moves on the timeline. Route: `PATCH …/reminders/{rid}` with an
 offset-carrying `fire_at` (`ReminderRepo.reschedule`); the older `…/snooze` stays.
 

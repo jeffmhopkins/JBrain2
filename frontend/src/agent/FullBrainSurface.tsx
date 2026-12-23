@@ -124,6 +124,7 @@ import type {
   FutureTaskRan,
   PlanContinuation,
   ProposalRef,
+  ReminderChanged,
   ReminderWentOff,
   TurnMarker,
   ViewPayload,
@@ -998,6 +999,8 @@ export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
   if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
   if ("relay_edit" in marker) return <EditBubble marker={marker} />;
   if ("future_task" in marker) return <FutureTaskDivider marker={marker} />;
+  // Before "reminder": a hand change carries the reminder's words too.
+  if ("reminder_change" in marker) return <ReminderChangedDivider marker={marker} />;
   return "reminder" in marker ? (
     <ReminderDivider marker={marker} />
   ) : (
@@ -1016,6 +1019,31 @@ export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactN
         </span>
         Reminder went off · {clock(marker.fire_at, Date.now())}
         {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+/** The hairline above the turn that told jerv the owner moved or stopped a reminder by hand
+ * (owner 2026-12-23: "a line to the chat (similar to plan task progression) that says it was
+ * modified or deleted"). The reminder's amber, as *Reminder went off*. */
+export function ReminderChangedDivider({ marker }: { marker: ReminderChanged }): ReactNode {
+  const what =
+    marker.reminder_change === "moved"
+      ? `You moved a reminder · to ${clock(marker.fire_at, Date.now())}`
+      : marker.left > 1
+        ? `You stopped a repeating reminder · ${marker.left} left`
+        : "You stopped a reminder";
+  const more = (marker.changes ?? 1) - 1;
+  return (
+    <div className="fb-plan-continue fb-reminder-off fb-reminder-changed">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-reminder-off-mark" aria-hidden="true">
+          <ClockIcon size={11} />
+        </span>
+        {what}
+        {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}
+        {more > 0 ? <span className="fb-reminder-off-msg"> · and {more} more</span> : null}
       </span>
     </div>
   );

@@ -10,7 +10,13 @@ import pytest
 
 from jbrain.agent import reminder_turns
 from jbrain.agent.live_turn import _LiveTurn
-from jbrain.agent.reminder_turns import ReminderRunner, notification, reminder_conversation
+from jbrain.agent.reminder_turns import (
+    OwnerChange,
+    ReminderRunner,
+    change_marker,
+    notification,
+    reminder_conversation,
+)
 from jbrain.agent.remindertools import Reminder, reminder_depth
 from jbrain.notify import Notification
 
@@ -368,3 +374,62 @@ def test_a_repeating_reminder_says_where_it_is_in_its_series() -> None:
     )
     assert "This is the last one." in last[-1].text
     assert "can't start another repeat" in last[-1].text
+
+
+async def test_the_owners_own_change_starts_a_turn_that_tells_jerv() -> None:
+    # Owner, 2026-12-23: a line in the chat that it was modified or deleted, then a turn
+    # that tells jerv what happened.
+    runner, bus, executor, _, transcript = _runner(Repo([]))
+    later = datetime(2026, 12, 19, 17, 30, tzinfo=UTC)
+    runner.owner_changed(OwnerChange("chat-1", "moved", "Check the oven", later))
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    seed = executor.calls[0]["conversation"][-1].text
+    assert "the owner just moved 'Check the oven' to Sat 17:30" in seed
+    assert "don't set it again" in seed
+    assert transcript.answers[0]["continuation"] == {
+        "reminder_change": "moved",
+        "reminder": "Check the oven",
+        "fire_at": later.isoformat(),
+        "left": 1,
+    }
+    # No phone ping: the owner did it, and the answer rides a reminder divider.
+    assert bus.notes == []
+    assert await runner.tick(now=NOW) == 0
+
+
+async def test_changes_made_while_the_chat_is_busy_wait_and_go_as_one_turn() -> None:
+    owner_turn = _LiveTurn(session_id="chat-1")
+    runner, _, executor, _, transcript = _runner(Repo([]), live_turns={"owner-run": owner_turn})
+    runner.owner_changed(OwnerChange("chat-1", "moved", "Oven", NOW))
+    runner.owner_changed(OwnerChange("chat-1", "stopped", "Starship update", NOW, left=8))
+    assert await runner.tick(now=NOW) == 0
+    assert executor.calls == []
+    owner_turn.done = True
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert len(executor.calls) == 1
+    seed = executor.calls[0]["conversation"][-1].text
+    assert "moved 'Oven'" in seed
+    assert "stopped 'Starship update' (it was due Sat 16:00, and the 7 after it" in seed
+    marker = transcript.answers[0]["continuation"]
+    assert marker["reminder_change"] == "stopped" and marker["left"] == 8
+    assert marker["changes"] == 2
+
+
+def test_the_change_marker_keeps_the_answer_off_the_phone() -> None:
+    from jbrain.notify.replies import TurnEnd, reply_notification
+
+    marker = change_marker([OwnerChange("chat-1", "stopped", "Oven", NOW)])
+    end = TurnEnd(
+        title="Dinner",
+        origin=None,
+        scopes=(),
+        owner_wrote=True,
+        answer="Noted, I won't check on the oven.",
+        answer_seq=4,
+        answered_at=NOW,
+        continuation=marker,
+        stop_reason="end_turn",
+    )
+    assert reply_notification("chat-1", end, now=NOW) is None

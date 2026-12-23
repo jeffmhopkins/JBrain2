@@ -40,6 +40,7 @@ from jbrain.agent.futuretasktools import (
     owner_words,
 )
 from jbrain.agent.kept_artifacts import can_keep
+from jbrain.agent.reminder_turns import OwnerChange, ReminderRunner
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import (
     AgentSessionInfo,
@@ -616,6 +617,13 @@ async def _reminder_ctx(request: Request, principal: Any, session_id: str) -> An
     return resolved[0]
 
 
+def _tell_jerv(request: Request, change: OwnerChange) -> None:
+    """Queue the turn that tells jerv what the owner just did by hand (`reminder_turns`)."""
+    runner = getattr(request.app.state, "reminder_runner", None)
+    if runner is not None:
+        cast(ReminderRunner, runner).owner_changed(change)
+
+
 def _reminder_key(reminder_id: str) -> str:
     try:
         return str(uuid.UUID(reminder_id))
@@ -661,6 +669,7 @@ async def snooze_reminder(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if moved is None:
         raise HTTPException(status_code=404, detail="no such reminder")
+    _tell_jerv(request, OwnerChange(session_id, "moved", moved.message, moved.fire_at))
     return ReminderOut.of(moved)
 
 
@@ -689,6 +698,7 @@ async def move_reminder(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if moved is None:
         raise HTTPException(status_code=404, detail="no such reminder")
+    _tell_jerv(request, OwnerChange(session_id, "moved", moved.message, moved.fire_at))
     return ReminderOut.of(moved)
 
 
@@ -700,8 +710,16 @@ async def cancel_reminder(
     _chat_key(session_id)
     key = _reminder_key(reminder_id)
     ctx = await _reminder_ctx(request, principal, session_id)
-    if not await _reminders(request).cancel(ctx, session_id, key):
+    repo = _reminders(request)
+    # Read first, for jerv's note: a stopped occurrence ends the rest of its series.
+    was = next((r for r in await repo.pending(ctx, session_id) if r.id == key), None)
+    if not await repo.cancel(ctx, session_id, key):
         raise HTTPException(status_code=404, detail="no such reminder")
+    if was is not None:
+        left = (was.repeat_count - was.repeat_index) if was.repeat_count else 1
+        _tell_jerv(
+            request, OwnerChange(session_id, "stopped", was.message, was.fire_at, max(1, left))
+        )
 
 
 # --- future tasks: the chat's cards and its Settings tab (FUTURE_TASKS_PLAN §6, §8) ---------
