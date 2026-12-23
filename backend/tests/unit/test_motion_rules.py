@@ -309,3 +309,49 @@ def test_the_verdict_names_its_own_hits_class_first() -> None:
     out = evaluate([cat, _person()], ZONES, ON, _at())
     assert out.outcome == "wake" and out.classes == ("person", "animal")
     assert out.detection is not None and out.detection.cls == "person"
+
+
+# --- what the microphone hears (DOOR_TALK_PLAN.md A2) ----------------------------------
+
+DOOR = Zone("z-door", "Front door", "watch", ((0, 50), (50, 50), (50, 100), (0, 100)),
+            WatchRule(classes=["person", "knock", "doorbell"], min_dwell_s=5))  # fmt: skip
+EVERYWHERE = Zone("z-all", "All", "ignore", ((0, 0), (100, 0), (100, 100), (0, 100)),
+                  IgnoreRule())  # fmt: skip
+
+
+def test_a_sound_matches_only_a_zone_that_names_it() -> None:
+    knock = Detection("knock", 0.25)
+    out = evaluate([knock], (PATH, DOOR), ON, _at())
+    assert (out.outcome, out.zone, out.classes) == ("wake", DOOR, ("knock",))
+    assert describe_hit(out.detection, out.zone) == "Knock at Front door"
+    # Speech, which no zone names: nothing to alert on, even with a box-less match open.
+    out = evaluate([Detection("speech", 0.9)], (PATH, DOOR), ON, _at())
+    assert (out.outcome, out.reason) == ("dropped", "class_not_watched")
+
+
+def test_no_ignore_zone_masks_a_sound() -> None:
+    out = evaluate([Detection("doorbell", 0.3)], (DOOR, EVERYWHERE), ON, _at())
+    assert (out.outcome, out.zone) == ("wake", DOOR)
+
+
+def test_a_sound_needs_no_dwell_and_no_picture_confidence() -> None:
+    # The door wants a person to stay 5 s; a knock is heard once. Its score (0.2) is far
+    # under the picture's floor (0.55 at the default sensitivity), and still counts.
+    assert ON.min_confidence > 0.2
+    out = evaluate([Detection("knock", 0.2)], (DOOR,), ON, _at())
+    assert out.outcome == "wake"
+    person = evaluate([_person(x=10, y=60)], (DOOR,), ON, _at())
+    assert (person.outcome, person.reason) == ("dropped", "too_short")
+
+
+def test_a_sound_is_dropped_when_the_camera_looks_elsewhere() -> None:
+    out = evaluate([Detection("knock", 0.9)], (DOOR,), ON, _at(at_watch_view=False))
+    assert (out.outcome, out.reason) == ("dropped", "off_watch_view")
+
+
+def test_a_zone_can_name_every_class() -> None:
+    every = ["person", "vehicle", "animal", "package", "motion", "knock", "doorbell", "speech"]
+    assert WatchRule(classes=every).classes == every  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        WatchRule(classes=["clap"])  # type: ignore[list-item]
+    assert DetectionSettings().listen is False

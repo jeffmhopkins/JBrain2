@@ -582,3 +582,27 @@ async def test_a_failed_unlink_is_retried_on_the_next_pass(
             )
         ).scalar_one()
     assert sha not in owed
+
+
+async def test_an_event_may_be_heard_and_nothing_else_new(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    owner = await _owner(maker)
+    events = MotionEventRepo(maker)
+    heard = await events.record(
+        owner,
+        NewEvent(
+            camera_id=_cam(),
+            camera_name="Front door",
+            source="sound",
+            outcome="wake",
+            classes=("knock",),
+            confidence=0.3,
+        ),
+    )
+    assert heard.source == "sound" and tuple(heard.classes) == ("knock",)
+    with pytest.raises(DBAPIError):
+        await events.record(
+            owner,
+            NewEvent(camera_id=_cam(), camera_name="x", source="radio", outcome="logged"),  # type: ignore[arg-type]
+        )
