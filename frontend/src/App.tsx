@@ -8,7 +8,6 @@ import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
-import { PresenceToast } from "./components/PresenceToast";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
@@ -1132,12 +1131,6 @@ export function App() {
           onRemoveAttachment={removeAttachmentFrom}
         />
       )}
-
-      {/* L7b: the app-open presence toast — the owner's own latest place, freshness-
-          honest (teal fresh / amber "last known"), self-dismissing. Keyed on the
-          principal so it raises once per app-open; "open" jumps to the Location
-          surface. Absent when there's no usable fix (the toast renders nothing). */}
-      <PresenceToast key={session.principal.principal_id} onOpen={() => openCard("location")} />
 
       {isOwner ? <CastFloat /> : null}
     </div>

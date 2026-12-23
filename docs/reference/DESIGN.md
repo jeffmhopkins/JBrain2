@@ -4484,21 +4484,13 @@ through. `LocationScreen` is now one screen, top to bottom:
 
 The phone pairs in Settings → Devices, so the screen mints no pairing codes.
 
-- **App-open presence toast (L7b — chosen Option C).** On app/chat open a small
-  **corner toast** rises bottom-anchored above the nav (the existing toast paradigm —
-  bottom-anchored, auto-dismiss, single action), showing the owner's OWN latest place.
-  It is **freshness-honest**: a fresh fix reads teal "Currently at <place>"; a stale
-  fix reads amber "Last known: <place> · N ago · may have moved", **never "here now"**.
-  It self-dismisses after a few seconds and carries one **"open"** action (jump to the
-  Locations surface); it is **absent entirely when there is no usable fix**. Names +
-  times only — no coordinate. This is a **distinct presence toast**, NOT the
-  connectivity status banner DESIGN reserves for sync state (it uses `role`/live-region
-  semantics via an `<output>` element). The toast reads `GET /api/locations/presence`
-  (owner + full-owner gated). The SAME presence read also reaches the assistant — but
-  as a **data-framed `UserMessage` prepended to the conversation** in
-  `api/agent.py::chat` (inside the agent's data/instruction boundary — ASSISTANT.md
-  non-negotiable #1), **not** the system prompt and **not** the toast — owner-gated (present
-  only for a location-scoped full-owner session), so a narrowed session gets neither.
+- **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
+  position' notification when I login, the location setting is enough"*). The L7b corner
+  toast that rose on app open with the owner's latest place is gone; the Location screen
+  carries that place and its freshness. The assistant still gets the owner's presence as a
+  data-framed `UserMessage` prepended to the conversation in `api/agent.py::chat` (inside
+  the agent's data/instruction boundary — ASSISTANT.md non-negotiable #1), owner-gated
+  (present only for a location-scoped full-owner session), so a narrowed session gets none.
 
 ### Phones tab (retired 2026-12-22)
 
