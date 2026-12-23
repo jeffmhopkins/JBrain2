@@ -8,9 +8,11 @@ the surface is turned back off. The secret is shown exactly once, at mint.
 """
 
 import base64
+import ipaddress
 import json
 from datetime import datetime
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -40,23 +42,51 @@ def build_debug_payload(server_base: str, key: str) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
+# Names only the home network (or one phone's tunnel) resolves. An origin on one of these
+# means the owner minted from the app or the LAN PWA, and a token carrying it points the
+# assistant at a host it can never reach.
+_PRIVATE_SUFFIXES = (".home.arpa", ".local", ".lan", ".internal", ".localdomain", ".localhost")
+
+NO_PUBLIC_ADDRESS = (
+    "This box has no public address set, so a token made here would point Claude at an "
+    "address only your phone can reach. Set the public address in Settings → Devices, "
+    "then make the token again."
+)
+
+
+def _reachable(origin: str) -> bool:
+    host = (urlsplit(origin).hostname or "").lower()
+    if not host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return address.is_global
+
+
 async def _public_base(request: Request, settings: Settings) -> str:
     """The base URL to embed in the payload, for the EXTERNAL clients that use it
     (an assistant over the internet) — the LAN-only console ignores it and calls
-    same-origin. Prefer the explicit public host so a token minted from the LAN PWA
-    still points off-box clients at the public tunnel; then dashboard_url; else fall
-    back to the origin the owner's browser actually hit."""
+    same-origin. Prefer the explicit public host so a token minted from the app or
+    the LAN PWA still points off-box clients at the public tunnel; then dashboard_url,
+    then the installer's public domain; else the origin the owner's browser hit, but
+    only when an off-box client could reach it. Raises 422 when none of them can."""
     configured = await public_base.for_request(request, settings)
     if configured:
         return configured
     if settings.dashboard_url:
         return settings.dashboard_url.rstrip("/")
+    domain = settings.public_domain.strip().rstrip("/")
     origin = request.headers.get("origin")
-    if origin:
-        return origin.rstrip("/")
-    host = request.headers.get("host", request.url.netloc)
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-    return f"{proto}://{host}".rstrip("/")
+    if not origin:
+        host = request.headers.get("host", request.url.netloc)
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        origin = f"{proto}://{host}"
+    for candidate in (f"https://{domain}" if domain else "", origin.rstrip("/")):
+        if candidate and _reachable(candidate):
+            return candidate
+    raise HTTPException(status_code=422, detail=NO_PUBLIC_ADDRESS)
 
 
 class MintRequest(BaseModel):
@@ -93,8 +123,10 @@ async def mint_token(
 ) -> MintOut:
     if not settings.debug_access_enabled:
         raise HTTPException(status_code=409, detail="debug access is not enabled")
+    # Resolved before minting, so a refusal leaves no orphan token behind.
+    base = await _public_base(request, settings)
     key, record = await service.mint_capability(repo, body.label, body.ttl_hours)
-    payload = build_debug_payload(await _public_base(request, settings), key)
+    payload = build_debug_payload(base, key)
     return MintOut(id=record.id, label=record.label, expires_at=record.expires_at, payload=payload)
 
 
