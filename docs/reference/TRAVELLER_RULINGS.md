@@ -1,6 +1,8 @@
 # Traveller rulings: where the code reads the book a particular way
 
-> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit; re-checked against the page images the same day (range band edges, care-bill rounding, JoaT on armor's skill penalty, Industrial's atmospheres, docking's difficulty, the capital-ship line, a good's codes by name)
+> **Status:** Living · **Last verified:** 2026-12-13
+>
+> First written from the 2026-12-12 rulebook audit; re-checked against the page images the same day (range band edges, care-bill rounding, JoaT on armor's skill penalty, Industrial's atmospheres, docking's difficulty, the capital-ship line, a good's codes by name)
 
 The 2026-12-12 audit checked every Traveller mechanic against the *Core Rulebook* (2020
 printing, errata applied). Where the book contradicts itself, leaves a gap, or where the

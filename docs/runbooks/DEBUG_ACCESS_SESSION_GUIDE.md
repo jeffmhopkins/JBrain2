@@ -1,6 +1,8 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-23 — the PWA step names the page as it now reads (**Settings → Access**, **Mint**); earlier (2026-12-22): the `/disk` breakdown no longer lists the retired `whisper-models` (`../plans/PARAKEET_STT_PLAN.md` R1); earlier: the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
+> **Status:** Living · **Last verified:** 2026-12-23
+>
+> Changes up to 2026-12-23 are logged in `../archive/changelogs/DEBUG_ACCESS_SESSION_GUIDE.md`; later ones are in git.
 
 This is the **assistant-facing** runbook for the owner debug console. For the
 design, the auth model, and the security trade-offs, read `docs/runbooks/DEBUG_ACCESS.md`
