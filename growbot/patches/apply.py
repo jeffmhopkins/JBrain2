@@ -5975,10 +5975,65 @@ PATCHES += [
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5-explore-short\"",
-        "clock-tools2-quiet-since-travel-follow5-explore-short-look2\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2-read\"",
         1,
     ),
 ]
+
+# Dave reads a book aloud (owner, 2026-12-22), growbot-read.js: a `read` reply field turns
+# reading mode on (a person's turn only) or off; while it is on the file takes a sharp picture
+# between his thoughts, asks the brain which complete sentences come next after the ones already
+# read, and says them in order. "Stop reading" is caught as the words land, before any thought;
+# his own idle beats hold while he reads; what he read is put in front of him for a day after.
+READ_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        '<script src="/growbot-map.js"></script>',
+        '<script src="/growbot-map.js"></script><script src="/growbot-read.js"></script>',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){}",
+        "try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){}"
+        " try{ if(window.gbRead&&window.gbRead.heard(txt)) return; }catch(_rd){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(typeof _autoRec==='object'&&_autoRec.pending)return;\n",
+        "  if(typeof _autoRec==='object'&&_autoRec.pending)return;\n"
+        "  if(window.gbRead&&window.gbRead.holds(kind,extra)) return;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(window.gbPano&&window.gbPano.reply) window.gbPano.reply(o,_mgen,_gbIssT);",
+        "if(window.gbPano&&window.gbPano.reply) window.gbPano.reply(o,_mgen,_gbIssT);"
+        " if(window.gbRead) window.gbRead.reply(o,kind,extra);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");',
+        'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");'
+        " if(window.gbRead) _gbLive+=window.gbRead.live(!!_hreqAtIssue);",
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        "    '\"where\":\"OMIT almost always.",
+        "    '\"read\":\"OMIT almost always. true when your person asks you to read a book, a page"
+        " or a story aloud: you go into reading mode, where your reading eye takes a picture of the"
+        " page every few seconds by itself and reads each new sentence aloud in order, page after"
+        " page, until they say stop reading. false when they ask you to stop reading. say only a"
+        " short line that you are starting (ask them to hold the page up to your eye); never read"
+        " the page in say yourself\",' +\n"
+        "    '\"where\":\"OMIT almost always.",
+        1,
+    ),
+]
+PATCHES += READ_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
@@ -6145,6 +6200,7 @@ OWN_SCRIPTS = (
     "growbot-eyes.js",
     "growbot-talklog.js",
     "growbot-map.js",
+    "growbot-read.js",
     "growbot-pano.js",
     "growbot-looks.js",
     "growbot-vision.js",
@@ -6192,6 +6248,7 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
     shutil.copyfile(HERE / "growbot-eyes.js", site / "growbot-eyes.js")
     shutil.copyfile(HERE / "growbot-talklog.js", site / "growbot-talklog.js")
     shutil.copyfile(HERE / "growbot-map.js", site / "growbot-map.js")
+    shutil.copyfile(HERE / "growbot-read.js", site / "growbot-read.js")
     shutil.copyfile(HERE / "growbot-pano.js", site / "growbot-pano.js")
     shutil.copyfile(HERE / "growbot-looks.js", site / "growbot-looks.js")
     shutil.copyfile(HERE / "growbot-vision.js", site / "growbot-vision.js")
