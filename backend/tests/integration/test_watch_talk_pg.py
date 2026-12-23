@@ -41,8 +41,8 @@ async def _say(maker: async_sessionmaker, owner: SessionContext, sid: str, *turn
         for i, said in enumerate(turns):
             await s.execute(
                 text(
-                    "INSERT INTO app.agent_turns (session_id, role, content)"
-                    " VALUES (CAST(:sid AS uuid), :role, :said)"
+                    "INSERT INTO app.agent_turns (id, session_id, role, content)"
+                    " VALUES (gen_random_uuid(), CAST(:sid AS uuid), :role, :said)"
                 ),
                 {"sid": sid, "role": "user" if i % 2 == 0 else "assistant", "said": said},
             )
