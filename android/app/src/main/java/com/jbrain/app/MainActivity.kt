@@ -448,14 +448,24 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
     }
 
-    override fun save(name: String, type: String) =
-        if (Updater.isApp(name, type)) updater.open() else Downloads(this).open(name, type)
-
-    override fun saved(ok: Boolean, name: String) {
-        // Android's installer speaks for itself from here.
-        if (ok && name == "jbrain.apk") return
-        toast(if (ok) R.string.saved else R.string.save_failed)
+    override fun save(name: String, type: String, keep: Keep) = when {
+        keep != Keep.DOWNLOADS -> Pictures.open(this, name, type, keep)
+        Updater.isApp(name, type) -> updater.open()
+        else -> Downloads(this).open(name, type)
     }
+
+    override fun saved(ok: Boolean, name: String, keep: Keep) {
+        when {
+            // Android's installer, clipboard and share sheet speak for themselves.
+            ok && (keep != Keep.DOWNLOADS || name == "jbrain.apk") -> return
+            ok -> toast(R.string.saved)
+            keep == Keep.CLIPBOARD -> toast(R.string.picture_copy_failed)
+            keep == Keep.SHARE -> toast(R.string.picture_share_failed)
+            else -> toast(R.string.save_failed)
+        }
+    }
+
+    override fun pictureMenu(url: String, done: (Keep) -> Unit) = Pictures.menu(this, done)
 
     private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
