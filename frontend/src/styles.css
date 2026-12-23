@@ -15117,7 +15117,9 @@ button.small {
   --mode: var(--steel);
   --mode-tint: var(--steel-tint);
 }
-.fb-shell .seg-n {
+/* A count in a tab bar segment (Chats' Today 2, GrowBot's Personas 2): the one count badge
+   every .seg-row uses. */
+.seg-n {
   font-size: calc(11px * var(--font-scale));
   color: var(--text-3);
   background: var(--surface-2);
@@ -15126,7 +15128,7 @@ button.small {
   min-width: calc(18px * var(--font-scale));
   text-align: center;
 }
-.fb-shell .seg-on .seg-n {
+.seg-on .seg-n {
   background: var(--steel-tint);
   color: var(--steel);
 }
