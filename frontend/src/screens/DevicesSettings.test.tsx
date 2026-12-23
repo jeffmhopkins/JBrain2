@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CastTv, type OwnerDevice, api } from "../api/client";
 import { publicOrigin, setPublicOrigin } from "../publicOrigin";
-import { DevicesSettings, POLL_MS, TestNotification, seenText } from "./DevicesSettings";
+import {
+  DevicesSettings,
+  GETTING_MS,
+  POLL_MS,
+  TestNotification,
+  seenText,
+} from "./DevicesSettings";
 
 // What has to hold: a waiting phone is a banner whose two buttons confirm or revoke it, the
 // add-a-phone card counts down and shows the box's 409, a phone renames and revokes in two
@@ -488,6 +494,52 @@ describe("the Android app", () => {
     inApp(7);
     render(<DevicesSettings />);
     expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
+  });
+
+  it("says at once that an update is coming, and fetches it only once", async () => {
+    inApp(6);
+    fakeBox({ app: { version: 7, size: 30_000_000 } });
+    render(<DevicesSettings />);
+    const link = await screen.findByRole("link", { name: "Update this app" });
+    // Whether the page let each tap's download go; jsdom itself can't follow it.
+    const went: boolean[] = [];
+    const seen = (e: Event) => {
+      went.push(!e.defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener("click", seen);
+    try {
+      fireEvent.click(link);
+      expect(link).toHaveTextContent("Downloading…");
+      expect(link.parentElement).toHaveTextContent("the installer opens when it's done");
+      fireEvent.click(link);
+      expect(went).toEqual([true, false]);
+      expect(link).toHaveAccessibleName("Downloading the update");
+    } finally {
+      document.removeEventListener("click", seen);
+    }
+  });
+
+  it("offers the update again a while after a tap, which may have failed", async () => {
+    inApp(6);
+    fakeBox({ app: { version: 7, size: 30_000_000 } });
+    render(<DevicesSettings />);
+    const link = await screen.findByRole("link", { name: "Update this app" });
+    vi.useFakeTimers();
+    const seen = (e: Event) => e.preventDefault();
+    document.addEventListener("click", seen);
+    try {
+      fireEvent.click(link);
+      expect(link).toHaveTextContent("Downloading…");
+      act(() => {
+        vi.advanceTimersByTime(GETTING_MS);
+      });
+      expect(link).toHaveTextContent("Update");
+      expect(link).toHaveAccessibleName("Update this app");
+    } finally {
+      document.removeEventListener("click", seen);
+      vi.useRealTimers();
+    }
   });
 
   it("opens the watch test from inside the app only", async () => {
