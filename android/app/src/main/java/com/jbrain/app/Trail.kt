@@ -58,11 +58,11 @@ class Trail(
      * has it. True when nothing is left. */
     fun ship(appVersion: Long, call: (method: String, path: String, body: String?) -> Http.Answer): Boolean {
         repeat(BATCHES) {
-            val batch = synchronized(lock) { lines.peek(BATCH) }
+            val (batch, told) = synchronized(lock) { lines.peek(BATCH) to lost }
             if (batch.isEmpty()) return true
             val body = JSONObject()
                 .put("app_version", appVersion)
-                .put("lost", lost)
+                .put("lost", told)
                 .put("lines", JSONArray(batch.mapNotNull { runCatching { JSONObject(it) }.getOrNull() }))
                 .toString()
             val answer = try {
@@ -70,13 +70,16 @@ class Trail(
             } catch (_: Exception) {
                 return false
             }
-            when (answer.status) {
-                204, 200 -> lost = 0
-                // A batch the box will never take would wedge every line behind it.
-                413, 422 -> Unit
-                else -> return false
+            synchronized(lock) {
+                when (answer.status) {
+                    204, 200 -> lost = (lost - told).coerceAtLeast(0)
+                    // A batch the box will never take would wedge every line behind it; its loss is told next.
+                    413, 422 -> lost += batch.size
+                    else -> return false
+                }
+                // The cap may have trimmed the front while the batch was on its way: drop only what was sent.
+                lines.drop(sent(lines.peek(batch.size), batch))
             }
-            synchronized(lock) { lines.drop(batch.size) }
             if (batch.size < BATCH) return true
         }
         return synchronized(lock) { lines.size() == 0 }
@@ -90,13 +93,22 @@ class Trail(
         const val MAX_KEY = 40
         const val MAX_TEXT = 200
 
+        /** How many lines at the front of [front] were in [batch], which a trim may have cut into.
+         * Each line is unique (its seq and time), so membership is enough. */
+        internal fun sent(front: List<String>, batch: List<String>): Int {
+            val sent = batch.toSet()
+            return front.takeWhile { it in sent }.size
+        }
+
+        private val HOST = Regex("""\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b""")
         private val LINK = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://\S+""")
         private val TOKEN = Regex("""[A-Za-z0-9_\-+/=%]{24,}""")
 
-        /** A link can carry a secret in its path or query, and a long unbroken run of letters
-         * and digits is far likelier a token than anything a reader needs. */
+        /** A link can carry a secret in its path or query, a long unbroken run of letters and
+         * digits is far likelier a token than anything a reader needs, and a host name says where
+         * the box is reached from outside. An address stays: on the home network it is the clue. */
         fun scrub(text: String): String =
-            TOKEN.replace(LINK.replace(text, "<link>"), "<token>").take(MAX_TEXT)
+            HOST.replace(TOKEN.replace(LINK.replace(text, "<link>"), "<token>"), "<host>").take(MAX_TEXT)
 
         private fun plain(v: Any?): Any = when (v) {
             null -> JSONObject.NULL
@@ -133,9 +145,11 @@ class Trail(
             if (!due.compareAndSet(false, true)) return
             work.execute {
                 due.set(false)
-                val app = context as App
-                if (!app.pairing.confirmed) return@execute
-                runCatching { trail.ship(BuildConfig.VERSION_CODE.toLong(), app.ownerSite::call) }
+                // Before the first unlock the pairing can't be read; nothing here may end the app.
+                runCatching {
+                    val app = context as App
+                    if (app.pairing.confirmed) trail.ship(BuildConfig.VERSION_CODE.toLong(), app.ownerSite::call)
+                }
             }
         }
     }

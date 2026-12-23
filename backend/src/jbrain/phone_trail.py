@@ -27,12 +27,14 @@ MAX_TEXT = 200
 
 _LINK = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
 _TOKEN = re.compile(r"[A-Za-z0-9_\-+/=%]{24,}")
+_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
 
 
 def scrub(text: str) -> str:
-    """A link can carry a secret in its path or query, and a long unbroken run of letters and
-    digits is far likelier a token than anything a reader needs."""
-    return _TOKEN.sub("<token>", _LINK.sub("<link>", text))[:MAX_TEXT]
+    """A link can carry a secret in its path or query, a long unbroken run of letters and
+    digits is far likelier a token than anything a reader needs, and a host name says where
+    the box is reached from outside. An address stays: on the home network it is the clue."""
+    return _HOST.sub("<host>", _TOKEN.sub("<token>", _LINK.sub("<link>", text)))[:MAX_TEXT]
 
 
 def _plain(value: Any) -> str | int | float | bool | None:
@@ -96,7 +98,7 @@ class PhoneTrail:
                     event=line["event"],
                     seq=line.get("seq"),
                     app_version=app_version,
-                    fields={k: _plain(v) for k, v in (line.get("fields") or {}).items()},
+                    fields={scrub(k): _plain(v) for k, v in (line.get("fields") or {}).items()},
                 )
             )
 
@@ -109,6 +111,8 @@ class PhoneTrail:
         limit: int = 500,
     ) -> list[TrailLine]:
         """The newest `limit` matching lines, oldest first, by when the phone wrote them."""
+        if since is not None and since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
         picked = [
             line
             for d, kept in self._lines.items()

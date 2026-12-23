@@ -124,10 +124,13 @@ class NotifyService : Service() {
             if (heard) refusals = 0
             // A box that answers and then hangs up at once is not a line that held.
             if (heard && SystemClock.elapsedRealtime() - began > HELD_MS) backoff.reset()
-            val wait = backoff.next()
-            trail.note("notify.wait", "ms" to wait, "kicked" to kicked)
             synchronized(lock) {
-                if (running && !kicked) lock.wait(wait)
+                if (running && !kicked) {
+                    // Only a wait that happens grows the backoff: a kick must not push it up.
+                    val wait = backoff.next()
+                    trail.note("notify.wait", "ms" to wait)
+                    lock.wait(wait)
+                }
                 kicked = false
             }
         }

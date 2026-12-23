@@ -8,7 +8,7 @@ trail is most wanted exactly when the phone's session mint is what fails.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -26,7 +26,8 @@ MAX_LINES = 200
 MAX_FIELDS = 16
 MAX_BODY_BYTES = 256 * 1024
 
-Scalar = str | int | float | bool | None
+# A NaN or an infinity would be stored, then break every read: the answer is JSON.
+Scalar = str | int | Annotated[float, Field(allow_inf_nan=False)] | bool | None
 
 
 class LineIn(BaseModel):

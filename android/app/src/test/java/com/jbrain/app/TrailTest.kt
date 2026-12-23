@@ -59,6 +59,7 @@ class TrailTest {
     fun scrubKeepsWhatAReaderNeeds() {
         assertEquals("stream answered 502", Trail.scrub("stream answered 502"))
         assertEquals("192.168.1.20:8443 timed out", Trail.scrub("192.168.1.20:8443 timed out"))
+        assertEquals("Unable to resolve host \"<host>\"", Trail.scrub("Unable to resolve host \"box.example.org\""))
         assertEquals(Trail.MAX_TEXT, Trail.scrub("ab ".repeat(500)).length)
     }
 
@@ -95,6 +96,7 @@ class TrailTest {
         trail.note("b")
         assertTrue(trail.ship(1, box::call))
         assertEquals("b", box.bodies.last().getJSONArray("lines").getJSONObject(0).getString("event"))
+        assertEquals(1, box.bodies.last().getInt("lost"))
     }
 
     @Test
@@ -123,6 +125,29 @@ class TrailTest {
         trail.note("next")
         trail.ship(1, box::call)
         assertEquals(0, box.bodies.last().getInt("lost"))
+    }
+
+    @Test
+    fun aTrimWhileABatchIsOnItsWayDropsOnlyWhatWasSent() {
+        lateinit var trail: Trail
+        trail = Trail(FileLines(tempFile(), capacity = 10))
+        repeat(10) { trail.note("old$it") }
+        var sent = emptyList<String>()
+        val ok = trail.ship(1) { _, _, body ->
+            sent = JSONObject(body!!).getJSONArray("lines").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("event") } }
+            // Over the cap mid-send: the two oldest are trimmed, so the front is no longer the batch.
+            trail.note("new")
+            Http.Answer(204, "")
+        }
+        assertTrue(ok)
+        assertEquals(10, sent.size)
+        val box = Box()
+        trail.ship(1, box::call)
+        val left = box.bodies.single().getJSONArray("lines")
+        assertEquals("new", left.getJSONObject(0).getString("event"))
+        assertEquals(1, left.length())
+        // The two trimmed had been sent, but the box can't know; the count says so.
+        assertEquals(2, box.bodies.single().getInt("lost"))
     }
 
     @Test

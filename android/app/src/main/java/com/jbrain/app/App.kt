@@ -74,12 +74,14 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         // A new process: a gap before this line is the system having ended the app.
-        Trail.of(this).note(
-            "app.start",
-            "version" to BuildConfig.VERSION_CODE,
-            "android" to Build.VERSION.SDK_INT,
-            "unlocked" to getSystemService(UserManager::class.java).isUserUnlocked,
-        )
+        runCatching {
+            Trail.of(this).note(
+                "app.start",
+                "version" to BuildConfig.VERSION_CODE,
+                "android" to Build.VERSION.SDK_INT,
+                "unlocked" to getSystemService(UserManager::class.java).isUserUnlocked,
+            )
+        }
         // Opening the app starts tracking, or picks it up after the owner turned it back on: a
         // foreground service may start while an activity is showing, and not from the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

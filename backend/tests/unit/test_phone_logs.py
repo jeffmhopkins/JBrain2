@@ -136,6 +136,13 @@ def test_a_line_out_of_shape_refuses_the_batch(client: TestClient, line: dict[st
     assert _trail(client).read() == []
 
 
+@pytest.mark.parametrize("number", [b"NaN", b"1e999"])
+def test_a_number_json_cannot_carry_is_refused(client: TestClient, number: bytes) -> None:
+    raw = b'{"lines": [{"at": 1, "event": "e", "fields": {"x": ' + number + b"}}]}"
+    headers = {**_site(PHONE), "content-type": "application/json"}
+    assert client.post("/api/app/logs", content=raw, headers=headers).status_code == 422
+
+
 def test_a_batch_is_bounded(client: TestClient) -> None:
     many = {"lines": [_line() for _ in range(201)]}
     assert client.post("/api/app/logs", json=many, headers=_site(PHONE)).status_code == 422
@@ -169,6 +176,9 @@ def test_the_debug_read_filters_and_needs_a_token(client: TestClient, auth: Fake
     since = (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
     got = client.get("/api/debug/phone-logs", params={"since": since}, headers=bearer).json()
     assert [ln["event"] for ln in got["lines"]] == ["notify.cut", "alarms.sync"]
+    naive = (datetime.now(UTC) - timedelta(seconds=30)).replace(tzinfo=None).isoformat()
+    got = client.get("/api/debug/phone-logs", params={"since": naive}, headers=bearer).json()
+    assert [ln["event"] for ln in got["lines"]] == ["notify.cut", "alarms.sync"]
     got = client.get("/api/debug/phone-logs", params={"limit": 1}, headers=bearer).json()
     assert [ln["event"] for ln in got["lines"]] == ["alarms.sync"]
 
@@ -188,4 +198,5 @@ def test_the_trail_keeps_the_newest_lines_of_each_phone() -> None:
 def test_scrub_leaves_plain_words_alone() -> None:
     assert scrub("stream answered 502") == "stream answered 502"
     assert scrub("192.168.1.20:8443 timed out") == "192.168.1.20:8443 timed out"
+    assert scrub('Unable to resolve host "box.example.org"') == 'Unable to resolve host "<host>"'
     assert len(scrub("a b " * 200)) == 200

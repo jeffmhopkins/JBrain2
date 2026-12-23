@@ -11,7 +11,7 @@ import com.jbrain.app.Trail
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in STARTS) return
-        Trail.of(context).note("app.boot", "action" to intent.action?.substringAfterLast('.'))
+        runCatching { Trail.of(context).note("app.boot", "action" to intent.action?.substringAfterLast('.')) }
         runCatching { NotifyService.start(context, intent.action.orEmpty().substringAfterLast('.').lowercase()) }
         runCatching { LocationService.start(context, fromForeground = false) }
     }
