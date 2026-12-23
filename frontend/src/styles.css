@@ -30702,7 +30702,8 @@ button.task-band:active {
   justify-content: flex-end;
   overflow: hidden;
   white-space: nowrap;
-  font-size: var(--fs-micro);
+  /* Read while it moves, so a size up from the card's micro numbers. */
+  font-size: var(--fs-secondary);
   color: var(--text-2);
   margin-top: 2px;
   mask-image: linear-gradient(to right, transparent, #000 2.5em);
@@ -30738,7 +30739,8 @@ button.task-band:active {
   height: calc(var(--vc-lines, 4) * var(--vc-lh));
 }
 
-.vc-live > span::after,
+/* The one-line view's glide is its sign of life; a caret riding the end of a line that
+   slides in from the right edge would mostly be out of sight. */
 .vc-live-lines > span::after {
   content: "";
   display: inline-block;
@@ -30757,7 +30759,6 @@ button.task-band:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vc-live > span::after,
   .vc-live-lines > span::after {
     animation: none;
   }
@@ -44040,7 +44041,34 @@ span.cm-link {
   margin: 6px 0;
   font-size: var(--fs-body);
   line-height: 1.5;
-  white-space: pre-line;
+}
+
+.vtp-said > :first-child {
+  margin-top: 0;
+}
+
+.vtp-said > :last-child {
+  margin-bottom: 0;
+}
+
+/* Thinking still being written: its newest four lines, in the trace's own voice. */
+.vtp-think-live {
+  display: block;
+}
+
+.vtp-think-live .vc-live-lines {
+  color: inherit;
+  margin-top: 0;
+}
+
+/* The peek's own heading over its calls. Not the page's sticky section head: inside the
+   sheet that pinned over the calls it heads, on a background of the wrong shade. */
+.vtp-head {
+  margin: 18px 2px 8px;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
 .vtp-tool {

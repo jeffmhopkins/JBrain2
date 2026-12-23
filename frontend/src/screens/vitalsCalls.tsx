@@ -2,7 +2,15 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type CallTrace,
@@ -154,7 +162,17 @@ export function addedSince(prev: string, next: string): number {
  *  `lines`, it wraps like a chat reply and shows only its last few lines, new ones riding
  *  in at the bottom and pushing the old up, so the call's own page can be read (owner,
  *  2026-12-18: "four lines … like a normal chat reply"). */
-export function LiveLine({ text, lines }: { text: string; lines?: number }) {
+export function LiveLine({
+  text,
+  lines,
+  spreadMs = READ_SPREAD_MS,
+}: {
+  text: string;
+  lines?: number;
+  /** How long one arrival's new words ripple in over: a read's whole wait by default, the
+   *  chat's own spread for text that streams word by word. */
+  spreadMs?: number;
+}) {
   // The list's single line flattens every break; the wrapped view keeps paragraph breaks
   // but not runs of blank lines, which would spend the few lines it has on nothing.
   const flat =
@@ -167,9 +185,11 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
   // The server keeps only the newest stretch, so the fade counts what has been written, not
   // the stretch's length. The line mounts whole: only writing read while it is on screen fades.
   const written = useRef(0);
+  const added = useRef(0);
   const last = useRef(flat);
   if (flat !== last.current) {
-    written.current += addedSince(last.current, flat);
+    added.current = addedSince(last.current, flat);
+    written.current += added.current;
     last.current = flat;
   }
   const box = useRef<HTMLSpanElement>(null);
@@ -178,11 +198,12 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
   const lineBox = useRef<HTMLDivElement>(null);
   const noRunway = useRef<HTMLElement | null>(null);
   useFootFollow(lineBox, noRunway, lines !== undefined, flat);
-  useStreamFade(box, true, flat, {
+  useStreamFade(box, lines !== undefined, flat, {
     total: written.current,
     fadeExisting: false,
-    spreadMs: READ_SPREAD_MS,
+    spreadMs,
   });
+  useGlide(box, lines === undefined, flat, added);
   if (lines !== undefined) {
     return (
       <div
@@ -200,6 +221,55 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
       <span ref={box}>{flat}</span>
     </span>
   );
+}
+
+/** How long a read's new words take to slide in: the server narrates every two seconds, so
+ *  at a steady writing speed one glide ends as the next read lands and the line never stops. */
+const GLIDE_MS = 2000;
+
+/** The x offset a computed `transform` holds: `matrix(a, b, c, d, x, y)`, or none. */
+function translateXOf(transform: string): number {
+  const parts = /^matrix\(([^)]*)\)$/.exec(transform)?.[1]?.split(",");
+  const x = Number(parts?.[4]);
+  return Number.isFinite(x) ? x : 0;
+}
+
+/** The one-line view slides along like a ticker: a read's new words enter from the right
+ *  edge and the line glides left at a steady pace, instead of jumping a read's width at once
+ *  and fading words in place, which the owner found hard to read (2026-12-23). A glide still
+ *  running when the next read lands carries on from where it is. */
+function useGlide(
+  ref: RefObject<HTMLSpanElement | null>,
+  on: boolean,
+  text: string,
+  added: RefObject<number>,
+): void {
+  const run = useRef<Animation | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` marks each read; the DOM is read, not it
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const chars = added.current ?? 0;
+    if (!on || el === null || chars <= 0 || typeof el.animate !== "function") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const node = el.firstChild;
+    if (!(node instanceof Text)) return;
+    const range = document.createRange();
+    range.setStart(node, Math.max(0, node.length - chars));
+    range.setEnd(node, node.length);
+    const width = range.getBoundingClientRect().width;
+    if (width <= 0) return;
+    // Where the glide in flight has the line now, so this one starts from there.
+    const now = translateXOf(getComputedStyle(el).transform);
+    run.current?.cancel();
+    // More than a box of new words: the oldest of them were never going to be read.
+    const box = el.parentElement?.clientWidth ?? width;
+    const from = Math.min(now + width, box);
+    run.current = el.animate(
+      [{ transform: `translateX(${from}px)` }, { transform: "translateX(0)" }],
+      { duration: GLIDE_MS, easing: "linear" },
+    );
+  }, [on, text]);
+  useEffect(() => () => run.current?.cancel(), []);
 }
 
 /** The first lines of what a turn was asked, so a card says what it is about at a glance
