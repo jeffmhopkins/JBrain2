@@ -10,7 +10,7 @@ export interface Stay {
   kind: "stay";
   start: number;
   end: number;
-  /** The saved place, else the street address, else null until one is known. */
+  /** The saved place, else the nearby town (or street, from the geocoder), else null until one is known. */
   name: string | null;
   lat: number;
   lon: number;
@@ -23,6 +23,8 @@ export interface Trip {
   end: number;
   distanceM: number;
   maxSpeedMps: number | null;
+  /** The box had no fixes between the two stops: the route and its mode are unknown. */
+  gap?: boolean;
 }
 
 export type Visit = Stay | Trip;
@@ -94,6 +96,7 @@ export function fromApi(rows: LocationVisit[]): Visit[] {
           end: ms(v.ended_at),
           distanceM: v.distance_m,
           maxSpeedMps: v.max_speed_mps,
+          ...(v.gap ? { gap: true } : {}),
         },
   );
 }
@@ -194,6 +197,7 @@ export function computeVisits(fixes: LocationFix[], places: PlaceGeofence[]): Vi
 
 // Faster than a brisk walk on average, or a top speed no one walks at: a drive.
 export function isDrive(t: Trip): boolean {
+  if (t.gap) return false;
   const avg = t.end > t.start ? t.distanceM / ((t.end - t.start) / 1000) : 0;
   return avg > 3 || (t.maxSpeedMps ?? 0) > 7;
 }

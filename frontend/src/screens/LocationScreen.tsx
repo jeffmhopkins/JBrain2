@@ -637,7 +637,9 @@ function VisitRow({
           <i />
         </span>
         <span className="lr-vtext">
-          {isDrive(v) ? "Drive" : "Walk"} · {miles(v.distanceM)} · {duration(v.end - v.start)}
+          {v.gap
+            ? `No signal · ${duration(v.end - v.start)}`
+            : `${isDrive(v) ? "Drive" : "Walk"} · ${miles(v.distanceM)} · ${duration(v.end - v.start)}`}
         </span>
       </button>
     );
@@ -1079,7 +1081,7 @@ function whereAt(visits: Visit[], fixes: LocationFix[], t: number): string {
     [...visits].reverse().find((x) => x.end <= t && t - x.end < NO_SIGNAL_MS) ??
     null;
   if (v?.kind === "stay") return stayName(v);
-  if (v?.kind === "trip") return isDrive(v) ? "Driving" : "Walking";
+  if (v?.kind === "trip") return v.gap ? "No signal" : isDrive(v) ? "Driving" : "Walking";
   const near = fixes.some((f) => Math.abs(new Date(f.captured_at).getTime() - t) < NO_SIGNAL_MS);
   return near ? "Moving" : "No signal";
 }

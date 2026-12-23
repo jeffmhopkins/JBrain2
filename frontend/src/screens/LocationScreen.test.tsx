@@ -150,7 +150,7 @@ describe("LocationScreen, day", () => {
     expect(lastMap()).toMatchObject({ mode: "trail" });
   });
 
-  it("uses the box's visits when it has them, with addresses for unnamed stops", async () => {
+  it("uses the box's visits when it has them, naming an unplaced stop by the town near it", async () => {
     const d = deps({
       listVisits: vi.fn(async () => [
         {
@@ -168,6 +168,27 @@ describe("LocationScreen, day", () => {
     render(<LocationScreen deps={d} />);
     expect(await screen.findByText("W Pine St")).toBeInTheDocument();
     expect(screen.queryByText("Home")).toBeNull();
+  });
+
+  it("shows a trip with no fixes as no signal, not a drive", async () => {
+    const d = deps({
+      listVisits: vi.fn(async () => [
+        {
+          kind: "trip" as const,
+          started_at: new Date(T0 + 600 * MIN).toISOString(),
+          ended_at: new Date(T0 + 660 * MIN).toISOString(),
+          distance_m: 40_000,
+          max_speed_mps: null,
+          gap: true,
+        },
+      ]),
+    });
+    render(<LocationScreen deps={d} />);
+    expect(await screen.findByText("No signal · 1 h")).toBeInTheDocument();
+    expect(screen.queryByText(/^Drive/)).toBeNull();
+    const slider = screen.getByRole("slider", { name: "Time of day" });
+    fireEvent.change(slider, { target: { value: String(T0 + 630 * MIN) } });
+    expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/No signal$/));
   });
 
   it("names an unnamed stop from the box's geocoder", async () => {

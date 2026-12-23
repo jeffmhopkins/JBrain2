@@ -160,7 +160,7 @@ describe("summarize", () => {
 });
 
 describe("fromApi", () => {
-  it("names a stay by its saved place, else its street address", () => {
+  it("names a stay by its saved place, else the town near it", () => {
     const v = fromApi([
       {
         kind: "stay",
@@ -184,6 +184,27 @@ describe("fromApi", () => {
     expect(v[1]?.kind === "trip" && v[1].distanceM).toBe(4000);
     expect(visitAt(v, new Date("2026-12-22T11:10:00Z").getTime())?.kind).toBe("trip");
     expect(colorSlots(v).get("W Pine St")).toBe(0);
+  });
+});
+
+describe("a gap trip", () => {
+  it("counts as a trip but never as miles driven", () => {
+    const v = fromApi([
+      {
+        kind: "trip",
+        started_at: "2026-12-22T11:00:00Z",
+        ended_at: "2026-12-22T12:00:00Z",
+        distance_m: 40_000,
+        max_speed_mps: null,
+        gap: true,
+      },
+    ]);
+    const t = v[0];
+    expect(t?.kind === "trip" && t.gap).toBe(true);
+    expect(t?.kind === "trip" && isDrive(t)).toBe(false);
+    const s = summarize(v, Date.parse("2026-12-22T00:00:00Z"), Date.parse("2026-12-23T00:00:00Z"));
+    expect(s.trips).toBe(1);
+    expect(s.drivenM).toBe(0);
   });
 });
 
