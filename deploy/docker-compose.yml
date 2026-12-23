@@ -646,12 +646,9 @@ services:
       # cap plus one. The default (4) leaves Gufo (3) and ComfyUI (5) at the ceiling and no
       # room for a third ROCm process (YuE2); one stream is all ComfyUI's PyTorch uses.
       GPU_MAX_HW_QUEUES: "1"
-      # In MiB: copies to or from the GPU smaller than this go through ROCm's staging buffer
-      # instead of pinning the host pages. This image's ROCm (July 2026) pins from 64 KiB up;
-      # later ROCm never pins on gfx1151, calling the staged path faster (rocsettings.cpp,
-      # ROCM-28901). 64 GiB is "never" for any one weight. Drop it once the base carries that
-      # change.
-      GPU_PINNED_MIN_XFER_SIZE: "65536"
+      # Leave GPU_PINNED_MIN_XFER_SIZE at ROCm's default. Turning its pinned copies off, as later
+      # ROCm does on gfx1151, read klein 4B's text encoder from disk at about 100 MB/s instead of
+      # 320, and a cold picture took 109 s instead of 44 (2026-12-23).
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).
     group_add:

@@ -141,9 +141,7 @@ def test_comfyui_keeps_one_copy_of_its_weights() -> None:
     assert "--enable-dynamic-vram" not in cmd
 
 
-def test_comfyui_never_pins_weights_to_copy_them() -> None:
-    # This base's ROCm pins mmap-backed weights to copy them to the GPU, where later ROCm
-    # stages them on gfx1151. The value is in MiB, so it must exceed any single weight to mean
-    # "never".
+def test_comfyui_keeps_rocms_pinned_copies() -> None:
+    # Turned off, a cold klein 4B picture took 109 s instead of 44 on the box (2026-12-23).
     env = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["environment"]
-    assert int(env["GPU_PINNED_MIN_XFER_SIZE"]) >= 65536
+    assert "GPU_PINNED_MIN_XFER_SIZE" not in env
