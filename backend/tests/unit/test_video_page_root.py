@@ -146,3 +146,19 @@ def test_a_value_that_does_not_parse_is_requoted_not_dropped() -> None:
     assert out == (
         '<div data-composition-id="v" data-duration="10s" data-width="1080.0" data-height="1920">'
     )
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "<script>if (a<b) s = 'don\\'t';</script>",
+        '<script>// don\'t <div data-composition-id="fake"></script>',
+        "<div class=it's>hi</div>",
+        "<p>x <y 'quoted</p>",
+        '<style>a[title="<b"] { color: red }</style>',
+    ],
+)
+def test_a_stray_quote_before_the_root_does_not_hide_it(before: str) -> None:
+    root = page_root.find_root(before + "<div data-composition-id='main' data-duration='5'>")
+    assert root is not None
+    assert (root.attrs["data-composition-id"], root.seconds()) == ("main", 5.0)

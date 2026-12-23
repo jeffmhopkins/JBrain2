@@ -23,9 +23,17 @@ from dataclasses import dataclass, field
 _INERT_OPEN = re.compile(r"<!--|<template\b", re.IGNORECASE)
 _TEMPLATE_CLOSE = re.compile(r"</template\s*>", re.IGNORECASE)
 _TAG_OPEN = re.compile(r"<[A-Za-z]")
-_TAG_STOP = re.compile(r"""[>"']""")
+_TAG_NAME = re.compile(r"[^\s/>]*")
+_GAP = re.compile(r"[\s/]*")
+_ATTR_NAME = re.compile(r"=?[^\s/>=]*")
+_EQUALS = re.compile(r"\s*=\s*")
+_BARE = re.compile(r"[^\s>]*")
 _ROOT_NAME = "data-composition-id"
-_ATTR = re.compile(r""""[^"]*"|'[^']*'|\s([\w:.-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?""")
+# Elements whose content the browser reads as text up to their own end tag: a `<div` or a
+# stray quote inside a script is not markup, so it can neither be the root nor hide it.
+_RAW_TEXT = frozenset(
+    {"script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"}
+)
 _INT = re.compile(r"^\d{1,6}$")
 
 
@@ -46,42 +54,72 @@ def visible(page: str) -> str:
     return "".join(out)
 
 
-def _tags(text: str) -> Iterator[tuple[int, int]]:
-    """(start, end) of each start tag in `text`, a quoted value's `>` taken for text. Every
-    character is read at most twice: a quote that never closes is the last of its kind, so its
-    tag is passed over from there and no later search runs to the end again."""
+Span = tuple[str, int, int, str]
+_RAW_CLOSE = {name: re.compile(rf"</{name}[\s/>]", re.IGNORECASE) for name in _RAW_TEXT}
+
+
+def _end(pattern: re.Pattern[str], text: str, at: int) -> int:
+    """Where `pattern`, which also matches the empty string, stops when matched at `at`."""
+    m = pattern.match(text, at)
+    return m.end() if m is not None else at
+
+
+def _read_tag(text: str, start: int) -> tuple[str, int, list[Span]] | None:
+    """The start tag opening at `start`: its lower-cased name, its end and its attributes as
+    (lower-cased name, start, end, unescaped value), offsets relative to `start`, each span
+    taking the gap before it. Read as the browser's tokenizer reads it: a quote opens a value
+    only after `=`, and a value left open runs to the end of the page (None), so nothing here
+    searches the same text twice."""
+    n = len(text)
+    name_end = _end(_TAG_NAME, text, start + 1)
+    spans: list[Span] = []
+    i = name_end
+    while True:
+        gap = i
+        i = _end(_GAP, text, i)
+        if i >= n:
+            return None
+        if text[i] == ">":
+            return text[start + 1 : name_end].lower(), i + 1 - start, spans
+        name_at = i
+        i = _end(_ATTR_NAME, text, i)
+        name = text[name_at:i].lower()
+        value = ""
+        if (eq := _EQUALS.match(text, i)) is not None:
+            i = eq.end()
+            if i < n and text[i] in "\"'":
+                close = text.find(text[i], i + 1)
+                if close < 0:
+                    return None
+                value, i = text[i + 1 : close], close + 1
+            else:
+                bare_end = _end(_BARE, text, i)
+                # Unquoted, as in `data-width=1920/>`, the slash closes the tag.
+                value, i = text[i:bare_end].rstrip("/"), bare_end
+        spans.append((name, gap - start, i - start, htmlmod.unescape(value)))
+
+
+def _tags(text: str) -> Iterator[tuple[int, int, list[Span]]]:
+    """(start, end, attribute spans) of each start tag in `text`, skipping the content of
+    raw-text elements to their end tag."""
     at = 0
     while (m := _TAG_OPEN.search(text, at)) is not None:
-        i = m.end()
-        while True:
-            stop = _TAG_STOP.search(text, i)
-            if stop is None:
+        read = _read_tag(text, m.start())
+        if read is None:
+            return
+        name, length, spans = read
+        yield m.start(), m.start() + length, spans
+        at = m.start() + length
+        if name in _RAW_TEXT:
+            shut = _RAW_CLOSE[name].search(text, at)
+            if shut is None:
                 return
-            ch = stop.group(0)
-            if ch == ">":
-                yield m.start(), stop.end()
-                at = stop.end()
-                break
-            close = text.find(ch, stop.end())
-            if close < 0:
-                at = stop.end()
-                break
-            i = close + 1
+            at = shut.start()
 
 
-def _spans(tag: str) -> list[tuple[str, int, int, str]]:
-    """(lower-cased name, start, end, unescaped value) per attribute. A quoted run outside
-    any value is stepped over whole, so text inside one is never taken for a name."""
-    head = re.match(r"<[\w-]*", tag)
-    out = []
-    for m in _ATTR.finditer(tag, head.end() if head else 0):
-        if m.group(1) is None:
-            continue
-        raw = m.group(2) or ""
-        # Unquoted, as in `data-width=1920/>`, the slash closes the tag.
-        raw = raw[1:-1] if raw[:1] in ("'", '"') else raw.rstrip("/")
-        out.append((m.group(1).lower(), m.start(), m.end(), htmlmod.unescape(raw)))
-    return out
+def _spans(tag: str) -> list[Span]:
+    read = _read_tag(tag, 0) if tag.startswith("<") else None
+    return read[2] if read is not None else []
 
 
 def attrs(tag: str) -> dict[str, str]:
@@ -90,7 +128,7 @@ def attrs(tag: str) -> dict[str, str]:
     return _attrs_of(_spans(tag))
 
 
-def _attrs_of(spans: list[tuple[str, int, int, str]]) -> dict[str, str]:
+def _attrs_of(spans: list[Span]) -> dict[str, str]:
     out: dict[str, str] = {}
     for name, _, _, value in spans:
         out.setdefault(name, value)
@@ -103,7 +141,7 @@ class Root:
     end: int
     tag: str
     attrs: dict[str, str]
-    spans: list[tuple[str, int, int, str]] = field(repr=False, compare=False)
+    spans: list[Span] = field(repr=False, compare=False)
 
     def seconds(self) -> float | None:
         """The declared `data-duration`; None when missing or not a finite number."""
@@ -123,14 +161,10 @@ class Root:
 
 
 def find_root(page: str) -> Root | None:
-    for start, end in _tags(visible(page)):
-        tag = page[start:end]
+    for start, end, spans in _tags(visible(page)):
         # Read by name, so `data-composition-id-ref` alone is no root.
-        if _ROOT_NAME not in tag.lower():
-            continue
-        spans = _spans(tag)
         if _ROOT_NAME in (found := _attrs_of(spans)):
-            return Root(start, end, tag, found, spans)
+            return Root(start, end, page[start:end], found, spans)
     return None
 
 
