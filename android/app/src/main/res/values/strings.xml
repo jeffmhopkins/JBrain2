@@ -74,32 +74,87 @@
     <string name="location_off">Location sharing is off</string>
     <string name="location_pause">Pause for an hour</string>
     <string name="location_resume">Resume</string>
-    <!-- Watch test (watch/WatchSetupActivity.kt, docs/plans/WATCH_APP_PLAN.md wave 0). -->
-    <string name="watch_shortcut">Watch test</string>
-    <string name="watch_title">Set up the watch test</string>
-    <string name="watch_intro">This puts a small test app on your Pixel Watch and checks three things: whether the watch can install its own updates, how fast its Wi-Fi comes up, and how its mic and speaker sound. Keep the watch and this phone on the same Wi-Fi.</string>
-    <string name="watch_step_1">1. On the watch, open Settings, then System, About, Versions, and tap Build number seven times until it says you are a developer.</string>
-    <string name="watch_step_2">2. Go back to Settings, open Developer options, and turn on ADB debugging, then Wireless debugging. Allow it on this network if the watch asks.</string>
-    <string name="watch_step_3">3. In Wireless debugging, tap Pair new device. The watch shows a six-digit code. Type it here and tap Pair. This phone finds the watch by itself; if a box below stays empty, type the address the watch shows.</string>
-    <string name="watch_step_4">4. On the watch, close Pair new device but leave Wireless debugging open. Tap Install here. The test app opens on the watch.</string>
-    <string name="watch_step_5">5. On the watch, tap each test in turn: Update myself to build 2 (then Install when the watch asks), Time Wi-Fi, and Mic and speaker. Then tap Read the results here. They go to the box too, so you can turn Wireless debugging off after.</string>
-    <string name="watch_code">Six-digit code</string>
-    <string name="watch_pair_at">Pairing address, like 192.168.1.20:37155</string>
-    <string name="watch_connect_at">Watch address, like 192.168.1.20:41233</string>
-    <string name="watch_pair">Pair</string>
-    <string name="watch_install">Install</string>
-    <string name="watch_read">Read the results</string>
-    <string name="watch_looking">Looking for the watch on this Wi-Fi…</string>
-    <string name="watch_found">Found the watch.</string>
-    <string name="watch_no_local">This phone needs the nearby-devices permission to find the watch. You can still type its address.</string>
-    <string name="watch_bad_address">That address doesn\'t look right. It is numbers, a colon, then the port, as the watch shows it.</string>
-    <string name="watch_bad_code">The code is the six digits under Pair new device.</string>
-    <string name="watch_pairing">Pairing…</string>
-    <string name="watch_paired">Paired. Now go to step 4.</string>
-    <string name="watch_pair_failed">Pairing didn\'t work: %1$s. The code lasts only while Pair new device is open; open it again and use the new code.</string>
-    <string name="watch_installing">Installing on the watch…</string>
-    <string name="watch_installed">Installed. The test app is open on the watch.</string>
-    <string name="watch_install_failed">Installing didn\'t work: %1$s. Check Wireless debugging is still on, and the watch address is the one on its Wireless debugging screen (not the pairing one).</string>
-    <string name="watch_no_results">No results yet. Run the tests on the watch first.</string>
-    <string name="watch_read_failed">Couldn\'t read the results: %1$s</string>
+    <!-- Add a watch (watch/AddWatchActivity.kt, docs/plans/WATCH_APP_PLAN.md W3, mock D). -->
+    <string name="watch_shortcut">Add a watch</string>
+    <string name="watch_kicker">Step %1$d of %2$d · %3$s</string>
+    <string name="watch_where_watch">On the watch</string>
+    <string name="watch_where_both">On the watch, then here</string>
+    <string name="watch_where_here">Here</string>
+    <string name="watch_where_home">On home Wi-Fi</string>
+    <string name="watch_back">Back</string>
+    <string name="watch_try_again">Try again</string>
+    <string name="watch_address_hint">Or type the address the watch shows, like 192.168.1.20:37155</string>
+    <string name="watch_code_hint">Six-digit code</string>
+
+    <string name="watch_developer_title">Turn on developer options</string>
+    <string name="watch_developer_body">Open Settings → System → About → Versions and tap Build number 7 times.</string>
+    <string name="watch_developer_button">It says I\'m a developer</string>
+    <string name="watch_menu_about">About</string>
+    <string name="watch_menu_versions">Versions</string>
+    <string name="watch_menu_build">Build number</string>
+
+    <string name="watch_wireless_title">Turn on wireless debugging</string>
+    <string name="watch_wireless_body">In Settings → Developer options turn on ADB debugging, then Wireless debugging, and leave that screen open. The watch and this phone need the same Wi-Fi.</string>
+    <string name="watch_wireless_update_body">On the watch, turn Wireless debugging on again (Settings → Developer options) and leave that screen open. This phone then finds it on your Wi-Fi.</string>
+    <string name="watch_wireless_button">Both are on</string>
+    <string name="watch_menu_adb">ADB debugging</string>
+    <string name="watch_menu_wireless">Wireless debugging</string>
+    <string name="watch_menu_bluetooth">Debug over Bluetooth</string>
+
+    <string name="watch_pair_title">Pair with the code</string>
+    <string name="watch_pair_body">In Wireless debugging tap Pair new device and type the six numbers it shows. This phone finds the watch by itself.</string>
+    <string name="watch_pair_button">Pair</string>
+    <string name="watch_menu_pair_new">Pair new device</string>
+    <string name="watch_menu_paired">Paired devices</string>
+
+    <string name="watch_install_title">Install jerv</string>
+    <string name="watch_install_body">Back out of Pair new device, but leave Wireless debugging open. Then tap Install. This phone gets the watch app from your box and puts it on the watch.</string>
+    <string name="watch_install_button">Install</string>
+    <string name="watch_install_getting">Getting the watch app from your box…</string>
+    <string name="watch_install_putting">Putting it on the watch…</string>
+
+    <string name="watch_join_title">Join the box</string>
+    <string name="watch_join_body">Tap Send the code. The jerv app opens on the watch: tap Join there. The watch joins only on home Wi-Fi.</string>
+    <string name="watch_join_button">Send the code</string>
+    <string name="watch_join_waiting">Tap Join on the watch. Waiting for the watch to join…</string>
+    <string name="watch_menu_join_title">Join your box</string>
+    <string name="watch_menu_join">Join</string>
+
+    <string name="watch_words_title">Check the words</string>
+    <string name="watch_words_body">Confirm only if your watch shows these exact words. If it shows other words, or none, don\'t tap They match: tap Back and remove it in Settings → Devices. These words, not anything before them, are what keep another device from joining as your watch.</string>
+    <string name="watch_words_loading">Asking the box for its words…</string>
+    <string name="watch_words_button">They match</string>
+
+    <string name="watch_hello_title">Say hello</string>
+    <string name="watch_hello_body">On the watch, tap They match, then ask jerv \"what time is it\". You can add the jerv tile or a watch face complication to start a talk in one tap.</string>
+    <string name="watch_hello_button">I heard it</string>
+
+    <string name="watch_done_title">Your watch is set up</string>
+    <string name="watch_done_ok">Paired, installed, joined the box, and heard jerv.</string>
+    <string name="watch_updated_title">The watch is up to date</string>
+    <string name="watch_updated_ok">The newest watch app from your box is on the watch.</string>
+    <string name="watch_done_self">It updates itself from the box from now on: after an Ops → Update, tap Install on the watch when it asks. You can turn Wireless debugging off now.</string>
+    <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update open Settings → Devices → Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
+    <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise open Settings → Devices → Update the watch.</string>
+    <string name="watch_done_update">Update the watch</string>
+    <string name="watch_done_again">Add another</string>
+
+    <string name="watch_fix_not_on_wifi">This phone isn\'t on Wi-Fi. Join the same Wi-Fi as the watch, then try again.</string>
+    <string name="watch_fix_no_local_network">This phone needs the nearby-devices permission to find the watch. Allow it for JBrain in Android\'s settings, or type the address the watch shows.</string>
+    <string name="watch_fix_watch_not_found">I can\'t find your watch on this Wi-Fi. Make sure both show the same network name and the Wireless debugging screen is open on the watch.</string>
+    <string name="watch_fix_bad_code">The code is the six digits under Pair new device.</string>
+    <string name="watch_fix_pairing_not_found">I can\'t see Pair new device on this Wi-Fi. Open it on the watch, or type the address under the code.</string>
+    <string name="watch_fix_pair_failed">That code didn\'t work. It changes every time Pair new device opens; type the new one.</string>
+    <string name="watch_fix_not_paired">The watch doesn\'t know this phone any more. Pair it again with the code.</string>
+    <string name="watch_fix_watch_unreachable">The watch didn\'t answer. Wake it, keep Wireless debugging open, and tap Try again; it picks up where it stopped.</string>
+    <string name="watch_fix_no_build">Your box has no watch app yet. Run Ops → Update on the box, then try again.</string>
+    <string name="watch_fix_box_unreachable">I couldn\'t reach your box. Check this phone can open JBrain, then try again.</string>
+    <string name="watch_fix_install_failed">The watch didn\'t take the app (%1$s). Wake it and tap Try again.</string>
+    <string name="watch_fix_other_signer">The watch has a jerv app from somewhere else. Uninstall it on the watch (Settings → Apps), then try again.</string>
+    <string name="watch_fix_phone_waiting">A phone was just added. Confirm it or turn it away in Settings → Devices, then try again.</string>
+    <string name="watch_fix_no_code">The box couldn\'t make a code just now. Try again in a minute.</string>
+    <string name="watch_fix_not_joined">The watch didn\'t join. It must be on home Wi-Fi and have a screen lock; check what the watch says, then try again for a new code.</string>
+    <string name="watch_fix_not_waiting">The box isn\'t waiting for this watch any more: it waited too long, or it was removed. Tap Back and send a new code.</string>
+    <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>
+    <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the jerv tile on the watch and talk, then try again.</string>
 </resources>

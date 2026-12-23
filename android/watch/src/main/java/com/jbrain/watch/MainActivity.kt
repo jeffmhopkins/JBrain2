@@ -51,10 +51,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val ui by Talks.ui.collectAsState()
+            val update by SelfUpdate.shown.collectAsState()
             when (val s = shown) {
-                Shown.Talk -> TalkScreen(ui, onTap = ::tapped, onAddNetwork = ::addNetwork)
+                Shown.Talk -> TalkScreen(ui, update, onTap = ::tapped, onAddNetwork = ::addNetwork) { WatchUpdater.install(this) }
                 Shown.Unpaired -> Message("Pair from your phone", "In the JBrain app: Settings → Devices → Add a watch.")
-                Shown.CanJoin -> Message("Join your box", "Your phone passed this watch a pairing code. Joining works on home Wi-Fi.", "Join") { join() }
+                Shown.CanJoin -> Message(
+                    "Join your box",
+                    "Your phone passed this watch a pairing code. Tap Join, then check the words shown here against the phone's. Joining works on home Wi-Fi.",
+                    "Join",
+                ) { join() }
                 Shown.Joining -> Message("Joining…", "Asking the box for this watch's own key.")
                 is Shown.Words -> Words(s.words) {
                     box.pairing.wordsSeen = true
@@ -82,6 +87,12 @@ class MainActivity : ComponentActivity() {
         route(talkNow = savedInstanceState == null && marked(intent))
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Off the talk's way: its own request, on a screen being opened, at most daily.
+        if (box.pairing.paired && keyguard.isDeviceSecure && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         route(talkNow = marked(intent))
@@ -92,15 +103,16 @@ class MainActivity : ComponentActivity() {
         intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 &&
             Launch.talkNow(intent.getStringExtra(Launch.EXTRA), box.launchToken)
 
-    /** Where to begin: the words not yet looked at, the talk screen (talking at once when [talkNow]),
-     * or the pairing. */
+    /** Where to begin: a code just handed over (ahead of any old pairing, which joining replaces: the
+     * phone sends one only to a watch being added), the words not yet looked at, the talk screen
+     * (talking at once when [talkNow]), or the pairing. */
     private fun route(talkNow: Boolean) {
         val pairing = box.pairing
         shown = when {
+            Handover.live(filesDir) != null -> Shown.CanJoin
             pairing.paired && !keyguard.isDeviceSecure -> Shown.NoLock
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
             pairing.paired -> Shown.Talk.also { if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk) }
-            Handover.live(filesDir) != null -> Shown.CanJoin
             else -> Shown.Unpaired
         }
     }

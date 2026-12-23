@@ -11,4 +11,7 @@
     <color name="steel_tint">#217FA7C9</color>
     <color name="green">#506557</color>
     <color name="amber">#725F44</color>
+    <color name="rose">#7C575B</color>
+    <color name="rose_tint">#21CF8A8F</color>
+    <color name="green_tint">#218FBC9A</color>
 </resources>

@@ -229,3 +229,58 @@ def test_a_full_disk_never_leaves_half_an_app(
         files.write("app.apk", b"half")
     assert files.read("app.apk") == b"whole"
     assert [p.name for p in (tmp_path / "private").iterdir()] == ["app.apk"]
+
+
+class BothBuilds(GitHub):
+    """A release with the phone app and the watch app beside it, each its own build."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.watch = _apk(5)
+        self.watch_meta = json.dumps(
+            {"version": 9, "sha256": hashlib.sha256(self.watch).hexdigest()}
+        ).encode()
+
+    def client(self) -> httpx.Client:
+        def answer(request: httpx.Request) -> httpx.Response:
+            name = str(request.url).rsplit("/", 1)[1]
+            self.asked.append(name)
+            if name.startswith("jbrain-watch-unsigned"):
+                return httpx.Response(
+                    200, content=self.watch_meta if name.endswith("json") else self.watch
+                )
+            return httpx.Response(200, content=self.meta if name.endswith("json") else self.data)
+
+        return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_the_watch_app_is_signed_apart_with_the_phone_apps_key(files: FsOwnerKeyFiles) -> None:
+    keys.ensure(files)
+    hub = BothBuilds()
+    assert app_release.sync(files, hub.client(), app_release.WATCH) == "signed version 9"
+    assert hub.asked == ["jbrain-watch-unsigned.json", "jbrain-watch-unsigned.apk"]
+    watch = app_release.signed_apk(files, app_release.WATCH)
+    assert watch is not None and watch[0].version == 9
+    # The phone app's key: one identity for both, so either can take the other's next build.
+    assert _verify(watch[1]) == keys.app_signer(files)[1]
+    # Kept apart: the phone app is still to be signed, and signing it leaves the watch's alone.
+    assert app_release.signed_apk(files) is None
+    assert app_release.sync(files, hub.client()) == "signed version 7"
+    assert app_release.sync(files, hub.client(), app_release.WATCH) == "version 9 is current"
+    phone = app_release.signed_apk(files)
+    assert phone is not None and phone[1] != watch[1]
+
+
+def test_a_watch_build_that_wont_sign_keeps_neither_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("JBRAIN_OWNER_KEYS_DIR", str(tmp_path / "k"))
+    monkeypatch.setenv("JBRAIN_OWNER_SITE_DIR", str(tmp_path / "s"))
+    hub = BothBuilds()
+    hub.watch_meta = b"not json"
+    made = hub.client()
+    monkeypatch.setattr(cli.httpx, "Client", lambda **_: made)
+    assert cli.main(["owner-keys", "ensure"]) == 0
+    out = capsys.readouterr().out
+    assert "[android-app] signed version 7" in out
+    assert "[watch-app] kept what there was" in out

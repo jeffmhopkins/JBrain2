@@ -604,8 +604,10 @@ def test_the_owner_confirms_a_phone_and_it_gets_in(
     _as_owner(client, repo)
     (listed,) = client.get("/api/owner-devices").json()
     assert listed["confirmed"] is False
+    assert listed["confirmed_at"] is None
     assert listed["words"] == list(enrollment.fingerprint(PHONE, did))
     assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 204
+    assert client.get("/api/owner-devices").json()[0]["confirmed_at"] is not None
     assert phones.ctxs[-1].principal_kind == "owner"
     # Once only, and never a revoked or unknown phone.
     assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 404
@@ -760,6 +762,44 @@ def test_the_app_is_offered_to_the_owner_alone(
     assert got.content == b"apk"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"
     assert 'filename="jbrain.apk"' in got.headers["content-disposition"]
+
+
+def test_the_watch_app_goes_to_enrolled_devices_alone(
+    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo, tmp_path: Any
+) -> None:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    paths = ("app/watch", "app/jbrain-watch.apk")
+    phones.add(PHONE)
+    phones.add(OTHER, confirmed=False)
+    # Not to an owner's session, on the LAN or over the owner site: only the apps want it.
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    for path in paths:
+        assert client.get(f"/api/owner-devices/{path}").status_code == 403
+    client.cookies.clear()
+    for path in paths:
+        assert client.get(f"/api/owner-devices/{path}").status_code == 403
+        assert client.get(f"/api/owner-devices/{path}", headers=_site(OTHER)).status_code == 403
+        assert client.get(f"/api/owner-devices/{path}", headers=_site("c" * 64)).status_code == 403
+    assert client.get("/api/owner-devices/app/watch", headers=_site(PHONE)).json() is None
+    got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
+    assert got.status_code == 404
+
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    keys.ensure(files)
+    signer = keys.cert_sha256(keys.app_signer(files)[1])
+    release = app_release.AppRelease(9, hashlib.sha256(b"wear").hexdigest(), 4, signer, "u")
+    files.write("watch.apk", b"wear")
+    files.write("watch.json", json.dumps(dataclasses.asdict(release)).encode())
+    got = client.get("/api/owner-devices/app/watch", headers=_site(PHONE))
+    assert got.json() == {"version": 9, "size": 4}
+    got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
+    assert got.content == b"wear"
+    assert got.headers["content-type"] == "application/vnd.android.package-archive"
+    assert 'filename="jbrain-watch.apk"' in got.headers["content-disposition"]
+    assert got.headers["cache-control"] == "no-store"
+    # The watch's build is not the phone app's.
+    assert files.read("app.apk") is None
 
 
 def test_the_app_learns_where_to_dial_the_box_at_home(

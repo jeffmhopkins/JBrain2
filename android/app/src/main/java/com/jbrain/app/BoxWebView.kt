@@ -44,7 +44,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         fun fullscreen(view: View?)
     }
 
-    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openWatchTest)
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
 
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a
@@ -163,11 +163,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
     private var sentToSettings = false
 
     // Settings → Devices opens it too: some launchers never show the icon's shortcut.
-    private fun openWatchTest() {
-        val open = android.content.Intent(web.context, com.jbrain.app.watch.WatchSetupActivity::class.java)
-        if (web.context !is android.app.Activity) open.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        web.context.startActivity(open)
-    }
+    private fun openAddWatch(update: Boolean) = com.jbrain.app.watch.AddWatchActivity.open(web.context, update)
 
     private fun askToTrack() {
         val where = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)

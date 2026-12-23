@@ -28,6 +28,9 @@ object Joining {
         }
         val wifi = box.net.awaitWifi(WIFI_MS) ?: throw Enrollment.Refused(Enrollment.Problem.UNREACHABLE)
         try {
+            // A watch added again: its old pairing is the box's to remove, and no use here once this
+            // code is spent, so it goes before the new key is made rather than lingering beside it.
+            box.pairing.forget()
             val key = DeviceKey.createUnlockedOnly()
             val client = BoxClient { url -> BoxClient.connect(url, wifi::openConnection) }
             val (paired, cert) = BoxClient.pair(client, qr, key, Build.MODEL, box.ownerCa)

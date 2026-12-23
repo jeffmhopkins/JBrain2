@@ -2248,13 +2248,20 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
 - **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app, which reads *Downloading…* from the tap until the installer takes over), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Add a watch** row (**Open**), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
   TV. A refusal shows the box's own words inline. A phone not confirmed within 15 minutes leaves
   the banners for a *Not confirmed in time, scan again* meta line. The list polls every 2 s while armed or while a phone waits, never otherwise, so a
   phone that just scanned appears as its banner and the card returns to idle.
+- **Add a watch** is the phone app's own screen (`android/app/.../watch/AddWatchActivity.kt`, binding
+  mock D, `docs/mocks/watch-app/d-logo.html`), in the app's tokens: a bar of steps on top (green done,
+  steel now), *Step N of 7 · On the watch*, the step's title, a round picture of the watch's own menu with
+  the item to tap outlined in steel, one short paragraph, then Back (plain) and one primary steel button.
+  A step that fails shows its plain fix in a rose tint and the button becomes **Try again**; coming back
+  mid-way shows a green *Welcome back. Steps 1–N are still done.* The words step shows the box's six words
+  in mono on `--surface-2`. When done it offers **Update the watch** (the same screen, three steps).
 - **Your phones · N** lists confirmed phones with a *connected* pill and "last seen … · via
   …", inline **Rename** and a two-tap **Revoke** (the debug tokens' *Tap to confirm*);
   revoked ones are one meta line, not rows.

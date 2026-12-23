@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Its own updates from the box (WatchUpdater.kt). Wear OS hides the switch for it, so Add a
+         watch on the phone grants it over wireless debugging (appops). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- No backup: a pairing is useless without the key, which never leaves this watch. -->
     <application
@@ -57,6 +60,12 @@
             android:authorities="com.jbrain.watch.handover"
             android:exported="true"
             android:grantUriPermissions="false" />
+
+        <!-- Android's answer to an install of its own update; only the installer's PendingIntent
+             reaches it. -->
+        <receiver
+            android:name=".WatchUpdater$Answer"
+            android:exported="false" />
 
         <service
             android:name=".TalkComplication"
