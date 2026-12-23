@@ -227,9 +227,10 @@ class LoopTurnExecutor:
         # leaves it None and `search_chats` refuses.
         if chat_search is not None:
             loop.allow_chat_search(chat_search)
-        # A task run's shared-pad pass (its task uses pads); None for every other background
-        # turn, where a `shared:` name refuses.
-        loop.allow_shared_pads(shared_pads)
+        # A task run's shared-pad pass (its task uses pads); every other background turn has
+        # none, and a `shared:` name refuses there.
+        if shared_pads is not None:
+            loop.allow_shared_pads(shared_pads)
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)

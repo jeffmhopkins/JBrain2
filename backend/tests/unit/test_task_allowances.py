@@ -66,7 +66,7 @@ def test_validate_refuses_what_parse_would_drop(raw: dict) -> None:
 
 def test_a_switched_off_group_hides_exactly_its_tools() -> None:
     hidden = TaskAllowances(tools_off=("cast", "pc")).hidden_tools()
-    assert hidden == TOOL_GROUPS["cast"] | TOOL_GROUPS["pc"]
+    assert hidden == TOOL_GROUPS["cast"] | TOOL_GROUPS["pc"] | {"shared_pads"}
     assert "cast_to_tv" in hidden and "web_search" not in hidden
 
 
