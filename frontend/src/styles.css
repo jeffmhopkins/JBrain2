@@ -22166,6 +22166,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   white-space: nowrap;
   cursor: pointer;
 }
+.lr-chip-warn {
+  border-color: var(--warn-text);
+  color: var(--warn-text);
+}
 .lr-dot {
   width: 9px;
   height: 9px;

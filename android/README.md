@@ -21,7 +21,8 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   tracker.
 - **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
-  (`SamplingPolicy` sets the cadence, `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
+  (`SamplingPolicy` sets the cadence: dense while moving, and a fix every 15 minutes while still, with no distance
+  floor, so the box always knows where a parked phone is; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
   `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
   the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach

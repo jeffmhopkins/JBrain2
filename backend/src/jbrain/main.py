@@ -381,6 +381,7 @@ from jbrain.locations import SqlLocationRepo
 from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
+from jbrain.locations.turnposition import OwnerTurnPosition
 from jbrain.media import ffmpeg_available
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -818,6 +819,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
         app.state.location_app_source = SqlAppSource(maker)
+        # Where the owner is for the turns jerv starts itself (reminders, tasks, plan steps).
+        turn_position = OwnerTurnPosition(
+            app.state.location_repo, app.state.device_repo, app.state.location_app_source
+        )
         app.state.pairing_repo = SqlPairingRepo(maker)
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
@@ -2215,7 +2220,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runlog=app.state.agent_runlog,
             transcript=app.state.agent_transcript,
             runs=app.state.task_runs,
-            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
@@ -2457,7 +2464,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.plan_continuation_runner = PlanContinuationRunner(
             maker=maker,
-            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
             runlog=app.state.agent_runlog,
             transcript=app.state.agent_transcript,
             live_turns=app.state.live_turns,
@@ -2481,7 +2490,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.reminder_runner = ReminderRunner(
             repo=ReminderRepo(maker, app.state.agent_sessions),
             sessions=app.state.agent_sessions,
-            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
             runlog=app.state.agent_runlog,
             transcript=app.state.agent_transcript,
             live_turns=app.state.live_turns,
@@ -2495,7 +2506,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             lane=FutureTaskLane(
                 repo=FutureTaskLaneRepo(maker),
                 sessions=app.state.agent_sessions,
-                executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+                executor=LoopTurnExecutor(
+                    app.state.llm_router, app.state.agent_registry, position=turn_position
+                ),
                 runlog=app.state.agent_runlog,
                 transcript=app.state.agent_transcript,
                 live_turns=app.state.live_turns,
@@ -2514,7 +2527,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.camera_alert_runner = CameraAlertRunner(
             events=app.state.camera_motion_events,
             sessions=app.state.agent_sessions,
-            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
             runlog=app.state.agent_runlog,
             transcript=app.state.agent_transcript,
             live_turns=app.state.live_turns,
@@ -2652,7 +2667,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             task_holds_chat=app.state.task_runner.holds_chat,
             relays=ChatRelays(maker),
             sessions=app.state.agent_sessions,
-            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
             runlog=app.state.agent_runlog,
             transcript=app.state.agent_transcript,
             live_turns=app.state.live_turns,

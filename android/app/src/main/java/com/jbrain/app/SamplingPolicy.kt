@@ -13,7 +13,10 @@ enum class Motion { MOVING, STATIONARY }
 
 /**
  * Decides the sampling cadence from the phone's recent movement so a moving device
- * gets a dense trail (5 s / 8 m) while a parked one relaxes to the heartbeat. The
+ * gets a dense trail (5 s / 8 m) while a parked one relaxes to the heartbeat: a fix every
+ * 15 minutes, with no distance floor, so the box keeps hearing where a still phone is. A
+ * floor there meant a phone on a desk sent nothing for hours and the box drew "no signal"
+ * (owner, 2026-12-23: a reminder's answer was an hour old). The
  * framework displacement filter alone can't tell GPS jitter / slow drift from real
  * motion, so this adds hysteresis around a "still anchor": it takes [enterMovingM] of
  * travel to wake to MOVING, and [stillAfterMs] held within [stillRadiusM] to settle
@@ -25,7 +28,7 @@ enum class Motion { MOVING, STATIONARY }
  */
 class SamplingPolicy(
     val movingParams: RequestParams = RequestParams(5_000L, 8f),
-    val stationaryParams: RequestParams = RequestParams(15 * 60 * 1000L, 25f),
+    val stationaryParams: RequestParams = RequestParams(15 * 60 * 1000L, 0f),
     private val enterMovingM: Double = 30.0,
     private val stillRadiusM: Double = 20.0,
     private val stillAfterMs: Long = 120_000L,

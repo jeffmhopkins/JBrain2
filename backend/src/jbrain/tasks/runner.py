@@ -45,6 +45,7 @@ from jbrain.agent.url_provenance import SeenSites
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
+from jbrain.locations.turnposition import OwnerTurnPosition
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.tasks.allowances import WINDOW_S
 from jbrain.tasks.attachments import RunAttachments, RunFiles
@@ -171,6 +172,9 @@ class LoopTurnExecutor:
     # names the workshop slot. Never the interactive one: a background turn there would evict
     # the jerv prefix the owner's next chat turn reuses.
     slot_role: SlotRole = SlotRole.SCHEDULED
+    # Where the owner is for a turn nobody typed (`locations/turnposition.py`): set for the
+    # owner's own background turns, left None where no position belongs (drills, notes).
+    position: OwnerTurnPosition | None = None
 
     async def run_turn(
         self,
@@ -256,6 +260,9 @@ class LoopTurnExecutor:
         # task path passes neither and behaves exactly as before.
         if acc is None:
             acc = TranscriptAccumulator()
+        # No position rides a background turn, so it answers from the newest fix the box holds,
+        # labelled with its age; never one when the switch is off or the scope is missing.
+        where = await self.position(read_ctx, read_scopes) if self.position is not None else None
         context_used = 0
         slot_tally = SlotUsageTally(agent_session_id)
         # Closed explicitly, so a consumer error still ends the turn's helpers at once.
@@ -269,11 +276,14 @@ class LoopTurnExecutor:
                 agent_session_id=agent_session_id,
                 tools_allow=profile.tools,
                 # The "from general knowledge — not your notes" label only makes sense for an
-                # agent that reads notes (mirrors /chat); a task has no live location, so `here`
-                # stays unset. `context_window` IS passed so the meter tracks this turn live.
+                # agent that reads notes (mirrors /chat). `context_window` IS passed so the meter
+                # tracks this turn live.
                 general_knowledge_label=profile.reads_knowledge_base,
                 context_window=context_window,
                 tree=tree,
+                here=where.here if where is not None else None,
+                here_as_of=where.as_of if where is not None else None,
+                location_note=where.note if where is not None else None,
                 # The URL provenance set to start from instead of scanning `conversation` (a
                 # plan continuation's conversation is model-written plan text); None scans it.
                 seen_sites=seen_sites,
