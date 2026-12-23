@@ -120,7 +120,7 @@ export function ReminderEditSheet({ reminder, onMove, onStop, onClose }: Props):
           </p>
         ) : null}
         {confirming ? (
-          <div className="rem-edit-stop-ask" role="group" aria-label="Stop it?">
+          <fieldset className="rem-edit-stop-ask" aria-label="Stop it?">
             <p className="rem-edit-stop-q">
               {left > 1
                 ? `Stop all ${left} still to come? None of them will go off.`
@@ -143,7 +143,7 @@ export function ReminderEditSheet({ reminder, onMove, onStop, onClose }: Props):
                 Stop it
               </button>
             </div>
-          </div>
+          </fieldset>
         ) : null}
         <div className="rem-edit-actions">
           <button
