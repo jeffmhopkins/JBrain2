@@ -43,12 +43,8 @@ describe("Omnibox", () => {
     const host = container.querySelector<HTMLElement>(".host");
     expect(container.querySelector(".dock.dock-float")).not.toBeNull();
     expect(host?.style.getPropertyValue("--dock-h")).toBe("180px");
-    // Mirrored on the root for the app-wide presence toast, which lives outside home.
-    const root = document.documentElement.style;
-    expect(root.getPropertyValue("--home-dock-h")).toBe("180px");
     unmount();
     expect(host?.style.getPropertyValue("--dock-h")).toBe("");
-    expect(root.getPropertyValue("--home-dock-h")).toBe("");
     tall.mockRestore();
   });
 

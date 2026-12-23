@@ -866,17 +866,6 @@ export interface LocationDigest {
   computed_at: string;
 }
 
-/** The owner's own current/last-known presence (GET /api/locations/presence) for
- * the app-open toast. `present` false → no usable fix; `stale` flips it to the amber
- * "last known" tone. Names + times only. */
-export interface LocationPresence {
-  present: boolean;
-  place_name: string | null;
-  last_seen: string | null;
-  age_seconds: number | null;
-  stale: boolean;
-}
-
 export interface ContainerStatus {
   service: string;
   state: string;
@@ -11942,12 +11931,6 @@ export const api = {
   async locationDigest(period: "week" | "night" = "week"): Promise<LocationDigest> {
     const response = await request(`/api/locations/digest?period=${period}`);
     return (await response.json()) as LocationDigest;
-  },
-
-  // The owner's own current/last-known presence (L7b) for the app-open toast.
-  async locationPresence(): Promise<LocationPresence> {
-    const response = await request("/api/locations/presence");
-    return (await response.json()) as LocationPresence;
   },
 
   // The sharing switch. Null when the box predates it (404), so the screen hides the
