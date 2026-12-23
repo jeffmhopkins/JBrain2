@@ -223,7 +223,7 @@ def test_owner_site_refuses_a_websocket_without_an_enrolled_phone(
     phones.add(PHONE)
     with (
         pytest.raises(WebSocketDisconnect) as closed,
-        client.websocket_connect("/api/locations/live", headers=_site(OTHER)),
+        client.websocket_connect("/api/jlaunch/jobs/j1/terminal", headers=_site(OTHER)),
     ):
         pass
     assert closed.value.code == 4403
@@ -560,7 +560,7 @@ def test_a_pending_phone_is_refused_and_told_why(
     assert client.post("/api/owner-devices/session", headers=_site(PHONE)).status_code == 403
     with (
         pytest.raises(WebSocketDisconnect) as closed,
-        client.websocket_connect("/api/locations/live", headers=_site(PHONE)),
+        client.websocket_connect("/api/jlaunch/jobs/j1/terminal", headers=_site(PHONE)),
     ):
         pass
     assert closed.value.code == 4403
@@ -664,7 +664,7 @@ def _cookie_app(value: bytes) -> Any:
 @pytest.mark.parametrize(
     ("path", "value", "status"),
     [
-        ("/api/session/mint", b"jbrain_session=tok; Path=/", 403),
+        ("/api/intake/redeem", b"jbrain_session=tok; Path=/", 403),
         ("/api/jcode/share/redeem", b"__Host-jbrain_session=tok; Secure", 403),
         ("/api/owner-devices/session", b"jbrain_session=tok; Path=/", 200),
         # Signing out clears the cookie, which is never a session.

@@ -13,7 +13,7 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - **H (home) ◻️** The new app with the PWA embedded, pairing by code, the direct connection at home,
   signed installs and updates from the box. The old app's code and the family map are deleted.
   Built: pairing, :8443, and the app itself (`android/README.md`); the old app's code is gone. Also built: the box's own
-  owner CA in the build, signed installs and updates. Left: a run on a real phone, the family map.
+  owner CA in the build, signed installs and updates. The family map's code and pages are gone too. Left: dropping its tables.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
 - **N (notifications) ◻️** A stored outbox with per-phone acks, kinds, and the app's own
@@ -140,30 +140,17 @@ the `JBrainOwner` user-agent marker exist), jcode and jlaunch terminals.
 ## Removing the old app and the family map
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."
 
-**Wave H, app.** `android/app`, `android/spike`, the old jobs in `.github/workflows/android.yml`, the `android-latest`
-assets, `android/README.md`.
+**Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push.
 
-**Wave H, family map.**
-- Frontend: `dash.html`, `dash.tsx`, `MemberDashboard`, `liveSocket.ts` (only the dashboard uses it), the
-  `/api/member/*` client and mock code, the Caddy `/dash` rewrite.
-- API: `api/member.py`, `api/family.py`, `api/session_bridge.py` with `mint_dashboard_session` and `MemberDep`,
-  all of `api/live.py` and `locations/live.py` (their last client goes with the dashboard), `PUT /locations/places/{id}/share`
-  and `set_place_shared`, `DASHBOARD_FEEDS` in `api/same_site.py`.
-- Packages: `jbrain/family`, `locations/viewscope.py`, and `member_roster`, `member_places`, `member_timeline`.
-- `jbrain/push`: `locations/geofence.py` calls it, and `main.py`, `locations/ingest.py`, `mqtt/consumer.py` and
-  `api/owntracks.py` pass its notifier. Take those out first; the crossing detector itself stays.
-- Live feed: the kept `api/owntracks.py` imports `locations/live.py` and publishes each fix to it, and `main.py` starts
-  the broadcaster and `live_feeder`. Take those out before deleting the module.
-- Tables: `view_scope`, `family_group`, `place_share`, `fcm_token`, `view_audit`, and the functions
-  `app.visible_subjects()` and `app.viewer_may_see()`. The owner's own
-  `GET /locations/fixes` writes `view_audit` through `record_view`: remove the call in the same PR.
+**Left: the tables.** `view_scope`, `family_group`, `place_share`, `fcm_token`, `view_audit`, and the functions
+`app.visible_subjects()` and `app.viewer_may_see()`. Nothing reads or writes them any more. First drop the two policies
+that call them: `location_fixes_view_scope` on `location_fixes` and `events_device_geofence_read` on `events`. The
+migration lands after the one from the location rebuild.
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
 phone may need until wave L.
 
-The MQTT broker is an opt-in profile: check over the debug API whether the box runs it, and whether the owner's own phone
-reports through it, before removing it. While it stays, `api/mqtt.py` needs `ViewScopeRepo.may_view` replaced by an
-owner-only rule before `view_scope` is dropped.
+The MQTT broker is an opt-in profile the box does not run; its ACL now allows a device only its own topics.
 
 **Family phones keep reporting until they are revoked.** Deleting the map does not stop them. Revoking is the owner's
 call: ask in wave H, before the map goes.
@@ -175,9 +162,6 @@ step, after the new app's fixes are confirmed arriving.
 **Keep.** `location_fixes`, `place_geofence`, `geofence_state`, crossings, presence, digest, trail and the owner
 location tools; `current_location` (jerv and Dave), which reads the position the PWA sends with the message and never
 touches the family tables; device keys for room panels (`api/endpoint.py`, `api/jpanel.py`).
-`api.live.origin_allowed` is imported by the jcode, jlaunch and coder terminals: move it before deleting that module.
-`view_scope`/`viewer_may_see` sit inside RLS policies (0067, 0243, 0247) and `visible_subjects()` (0072): replace the policies in the same
-migration that drops the tables, and keep the isolation tests.
 
 **History.** Dropping family code erases nothing in `location_fixes`. Deleting a phone does: `subjects` cascades to
 its fixes and geofence state. No migration or cleanup may delete a family subject. Erasing family history is a

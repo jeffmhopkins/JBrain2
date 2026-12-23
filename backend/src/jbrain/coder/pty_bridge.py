@@ -25,7 +25,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from jbrain.api.client_ip import device_key
-from jbrain.api.live import origin_allowed
+from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
 from jbrain.api.ws_reauth import SocketAuth, run_until_revoked
 from jbrain.auth import service

@@ -14,10 +14,9 @@ The legacy name is exactly what a sibling subdomain CAN set, so it is read defen
 - once the `__Host-` cookie is present the legacy name is never read;
 - two legacy values in one Cookie header mean one was tossed onto the parent domain (a
   host-only delete cannot remove that one), so neither is trusted;
-- only an owner session is promoted to `__Host-`. Share, intake and member sessions are
+- only an owner session is promoted to `__Host-`. Share, intake and device sessions are
   what their holder can mint for themselves, so promoting one would pin the victim's browser
-  to the planter's session (fixation); they keep the legacy name until they lapse, and the
-  member dashboard mints a `__Host-` cookie on every launch anyway.
+  to the planter's session (fixation); they keep the legacy name until they lapse.
 """
 
 from dataclasses import dataclass
@@ -33,7 +32,7 @@ from jbrain.config import Settings
 SameSite = Literal["lax", "strict", "none"]
 
 _HOST_PREFIX = "__Host-"
-# Both migratable kinds were first issued for a year (api/auth.py, api/session_bridge.py).
+# Both migratable kinds were first issued for a year (api/auth.py).
 _YEAR = 60 * 60 * 24 * 365
 _MIGRATION_KEY = "session_cookie_migration"
 _MIGRATABLE: dict[str, SameSite] = {"owner": "lax"}

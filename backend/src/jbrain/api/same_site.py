@@ -5,7 +5,7 @@ runs arbitrary code on the SAME site as the app, so the browser attaches even St
 cookies to its requests and WebSocket handshakes. The fetch-metadata and Origin headers
 are what still tell such a request apart, and a page cannot forge them. This guard is
 pure ASGI because `@app.middleware("http")` never sees WebSocket handshakes, which are
-where the owner's shell and the family location feed live.
+where the owner's shell lives.
 
 Requests without a session cookie, and non-browser clients that send neither header
 (OkHttp, curl, firmware), pass untouched.
@@ -18,6 +18,7 @@ from typing import cast
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocket
 
 from jbrain.api.session_cookie import apply_migration, session_cookie_names
 from jbrain.config import Settings
@@ -80,6 +81,21 @@ def origin_matches_host(origin: str, host: str | None) -> bool:
     return theirs is not None and theirs == ours
 
 
+def origin_allowed(websocket: WebSocket, settings: Settings) -> bool:
+    """CSWSH gate. An absent `Origin` (a native, non-browser client) passes. A present one
+    must be on the allow-list when one is configured, else must name the very host the
+    handshake was sent to. Fail closed by default: a same-site page (a jcode preview on a
+    sibling subdomain) gets the victim's cookies attached, and only its Origin gives it
+    away. The Host check ignores the scheme because the tunnel hands the api plain HTTP."""
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True
+    allowed = settings.allowed_ws_origins
+    if allowed:
+        return origin in allowed
+    return origin_matches_host(origin, websocket.headers.get("host"))
+
+
 def refusal_reason(headers: Headers, method: str | None, path: str) -> str | None:
     """Why a cookie-bearing request must be refused, or None to let it through. `method`
     is None for a WebSocket handshake, which never gets the navigation exemption."""
@@ -123,10 +139,6 @@ _COOKIE_FREE_GET_PREFIXES = (
 )
 
 
-# The WebSocket feeds a DASHBOARD_ALLOWED_ORIGINS origin may open.
-DASHBOARD_FEEDS = frozenset({"/api/locations/live"})
-
-
 def cookie_free_get(path: str) -> bool:
     return path in _COOKIE_FREE_GET_PATHS or path.startswith(_COOKIE_FREE_GET_PREFIXES)
 
@@ -153,16 +165,6 @@ class SameSiteGuard:
         is_ws = scope["type"] == "websocket"
         method = None if is_ws else scope["method"]
         if method in ("GET", "HEAD") and cookie_free_get(scope["path"]):
-            await self.app(scope, receive, send)
-            return
-        # DASHBOARD_ALLOWED_ORIGINS names the origins the owner trusts with the live
-        # location feed, and nothing else: the shells (jcode/jlaunch terminals) also run
-        # `origin_allowed`, so the guard is what keeps a listed origin off them.
-        if (
-            is_ws
-            and scope["path"] in DASHBOARD_FEEDS
-            and headers.get("origin") in settings.allowed_ws_origins
-        ):
             await self.app(scope, receive, send)
             return
         if refusal_reason(headers, method, scope["path"]) is not None:

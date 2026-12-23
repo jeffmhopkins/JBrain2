@@ -70,7 +70,9 @@ async def test_a_member_device_session_still_authenticates(maker: async_sessionm
     repo = SqlAuthRepo(maker)
     device_key = keys.generate_owner_key()
     await repo.create_principal("device_key", keys.hash_key(device_key), "phone")
-    token = await auth_service.mint_dashboard_session(repo, device_key)
-    assert token is not None
+    phone = await auth_service.authenticate_device(repo, device_key, "phone")
+    assert phone is not None
+    token = keys.generate_session_token()
+    await repo.create_session(phone.id, keys.hash_token(token), "phone")
     principal = await auth_service.authenticate(repo, token, device=None)
     assert principal is not None and principal.kind == "device_key"

@@ -569,7 +569,7 @@ part of the cookie-authed PWA. Two-pane UI: a **live activity** feed on the left
 (it polls `/api/debug/activity`, so an assistant's commands stream in as they run,
 not just this tab's), output on the right, and **Suspend** / **Revoke** top-right
 as the token's own kill switch. It is a separate Vite entry, precached by the
-service worker like `/dash`.
+service worker.
 
 Two properties make it work across the public/LAN split:
 

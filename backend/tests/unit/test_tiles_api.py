@@ -71,7 +71,7 @@ def login(client: TestClient, repo: FakeAuthRepo) -> None:
     assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
 
 
-def login_member(client: TestClient, repo: FakeAuthRepo) -> None:
+def login_device(client: TestClient, repo: FakeAuthRepo) -> None:
     repo.principals.append(
         FakePrincipal(
             id="dev-1",
@@ -81,7 +81,9 @@ def login_member(client: TestClient, repo: FakeAuthRepo) -> None:
             subject_id="subj-1",
         )
     )
-    assert client.post("/api/session/mint", json={"device_key": _DEVICE_KEY}).status_code == 204
+    token = keys.generate_session_token()
+    asyncio.run(repo.create_session("dev-1", keys.hash_token(token), "phone"))
+    client.cookies.set("jbrain_session", token)
 
 
 def test_tiles_require_a_session(client: TestClient) -> None:
@@ -89,12 +91,10 @@ def test_tiles_require_a_session(client: TestClient) -> None:
     assert client.get("/api/tiles/dark/5/1/1.png").status_code == 401
 
 
-def test_a_member_session_can_load_tiles(
+def test_a_device_session_can_load_tiles(
     client: TestClient, repo: FakeAuthRepo, tiles: FakeTileService
 ) -> None:
-    # The JBrain360 app authenticates as a device/member, not the owner — its map
-    # must render too (regression: the proxy used to be owner-only).
-    login_member(client, repo)
+    login_device(client, repo)
     resp = client.get("/api/tiles/dark/5/1/1.png")
     assert resp.status_code == 200
     assert resp.content == _PNG

@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     # public hostname/port a phone connects to). Empty host until a deploy sets it.
     mqtt_public_host: str = ""
     mqtt_public_port: int = 8883
-    # The dashboard URL the forked app's WebView loads; set when M4 lands.
+    # The box URL a paired phone and an off-box debug client are given.
     dashboard_url: str = ""
     # The public, internet-reachable base URL of this box (e.g. the Cloudflare
     # Tunnel host). Embedded in a minted debug-token payload so a handed-off token
@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     # for links meant for other people when `public_base_url` is unset: in tunnel mode the
     # api sees plain HTTP on that name and could not tell the visitor's scheme from a request.
     public_domain: str = ""
-    # The Origins allowed to open the live WebSocket (CSWSH defense, plan B8): a
+    # The Origins allowed to open the terminal WebSockets (CSWSH defense, plan B8): a
     # comma-separated allow-list. A browser always sends `Origin` on the WS
     # handshake, so a cross-site page on a victim's machine is rejected. Empty = a
     # present Origin must equal the request Host; when set, it must be on the list.

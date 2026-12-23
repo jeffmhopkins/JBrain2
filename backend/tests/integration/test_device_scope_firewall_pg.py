@@ -4,9 +4,8 @@
 honored that claim for any principal kind, so a member phone passed every
 location-domain policy guarded by it alone — notes, chunks, entities, facts, events,
 review items. These prove the scope arm is owner-only now: a device reads and writes none
-of that, still runs its own fixed queries (the flows have their own suites: member
-reads, geofence detect, view audit, FCM, OwnTracks/MQTT ingest), and reads only the
-geofence events its member timeline needs.
+of that, and still runs its own fixed queries (the flows have their own suites: geofence
+detect, OwnTracks/MQTT ingest).
 """
 
 import uuid
@@ -124,8 +123,8 @@ async def _event(
         )
 
 
-async def _place(maker: async_sessionmaker, *, shared: bool) -> str:
-    """A Place entity with a subject-less fence, shared to members when asked."""
+async def _place(maker: async_sessionmaker) -> str:
+    """A Place entity with a subject-less fence."""
     async with scoped_session(maker, OWNER) as s:
         eid = (
             await s.execute(
@@ -143,11 +142,6 @@ async def _place(maker: async_sessionmaker, *, shared: bool) -> str:
             ),
             {"e": eid},
         )
-        if shared:
-            await s.execute(
-                text("INSERT INTO app.place_share (place_entity_id) VALUES (cast(:e AS uuid))"),
-                {"e": eid},
-            )
     return eid
 
 
@@ -190,54 +184,28 @@ async def test_a_device_writes_no_location_knowledge(maker: async_sessionmaker) 
     assert (body, kept) == ("Dad was at the clinic at 3", 1)
 
 
-async def test_a_device_reads_only_geofence_events_it_may_see(maker: async_sessionmaker) -> None:
+async def test_a_device_reads_no_events_and_no_other_devices_fixes(
+    maker: async_sessionmaker,
+) -> None:
     pid, sid = await _device(maker, "me")
-    _, kin = await _device(maker, "kin")
-    _, stranger = await _device(maker, "stranger")
-    async with scoped_session(maker, OWNER) as s:
-        gid = (
-            await s.execute(text("INSERT INTO app.family_group (name) VALUES ('f') RETURNING id"))
-        ).scalar()
-        for member in (sid, kin):
-            await s.execute(
-                text("INSERT INTO app.view_scope (group_id, member_subject_id) VALUES (:g, :s)"),
-                {"g": str(gid), "s": member},
-            )
-    shared, private = await _place(maker, shared=True), await _place(maker, shared=False)
-    crossing = "location.geofence_transition"
-    for subject in (sid, kin, stranger):
-        await _event(maker, type_=crossing, subject=subject, principal=pid, place=shared)
-    # The device's own crossing at a place the owner never shared, one whose payload
-    # place id is malformed (must not error the whole read), and a location event of
-    # another type at the shared place.
-    await _event(maker, type_=crossing, subject=sid, principal=pid, place=private)
-    await _event(maker, type_=crossing, subject=sid, principal=pid, place="not-a-uuid")
-    await _event(maker, type_="note.created", subject=sid, principal=pid, place=shared)
-
-    async with scoped_session(maker, device_context(pid, sid)) as s:
-        rows = (
-            await s.execute(
-                text(
-                    "SELECT type, payload->>'subject_id' AS s,"
-                    " payload->>'place_entity_id' AS p FROM app.events"
-                )
-            )
-        ).all()
-    assert sorted((r.type, r.s, r.p) for r in rows) == sorted(
-        (crossing, subject, shared) for subject in (sid, kin)
-    )
-    # The member timeline over the same rows: its own + family crossings at the shared
-    # place, nothing else.
-    timeline = await SqlLocationRepo(maker).member_timeline(
-        device_context(pid, sid),
-        viewer_subject_id=sid,
-        since=datetime(2000, 1, 1, tzinfo=UTC),
-        until=datetime(2100, 1, 1, tzinfo=UTC),
-        limit=50,
-    )
-    assert sorted((e.subject_id, e.place_entity_id) for e in timeline) == sorted(
-        (subject, shared) for subject in (sid, kin)
-    )
+    other_pid, other = await _device(maker, "other")
+    place = await _place(maker)
+    for subject in (sid, other):
+        await _event(
+            maker, type_="location.geofence_transition", subject=subject, principal=pid, place=place
+        )
+    async with scoped_session(maker, device_context(other_pid, other)) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.location_fixes"
+                " (subject_id, principal_id, captured_at, latitude, longitude)"
+                " VALUES (:s, :p, :t, 40.0, -74.0)"
+            ),
+            {"s": other, "p": other_pid, "t": WHEN},
+        )
+    assert await _count(maker, device_context(pid, sid), "events") == 0
+    assert await _count(maker, device_context(pid, sid), "location_fixes") == 0
+    assert await _count(maker, device_context(other_pid, other), "location_fixes") == 1
 
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, device_context(pid, sid)) as s:

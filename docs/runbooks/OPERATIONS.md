@@ -1,46 +1,27 @@
-# JBrain360 operations runbook
+# Location operations runbook
 
-> **Status:** Living · **Last verified:** 2026-10-12
+> **Status:** Living · **Last verified:** 2026-12-23
 
-Operating the family-location surface (Phase 7) safely: the controls the owner
-runs, and the deploy-time invariants the in-app security rests on. The in-database
-firewall (RLS), the content-free push, and the WebView lockdown are covered in
-`ARCHITECTURE.md`; this is the **operator's** view — revoking access, the
-encryption-at-rest compensating control, and rotating the two long-lived secrets
-(the device Keystore key and the server's pinned cert).
+Operating phone location safely: revoking a phone, the encryption-at-rest compensating
+control, and what to back up. The in-database firewall (RLS) is covered in `ARCHITECTURE.md`.
 
-## Revoking a member
+## Revoking a phone
 
-`POST /api/family/members/{subject_id}/revoke` (owner-only) is the single control
-that cuts a member off everywhere at once (M7b):
+Revoke a phone from the location screen's **Devices** tab. It tombstones the device principal
+(`principals.revoked_at`), so its next upload is refused; its past locations stay. **Delete** also
+erases its history.
 
-- **Dashboard cookie → instant 401.** Revoke tombstones the device principal
-  (`principals.revoked_at`), and the session lookup filters `revoked_at IS NULL`,
-  so the next dashboard request fails authentication immediately — no waiting on
-  cookie expiry.
-- **MQTT live session → dropped within bound.** `mqtt-auth` already denies the
-  next connect; the per-publish `mqtt-acl` re-check denies a revoked device **even
-  on its own namespace**, so an already-connected phone is disconnected on its next
-  publish (bounded by the broker's ACL-cache TTL — keep it short). The broker
-  reaches both routes with its own api-minted token as go-auth's User-Agent and the
-  api refuses any other caller, so nothing else on the internal networks can use
-  them as a device-key oracle; the token arrives with the update, nothing to set.
-  An update `start`s a profile service it stopped rather than recreating it, so if
-  the broker is enabled, **Rebuild `mqtt` from Ops once after the update that brought
-  the token** — until then the old container presents none and every phone is refused.
-- **History reads → gone.** The member is dropped from the family group
-  (`view_scope`), so `viewer_may_see` returns false: no more family-sees-family
-  reads in either direction.
-
-There is **no in-app "Leave" button** (T7): the Android-mandated persistent
-tracking notification already discloses "you are being tracked", and self-revocation
-is the owner's call. Removing a member without revoking the device key
-(`DELETE /api/family/members/{id}`) ends the *sharing* but leaves the device able
-to publish its own location; use `…/revoke` to also kill the credential.
+If the box runs the MQTT broker, `mqtt-auth` denies the next connect and the per-publish
+`mqtt-acl` re-check denies a revoked device even on its own namespace, so a connected phone is
+dropped on its next publish (bounded by the broker's ACL-cache TTL; keep it short). The broker
+reaches both routes with its own api-minted token as go-auth's User-Agent and the api refuses any
+other caller, so nothing else on the internal networks can use them as a device-key oracle. An
+update `start`s a profile service it stopped rather than recreating it, so **Rebuild `mqtt` from Ops
+once after the update that brought the token**; until then every phone is refused.
 
 ## Encryption at rest (compensating control)
 
-There is **no data-retention cap, no per-domain gate, and no self-Leave** for
+There is **no data-retention cap, and no per-domain gate** for
 location history (T7) — so the compensating control is that the data is encrypted
 at rest. This is a **deploy-host invariant**, not application code:
 
@@ -63,8 +44,7 @@ is the threat retention limits would otherwise bound.
 
 ## Device Keystore key — backup & escrow
 
-The device key (the credential a phone exchanges for its dashboard session and uses
-to publish location) lives in the **Android Keystore** and is **non-exportable by
+The device key (the credential a phone publishes its location with) lives in the **Android Keystore** and is **non-exportable by
 design** (plan B8): it never leaves the secure element, never reaches page
 JavaScript, and cannot be backed up off the device.
 
@@ -100,27 +80,3 @@ restore:
   code. The box keeps only each code's SHA-256 (migration `0241`), so reading the
   table — the debug console included — yields nothing redeemable; a code already on
   screen when that migration ran was hashed in place and still redeems.
-
-## Server cert SPKI pin rotation
-
-The app pins the server's certificate **SPKI** (subject public-key info) so a
-mis-issued or MITM cert is rejected even if it chains to a trusted CA (plan B8). The
-pin is a hash of the **public key**, so it survives a cert *renewal* only when the
-key is reused — and rotating it requires shipping an app build, so plan ahead:
-
-1. **Keep the key stable across renewals.** Configure the TLS terminator (Caddy in
-   direct mode, or the edge in Cloudflare-tunnel mode) to **reuse the certificate
-   key** on renewal rather than generating a fresh one, so a 90-day renewal does not
-   silently break every installed app. Pin the **leaf key** you control, not the
-   CA.
-2. **Rotating the key (planned):** ship app build *N+1* that pins **both** the old
-   and the new SPKI. Wait for adoption (the old build keeps working on the old key).
-   Once telemetry shows N+1 is universal, cut the server over to the new key and
-   retire the old pin in build *N+2*. Never single-pin a key you are about to
-   replace — that bricks every un-updated phone.
-3. **Emergency rotation (key compromised):** there is no graceful path — cut to a
-   new key immediately and push an app update; un-updated devices fail closed
-   (refuse to connect), which is the correct security outcome.
-
-Keep at least one **backup pin** (a second key held offline) baked into every build
-so an emergency rotation has a pre-trusted target.

@@ -2,14 +2,11 @@
 
 The native owner app holds one SSE connection per device to the notifications stream and
 posts a local Android notification per event; server-side subsystems publish here (the
-`notify_owner` helper). Unlike the FCM poke path — which is subject-scoped and PII-free
-by construction because it routes through Google — this is the OWNER's own device talking
-to the OWNER's own server, so events carry their title/body directly with no fetch
-round-trip.
+`notify_owner` helper). It is the OWNER's own device talking to the OWNER's own server,
+so events carry their title/body directly with no fetch round-trip.
 
-Mirrors `locations.live.LiveBroadcaster`: each subscriber gets a bounded queue, and on
-overflow the oldest event is dropped, so one slow or stuck connection can neither stall
-the others nor grow memory without bound.
+Each subscriber gets a bounded queue, and on overflow the oldest event is dropped, so one
+slow or stuck connection can neither stall the others nor grow memory without bound.
 """
 
 import asyncio

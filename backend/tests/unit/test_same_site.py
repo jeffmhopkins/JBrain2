@@ -16,10 +16,10 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
-from jbrain.api.live import origin_allowed
 from jbrain.api.same_site import (
     cookie_free_get,
     normalize_authority,
+    origin_allowed,
     origin_matches_host,
     refusal_reason,
 )
@@ -49,8 +49,10 @@ def _owner_token(repo: FakeAuthRepo) -> str:
 def _device_token(repo: FakeAuthRepo) -> str:
     async def go() -> str:
         await repo.create_principal("device_key", keys.hash_key("dev-key"), "phone", "sub-1")
-        token = await auth_service.mint_dashboard_session(repo, "dev-key")
-        assert token is not None
+        principal = await auth_service.authenticate_device(repo, "dev-key", "phone")
+        assert principal is not None
+        token = keys.generate_session_token()
+        await repo.create_session(principal.id, keys.hash_token(token), "phone")
         return token
 
     return asyncio.run(go())
@@ -280,7 +282,7 @@ def test_forged_ws_handshake_with_cookie_closes_before_accept(
     client: TestClient, repo: FakeAuthRepo, extra: dict[str, str]
 ) -> None:
     token = _owner_token(repo)
-    for path in ("/api/locations/live", "/api/jcode/sessions/abc/terminal"):
+    for path in ("/api/jlaunch/jobs/j1/terminal", "/api/jcode/sessions/abc/terminal"):
         with (
             pytest.raises(WebSocketDisconnect) as exc,
             client.websocket_connect(path, headers={**_cookie(token), **extra}),
@@ -308,7 +310,9 @@ def test_cookieless_ws_passes_the_guard_to_the_route(client: TestClient) -> None
     # The route's own auth answers (4401), proving the guard did not.
     with (
         pytest.raises(WebSocketDisconnect) as exc,
-        client.websocket_connect("/api/locations/live", headers={"sec-fetch-site": "cross-site"}),
+        client.websocket_connect(
+            "/api/jlaunch/jobs/j1/terminal", headers={"sec-fetch-site": "cross-site"}
+        ),
     ):
         pass
     assert exc.value.code == 4401
@@ -394,8 +398,7 @@ def test_legacy_owner_cookie_migrates_silently(
 def test_legacy_member_cookie_keeps_working_but_is_not_promoted(
     secure_client: TestClient, repo: FakeAuthRepo
 ) -> None:
-    # A device key's holder can mint their own member session and plant it from a preview,
-    # so it is never promoted; the dashboard mints a `__Host-` cookie on every launch anyway.
+    # Only the owner's session is ever promoted: any other could be planted from a preview.
     token = _device_token(repo)
     resp = secure_client.get("/api/auth/me", headers=_cookie(token))
     assert resp.json()["kind"] == "device_key"
@@ -492,17 +495,6 @@ def test_legacy_logout_revokes_without_a_competing_reissue(
     assert all("max-age=0" in c.lower() for c in _set_cookies(resp))
 
 
-def test_dashboard_mint_emits_exactly_one_cookie(
-    secure_client: TestClient, repo: FakeAuthRepo
-) -> None:
-    # The Android minter hands the WebView only the single Set-Cookie OkHttp returns.
-    asyncio.run(repo.create_principal("device_key", keys.hash_key("dev-key"), "phone", "sub-1"))
-    resp = secure_client.post("/api/session/mint", json={"device_key": "dev-key"})
-    assert resp.status_code == 204
-    [cookie] = _set_cookies(resp)
-    assert cookie.startswith(f"{_HOST}=") and "samesite=strict" in cookie.lower()
-
-
 def test_a_route_that_writes_the_session_cookie_itself_wins_over_migration() -> None:
     settings = Settings(secure_cookies=True, database_url=_DB)
     scope = {"type": "http", "headers": [(b"cookie", f"{_LEGACY}=old".encode())]}
@@ -514,37 +506,7 @@ def test_a_route_that_writes_the_session_cookie_itself_wins_over_migration() -> 
     assert headers.getlist("set-cookie") == [f"{_HOST}=new; Path=/; Secure"]
 
 
-# --- #1706: the allow-list and the cookie-free routes ------------------------
-
-
-def test_a_configured_dashboard_origin_reaches_the_live_feed(repo: FakeAuthRepo) -> None:
-    # The owner-configured allow-list names an origin the guard would otherwise refuse;
-    # the guard must defer to it, as `origin_allowed` does.
-    settings = Settings(
-        secure_cookies=False, database_url=_DB, dashboard_allowed_origins="https://dash.example"
-    )
-    app = create_app(settings)
-    with TestClient(app) as c:
-        app.state.auth_repo = repo
-        token = _owner_token(repo)
-        headers = {
-            **_cookie(token),
-            "origin": "https://dash.example",
-            "sec-fetch-site": "cross-site",
-        }
-        try:
-            with c.websocket_connect("/api/locations/live", headers=headers):
-                pass
-        except WebSocketDisconnect as exc:
-            assert exc.code != 4403
-        # An origin the owner did not list is still refused by the guard.
-        headers["origin"] = "https://evil.example"
-        with (
-            pytest.raises(WebSocketDisconnect) as refused,
-            c.websocket_connect("/api/locations/live", headers=headers),
-        ):
-            pass
-        assert refused.value.code == 4403
+# --- #1706: the cookie-free routes -------------------------------------------
 
 
 @pytest.mark.parametrize(

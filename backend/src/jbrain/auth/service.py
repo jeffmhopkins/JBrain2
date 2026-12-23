@@ -72,13 +72,13 @@ class ExternalSession:
 
 
 # Which half of the `device_key` kind a lookup admits, by the subject's `device_role`: a phone
-# (OwnTracks, the member dashboard) has none, a flashed panel has 'jpet' or 'display'.
+# (OwnTracks) has none, a flashed panel has 'jpet' or 'display'.
 DeviceClass = Literal["phone", "panel"]
 
 
-# The principal kinds a session cookie may belong to: the owner (login), a member device
-# (/session/mint), a jcode share and an intake link (their redeem routes). The cookie
-# lookup admits no other kind, whatever is in device_sessions.
+# The principal kinds a session cookie may belong to: the owner (login), a device (none is
+# minted any more; old ones lapse), a jcode share and an intake link (their redeem routes).
+# The cookie lookup admits no other kind, whatever is in device_sessions.
 SESSION_KINDS = ("owner", "device_key", "jcode_share_link", "intake_link")
 
 #: How long an owner session bound to an owner-tunnel phone lives without use. Sliding: each
@@ -230,25 +230,6 @@ async def logout(repo: AuthRepo, token: str) -> None:
         await repo.revoke_session(keys.hash_token(token))
 
 
-async def mint_dashboard_session(repo: AuthRepo, device_key: str) -> str | None:
-    """Exchange a device key for a dashboard session token (the WebView cookie).
-
-    The member dashboard authenticates the *device*, not the owner: the key is
-    verified exactly like the MQTT / OwnTracks path — kind-filtered, saltless
-    SHA-256, `revoked_at IS NULL` — then a session token is minted bound to that
-    device principal (so the cookie carries the device's subject + view-scope).
-    An owner or capability key never resolves through the device lookup, so this
-    surface can mint a *member* session only, never owner authority (L4). Phones only:
-    a panel key on a bedroom wall is not a family member's dashboard. Returns None on an
-    unknown / revoked / wrong-kind / panel key (the caller 401s)."""
-    principal = await authenticate_device(repo, device_key, "phone")
-    if principal is None:
-        return None
-    token = keys.generate_session_token()
-    await repo.create_session(principal.id, keys.hash_token(token), principal.label)
-    return token
-
-
 async def mint_capability(
     repo: AuthRepo, label: str, ttl_hours: float
 ) -> tuple[str, CapabilityToken]:
@@ -315,11 +296,10 @@ async def redeem_jcode_share(repo: AuthRepo, key: str) -> tuple[str, str] | None
     SINGLE USE: the secret is *consumed* atomically (`consume_jcode_share` stamps
     ``redeemed_at`` in one conditional UPDATE) so the FIRST browser to open the link
     wins and every later redemption — including a copy forwarded to someone else, or a
-    concurrent double-submit — gets None. The won principal is then bound a session
-    cookie (like `mint_dashboard_session` for a device key) that reaches ONLY this one
-    session's operational routes, never owner or member surfaces. Consuming the link
-    does not revoke the principal, so the bound cookie keeps authenticating until the
-    share's own expiry/revocation."""
+    concurrent double-submit — gets None. The won principal is then bound a session cookie
+    that reaches ONLY this one session's operational routes, never an owner surface.
+    Consuming the link does not revoke the principal, so the bound cookie keeps
+    authenticating until the share's own expiry/revocation."""
     principal = await repo.consume_jcode_share(keys.hash_token(key))
     if principal is None:
         return None
