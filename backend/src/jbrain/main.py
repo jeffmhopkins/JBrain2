@@ -141,7 +141,6 @@ from jbrain.api import (
     debug_video,
     devices,
     external_llm,
-    family,
     feed,
     growbot,
     growbot_body,
@@ -174,10 +173,8 @@ from jbrain.api import (
     jshare,
     jshare_public,
     lan_ca,
-    live,
     llm_internal,
     locations,
-    member,
     minecraft_share,
     mqtt,
     music_assist,
@@ -202,7 +199,6 @@ from jbrain.api import (
     runs,
     sdr,
     search,
-    session_bridge,
     sessions,
     tiles,
     videos,
@@ -305,7 +301,6 @@ from jbrain.devices.repo import SqlDeviceRepo, count_unroled_reporting_devices
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
-from jbrain.family import SqlFamilyRepo
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -365,10 +360,8 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
-from jbrain.locations.live import LiveBroadcaster, live_feeder
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
-from jbrain.locations.viewscope import SqlViewScopeRepo
 from jbrain.media import ffmpeg_available
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -388,7 +381,6 @@ from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
 from jbrain.owner_tunnel.pairing_tv import PairingTv
-from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
@@ -797,15 +789,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
-        app.state.view_scope_repo = SqlViewScopeRepo(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
-        app.state.fcm_token_repo = SqlFcmTokenRepo(maker)
-        app.state.family_repo = SqlFamilyRepo(maker)
-        # The content-free poke notifier (M6). None until a Firebase project +
-        # service-account credentials are configured (the FcmNotifier + its OAuth
-        # token provider are wired at deploy / with the Android receiver); a None
-        # notifier makes every crossing's poke a no-op.
-        app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
         # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
@@ -814,19 +798,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
-        # The live feed's in-process fan-out, fed by an MQTT subscriber that runs
-        # only when the ingest identity is configured (same gate as the M1 consumer)
-        # — so a stock deploy / the tests never open a broker connection.
-        app.state.live_broadcaster = LiveBroadcaster()
         # The proxy's and tunnel connector's addresses, kept resolved off the request path:
         # every limiter keys on the client `client_ip` reads through them (api/client_ip.py).
         client_ip_task = asyncio.create_task(client_ip_api.refresh_forever())
         unroled_task = asyncio.create_task(_warn_unroled_panels(maker))
-        live_task: asyncio.Task[None] | None = None
-        if settings.mqtt_ingest_secret:
-            live_task = asyncio.create_task(
-                live_feeder(settings, app.state.auth_repo, app.state.live_broadcaster)
-            )
         # Server-side basemap tile proxy/cache: the map's Leaflet layer fetches
         # tiles only from this box (api/tiles.py); the upstream is fetched once and
         # cached. One independent service per selectable scheme (dark/light), each
@@ -2182,7 +2157,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript=app.state.agent_transcript,
             runs=app.state.task_runs,
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
-            push=app.state.push_notifier,
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
@@ -2342,7 +2316,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             repo=app.state.task_repo,
             runner=app.state.task_runner,
             notify=app.state.notify_bus,
-            push=app.state.push_notifier,
         )
 
         async def _offer_to_commands(row: dict[str, Any]) -> None:
@@ -2717,8 +2690,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.wait_for(
                 asyncio.gather(warm_keeper_task, return_exceptions=True), timeout=10.0
             )
-        if live_task is not None:
-            live_task.cancel()
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
@@ -2946,7 +2917,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(dictate_api.router, prefix="/api")
     app.include_router(client_frames_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
-    app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")
     app.include_router(growbot.router, prefix="/api")
     app.include_router(growbot_body.router, prefix="/api")
@@ -3029,8 +2999,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
-    app.include_router(live.router, prefix="/api")
-    app.include_router(member.router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")
@@ -3067,7 +3035,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(runs.router, prefix="/api")
     app.include_router(sdr.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
-    app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")

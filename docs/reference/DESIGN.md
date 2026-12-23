@@ -4377,42 +4377,6 @@ The swipe-rail Phones tab and its re-pair codes (reference mocks
 `docs/mocks/phone-management/`) are gone with the JBrain app, which pairs in Settings →
 Devices. Older trackers are managed from the sharing sheet above.
 
-## JBrain360 app — member live-map surface (Phase 7, owner-approved)
-
-The **member dashboard** (`/dash`, served into the Android app's WebView) is a
-**full-screen live map with a collapsible bottom dock** — reference mock
-`docs/mocks/app-live-map-v2.html` (owner-approved directly; the three-way GUI gate was
-waived by explicit owner choice of this direction). It replaces the earlier
-Devices/Timeline/Map tab shell: the map is the whole surface; chrome floats over it on
-`backdrop-filter` panels. Default basemap is **CARTO Dark Matter** (dark/minimal, via
-the `/api/tiles` proxy). Location domain stays **`--location` teal**; live = `--green`,
-stale = `--amber`. The v2 refinement (collapsible dock + drag-both-ends window +
-center-on-select) supersedes the original `app-live-map.html`, kept for history.
-
-The elements, all owner-/family-scoped (never a scoped link — L8):
-
-- **Person switcher (top).** A horizontally-scrollable row of avatar chips —
-  **Everyone** + each family member — each with a green/amber **live/stale** presence
-  dot. Selecting a person **recenters the map on them** (`centerOn`, no auto-fit) and
-  drives the overlay; tapping their pin selects them too. Everyone mode shows all
-  current pins (auto-fit, no trail/heat).
-- **Current location.** A person-colored map pin with an upright initial.
-- **Collapsed bottom dock (map-first default).** A slim persistent **bar** shows the
-  selected person (avatar · name · live/last-seen) and **two pull-up tabs**, opened
-  **one at a time**:
-  - **Details** — the person's **last-actions** timeline (Today / Yesterday / N-days
-    arrived/left transitions; names + times only), or the **roster** in Everyone.
-  - **History** — the **Trail/Heat** toggle + a **drag-both-ends time window**
-    (two thumbs over now → 7 days; relative labels "5d ago → now") that drives the
-    trail/heat and filters the activity list. Disabled in Everyone (no single trail).
-- **Live.** Live fixes move each visible person's pin and extend the focused trail
-  (the server scopes the stream to self + group).
-
-The surface honors the firewall: a member session sees only **its own subject + its
-family group** (RLS `viewer_may_see`/`view_scope`), the basemap is self-hosted, and
-the Details/History content is **names + times only — never a raw coordinate in
-prose**. Build plan + wave breakdown: `docs/archive/PHASE7_APP_MAP_PLAN.md`.
-
 ## jcode — code mode (GUI gate settled; build plan `docs/archive/JCODE_PLAN.md`, Wave J3)
 
 Code mode is a sandboxed coding session fronted by the PWA (a launcher tile →

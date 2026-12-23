@@ -22,7 +22,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from jbrain.api.client_ip import device_key
-from jbrain.api.live import origin_allowed
+from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
 from jbrain.api.ws_reauth import SocketAuth, run_until_revoked
 from jbrain.auth import service
@@ -123,7 +123,7 @@ async def jlaunch_terminal(websocket: WebSocket, jid: str) -> None:
     for a non-owner / absent cookie, 4404 when the launcher is off or the id is malformed
     — all before the upstream socket is opened — and 4401 once the session is revoked."""
     settings = cast(Settings, websocket.app.state.settings)
-    if not origin_allowed(websocket, settings):
+    if not origin_allowed(websocket):
         await websocket.close(code=4403)
         return
     principal = await _cookie_principal(websocket)

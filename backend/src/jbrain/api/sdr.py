@@ -1294,7 +1294,7 @@ async def spectrum(
 
     SSE rather than a WebSocket, which is what an earlier sketch of this assumed. The
     traffic is one-directional — rows out, nothing in — and a socket would have brought
-    its own handshake auth and its own CSWSH gate (`api/live.py`) for no message it
+    its own handshake auth and its own CSWSH gate (`api/same_site.py`) for no message it
     needs to carry. Retuning is a POST, which is where it belongs: the picture and the
     control are separate concerns and separate failures. As SSE it inherits the owner
     session, the same proxy hop, and EventSource's own reconnect for free.

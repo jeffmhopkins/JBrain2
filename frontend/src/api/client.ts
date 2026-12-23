@@ -707,25 +707,6 @@ export interface PlaceGeofence {
   polygon: LatLon[] | null;
 }
 
-/** One subject a family member may see (GET /api/member/roster): its label, latest
- * activity, and the latest fix's coordinate so the map can pin everyone. `last_seen`
- * / `latitude` / `longitude` are null until the subject's first fix. Scoped to self +
- * family group by RLS. */
-export interface MemberSubject {
-  subject_id: string;
-  label: string;
-  last_seen: string | null;
-  battery_pct: number | null;
-  connection: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  /** Latest speed (m/s), for the "current speed (if moving)" dock readout. */
-  velocity_mps: number | null;
-  /** True for the viewer's own device — the live map updates it on every fix while
-   * others coalesce to a slower cadence. */
-  is_self: boolean;
-}
-
 /** One bar on a day's place-track in the digest (L7a): a place name (null = a
  * no-signal gap) and the fraction of the local day [0,1] it spans. Names + times
  * only — there is no coordinate anywhere in the digest. */
@@ -11470,32 +11451,6 @@ export const api = {
 
   async deleteDevice(id: string): Promise<void> {
     await request(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
-  },
-
-  // --- Member dashboard (JBrain360): the device-cookie-scoped family surface.
-  // The device key lives in the Android Keystore and is exchanged for the session
-  // cookie natively (POST /api/session/mint), so the web app never holds it — it
-  // only reads back what the cookie's subject + family group may see.
-
-  async memberRoster(): Promise<MemberSubject[]> {
-    const response = await request("/api/member/roster");
-    return (await response.json()) as MemberSubject[];
-  },
-
-  async memberPositions(subjectId: string, since: string, until: string): Promise<LocationFix[]> {
-    const params = new URLSearchParams({ subject_id: subjectId, since, until });
-    const response = await request(`/api/member/positions?${params}`);
-    return (await response.json()) as LocationFix[];
-  },
-
-  async memberPlaces(): Promise<PlaceGeofence[]> {
-    const response = await request("/api/member/places");
-    return (await response.json()) as PlaceGeofence[];
-  },
-
-  async memberTimeline(): Promise<TimelineEntry[]> {
-    const response = await request("/api/member/timeline");
-    return (await response.json()) as TimelineEntry[];
   },
 
   // --- Image launcher (Wave L1). Newest-first owner-only gallery + the direct,

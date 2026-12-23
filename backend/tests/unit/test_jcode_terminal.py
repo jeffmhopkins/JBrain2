@@ -114,11 +114,10 @@ def test_terminal_ws_rejects_without_a_session_cookie(client: TestClient) -> Non
 
 
 def test_terminal_ws_rejects_a_disallowed_origin() -> None:
-    # An allow-list set -> a cross-site Origin is closed 4403 before auth (CSWSH).
+    # A cross-site Origin is closed 4403 before auth (CSWSH).
     settings = Settings(
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
-        dashboard_allowed_origins="https://dash.example",
         jcode_url="http://jcode:9100",
     )
     app = create_app(settings)

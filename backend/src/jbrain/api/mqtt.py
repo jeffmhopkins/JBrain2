@@ -6,7 +6,7 @@ NOT public: Caddy fronts only `/api`, and every call must carry mosquitto's own
 token as its User-Agent (api/internal_auth.py) — the internal networks also hold
 sandboxes, and an ungated `/mqtt-auth` would be a device-key oracle. Deliberately
 not rate-limited: every phone's connect arrives from the one broker, so a bucket
-would lock the family out together, and the 256-bit keys leave nothing to guess.
+would lock every phone out together, and the 256-bit keys leave nothing to guess.
 go-auth runs in `status` response mode, so a **200 means allow and anything else
 denies**; all credential/ACL logic lives here (the plugin is a dumb forwarder — plan
 T2/B2).
@@ -32,13 +32,9 @@ from jbrain.auth import service
 from jbrain.auth.keys import secrets_equal
 from jbrain.auth.service import AuthRepo
 from jbrain.config import Settings
-from jbrain.locations.viewscope import ViewScopeRepo
 from jbrain.mqtt.authz import (
-    ACC_READ,
-    ACC_SUBSCRIBE,
     authorize_ingest_subscribe,
     authorize_topic,
-    topic_namespace_owner,
 )
 
 router = APIRouter(dependencies=[Depends(require_mqtt)])
@@ -55,13 +51,8 @@ def get_settings(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
 
 
-def get_view_scope_repo(request: Request) -> ViewScopeRepo:
-    return cast(ViewScopeRepo, request.app.state.view_scope_repo)
-
-
 AuthRepoDep = Annotated[AuthRepo, Depends(get_auth_repo)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-ViewScopeRepoDep = Annotated[ViewScopeRepo, Depends(get_view_scope_repo)]
 
 
 class AuthCheck(BaseModel):
@@ -92,9 +83,8 @@ async def mqtt_auth(body: AuthCheck, repo: AuthRepoDep, settings: SettingsDep) -
     # A device: valid active device key AND claiming its own principal id (else a
     # valid key could be flown under a forged identity the ACL would then trust).
     # Either device class, deliberately left unnarrowed: phones are what MQTT is for and a
-    # wrong guess here silently stops every family phone's live map. A panel key is held to
-    # the same ACL as a phone's — its own topic, and only subjects its own may see — which a
-    # panel subject outside every family group makes nothing (SECURITY_REVIEW_FIXES_PLAN S3.2).
+    # wrong guess here silently stops a phone's fixes. A panel key is held to
+    # the same ACL as a phone's: its own topic (SECURITY_REVIEW_FIXES_PLAN S3.2).
     principal = await service.authenticate_device(repo, body.password)
     if principal is not None and body.username == principal.id:
         return Response(status_code=_ALLOW)
@@ -102,9 +92,7 @@ async def mqtt_auth(body: AuthCheck, repo: AuthRepoDep, settings: SettingsDep) -
 
 
 @router.post("/mqtt-acl")
-async def mqtt_acl(
-    body: AclCheck, settings: SettingsDep, repo: AuthRepoDep, scope: ViewScopeRepoDep
-) -> Response:
+async def mqtt_acl(body: AclCheck, settings: SettingsDep, repo: AuthRepoDep) -> Response:
     """Authorize a publish/subscribe. `username` is trusted (bound at auth)."""
     if _is_ingest_identity(settings, body.username):
         ok = authorize_ingest_subscribe(body.topic, body.acc)
@@ -114,29 +102,6 @@ async def mqtt_acl(
     # bound (M7b "kills MQTT session") — auth alone only gates the NEXT connect.
     if await repo.find_active_device_principal_by_id(body.username) is None:
         return Response(status_code=_DENY)
-    # A device may always touch its OWN namespace; and may READ/subscribe a family
-    # group member's namespace — the live-path twin of the location_fixes view-scope
-    # policy. It may never publish into another's namespace (deny-by-default).
-    if authorize_topic(body.username, body.topic):
-        return Response(status_code=_ALLOW)
-    owner = topic_namespace_owner(body.topic)
-    if (
-        owner is not None
-        and owner != body.username
-        and body.acc in (ACC_READ, ACC_SUBSCRIBE)
-        and await _may_subscribe_member(repo, scope, viewer_pid=body.username, target_pid=owner)
-    ):
-        return Response(status_code=_ALLOW)
-    return Response(status_code=_DENY)
-
-
-async def _may_subscribe_member(
-    repo: AuthRepo, scope: ViewScopeRepo, *, viewer_pid: str, target_pid: str
-) -> bool:
-    """Resolve the viewer + target device principals to their subjects and ask the
-    view-scope whether they share a family group. Either id missing → deny."""
-    viewer = await repo.find_active_device_principal_by_id(viewer_pid)
-    target = await repo.find_active_device_principal_by_id(target_pid)
-    if viewer is None or target is None:
-        return False
-    return await scope.may_view(viewer.subject_id, target.subject_id)
+    # A device may touch its own namespace and no other.
+    allowed = authorize_topic(body.username, body.topic)
+    return Response(status_code=_ALLOW if allowed else _DENY)

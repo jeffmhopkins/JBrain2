@@ -6841,7 +6841,7 @@ from). `GET /api/debug/endpoint/reach` shows those beside the box's own live vie
 
 **The proxy needed nothing.** Caddy's `reverse_proxy` passes a WebSocket upgrade through as-is, and
 `/api/*` already covers the route on the public site, the LAN site (`tls internal`) and through the
-Cloudflare tunnel — the same handler the existing `/api/locations/live` and jcode terminal sockets
+Cloudflare tunnel — the same handler the jcode terminal sockets
 already go through. The 20 s heartbeat keeps the socket under Cloudflare's 100 s idle cut.
 
 **Cost, honestly.** The socket's session is now held for the panel's whole uptime (~40 KB internal,

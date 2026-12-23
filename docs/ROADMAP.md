@@ -740,7 +740,7 @@ notification store the plan depends on moved out as box-wide work of its own.
 
 **Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
 the PWA in a phone shell, paired by scanning a code shown from Settings, direct at home and tunneled away, with
-notifications and location control. It replaces the old app and retires the family map.
+notifications and location control. It replaced the old app and the family map.
 
 **In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's

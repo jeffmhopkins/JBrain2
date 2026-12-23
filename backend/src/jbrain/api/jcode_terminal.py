@@ -22,7 +22,7 @@ import websockets
 from fastapi import APIRouter, WebSocket
 
 from jbrain.api.client_ip import device_key
-from jbrain.api.live import origin_allowed
+from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
 from jbrain.api.ws_reauth import SocketAuth, run_until_revoked
 from jbrain.auth import service
@@ -144,7 +144,7 @@ async def jcode_terminal(websocket: WebSocket, sid: str) -> None:
     and 4401 once the session is revoked or lapses (a revoked share's terminal ends; the
     shell itself lives on, since the owner types into the same one)."""
     settings = cast(Settings, websocket.app.state.settings)
-    if not origin_allowed(websocket, settings):
+    if not origin_allowed(websocket):
         await websocket.close(code=4403)
         return
     principal = await _cookie_principal(websocket)
