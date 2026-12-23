@@ -317,11 +317,13 @@ def _owner_keys_ensure() -> int:
     # Here rather than a step of its own in the update script: the update runs the copy of that
     # script it started with, so a new step there would wait for the update after. Never fatal:
     # the phones keep the version they have.
-    try:
-        with httpx.Client(timeout=30) as client:
-            print(f"[android-app] {app_release.sync(files, client)}")
-    except Exception as exc:  # noqa: BLE001 - a failure here must not hide the keys made above
-        print(f"[android-app] kept what there was: {exc!r}")
+    # Each app apart: a watch build that will not sign must not keep the phones' update back.
+    with httpx.Client(timeout=30) as client:
+        for name, build in (("android-app", app_release.PHONE), ("watch-app", app_release.WATCH)):
+            try:
+                print(f"[{name}] {app_release.sync(files, client, build)}")
+            except Exception as exc:  # noqa: BLE001 - a failure here must not hide the keys made
+                print(f"[{name}] kept what there was: {exc!r}")
     return 0
 
 

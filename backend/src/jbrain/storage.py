@@ -417,6 +417,9 @@ OWNER_KEY_FILES: dict[str, bool] = {
     "app-signer.key": True,
     "app.apk": True,
     "app.json": True,
+    # The watch app (docs/plans/WATCH_APP_PLAN.md W3), signed with the same key.
+    "watch.apk": True,
+    "watch.json": True,
 }
 
 

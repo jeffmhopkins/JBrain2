@@ -209,6 +209,38 @@ async def app_download(_owner: OwnerDep, settings: SettingsDep) -> Response:
     )
 
 
+@router.get("/app/watch")
+async def watch_app_offered(request: Request, settings: SettingsDep) -> AppOut | None:
+    """The watch app this box has signed, or null before an update has made one: asked by the watch,
+    for its own updates, and by the phone app, to install it over wireless debugging
+    (docs/plans/WATCH_APP_PLAN.md W3). Only an enrolled, confirmed device may ask, never a session:
+    nothing but the two apps has a use for it."""
+    _device_only(request)
+    release = app_release.current(_key_files(settings), app_release.WATCH)
+    return AppOut(version=release.version, size=release.size) if release else None
+
+
+@router.get("/app/jbrain-watch.apk")
+async def watch_app_download(request: Request, settings: SettingsDep) -> Response:
+    _device_only(request)
+    found = await asyncio.to_thread(app_release.signed_apk, _key_files(settings), app_release.WATCH)
+    if found is None:
+        raise HTTPException(404, "this box has no watch app to hand out yet")
+    return Response(
+        found[1],
+        media_type="application/vnd.android.package-archive",
+        headers={
+            "Content-Disposition": 'attachment; filename="jbrain-watch.apk"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _device_only(request: Request) -> None:
+    if _phone(request) is None:
+        raise HTTPException(status_code=403, detail="only from an enrolled device")
+
+
 @router.patch("/{device_id}", status_code=204)
 async def rename_device(
     device_id: str, body: RenameIn, owner: OwnerDep, devices: OwnerDeviceRepoDep

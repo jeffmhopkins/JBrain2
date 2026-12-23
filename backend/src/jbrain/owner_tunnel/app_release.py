@@ -1,6 +1,11 @@
-"""The Android app this box hands to the owner's phones: GitHub's latest unsigned build, signed
-here (docs/plans/ANDROID_APP_PLAN.md, design change 8). `owner-keys ensure` runs `sync` on every
-update, once it has made the signing key."""
+"""The Android apps this box hands to the owner's devices: GitHub's latest unsigned builds, signed
+here (docs/plans/ANDROID_APP_PLAN.md, design change 8). `owner-keys ensure` runs `sync` for each on
+every update, once it has made the signing key.
+
+Two builds, one key: the phone app (`PHONE`) and the watch app (`WATCH`,
+docs/plans/WATCH_APP_PLAN.md W3). The watch's is signed with the phone app's key, so there is one
+key to keep and one identity that can update either; each is fetched, kept and offered apart, so a
+watch build that fails to sign never holds back the phone's."""
 
 import hashlib
 import json
@@ -20,6 +25,20 @@ FETCH_S = 120
 
 
 @dataclass(frozen=True)
+class Build:
+    """Which app: its files on the release and its two files here."""
+
+    #: `<unsigned>.apk` and `<unsigned>.json` on the release.
+    unsigned: str
+    #: `<kept>.apk` and `<kept>.json` among the owner key files (`storage.OWNER_KEY_FILES`).
+    kept: str
+
+
+PHONE = Build("jbrain-unsigned", "app")
+WATCH = Build("jbrain-watch-unsigned", "watch")
+
+
+@dataclass(frozen=True)
 class AppRelease:
     version: int
     sha256: str
@@ -34,10 +53,10 @@ class ReleaseRefused(Exception):
     """What GitHub served is not a build this box can sign."""
 
 
-def current(files: OwnerKeyFiles) -> AppRelease | None:
+def current(files: OwnerKeyFiles, build: Build = PHONE) -> AppRelease | None:
     """What this box offers, or None. A build signed by a key since replaced (a restored backup) is
     not offered: a phone that took it could never take the next one."""
-    data = files.read("app.json")
+    data = files.read(f"{build.kept}.json")
     if data is None:
         return None
     try:
@@ -48,10 +67,10 @@ def current(files: OwnerKeyFiles) -> AppRelease | None:
     return release if release.signer == signer else None
 
 
-def signed_apk(files: OwnerKeyFiles) -> tuple[AppRelease, bytes] | None:
+def signed_apk(files: OwnerKeyFiles, build: Build = PHONE) -> tuple[AppRelease, bytes] | None:
     """The app and what it is, or None when there is none or the two do not match (an update cut
     short between them; the next one writes both again)."""
-    release, data = current(files), files.read("app.apk")
+    release, data = current(files, build), files.read(f"{build.kept}.apk")
     if release is None or data is None or hashlib.sha256(data).hexdigest() != release.sha256:
         return None
     return release, data
@@ -71,21 +90,21 @@ def _fetch(client: httpx.Client, name: str, limit: int) -> bytes:
     return bytes(out)
 
 
-def sync(files: OwnerKeyFiles, client: httpx.Client) -> str:
+def sync(files: OwnerKeyFiles, client: httpx.Client, build: Build = PHONE) -> str:
     """Sign the build GitHub has unless it is the one we have, and say what was done. Its version is
     not compared: a phone refuses an older one itself, and a wrong high number, taken once, would
     otherwise keep every later build out."""
     key, cert = keys.app_signer(files)
     signer = keys.cert_sha256(cert)
     try:
-        meta = json.loads(_fetch(client, "jbrain-unsigned.json", 4096))
+        meta = json.loads(_fetch(client, f"{build.unsigned}.json", 4096))
         version, sha256 = int(meta["version"]), str(meta["sha256"])
     except (ValueError, KeyError, TypeError, OverflowError) as exc:
         raise ReleaseRefused("the build's description does not read") from exc
-    have = signed_apk(files)
+    have = signed_apk(files, build)
     if have is not None and have[0].unsigned == sha256:
         return f"version {have[0].version} is current"
-    data = _fetch(client, "jbrain-unsigned.apk", MAX_APK)
+    data = _fetch(client, f"{build.unsigned}.apk", MAX_APK)
     # Its description is uploaded last, so a release caught halfway does not match it.
     if hashlib.sha256(data).hexdigest() != sha256:
         raise ReleaseRefused("the build does not match its description")
@@ -94,6 +113,6 @@ def sync(files: OwnerKeyFiles, client: httpx.Client) -> str:
     except apk.NotAnApk as exc:
         raise ReleaseRefused(str(exc)) from exc
     release = AppRelease(version, hashlib.sha256(signed).hexdigest(), len(signed), signer, sha256)
-    files.write("app.apk", signed)
-    files.write("app.json", json.dumps(asdict(release)).encode())
+    files.write(f"{build.kept}.apk", signed)
+    files.write(f"{build.kept}.json", json.dumps(asdict(release)).encode())
     return f"signed version {version}"
