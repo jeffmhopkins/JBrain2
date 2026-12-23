@@ -1,0 +1,431 @@
+/* Alarms — the phone's own alarms and timers (AlarmsScreen.tsx; mock
+   docs/mocks/phone-alarms/alarms-a-list.html). Steel for the owner's controls, green for a
+   switch that is on, amber for a running timer, violet for what jerv set. */
+
+.al-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.al-next {
+  padding: 4px 4px 2px;
+}
+.al-next-big {
+  font-size: var(--fs-screen);
+  font-weight: 500;
+}
+.al-next-sub,
+.al-of,
+.al-hint,
+.al-rings {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.al-of {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.al-adds,
+.al-foot {
+  display: flex;
+  gap: 8px;
+}
+.al-adds .al-btn,
+.al-foot .al-btn {
+  flex: 1;
+}
+.al-btn {
+  border: 0;
+  border-radius: var(--r-input);
+  padding: 0 16px;
+  min-height: 44px;
+  font: inherit;
+  font-size: var(--fs-note);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.al-btn.primary {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.al-btn.ghost {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.al-btn.danger {
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+.al-btn.danger.armed {
+  background: var(--rose);
+  color: var(--bg);
+}
+.al-btn:disabled {
+  opacity: 0.5;
+}
+.al-sect,
+.al-lab {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.al-sect {
+  padding: 6px 4px 0;
+}
+.al-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+.al-list {
+  padding: 0 4px 0 16px;
+}
+.al-grow {
+  flex: 1;
+  min-width: 0;
+}
+.al-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.al-ell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.al-chip {
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  background: var(--violet-tint);
+  color: var(--violet-text);
+  white-space: nowrap;
+}
+.al-trow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px 10px 16px;
+  border-top: 1px solid var(--border);
+}
+.al-trow:first-child,
+.al-arow:first-child {
+  border-top: 0;
+}
+.al-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: calc(26px * var(--font-scale));
+}
+.al-bar {
+  height: 3px;
+  background: var(--surface-2);
+  border-radius: 2px;
+  margin-top: 6px;
+  overflow: hidden;
+}
+.al-bar i {
+  display: block;
+  height: 100%;
+  background: var(--amber);
+  transition: width 1s linear;
+}
+.al-ibtn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  flex: none;
+  cursor: pointer;
+}
+.al-ibtn:active {
+  background: var(--surface-2);
+}
+.al-ibtn:disabled {
+  opacity: 0.4;
+}
+.al-arow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 76px;
+  border-top: 1px solid var(--border);
+}
+.al-arow-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 0;
+  background: none;
+  padding: 10px 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.al-tm {
+  font-size: calc(30px * var(--font-scale));
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.al-tm small {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  margin-left: 4px;
+  letter-spacing: 0;
+}
+.al-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.al-arow.off .al-tm,
+.al-arow.off .al-tm small,
+.al-arow.off .al-meta {
+  color: var(--text-3);
+}
+.al-sw {
+  width: 52px;
+  height: 32px;
+  margin: 6px 4px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  position: relative;
+  flex: none;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s ease-out;
+}
+.al-sw::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: transform 0.15s ease-out, background 0.15s ease-out;
+}
+.al-sw.on {
+  background: var(--green-tint);
+  border-color: transparent;
+}
+.al-sw.on::after {
+  transform: translateX(20px);
+  background: var(--green);
+}
+.al-empty,
+.al-note {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  text-align: center;
+  padding: 24px 12px;
+  margin: 0;
+}
+.al-note {
+  padding: 4px 0;
+}
+.al-error {
+  color: var(--danger-text);
+  font-size: var(--fs-secondary);
+  margin: 0;
+}
+
+/* The edit and timer sheets. */
+.al-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 12px;
+}
+.al-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.al-snooze {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.al-input {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+.al-input:focus {
+  outline: 2px solid var(--steel);
+  outline-offset: -1px;
+}
+.al-tpick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.al-tcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.al-tv {
+  font-family: var(--font-mono);
+  font-size: calc(52px * var(--font-scale));
+  line-height: 1.1;
+  width: 86px;
+  text-align: center;
+}
+.al-colon {
+  font-family: var(--font-mono);
+  font-size: calc(44px * var(--font-scale));
+  color: var(--text-3);
+}
+.al-ampm {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 6px;
+}
+.al-ampm button,
+.al-seg button,
+.al-days button,
+.al-presets button {
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.al-ampm button {
+  border-radius: 10px;
+  width: 52px;
+  height: 44px;
+}
+.al-ampm button.on,
+.al-seg button.on,
+.al-days button.on,
+.al-presets button.on {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.al-rings {
+  text-align: center;
+  margin: 0;
+}
+.al-seg {
+  display: flex;
+  background: var(--surface-2);
+  border-radius: var(--r-seg);
+  padding: 4px;
+  gap: 2px;
+}
+.al-seg button {
+  flex: 1;
+  background: none;
+  border-radius: 11px;
+  min-height: 40px;
+}
+.al-days {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+.al-days button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: none;
+}
+.al-days button.on {
+  border-color: transparent;
+}
+.al-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+}
+.al-stepper-v {
+  min-width: 74px;
+  text-align: center;
+  font-size: var(--fs-note);
+}
+.al-hint {
+  margin: -8px 0 0;
+  color: var(--text-3);
+}
+.al-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.al-presets button {
+  border: 1px solid var(--border);
+  background: none;
+  border-radius: var(--r-pill);
+  min-height: 40px;
+  padding: 0 14px;
+}
+.al-presets button.on {
+  border-color: transparent;
+}
+.al-byline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  background: var(--violet-tint);
+  border-radius: var(--r-input);
+  padding: 4px 4px 4px 12px;
+}
+.al-link {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--violet-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  min-height: 44px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .al-bar i,
+  .al-sw,
+  .al-sw::after {
+    transition: none;
+  }
+}

@@ -53,6 +53,9 @@ class Notification:
     collapse: str = ""
     # Hide the body on the lock screen (a chat that reads a firewalled domain).
     private: bool = False
+    # A hint to the phone's app, not a note for the owner (`alarms_changed`: sync now). Never
+    # stored or shown: a phone that missed it catches up on reconnect.
+    signal: bool = False
     # Set by the store: the outbox sequence number (0 = never stored) and the row's id.
     seq: int = 0
     id: str = ""
@@ -82,7 +85,7 @@ class NotifyBus:
         self._subscribers.discard(q)
 
     def publish(self, note: Notification) -> None:
-        if self._store is None:
+        if self._store is None or note.signal:
             self._fan_out(note)
             return
         # No writer running (before start-up finishes, or after shutdown stopped it): straight

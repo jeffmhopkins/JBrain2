@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ring C · Two equal buttons</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="alarms.css"><link rel="stylesheet" href="ring.css">
+<style>
+.dir-c .r-top { padding-top: 64px; }
+.dir-c .r-label { order: -1; margin: 0 0 6px; font-size: 26px; }
+.dir-c .r-time { margin-top: 8px; }
+.dir-c .r-ctl { flex-direction: row; align-items: flex-end; gap: 12px; padding-bottom: 22px; }
+.eq { flex: 1; height: 120px; border-radius: 28px; border: 0; font: inherit; font-size: var(--fs-title); font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.eq .ic { width: 30px; height: 30px; stroke-width: 1.75; }
+.eq.snooze { background: var(--surface-2); color: var(--text); }
+.eq.snooze .ic { color: var(--text-2); }
+.eq.snooze small { font-size: var(--fs-micro); font-weight: 400; color: var(--text-2); margin-top: -6px; }
+.eq.stop { background: var(--steel); color: var(--bg); }
+.eq:active { transform: scale(.98); }
+</style></head><body>
+<p class="dir">Ring C · Two equal buttons</p>
+<p class="dirsub">Snooze and Stop side by side, the same size, at the bottom: neither is favoured, Stop is just the filled one. The label leads at the top, then the time. After Stop or Snooze the phone falls back to its lock screen, showing what happened; Snooze leaves a countdown notification with <i>Stop it</i>. Left alone it rings 10 minutes, then goes quiet as a <i>Missed alarm</i> notification. Under each phone, <i>Skip ahead</i> jumps to the end of the ring or the snooze, and <i>Ring again</i> resets it.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark · jerv's alarm</b> · set from a chat, so it carries Open chat.</p><div class="phone" data-theme="dark" data-ring data-label="Quorra's swim bag" data-chat="School mornings"></div><div class="demo"></div></div>
+  <div><p class="cap"><b>Light · your alarm</b> · no chat link.</p><div class="phone" data-theme="light" data-ring data-label="Wake up"></div><div class="demo"></div></div>
+  <div><p class="cap"><b>Timer done</b> · counts up from when it ended.</p><div class="phone" data-theme="dark" data-ring data-kind="timer" data-label="Pasta"></div><div class="demo"></div></div>
+  <div><p class="cap"><b>After 10 minutes</b> · the missed-alarm notification.</p><div class="phone" data-theme="dark" data-ring data-label="Wake up" data-state="missed"></div><div class="demo"></div></div>
+</div>
+<script src="ring.js"></script>
+<script>RingMock.boot({ cls: 'dir-c',
+  controls: (api) => `<button class="eq snooze" data-snooze>${api.icon('snooze')}Snooze<small>10 min</small></button><button class="eq stop" data-stop>${api.icon('stop')}Stop</button>`,
+  wire: (api) => { api.phone.querySelector('[data-stop]').onclick = api.stop; api.phone.querySelector('[data-snooze]').onclick = api.snooze; } });</script></body></html>

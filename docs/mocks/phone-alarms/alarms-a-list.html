@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alarms A · List first</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="alarms.css">
+<style>
+.next { padding: 4px 4px 2px; }
+.next .big { font-size: var(--fs-screen); font-weight: 500; }
+.adds { display: flex; gap: 8px; }
+.adds .btn { flex: 1; }
+.list { padding: 0 4px 0 16px; }
+.arow { display: flex; align-items: center; gap: 8px; min-height: 76px; border-top: 1px solid var(--border); cursor: pointer; }
+.arow:first-child { border-top: 0; }
+.arow .tm { font-size: 30px; font-weight: 400; line-height: 1.1; letter-spacing: -0.01em; }
+.arow .tm small { font-size: var(--fs-secondary); color: var(--text-2); margin-left: 4px; letter-spacing: 0; }
+.arow.off .tm, .arow.off .tm small, .arow.off .meta { color: var(--text-3); }
+.arow .meta { font-size: var(--fs-secondary); color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.trow { display: flex; align-items: center; gap: 8px; padding: 10px 4px 10px 16px; border-top: 1px solid var(--border); }
+.trow:first-child { border-top: 0; }
+.trow .cd { font-size: 26px; }
+.bar { height: 3px; background: var(--surface-2); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--amber); transition: width 1s linear; }
+.sect { display: flex; align-items: center; padding: 6px 4px 0; }
+.panel-note { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: var(--fs-secondary); color: var(--text-3); padding: 4px 0; }
+.panel-note .ic { width: 16px; height: 16px; }
+</style></head><body>
+<p class="dir">Alarms A · List first</p>
+<p class="dirsub">The phone Clock app's shape: one line on top for the next alarm, Alarm and Timer buttons, running timers as rows with a mono countdown and a cancel, then every alarm as a row of time, label and repeat with its switch. A tap on a row opens the edit sheet (Delete lives there, two taps). jerv's alarms wear a violet <i>jerv</i> chip. Try: flip a switch, tap a row, add an alarm or a timer.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · the screen as it opens from the launcher tile.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same screen.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Edit</b> · a jerv alarm open in its sheet, with Open chat.</p><div class="phone" data-theme="dark" data-mock data-open="edit"></div></div>
+</div>
+<script src="alarms.js"></script>
+<script>
+AlarmMock.boot((api, body) => {
+  const { st, icon, t12 } = api;
+  const s = api.soonest(st);
+  const alarms = [...st.alarms].sort((a, b) => a.h * 60 + a.m - (b.h * 60 + b.m));
+  body.innerHTML = `
+    <div class="next"><div class="big" data-next></div>
+      <div class="sm dim">${s ? `${api.dayWord(s.at)} ${api.tstr(s.a.h, s.a.m)} · ${s.a.label || 'Alarm'}` : 'Turn one on, or add one below'}</div></div>
+    <div class="adds"><button class="btn primary" data-add-alarm>${icon('plus')}Alarm</button><button class="btn ghost" data-add-timer>${icon('timer')}Timer</button></div>
+    ${st.timers.length ? `<div class="sect"><span class="lab grow">Timers · ${st.timers.length} running</span></div>
+    <div class="card">${st.timers.map((t) => `<div class="trow"><div class="grow">
+        <div class="row" style="gap:8px"><span class="ell">${t.label}</span>${t.by === 'jerv' ? '<span class="chip violet">jerv</span>' : ''}</div>
+        <div class="row" style="gap:10px"><span class="mono cd" data-left="${t.id}"></span><span class="xs dim3">of ${Math.round(t.total / 60)} min</span></div>
+        <div class="bar"><i data-frac="${t.id}"></i></div></div>
+        <button class="ibtn" data-cancel="${t.id}" aria-label="Cancel ${t.label}">${icon('x')}</button></div>`).join('')}</div>` : ''}
+    <div class="sect"><span class="lab grow">Alarms · ${st.alarms.filter((a) => a.on).length} on</span></div>
+    <div class="card list">${alarms.length ? alarms.map((a) => { const x = t12(a.h, a.m); return `<div class="arow ${a.on ? '' : 'off'}" data-edit="${a.id}">
+        <div class="grow"><div class="tm">${x.t}<small>${x.ap}</small></div>
+        <div class="meta"><span class="ell">${a.label || 'Alarm'} · ${api.repeatText(a)}</span>${a.by === 'jerv' ? '<span class="chip violet">jerv</span>' : ''}</div></div>
+        <span class="swhit" data-sw="${a.id}"><button class="sw ${a.on ? 'on' : ''}" role="switch" aria-checked="${a.on}" aria-label="${a.label}"></button></span></div>`; }).join('')
+      : '<div class="note" style="padding:24px">No alarms yet — add one, or ask jerv.</div>'}</div>
+    <div class="panel-note">${icon('panel')}The desk panel keeps its own alarms, apart from these.</div>`;
+  body.querySelector('[data-add-alarm]').onclick = () => api.editAlarm(null);
+  body.querySelector('[data-add-timer]').onclick = () => api.addTimer();
+  body.querySelectorAll('[data-edit]').forEach((r) => (r.onclick = () => api.editAlarm(+r.dataset.edit)));
+  body.querySelectorAll('[data-sw]').forEach((w) => (w.onclick = (e) => { e.stopPropagation(); api.toggle(+w.dataset.sw); }));
+  body.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => api.cancelTimer(+b.dataset.cancel)));
+});
+</script></body></html>
