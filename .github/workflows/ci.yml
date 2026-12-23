@@ -69,8 +69,10 @@ jobs:
               - 'backend/**'
               # test_android_vector.py holds the Android app's word list and test exchange to
               # what the box does; a changed word would show the owner words that don't match.
-              - 'android/app/src/main/java/com/jbrain/app/Words.kt'
-              - 'android/app/src/test/resources/enrollment.json'
+              - 'android/boxlink/src/main/java/com/jbrain/boxlink/Words.kt'
+              - 'android/boxlink/src/test/resources/enrollment.json'
+              # test_owner_tunnel.py holds the tunnel's handshake labels to the box's.
+              - 'android/boxlink/src/main/java/com/jbrain/boxlink/Tunnel.kt'
               # THE BACKEND SUITE READS FIRMWARE SOURCE, and without this a firmware-only PR
               # ran none of the tests that do. `test_endpoint_report_now.py` and
               # `test_jpanel_api.py` pin the panel's behavior by scanning `display.c` and its

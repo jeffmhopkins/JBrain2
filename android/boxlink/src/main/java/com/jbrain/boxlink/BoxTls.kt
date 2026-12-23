@@ -1,15 +1,15 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.security.Provider
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import org.conscrypt.Conscrypt
 
-/** The TLS the app's own connections to the box speak: the notification stream,
- * the location tracker and the search for the box at home. The owner site takes only the hybrid
+/** The TLS the apps' own connections to the box speak: the phone's notification stream and
+ * location tracker, the watch's talk, and the search for the box at home. The owner site takes only the hybrid
  * post-quantum key exchange (deploy/proxy-owner-conf.sh), which the WebView offers and the
  * platform's TLS may not, and then Caddy refuses the hello with a single alert. So this is
- * Conscrypt, bundled, offering X25519MLKEM768 first. Off a phone (the JVM tests, where its native
+ * Conscrypt, bundled, offering X25519MLKEM768 first. Off a device (the JVM tests, where its native
  * library won't load) it is the platform's, as before. */
 object BoxTls {
     /** Post-quantum first; plain X25519 only for a box that has not turned it on. */

@@ -1,8 +1,9 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.io.IOException
 import java.net.URI
 import java.net.URL
+import java.net.URLConnection
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
@@ -15,7 +16,7 @@ import javax.net.ssl.X509TrustManager
  * this connection that the scanned code could not have faked, so the proof is in the answer: the
  * owner CA's signature over the QR, the request and everything returned ([Enrollment.verify]).
  * Nothing sent is secret: a public key, the phone's name, and a MAC made with the code on show. */
-class BoxClient(private val open: (URL) -> HttpsURLConnection = ::connect) {
+class BoxClient(private val open: (URL) -> HttpsURLConnection = { connect(it) }) {
     class Answer(val status: Int, val body: String)
 
     fun enroll(lan: String, body: String): Answer {
@@ -62,8 +63,9 @@ class BoxClient(private val open: (URL) -> HttpsURLConnection = ::connect) {
             return paired to org.json.JSONObject(answer.body).getString("cert")
         }
 
-        private fun connect(url: URL): HttpsURLConnection =
-            (url.openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection).apply {
+        /** [open] is how the connection is made: a watch makes it on its home Wi-Fi. */
+        fun connect(url: URL, open: (URL) -> URLConnection = { it.openConnection(java.net.Proxy.NO_PROXY) }): HttpsURLConnection =
+            (open(url) as HttpsURLConnection).apply {
                 sslSocketFactory = SSLContext.getInstance("TLS").run {
                     init(null, arrayOf(Unchecked), SecureRandom())
                     socketFactory

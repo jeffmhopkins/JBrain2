@@ -1,5 +1,5 @@
 """The Android app's half of enrollment is tested against one exchange this box made
-(android/app/src/test/resources/enrollment.json). This keeps that file true: a change to the
+(android/boxlink/src/test/resources/enrollment.json). This keeps that file true: a change to the
 QR, the MAC, the signed statement or the words fails here until the app follows."""
 
 import json
@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from jbrain.owner_tunnel import enrollment, keys
 from jbrain.owner_tunnel.words import WORDS
 
-APP = Path(__file__).parents[3] / "android" / "app" / "src"
+APP = Path(__file__).parents[3] / "android" / "boxlink" / "src"
 pytestmark = pytest.mark.skipif(not APP.exists(), reason="no android/ in this checkout")
 
 
@@ -47,5 +47,5 @@ def test_the_apps_test_exchange_is_still_what_the_box_does() -> None:
 
 
 def test_the_app_has_the_boxs_word_list() -> None:
-    kotlin = (APP / "main/java/com/jbrain/app/Words.kt").read_text()
+    kotlin = (APP / "main/java/com/jbrain/boxlink/Words.kt").read_text()
     assert " ".join(re.findall(r'^    "(.*)"', kotlin, re.M)).split() == list(WORDS)

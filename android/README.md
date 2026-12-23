@@ -43,7 +43,7 @@ JDK 21 and the Android SDK (once: `./setup-android-sdk.sh`, about 1 GB):
 ANDROID_HOME=~/android-sdk ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-`EnrollmentTest` runs against an exchange the box's own code made; `backend/tests/unit/test_android_vector.py` fails when the
+`boxlink`'s `EnrollmentTest` runs against an exchange the box's own code made; `backend/tests/unit/test_android_vector.py` fails when the
 box's side changes, so the two can't drift apart. Not covered by any test: a real camera, Keystore, WebView TLS and network.
 
 ## Installing and updating
@@ -70,6 +70,6 @@ Revoke debugging authorizations) and turn Wireless debugging off.
 
 ## The owner CA
 
-`app/src/main/res/raw/owner_ca.pem` is the box's public owner certificate, read with `GET /api/debug/owner-ca`
+`boxlink/src/main/res/raw/owner_ca.pem` is the box's public owner certificate, built into the phone app and the watch app alike, read with `GET /api/debug/owner-ca`
 (`docs/runbooks/DEBUG_ACCESS.md`, last on 2026-12-22). A box whose owner CA is made anew needs a new build, and every
 phone paired again; a release build refuses a placeholder.

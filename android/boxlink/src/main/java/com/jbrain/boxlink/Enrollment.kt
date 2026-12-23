@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import org.json.JSONException
 import org.json.JSONObject

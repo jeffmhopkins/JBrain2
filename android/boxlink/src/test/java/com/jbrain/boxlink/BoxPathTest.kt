@@ -1,6 +1,5 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
-import com.jbrain.app.notify.BoxLink
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -262,7 +261,7 @@ class BoxPathTest {
                     it.getOutputStream().write(reply)
                 }
             }
-            return Socket(loop, box.localPort).use { runCatching { BoxLink.Prover(ca)(it) }.getOrDefault(Proof.STRANGER) }
+            return Socket(loop, box.localPort).use { runCatching { BoxProver(ca)(it) }.getOrDefault(Proof.STRANGER) }
         }
         assertEquals(Proof.STRANGER, says("HTTP/1.1 400 Bad Request\r\n\r\n".toByteArray()))
         assertEquals(Proof.STRANGER, says(ByteArray(0)))

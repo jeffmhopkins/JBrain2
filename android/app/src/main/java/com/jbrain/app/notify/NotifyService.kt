@@ -9,7 +9,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.jbrain.app.App
-import com.jbrain.app.BoxTls
+import com.jbrain.boxlink.BoxTls
 import com.jbrain.app.Trail
 
 /** Keeps the phone listening to the box while the app is closed. The box is self-hosted and

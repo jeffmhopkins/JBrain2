@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.io.IOException
 import org.junit.Assert.assertEquals

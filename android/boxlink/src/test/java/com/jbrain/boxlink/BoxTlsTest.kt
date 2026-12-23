@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import javax.net.ssl.SSLSocket
 import org.junit.Assert.assertEquals

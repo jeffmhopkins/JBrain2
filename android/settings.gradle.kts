@@ -20,5 +20,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "jbrain"
 include(":app")
+// The connection code the phone app and the watch app share (docs/plans/WATCH_APP_PLAN.md, W2).
+include(":boxlink")
 // A test build for the Pixel Watch, carried inside the phone app (docs/plans/WATCH_APP_PLAN.md, wave 0).
 include(":watch-spike")

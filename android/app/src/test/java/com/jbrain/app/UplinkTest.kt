@@ -1,5 +1,6 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.Http
 import java.io.IOException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

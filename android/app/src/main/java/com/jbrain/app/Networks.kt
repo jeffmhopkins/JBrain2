@@ -1,5 +1,6 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.Lan
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities

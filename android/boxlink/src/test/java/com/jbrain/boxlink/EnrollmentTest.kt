@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals

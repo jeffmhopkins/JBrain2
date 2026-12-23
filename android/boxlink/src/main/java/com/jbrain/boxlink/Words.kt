@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 /** The words a phone's key is read out in, one per byte: the box's own list
  * (backend/src/jbrain/owner_tunnel/words.py), in its order. */

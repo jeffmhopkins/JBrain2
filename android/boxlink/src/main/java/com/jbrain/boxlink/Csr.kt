@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.security.PublicKey
 import java.util.Base64

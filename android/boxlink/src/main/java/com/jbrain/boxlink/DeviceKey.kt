@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

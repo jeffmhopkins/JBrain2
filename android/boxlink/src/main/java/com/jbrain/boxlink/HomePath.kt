@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.io.IOException
 import java.net.Inet6Address
@@ -37,7 +37,7 @@ class HomePath(
     }
 
     /** Where to try, in order. Names resolve here, on the caller's own thread. */
-    internal fun candidates(lan: Lan = Lan.DEFAULT): List<InetAddress> {
+    fun candidates(lan: Lan = Lan.DEFAULT): List<InetAddress> {
         val (over6, over4) = find(lan, name()).partition { it is Inet6Address }
         return (over4 + find(lan, address()) + over6 + find(lan, last())).distinct()
     }

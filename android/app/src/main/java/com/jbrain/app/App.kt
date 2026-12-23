@@ -1,5 +1,13 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.BoxPath
+import com.jbrain.boxlink.BoxProver
+import com.jbrain.boxlink.HomePath
+import com.jbrain.boxlink.Tunnel
+import com.jbrain.boxlink.Enrollment
+import com.jbrain.boxlink.DeviceKey
+import com.jbrain.boxlink.OwnerSite
+import com.jbrain.boxlink.OWNER_HOST
 import android.app.Activity
 import android.app.Application
 import android.net.ConnectivityManager
@@ -12,8 +20,6 @@ import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.OnScreen
 import java.security.cert.X509Certificate
 
-/** The box's private name. It resolves nowhere; only this app's own proxy knows the way. */
-const val OWNER_HOST = "owner.jbrain.home.arpa"
 const val OWNER_ORIGIN = "https://$OWNER_HOST"
 
 class App : Application() {
@@ -24,7 +30,7 @@ class App : Application() {
 
     /** The one certificate this build trusts, both here and for the WebView. */
     val ownerCa: X509Certificate by lazy {
-        resources.openRawResource(R.raw.owner_ca).use { Enrollment.certificate(it.readBytes().decodeToString()) }
+        resources.openRawResource(com.jbrain.boxlink.R.raw.owner_ca).use { Enrollment.certificate(it.readBytes().decodeToString()) }
     }
 
     /** The road to the box, for the WebView's proxy, the notification stream and the location tracker
@@ -39,7 +45,7 @@ class App : Application() {
             ),
             away = { tunnel()?.let { it::dial } },
             lan = networks::lan,
-            proof = BoxLink.Prover(ownerCa),
+            proof = BoxProver(ownerCa),
         )
     }
 

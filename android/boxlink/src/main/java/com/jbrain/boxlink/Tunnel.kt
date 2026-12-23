@@ -1,4 +1,4 @@
-package com.jbrain.app
+package com.jbrain.boxlink
 
 import java.io.BufferedInputStream
 import java.io.Closeable
@@ -48,7 +48,7 @@ class Tunnel(
     private val origin: String,
     private val phone: Phone,
     private val agent: String,
-    private val connect: (host: String, port: Int) -> Socket = ::secure,
+    private val connect: (host: String, port: Int) -> Socket = { host, port -> secure(host, port) },
 ) {
     /** This phone's key, to show the gateway that it is one the owner let in. */
     class Phone(val public: PublicKey, val sign: (ByteArray) -> ByteArray)
@@ -128,6 +128,7 @@ class Tunnel(
 
     companion object {
         private const val PATH = "/api/owner-tunnel"
+        private const val LOOPBACK = "127.0.0.1"
         private val LABEL = "jbrain-tunnel hello\u0000".toByteArray()
         private const val CONNECT_MS = 8_000
         private const val GREET_MS = 10_000
@@ -161,10 +162,12 @@ class Tunnel(
                 .takeIf { uri.scheme.equals("https", true) && uri.rawUserInfo == null }
         }
 
-        private fun secure(host: String, port: Int): Socket {
-            val raw = Socket()
+        /** The line to Cloudflare, over [lan]: a watch binds it to the network it chose. */
+        fun secure(host: String, port: Int, lan: Lan = Lan.DEFAULT): Socket {
+            val raw = lan.socket()
             try {
-                raw.connect(InetSocketAddress(host, port), CONNECT_MS)
+                val at = lan.resolve(host).firstOrNull() ?: throw IOException("no address for $host")
+                raw.connect(InetSocketAddress(at, port), CONNECT_MS)
                 raw.tcpNoDelay = true
                 raw.soTimeout = GREET_MS
                 val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
@@ -181,7 +184,7 @@ class Tunnel(
         /** Two ends of one connection inside this phone. Any app can reach a loopback port, so the
          * far end is taken only from our own near one. */
         private fun pair(): Pair<Socket, Socket> =
-            ServerSocket(0, 8, InetAddress.getByName(BoxProxy.ADDRESS)).use { server ->
+            ServerSocket(0, 8, InetAddress.getByName(LOOPBACK)).use { server ->
                 val near = Socket()
                 try {
                     near.connect(server.localSocketAddress, GREET_MS)

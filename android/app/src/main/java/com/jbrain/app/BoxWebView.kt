@@ -1,5 +1,7 @@
 package com.jbrain.app
 
+import com.jbrain.boxlink.DeviceKey
+import com.jbrain.boxlink.OWNER_HOST
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
