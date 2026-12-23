@@ -2599,10 +2599,10 @@ describe("bar_chart view", () => {
   it("shows a legend and the grouped/stacked toggle for a multi-series chart", () => {
     render(<ToolView payload={multiPayload} />);
     expect(screen.getByText("General")).toBeInTheDocument();
-    const grouped = screen.getByRole("tab", { name: "Grouped" });
-    expect(grouped.getAttribute("aria-selected")).toBe("false"); // defaults to stacked
+    const grouped = screen.getByRole("button", { name: "Grouped" });
+    expect(grouped.getAttribute("aria-pressed")).toBe("false"); // defaults to stacked
     fireEvent.click(grouped);
-    expect(grouped.getAttribute("aria-selected")).toBe("true");
+    expect(grouped.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows the Table tab with per-series columns, a total, and the category citation", () => {

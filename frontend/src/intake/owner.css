@@ -456,31 +456,9 @@
   min-height: 0;
 }
 .intake-prop-tabs {
-  flex: none;
-  display: flex;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 10px 16px 0;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow: hidden;
-}
-.intake-prop-tabs button {
-  flex: 1;
-  padding: 0.62em 0;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.intake-prop-tabs button + button {
-  border-left: 1px solid var(--border);
-}
-.intake-prop-tabs button.on {
-  color: var(--text);
-  font-weight: 600;
-  background: var(--steel-tint);
 }
 .intake-prop-body {
   flex: 1;
