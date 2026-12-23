@@ -105,7 +105,9 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
   and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
 
 Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, and how the endpointer's
-levels suit the Pixel Watch's mic. The release build is shrunk (R8); most of what is left is Conscrypt's native code.
+levels suit the Pixel Watch's mic. Also to check on the watch: that a refusal the box sends before reading
+the speech (403 for a revoked watch, 410 for an old talk) still reaches `TalkWire.answer` once the box closes the
+line mid-upload, rather than reading as "can't reach the box". The release build is shrunk (R8); most of what is left is Conscrypt's native code.
 
 ## The owner CA
 

@@ -87,7 +87,10 @@ class MainActivity : ComponentActivity() {
         route(talkNow = marked(intent))
     }
 
-    private fun marked(intent: Intent) = Launch.talkNow(intent.getStringExtra(Launch.EXTRA), box.launchToken)
+    // Recents replays the tile's old intent: that is not a new tap either.
+    private fun marked(intent: Intent) =
+        intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 &&
+            Launch.talkNow(intent.getStringExtra(Launch.EXTRA), box.launchToken)
 
     /** Where to begin: the words not yet looked at, the talk screen (talking at once when [talkNow]),
      * or the pairing. */
