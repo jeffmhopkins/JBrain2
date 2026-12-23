@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from jbrain import model_calls
 from jbrain.agent import history_replay
+from jbrain.agent.agents import JERV_LIGHT_TOOLS
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.chat_media import MediaPlan
 from jbrain.agent.clock import _CLOCK_FRAME
@@ -3227,6 +3228,35 @@ def test_a_spoken_turn_asks_for_brevity_out_of_band_and_records_only_his_words(
     typed = [getattr(m, "text", "") for m in fake.stream_calls[1]["messages"]]
     assert typed[-1] == "typed"
     assert typed.count(SPOKEN_TURN_BLOCK) <= 1, "a typed turn adds no note of its own"
+
+
+def test_jerv_light_runs_on_its_voice_task_with_the_watch_s_words(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    """The watch's turn (`api/watch_talk.py`): a jerv light chat runs on `agent.voice_turn`, as
+    the warm keeper primes it, and carries no desk-panel note, its own prompt being the spoken
+    rule. Chosen by the persona, so nothing in the request can move a turn onto that slot."""
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-w", "Watch", "active", (), (), NOW, NOW, agent="jerv_light")
+    )
+    fake = FakeLlmClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "chat-model"), "agent.voice_turn": ("local", "voice-model")},
+    )
+    client.post(
+        "/api/chat", json={"session_id": "sess-w", "message": "what time is it", "spoken": True}
+    )
+    (call,) = fake.stream_calls
+    assert call["model"] == "voice-model"
+    texts = [getattr(m, "text", "") for m in call["messages"]]
+    assert SPOKEN_TURN_BLOCK not in texts and texts[-1] == "what time is it"
+    assert {t.name for t in call["tools"]} <= JERV_LIGHT_TOOLS
+    assert transcript.recorded[0]["user"] == "what time is it"
 
 
 def test_a_turn_announces_its_start_and_end_to_open_chats(

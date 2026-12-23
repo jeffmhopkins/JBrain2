@@ -33,6 +33,7 @@ from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltool
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     CREW_ONLY_PERSONAS,
+    JERV_LIGHT_AGENT,
     MINECRAFT_DAVE_AGENT,
     SPAWN_TOOL,
     TRAVELLER_RULES_AGENT,
@@ -160,6 +161,7 @@ from jbrain.llm import (
 )
 from jbrain.llm.errors import LlmContextOverflowError, busy_engine
 from jbrain.llm.providers import REASONING_EFFORTS
+from jbrain.llm.router import VOICE_TURN_EFFORT, VOICE_TURN_TASK
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations import LocationToolRefusal, SqlLocationRepo
 from jbrain.locations.appsource import switch_note
@@ -1653,15 +1655,23 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # both reflect how hard the model was actually asked to think. The router gates it
     # on the resolved model, so a non-reasoning route never carries the param.
     effort_override = _effort_override(body.reasoning_effort)
+    # jerv light's spoken turn (the watch, `api/watch_talk.py`) runs on its own task, role and
+    # level, as the warm keeper primes it, so its prefix is the one already in the cache. Keyed
+    # on the persona, which only the engine opens, never on anything the request says.
+    voice_turn = session.agent == JERV_LIGHT_AGENT
+    task = VOICE_TURN_TASK if voice_turn else "agent.turn"
+    turn_role = SlotRole.VOICE if voice_turn else SlotRole.INTERACTIVE
+    if voice_turn and effort_override is None:
+        effort_override = VOICE_TURN_EFFORT
     effort = await router.effective_reasoning_effort(
-        "agent.turn", spec_override=model_override, effort_override=effort_override
+        task, spec_override=model_override, effort_override=effort_override
     )
     # The resolved model's total context window — the denominator for the PWA's live
     # context-usage meter (a local model's is the gateway's `-c`, mainly what this
     # serves). Resolved once here and passed to the loop, which stamps it on each
     # UsageEvent so the meter never has to know the route.
     context_window = await router.context_window(
-        "agent.turn", spec_override=model_override, slot_role=SlotRole.INTERACTIVE
+        task, spec_override=model_override, slot_role=turn_role
     )
     # The Traveller rules persona holds the rules books: whole when this turn's model has room
     # for them, else their contents with the search and section tools to read on. Sized against
@@ -1696,7 +1706,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         model_override=model_override,
         effort_override=effort_override,
         hidden_tools_provider=hidden_provider,
-        slot_role=SlotRole.INTERACTIVE,
+        task=task,
+        slot_role=turn_role,
     )
     read_ctx = read_context(principal.id, read_scopes)
     # The turn's attachments are fetched under the SESSION's own scopes PLUS the domain
@@ -1711,9 +1722,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # images. Resolved ONCE here: it both drops the bytes for a text-only model AND words
     # each attachment note (build_attachment_content) so a vision model is told to look
     # directly instead of being primed to delegate to analyze_image.
-    can_see_images = await router.supports_vision("agent.turn", spec_override=model_override)
+    can_see_images = await router.supports_vision(task, spec_override=model_override)
     model_sees_video = can_see_images and await router.supports_video(
-        "agent.turn", spec_override=model_override
+        task, spec_override=model_override
     )
     # A picture a tool returns (a JControl screenshot) goes to a model that can see it, beside
     # the call's result, rather than through analyze_image's separate vision call.
@@ -1721,7 +1732,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # A clip goes only to a model that takes video; watch_video is offered to that one, and to
     # a picture-only one that watches a span as pictures.
     model_watches_video = can_see_images and await router.watches_video(
-        "agent.turn", spec_override=model_override
+        task, spec_override=model_override
     )
     loop.see_tool_videos(model_sees_video, stills=model_watches_video and not model_sees_video)
     # A short clip jerv's own model can watch rides the conversation like an image
@@ -1799,7 +1810,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             run_id,
             _call_stamp(
                 profile=profile,
-                spec=await router.effective_spec("agent.turn", spec_override=model_override),
+                spec=await router.effective_spec(task, spec_override=model_override),
                 effort=effort,
                 context_window=context_window,
                 can_see_images=can_see_images,
@@ -1990,7 +2001,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     volatile.append(UserMessage(text=now_block(owner_tz)))
     if profile.tools is not None and "spawn_subagent" in profile.tools:
         volatile.append(UserMessage(text=await _helpers_block(request)))
-    if body.spoken:
+    # jerv light's own prompt is the spoken rule, written for the watch; this block names the
+    # desk panel, so it would misstate where he is.
+    if body.spoken and session.agent != JERV_LIGHT_AGENT:
         volatile.append(UserMessage(text=SPOKEN_TURN_BLOCK))
     # Backstop the deferred auto-resume: fold in any finished-but-unclaimed analysis
     # (a headless Task run, or a chat whose card never mounted to claim it) as data-framed

@@ -20,6 +20,16 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
 - **W1 (box) 🟡** (jerv light, `agent.voice_turn` and the hand-off built first) jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
   task, the voice route with resumable talks under the owner-device guard, the Watch chat, a watch
   reminder's tool-less turn, and the QR contents beside the picture from `/enroll/show`.
+  **Built second: the voice route and the Watch chat** (`api/watch_talk.py`,
+  `docs/reference/ASSISTANT.md` "Ways into a turn"). `POST /api/watch/talk?talk=<id>` per turn:
+  the speech up as raw 16 kHz mono s16le (`audio/L16;rate=16000;channels=1`), the desk panel's
+  JT2 stream back, the talk kept on the box under `X-Talk-Id` so a turn on a new connection
+  carries it on; `DELETE /api/watch/talk/<id>` ends it. Each turn runs as jerv light on
+  `agent.voice_turn` at `VOICE_TURN_EFFORT` (`chat` picks both from the persona) into one
+  rolling "Watch" chat (origin `watch`, migration 0375), and holds the worker's background work
+  (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
+  at once. Still to come in W1: the time, sums and reminders as reply fields, a watch reminder's
+  tool-less turn, and the QR contents.
 - **W2 (watch app) ◻️** The phone app's connection code moved into a shared module, the `android/watch`
   app (Wi-Fi first, pairing through the phone, the talk, the widget and complication). Its screens pass
   the GUI gate first: the owner picked mock D, the JBrain logo over scrolling captions (`../mocks/watch-app/`).

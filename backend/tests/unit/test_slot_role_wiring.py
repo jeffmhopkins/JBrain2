@@ -29,7 +29,8 @@ FN = GUFO_FLASH_NEXT_ID
 # Every AgentLoop construction in the app and the role expression it passes. A new site must
 # be added here deliberately — and must name its role, or it lands in jerv's slot.
 AGENT_LOOP_ROLES = {
-    "api/agent.py": ["SlotRole.INTERACTIVE"],
+    # The chat, or jerv light's voice slot for its spoken turn (`chat`'s `voice_turn`).
+    "api/agent.py": ["turn_role"],
     "api/intake.py": ["SlotRole.WORKSHOP"],
     "wiki/editor.py": ["SlotRole.WORKSHOP"],
     "agent/spawn.py": ["_CHILD_SLOT_ROLE"],

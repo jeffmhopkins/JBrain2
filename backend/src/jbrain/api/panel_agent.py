@@ -55,7 +55,10 @@ router = APIRouter(prefix="/endpoint", tags=["endpoint"])
 #: What the panel names on the wire (`persona=`), and the agent each one is.
 PanelAgent = Literal["jerv", "dave"]
 AGENT_IDS: dict[PanelAgent, str] = {"jerv": "jerv", "dave": MINECRAFT_DAVE_AGENT}
-SPOKEN_NAMES: dict[PanelAgent, str] = {"jerv": "Jerv", "dave": "Dave"}
+#: Every agent a spoken turn follows: the panel's two, and jerv light on the watch
+#: (`api/watch_talk.py`), which no panel can name.
+SpokenAgent = Literal["jerv", "dave", "jerv_light"]
+SPOKEN_NAMES: dict[SpokenAgent, str] = {"jerv": "Jerv", "dave": "Dave", "jerv_light": "Jerv"}
 #: A placeholder, not a name: Jerv titles the chat in its first turn (`session.is_unnamed`).
 THREAD_TITLE = PANEL_PLACEHOLDER_TITLE
 
@@ -159,7 +162,7 @@ async def panel_thread(
             )
         ).one_or_none()
     if current is not None and not fresh:
-        await _rehome(maker, owner, str(current.id))
+        await rehome(maker, owner, str(current.id))
         return str(current.id)
     made = await sessions.create(
         owner,
@@ -188,7 +191,7 @@ async def panel_thread(
     return str(made.id)
 
 
-async def _rehome(maker: async_sessionmaker[AsyncSession], owner: SessionContext, sid: str) -> None:
+async def rehome(maker: async_sessionmaker[AsyncSession], owner: SessionContext, sid: str) -> None:
     """File a panel thread under the owner principal his PWA uses, if it is not already.
 
     0.0.11's turns resolved the owner as `WHERE kind='owner' LIMIT 1` and so, on a box whose
@@ -336,6 +339,15 @@ class Started:
         return Answer(words, stop, self.session_id, waited, full or words)
 
 
+async def owner_principal(maker: async_sessionmaker[AsyncSession], label: str) -> PrincipalInfo:
+    """The owner principal his PWA logins use (`auth.owner`), which a spoken turn runs as; 503
+    on a box with no owner."""
+    owner_id = await owner_principal_id(maker)
+    if owner_id is None:
+        raise HTTPException(status_code=503, detail="no owner on this box")
+    return PrincipalInfo(id=owner_id, kind="owner", label=label)
+
+
 async def start_turn(
     request: Request, principal: PrincipalInfo, agent: PanelAgent, heard: str, *, fresh: bool
 ) -> Started:
@@ -344,22 +356,26 @@ async def start_turn(
     from jbrain.api import agent as agent_api  # the chat module imports half the app
 
     maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
-    owner_id = await owner_principal_id(maker)
-    if owner_id is None:
-        raise HTTPException(status_code=503, detail="no owner on this box")
-    owner = PrincipalInfo(id=owner_id, kind="owner", label="owner (desk panel)")
+    owner = await owner_principal(maker, "owner (desk panel)")
     owner_ctx = ctx_for(owner)
     sessions = agent_api.get_agent_sessions(request)
     session_id = await panel_thread(
         maker, sessions, owner_ctx, principal.subject_id, agent, fresh=fresh
     )
-    started = Started(owner_ctx, session_id, asyncio.get_running_loop().time())
+    return await chat_turn(
+        request, owner, agent_api.ChatRequest(session_id=session_id, message=heard, spoken=True)
+    )
+
+
+async def chat_turn(request: Request, owner: PrincipalInfo, body: Any) -> Started:
+    """Hand `body` (an `api.agent.ChatRequest`) to the PWA's `/chat` as `owner` and return the
+    live turn to follow, or the answer to give at once when there is none. The panel's and the
+    watch's spoken turns both start here."""
+    from jbrain.api import agent as agent_api
+
+    started = Started(ctx_for(owner), body.session_id, asyncio.get_running_loop().time())
     try:
-        resp = await agent_api.chat(
-            request,
-            owner,
-            agent_api.ChatRequest(session_id=session_id, message=heard, spoken=True),
-        )
+        resp = await agent_api.chat(request, owner, body)
     except HTTPException as exc:
         if exc.status_code in (409, 429):
             started.early = started.answer(BUSY, "busy", BUSY_STREAM)
@@ -402,7 +418,7 @@ async def exchange_ids(
     return user, answer
 
 
-def settle(started: Started, agent: PanelAgent) -> Answer:
+def settle(started: Started, agent: SpokenAgent) -> Answer:
     """The answer of a turn that has finished (or failed): JT1's condensed words and JT2's whole
     prose, each with what waits for the owner."""
     acc = started.live.acc if started.live is not None else None
@@ -459,7 +475,7 @@ _PROPOSAL_VERBS: dict[str, str] = {
 _QUESTION_CHARS = 140
 
 
-def waiting(acc: Any, agent: PanelAgent) -> str:
+def waiting(acc: Any, agent: SpokenAgent) -> str:
     """What the turn left waiting for the owner, said plainly — the one case the panel still
     points at the app, because nothing is ever approved or answered from it. "" for nothing."""
     name = SPOKEN_NAMES[agent]

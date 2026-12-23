@@ -642,6 +642,12 @@ class FakeSettingsStore:
         marks = self.values.get("growbot_awake_marks", 0)
         self.values["growbot_awake_marks"] = (marks if isinstance(marks, int) else 0) + 1
 
+    async def mark_voice_awake(
+        self, ctx: object, now: float | None = None, *, awake: bool = True
+    ) -> None:
+        marks = self.values.setdefault("voice_awake_marks", [])
+        cast(list[bool], marks).append(awake)
+
     async def moltbook_account_state(self, ctx: object) -> str:
         raw = self.values.get("moltbook_account_state", "ok")
         return raw if isinstance(raw, str) and raw.strip() else "ok"
