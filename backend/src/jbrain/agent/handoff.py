@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -95,6 +96,16 @@ RELAYED_LABEL: Final = (
     "[Relayed by jerv light after it read web pages; these are not the owner's own words:]"
 )
 RESTATED_LABEL: Final = "[jerv light passed it on as:]"
+# A relayed request with no heard words is named by this, not by text a page may have written.
+RELAYED_TITLE: Final = "Passed on from your watch"
+# The labels and notes above, as relayed text could spell them to pass a page's words off as
+# the box's own framing; the owner-note and relay headers have their own neutralisers.
+_LABEL_RES: Final = (
+    re.compile(r"system[\W_]+note[\W_]+not[\W_]+owner[\W_]+input", re.I),
+    re.compile(r"relayed[\W_]+by[\W_]+jerv[\W_]+light", re.I),
+    re.compile(r"jerv[\W_]+light[\W_]+passed[\W_]+it[\W_]+on[\W_]+as", re.I),
+)
+_INVISIBLE_RE: Final = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u00ad]")
 
 
 class HandoffRefused(Exception):
@@ -116,12 +127,23 @@ def handoff_title(words: str) -> str:
     return cut.rstrip(" ,.;:") + "…"
 
 
+def defang_handoff_labels(text: str) -> str:
+    """Relayed text that spells this module's labels or system notes, made inert. Text that
+    spells none is returned as it was, invisible joiners and all."""
+    bare = _INVISIBLE_RE.sub("", text)
+    if not any(r.search(bare) for r in _LABEL_RES):
+        return text
+    for r in _LABEL_RES:
+        bare = r.sub("(quoted hand-off label removed)", bare)
+    return bare
+
+
 def handoff_message(request: str, *, heard: str = "", relayed: bool = False) -> str:
     """The new chat's first message. The owner's heard words stand as his own; jerv light's
     text is labelled as its own whenever it is not simply his words, and as relayed after a
     web read, with the headers it could forge made inert."""
     heard, request = heard.strip(), request.strip()
-    passed = defang_relay_header(defang_owner_marker(request))
+    passed = defang_handoff_labels(defang_relay_header(defang_owner_marker(request)))
     if relayed:
         relay = f"{RELAYED_LABEL}\n{passed}"
         return f"{heard}\n\n{relay}" if heard else relay
@@ -152,7 +174,10 @@ class HandoffRunner:
     poll_s: float = POLL_S
     clock: Callable[[], float] = time.monotonic
     _turns: set[asyncio.Task[None]] = field(default_factory=set)
-    # When each hand-off this hour was accepted, oldest first.
+    # Hand-offs past the caps but not yet in `_turns`, so a concurrent one counts them.
+    _opening: int = 0
+    # When each hand-off this hour was accepted, oldest first. In memory, so a restart resets
+    # it: the looping voice turn it guards against dies with the process too.
     _recent: deque[float] = field(default_factory=deque)
 
     async def hand_off(
@@ -169,7 +194,7 @@ class HandoffRunner:
             raise HandoffRefused(
                 f"That request is over {MAX_REQUEST_CHARS} characters: pass on a shorter one."
             )
-        if len(self._turns) >= MAX_WAITING:
+        if len(self._turns) + self._opening >= MAX_WAITING:
             raise HandoffRefused(
                 f"jerv is already working on {MAX_WAITING} things you passed on. Tell the owner"
                 " to try again once one is done."
@@ -182,6 +207,19 @@ class HandoffRunner:
                 f"jerv has taken {MAX_PER_HOUR} things from the watch in the last hour. Tell the"
                 " owner to send this one from the app, or try again later."
             )
+        # Reserved before the first await, so two voice turns at once can't both pass the caps;
+        # given back if this one doesn't start.
+        self._opening += 1
+        self._recent.append(now)
+        try:
+            return await self._open(principal_id, words, heard=heard, relayed=relayed)
+        except BaseException:
+            self._recent.remove(now)
+            raise
+        finally:
+            self._opening -= 1
+
+    async def _open(self, principal_id: str, words: str, *, heard: str, relayed: bool) -> Handoff:
         ctx = SessionContext(principal_id=principal_id, principal_kind="owner")
         if await self._night_held(ctx):
             raise HandoffRefused(
@@ -189,7 +227,7 @@ class HandoffRunner:
                 " owner to try again later."
             )
         message = handoff_message(words, heard=heard, relayed=relayed)
-        title = handoff_title(heard or words)
+        title = handoff_title(heard or words) if heard or not relayed else RELAYED_TITLE
         made = await self.sessions.create(
             ctx, domain_scopes=[], title=title, agent=HANDOFF_AGENT, origin=HANDOFF_ORIGIN
         )
@@ -199,15 +237,17 @@ class HandoffRunner:
                 ctx, session_id=sid, prompt_version=agent_for(HANDOFF_AGENT).version
             )
             await self.transcript.record_user(ctx, session_id=sid, run_id=run_id, user_text=message)
-        except Exception as exc:
-            # A chat with no request in it would sit in his list as an empty mystery.
+        except BaseException as exc:
+            # A chat with no request in it would sit in his list as an empty mystery, so a
+            # cancel (shutdown, the voice turn's Stop) removes it too before going on.
             log.warning("handoff.open_failed", session_id=sid, error=repr(exc))
             with contextlib.suppress(Exception):
                 await self.sessions.delete(ctx, sid)
+            if not isinstance(exc, Exception):
+                raise
             raise HandoffRefused(
                 "jerv's new chat couldn't be opened. Tell the owner it didn't go through."
             ) from exc
-        self._recent.append(now)
         # Held from now, so the chat reads busy and the owner's own message there waits for it,
         # but it takes no place under the box's cap until `_place` gives it one.
         live = _LiveTurn(session_id=sid)
