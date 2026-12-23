@@ -3625,7 +3625,8 @@ def _warm_page(script: str) -> dict[str, Any]:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     code = page[page.index("var _gbWarm=null") : page.index("function think(event,kind,extra){")]
     out = subprocess.run(
-        [node, "-e", f"{_WARM_HARNESS}\n{code}\n{script}"],
+        # Every script answers as it runs; without the exit node waits out the page's 30 s timer.
+        [node, "-e", f"{_WARM_HARNESS}\n{code}\n{script}\nprocess.exit(0);"],
         capture_output=True,
         text=True,
         check=True,

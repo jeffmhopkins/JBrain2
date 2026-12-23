@@ -30,6 +30,7 @@ dev = [
     # (CODER_SESSIONS_PLAN §5).
     "pytest-cov>=5.0",
     "pytest-asyncio>=0.24",
+    "pytest-xdist>=3.6",
     "ruff>=0.6",
 ]
 

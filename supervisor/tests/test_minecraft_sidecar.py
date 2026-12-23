@@ -2342,9 +2342,17 @@ def test_a_structure_sweep_is_saved_and_answers_with_the_server_stopped() -> Non
     _make_world("world")
     rig = _world_rig(running=True)
     asked: list[str] = []
-    rig.bds.command = _locating_console(asked)  # type: ignore[attr-defined]
+    console, answered = _locating_console(asked), threading.Event()
+
+    def held(*args: Any, **kwargs: Any) -> Any:
+        # The sweep's own thread can finish before its start is even reported.
+        assert answered.wait(30)
+        return console(*args, **kwargs)
+
+    rig.bds.command = held  # type: ignore[attr-defined]
     started = rig.sweep_structures("slot1")
-    assert started["state"] in ("running", "done") and started["total"] > 0
+    answered.set()
+    assert started["state"] == "running" and started["total"] > 0
     done = _wait_swept(rig)
     assert done["state"] == "done"
     assert (

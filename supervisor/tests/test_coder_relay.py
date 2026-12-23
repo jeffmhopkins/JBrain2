@@ -706,6 +706,28 @@ async def test_pty_shell_start_failure(tmp_path: Path) -> None:
     assert (status, body) == (500, {"detail": "shell failed to start"})
 
 
+async def test_fd_write_waits_for_a_reader_that_falls_behind() -> None:
+    """More than a pipe holds, with nobody reading until the write waits: the
+    pty tests only reach this when the shell happens to be slow."""
+    read_fd, write_fd = os.pipe()
+    os.set_blocking(read_fd, False)
+    os.set_blocking(write_fd, False)
+    data = os.urandom(1 << 20)
+    writing = asyncio.create_task(relay.fd_write(write_fd, data))
+    try:
+        await asyncio.sleep(0)
+        assert not writing.done()
+        got = b""
+        while len(got) < len(data):
+            got += await relay.fd_read(read_fd)
+        await writing
+        assert got == data
+    finally:
+        writing.cancel()
+        os.close(read_fd)
+        os.close(write_fd)
+
+
 async def test_fd_read_raises_other_errors() -> None:
     read_fd, write_fd = os.pipe()
     os.close(read_fd)
