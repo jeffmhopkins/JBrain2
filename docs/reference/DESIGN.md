@@ -4454,8 +4454,13 @@ through. `LocationScreen` is now one screen, top to bottom:
   absent on a box without `GET /api/locations/sharing`.
 - **The map**, full width, sticky under the bar while the page scrolls. Nothing
   translucent sits on it: one solid round **Map options** button (style Dark / Light, a
-  *Show saved places* switch, *Saved places* to add or correct one) and Leaflet's zoom.
-  Tiles stay on the box's `/api/tiles` proxy. Day draws the trail; Week and Month draw
+  *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
+  line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
+  (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
+  text bottom left on load, folds to a small round *i* after five seconds, and a tap opens
+  it again. Both OSM's attribution guideline and CARTO's free tiles want it seen on the map
+  without a tap, which is why it doesn't live only in the sheet. Tiles stay on the box's
+  `/api/tiles` proxy. Day draws the trail; Week and Month draw
   the heat map.
 - **Day**: a strip of the last seven days plus a date picker; the readout *7:46 PM · Home*;
   a slider across the day's **place band** (each stop a color slot, trips gray) that moves

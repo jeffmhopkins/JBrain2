@@ -45,6 +45,7 @@ from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, panel_context, scoped_session
 from jbrain.models.note_conversation import AWAITING_OWNER
+from jbrain.plaintext import speakable
 from jbrain.settings_store import SqlSettingsStore
 
 log = structlog.get_logger()
@@ -231,27 +232,7 @@ async def _rehome(maker: async_sessionmaker[AsyncSession], owner: SessionContext
 
 # ---- the words -----------------------------------------------------------------------------
 
-_FENCE = re.compile(r"```.*?```", re.DOTALL)
-_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_FOOTNOTE = re.compile(r"\[\^?\d+\]|\[=\d+\]")
-_LINE_MARK = re.compile(r"^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s?)", re.MULTILINE)
-_INLINE = re.compile(r"[*_`~|]+")
-_URL = re.compile(r"https?://\S+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
-
-
-def speakable(markdown: str) -> str:
-    """An answer as plain prose: what the panel shows and what it says. Code blocks, links'
-    targets, citation markers and Markdown marks go; a list's items become sentences."""
-    s = _FENCE.sub(" ", markdown)
-    s = _LINK.sub(r"\1", s)
-    s = _FOOTNOTE.sub("", s)
-    s = _URL.sub("", s)
-    s = _LINE_MARK.sub("", s)
-    s = _INLINE.sub("", s)
-    lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
-    s = " ".join(ln if ln[-1] in ".!?:;," else f"{ln}." for ln in lines)
-    return re.sub(r"\s+", " ", s).strip()
 
 
 def condensed(prose: str, suffix: str = "", limit: int = REPLY_BYTES) -> str:

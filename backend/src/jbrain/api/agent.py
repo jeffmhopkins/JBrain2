@@ -164,6 +164,7 @@ from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations import LocationToolRefusal, SqlLocationRepo
 from jbrain.locations.appsource import switch_note
 from jbrain.locations.presence import presence_block, read_owner_presence
+from jbrain.locations.turnposition import newest_owner_fix
 from jbrain.minecraft import guide as minecraft_guide
 from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.owner_prefs import OwnerPrefsRepo
@@ -630,7 +631,8 @@ async def _resolve_here(
 
     A live fix this turn is cached as the owner's last-known position and returned
     as-is (as_of None). A turn with no live fix falls back to that cache when it is
-    fresh enough (as_of = its capture time, so the tool labels it last-known). Both
+    fresh enough, or to the phone tracker's newest fix when that is newer (as_of = its
+    capture time, so the tool labels it last-known). Both
     sides run under the FULL owner ctx — the cache lives behind the location firewall —
     and are best-effort: a cache read/write failure leaves the live value untouched and
     never breaks the turn."""
@@ -641,14 +643,18 @@ async def _resolve_here(
         except Exception as exc:  # noqa: BLE001 - caching is best-effort, never fatal
             log.warning("agent.remember_fix_failed", error=repr(exc))
         return live, None
-    try:
-        cached = await locations.owner_fix(owner_ctx, max_age_seconds=_LAST_FIX_MAX_AGE_SECONDS)
-    except Exception as exc:  # noqa: BLE001 - a cache miss must not break the turn
-        log.warning("agent.last_fix_failed", error=repr(exc))
+    # The phone tracker's fixes count too: one sent from the Android app an hour ago is a
+    # better answer than "no position" when this turn carried none.
+    newest = await newest_owner_fix(
+        locations,
+        getattr(request.app.state, "device_repo", None),
+        owner_ctx,
+        now=datetime.now(UTC),
+        max_age_seconds=_LAST_FIX_MAX_AGE_SECONDS,
+    )
+    if newest is None:
         return None, None
-    if cached is None:
-        return None, None
-    return (cached.latitude, cached.longitude), cached.captured_at
+    return (newest.latitude, newest.longitude), newest.captured_at
 
 
 async def _record_episode(

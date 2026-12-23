@@ -468,10 +468,75 @@ describe("LocationScreen, sharing", () => {
       },
     });
     render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => [weak]) })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    // The chip itself says so, not only the sheet: a green "Sharing" hid this for an hour.
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Location sharing: Sharing, but only while open" }),
+    );
     expect(screen.getByText("Not allowed")).toBeInTheDocument();
+    expect(screen.getByText(/records only while the app is open/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your phone is recording/)).toBeNull();
     expect(screen.getByText(/Not heard from lately/)).toBeInTheDocument();
     expect(screen.getByText("3 fixes")).toBeInTheDocument();
+    // Away from the phone there is nothing to tap, so it says where to go.
+    expect(
+      screen.getByText(/open the JBrain app and allow location all the time/),
+    ).toBeInTheDocument();
+  });
+
+  it("in the app, the warning leads to the phone's location leave", async () => {
+    const track = vi.fn();
+    const weak = device({
+      app: {
+        background_ok: false,
+        precise_ok: true,
+        battery_saver: false,
+        tracking: "on",
+        queued: 0,
+        app_version: 89,
+        reported_at: "",
+      },
+    });
+    render(
+      <LocationScreen
+        deps={deps({ listDevices: vi.fn(async () => [weak]), appTracker: () => track })}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Location sharing: Sharing, but only while open" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Allow location all the time/ }));
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
+  it("says no positions are arriving from a phone gone quiet", async () => {
+    render(
+      <LocationScreen
+        deps={deps({ listDevices: vi.fn(async () => [device({ silent: true })]) })}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Location sharing: Sharing, but no positions" }),
+    );
+    expect(screen.getByText(/no positions have arrived lately/)).toBeInTheDocument();
+  });
+
+  it("a paused switch shows no phone warning", async () => {
+    const paused: LocationSharing = {
+      state: "paused",
+      until: new Date(NOW + 60 * MIN).toISOString(),
+      changed_at: "",
+    };
+    render(
+      <LocationScreen
+        deps={deps({
+          getSharing: vi.fn(async () => paused),
+          listDevices: vi.fn(async () => [device({ silent: true })]),
+        })}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Location sharing: Paused" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -500,7 +565,11 @@ describe("LocationScreen, the app's tracker", () => {
       appTracker: () => track,
     });
     render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Location sharing: Sharing, but no location leave",
+      }),
+    );
     // An older app's report leaves its rows out rather than guessing.
     expect(screen.queryByText("Location in the background")).toBeNull();
     expect(screen.getByText("Needs location leave")).toBeInTheDocument();
@@ -654,6 +723,8 @@ describe("LocationScreen, map options and places", () => {
     render(<LocationScreen deps={d} />);
     await screen.findByText("Office");
     fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    // The tiles' credit lives here as well as folded on the map.
+    expect(screen.getByText(/Map data © OpenStreetMap contributors © CARTO/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Light" }));
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("switch", { name: "Show saved places" }));
