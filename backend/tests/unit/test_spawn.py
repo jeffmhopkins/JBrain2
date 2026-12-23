@@ -1415,10 +1415,14 @@ async def test_a_refused_spawn_shows_as_a_failed_step(service: SpawnService) -> 
 async def test_a_handover_to_a_blocking_fan_is_refused(service: SpawnService) -> None:
     """A blocking fan's child has no crew, so a handed id would reach nothing."""
     tree = TreeState()
-    task = {"role": "reviewer", "brief": "proofread it", "label": "H", "handover": [f"img:{_IMG}"]}
+    task = {"brief": "find it", "label": "H", "handover": [f"img:{_IMG}"]}
     out = await service.spawn_fan(_ctx(tree=tree), {"tasks": [task]})
-    assert "a helper reads pictures only beside you" in out
+    assert out.startswith("Spawn refused:")
     assert not tree.handover and tree.agents_spawned == 0
+    task = {"role": "reviewer", "brief": "proofread it", "label": "R"}
+    out = await service.spawn_fan(_ctx(tree=tree), {"tasks": [task]})
+    assert "reviewers run only beside you" in out
+    assert tree.agents_spawned == 0
 
 
 @pytest.mark.parametrize(

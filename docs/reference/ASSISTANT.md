@@ -545,7 +545,8 @@ game logs as the table knows them (`agent/rpgtools.py`: no GM-only note, no `gm`
 taken-back GM line left out) and writes one thing, a character's `look` or `history`
 (`rpg_character_describe`, never the sheet, the history not while a game still going seats
 them, and only on a `/chat` turn: `agent_for_owner_reply` adds it); no web, no KB — `../plans/TRAVELLER_PLAN.md`),
-**`note_ingest`** (the note conversation,
+**`jerv_light`** (jerv on the owner's watch, spoken answers and a hand-off to a new jerv chat;
+engine-opened, below), **`note_ingest`** (the note conversation,
 below), the non-owner **`intake`**
 interviewer (no tools, no KB), and the **`research`** persona `jerv` spawns — the full persona table is in `SERVICES.md`.
 
@@ -727,6 +728,36 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
     turn 0 (`analysis/noteframe.py`). The trigger is the TURN's own write authority
     (`ToolContext.agent_tools`), not the persona name — curator and jerv hold no graph
     write and see exactly what they saw before.
+- **`jerv_light`** — jerv on the owner's watch (`../plans/WATCH_APP_PLAN.md` W1): answers out
+  loud in one to three spoken sentences, its prompt carrying the desk panel's spoken-turn rule
+  (`api/agent.py` `SPOKEN_TURN_BLOCK`: plain spoken words, no lists, tables, links or
+  Markdown). **No KB and no notes**, read or write, like jerv (owner, 2026-12-23), and a closed
+  list of three tools: `web_search`, `web_fetch` and **`pass_to_jerv`**, the hand-off
+  (`agent/handoff.py`). The hand-off opens a NEW jerv chat (origin `pwa`, never the Desk
+  panel's rolling one) with the owner's words as its first message (the words the voice turn
+  heard, `ToolContext.owner_words`, when it has them, with jerv light's restatement labelled
+  beside them) and runs one ordinary jerv turn there in the background, as a reminder's turn
+  runs: the /chat engine, a `_LiveTurn` so the app streams it when opened, the box-wide
+  live-turn cap (it waits up to ten minutes for a place, then says so in the chat; a waiting
+  hand-off takes no place until it starts, `_LiveTurn.waiting`), jmolt's night hold (refused
+  while it holds, and a waiting turn waits it out), the answer recorded when it ends, and every
+  normal approval waiting on the owner's tap. A voice turn that read web pages before handing
+  off may be passing on a page's words, so its request is marked as relayed by jerv light, not
+  the owner's own, and jerv's note tells it to confirm with him before anything beyond looking
+  things up (`HANDOFF_NOTE_RELAYED`). It returns at once with the chat's name, so jerv light can
+  say "I've passed that to jerv, it'll be in the app"; at most three hand-offs running or
+  waiting at once, and at most ten in an hour. The
+  time, sums and reminders come later as fields of its reply, not loop tools. It runs under its
+  own router task, **`agent.voice_turn`** (the Low bucket; on the default route it follows
+  `agent.turn`'s model, and a pick of its own in Settings wins), in its own slot role
+  (`SlotRole.VOICE`, a 32k cap). `router.VOICE_TURN_EFFORT` (`low`, a per-call override, since
+  the engine's one level is chosen for chats) is so far sent only by the warm keeper's priming
+  call; live calls take it once the voice route ships. On a model with no role
+  pool the role sets no cap and the turn runs on the model's own window, as jerv's does. The
+  warm keeper sends its prefix on jerv's cadence once the owner has been quiet a minute
+  (`WarmKeeper._refresh_voice`, inside `gufo_cache.priming()` so it lands on Gufo's disk too).
+  **Engine-only** (`ENGINE_ONLY_PERSONAS`): no picker offers it and `POST /sessions` refuses it;
+  the voice route opens its Watch chat (a later wave). Admitted by the agent CHECKs since 0374.
 - **`jerv`** — a sandboxed general-purpose web chatbot: the internet tools
   (`web_search`, `news`, `science_search`, `web_fetch`), the dataless `current_time` and `wait`, `reminder` (its pending reminders also
   show in a strip pinned under the chat's title, where the owner can push one 5 minutes later,
@@ -919,7 +950,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   in HTML. The canvas's `html` blocks inline the same refs (`htmltools.inline_image_refs`,
   per block, for that render only; the saved scene keeps the short ref), so a picture can
   sit at any spot and size on a blank sheet; a block whose ref will not resolve is left out
-  with a note while the rest of the figure draws. (The earlier pair and its `ImageGenLiveness` hide-when-down probe were removed
+  with a note while the rest of the figure draws. A canvas `edit` sent with no `id` lands on the one component whose markup holds its `find` exactly once, and every missing-field refusal names the keys the op did carry (2026-12-23). Long work lives in the pad: an inline argument of 3,000+ characters to any tool that takes `pad:` references (canvas, write_document, check_video, run_python…, not pad_write, calculate or plan steps) is saved, on jerv's own turns, to a pad file named for the tool, argument and text before the tool runs, and the result names it, so the next fix is a `pad_edit` rather than the whole text again (`padtools.LONG_INLINE_CHARS`, canvas v18, pad_write v4). (The earlier pair and its `ImageGenLiveness` hide-when-down probe were removed
   2026-08; this pair is gated at startup, not on liveness.) **Music** is jerv's
   **`generate_music`** (`agent/musicmaketools.py`, `docs/plans/MUSIC_GEN_PLAN.md` M5):
   an ACE-Step 1.5 track, instrumental unless it passes `lyrics` (with a `language`, and

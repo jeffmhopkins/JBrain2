@@ -260,3 +260,20 @@ def test_every_chat_persona_is_saved_or_named_as_not_saved_with_a_reason() -> No
         saved = name in DISK_PRIMED_PERSONAS
         assert saved or name in NOT_DISK_PRIMED or AGENTS[name].reads_knowledge_base, name
     assert not set(DISK_PRIMED_PERSONAS) & SUBAGENT_PERSONAS
+
+
+async def test_jerv_lights_prime_asks_for_its_own_prompt_and_tools() -> None:
+    """The watch's prefix (WATCH_APP_PLAN.md W1): jerv light's prompt and its closed list, with
+    no read scope, as its spoken turn will send them."""
+    from jbrain.agent.agents import JERV_LIGHT_AGENT, JERV_LIGHT_TOOLS
+    from jbrain.agent.priming import DISK_PRIMED_PERSONAS, voice_prime_inputs
+
+    tools = [LlmTool(name="web_search", description="d", input_schema={})]
+    registry = _RecordingRegistry(tools)
+    system, got, _hidden = await voice_prime_inputs(cast(ToolRegistry, registry), None)
+    assert system == AGENTS[JERV_LIGHT_AGENT].prompt
+    assert got == tools
+    [(scopes, allow, extra, _h)] = registry.calls
+    assert scopes == () and allow == JERV_LIGHT_TOOLS and extra == ()
+    # Engine-opened: primed in its own role by the keeper, never as a chat persona's file.
+    assert JERV_LIGHT_AGENT not in DISK_PRIMED_PERSONAS

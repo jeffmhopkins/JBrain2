@@ -10,7 +10,10 @@ and — the part that did not exist until 2026-09-18 — how to tell which of th
 Gufo is the only on-box engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`), and Gufo's own caches
 hold the prefix: its RAM prefix cache, its disk tier for the keeper's primed prefixes, and the
 `cache_ram` checkpoints for the chats the owner replied in last. The warm keeper primes,
-re-primes and re-reads; the exact-extension rule (§"A follow-up is an exact extension") is what
+re-primes and re-reads; it also keeps jerv light's short voice prefix (the watch's spoken turn,
+`agent.voice_turn` in the `voice` role at its own `low` level) warm on jerv's ten-minute cadence
+once the owner has been quiet a minute (`WarmKeeper._refresh_voice`), so a talk's first answer
+needs no cold read; the exact-extension rule (§"A follow-up is an exact extension") is what
 lets each turn reuse the last. The sections from §"Three layers" through §"On the pooled engine",
 and §"What it is worth", are the history of the llama.cpp slot-file store (`kv_prefix`,
 `kv_conversation`, `slot_probe`, the slot map and broker), which W2 of that plan deleted; they

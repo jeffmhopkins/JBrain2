@@ -465,6 +465,13 @@ class SpawnService:
                 "builders run only beside you, and this turn's helpers run one at a time; "
                 "make the thing yourself, or start helpers alone."
             )
+        # A reviewer checks what it is handed and what is on the desk, neither of which a
+        # blocking fan's child can reach: it would be a helper that cannot do its brief.
+        if wanted.get("reviewer") and not beside:
+            return _refuse(
+                "reviewers run only beside you, and this turn's helpers run one at a time; "
+                "check the work yourself (view_images), or start helpers alone."
+            )
         # A child reads a handed-over id through its crew (`chat_images.crew_reach`), which a
         # blocking fan's child has none of: the grant would reach nothing.
         if handover and not beside:

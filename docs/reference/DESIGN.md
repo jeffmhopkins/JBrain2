@@ -1059,9 +1059,9 @@ refuses changes to them (409), so the row has no per-model selects. The API send
   a role adds one line on what it serves (a frontend role → sentence map; the API carries
   only the label). No warm-slot chip, chat-pair holds or overflow link: Gufo places no slot
   for a role.
-- **Role hues pair by job family** — steel for you (interactive), amber for background
-  work (ingest, scheduled), violet for agents (research, Coder), green for writing
-  (workshop, pet), gray for small. An unknown role reads gray rather than failing.
+- **Role hues pair by job family** — steel for you (interactive, and voice: jerv light on the
+  watch), amber for background work (ingest, scheduled), violet for agents (research, Coder),
+  green for writing (workshop, pet), gray for small and growbot. An unknown role reads gray rather than failing.
 - **The overcommit is a light footer, not a warning**: the caps add up to more than the
   pool, because not every job runs at once, and when a request needs room Gufo reclaims idle
   sessions first. Pool sizes format in binary steps (e.g. 512k, 1.34M) so the overcommit is

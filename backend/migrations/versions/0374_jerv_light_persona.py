@@ -1,9 +1,9 @@
-"""The reviewer persona: `reviewer` admitted by the agent and task CHECKs.
+"""The jerv light persona: `jerv_light` admitted by the agent and task CHECKs.
 
-A reviewer is a helper jerv starts to check one piece of work (a canvas render, a picture, a
-desk file) and report, never edit it (owner 2026-12-23). Each one runs in its own child
-session, so its name must be admitted by the two agent CHECKs, last widened by 0333. It is
-engine-only, like the builder, and adds no table.
+jerv light is jerv on the owner's watch (docs/plans/WATCH_APP_PLAN.md W1): a spoken-answer
+persona the voice route opens its Watch chat as. It is engine-only (no owner picks it), so the
+task CHECK never sees it from the API, but both CHECKs carry one list (last widened by 0333). It
+adds no table: its hand-off opens an ordinary jerv chat.
 
 Revision ID: 0374
 Revises: 0373
@@ -38,10 +38,10 @@ def _set_agent_checks(agents: str) -> None:
 
 
 def upgrade() -> None:
-    _set_agent_checks(_AGENTS + ", 'reviewer'")
+    _set_agent_checks(_AGENTS + ", 'jerv_light'")
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM app.tasks WHERE agent = 'reviewer'")
-    op.execute("DELETE FROM app.agent_sessions WHERE agent = 'reviewer'")
+    op.execute("DELETE FROM app.tasks WHERE agent = 'jerv_light'")
+    op.execute("DELETE FROM app.agent_sessions WHERE agent = 'jerv_light'")
     _set_agent_checks(_AGENTS)

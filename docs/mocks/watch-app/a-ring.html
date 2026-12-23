@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch app mock A: the ring</title>
+<meta name="claude:search" content="A clickable mock of a round smartwatch voice assistant beside a phone setup walkthrough. Tap buttons to play a spoken exchange on the watch and step through adding a watch on the phone, including a failed step and coming back later. Dark interface, design study.">
+<style>
+/* Tokens from frontend/src/styles/tokens.css (dark), as in ../android-app/tokens.css. */
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);
+--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--violet:#a493c9;--r-card:16px;--r-pill:999px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#08090a;color:var(--text);padding:24px;font-size:14px}
+h1{font-size:18px;margin:0 0 4px}p.lede{color:var(--text-2);margin:0 0 20px;max-width:760px}
+.row{display:flex;gap:40px;flex-wrap:wrap;align-items:flex-start}
+.col h2{font-size:13px;color:var(--text-2);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
+/* Pixel Watch 3, 45 mm: a round 456 px screen, shown at 300 px. */
+.watch{width:300px;height:300px;border-radius:50%;background:#000;border:10px solid #2a2c30;position:relative;overflow:hidden;box-shadow:0 0 0 2px #111}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:34px}
+.ring{width:108px;height:108px;border-radius:50%;border:4px solid var(--steel);display:flex;align-items:center;justify-content:center;transition:all .3s}
+.ring.listen{animation:breathe 1.4s ease-in-out infinite}
+.ring.think{border-color:var(--text-3);border-top-color:var(--steel);animation:spin 1s linear infinite}
+.ring.speak{border-color:var(--green);animation:breathe .6s ease-in-out infinite}
+.ring.off{border-color:var(--rose)}
+@keyframes breathe{50%{transform:scale(1.07);box-shadow:0 0 18px var(--steel-tint)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ring span{font-size:12px;color:var(--text-2)}
+.cap{margin-top:12px;font-size:13px;line-height:1.35;min-height:54px;max-width:210px}
+.cap .you{color:var(--text-2)}
+.road{position:absolute;top:22px;left:0;right:0;text-align:center;font-size:10px;color:var(--text-3)}
+.chip{display:inline-block;margin-top:6px;padding:3px 9px;border-radius:var(--r-pill);font-size:11px;background:var(--amber-tint);color:var(--amber)}
+.chip.v{background:rgba(164,147,201,.13);color:var(--violet)}
+.face{font-size:52px;font-weight:300}.face small{display:block;font-size:12px;color:var(--text-2)}
+.comp{margin-top:14px;width:46px;height:46px;border-radius:50%;background:var(--surface-2);border:2px solid var(--steel);display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer}
+.ctl{margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:300px}
+button{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:7px 11px;font-size:12px;cursor:pointer}
+button.p{background:var(--steel);color:#0e0f11;border-color:var(--steel);font-weight:600}
+/* Phone, walkthrough */
+.phone{width:340px;min-height:640px;background:var(--bg);border:10px solid #2a2c30;border-radius:36px;padding:22px 16px;position:relative}
+.phone h3{font-size:17px;margin:4px 0 2px}.phone .sub{color:var(--text-2);font-size:12px;margin-bottom:14px}
+.step{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:12px;margin-bottom:8px}
+.step .hd{display:flex;align-items:center;gap:10px;font-weight:600;font-size:13px}
+.dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--text-3);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none;color:var(--text-3)}
+.done .dot{background:var(--green);border-color:var(--green);color:#0e0f11}
+.now .dot{border-color:var(--steel);color:var(--steel)}
+.bad .dot{border-color:var(--rose);color:var(--rose)}
+.step .bd{display:none;margin-top:8px;color:var(--text-2);font-size:12px;line-height:1.45}
+.now .bd,.bad .bd{display:block}
+.step.done .hd{color:var(--text-2)}
+.fix{margin-top:8px;padding:8px;border-radius:10px;background:var(--rose-tint);color:var(--rose)}
+.code{display:flex;gap:4px;margin:8px 0}.code input{width:30px;height:38px;text-align:center;font-size:18px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;color:var(--text)}
+.words{font-family:ui-monospace,monospace;color:var(--text);background:var(--surface-2);padding:8px;border-radius:8px;margin:6px 0}
+.bar{height:4px;background:var(--surface-2);border-radius:2px;margin:8px 0;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--steel);transition:width 1.6s}
+.resume{background:var(--steel-tint);color:var(--steel);padding:8px 10px;border-radius:10px;font-size:12px;margin-bottom:10px;display:none}
+.note{color:var(--text-3);font-size:11px;margin-top:20px;max-width:760px}
+</style>
+</head>
+<body>
+<h1>A · The ring</h1>
+<p class="lede">The watch is one ring in the middle that says what it is doing: breathing while it listens, spinning while it thinks, pulsing green while it speaks. One caption line under it. The phone's walkthrough is a single checklist page where every step stays on screen, ticks green, and opens the next.</p>
+<div class="row">
+<div class="col">
+<h2>Watch</h2>
+<div class="watch"><div class="screen" id="w"></div></div>
+<div class="ctl">
+<button class="p" onclick="go('face')">Watch face</button>
+<button onclick="talk('time')">"What time is it in Tokyo?"</button>
+<button onclick="talk('remind')">"Remind me at 6 to call Mum"</button>
+<button onclick="talk('math')">"What's 18% of 64?"</button>
+<button onclick="talk('hand')">"Plan our trip to Lisbon"</button>
+<button onclick="go('off')">No connection</button>
+</div>
+</div>
+<div class="col">
+<h2>Phone · Add a watch</h2>
+<div class="phone" id="ph"></div>
+<div class="ctl"><button onclick="failNext=true">Make the next step fail</button><button onclick="leave()">Leave and come back</button><button onclick="reset()">Start over</button></div>
+</div>
+</div>
+<p class="note">Made-up times and names. The road line at the top of the watch (Home Wi-Fi, Tunnel, Through your phone) is always there in small type. A tap anywhere on the watch, about 20 s of quiet, or "thanks" ends a talk.</p>
+<script>
+const W=document.getElementById('w');let road='Home Wi-Fi';
+const R=(cls,label,cap,extra='')=>`<div class="road">${road}</div><div class="ring ${cls}"><span>${label}</span></div><div class="cap">${cap}</div>${extra}`;
+const S={
+face:()=>`<div class="face">5:42<small>Wed 23</small></div><div class="comp" onclick="talk('time')">jerv</div>`,
+off:()=>`<div class="road">No Wi-Fi, phone not near</div><div class="ring off"><span>offline</span></div><div class="cap">I can't reach the box. Your phone is out of range and there's no Wi-Fi.</div>`,
+};
+function go(k){W.innerHTML=S[k]();}
+const T={
+time:{you:'What time is it in Tokyo?',say:'It is 10:42 in the morning in Tokyo, Thursday.'},
+remind:{you:'Remind me at 6 to call Mum',say:'Okay, at 6 tonight.',chip:'<span class="chip">⏰ 6:00 PM · call Mum</span>'},
+math:{you:"What's 18% of 64?",say:'18% of 64 is 11.52.'},
+hand:{you:'Plan our trip to Lisbon',say:"That's a big one. I've passed it to jerv, it'll be in the app.",chip:'<span class="chip v">→ jerv chat: Lisbon trip</span>'},
+};
+let timers=[];function later(f,ms){timers.push(setTimeout(f,ms));}
+function talk(k){timers.forEach(clearTimeout);timers=[];const t=T[k];road=['Home Wi-Fi','Tunnel','Through your phone'][Math.floor(Math.random()*3)];
+W.innerHTML=R('listen','listening','');
+later(()=>W.innerHTML=R('listen','listening',`<span class="you">${t.you}</span>`),900);
+later(()=>W.innerHTML=R('think','thinking',`<span class="you">${t.you}</span>`),2000);
+later(()=>W.innerHTML=R('speak','',t.say,t.chip||''),3200);
+later(()=>W.innerHTML=R('listen','listening','<span class="you">Anything else?</span>',t.chip||''),6000);
+later(()=>go('face'),9500);}
+W.addEventListener('click',e=>{if(e.target.closest('.comp'))return;timers.forEach(clearTimeout);go('face');});
+go('face');
+
+/* Walkthrough */
+const steps=[
+{t:'Turn on developer options',b:'On the watch: Settings → System → About → Versions. Tap <b>Build number</b> 7 times until it says you are a developer.',fix:"The watch didn't say \"You are now a developer\". Keep tapping Build number, slowly; it counts each tap."},
+{t:'Turn on wireless debugging',b:'Settings → Developer options. Turn on <b>ADB debugging</b>, then <b>Wireless debugging</b>. Keep the watch on the same Wi-Fi as this phone.',fix:"I can't see the watch on this Wi-Fi. Check it says the same network name as your phone in Settings → Connectivity → Wi-Fi."},
+{t:'Pair with the code',b:'On the watch tap <b>Pair new device</b>. Type the six numbers it shows:<div class="code">'+'<input maxlength=1>'.repeat(6)+'</div>',fix:"The watch said no to that code. It changes each time you open Pair new device; type the new one."},
+{t:'Install jerv',b:'Close Pair new device on the watch but leave Wireless debugging open.<div class="bar"><i></i></div>',fix:"The install stopped. The watch may have gone to sleep: wake it and tap Try again."},
+{t:'Join the box',b:'On home Wi-Fi the watch asks the box for its own key. Check these six words match the box:<div class="words">amber · lantern · otter · quiet · seven · harbor</div>',fix:"The watch isn't on home Wi-Fi, and joining only works there. Move it to home Wi-Fi."},
+{t:'Say hello',b:'Tap the jerv complication and ask "what time is it". When you hear it, you are done. Turn Wireless debugging off; you can now.',fix:''},
+];
+let at=0,failed=-1,failNext=false;const PH=document.getElementById('ph');
+function draw(back){PH.innerHTML=`<div class="sub">Settings → Devices</div><h3>Add a watch</h3><div class="sub">About 5 minutes. You can stop and come back.</div><div class="resume" id="rs" ${back?'style="display:block"':''}>Welcome back. You stopped at step ${at+1}; the steps before it are still done.</div>`+steps.map((s,i)=>{const c=i<at?'done':i==at?(failed==i?'bad':'now'):'';return `<div class="step ${c}"><div class="hd"><div class="dot">${i<at?'✓':i+1}</div>${s.t}</div><div class="bd">${s.b}${failed==i?`<div class="fix">${s.fix}</div>`:''}<div style="margin-top:10px">${i==at?`<button class="p" onclick="next()">${failed==i?'Try again':i==steps.length-1?'I heard it':i==3?'Install':i==2?'Pair':'Done, next'}</button>`:''}</div></div></div>`}).join('')+(at>=steps.length?'<div class="step done"><div class="hd"><div class="dot">✓</div>Your watch is set up</div></div>':'');}
+function next(){if(failNext){failNext=false;failed=at;draw();return;}failed=-1;if(at==3){draw();const b=PH.querySelector('.now .bar i');requestAnimationFrame(()=>b.style.width='100%');setTimeout(()=>{at++;draw();},1700);return;}at++;draw();}
+function leave(){PH.innerHTML='<div class="sub" style="margin-top:200px;text-align:center">(you left the app)</div>';setTimeout(()=>draw(true),900);}
+function reset(){at=0;failed=-1;draw();}
+draw();
+</script>
+</body>
+</html>

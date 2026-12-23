@@ -3981,7 +3981,8 @@ a.devices-primary {
   background: var(--steel-tint);
   border-radius: 10px;
 }
-.kvp-role-interactive {
+.kvp-role-interactive,
+.kvp-role-voice {
   --kvp-c: var(--steel);
   --kvp-tint: var(--steel-tint);
   --kvp-o: 1;
@@ -4004,6 +4005,7 @@ a.devices-primary {
   --kvp-tint: var(--green-tint);
   --kvp-o: 1;
 }
+.kvp-role-voice,
 .kvp-role-scheduled,
 .kvp-role-jcode,
 .kvp-role-pet {
@@ -18338,8 +18340,10 @@ button.small {
    the scroller's bottom while any of the picture shows, then settles under it. */
 .fb-shell .tv-genimg-scrub {
   position: sticky;
-  /* Above the floating omnibox and its status line, not behind them. */
-  bottom: calc(8px + var(--dock-h, 0px) + var(--status-room, 0px));
+  /* 8px above the chat's padding edge. A sticky box already stops at its scroller's
+     padding, and .fb-chat pads itself clear of the floating omnibox and its status line,
+     so adding --dock-h here too counted the box twice and floated the bar over the picture. */
+  bottom: 8px;
   z-index: 2;
   /* A 44px tap floor, never scaled by the text-size setting. */
   height: 44px;
@@ -18437,7 +18441,10 @@ button.small {
   justify-content: center;
   width: calc(32px * var(--font-scale));
   height: calc(26px * var(--font-scale));
+  /* The global button's 16px side padding left a 32px button no room: the icon shrank to 0. */
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;

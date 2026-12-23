@@ -42,6 +42,7 @@ def test_the_stable_prefix_roles_are_the_ones_kept_warm() -> None:
         SlotRole.WORKSHOP,
         SlotRole.PET,
         SlotRole.GROWBOT,
+        SlotRole.VOICE,
     }
     assert FLASH_NEXT_POOL.stable(SlotRole.INTERACTIVE)
     assert not FLASH_NEXT_POOL.stable(SlotRole.SMALL)
@@ -51,7 +52,28 @@ def test_eviction_ranks_free_small_first_and_jerv_last() -> None:
     ranked = sorted(FLASH_NEXT_POOL.reservations, key=lambda r: r.eviction_rank)
     assert ranked[0].role is SlotRole.SMALL
     assert ranked[1].role is SlotRole.BROWSE
-    assert [r.role for r in ranked[-2:]] == [SlotRole.GROWBOT, SlotRole.INTERACTIVE]
+    assert [r.role for r in ranked[-3:]] == [
+        SlotRole.GROWBOT,
+        SlotRole.VOICE,
+        SlotRole.INTERACTIVE,
+    ]
+
+
+def test_jerv_light_has_its_own_voice_role() -> None:
+    """The watch's spoken turn routes to its own role, so its prefix is primed apart from
+    jerv's chat; every pooled model carries it, or `admit` would refuse the task outright."""
+    assert role_for("agent.voice_turn") is SlotRole.VOICE is slot_roles.VOICE_ROLE
+    voice = FLASH_NEXT_POOL.reservation(SlotRole.VOICE)
+    assert voice.stable_prefix
+    assert voice.cap_tokens == FLASH_NEXT_POOL.cap(SlotRole.PET)
+    for pool in (
+        slot_roles.QWEN4_POOL,
+        slot_roles.GUFO_QWEN4_POOL,
+        slot_roles.GUFO_FLASH_NEXT_POOL,
+    ):
+        assert pool.cap(SlotRole.VOICE) == 32_768
+    got = admit(FLASH_NEXT_POOL, SlotRole.VOICE, prompt_tokens=6_000, max_tokens=1_000)
+    assert (got.role, got.clamped) == (SlotRole.VOICE, False)
 
 
 def test_browse_has_its_own_role_with_the_ingest_cap() -> None:

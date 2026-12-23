@@ -148,7 +148,7 @@ reads as a deviation (the card shows "mixed"):
 |---|---|---|
 | **High reasoning** · high | gpt-oss-120b | `fact.adjudicate`, `wiki.ground`, `wiki.lint.*`, `pet.statue` |
 | **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize`, `entity.disambiguate` |
-| **Low reasoning** · low | gpt-oss-120b | `research.title`, `music.title`, `agent.script_repair`, `triage.classify` |
+| **Low reasoning** · low | gpt-oss-120b | `research.title`, `music.title`, `agent.script_repair`, `triage.classify`, `agent.voice_turn` |
 | **Vision** · low (dropped for a model with no thinking channel) | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `agent.vision` |
 
 **On the engine (Gufo, the only one since 2026-12-22) the buckets no longer set the level:**
@@ -172,7 +172,9 @@ the full trace. See the note under the Low bucket below.
 Prompt → task, for reference: `agent.turn` runs the interactive personas (jerv,
 curator/`system`, archivist, teacher), the NOTE CONVERSATION (`note_ingest`, which is
 what reads a captured note since `AGENT_INGEST_REWRITE.md` R4 deleted `note.extract` and
-`integrate.note`) and the spawned sub-agents (research, review, summarize); the rest map
+`integrate.note`) and the spawned sub-agents (research, review, summarize); `agent.voice_turn` runs jerv light (the
+watch's spoken jerv), which alone keeps its low level on the engine, as a per-call override
+(`router.VOICE_TURN_EFFORT`); the rest map
 name-for-name (`correction_note.extract`→correction_mine,
 `wiki.rewrite`/`wiki.ground`→wiki_editor, `video.summarize`→video_summary,
 `intake.materialize`→intake_materialize, the Low-bucket tasks→their same-named
