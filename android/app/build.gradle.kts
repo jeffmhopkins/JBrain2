@@ -33,7 +33,7 @@ android {
 
     // The exchange the box made (backend tests/unit/test_android_vector.py), kept beside the
     // enrollment code that is tested against it; the pairing screen's tests read it too.
-    sourceSets.getByName("test").resources.srcDir("../boxlink/src/test/resources")
+    sourceSets.getByName("test").resources.directories += "../boxlink/src/test/resources"
 }
 
 // The watch test build rides inside this app (docs/plans/WATCH_APP_PLAN.md, wave 0): build 1 of
