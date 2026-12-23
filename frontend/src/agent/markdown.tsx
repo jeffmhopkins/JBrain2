@@ -758,7 +758,8 @@ function ExtLink({
             ? "md-link-short md-link-short-on"
             : "md-link-short"
       }
-      title={href}
+      title={chip !== undefined ? (label ?? href) : href}
+      aria-label={chip !== undefined ? `Source: ${label ?? href}` : undefined}
       aria-haspopup="dialog"
       aria-expanded={open}
       onClick={toggle}

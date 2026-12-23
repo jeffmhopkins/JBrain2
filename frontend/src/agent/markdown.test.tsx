@@ -453,6 +453,20 @@ describe("Markdown", () => {
     expect(document.querySelector(".md-linkpop")).toBeNull();
   });
 
+  it("opens a web pill's box from the keyboard and names the source", () => {
+    const { container } = render(
+      <Markdown
+        text="Claim.[^1]"
+        cites={[{ kind: "web", url: "https://example.org/a", title: "Ex" }]}
+      />,
+    );
+    const pill = container.querySelector(".md-webcite-btn") as HTMLElement;
+    expect(pill.getAttribute("aria-label")).toBe("Source: Ex");
+    expect(pill.getAttribute("title")).toBe("Ex");
+    fireEvent.keyDown(pill, { key: "Enter" });
+    expect(document.querySelector(".md-linkpop")).not.toBeNull();
+  });
+
   it("leaves a web pill with no title without a label line in its box", () => {
     const { container } = render(
       <Markdown
