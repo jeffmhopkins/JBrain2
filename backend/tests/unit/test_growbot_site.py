@@ -1057,7 +1057,7 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
     ].replace("sys+=_gbLive;", "").replace(fixed, "")
     assert (
         '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
-        'tools2-quiet-since-travel-follow5-explore-short-look"' in page
+        'tools2-quiet-since-travel-follow5-explore-short-look2"' in page
     )
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.gbBoxLive = function (msgs, live)" in shim
@@ -3290,6 +3290,18 @@ def test_the_lookups_are_offered_beside_the_notes_and_asked_from_the_reply() -> 
     assert 'web: { icon: "🌐"' in status and 'gps: { icon: "📍"' in status
 
 
+def test_with_looking_up_off_he_says_where_to_turn_it_on_and_with_it_on_he_can() -> None:
+    """Owner, 2026-12-22: "When I asked Dave to [search the internet], he said no". Opening him
+    in another browser ends brain access; he should say so, and with it on, a past "I can't"
+    must not win."""
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    off = prompts[prompts.index("var GB_LOOK_OFF=") :]
+    off = off[: off.index("\n")]
+    assert "OMIT always" in off and "Looking things up for this phone" in off
+    fields = prompts[prompts.index("function gbBrainFields(){") :]
+    assert fields.index("return GB_LOOK_OFF;") < fields.index("you CAN search the web")
+
+
 def test_the_notes_tools_are_offered_only_where_the_box_said_so() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
@@ -3303,7 +3315,9 @@ def test_the_notes_tools_are_offered_only_where_the_box_said_so() -> None:
         "const a=ctx.gbBrainFields();ctx.window={};const b=ctx.gbBrainFields();"
         "ctx.window={__gbBoxBrain:true};console.log(JSON.stringify([a,b,ctx.gbBrainFields()]));"
     )
-    assert isinstance(on, list) and on[:2] == ["", ""]
+    assert isinstance(on, list) and on[0] == on[1]
+    assert on[0].startswith('"web":"OMIT always.') and '"brain"' not in on[0]
+    assert '"jot"' not in on[0] and '"gps"' not in on[0]
     assert on[2].startswith('"brain":"OMIT almost always.') and '"jot":"OMIT unless' in on[2]
     box = (_GROWBOT / "patches" / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.__gbBoxBrain = state.json.brain;" in box
@@ -7786,3 +7800,57 @@ def test_saying_travel_mode_is_off_turns_it_off() -> None:
         check=True,
     )
     assert json.loads(run.stdout) == [want for *_, want in cases]
+
+
+def _nap_page(script: str) -> dict[str, Any]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    guard = "if(paused||dreaming){ if(force) setErr("
+    i = page.index(guard)
+    head = page[page.index("function dream(force){") : page.index("\n", i)]
+    click = page.index('$("deep").addEventListener("click",')
+    deep = page[click : page.index("\n", click)]
+    harness = (
+        "var window={},_gbCannedGo=false,energyState='ok',lastDreamT=0,clicks=0,"
+        "paused=false,dreaming=false,inFlight=false,orCfg={},"
+        "_live={},errs=[],ran=[],"
+        "handlers={},_dreamRetry=false,_dreamOd=false,_dreamRetryAuto=0;"
+        "function soulOwned(){return true;} function setErr(t){errs.push(t);}"
+        "function voiceUnlock(){} function setPaused(p){paused=!!p;}"
+        "function $(id){return {addEventListener:function(k,f){handlers[id]=f;},"
+        "click:function(){ if(id==='pauseBtn'){ clicks++; setPaused(!paused,true); } }};}"
+    )
+    body = f"{harness}\nvar _realDream=({head}\n ran.push(force); }});\n"
+    body += f"function dream(f){{ return _realDream(f); }}\n{deep}\n{script}"
+    out = subprocess.run([node, "-e", body], capture_output=True, text=True, check=True)
+    got = json.loads(out.stdout)
+    assert isinstance(got, dict)
+    return got
+
+
+def test_dream_now_while_napping_wakes_him_and_dreams() -> None:
+    """Owner, 2026-12-22: paused (the screen says napping), pressed dream now, was told
+    "…already drifting", and no dream ran. The press now wakes him as ▶ does and dreams; a
+    dream already under way still says it is drifting, and a direct call while paused says
+    he is napping, never that he is dreaming."""
+    got = _nap_page(
+        "var r={};paused=true;handlers.deep();r.woke=!paused;r.clicks=clicks;"
+        "r.ran=ran.slice();r.errs=errs.slice();"
+        "ran=[];errs=[];clicks=0;paused=true;dreaming=true;handlers.deep();"
+        "r.mid=errs.slice();r.midRan=ran.length;r.midClicks=clicks;r.midPaused=paused;"
+        "errs=[];dreaming=false;paused=true;_realDream(true);"
+        "r.direct=errs.slice();r.stillPaused=paused;"
+        "clicks=0;paused=true;energyState='asleep';handlers.deep();r.tired=[clicks,paused];"
+        "energyState='ok';lastDreamT=Date.now()-5000;handlers.deep();r.recent=[clicks,paused];"
+        "console.log(JSON.stringify(r));"
+    )
+    assert got["woke"] is True and got["clicks"] == 1
+    assert got["ran"] == [True] and got["errs"] == []
+    assert got["mid"] == ["…already drifting"] and got["midRan"] == 0
+    assert got["midClicks"] == 0 and got["midPaused"] is True
+    assert got["direct"] == ["…napping. tap ▶ to wake me, then I can dream"]
+    assert got["stillPaused"] is True
+    # A press dream() refuses anyway leaves the nap alone rather than waking him for nothing.
+    assert got["tired"] == [0, True] and got["recent"] == [0, True]

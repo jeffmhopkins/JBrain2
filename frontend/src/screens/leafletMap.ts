@@ -58,6 +58,9 @@ export interface MapState {
   // sets it false when focused on one person, so a redraw (live fix, mode/window
   // change) doesn't fight the centerOn / the user's pan.
   autoFit?: boolean;
+  // Frame these points instead of all the data (a tapped stop or trip on the replay
+  // screen). Absent or empty frames everything.
+  fitTo?: { lat: number; lon: number }[] | null;
 }
 
 export interface LocationMapHandle {
@@ -68,6 +71,9 @@ export interface LocationMapHandle {
   // Smoothly pan to a point at the CURRENT zoom — the focused person's map "follows"
   // them as live fixes move them, without the zoom jump of a recenter.
   follow: (lat: number, lon: number) => void;
+  // Move only the selected point (the replay slider's dot), on its own layer, so a
+  // drag does not rebuild the trail at every step.
+  select: (sel: MapState["selected"]) => void;
   // Swap the basemap style in place (the light/dark tile toggle). Re-points the
   // existing tile layer, so overlays/markers stay put.
   setScheme: (scheme: TileScheme) => void;
@@ -148,6 +154,8 @@ export function createLocationMap(
   }).addTo(map);
   let currentScheme = scheme;
   let overlay = L.layerGroup().addTo(map);
+  let pick = L.layerGroup().addTo(map);
+  let lastPins: MapPin[] = [];
   // The data bounds last auto-fitted, so a redraw that doesn't change them leaves
   // the owner's manual zoom/pan untouched.
   let lastFit: L.LatLngBounds | null = null;
@@ -157,6 +165,34 @@ export function createLocationMap(
   // mis-sized (gray gutters). Re-measure whenever the container's box changes.
   const resize = new ResizeObserver(() => map.invalidateSize());
   resize.observe(container);
+
+  function drawPick(sel: MapState["selected"], pins: MapPin[]): void {
+    pick.remove();
+    pick = L.layerGroup().addTo(map);
+    if (!sel) return;
+    // When the selected point IS the person's current position, its teardrop pin
+    // already marks the spot — so skip the redundant ringed dot and lift the callout
+    // clear of the pin head (38px tall) instead of sitting on top of its label.
+    const onPin = pins.some(
+      (p) => Math.abs(p.lat - sel.lat) < 1e-6 && Math.abs(p.lon - sel.lon) < 1e-6,
+    );
+    L.circleMarker(L.latLng(sel.lat, sel.lon), {
+      radius: onPin ? 0 : 7,
+      color: sel.color,
+      weight: onPin ? 0 : 3,
+      fillColor: "#0e0f11",
+      fillOpacity: onPin ? 0 : 1,
+      opacity: onPin ? 0 : 1,
+      className: "loc-lf-pick",
+    })
+      .bindTooltip(sel.label, {
+        permanent: true,
+        direction: "top",
+        offset: onPin ? [0, -42] : [0, -8],
+        className: "loc-lf-pick-tip",
+      })
+      .addTo(pick);
+  }
 
   function update(state: MapState): void {
     overlay.remove();
@@ -276,37 +312,15 @@ export function createLocationMap(
 
     // The tapped/scrubbed trail point: a permanent callout ("J: 35 mph"), tinted by
     // the active metric. Not added to `bounds` — selecting must not re-frame.
-    if (state.selected) {
-      const sel = state.selected;
-      // When the selected point IS the person's current position, its teardrop pin
-      // already marks the spot — so skip the redundant ringed dot and lift the callout
-      // clear of the pin head (38px tall) instead of sitting on top of its label.
-      const onPin = (state.pins ?? []).some(
-        (p) => Math.abs(p.lat - sel.lat) < 1e-6 && Math.abs(p.lon - sel.lon) < 1e-6,
-      );
-      L.circleMarker(L.latLng(sel.lat, sel.lon), {
-        radius: onPin ? 0 : 7,
-        color: sel.color,
-        weight: onPin ? 0 : 3,
-        fillColor: "#0e0f11",
-        fillOpacity: onPin ? 0 : 1,
-        opacity: onPin ? 0 : 1,
-        className: "loc-lf-pick",
-      })
-        .bindTooltip(sel.label, {
-          permanent: true,
-          direction: "top",
-          offset: onPin ? [0, -42] : [0, -8],
-          className: "loc-lf-pick-tip",
-        })
-        .addTo(overlay);
-    }
+    lastPins = state.pins ?? [];
+    drawPick(state.selected ?? null, lastPins);
 
     if (bounds.length > 0 && (state.autoFit ?? true)) {
       // Auto-fit only when the framed area actually changes (new device, range,
       // or fixes). A redraw from a control tweak — the heat spot-size slider, a
       // mode switch — must keep the owner's current zoom/pan.
-      const next = L.latLngBounds(bounds).pad(0.2);
+      const focus = state.fitTo?.map((p) => L.latLng(p.lat, p.lon)) ?? [];
+      const next = L.latLngBounds(focus.length > 0 ? focus : bounds).pad(0.2);
       if (!lastFit || !lastFit.equals(next)) {
         map.fitBounds(next, { maxZoom: 16 });
         lastFit = next;
@@ -328,6 +342,7 @@ export function createLocationMap(
       map.panTo([lat, lon], { animate: true, duration: 0.6 });
       lastFit = null;
     },
+    select: (sel) => drawPick(sel, lastPins),
     setScheme: (next) => {
       if (next === currentScheme) return;
       currentScheme = next;

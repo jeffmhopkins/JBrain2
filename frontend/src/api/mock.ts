@@ -18,6 +18,7 @@ import type {
   ChatReminder,
   CompactionView,
   ContainerStatus,
+  DeviceAppReport,
   DeviceSummary,
   EgoGraph,
   EngineEffortInfo,
@@ -4457,6 +4458,46 @@ const MOCK_CASTS: CastNotice[] = [
   },
 ];
 
+// A busy week behind it, so Sent shows days that fold and a schedule's repeats folded to a run:
+// Jerv re-casting the same video through each morning, and one picture a day from the owner.
+for (let day = 0; day < 6; day++) {
+  const base = new Date();
+  base.setHours(8, 30, 0, 0);
+  base.setDate(base.getDate() - day);
+  const tvs = [
+    {
+      tv_id: "c0000000-0000-4000-8000-000000000002",
+      name: "Parents",
+      outcome: "shown" as const,
+      why: "",
+    },
+  ];
+  const morning = [0, 6, 20, 35, 65, 118].slice(0, 3 + (day % 4));
+  for (const m of morning) {
+    MOCK_CASTS.push({
+      id: `mock-cast-${day}-${m}`,
+      sender: "jerv",
+      title: "A video from Jerv",
+      body: "",
+      seconds: 120,
+      created_at: new Date(base.getTime() - m * 60_000 + 3 * 3_600_000).toISOString(),
+      stopped_at: null,
+      tvs,
+    });
+  }
+  MOCK_CASTS.push({
+    id: `mock-cast-${day}-pic`,
+    sender: "owner",
+    title: day % 2 ? "Bus is here" : "Bedtime in 10",
+    body: "",
+    seconds: 30,
+    created_at: new Date(base.getTime() - 60_000).toISOString(),
+    stopped_at: null,
+    tvs,
+  });
+}
+MOCK_CASTS.sort((a, b) => b.created_at.localeCompare(a.created_at));
+
 const MOCK_CAST_FRAMES = new Map<string, string>();
 
 const MOCK_FRAME_SVG =
@@ -5448,6 +5489,8 @@ interface MockDevice {
   connection: string | null;
   velocity_mps: number | null;
   fix_count: number;
+  source?: "app" | "owntracks";
+  app?: DeviceAppReport | null;
 }
 
 // Owner phones (Settings → Devices): one confirmed, one revoked. Arming adds a waiting phone
@@ -5487,7 +5530,15 @@ const MOCK_ENV_PUBLIC_URL = "https://brain.example.net";
 const MOCK_DEVICES: MockDevice[] = [
   {
     id: "dev-1",
-    label: "Jeff's phone",
+    label: "Pixel 10 Pro",
+    source: "app",
+    app: {
+      background_ok: true,
+      precise_ok: true,
+      battery_saver: false,
+      queued: 0,
+      reported_at: new Date().toISOString(),
+    },
     created_at: "2026-05-01T00:00:00Z",
     revoked: false,
     last_seen: new Date(Date.now() - 4 * 60_000).toISOString(),
@@ -5570,26 +5621,64 @@ const MOCK_TIMELINE = [
 
 // Phase 7 location (Map tab): fence circles + a synthetic trail near them, so the
 // self-rendered map previews Live / Trail / Heat without a backend.
+const MOCK_GYM_CENTER = { lat: 40.229, lon: -74.751 };
 const MOCK_PLACES = [
   {
     place_entity_id: "place-office",
     name: "Office",
     enabled: true,
-    center: { lat: 40.001, lon: -74.001 },
+    center: { lat: 40.2206, lon: -74.7597 },
     radius_m: 120,
+    polygon: null,
+  },
+  {
+    place_entity_id: "place-gym",
+    name: "Gym",
+    enabled: true,
+    center: MOCK_GYM_CENTER,
+    radius_m: 80,
     polygon: null,
   },
   {
     place_entity_id: "place-home",
     name: "Home",
     enabled: true,
-    center: { lat: 39.997, lon: -74.004 },
+    center: { lat: 40.2105, lon: -74.7781 },
     radius_m: 90,
     polygon: null,
   },
 ];
 
-function mockTrail(): {
+// A working day the replay screen can show: home overnight, a drive to the office, lunch on
+// a street with no saved place, a gym on the way home. Stops are 10-minute fixes, trips
+// 1-minute ones, for whatever window the screen asks for.
+const MOCK_GYM = MOCK_GYM_CENTER;
+const MOCK_LUNCH = { lat: 40.2216, lon: -74.7623 };
+const MOCK_DAY: [startMin: number, endMin: number, from: string, to: string, mps: number][] = [
+  [0, 470, "home", "home", 0],
+  [470, 485, "home", "office", 9],
+  [485, 725, "office", "office", 0],
+  [725, 732, "office", "lunch", 1.4],
+  [732, 770, "lunch", "lunch", 0],
+  [770, 777, "lunch", "office", 1.4],
+  [777, 1040, "office", "office", 0],
+  [1040, 1055, "office", "gym", 11],
+  [1055, 1120, "gym", "gym", 0],
+  [1120, 1135, "gym", "home", 13],
+  [1135, 1440, "home", "home", 0],
+];
+
+function mockSpot(name: string): { lat: number; lon: number } {
+  if (name === "office") return { lat: 40.2206, lon: -74.7597 };
+  if (name === "gym") return MOCK_GYM;
+  if (name === "lunch") return MOCK_LUNCH;
+  return { lat: 40.2105, lon: -74.7781 };
+}
+
+function mockTrail(
+  since: number,
+  until: number,
+): {
   captured_at: string;
   latitude: number;
   longitude: number;
@@ -5601,27 +5690,37 @@ function mockTrail(): {
   altitude_m: number | null;
 }[] {
   const out = [];
-  for (let i = 0; i < 40; i++) {
-    // A walk from Home toward Office, dwelling at the Office end (heat cluster).
-    const t = Math.min(1, i / 25);
-    const dwell = i > 25 ? (i - 25) * 0.0001 : 0;
-    const vel = i < 25 ? Math.round(13 * Math.sin((i / 25) * Math.PI) * 10) / 10 : 0.2;
+  let t = since;
+  while (t < until && out.length < 20_000) {
+    const d = new Date(t);
+    const minute = d.getHours() * 60 + d.getMinutes();
+    const seg = MOCK_DAY.find(([a, b]) => minute >= a && minute < b) ?? MOCK_DAY[0];
+    if (!seg) break;
+    const [a, b, from, to, mps] = seg;
+    const p = mockSpot(from);
+    const q = mockSpot(to);
+    const k = (minute - a) / (b - a);
     out.push({
-      captured_at: new Date(Date.now() - (40 - i) * 6 * 60_000).toISOString(),
-      latitude: 39.997 + 0.004 * t + (Math.random() - 0.5) * 0.0002 + dwell,
-      longitude: -74.004 + 0.003 * t + (Math.random() - 0.5) * 0.0002,
+      captured_at: d.toISOString(),
+      latitude: p.lat + (q.lat - p.lat) * k + (Math.random() - 0.5) * 0.00015,
+      longitude: p.lon + (q.lon - p.lon) * k + (Math.random() - 0.5) * 0.00015,
       accuracy_m: 8,
-      battery_pct: 80 - Math.floor(i / 4),
-      // A speed hump (0 → fast → 0) on the way, then near-still at the dwell, so the
-      // trail shows the full speed-color ramp in the mock.
-      velocity_mps: vel,
-      course_deg: Math.round((40 + i * 6) % 360), // a gentle curve for the heading wheel
-      acceleration_mps2: Math.round(Math.abs(Math.sin(i / 3)) * 25) / 10, // 0..2.5 m/s²
-      altitude_m: 38 + Math.round(8 * Math.sin(i / 5)),
+      battery_pct: 90 - Math.floor(minute / 30),
+      velocity_mps: mps || 0.1,
+      course_deg: null,
+      acceleration_mps2: null,
+      altitude_m: 38,
     });
+    t += (mps ? 1 : 10) * 60_000;
   }
   return out;
 }
+
+let mockSharing: { state: "on" | "paused" | "off"; until: string | null; changed_at: string } = {
+  state: "on",
+  until: null,
+  changed_at: new Date().toISOString(),
+};
 
 // --- Code mode (jcode) fixtures (dev:mock) ---
 interface MockJcodeSession {
@@ -9107,7 +9206,24 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (path === "/api/locations/timeline" && method === "GET") return json(MOCK_TIMELINE);
   if (path === "/api/locations/places" && method === "GET") return json(MOCK_PLACES);
-  if (path === "/api/locations/fixes" && method === "GET") return json(mockTrail());
+  if (path === "/api/locations/fixes" && method === "GET") {
+    const since = new Date(url.searchParams.get("since") ?? Date.now() - 86_400_000).getTime();
+    const until = new Date(url.searchParams.get("until") ?? Date.now()).getTime();
+    return json(mockTrail(since, until));
+  }
+  if (path === "/api/locations/sharing" && method === "GET") return json(mockSharing);
+  if (path === "/api/locations/sharing" && method === "PUT") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      state: "on" | "paused" | "off";
+      until?: string;
+    };
+    mockSharing = {
+      state: body.state,
+      until: body.until ?? null,
+      changed_at: new Date().toISOString(),
+    };
+    return json(mockSharing);
+  }
   const growbot = await mockGrowbot(path, method, init);
   if (growbot) return growbot;
   // The Flash tab's port scan: the blank Pico the GrowBot mock is flashing sits in its USB

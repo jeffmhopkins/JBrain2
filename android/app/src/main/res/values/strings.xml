@@ -22,6 +22,7 @@
     <string name="words_body">Check that Settings → Devices shows the same six words, then confirm there. They also stay in a notification while you switch.</string>
     <string name="words_wait">Waiting for you to confirm…</string>
     <string name="words_cancel">Start over</string>
+    <string name="creature_failed">GrowBot didn\'t open. Try again in a moment.</string>
     <string name="lost_body">It isn\'t answering on the home network. This phone is still paired.</string>
     <string name="opening_title">Opening JBrain…</string>
     <string name="opening_body">Looking for your box on the home network.</string>
