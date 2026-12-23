@@ -827,15 +827,19 @@ button.chip-ask {
   position: absolute;
   inset: calc(-36px * var(--font-scale)) 0 0;
   z-index: -1;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent) 55%);
+  /* 55%, not 85%: at 85% the lower half of the box blurred mostly fade, so the picture
+     behind barely showed (owner 2026-12-23: "a little more transparent"). */
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 55%, transparent) 55%);
   pointer-events: none;
 }
-/* Frosted glass: blurred and dimmed enough that a bright video behind it never fights the
-   words being typed. --glass-dim brightens instead in the light theme. */
+/* Frosted glass, dimmed enough that a bright video behind it never fights the words being
+   typed; --glass-dim brightens instead in the light theme. The owner asked for "a little less
+   diffused and a little more transparent" (2026-12-23), so the blur and tint are lighter
+   than the mock's 18px / 62%, and the dim carries the readability instead. */
 .dock-float .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 62%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
-  backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
+  background: color-mix(in srgb, var(--surface-composer) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
 }
 
 .omnibox {
@@ -14316,13 +14320,20 @@ button.small {
 /* With the box floating, the chat runs under it, so the live status floats too: pinned just
    over the box's top, on its fade, where it sat in the flow before. */
 :has(> .dock-float) {
-  --status-room: calc(24px * var(--font-scale));
+  --status-room: calc(30px * var(--font-scale));
 }
+/* Over a picture the bare line was unreadable, so it gets a frosted pill of its own. The
+   pill's left edge plus its padding keeps the text where it sat before, 16px in. */
 :has(> .dock-float) .fb-shell .fb-status {
   position: absolute;
-  left: 0;
-  bottom: var(--dock-h, 0px);
+  left: calc(6px * var(--font-scale));
+  bottom: calc(var(--dock-h, 0px) + 4px * var(--font-scale));
   z-index: 11;
+  padding: calc(3px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .fb-shell .fb-status-mark {
   width: calc(7px * var(--font-scale));
@@ -18189,7 +18200,8 @@ button.small {
    the scroller's bottom while any of the picture shows, then settles under it. */
 .fb-shell .tv-genimg-scrub {
   position: sticky;
-  bottom: 8px;
+  /* Above the floating omnibox and its status line, not behind them. */
+  bottom: calc(8px + var(--dock-h, 0px) + var(--status-room, 0px));
   z-index: 2;
   /* A 44px tap floor, never scaled by the text-size setting. */
   height: 44px;

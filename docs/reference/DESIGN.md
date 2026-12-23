@@ -1944,10 +1944,12 @@ local append with an amber "pending sync" chip until the outbox clears.
 - **The box floats over what is above it** (owner 2026-12-22, `docs/mocks/omnibox-float/`):
   on home it holds exactly the spot it held in the flow, but the notes list or chat behind
   it runs to the screen's bottom and scrolls under it rather than being cut off at its top
-  edge. The box is frosted glass (`--surface-composer` at 62% with an 18px blur, dimmed by
-  `--glass-dim` so a bright video behind it never fights the typed words), a fade from
-  just above it dissolves what scrolls down, and the agent's status line floats on that
-  fade just over the box. The scrollers pad themselves by the box's measured height
+  edge. The box is frosted glass (`--surface-composer` at 45% with a 10px blur, lighter
+  than the mock's 62% / 18px after the owner asked for "a little less diffused and a little
+  more transparent" on 2026-12-23; dimmed by `--glass-dim` so a bright video behind it
+  never fights the typed words), a fade to 55% `--bg` from just above it dissolves what
+  scrolls down, and the agent's status line floats just over the box on a frosted pill of
+  its own, so it reads over a picture. The scrollers pad themselves by the box's measured height
   (`--dock-h`), so the last line always scrolls clear. The lateral panels still stop at
   the box's top. Coder and the RPG keep their in-flow box.
 - **Type sizes**: composer body/placeholder 17px (the 22px draft read too
