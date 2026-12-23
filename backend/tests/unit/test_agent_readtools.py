@@ -2033,10 +2033,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
         # call with calc() widths and a viewBox in data units, no run_python first.
+        # v16: which ops need a measured model or a height, and the per-figure show cap.
         "canvas.tool": (
             "canvas",
-            15,
-            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
+            16,
+            "7a4cab8049df612ee955cd192db8169b1ad7384c033cc7c083e7f165dc9335c2",
         ),
         "crop_regions.tool": (
             "crop_regions",

@@ -1332,14 +1332,22 @@ services:
   # pays only the uvicorn baseline; mem_limit caps a burst. Stock stack (no profile) like
   # searxng/reader/rapidocr, so a plain `up -d` — what a PWA update runs — brings it up
   # with no CLI step.
+  #
+  # Chromium runs `--no-sandbox` (the container is the sandbox), so the container is held
+  # to what a renderer needs: no capabilities, no privilege gain, a reaper as PID 1 so a
+  # crashed browser's children don't pile up, and a pid cap on a page that forks.
   htmlrender:
     logging: *logbound
+    init: true
     image: jbrain2-htmlrender:local
     build:
       context: ./src
       dockerfile: deploy/Dockerfile.htmlrender
     restart: unless-stopped
     mem_limit: ${HTMLRENDER_MEM_LIMIT:-1g}
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     shm_size: 1gb  # headless Chromium crashes on the default 64m /dev/shm
     environment:
       HTMLRENDER_IDLE_TTL_SECONDS: ${HTMLRENDER_IDLE_TTL_SECONDS:-300}

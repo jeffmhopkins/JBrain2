@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 15
+version: 16
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -156,12 +156,14 @@ at its `h`: give text room and check nothing is clipped.
 **Pointing at things in a photo: open the figure on it** with `on_attachment_id` (or
 `on_image_id`), then `label_box`, `callout`, `arrow`, `rect` and `text`, in the photo's pixels
 or norm1000. Box one object per mark, tight around it. An `html` component can sit on it too.
+These shape marks need a model with measured grounding (a result says if yours isn't), and
+a page with no height takes only `html`, `set`, `edit`, `delete` and `clear`.
 
 **Draft, look, fix.** Lay down a rough guess, look at the render, and fix by id with `move`,
 `resize`, `set` or `edit`. If a result says the figure is attached, you can see it: read
 positions off it as 0-1000 fractions with `units: "norm1000"`, never pixels you estimate.
 If you cannot see images, pass `look` with a concrete question. Twelve calls and six cards a
-turn.
+turn, two of them per figure.
 
 **Show once, when it is right.** Nothing reaches the owner without `show: true`, and every
 show is a new card. A card with no height can show as it is written; if you can see renders,

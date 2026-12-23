@@ -730,3 +730,21 @@ async def test_norm1000_scales_string_numbers_and_moves(monkeypatch) -> None:
     )
     rect = _scene_of(blobs, artifacts)["elements"][0]["at"]
     assert rect == pytest.approx({"x": 0.15, "y": 0.1, "x2": 0.25, "y2": 0.2})
+
+
+@pytest.mark.asyncio
+async def test_a_photo_render_names_its_blob_so_the_ground_is_reused(monkeypatch) -> None:
+    seen: list[str | None] = []
+
+    async def _compose(scene, background, client, background_key=None):
+        seen.append(background_key)
+        return _photo(), []
+
+    handlers, _b, _a, _p = _build(monkeypatch)
+    monkeypatch.setattr("jbrain.agent.drawtools.compose_png", _compose)
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": [{"op": "rect", "x": 1, "y": 1, "w": 9, "h": 9}]},
+        _ctx(can_see_images=True),
+    )
+    assert "applied 1 of 1" in out
+    assert seen == ["sha-src"]
