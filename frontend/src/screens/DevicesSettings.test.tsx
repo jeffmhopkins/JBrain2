@@ -490,6 +490,25 @@ describe("the Android app", () => {
     expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
   });
 
+  it("opens the watch test from inside the app only", async () => {
+    fakeBox({ app: { version: 7, size: 1 } });
+    const { unmount } = render(<DevicesSettings />);
+    await screen.findByRole("link", { name: "Get the Android app" });
+    expect(screen.queryByText("Watch test")).not.toBeInTheDocument();
+    unmount();
+    const open = vi.fn();
+    window.__jbrainWatchTest = open;
+    try {
+      inApp(7);
+      render(<DevicesSettings />);
+      await screen.findByText("Up to date · version 7");
+      fireEvent.click(screen.getByRole("button", { name: "Open" }));
+      expect(open).toHaveBeenCalledOnce();
+    } finally {
+      delete window.__jbrainWatchTest;
+    }
+  });
+
   it("keeps its place while the box is asked, and when it doesn't answer", async () => {
     fakeBox();
     vi.spyOn(api, "ownerApp").mockRejectedValue(new Error("offline"));

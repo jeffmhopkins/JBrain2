@@ -54,8 +54,8 @@ throwaway key: `scripts/check-apk-signer.py`.
 ## Watch test
 
 `watch-spike/` is a throwaway Wear OS app for `docs/plans/WATCH_APP_PLAN.md` wave 0, in two builds: build 1 carries
-build 2 and tries to install it on itself. The phone app carries build 1, and its **Watch test** screen (long-press the
-JBrain icon) finds the watch on the Wi-Fi, pairs with it over wireless debugging with the code the watch shows (Kadb),
+build 2 and tries to install it on itself. The phone app carries build 1, and its **Watch test** screen (Settings → Devices → Watch test → Open,
+or the JBrain icon's long-press menu where the launcher shows it) finds the watch on the Wi-Fi, pairs with it over wireless debugging with the code the watch shows (Kadb),
 installs build 1, grants it the right to install its own updates and opens it. On the watch: update myself, time Wi-Fi,
 mic and speaker; then **Read the results** on the phone puts them in the trail the box reads (`GET /api/debug/phone-logs`).
 The phone keeps its debugging key in `noBackupFilesDir`, so the watch's Wireless debugging list shows one paired phone.
