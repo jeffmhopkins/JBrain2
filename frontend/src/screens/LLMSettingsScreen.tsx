@@ -2965,6 +2965,13 @@ const WHOLE_SET: ProvisionAction = {
   danger: false,
 };
 
+// One run can be several rows' (klein's generate and edit go together), so a row that starts or
+// polls one tells the others; each row still shows only a run that `follows` it.
+const PROVISION_EVENT = "jbrain:image-provision";
+function shareProvision(s: ImageProvisionStatus): void {
+  window.dispatchEvent(new CustomEvent<ImageProvisionStatus>(PROVISION_EVENT, { detail: s }));
+}
+
 // A provision one-shot's button and its live log line: the whole set's Download (the
 // catalog's weights synced, then ComfyUI started, shown while a recommended model is missing,
 // so a box never waits on an Ops → Update), or one opt-in model's Download or Remove. Attaches
@@ -3004,8 +3011,11 @@ function ImageDownloadRow({
       .imageProvisionStatus()
       .then((s) => live && setStatus(s))
       .catch(() => {});
+    const heard = (e: Event) => setStatus((e as CustomEvent<ImageProvisionStatus>).detail);
+    window.addEventListener(PROVISION_EVENT, heard);
     return () => {
       live = false;
+      window.removeEventListener(PROVISION_EVENT, heard);
     };
   }, []);
   useEffect(() => {
@@ -3014,7 +3024,7 @@ function ImageDownloadRow({
       api
         .imageProvisionStatus()
         .then((s) => {
-          setStatus(s);
+          shareProvision(s);
           if (s.state !== "running") doneRef.current();
         })
         .catch(() => {});
@@ -3043,7 +3053,7 @@ function ImageDownloadRow({
       })
       .then(() => api.imageProvisionStatus())
       .then((s) => {
-        setStatus(s);
+        shareProvision(s);
         const mine = follows(s.target ?? "");
         // A 409 from this same run going elsewhere just attaches to it; any other holder
         // (another model's run, an update, an LLM download, an engine switch) is said out loud.
@@ -3134,7 +3144,11 @@ function ImageServiceRow({
 function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): ProvisionAction {
   const pending =
     own && (own.state === "running" || (own.state === "exited" && own.exit_code !== 0));
-  const remove = pending ? (own.target ?? "").startsWith("remove ") : m.disk_gb != null;
+  // A recommended model counts as on the box only when whole: its Remove keeps a file another
+  // model reads (the klein VAE), and that file alone must not hide its Download for good. An
+  // opt-in model's own folder, even half there, is still offered to Remove.
+  const onBox = m.recommended ? m.enabled : m.disk_gb != null;
+  const remove = pending ? (own.target ?? "").startsWith("remove ") : onBox;
   return remove
     ? {
         run: () => api.removeImageModel(m.id),
@@ -3144,8 +3158,8 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
         // klein's generate and edit are one set of files, so they go and come back together.
         note:
           m.kind === "generate" || m.kind === "edit"
-            ? `Frees its disk, and ${m.kind === "edit" ? "generate" : "edit"}'s with it; Download brings both back.`
-            : "Frees its disk; Download brings it back.",
+            ? `Deletes its files, and ${m.kind === "edit" ? "generate" : "edit"}'s with it, keeping any another model reads; Download brings both back.`
+            : "Deletes its files, keeping any another model reads; Download brings it back.",
         stopped: "The remove stopped",
         danger: true,
       }
@@ -3219,8 +3233,8 @@ function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
         </span>
       </div>
       <div className="llm-img-meta">
-        {sizeText} · {m.disk_gb != null ? "provisioned" : "not provisioned"}
-        {m.disk_gb != null ? ` · ~${m.vram_gb} GB resident` : ""}
+        {sizeText} · {m.enabled ? "provisioned" : "not provisioned"}
+        {m.enabled ? ` · ~${m.vram_gb} GB resident` : ""}
         {m.switchable && m.off ? " · switched off" : ""}
       </div>
       {m.switchable && <ModelSwitch model={m} onDone={onRefresh} />}

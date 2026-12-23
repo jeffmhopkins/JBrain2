@@ -28,11 +28,11 @@ import structlog
 
 from jbrain.image_gen.comfyui import ImageGenError
 from jbrain.image_gen.render import (
-    GEN_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
     RenderBusyError,
+    RenderValidationError,
 )
 
 log = structlog.get_logger(__name__)
@@ -218,7 +218,8 @@ class DreamArt:
     def _model(self) -> str | None:
         """The klein a dream paints on: the 4B, the fast one, or the other when the owner
         switched the 4B off or removed it in Settings. None turns pictures off."""
-        return self.render.resolved("generate", GEN_MODEL) if self.render is not None else None
+        # Blank, which prefers the 4B: named, a removed 4B would refuse instead of falling over.
+        return self.render.resolved("generate") if self.render is not None else None
 
     def on(self) -> bool:
         """Whether this box can paint at all: the render core is wired and a klein it may use is
@@ -306,7 +307,8 @@ class DreamArt:
         except NoRoomError as exc:
             log.info("growbot.dream_art.no_room", reason=str(exc))
             raise Refused("no_room") from None
-        except ModelNotInstalledError:
+        except (ModelNotInstalledError, RenderValidationError):
+            # Not installed, or every klein switched off since the core last read the switches.
             raise Refused("off") from None
         except (ImageGenError, OSError):
             log.warning("growbot.dream_art.failed", exc_info=True)

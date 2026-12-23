@@ -1404,6 +1404,63 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() =>
       expect(within(gen).getByRole("button", { name: "Removing…" })).toBeDisabled(),
     );
+    const edit = await row("edit");
+    await waitFor(() =>
+      expect(within(edit).getByRole("button", { name: "Removing…" })).toBeDisabled(),
+    );
+  });
+
+  it("offers Download again once a klein is removed, though a shared file stays", async () => {
+    // Removing the 4B keeps the VAE the 9B reads, so the 4B has a disk size but isn't whole.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const img = {
+      enabled: true,
+      reachable: true,
+      models: [
+        {
+          id: "flux2-klein-4b",
+          label: "FLUX.2 klein 4B · generate",
+          kind: "generate",
+          enabled: false,
+          recommended: true,
+          removed: true,
+          size_gb: 15,
+          disk_gb: 0.3,
+          vram_gb: 16.5,
+          note: "",
+          switchable: true,
+        },
+      ],
+      memory: null,
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp({ state: "none" });
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    // The image list's Catalog tab, after the language models' own.
+    fireEvent.click(
+      (await screen.findAllByRole("tab", { name: /Catalog/i })).at(-1) as HTMLElement,
+    );
+    const gen = (await screen.findByText("FLUX.2 klein 4B · generate")).closest(
+      ".llm-img-row",
+    ) as HTMLElement;
+    expect(within(gen).getByText(/not provisioned/)).toBeInTheDocument();
+    expect(within(gen).getByRole("button", { name: "Download" })).toBeInTheDocument();
+    expect(within(gen).queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
   it("offers no whole-set download for a model the owner removed", async () => {

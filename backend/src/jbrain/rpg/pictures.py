@@ -40,9 +40,7 @@ from PIL import Image
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import (
-    EDIT_MODEL,
     GEN_HD_MODEL,
-    GEN_MODEL,
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
@@ -450,14 +448,15 @@ class ScenePainter:
                     prompt=row.prompt,
                     aspect=ASPECT,
                     resolution=RESOLUTION,
-                    model=GEN_HD_MODEL if hd else GEN_MODEL,
+                    model=GEN_HD_MODEL if hd else None,
                 )
             except NoRoomError:
                 if not hd:
                     raise
                 # The 9B wants room the warm language model may hold; the 4B fits beside it.
+                # Blank, so a removed or switched-off 4B refuses plainly rather than as missing.
                 png, _spec, _stats = await render.render_generate(
-                    prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION, model=GEN_MODEL
+                    prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION
                 )
             key = await art.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
@@ -627,7 +626,7 @@ class ScenePainter:
         not here, or nobody with a portrait is in view, the place has no picture yet and the
         pack has no art to lend it."""
         render = self._render()
-        if render is None or render.resolved("edit", EDIT_MODEL) is None:
+        if render is None or render.resolved("edit") is None:
             return None
         named = [
             (name, key)

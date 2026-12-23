@@ -28,6 +28,7 @@ from jbrain.image_gen.render import (
     ModelNotInstalledError,
     NoRoomError,
     RenderBusyError,
+    RenderValidationError,
 )
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
@@ -56,6 +57,9 @@ class _Render:
         return self.has and model_id == self.model
 
     def resolved(self, kind: str, model: str | None = None) -> str | None:
+        # As the core: a named model that is on but not here is refused, not swapped.
+        if model is not None and model != self.model:
+            return None
         return self.model if self.has else None
 
     def busy(self) -> bool:
@@ -235,6 +239,8 @@ async def test_a_paint_while_another_render_holds_the_core_is_busy_at_once() -> 
         (RenderBusyError("x"), "busy"),
         (NoRoomError("x"), "no_room"),
         (ModelNotInstalledError("x"), "off"),
+        # Every klein switched off since the painter last read the switches.
+        (RenderValidationError("x"), "off"),
         (ImageGenError("x"), "broken"),
         (OSError("x"), "broken"),
     ],
