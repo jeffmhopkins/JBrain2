@@ -137,7 +137,9 @@ any owner session can fetch it.
 File chooser and camera, microphone (dictation, voice messages), geolocation, downloads, fullscreen video,
 `window.open`, share out (the page falls back when `navigator.share` is missing, so the app must supply it), share in
 ("Send to panel"), external links and Gmail sign-in in the browser, haptics, back gesture (`window.__jbrainBack` and
-the `JBrainOwner` user-agent marker exist), jcode and jlaunch terminals.
+the `JBrainOwner` user-agent marker exist), jcode and jlaunch terminals, GrowBot's creature (a frame here gets no
+camera, so the page hands its away link to `window.__jbrainCreature` and the app opens it as its own page; Back
+returns to the app).
 
 ## Removing the old app and the family map
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."

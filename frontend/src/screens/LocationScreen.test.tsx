@@ -1,16 +1,26 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeviceSummary, LocationFix, PlaceGeofence, TimelineEntry } from "../api/client";
-import { placeNoteBody } from "./LocationMapTab";
-import { type LocationDeps, LocationScreen, relativeTime, sentence } from "./LocationScreen";
+import type { DeviceSummary, LocationFix, LocationSharing, PlaceGeofence } from "../api/client";
+import { placeNoteBody } from "./LocationPlaces";
+import {
+  type LocationDeps,
+  LocationScreen,
+  duration,
+  effectiveState,
+  miles,
+  pauseUntil,
+  pickDevice,
+  relativeTime,
+} from "./LocationScreen";
 
-// Leaflet needs a real browser layout engine; stub the map glue so the screen's
-// React behavior (controls, data fetch, overlays-data) is what's under test. The
-// shared `update` spy lets a test assert the state handed to the map.
-const { mapUpdate } = vi.hoisted(() => ({ mapUpdate: vi.fn() }));
+// Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
+// under test. The `update` spy shows the state handed to the map.
+const { mapUpdate, mapSelect } = vi.hoisted(() => ({ mapUpdate: vi.fn(), mapSelect: vi.fn() }));
 vi.mock("./leafletMap", () => ({
   createLocationMap: () => ({
     update: mapUpdate,
+    select: mapSelect,
     centerOn: vi.fn(),
     setScheme: vi.fn(),
     destroy: vi.fn(),
@@ -19,389 +29,578 @@ vi.mock("./leafletMap", () => ({
   writeTileScheme: vi.fn(),
 }));
 
-beforeEach(() => mapUpdate.mockClear());
+beforeEach(() => {
+  mapUpdate.mockClear();
+  mapSelect.mockClear();
+});
+
+const T0 = new Date(2026, 11, 22, 0, 0).getTime();
+const NOW = new Date(2026, 11, 22, 13, 0).getTime();
+const MIN = 60_000;
 
 function device(over: Partial<DeviceSummary> = {}): DeviceSummary {
   return {
     id: "d1",
-    label: "Jeff's phone",
+    label: "Pixel 10 Pro",
     created_at: "2026-06-01T00:00:00+00:00",
     revoked: false,
-    last_seen: new Date(Date.now() - 5 * 60_000).toISOString(),
-    age_seconds: 300,
+    last_seen: new Date(NOW - 2 * MIN).toISOString(),
+    age_seconds: 120,
     silent: false,
-    battery_pct: 72,
+    battery_pct: 81,
     connection: "wifi",
     velocity_mps: null,
-    fix_count: 140,
+    fix_count: 8386,
+    source: "app",
+    app: {
+      background_ok: true,
+      precise_ok: true,
+      battery_saver: false,
+      queued: 0,
+      reported_at: "",
+    },
     ...over,
   };
 }
 
-function entry(over: Partial<TimelineEntry> = {}): TimelineEntry {
+function fix(min: number, lat: number, lon: number, v: number | null = null): LocationFix {
   return {
-    occurred_at: new Date(Date.now() - 35 * 60_000).toISOString(),
-    subject_id: "d1",
-    transition: "exit",
-    place_entity_id: "p1",
-    place_name: "Office",
-    ...over,
-  };
-}
-
-function fix(over: Partial<LocationFix> = {}): LocationFix {
-  return {
-    captured_at: new Date(Date.now() - 60_000).toISOString(),
-    latitude: 40.0,
-    longitude: -74.0,
-    accuracy_m: 8,
+    captured_at: new Date(T0 + min * MIN).toISOString(),
+    latitude: lat,
+    longitude: lon,
+    accuracy_m: 10,
     battery_pct: 80,
-    velocity_mps: null,
+    velocity_mps: v,
     course_deg: null,
     acceleration_mps2: null,
     altitude_m: null,
-    ...over,
   };
 }
 
-function place(over: Partial<PlaceGeofence> = {}): PlaceGeofence {
-  return {
-    place_entity_id: "p1",
+const places: PlaceGeofence[] = [
+  {
+    place_entity_id: "h",
+    name: "Home",
+    enabled: true,
+    center: { lat: 40, lon: -74 },
+    radius_m: 100,
+    polygon: null,
+  },
+  {
+    place_entity_id: "o",
     name: "Office",
     enabled: true,
-    center: { lat: 40.0, lon: -74.0 },
-    radius_m: 120,
+    center: { lat: 40.02, lon: -74 },
+    radius_m: 100,
     polygon: null,
-    ...over,
-  };
+  },
+];
+
+/** Home until 7:50, a drive, the office until 12:40. */
+function dayFixes(): LocationFix[] {
+  const out: LocationFix[] = [];
+  for (let m = 0; m <= 470; m += 10) out.push(fix(m, 40, -74));
+  for (let k = 1; k <= 4; k++) out.push(fix(470 + k * 4, 40 + 0.004 * k, -74, 15));
+  for (let m = 490; m <= 760; m += 10) out.push(fix(m, 40.02, -74));
+  return out;
 }
+
+const sharingOn: LocationSharing = { state: "on", until: null, changed_at: "2026-12-22T00:00:00Z" };
 
 function deps(over: Partial<LocationDeps> = {}): LocationDeps {
   return {
     listDevices: vi.fn(async () => [device()]),
-    mintPairingCode: vi.fn(async () => ({
-      code: "CODE-1",
-      expires_at: "2026-06-20T13:00:00Z",
-      payload: "cGF5bG9hZA",
-    })),
     renameDevice: vi.fn(async () => {}),
     revokeDevice: vi.fn(async () => {}),
     deleteDevice: vi.fn(async () => {}),
-    listTimeline: vi.fn(async () => [entry()]),
-    listPlaces: vi.fn(async () => [place()]),
-    listFixes: vi.fn(async () => [fix({ latitude: 40.0 }), fix({ latitude: 40.001 })]),
+    listPlaces: vi.fn(async () => places),
+    listFixes: vi.fn(async () => dayFixes()),
+    listVisits: vi.fn(async () => null),
+    getSharing: vi.fn(async () => sharingOn),
+    setSharing: vi.fn(async (state, until) => ({ state, until, changed_at: "" })),
     filePlaceNote: vi.fn(async () => {}),
-    reverseGeocode: vi.fn(async () => "12 Market St, Springfield"),
-    loadDigest: vi.fn(async () => ({
-      period: "week",
-      since: "2026-06-11T12:00:00Z",
-      until: "2026-06-18T12:00:00Z",
-      timezone: "UTC",
-      days: [],
-      nights_home: 0,
-      nights_total: 7,
-      places_visited: 0,
-      longest_trip: null,
-      seen: [],
-      computed_at: "2026-06-18T12:00:00Z",
-    })),
+    reverseGeocode: vi.fn(async () => "12 Market St"),
+    now: () => NOW,
     ...over,
   };
 }
 
-describe("LocationScreen", () => {
-  it("lands on the Map, then shows a phone with its status on the Phones tab", async () => {
-    render(<LocationScreen deps={deps()} />);
-    // The map is the landing tab.
-    await screen.findByLabelText("Location map");
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await screen.findByText("Jeff's phone");
-    const meta = screen.getByText(/last seen/);
-    expect(meta.textContent).toMatch(/72% battery/);
-    expect(meta.textContent).toMatch(/wifi/);
-    expect(meta.textContent).toMatch(/140 fixes/);
-  });
+function lastDot() {
+  return mapSelect.mock.calls[mapSelect.mock.calls.length - 1]?.[0];
+}
 
-  it("shows speed in mph when the phone is traveling, hides it when still", async () => {
-    const traveling = device({ label: "Moving phone", velocity_mps: 13.4 }); // ~30 mph
-    const still = device({ id: "d2", label: "Parked phone", velocity_mps: 0.3 }); // below cutoff
-    render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => [traveling, still]) })} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    const moving = await screen.findByText("Moving phone");
-    expect(moving.closest("button")?.textContent).toMatch(/30 mph/);
-    const parked = screen.getByText("Parked phone");
-    expect(parked.closest("button")?.textContent).not.toMatch(/mph/);
-  });
+function lastMap() {
+  return mapUpdate.mock.calls[mapUpdate.mock.calls.length - 1]?.[0];
+}
 
-  it("shows the empty state when there are no devices", async () => {
-    render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => []) })} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    expect(await screen.findByText(/no phones yet/)).toBeInTheDocument();
-  });
-
-  it("draws the map for the selected device's fixes and date range", async () => {
+describe("LocationScreen, day", () => {
+  it("works out today's stops and trips from the fixes when the box has no visits", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    // The map fetches fixes for the device over the default window and renders.
-    expect(await screen.findByLabelText("Location map")).toBeInTheDocument();
-    await waitFor(() => expect(d.listFixes).toHaveBeenCalled());
-    const call = (d.listFixes as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
-    const [subjectId, since, until] = call;
-    expect(subjectId).toBe("d1");
-    expect(since < until).toBe(true);
-  });
-
-  it("refetches when the map mode and dates change", async () => {
-    const d = deps();
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    await screen.findByLabelText("Location map");
-    // Switching modes is client-only (no refetch); changing the window refetches.
-    fireEvent.click(screen.getByRole("tab", { name: "Heat" }));
-    const before = (d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length;
-    fireEvent.change(screen.getByLabelText("From date"), {
-      target: { value: "2026-01-01T08:30" },
-    });
-    await waitFor(() =>
-      expect((d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(before),
+    expect(await screen.findByText("Home")).toBeInTheDocument();
+    expect(screen.getByText("Office")).toBeInTheDocument();
+    expect(screen.getByText(/^Drive · /)).toBeInTheDocument();
+    expect(screen.getByText(/Since midnight/)).toBeInTheDocument();
+    // The day's fixes for this phone, from local midnight to now.
+    expect(d.listFixes).toHaveBeenCalledWith(
+      "d1",
+      new Date(T0).toISOString(),
+      new Date(NOW).toISOString(),
     );
+    expect(lastMap()).toMatchObject({ mode: "trail" });
   });
 
-  it("shows the no-fixes note when the range is empty", async () => {
-    const d = deps({ listFixes: vi.fn(async () => []) });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    expect(await screen.findByText(/no fixes in this range/i)).toBeInTheDocument();
-  });
-
-  it("shows the heat spot-size control only in Heat mode and feeds it to the map", async () => {
-    render(<LocationScreen deps={deps()} />);
-    await screen.findByLabelText("Location map");
-    // The control is Heat-only.
-    expect(screen.queryByLabelText("Heat spot size")).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Heat" }));
-    const slider = screen.getByLabelText("Heat spot size") as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: "40" } });
-    expect(slider.value).toBe("40");
-    // The chosen radius reaches the map glue.
-    await waitFor(() => {
-      const last = mapUpdate.mock.calls.at(-1)?.[0];
-      expect(last).toMatchObject({ mode: "heat", heatRadius: 40 });
-    });
-  });
-
-  it("captions the map with the latest fix's on-box address", async () => {
-    const d = deps();
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    expect(await screen.findByText(/12 Market St, Springfield/)).toBeInTheDocument();
-    // Reverse-geocodes the newest fix (last in the oldest-first list).
-    await waitFor(() => expect(d.reverseGeocode).toHaveBeenCalledWith(40.001, -74.0));
-  });
-
-  it("files a place note from the geofence editor", async () => {
-    const d = deps({ listPlaces: vi.fn(async () => []) });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Places" }));
-    fireEvent.click(await screen.findByRole("button", { name: "＋ Add place" }));
-
-    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Home" } });
-    fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "40" } });
-    fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "-74" } });
-    fireEvent.change(screen.getByLabelText("Radius (meters)"), { target: { value: "150" } });
-    fireEvent.click(screen.getByRole("button", { name: "File place note" }));
-
-    await waitFor(() =>
-      expect(d.filePlaceNote).toHaveBeenCalledWith({
-        name: "Home",
-        lat: 40,
-        lon: -74,
-        radiusM: 150,
-      }),
-    );
-    // The confirmation makes the note-sourced flow explicit.
-    expect(await screen.findByText(/filed as a place note/i)).toBeInTheDocument();
-  });
-
-  it("prefills the editor when editing an existing place", async () => {
+  it("uses the box's visits when it has them, naming an unplaced stop by the town near it", async () => {
     const d = deps({
-      listPlaces: vi.fn(async () => [
-        place({ name: "Office", center: { lat: 41, lon: -75 }, radius_m: 120 }),
+      listVisits: vi.fn(async () => [
+        {
+          kind: "stay" as const,
+          started_at: new Date(T0 + 600 * MIN).toISOString(),
+          ended_at: new Date(T0 + 640 * MIN).toISOString(),
+          place_name: null,
+          near: "W Pine St",
+          lat: 40.01,
+          lon: -74,
+          radius_m: 75,
+        },
       ]),
     });
     render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Places/ }));
+    expect(await screen.findByText("W Pine St")).toBeInTheDocument();
+    expect(screen.queryByText("Home")).toBeNull();
+  });
+
+  it("shows a trip with no fixes as no signal, not a drive", async () => {
+    const d = deps({
+      listVisits: vi.fn(async () => [
+        {
+          kind: "trip" as const,
+          started_at: new Date(T0 + 600 * MIN).toISOString(),
+          ended_at: new Date(T0 + 660 * MIN).toISOString(),
+          distance_m: 40_000,
+          max_speed_mps: null,
+          gap: true,
+        },
+      ]),
+    });
+    render(<LocationScreen deps={d} />);
+    expect(await screen.findByText("No signal · 1 h")).toBeInTheDocument();
+    expect(screen.queryByText(/^Drive/)).toBeNull();
+    const slider = screen.getByRole("slider", { name: "Time of day" });
+    fireEvent.change(slider, { target: { value: String(T0 + 630 * MIN) } });
+    expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/No signal$/));
+  });
+
+  it("names an unnamed stop from the box's geocoder", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(<LocationScreen deps={d} />);
+    expect(await screen.findByText("12 Market St")).toBeInTheDocument();
+    expect(d.reverseGeocode).toHaveBeenCalledWith(41, -75);
+  });
+
+  it("reads out the time and place as the slider moves, and drops the dot there", async () => {
+    render(<LocationScreen deps={deps()} />);
+    const slider = await screen.findByRole("slider", { name: "Time of day" });
+    fireEvent.change(slider, { target: { value: String(T0 + 480 * MIN) } });
+    expect(screen.getByText(/· Driving$/)).toBeInTheDocument();
+    expect(lastDot()).toMatchObject({ lat: expect.closeTo(40.01, 2) });
+    expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/Driving$/));
+    // The dot moves on its own layer; the trail is not redrawn per step.
+    const redraws = mapUpdate.mock.calls.length;
+    fireEvent.change(slider, { target: { value: String(T0 + 482 * MIN) } });
+    expect(mapUpdate.mock.calls.length).toBe(redraws);
+    fireEvent.change(slider, { target: { value: String(T0 + 120 * MIN) } });
+    expect(screen.getByText(/· Home$/)).toBeInTheDocument();
+  });
+
+  it("frames a tapped stop on the map, and the whole day again on a second tap", async () => {
+    render(<LocationScreen deps={deps()} />);
+    const office = await screen.findByRole("button", { name: /Office/ });
+    fireEvent.click(office);
+    expect(lastMap().fitTo).toEqual([{ lat: expect.closeTo(40.02, 4), lon: -74 }]);
+    expect(office).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(office);
+    expect(lastMap().fitTo).toBeNull();
+  });
+
+  it("keeps a tapped stop framed while the slider moves through it", async () => {
+    render(<LocationScreen deps={deps()} />);
     fireEvent.click(await screen.findByRole("button", { name: /Office/ }));
-    expect((screen.getByLabelText("Place name") as HTMLInputElement).value).toBe("Office");
-    expect((screen.getByLabelText("Latitude") as HTMLInputElement).value).toBe("41");
-    expect((screen.getByLabelText("Radius (meters)") as HTMLInputElement).value).toBe("120");
-  });
-
-  it("renders the timeline as natural sentences naming the device", async () => {
-    const d = deps({
-      listTimeline: vi.fn(async () => [
-        entry({ subject_id: "d1", transition: "exit", place_name: "Office" }),
-        entry({ subject_id: "d2", transition: "enter", place_name: "Mom's house" }),
-      ]),
-      listDevices: vi.fn(async () => [
-        device({ id: "d1", label: "Jeff's phone" }),
-        device({ id: "d2", label: "Celine's phone" }),
-      ]),
+    const framed = lastMap().fitTo;
+    fireEvent.change(screen.getByRole("slider", { name: "Time of day" }), {
+      target: { value: String(T0 + 600 * MIN) },
     });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(await screen.findByText("Jeff's phone left Office")).toBeInTheDocument();
-    expect(screen.getByText("Celine's phone arrived at Mom's house")).toBeInTheDocument();
+    expect(lastMap().fitTo).toBe(framed);
   });
 
-  it("shows the timeline empty state when there are no crossings", async () => {
-    const d = deps({ listTimeline: vi.fn(async () => []) });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(await screen.findByText(/no movement yet/i)).toBeInTheDocument();
+  it("names a stop even when the first lookup is cut off (StrictMode runs effects twice)", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(
+      <StrictMode>
+        <LocationScreen deps={d} />
+      </StrictMode>,
+    );
+    expect(await screen.findByText("12 Market St")).toBeInTheDocument();
+    expect(d.reverseGeocode).toHaveBeenCalledTimes(1);
   });
 
-  it("mints a pairing code for a NEW phone and shows the payload to scan or copy", async () => {
-    const d = deps({ listDevices: vi.fn(async () => []) });
+  it("asks the geocoder once per stop, a few per day, and never for Week", async () => {
+    // Ten unnamed stops, each 20 minutes long and 2 km apart.
+    const many: LocationFix[] = [];
+    for (let k = 0; k < 10; k++) {
+      many.push(fix(60 + k * 60, 41 + k * 0.02, -75), fix(80 + k * 60, 41 + k * 0.02, -75));
+    }
+    const d = deps({ listFixes: vi.fn(async () => many) });
     render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await screen.findByText("＋ Pair a phone");
-    fireEvent.click(screen.getByText("＋ Pair a phone"));
-
-    fireEvent.change(screen.getByLabelText("Phone name"), { target: { value: "Jeff's phone" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create code" }));
-
-    await waitFor(() => expect(d.mintPairingCode).toHaveBeenCalledWith("Jeff's phone"));
-    // The self-contained payload is shown for the app to scan/paste.
-    expect(await screen.findByText("cGF5bG9hZA")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    await waitFor(() => expect(d.reverseGeocode).toHaveBeenCalledTimes(8));
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    fireEvent.click(screen.getByRole("button", { name: "Day" }));
+    await screen.findByRole("slider", { name: "Time of day" });
+    // Back on the day the last two are asked; the first eight are not asked again.
+    await waitFor(() => expect(d.reverseGeocode).toHaveBeenCalledTimes(10));
   });
 
-  // The swipe rail opens on a tap too (the non-gesture path), so tests drive it
-  // by clicking the phone face, then the rail action.
-  async function openRail(name = /Jeff's phone/): Promise<void> {
-    fireEvent.click(await screen.findByRole("button", { name }));
-  }
+  it("does not geocode in Week", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(<LocationScreen deps={d} />);
+    await screen.findByRole("slider", { name: "Time of day" });
+    (d.reverseGeocode as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    expect(d.reverseGeocode).not.toHaveBeenCalled();
+  });
 
-  it("re-pairs an existing phone — mints a code BOUND to it and shows the QR", async () => {
+  it("never loads a day still to come from a typed date", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await openRail();
-    fireEvent.click(screen.getByRole("button", { name: "re-pair" }));
-    // The code is minted for THIS device id (redeeming it rotates the key).
-    await waitFor(() => expect(d.mintPairingCode).toHaveBeenCalledWith("Jeff's phone", 1, "d1"));
-    expect(await screen.findByText("cGF5bG9hZA")).toBeInTheDocument();
+    const picker = await screen.findByLabelText("Pick a date");
+    const input = picker.querySelector("input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "2027-01-05" } });
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith(
+        "d1",
+        new Date(T0).toISOString(),
+        new Date(NOW).toISOString(),
+      ),
+    );
   });
 
-  it("renames a phone inline from the rail", async () => {
+  it("says when a window has more fixes than one view holds", async () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => fix(i / 100, 40, -74));
+    render(<LocationScreen deps={deps({ listFixes: vi.fn(async () => many) })} />);
+    expect(await screen.findByText(/Too many fixes for one view/)).toBeInTheDocument();
+  });
+
+  it("frames a tapped trip by its own fixes", async () => {
+    render(<LocationScreen deps={deps()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Drive/ }));
+    expect(lastMap().fitTo.length).toBeGreaterThan(2);
+  });
+
+  it("loads another day from the strip", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await openRail();
-    fireEvent.click(screen.getByRole("button", { name: "rename" }));
-    const input = screen.getByLabelText("Phone name");
-    fireEvent.change(input, { target: { value: "Jeff's new phone" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(d.renameDevice).toHaveBeenCalledWith("d1", "Jeff's new phone"));
+    await screen.findByText("Office");
+    const days = screen.getByRole("group", { name: "Day" });
+    const buttons = within(days).getAllByRole("button");
+    fireEvent.click(buttons[5] as HTMLElement); // yesterday
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith(
+        "d1",
+        new Date(T0 - 1440 * MIN).toISOString(),
+        new Date(T0).toISOString(),
+      ),
+    );
   });
 
-  it("revokes a phone only after a tap-again confirm", async () => {
-    const d = deps();
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await openRail();
-    // First tap arms; nothing fires yet.
-    fireEvent.click(screen.getByRole("button", { name: "revoke" }));
-    expect(d.revokeDevice).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "tap again" }));
-    await waitFor(() => expect(d.revokeDevice).toHaveBeenCalledWith("d1"));
+  it("says so when the day has no fixes", async () => {
+    render(<LocationScreen deps={deps({ listFixes: vi.fn(async () => []) })} />);
+    expect(await screen.findByText("No fixes on this day.")).toBeInTheDocument();
   });
 
-  it("deletes a phone only after a tap-again confirm", async () => {
-    const d = deps();
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await openRail();
-    fireEvent.click(screen.getByRole("button", { name: "delete" }));
-    expect(d.deleteDevice).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "tap again" }));
-    await waitFor(() => expect(d.deleteDevice).toHaveBeenCalledWith("d1"));
+  it("points to Settings when no phone sends location", async () => {
+    render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => []) })} />);
+    expect(await screen.findByText(/Pair the JBrain app in Settings/)).toBeInTheDocument();
   });
 
-  it("filters revoked phones into their own segment with a restore action", async () => {
-    const d = deps({
-      listDevices: vi.fn(async () => [
-        device({ id: "d1", label: "Jeff's phone" }),
-        device({ id: "d2", label: "Old phone", revoked: true }),
-      ]),
-    });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    // Active by default: the revoked phone is hidden.
-    await screen.findByText("Jeff's phone");
-    expect(screen.queryByText("Old phone")).toBeNull();
-    // Switch to the Revoked segment — the revoked phone shows, restorable.
-    fireEvent.click(screen.getByRole("tab", { name: /Revoked/ }));
-    await screen.findByText("Old phone");
-    fireEvent.click(screen.getByRole("button", { name: /Old phone/ }));
-    expect(screen.getByRole("button", { name: "restore" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "revoke" })).toBeNull();
+  it("says so when the range can't load", async () => {
+    render(
+      <LocationScreen
+        deps={deps({ listFixes: vi.fn(async () => Promise.reject(new Error("x"))) })}
+      />,
+    );
+    expect(await screen.findByText(/couldn't load this range/)).toBeInTheDocument();
   });
 
-  it("badges a silent device so a dark tracker is visible", async () => {
-    const d = deps({
-      listDevices: vi.fn(async () => [
-        device({ id: "d1", label: "Live phone" }),
-        device({ id: "d2", label: "Dark phone", silent: true, age_seconds: 3 * 3600 }),
-      ]),
-    });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Phones" }));
-    await screen.findByText("Dark phone");
-    // Exactly the dark device carries the badge; a live one does not.
-    expect(screen.getByText("silent")).toBeInTheDocument();
-    const live = screen.getByRole("button", { name: /Live phone/ });
-    expect(live.textContent).not.toContain("silent");
+  it("says so when the screen can't load", async () => {
+    render(
+      <LocationScreen
+        deps={deps({ listDevices: vi.fn(async () => Promise.reject(new Error("x"))) })}
+      />,
+    );
+    expect(await screen.findByText(/couldn't load your location/)).toBeInTheDocument();
   });
 });
 
-describe("sentence", () => {
-  const labels = new Map([["d1", "Jeff's phone"]]);
-  it("maps a crossing to a plain verb sentence", () => {
-    expect(sentence(entry({ transition: "exit", place_name: "Office" }), labels)).toBe(
-      "Jeff's phone left Office",
+describe("LocationScreen, week and month", () => {
+  it("swaps to the heat map and where the time went", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    expect(await screen.findByText("Where the time went")).toBeInTheDocument();
+    expect(screen.getByText("Nights home")).toBeInTheDocument();
+    expect(lastMap()).toMatchObject({ mode: "heat" });
+    expect(d.listFixes).toHaveBeenLastCalledWith(
+      "d1",
+      new Date(NOW - 7 * 1440 * MIN).toISOString(),
+      new Date(NOW).toISOString(),
     );
-    expect(sentence(entry({ transition: "enter", place_name: "Home" }), labels)).toBe(
-      "Jeff's phone arrived at Home",
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith(
+        "d1",
+        new Date(NOW - 30 * 1440 * MIN).toISOString(),
+        new Date(NOW).toISOString(),
+      ),
     );
   });
-  it("falls back to a generic who when the device is unknown", () => {
-    expect(sentence(entry({ subject_id: "gone", transition: "enter" }), labels)).toBe(
-      "A device arrived at Office",
+
+  it("says so when the span has no stops", async () => {
+    render(<LocationScreen deps={deps({ listFixes: vi.fn(async () => []) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Week" }));
+    expect(await screen.findByText(/No stops in the last 7 days/)).toBeInTheDocument();
+  });
+});
+
+describe("LocationScreen, sharing", () => {
+  it("hides the chip on a box without the switch", async () => {
+    render(<LocationScreen deps={deps({ getSharing: vi.fn(async () => null) })} />);
+    await screen.findByText("Office");
+    expect(screen.queryByRole("button", { name: /Location sharing/ })).toBeNull();
+  });
+
+  it("pauses for an hour, then for longer, from the chip", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    const group = screen.getByRole("group", { name: "Location sharing" });
+    fireEvent.click(within(group).getByRole("button", { name: "Paused" }));
+    await waitFor(() =>
+      expect(d.setSharing).toHaveBeenCalledWith("paused", new Date(NOW + 60 * MIN).toISOString()),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "For 3 hours" }));
+    await waitFor(() =>
+      expect(d.setSharing).toHaveBeenLastCalledWith(
+        "paused",
+        new Date(NOW + 180 * MIN).toISOString(),
+      ),
+    );
+    expect(screen.getByText(/stops recording until/)).toBeInTheDocument();
+  });
+
+  it("turns sharing off and shows what the phone reports", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    expect(screen.getByText("Location in the background")).toBeInTheDocument();
+    expect(screen.getByText("JBrain app · last fix 2 min ago")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Location sharing" })).getByRole("button", {
+        name: "Off",
+      }),
+    );
+    await waitFor(() => expect(d.setSharing).toHaveBeenCalledWith("off", null));
+    expect(await screen.findByText(/records nothing/)).toBeInTheDocument();
+  });
+
+  it("turns the chip back to Sharing when a pause runs out", async () => {
+    let now = NOW;
+    const paused: LocationSharing = {
+      state: "paused",
+      until: new Date(NOW + 20).toISOString(),
+      changed_at: "",
+    };
+    render(
+      <LocationScreen deps={deps({ getSharing: vi.fn(async () => paused), now: () => now })} />,
+    );
+    await screen.findByRole("button", { name: "Location sharing: Paused" });
+    now = NOW + 1000;
+    expect(
+      await screen.findByRole("button", { name: "Location sharing: Sharing" }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when the switch can't change", async () => {
+    const d = deps({ setSharing: vi.fn(async () => Promise.reject(new Error("x"))) });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Location sharing" })).getByRole("button", {
+        name: "Off",
+      }),
+    );
+    expect(await screen.findByText(/couldn't change it/)).toBeInTheDocument();
+  });
+
+  it("warns when the phone can't track in the background", async () => {
+    const weak = device({
+      silent: true,
+      app: {
+        background_ok: false,
+        precise_ok: true,
+        battery_saver: true,
+        queued: 3,
+        reported_at: "",
+      },
+    });
+    render(<LocationScreen deps={deps({ listDevices: vi.fn(async () => [weak]) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    expect(screen.getByText("Not allowed")).toBeInTheDocument();
+    expect(screen.getByText(/Not heard from lately/)).toBeInTheDocument();
+    expect(screen.getByText("3 fixes")).toBeInTheDocument();
+  });
+});
+
+describe("LocationScreen, older trackers", () => {
+  const two = () => [
+    device(),
+    device({ id: "old", label: "Old tracker", source: "owntracks", app: null }),
+  ];
+
+  it("renames, and revokes and deletes on a second tap", async () => {
+    const d = deps({ listDevices: vi.fn(async () => two()) });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
+    expect(screen.getByText("Old tracker")).toBeInTheDocument();
+    expect(d.listVisits).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(d.revokeDevice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again" }));
+    await waitFor(() => expect(d.revokeDevice).toHaveBeenCalledWith("old"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap again" }));
+    await waitFor(() => expect(d.deleteDevice).toHaveBeenCalledWith("old"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "Tracker name" });
+    fireEvent.change(input, { target: { value: "Spare phone" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(d.renameDevice).toHaveBeenCalledWith("old", "Spare phone"));
+  });
+});
+
+describe("LocationScreen, replaying an older tracker", () => {
+  it("loads that tracker's fixes, works its stops out itself, and goes back", async () => {
+    const d = deps({
+      listDevices: vi.fn(async () => [
+        device(),
+        device({ id: "old", label: "Old tracker", source: "owntracks", app: null }),
+      ]),
+    });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
+    const visitsBefore = (d.listVisits as ReturnType<typeof vi.fn>).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    expect(await screen.findByText("Replaying Old tracker")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith("old", expect.any(String), expect.any(String)),
+    );
+    expect((d.listVisits as ReturnType<typeof vi.fn>).mock.calls.length).toBe(visitsBefore);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Pixel 10 Pro" }));
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith("d1", expect.any(String), expect.any(String)),
+    );
+  });
+});
+
+describe("LocationScreen, map options and places", () => {
+  it("switches the map style, hides saved places, and files a new place as a note", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("switch", { name: "Show saved places" }));
+    expect(lastMap().places).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Gym" } });
+    fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "40.1" } });
+    fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "-74.1" } });
+    fireEvent.click(screen.getByRole("button", { name: "File place note" }));
+    await waitFor(() =>
+      expect(d.filePlaceNote).toHaveBeenCalledWith({
+        name: "Gym",
+        lat: 40.1,
+        lon: -74.1,
+        radiusM: 150,
+      }),
+    );
+  });
+});
+
+describe("helpers", () => {
+  it("follows the app phone, else the tracker heard from last", () => {
+    const app = device({ id: "a" });
+    const old = device({ id: "o", source: "owntracks", last_seen: new Date(NOW).toISOString() });
+    expect(pickDevice([old, app])?.id).toBe("a");
+    const older = device({
+      id: "x",
+      source: "owntracks",
+      last_seen: new Date(NOW - 1e7).toISOString(),
+    });
+    expect(pickDevice([older, old])?.id).toBe("o");
+    expect(pickDevice([device({ revoked: true })])).toBeNull();
+    // A paired app phone that never reported loses to one that has.
+    const quiet = device({ id: "q", last_seen: null });
+    expect(pickDevice([quiet, old])?.id).toBe("o");
+    const newer = device({ id: "n", last_seen: new Date(NOW).toISOString() });
+    expect(pickDevice([app, newer])?.id).toBe("n");
+  });
+
+  it("reads a pause that ran out as on", () => {
+    const p: LocationSharing = {
+      state: "paused",
+      until: new Date(NOW - MIN).toISOString(),
+      changed_at: "",
+    };
+    expect(effectiveState(p, NOW)).toBe("on");
+    expect(effectiveState({ ...p, until: new Date(NOW + MIN).toISOString() }, NOW)).toBe("paused");
+  });
+
+  it("pauses until the next 7 AM", () => {
+    expect(new Date(pauseUntil("morning", NOW)).getHours()).toBe(7);
+    expect(new Date(pauseUntil("morning", NOW)).getDate()).toBe(23);
+  });
+
+  it("formats durations, miles and relative times", () => {
+    expect(duration(45 * MIN)).toBe("45 min");
+    expect(duration(120 * MIN)).toBe("2 h");
+    expect(duration(150 * MIN)).toBe("2 h 30 min");
+    expect(miles(1609.344 * 3.14)).toBe("3.1 mi");
+    expect(miles(1609.344 * 42)).toBe("42 mi");
+    expect(miles(50)).toBe("under 0.1 mi");
+    expect(relativeTime(new Date(NOW - 30_000).toISOString(), NOW)).toBe("just now");
+    expect(relativeTime(new Date(NOW - 5 * MIN).toISOString(), NOW)).toBe("5 min ago");
+    expect(relativeTime(new Date(NOW - 3 * 60 * MIN).toISOString(), NOW)).toBe("3 h ago");
+    expect(relativeTime(new Date(NOW - 2 * 1440 * MIN).toISOString(), NOW)).toBe("2 d ago");
+    expect(relativeTime("not-a-date", NOW)).toBe("unknown");
   });
 });
 
 describe("placeNoteBody", () => {
   it("states the circle geometry so the geofence predicate extracts cleanly", () => {
     const body = placeNoteBody({ name: "Home", lat: 40, lon: -74, radiusM: 150 });
-    expect(body).toContain("Home");
     expect(body).toContain("150 meters");
     expect(body).toContain("latitude 40");
     expect(body).toContain("longitude -74");
-  });
-});
-
-describe("relativeTime", () => {
-  it("buckets recent timestamps", () => {
-    expect(relativeTime(new Date(Date.now() - 30_000).toISOString())).toBe("just now");
-    expect(relativeTime(new Date(Date.now() - 5 * 60_000).toISOString())).toBe("5m ago");
-    expect(relativeTime(new Date(Date.now() - 3 * 3_600_000).toISOString())).toBe("3h ago");
-    expect(relativeTime(new Date(Date.now() - 2 * 86_400_000).toISOString())).toBe("2d ago");
-    expect(relativeTime("not-a-date")).toBe("unknown");
   });
 });
