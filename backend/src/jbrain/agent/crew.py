@@ -169,6 +169,9 @@ class HelperCrew:
     # Each member's plan (spawn's `_ChildPlan`: persona, label, brief, effort), so a finished one
     # can be started again on its brief and what it handed back (`reopen` on a spawn task).
     plans: dict[str, Any] = field(default_factory=dict)
+    # A reopened member's id to the id of the child that continues it, so a later `reopen` of
+    # either reaches the newest run of the chain.
+    successors: dict[str, str] = field(default_factory=dict)
     # What each helper saved on the desk this turn: name to "version N, size".
     _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 

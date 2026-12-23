@@ -146,44 +146,65 @@ def _handover_for(given: object, role: str) -> list[str] | str:
 _REOPEN_SUMMARY_MAX = 6000
 
 
-def _reopened(ctx: ToolContext, task: dict) -> dict | str:
+@dataclass(frozen=True)
+class _Reopen:
+    """Where a reopened child comes from: the child it continues, and the first brief and
+    label of its chain, so each recheck is built from the root rather than nesting."""
+
+    prior: str
+    label: str
+    brief: str
+    n: int
+
+
+def _reopened(ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str:
     """A `reopen` task as the ordinary task it stands for, or why it can't be one.
 
     A finished child of this turn starts again as a new child in the same role, its brief
-    the earlier one plus what it handed back and what jerv says changed: a recheck after a fix
-    keeps what the first pass found (owner 2026-12-23, "reopen a finished helper ... and want
-    to recheck"), without its whole earlier context. Its handover keys are the turn's
-    already, and its earlier brief names them, so the new run reads what the first did."""
+    the first one of its chain plus what the latest run handed back and what jerv says
+    changed: a recheck after a fix keeps what the last pass found (owner 2026-12-23, "reopen
+    a finished helper ... and want to recheck"), without its whole earlier context. Naming
+    any child of a chain reaches its latest run, so fix, recheck, fix, recheck by the first
+    label quotes the newest findings. Its handover keys are the turn's already, and its
+    first brief names them."""
     crew = ctx.crew
     ref = task.get("reopen")
     cid = crew.resolve(ref) if crew is not None and isinstance(ref, str) else None
     if crew is None or cid is None:
         roster = _roster(crew) if crew is not None else "none"
         return f"`reopen` names a finished helper of this turn by id or label; they are: {roster}."
+    while cid in crew.successors:
+        cid = crew.successors[cid]
     result, plan = crew.finished_result(cid), crew.plans.get(cid)
     if result is None or plan is None:
         return f"{crew.label(cid)} has not finished; send it direction with message_helper instead."
     note = task.get("brief")
     if not isinstance(note, str) or not note.strip():
         return "a `reopen` task's brief says what changed since and what to check again."
-    if task.get("role") not in (None, role_for(plan.persona).name):
-        return f"a reopened {crew.label(cid)} keeps its role, {role_for(plan.persona).name}."
-    summary = result.summary.strip()
+    role = role_for(plan.persona).name
+    if task.get("role") not in (None, role):
+        return f"a reopened {crew.label(cid)} keeps its role, {role}."
+    first = plan.reopen
+    root = _Reopen(cid, first.label, first.brief, first.n + 1) if first else None
+    root = root or _Reopen(cid, plan.label, plan.brief_text, 1)
+    # Its own words, quoted: neither quote mark may close the quote early.
+    summary = result.summary.strip().replace("<<<", "‹‹‹").replace(">>>", "›››")
     if len(summary) > _REOPEN_SUMMARY_MAX:
         summary = summary[:_REOPEN_SUMMARY_MAX] + " [cut]"
     brief = (
-        f"{plan.brief_text}\n\nYou worked this brief before, earlier this turn. What you handed"
-        f" back then (your own words, quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says since:"
-        f" {note.strip()}\n\nWork it again from there: keep what still holds, say plainly what"
-        " is now fixed, what is still wrong, and anything new."
+        f"{root.brief}\n\nYou worked this brief before, earlier this turn. What you handed"
+        f" back last time (your own words, quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says"
+        f" since: {note.strip()}\n\nWork it again from there: keep what still holds, say"
+        " plainly what is now fixed, what is still wrong, and anything new."
     )
-    return {
+    again = {
         **{k: v for k, v in task.items() if k not in ("reopen", "persona")},
-        "role": role_for(plan.persona).name,
-        "label": task.get("label") or f"{plan.label} again",
+        "role": role,
+        "label": task.get("label") or f"{root.label} recheck {root.n}",
         "brief": brief,
         "effort": task.get("effort", plan.effort),
     }
+    return again, root
 
 
 # The working word each persona shows while running (the live status word; a neutral
@@ -235,6 +256,8 @@ class _ChildPlan:
     # The spawner's chosen reasoning effort for this child (None → the resolved default: on
     # the engine its one level; ignored by the router for a non-reasoning model).
     effort: str | None = None
+    # Set when this child continues a finished one (`reopen`).
+    reopen: "_Reopen | None" = None
 
 
 def _about_child(
@@ -454,11 +477,12 @@ class SpawnService:
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 return _refuse(f"task {i} is not an object.")
+            reopen: _Reopen | None = None
             if task.get("reopen") is not None:
                 again = _reopened(ctx, task)
                 if isinstance(again, str):
                     return _refuse(f"task {i}: {again}")
-                task = again
+                task, reopen = again
             persona = task.get("persona")
             label = task.get("label")
             # `role` picks the kind (helper by default, so a brief written before builders
@@ -501,7 +525,7 @@ class SpawnService:
             handover.update(granted)
             if granted:
                 brief_text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
-            plans.append(_ChildPlan(persona, label, brief_text, effort))
+            plans.append(_ChildPlan(persona, label, brief_text, effort, reopen))
 
         # --- tree-wide total cap ---------------------------------------------
         tree = ctx.tree  # never None here (guarded above)
@@ -671,6 +695,8 @@ class SpawnService:
         for plan, child in minted:
             crew.roles[child.id] = role_for(plan.persona).name
             crew.plans[child.id] = plan
+            if plan.reopen is not None:
+                crew.successors[plan.reopen.prior] = child.id
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
