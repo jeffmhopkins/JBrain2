@@ -25,6 +25,12 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
   wait in the queue.
 
+- **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
+  sign-in and stream answer, alarm syncs and rings) in a file that survives a restart and works before the first unlock.
+  It goes to `POST /api/app/logs` with the phone's key alone, so it still gets through when signing in is what fails,
+  each time the box answers. Whoever is debugging reads it with `GET /api/debug/phone-logs`
+  (`docs/runbooks/DEBUG_ACCESS.md`). Only event names and short scrubbed values go in.
+
 ## Build and test
 
 JDK 21 and the Android SDK (once: `./setup-android-sdk.sh`, about 1 GB):

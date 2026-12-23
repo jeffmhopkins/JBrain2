@@ -199,6 +199,7 @@ from jbrain.api import (
     panel_messages,
     panel_notice,
     panel_settings,
+    phone_logs,
     plans,
     proposals,
     research_library,
@@ -403,6 +404,7 @@ from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
 from jbrain.owner_tunnel.pairing_tv import PairingTv
+from jbrain.phone_trail import PhoneTrail
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
@@ -865,6 +867,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # offline backfill (up to MAX_BATCH=100 fixes in one POST) is accepted at
         # once. A flooding device still 429s and backs off; one token per fix.
         app.state.location_rate_limiter = TokenBucket(capacity=120, refill_per_sec=1.0)
+        # The phone sends its trail in a few batches each time the box answers it; a phone whose
+        # line keeps dropping may connect every minute, and still fits.
+        app.state.phone_trail = PhoneTrail()
+        app.state.phone_trail_limiter = TokenBucket(capacity=30, refill_per_sec=0.1)
         app.state.notes_repo = SqlNotesRepo(maker)
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
@@ -3225,6 +3231,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # sharing switch takes an owner session (api/location_app.py).
     app.include_router(location_app.phone_router, prefix="/api")
     app.include_router(location_app.owner_router, prefix="/api")
+    # The phone's own trail, as its location routes: only past the owner site's guard.
+    app.include_router(phone_logs.router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")

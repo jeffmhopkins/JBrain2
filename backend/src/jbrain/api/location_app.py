@@ -164,7 +164,7 @@ async def phone_sharing(phone: PhoneDep, source: AppSourceDep) -> SharingOut:
     return SharingOut.of(await source.sharing(_owner_ctx(owner_id), datetime.now(UTC)))
 
 
-def _from_the_tracker(request: Request) -> None:
+def from_the_tracker(request: Request) -> None:
     """The phone's key also rides any request the app's WebView makes to the box, a guest page's
     too, and a certificate isn't held back the way a SameSite cookie is. A JSON content type
     forces a page's request through a preflight this route never answers, and any page announces
@@ -176,16 +176,16 @@ def _from_the_tracker(request: Request) -> None:
         raise HTTPException(status_code=403, detail="not the tracker")
 
 
-async def _capped_body(request: Request) -> bytes:
-    """The body, refused once it passes MAX_BODY_BYTES: counted as it arrives, since a
-    chunked upload has no length to check first."""
+async def capped_body(request: Request, limit: int = MAX_BODY_BYTES) -> bytes:
+    """The body, refused once it passes `limit`: counted as it arrives, since a chunked
+    upload has no length to check first."""
     clen = request.headers.get("content-length")
-    if clen is not None and clen.isdigit() and int(clen) > MAX_BODY_BYTES:
+    if clen is not None and clen.isdigit() and int(clen) > limit:
         raise HTTPException(status_code=413, detail="payload too large")
     data = bytearray()
     async for chunk in request.stream():
         data += chunk
-        if len(data) > MAX_BODY_BYTES:
+        if len(data) > limit:
             raise HTTPException(status_code=413, detail="payload too large")
     return bytes(data)
 
@@ -211,8 +211,8 @@ async def phone_fixes(request: Request, phone: PhoneDep, source: AppSourceDep) -
     limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
     if not limiter.allow(f"app:{device.id}"):
         raise HTTPException(status_code=429, detail="rate limited")
-    _from_the_tracker(request)
-    raw = await _capped_body(request)
+    from_the_tracker(request)
+    raw = await capped_body(request)
     try:
         body = FixesIn.model_validate_json(raw)
         checked = [OwnTracksLocation.model_validate(item) for item in body.fixes]

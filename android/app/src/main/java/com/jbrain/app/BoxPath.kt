@@ -50,6 +50,10 @@ class BoxPath(
         if (pipes.any { it.open }) lan()?.let(::look)
     }
 
+    /** Which road [socket], one this dialed, took: for the app's trail. */
+    @Synchronized
+    fun road(socket: Socket): String = if (pipes.any { it.socket === socket }) "tunnel" else "home"
+
     /** [page] is for the WebView, which may reach a box that the phone's own TLS is too old for: it
      * alone tries a machine that only might be the box. */
     fun dial(page: Boolean = false): Socket {

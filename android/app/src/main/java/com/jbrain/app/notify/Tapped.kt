@@ -40,7 +40,7 @@ object Tapped {
     /** Once the box has let this phone in: listen for its notifications, and ask once to be
      * spared battery saving, which would otherwise cut the line while the phone sleeps. */
     fun signedIn(activity: Activity) {
-        NotifyService.start(activity)
+        NotifyService.start(activity, "signed_in")
         Alarms.of(activity).syncSoon()
         // One settings page per sign-in: two at once and the second is lost behind the first.
         if (!askBatteryOnce(activity)) askFullScreenOnce(activity)

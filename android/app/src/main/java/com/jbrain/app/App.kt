@@ -73,6 +73,13 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A new process: a gap before this line is the system having ended the app.
+        Trail.of(this).note(
+            "app.start",
+            "version" to BuildConfig.VERSION_CODE,
+            "android" to Build.VERSION.SDK_INT,
+            "unlocked" to getSystemService(UserManager::class.java).isUserUnlocked,
+        )
         // Opening the app starts tracking, or picks it up after the owner turned it back on: a
         // foreground service may start while an activity is showing, and not from the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -83,8 +90,9 @@ class App : Application() {
                 // Not before the first unlock, when the pairing can't be read (the ring screen).
                 // And catch the alarms up: a timer set while the line was down reaches the phone now.
                 if (getSystemService(UserManager::class.java).isUserUnlocked) {
-                    runCatching { NotifyService.start(this@App) }
+                    runCatching { NotifyService.start(this@App, "opened") }
                     if (pairing.confirmed) runCatching { Alarms.of(this@App).syncSoon() }
+                    Trail.of(this@App).shipSoon()
                 }
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -97,7 +105,12 @@ class App : Application() {
     }
 
     /** The app's own signed-in line to the box, for its notifications and alarms. */
-    val box: BoxSession by lazy { BoxSession(BoxLink({ path.dial() }, ::identity, ownerCa)) }
+    val box: BoxSession by lazy {
+        val trail = Trail.of(this)
+        BoxSession(BoxLink({ path.dial() }, ::identity, ownerCa)) { event, fields ->
+            trail.note(event, *fields.toList().toTypedArray())
+        }
+    }
 
     /** This phone's key and certificate, once the box has let it in. */
     fun identity(): BoxLink.Identity? {

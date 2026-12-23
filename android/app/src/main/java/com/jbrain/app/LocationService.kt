@@ -190,6 +190,12 @@ class LocationService : Service() {
 
     private fun flushed(outcome: Uplink.Outcome) {
         if (!running) return
+        // The box took the fixes, so it will take the trail too; a failed round is worth a line.
+        if (outcome == Uplink.Outcome.LATER) {
+            Trail.of(this).note("location.later", "queued" to queue.size())
+        } else {
+            Trail.of(this).shipSoon()
+        }
         val wait = when (outcome) {
             Uplink.Outcome.SENT -> HEARTBEAT_MS.also { backoffMs = RETRY_MS }
             // The box refills a token a second; this is about what two full batches cost.

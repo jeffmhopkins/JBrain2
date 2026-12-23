@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.jbrain.app.App
+import com.jbrain.app.Trail
 import com.jbrain.app.alarms.Alarms
 
 /** Keeps the phone listening to the box while the app is closed. The box is self-hosted and
@@ -24,6 +25,7 @@ class NotifyService : Service() {
     /** The box answered on the latest line, however that line then ended. */
     @Volatile private var heard = false
     private var worker: Thread? = null
+    private val trail by lazy { Trail.of(this) }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         // A new network may be the home one: try now, not at the end of a long wait.
@@ -40,13 +42,15 @@ class NotifyService : Service() {
         Channels.create(this)
         foreground(LINK_NOTE, Channels.link(this))
         val app = application as App
+        trail.note("notify.created", "paired" to paired(app), "notes_on" to Channels.enabled(this))
         if (!paired(app)) {
+            trail.note("notify.stop", "why" to "not_paired")
             stopSelf()
             return
         }
         val alarms = Alarms.of(this)
         listener = Listener(
-            BoxLink({ app.path.dial() }, app::identity, app.ownerCa),
+            BoxLink({ app.path.dial().also { trail.note("notify.dial", "road" to app.path.road(it)) } }, app::identity, app.ownerCa),
             PrefsMark(this, app.pairing.keyAlias.orEmpty()),
             post = { Channels.post(this, it) },
             session = app.box,
@@ -54,7 +58,10 @@ class NotifyService : Service() {
             connected = {
                 heard = true
                 alarms.syncSoon()
+                // The box answered: the moment the trail kept while the line was down can go.
+                trail.shipSoon()
             },
+            log = { event, fields -> trail.note(event, *fields.toList().toTypedArray()) },
         )
         connectivity = getSystemService(ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(network)
@@ -66,11 +73,17 @@ class NotifyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A restart after the process was killed brings no intent, and maybe no pairing.
-        if (!paired(application as App)) stopSelf()
+        val paired = paired(application as App)
+        trail.note("notify.command", "restarted" to (intent == null), "paired" to paired)
+        if (!paired) {
+            trail.note("notify.stop", "why" to "not_paired")
+            stopSelf()
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        trail.note("notify.destroyed")
         running = false
         if (::listener.isInitialized) {
             runCatching { connectivity.unregisterNetworkCallback(network) }
@@ -91,23 +104,30 @@ class NotifyService : Service() {
                 if (Channels.enabled(this)) {
                     listener.once()
                     refusals = 0
+                } else {
+                    trail.note("notify.notes_off")
                 }
             } catch (e: BoxSession.Refused) {
                 backoff.refused()
+                trail.note("notify.refused", "status" to e.status, "refusals" to refusals + 1)
                 // Removed, or no longer let in: the app's next sign-in starts listening again.
                 if (++refusals >= MAX_REFUSALS || !paired(application as App)) {
+                    trail.note("notify.stop", "why" to if (refusals >= MAX_REFUSALS) "refused" else "not_paired")
                     stopSelf()
                     return
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Cut off, as one in the tunnel is when the phone comes home.
+                trail.failed("notify.cut", e, "heard" to heard, "after_ms" to SystemClock.elapsedRealtime() - began)
             }
             if (!running) return
             if (heard) refusals = 0
             // A box that answers and then hangs up at once is not a line that held.
             if (heard && SystemClock.elapsedRealtime() - began > HELD_MS) backoff.reset()
+            val wait = backoff.next()
+            trail.note("notify.wait", "ms" to wait, "kicked" to kicked)
             synchronized(lock) {
-                if (running && !kicked) lock.wait(backoff.next())
+                if (running && !kicked) lock.wait(wait)
                 kicked = false
             }
         }
@@ -137,15 +157,23 @@ class NotifyService : Service() {
         private const val HELD_MS = 30_000L
         private const val MAX_REFUSALS = 3
 
-        /** Starts listening if this phone is paired and let in; a no-op when it already is. */
-        fun start(context: Context) {
+        /** Starts listening if this phone is paired and let in; a no-op when it already is. [why]
+         * is who asked, for the trail. */
+        fun start(context: Context, why: String) {
             val app = context.applicationContext as App
-            if (!app.pairing.confirmed || app.pairing.certificate == null) return
+            val trail = Trail.of(context)
+            if (!app.pairing.confirmed || app.pairing.certificate == null) {
+                trail.note("notify.start", "why" to why, "skipped" to "not_paired")
+                return
+            }
             runCatching { context.startForegroundService(Intent(context, NotifyService::class.java)) }
+                .onSuccess { trail.note("notify.start", "why" to why) }
+                .onFailure { trail.failed("notify.start", it, "why" to why) }
         }
 
         /** Stops listening and takes the box's notes off the phone: an unpaired phone keeps none. */
         fun stop(context: Context) {
+            Trail.of(context).note("notify.stop", "why" to "unpaired")
             context.stopService(Intent(context, NotifyService::class.java))
             Channels.clear(context)
         }

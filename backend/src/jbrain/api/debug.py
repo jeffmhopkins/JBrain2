@@ -125,6 +125,7 @@ from jbrain.models.agent import TurnAttachment
 from jbrain.models.notes import Attachment
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.owner_tunnel import keys as owner_keys
+from jbrain.phone_trail import PhoneTrail
 from jbrain.sdr.resolve import for_purpose, refusal
 from jbrain.sdr.roles import GENERAL, Radio
 from jbrain.sdr.sweep import channels, reduce_csv, steady_channels, waterfall_png
@@ -2571,6 +2572,24 @@ async def client_vitals(request: Request, _p: DebugDep) -> dict[str, object]:
     if report is None:
         return {"reported": False}
     return {"reported": True, **report}
+
+
+@router.get("/phone-logs")
+async def phone_logs(
+    request: Request,
+    _p: DebugDep,
+    device: str | None = None,
+    event: str | None = None,
+    since: dt.datetime | None = None,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 500,
+) -> dict[str, object]:
+    """The Android app's own trail (`jbrain.phone_trail`): what its listening service, alarms
+    and tracker did, as the phone last sent it. `event` matches a prefix (`notify.`, `ring.`).
+    `phones` says which phones have sent any, and how many lines each dropped before the box
+    heard them. Empty after a box update: the phones keep only what the box has not had."""
+    trail = cast(PhoneTrail, request.app.state.phone_trail)
+    lines = trail.read(device=device, event=event, since=since, limit=limit)
+    return {"phones": trail.phones(), "lines": [line.out() for line in lines]}
 
 
 @router.get("/host/metrics")

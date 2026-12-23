@@ -84,6 +84,25 @@ class ListenerTest {
     }
 
     @Test
+    fun `the trail hears the sign-in, the stream's answer and how long it held`() {
+        val box = FakeBox()
+        box.on(Listener.SESSION, ::signedIn)
+        box.on(Listener.STREAM) { answer(200, event(4, "a")) }
+        val trail = Collections.synchronizedList(mutableListOf<Pair<String, Map<String, Any?>>>())
+        val log = { e: String, f: Map<String, Any?> -> trail += e to f; Unit }
+        val listener = Listener(box, Mark(), { true }, session = BoxSession(box, log), log = log, ackAfterMs = 10)
+
+        assertTrue(listener.once())
+
+        assertEquals(listOf("session.mint", "stream.answer", "stream.ended"), trail.map { it.first })
+        assertEquals(204, trail[0].second["status"])
+        assertEquals(200, trail[1].second["status"])
+        assertEquals(1, trail[2].second["notes"])
+        assertTrue((trail[2].second["held_ms"] as Long) >= 0)
+        listener.close()
+    }
+
+    @Test
     fun `a burst is one ack, for the last`() {
         val box = FakeBox()
         box.on(Listener.SESSION, ::signedIn)
