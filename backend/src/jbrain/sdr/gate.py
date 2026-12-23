@@ -346,6 +346,9 @@ class CommandGate:
                 # framed as heard-not-verified everywhere it appears.
                 body=f"{heard.source} — {attempt.reason}",
                 ref=attempt.task_id or "",
+                # The id is a task's, not a chat's: say so, or the tap would open a chat.
+                open=f"task:{attempt.task_id}" if attempt.task_id else "",
+                channel="results" if attempt.accepted else "needs_you",
             ),
         )
         if self._push is not None and self._push_tokens:

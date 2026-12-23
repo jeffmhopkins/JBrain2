@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** A0✅ A1◻️ A1b◻️ A2◻️ A3◻️ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2◻️ A3◻️ A4◻️ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -188,12 +188,34 @@ back, so that view can count on it. Sayings and
 listens are not in the camera activity log yet (its `kind` CHECK is look and move); A3's
 migration adds them with the door conversations.
 
-### A1b — chat camera switches and clips ◻️
+### A1b — chat camera switches ✅
 
 Jeff (2026-12-22): a chat's Settings tab gets a switch per camera, by name. With a camera on,
-stills and short video clips need no approval in that chat; hearing and speaking always go
-through the card above. A `camera_clip` tool takes a few seconds of the camera's stream as a
-chat video, through camaudio's restream. Mockups first (`../mocks/door-talk/mock.html`).
+stills and moves need no approval in that chat; hearing and speaking always go through the
+card above. Built (mock 8 in `../mocks/door-talk/mock.html`):
+
+- `cameras/chat_switches.py`: one owner-only settings row, `{chat: {camera: until}}`. `until`
+  is null for a switch the owner turned on, or a task run's window, which ends by itself.
+- `agent/camerachat.py`: the gate in front of `camera_look` and `camera_move`. A camera
+  switched off in the chat stages a `camera-talk` card with op `camera_chat_on` (no new
+  proposal kind, so no migration), whose enact switches it on. Approving the timed audio card
+  switches the camera on too. A turn with no chat (a background loop) passes.
+- Owner routes: `GET /api/cameras/chat/{chat}` (each camera's switch and who holds its
+  microphone) and `PUT /api/cameras/chat/{chat}/{camera}`; switching off also takes back the
+  microphone and speaker if this chat holds them.
+- A task whose Cameras group is on gets every camera switched on in its run's chat for the
+  run (`tasks.runner`, `RunCameraOpener`): from its start, late or not, until it ends (at most
+  `WINDOW_S`), so tasks behave as before. A switch the owner turns on mid-run stays. A task's
+  Cameras group is on unless the owner turns it off, as it was before this wave.
+- The PWA: *Cameras in this chat* and *Mic and speaker* in a jerv chat's Settings tab.
+
+Every chat that used to look through a camera without asking now asks once, on a card.
+
+### A1c — clips ◻️
+
+A `camera_clip` tool takes a few seconds of the camera's stream as a chat video through
+camaudio's restream. Its storage and retention are shared with the motion clips the LAN
+cameras thread is building (`LAN_CAMERAS_PLAN.md`), so it lands after them.
 
 ### A2 — the ear ◻️
 

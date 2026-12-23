@@ -16,8 +16,9 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   owner CA in the build, signed installs and updates. Left: a run on a real phone, the family map.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
-- **N (notifications) ◻️** A stored outbox with per-phone acks, kinds, and the app's own
-  connection. Battery and delay measured for a week.
+- **N (notifications) ◻️** In detail in `OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
+  per-phone acks (built), channels and replies (built), the phone's own alarm system, and the
+  app's side. Battery and delay measured for a week.
 - **L (location) ◻️** Modes, pause, on-demand precise fixes, history switch, place reminders. Then
   the last box support for the old app goes.
 

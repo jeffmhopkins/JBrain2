@@ -7,6 +7,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ArtifactLabel, ArtifactLabelChange } from "../api/client";
+import { DiamondIcon, PencilIcon, PinIcon, StarIcon } from "../components/icons";
 
 export type LabelChange = ArtifactLabelChange;
 
@@ -151,7 +152,10 @@ export function ArtifactLabelBar({
               aria-pressed={role === "final"}
               onClick={() => onChange({ role: role === "final" ? "" : "final" })}
             >
-              {role === "final" ? "★ Final" : "☆ Final"}
+              <span className="ico-inline">
+                <StarIcon filled={role === "final"} />
+              </span>
+              Final
             </button>
             <button
               type="button"
@@ -169,7 +173,10 @@ export function ArtifactLabelBar({
                 );
               }}
             >
-              {role === "source" ? "◆ Source" : "◇ Source"}
+              <span className="ico-inline">
+                <DiamondIcon filled={role === "source"} />
+              </span>
+              Source
             </button>
             {keepable && (
               <button
@@ -178,7 +185,10 @@ export function ArtifactLabelBar({
                 aria-pressed={label?.kept === true}
                 onClick={() => onChange({ kept: !label?.kept })}
               >
-                <span aria-hidden="true">📌</span> {label?.kept ? "Kept" : "Keep"}
+                <span className="ico-inline">
+                  <PinIcon />
+                </span>
+                {label?.kept ? "Kept" : "Keep"}
               </button>
             )}
             <button
@@ -187,7 +197,10 @@ export function ArtifactLabelBar({
               className="art-label-pill"
               onClick={() => setEditing(true)}
             >
-              {named || label?.note ? "✎ Edit" : "✎ Name"}
+              <span className="ico-inline">
+                <PencilIcon />
+              </span>
+              {named || label?.note ? "Edit" : "Name"}
             </button>
             {role === "final" && sources > 0 && onSources && (
               <button type="button" className="art-label-pill" onClick={onSources}>
@@ -214,7 +227,7 @@ export function ArtifactLabelBar({
               </label>
             ) : (
               <p className="art-label-text">
-                Mark the finished piece ☆ Final to link this source to it.
+                Mark the finished piece Final to link this source to it.
               </p>
             ))}
         </>

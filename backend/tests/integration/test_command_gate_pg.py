@@ -588,3 +588,17 @@ async def test_an_accepted_attempt_points_at_the_run_it_started(
             )
         ).all()
     assert len(linked) == 1
+
+
+async def test_the_phone_alert_opens_the_task_not_a_chat(maker: async_sessionmaker) -> None:
+    task_id = await _command(maker)
+    bus = NotifyBus()
+    q = bus.subscribe()
+    gate = CommandGate(
+        maker, repo=TaskRepo(maker), runner=_Runner(fired=[], runs=TaskRunRepo(maker)), notify=bus
+    )
+    await _offer(gate, _heard(f"GATE {code_for(KEY, 0)}"))
+    await _offer(gate, _heard("GATE 000000"))
+    accepted, refused = q.get_nowait(), q.get_nowait()
+    assert (accepted.open, accepted.channel) == (f"task:{task_id}", "results")
+    assert refused.channel == "needs_you" and refused.body  # the callsign and reason show
