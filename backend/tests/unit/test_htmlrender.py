@@ -8,11 +8,13 @@ model-readable error rather than a crash or a silently blank image.
 from __future__ import annotations
 
 import base64
+import json
 
 import httpx
 import pytest
 
 from jbrain.htmlrender import (
+    MAX_CSS_SIDE,
     MAX_HTML_BYTES,
     MAX_PIXELS,
     MAX_SIDE,
@@ -85,9 +87,9 @@ async def test_sidecar_rejection_surfaces_its_reason_to_the_model() -> None:
 @pytest.mark.asyncio
 async def test_non_json_error_body_still_produces_a_message() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(502, text="bad gateway")
+        return httpx.Response(400, text="bad markup")
 
-    with pytest.raises(HtmlRenderError, match="bad gateway"):
+    with pytest.raises(HtmlRenderError, match="bad markup"):
         await _client(handler).render("<b>x</b>", width=10, height=10)
 
 
@@ -233,11 +235,12 @@ async def test_scale_is_counted_against_the_caps() -> None:
 
 
 def test_max_css_height_keeps_the_output_inside_both_caps() -> None:
-    for width, scale in ((900, 2.0), (1600, 2.0), (320, 1.0), (MAX_SIDE, 1.0)):
+    for width, scale in ((900, 2.0), (1600, 2.0), (320, 1.0), (MAX_SIDE, 1.0), (100, 0.1)):
         height = max_css_height(width, scale)
         out_w, out_h = round(width * scale), round(height * scale)
         assert out_h <= MAX_SIDE
         assert out_w * out_h <= MAX_PIXELS
+        assert height <= MAX_CSS_SIDE
 
 
 @pytest.mark.asyncio
@@ -250,3 +253,33 @@ async def test_a_measured_render_with_no_reported_height_is_an_error() -> None:
 
     with pytest.raises(HtmlRenderError, match="no dimensions"):
         await _client(handler).render("<p>x</p>", width=900)
+
+
+@pytest.mark.asyncio
+async def test_a_renderer_failure_is_not_blamed_on_the_page() -> None:
+    # A crashed browser is a 5xx; telling the model its page was rejected sends it off to
+    # rewrite markup that was fine.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"detail": "crashed: /tmp/pw-1 call log: =>"})
+
+    with pytest.raises(HtmlRenderError) as caught:
+        await _client(handler).render("<b>x</b>", width=10, height=10)
+    assert "the HTML renderer failed" in str(caught.value)
+    assert "call log" not in str(caught.value) and "/tmp" not in str(caught.value)
+    assert "not a fault in the page" in str(caught.value)
+    assert "rejected" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_a_wide_viewport_is_allowed_when_its_output_fits() -> None:
+    # A block on a big photo lays out at the photo's pixels and is shot smaller.
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return _ok(request)
+
+    await _client(handler).render("<b>x</b>", width=6000, height=4500, scale=0.34)
+    assert seen[0]["width"] == 6000
+    with pytest.raises(HtmlRenderError, match="within 1"):
+        await _client(handler).render("<b>x</b>", width=MAX_CSS_SIDE + 1, height=10, scale=0.1)

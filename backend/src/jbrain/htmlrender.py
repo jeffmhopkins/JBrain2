@@ -47,6 +47,9 @@ _TIMEOUT = httpx.Timeout(45.0)
 # be encoded and shipped — not on the CSS viewport.
 MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
+# The CSS viewport may be larger than the output when `scale` < 1: a block on a big photo
+# lays out at the photo's own pixels and is shot at the resolution the figure ships at.
+MAX_CSS_SIDE = 16_384
 # The model-written markup is capped at MAX_MARKUP_BYTES; the request may be larger by the
 # chat images a page inlines as data: URIs (`jbrain-image:<id>`, a few bounded JPEGs).
 MAX_MARKUP_BYTES = 512_000
@@ -84,7 +87,7 @@ class Rendered:
 def max_css_height(width: int, scale: float = 1.0) -> int:
     """The tallest CSS height whose output still fits both caps at this width/scale."""
     out_width = max(1, round(width * scale))
-    return max(1, int(min(MAX_SIDE, MAX_PIXELS // max(1, out_width)) / scale))
+    return max(1, min(MAX_CSS_SIDE, int(min(MAX_SIDE, MAX_PIXELS // out_width) / scale)))
 
 
 class HtmlRenderClient:
@@ -123,7 +126,7 @@ class HtmlRenderClient:
             raise HtmlRenderError(
                 f"that html is too large to render ({MAX_HTML_BYTES // 1000}KB limit)"
             )
-        if not 0 < width <= MAX_SIDE or round(width * scale) > MAX_SIDE:
+        if not 0 < width <= MAX_CSS_SIDE or round(width * scale) > MAX_SIDE:
             raise HtmlRenderError(f"render width must be within 1..{MAX_SIDE} after scaling")
         if height is not None and not 0 < height <= max_css_height(width, scale):
             raise HtmlRenderError("that render is too many pixels")
@@ -145,8 +148,16 @@ class HtmlRenderClient:
                 resp.raise_for_status()
                 body = resp.json()
         except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
             detail = _detail(exc.response)
-            log.warning("htmlrender.rejected", status=exc.response.status_code, detail=detail)
+            log.warning("htmlrender.rejected", status=status, detail=detail)
+            if status >= 500:
+                # The renderer itself broke (a crashed browser, say), not the page: a model
+                # told its page was rejected rewrites markup that was fine.
+                # Its detail stays in the log above: a renderer's own text is no help to a model.
+                raise HtmlRenderError(
+                    "the HTML renderer failed — this is not a fault in the page; try again once"
+                ) from exc
             raise HtmlRenderError(f"the renderer rejected that page: {detail}") from exc
         except (httpx.HTTPError, ValueError) as exc:
             log.warning("htmlrender.unreachable", error=str(exc))

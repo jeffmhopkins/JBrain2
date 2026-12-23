@@ -111,3 +111,9 @@ def test_components_and_marks_keep_insertion_order() -> None:
         )
     )
     assert doc.index("<i>under</i>") < doc.index("<svg")
+
+
+def test_a_label_above_its_own_height_is_lowered_onto_the_page() -> None:
+    # `y` is the baseline, so at y=5 a 40px title sat above the page; the fold says so.
+    doc = page_document(_page([{"op": "text", "x": 20, "y": 5, "text": "Title", "size": 40}]))
+    assert float(re.search(r'<text x="[^"]+" y="([^"]+)"', doc).group(1)) == 40  # type: ignore[union-attr]
