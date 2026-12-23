@@ -50,7 +50,9 @@ export function DebugAccessCard(): ReactNode {
         setError(
           e instanceof ApiError && e.status === 409
             ? "Debug access is off on the server (set JBRAIN_DEBUG_ACCESS_ENABLED)."
-            : "Could not mint a token.",
+            : e instanceof ApiError && e.status === 422
+              ? e.message
+              : "Could not mint a token.",
         );
       });
   }

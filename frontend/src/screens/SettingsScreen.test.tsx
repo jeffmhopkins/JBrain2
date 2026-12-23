@@ -920,7 +920,7 @@ describe("SettingsScreen debug access", () => {
 
   // A stateful stub for the debug-token endpoints (plus the settings/feed loads
   // the screen does on mount). `mintStatus` lets a test force the 409 path.
-  function stubDebug(opts: { tokens?: unknown[]; mintStatus?: number } = {}) {
+  function stubDebug(opts: { tokens?: unknown[]; mintStatus?: number; mintDetail?: string } = {}) {
     const tokens = opts.tokens ?? [];
     const deletes: string[] = [];
     const suspends: string[] = [];
@@ -932,7 +932,7 @@ describe("SettingsScreen debug access", () => {
       if (path.startsWith("/api/feed/appointments")) return json({ enabled: false, token: null });
       if (path === "/api/settings/debug-tokens" && method === "GET") return json(tokens);
       if (path === "/api/settings/debug-tokens" && method === "POST") {
-        if (opts.mintStatus) return json({ detail: "off" }, opts.mintStatus);
+        if (opts.mintStatus) return json({ detail: opts.mintDetail ?? "off" }, opts.mintStatus);
         return json({ id: "t1", label: "Claude", expires_at: null, payload: "PASTE-ME" }, 201);
       }
       if (path.endsWith("/suspend") && method === "POST") {
@@ -977,6 +977,13 @@ describe("SettingsScreen debug access", () => {
     setup("Access");
     fireEvent.click(await screen.findByRole("button", { name: "Mint token" }));
     expect(await screen.findByText(/Debug access is off/)).toBeInTheDocument();
+  });
+
+  it("says why a token made where the box has no public address is refused", async () => {
+    stubDebug({ mintStatus: 422, mintDetail: "Set the public address in Settings → Devices." });
+    setup("Access");
+    fireEvent.click(await screen.findByRole("button", { name: "Mint token" }));
+    expect(await screen.findByText(/Set the public address/)).toBeInTheDocument();
   });
 
   it("lists an active token and revokes it on a confirmed tap", async () => {
