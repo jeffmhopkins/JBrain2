@@ -561,12 +561,12 @@ class ComposeDockerGateway:
 
     def logs(self, service: str, tail: int) -> str:
         raw: bytes = self._find(service).logs(tail=tail)
-        return raw.decode("utf-8", errors="replace")
+        return hide_url_secrets(raw.decode("utf-8", errors="replace"))
 
     def stream_logs(self, service: str) -> Iterator[str]:
         # tail=0: the stream carries only lines emitted after the client attaches.
         chunks = self._find(service).logs(stream=True, follow=True, tail=0)
-        return _decode_lines(chunks)
+        return map(hide_url_secrets, _decode_lines(chunks))
 
     def container_memory(self) -> list[ContainerMemory]:
         usages: list[ContainerMemory] = []
@@ -1120,6 +1120,20 @@ def _failed_probe(health: dict) -> str | None:
         return None
     said = str(runs[-1].get("Output") or "").strip()
     return said[-HEALTH_LOG_CAP:] or f"exit code {runs[-1].get('ExitCode')}, no output"
+
+
+# Also percent-encoded, as a client that mangles a link sends it.
+_URL_SECRET = re.compile(
+    r"(?i)((?:[?&]|%3F|%26)[^=&?\s%\"]{0,64}"
+    r"(?:token|ticket|secret|password|api_?key)(?:=|%3D))[^&\s\"\\]+"
+)
+
+
+def hide_url_secrets(text: str) -> str:
+    """Log text with secret URL parameters blanked. The calendar feed's token rides its
+    URL, and when a request fails Caddy and cloudflared log that URL whole. Neither can
+    be told not to in every case, so it is hidden where the logs are read."""
+    return _URL_SECRET.sub(r"\1[hidden]", text)
 
 
 def _decode_lines(chunks: Iterator[bytes]) -> Iterator[str]:

@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from jbrain import box_events, model_calls
+from jbrain.access_log import hide_secret_params
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
 from jbrain.agent.attachments import TurnAttachmentRepo
@@ -499,6 +500,7 @@ from jbrain.workflow.scheduler import (
 structlog.configure(
     processors=[structlog.processors.TimeStamper(fmt="iso"), structlog.processors.JSONRenderer()]
 )
+hide_secret_params()
 
 #: How long shutdown waits for an in-flight SDR recording to finalize. Bounded, because
 #: an Ops → Update must not hang on a wedged sidecar — but long enough for the blob
