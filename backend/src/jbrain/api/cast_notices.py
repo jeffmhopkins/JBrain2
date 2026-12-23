@@ -4,9 +4,10 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
 (`jbrain.cast.service`):
 
 - `router` — the owner (`OwnerDep`): `GET /cast/tvs`, `POST /cast/send`, `GET /cast/sent`,
-  `GET /cast/{id}`, `GET /cast/{id}/frame`, `POST /cast/{id}/stop`, and `POST /cast/preview`
-  (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a cast card's
-  "This chat", agent/casttools.py).
+  `GET /cast/now` (what each TV is showing, for the floating cast button), `GET /cast/{id}`,
+  `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given), and
+  `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
+  cast card's "This chat", agent/casttools.py).
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on):
   `POST /debug/cast/send` and `GET /debug/cast/sent`, so a session holding the token can cast
   a real notice and read how each TV took it without a terminal (CLAUDE.md #10).
@@ -21,6 +22,7 @@ import asyncio
 import base64
 import binascii
 import uuid
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, cast
 
@@ -87,6 +89,29 @@ class CastOut(BaseModel):
 class CastList(BaseModel):
     notices: list[CastOut]
     kept_s: int
+
+
+class NowOut(BaseModel):
+    notice_id: str
+    tv_id: str
+    tv_name: str
+    sender: str
+    title: str
+    started_at: datetime
+    until: datetime
+    #: "live" for a camera's live picture, else "cast".
+    kind: str
+
+
+class NowList(BaseModel):
+    casts: list[NowOut]
+
+
+class StopIn(BaseModel):
+    #: Only these TVs; the notice stays open for the rest. Absent, every TV showing it.
+    tv_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
+        default=None, min_length=1, max_length=32
+    )
 
 
 def _out(v: CastView) -> CastOut:
@@ -167,6 +192,13 @@ async def owner_sent(
     return await sent(request, limit)
 
 
+@router.get("/now")
+async def owner_now(request: Request, _o: OwnerDep) -> NowList:
+    """Every TV showing one of the box's casts right now, one row per TV: what the floating
+    cast button lists and stops."""
+    return NowList(casts=[NowOut(**asdict(u)) for u in await service(request).now()])
+
+
 @router.post("/preview", response_model=None)
 async def owner_preview(body: PreviewIn, request: Request, _o: OwnerDep) -> Response:
     """The frame the TVs would be cast, as a PNG; nothing is sent."""
@@ -226,9 +258,13 @@ async def owner_frame(notice_id: str, request: Request, _o: OwnerDep) -> Respons
 
 
 @router.post("/{notice_id}/stop")
-async def owner_stop(notice_id: str, request: Request, _o: OwnerDep) -> dict[str, Any]:
-    """Take it down: quit the notice on every TV still showing it, and only there."""
-    stopped = await service(request).stop(_uuid(notice_id))
+async def owner_stop(
+    notice_id: str, request: Request, _o: OwnerDep, body: StopIn | None = None
+) -> dict[str, Any]:
+    """Take it down: quit the notice on every TV still showing it, and only there; or, given
+    `tv_ids`, on those TVs alone."""
+    tv_ids = body.tv_ids if body is not None else None
+    stopped = await service(request).stop(_uuid(notice_id), tv_ids=tv_ids)
     if stopped is None:
         raise HTTPException(404, detail={"reason": "no_such_notice"})
     return {"id": notice_id, "stopped": stopped}

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
 import { type CardNav, climb, openFrom, pickTile } from "./cardNav";
+import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
@@ -1046,6 +1047,8 @@ export function App() {
           principal so it raises once per app-open; "open" jumps to the Location
           surface. Absent when there's no usable fix (the toast renders nothing). */}
       <PresenceToast key={session.principal.principal_id} onOpen={() => openCard("location")} />
+
+      {isOwner ? <CastFloat /> : null}
     </div>
   );
 }

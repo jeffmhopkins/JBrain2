@@ -43672,3 +43672,236 @@ span.cm-link {
   width: 1.1em;
   height: 1.1em;
 }
+
+/* ===== The floating cast button (owner's pick, docs/mocks/cast-float/) =====
+   While anything of the box's is on a TV: one round button at the top right of every screen,
+   the tucked timer bell's size and spot, steel not amber with a red live dot so it never reads
+   as a timer. Over the screens (60), under the sheets (80). */
+.cast-float {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 6px * var(--font-scale));
+  right: calc(14px * var(--font-scale));
+  z-index: 70;
+  width: calc(46px * var(--font-scale));
+  height: calc(46px * var(--font-scale));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--steel) 55%, transparent);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--steel-text);
+  box-shadow: 0 0 0 3px var(--steel-tint), 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: cast-float-in 0.18s ease;
+}
+/* Under the chat's tucked timer bell, never over it: the bell keeps its spot so it never
+   jumps, and the cast button takes the next one down. */
+.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck) .cast-float {
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 60px * var(--font-scale));
+}
+/* The chat's pinned helpers already make room for the bell; with no bell they make it here. */
+.shell:has(> .cast-float) .fb-shell .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
+@keyframes cast-float-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-float {
+    animation: none;
+  }
+}
+.cast-float-live {
+  position: absolute;
+  left: -2px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 2px solid var(--bg);
+}
+.cast-float-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: calc(15px * var(--font-scale));
+  padding: 0 calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  /* Dark ink on steel in both themes, as the bell's badge is on amber. */
+  color: #0b1520;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: calc(15px * var(--font-scale));
+  text-align: center;
+}
+.cast-float-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  background: var(--scrim);
+}
+.cast-float-panel {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  left: calc(10px * var(--font-scale));
+  right: calc(10px * var(--font-scale));
+  z-index: 72;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 80px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  animation: cast-panel-in 0.18s ease-out;
+}
+@keyframes cast-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-float-panel {
+    animation: none;
+  }
+}
+.cast-float-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(4px * var(--font-scale)) calc(6px * var(--font-scale)) calc(4px * var(--font-scale))
+    calc(14px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+  color: var(--steel-text);
+}
+.cast-float-head b {
+  flex: 1;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.cast-float-close {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cast-float-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.cast-float-row {
+  display: flex;
+  align-items: center;
+  gap: calc(11px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+}
+.cast-float-row:last-child {
+  border-bottom: 0;
+}
+.cast-float-row.stopping {
+  opacity: 0.5;
+}
+.cast-float-thumb {
+  position: relative;
+  flex: none;
+  width: calc(64px * var(--font-scale));
+  height: calc(36px * var(--font-scale));
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cast-float-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cast-float-tag {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--danger);
+  color: #1d0d0e;
+  font-size: calc(9px * var(--font-scale));
+  font-weight: 700;
+}
+.cast-float-words {
+  flex: 1;
+  min-width: 0;
+}
+.cast-float-t1,
+.cast-float-t2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cast-float-t1 {
+  font-size: var(--fs-note);
+}
+.cast-float-t2 {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.cast-float-t3 {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.cast-float-stop {
+  flex: none;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cast-float-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 calc(6px * var(--font-scale)) 0 calc(14px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.cast-float-all {
+  min-height: 44px;
+  padding: 0 calc(8px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
