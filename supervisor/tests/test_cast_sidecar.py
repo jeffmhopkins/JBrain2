@@ -14,6 +14,7 @@ import importlib.util
 import json
 import struct
 import sys
+import threading
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
@@ -1782,6 +1783,7 @@ def test_only_a_live_connection_going_down_reads_as_a_fresh_drop() -> None:
     tv = fleet._get(TV)
     listen = tvs._Listen(lambda: None, tv)
     tv.connected = False
+    tv.lost_at = None
     for status in ("CONNECTING", "FAILED", "CONNECTING", "FAILED"):
         listen.new_connection_status(SimpleNamespace(status=status))
     assert tv.lost_at is None
@@ -1824,3 +1826,79 @@ def test_a_stop_that_came_while_the_cast_loaded_takes_it_down_at_the_next_look(
     monkeypatch.setattr(tvs.time, "sleep", lambda _s: _shown(cc))
     timers[0]["target"](*timers[0]["args"])
     assert cc.quits == 1 and len(cc.played) == 1
+
+
+def test_a_tv_still_making_its_first_connection_is_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After every sidecar restart (each update), every TV starts here."""
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.connected = False
+    answer = cc.receiver.update_status
+
+    def up(callback_function: Any) -> None:
+        if cc.receiver.asked >= 2:
+            tv.connected = True
+        answer(callback_function)
+
+    cc.receiver.update_status = up
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert len(cc.played) == 1
+
+
+def test_a_cast_queued_behind_another_launch_is_refused_not_cast_blind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_thread = threading.Thread
+    _quick_reconnect(monkeypatch)
+    monkeypatch.setattr(tvs, "LOCK_WAIT_S", 0.05)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    held = threading.Event()
+    done = threading.Event()
+
+    def launching() -> None:
+        with tv.lock:
+            held.set()
+            done.wait(2)
+
+    t = real_thread(target=launching)
+    t.start()
+    held.wait(2)
+    try:
+        with pytest.raises(gate.Refused):
+            fleet.cast(TV, "http://x/1.png", 30, "One")
+    finally:
+        done.set()
+        t.join()
+    assert cc.played == []
+
+
+def test_a_receiver_holding_somebody_elses_media_is_never_closed_on_failure() -> None:
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    cc.media_controller.status.content_id = "http://phone/cat.jpg"
+    fleet._close_if_empty(tv, tvs.APP_MEDIA_RECEIVER)
+    tv.foreign = True
+    cc.media_controller.status.content_id = None
+    fleet._close_if_empty(tv, tvs.APP_MEDIA_RECEIVER)
+    assert cc.quits == 0
+
+
+def test_an_update_whose_app_never_speaks_leaves_our_own_cast_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")
+    tvs._Listen(lambda: None, fleet._get(TV)).new_media_status(
+        cc.media_controller.status
+    )
+    cc.media_controller.status.player_state = "PAUSED"
+    cc.socket_client.app_namespaces = []
+    with pytest.raises(tvs.AppNotReady):
+        fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
+    assert cc.quits == 0 and fleet._get(TV).casting[0] == first["cast_id"]

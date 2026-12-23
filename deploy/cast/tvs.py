@@ -86,6 +86,8 @@ ANSWER_S = 3.0
 #: the box was already redoing) before the gate reads the TV as unknown and refuses.
 RECONNECT_WAIT_S = 12.0
 RECONNECT_POLL_S = 0.5
+#: How long a cast waits on another cast to the same TV still launching.
+LOCK_WAIT_S = 10.0
 #: A connection seen dropping this recently may still come back while a cast waits.
 LOST_RECENT_S = 60.0
 #: How long after its resend a live cast still showing nothing is given up on.
@@ -124,7 +126,8 @@ class Tv:
     stopped: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
     #: When the connection was last seen to drop: a cast waits for a reconnect only
     #: while one may still come, not on a TV gone for hours.
-    lost_at: float | None = None
+    #: A TV just found counts as a fresh drop: its first connection may still come.
+    lost_at: float | None = field(default_factory=time.monotonic)
 
 
 def local_address_for(host: str) -> str:
@@ -414,23 +417,45 @@ class Fleet:
         # the TV under the lock, after.
         since = tv.casting
         self._make_sure_connected(tv)
-        with tv.lock:
-            if tv.casting is not since:
-                # Another cast went up while this one checked the TV, so what the TV
-                # said then is stale. One still loading reads idle until it opens:
-                # refused rather than silently replaced, unless this is its update.
-                starting = tv.casting
-                if (
-                    starting is not None
-                    and tv.opened != starting[0]
-                    and replace not in (True, starting[0])
-                ):
-                    tv.history.note(f"{kind}_refused", state="busy", why="starting")
-                    raise gate.Refused("busy", "another cast is starting")
-                self._answers(tv, ANSWER_S)
-            return self._play_locked(
-                tv, seconds, kind, start, content, app_id, replace
+        # Bounded: a cast queued behind another's launch would go up after the api had
+        # given up on it, with no cast id anybody could take it down by.
+        if not tv.lock.acquire(timeout=LOCK_WAIT_S):
+            tv.history.note(f"{kind}_refused", state="busy", why="starting")
+            raise gate.Refused("busy", "another cast is starting")
+        try:
+            return self._play_checked(
+                tv, seconds, kind, start, content, app_id, replace, since
             )
+        finally:
+            tv.lock.release()
+
+    def _play_checked(
+        self,
+        tv: Tv,
+        seconds: int,
+        kind: str,
+        start: Callable[[], None],
+        content: str,
+        app_id: str,
+        replace: bool | str,
+        since: tuple[str, str, str] | None,
+    ) -> dict[str, Any]:
+        if tv.casting is not since:
+            # Another cast went up while this one checked the TV, so what the TV
+            # said then is stale. One still loading reads idle until it opens:
+            # refused rather than silently replaced, unless this is its update.
+            starting = tv.casting
+            if (
+                starting is not None
+                and tv.opened != starting[0]
+                and replace not in (True, starting[0])
+            ):
+                tv.history.note(f"{kind}_refused", state="busy", why="starting")
+                raise gate.Refused("busy", "another cast is starting")
+            self._answers(tv, ANSWER_S)
+        return self._play_locked(
+            tv, seconds, kind, start, content, app_id, replace
+        )
 
     def _play_locked(
         self,
@@ -488,6 +513,13 @@ class Fleet:
                 ).start()
             elif app_id == APP_MEDIA_RECEIVER and before.app_id != APP_MEDIA_RECEIVER:
                 self._close_if_empty(tv, APP_MEDIA_RECEIVER)
+                # A launch that timed out may still open the receiver after the reply.
+                threading.Thread(
+                    target=self._close_late,
+                    args=(tv, tv.casting, APP_MEDIA_RECEIVER),
+                    daemon=True,
+                    name="cast-receiver-close",
+                ).start()
             raise
         threading.Thread(
             target=self._end,
@@ -548,7 +580,11 @@ class Fleet:
         tv.cc.start_app(app_id, timeout=launch_s)
         deadline = time.monotonic() + APP_READY_S
         waited = False
-        while namespace not in tv.cc.socket_client.app_namespaces:
+        while not (
+            tv.cc.status is not None
+            and tv.cc.status.app_id == app_id
+            and namespace in tv.cc.socket_client.app_namespaces
+        ):
             if time.monotonic() >= deadline:
                 tv.history.note("app_not_ready", app_id=app_id)
                 raise AppNotReady(app_id)
@@ -563,21 +599,32 @@ class Fleet:
         opened is up with nothing playing, nobody else is using it; close it so the TV
         doesn't read busy with no cast of ours to quit."""
         what = "youtube" if app_id == APP_YOUTUBE else "receiver"
+        if tv.foreign:
+            # Somebody else's media came in meanwhile: theirs, whatever it reads.
+            return
         try:
             status = tv.cc.media_controller.status
-            if reading(tv).app_id == app_id and (
-                status.player_state not in gate.ACTIVE_PLAYER_STATES
+            loaded = status.content_id
+            if (
+                reading(tv).app_id == app_id
+                and status.player_state not in gate.ACTIVE_PLAYER_STATES
+                and (not loaded or loaded in tv.ours)
             ):
                 tv.cc.quit_app()
                 tv.history.note(f"{what}_closed")
         except Exception as exc:  # noqa: BLE001 - best-effort cleanup after a failure
             tv.history.note(f"{what}_close_failed", error=type(exc).__name__)
 
-    def _close_late(self, tv: Tv, casting: tuple[str, str, str] | None) -> None:
+    def _close_late(
+        self,
+        tv: Tv,
+        casting: tuple[str, str, str] | None,
+        app_id: str = APP_YOUTUBE,
+    ) -> None:
         time.sleep(YOUTUBE_POLL_S)
         with tv.lock:
             if tv.casting == casting:
-                self._close_if_empty(tv)
+                self._close_if_empty(tv, app_id)
 
     def _end(
         self,
