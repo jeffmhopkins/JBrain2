@@ -386,3 +386,36 @@ async def test_a_videos_sound_check_is_an_owner_only_outcome(maker: async_sessio
     async with scoped_session(maker, owner) as s:
         row = await repo.get(s, video_id)
         assert row is not None and row.audio_check == check
+
+
+async def test_a_child_reaches_only_its_crews_videos_and_what_was_handed_over(
+    maker: async_sessionmaker,
+) -> None:
+    """A builder reads a made video (owner 2026-12-23: "take all artifacts") only if a child
+    session of its chat made it or jerv handed it over; jerv's own, another chat's crew's and an
+    unstamped video read as missing, and a non-owner reaches none."""
+    from tests.integration.test_generated_images_rls import _session
+
+    owner = await _owner(maker)
+    repo = GeneratedVideoRepo()
+    chat = await _session(maker, owner)
+    child = await _session(maker, owner, parent=chat)
+    other_child = await _session(maker, owner, parent=await _session(maker, owner))
+    crew_made = uuid.UUID(await _video(maker, owner, child))
+    jervs = uuid.UUID(await _video(maker, owner, chat))
+    elsewhere = uuid.UUID(await _video(maker, owner, other_child))
+    unstamped = uuid.UUID(await _video(maker, owner, None))
+
+    async def _reach(
+        video_id: str, granted: frozenset[uuid.UUID] = frozenset(), who: SessionContext = owner
+    ) -> uuid.UUID | None:
+        async with scoped_session(maker, who) as session:
+            found = await repo.get_in_crew(session, video_id, chat=uuid.UUID(chat), granted=granted)
+        return found.id if found is not None else None
+
+    assert await _reach(str(crew_made)) == crew_made
+    assert await _reach(str(crew_made)[:8]) == crew_made
+    for out_of_reach in (jervs, elsewhere, unstamped):
+        assert await _reach(str(out_of_reach)) is None
+    assert await _reach(str(jervs), frozenset({jervs})) == jervs
+    assert await _reach(str(crew_made), frozenset({crew_made}), NON_OWNER) is None

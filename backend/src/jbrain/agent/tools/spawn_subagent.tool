@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 15
+version: 16
 permission: web
 cost_class: expensive
 params:
@@ -54,13 +54,14 @@ params:
             type: array
             items: {type: string}
             description: >-
-              Optional, at most 8, and only when helpers run beside you. Pictures and tracks
-              from this chat the child may use, as `img:<id>` (an image, such as a canvas
-              render to check), `att:<id>` (a photo the owner attached) or `music:<id>` (a
-              track to remix or loop), with the full id. A reviewer takes pictures, a builder
-              takes pictures and tracks, and a plain helper takes none. A child reads only
-              what the crew made and what you hand it here; naming an id in the brief is not
-              enough.
+              Optional, at most 8, and only when helpers run beside you. Artifacts from
+              this chat the child may use, as `img:<id>` (an image, such as a canvas render
+              to check), `att:<id>` (a file the owner attached), `music:<id>` (a track to
+              remix or loop), `genvideo:<id>` (a made video) or `narr:<id>` (a narration
+              recording), with the full id. A reviewer takes pictures (`img:`, `att:`), a
+              builder takes every kind, and a plain helper takes none. A document or report
+              goes on the desk with `desk_share`, not here. A child reads only what the crew
+              made and what you hand it here; naming an id in the brief is not enough.
           effort:
             type: string
             enum: [none, low, medium, high]

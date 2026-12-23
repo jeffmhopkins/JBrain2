@@ -326,9 +326,10 @@ approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided go
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
 it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). jerv hands a child pictures by `handover` (beside jerv only): a reviewer takes
-`img:`/`att:` keys, a builder those and `music:`, a plain helper none, and a refusal names the
-`role` that would take them. A refused spawn is a plain result to the model but a failed step on
+reads the desk). jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
+`img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
+helper none, and a refusal names the `role` that would take them; a document or report goes by the
+desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found.
