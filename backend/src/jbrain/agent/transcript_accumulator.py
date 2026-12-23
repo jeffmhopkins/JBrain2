@@ -425,6 +425,14 @@ class TranscriptAccumulator:
             return
         self._absorb(record)
 
+    def refill(self, text: str) -> None:
+        """The answer rewritten once the turn is over (jerv light's reply fields), and the final
+        round with it, so the next turn replays what was filed and said rather than the tags."""
+        self.answer[:] = [text]
+        self._lens.pop("answer", None)
+        if self._final is not None:
+            self._final = {**self._final, "text": text}
+
     def _absorb(self, record: RoundRecord) -> None:
         self._rounds.append(self._round(record))
         self._suffixes.update({k: v for k, v in record.suffixes.items() if v})

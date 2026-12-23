@@ -641,20 +641,31 @@ def zone_for(name: str | None) -> ZoneInfo:
 _CLOCK = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s*$", re.IGNORECASE)
 
 
+def clock_time(raw: str) -> time | None:
+    """ "17:30", "5:30pm" or "7am" as a time of day; None for anything else or no such time."""
+    m = _CLOCK.match(raw)
+    if m is None:
+        return None
+    hour, minute, meridiem = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if meridiem.lower().startswith("p") else 0)
+    if hour > 23 or minute > 59:
+        return None
+    return time(hour, minute)
+
+
 def _parse_at(raw: str, zone: ZoneInfo, now: datetime) -> datetime | None:
     """A wall-clock time ("17:30", "5:30pm", "7am") is the next one in the owner's zone, so
     "at 7" set in the evening means tomorrow morning; anything else must be an ISO date-time,
     read in the owner's zone when it names none."""
-    if m := _CLOCK.match(raw):
-        hour, minute, meridiem = int(m.group(1)), int(m.group(2) or 0), m.group(3)
-        if meridiem:
-            if not 1 <= hour <= 12:
-                return None
-            hour = hour % 12 + (12 if meridiem.lower().startswith("p") else 0)
-        if hour > 23 or minute > 59:
+    if _CLOCK.match(raw):
+        at = clock_time(raw)
+        if at is None:
             return None
         local_now = now.astimezone(zone)
-        candidate = datetime.combine(local_now.date(), time(hour, minute), tzinfo=zone)
+        candidate = datetime.combine(local_now.date(), at, tzinfo=zone)
         if candidate <= local_now:
             candidate += timedelta(days=1)
         return candidate.astimezone(UTC)

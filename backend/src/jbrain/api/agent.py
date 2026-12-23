@@ -305,7 +305,7 @@ async def fill_reply_fields(
     filled = await reply_fields.fill(
         text, tz=owner_tz, set_reminder=setter, owner_words=body.message
     )
-    acc.answer[:] = [filled.text]
+    acc.refill(filled.text)
     live.reminders_set = filled.reminders
     log.info(
         "agent.reply_fields",

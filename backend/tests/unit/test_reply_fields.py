@@ -51,9 +51,67 @@ async def test_the_time_is_the_box_clock_in_the_owners_zone() -> None:
 @pytest.mark.asyncio
 async def test_a_sum_is_worked_out_by_calculate() -> None:
     assert (await _fill("That's [[calc: 17*23]].")).text == "That's 391."
-    assert (await _fill("About [[calc: 2**40]].")).text == "About 1,099,511,627,776."
+    assert (await _fill("That's [[calc: 9999999]].")).text == "That's 9,999,999."
     assert (await _fill("That's [[calc: 1/3]].")).text == "That's 0.333333."
     assert (await _fill("Roughly [[calc: sqrt(2)]].")).text == "Roughly 1.41421."
+
+
+@pytest.mark.asyncio
+async def test_a_big_or_tiny_sum_is_said_about_and_never_fails() -> None:
+    # A whole number past what a listener holds, and a rounded one that would sound exact.
+    assert (await _fill("It's [[calc: 2**70]].")).text == "It's about 1.18 times 10 to the 21."
+    assert (await _fill("It's [[calc: 10**20/3]].")).text == "It's about 3.33 times 10 to the 19."
+    assert (await _fill("It's [[calc: -(10**8)]].")).text == "It's about -1 times 10 to the 8."
+    assert (await _fill("It's [[calc: 1/30000]].")).text == (
+        "It's about 3.33 times 10 to the minus 5."
+    )
+    assert (await _fill("It's [[calc: 2-2]].")).text == "It's 0."
+
+
+@pytest.mark.asyncio
+async def test_a_sum_that_is_not_real_is_not_said() -> None:
+    got = await _fill("It's [[calc: sqrt(-4)]].")
+    assert (got.text, got.failed) == (reply_fields.COULD_NOT_SUM, ["calc"])
+
+
+@pytest.mark.asyncio
+async def test_a_half_tag_is_never_filed_or_said() -> None:
+    nested = await _fill("Sure. That's [[calc: (2+3)*[4]]]. Bye.")
+    assert (nested.text, nested.failed) == ("Sure. Bye.", ["malformed"])
+    assert (await _fill("Sure. [[time")).text == "Sure."
+    assert (await _fill("Okay. [[remind 18:00 | x]] Done.")).text == "Okay."
+    assert (await _fill("It's [[time]]. Stray ]] here.")).text == "It's 11 AM."
+    assert strip_tags("Hi. Oops [[time") == "Hi."
+
+
+@pytest.mark.asyncio
+async def test_a_reply_left_with_nothing_says_so() -> None:
+    assert (await _fill("It's [[date]].")).text == reply_fields.NOTHING_LEFT
+    assert (await _fill("[[time")).text == reply_fields.NOTHING_LEFT
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_set_beside_a_failed_sum_is_still_said() -> None:
+    repo = FakeRepo()
+    got = await _fill("I'll remind you [[remind: 18:00 | tea]], that's [[calc: 1/0]].", repo)
+    assert got.text == f"I'll remind you at 6 PM. {reply_fields.COULD_NOT_SUM}"
+    assert len(repo.rows) == 1
+    unknown = await _fill("Set [[remind: in 5 min | x]] for [[date]].", repo)
+    assert unknown.text == "I'll remind you at 11:05 AM."
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_on_a_named_day_or_in_spoken_words() -> None:
+    repo = FakeRepo()
+    tomorrow = await _fill("I'll remind you [[remind: tomorrow 9:00 | dentist]].", repo)
+    assert tomorrow.text == "I'll remind you tomorrow at 9 AM."
+    assert repo.rows[-1].fire_at == datetime(2026, 12, 20, 14, 0, tzinfo=UTC)
+    today = await _fill("I'll remind you [[remind: today at 5pm | tea]].", repo)
+    assert today.text == "I'll remind you at 5 PM."
+    half = await _fill("I'll remind you [[remind: in half an hour | oven]].", repo)
+    assert half.text == "I'll remind you at 11:30 AM."
+    gone = await _fill("I'll remind you [[remind: today 9:00 | x]].", repo)
+    assert "already passed" in gone.text
 
 
 @pytest.mark.asyncio
@@ -167,10 +225,20 @@ async def test_a_reply_with_too_many_tags_drops_the_rest() -> None:
 
 
 def test_when_arguments() -> None:
-    assert when_arguments("in 20 min") == {"in_minutes": 20.0}
-    assert when_arguments("in 2 hours") == {"in_minutes": 120.0}
-    assert when_arguments("in 1h and 15 minutes") == {"in_minutes": 75.0}
-    assert when_arguments(" 6:30pm ") == {"at": "6:30pm"}
+    def args(raw: str) -> dict[str, object]:
+        return when_arguments(raw, tz=TZ, now=NOW)
+
+    assert args("in 20 min") == {"in_minutes": 20.0}
+    assert args("in 2 hours") == {"in_minutes": 120.0}
+    assert args("in 1h and 15 minutes") == {"in_minutes": 75.0}
+    assert args("in half an hour") == {"in_minutes": 30.0}
+    assert args("in an hour") == {"in_minutes": 60.0}
+    assert args("in an hour and a half") == {"in_minutes": 90.0}
+    assert args(" 6:30pm ") == {"at": "6:30pm"}
+    assert args("Tomorrow 09:00") == {"at": "2026-12-20T09:00"}
+    assert args("today 6:30pm") == {"at": "2026-12-19T18:30"}
+    # Not a time of day: left for the tool to refuse in words.
+    assert args("tomorrow morning") == {"at": "tomorrow morning"}
 
 
 def test_when_words_days_ahead() -> None:

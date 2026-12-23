@@ -754,19 +754,27 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   a reminder is set even when the watch's stream was cut off). `[[time]]` is the box's clock in
   the owner's zone ("6:42 PM"), never the model's; `[[calc: 17*23]]` is worked out by
   `calculate`'s own restricted grammar (`agent/mathtools.py` `evaluate`, off the event loop under
-  its timeout) and said rounded to six digits; `[[remind: 18:00 | call Mum]]` sets a one-off
+  its timeout) and said rounded to six digits, a whole number under ten million exactly and
+  anything bigger (or under a thousandth) as "about 1.18 times 10 to the 21", a result that
+  isn't real (`sqrt(-4)`) refused; `[[remind: 18:00 | call Mum]]` sets a one-off
   reminder in the Watch chat through the **`reminder` tool's own set**
   (`remindertools.set_reminder`, which the tool now calls too), every guard of it included (30
   days ahead, 20 waiting, 24 reminder turns a day, the chain depth, the chat's RLS-narrowed
-  context), and is said as "at 6 PM" / "tomorrow at 7 AM". The model picks only when and the
+  context), and is said as "at 6 PM" / "tomorrow at 7 AM"; its time is a clock time, an ISO
+  date-time, "tomorrow 9:00" / "today 5pm" (the day from the box's clock in the owner's zone)
+  or "in 20 min" / "in half an hour" / "in an hour". The model picks only when and the
   notification's line: the reminder's **prompt is the owner's own words as heard** (cut to one
   line of 200 characters), never model text, and only a turn he spoke may set one
   (`owner_spoke`: not the debug console, not a debug chat, not a composed outcome); at most two
   a reply, no repeats (a repeat is passed to jerv). A tag the box can't fill takes its sentence
   with it and the box says why in one of its own ("I couldn't set that reminder. A reminder can
-  be at most 30 days ahead."); an unknown tag, or one past six, is dropped. The live token
-  stream still shows the raw tag; the filed answer, the spoken words and the history replayed to
-  the next turn are the filled ones. **When a watch reminder goes off** its turn runs in the
+  be at most 30 days ahead."), though a reminder set in that sentence is still said; an unknown
+  tag, or one past six, is dropped with its sentence. A sentence still holding `[[` or `]]` once
+  the tags are filled (one nested, unclosed or missing its colon) is dropped and logged
+  (`agent.reply_fields_malformed`), and a reply left with nothing says "Sorry, I couldn't put
+  that answer together." The live token stream still shows the raw tag; the filed answer, the
+  spoken words and the history replayed to the next turn are the filled ones (the turn's wire
+  record takes the filled text too, `TranscriptAccumulator.refill`). **When a watch reminder goes off** its turn runs in the
   Watch chat as every reminder's does (`agent/reminder_turns.py`), but with **no tools** and a
   brief that frames the prompt as the owner's words, as data, and asks for one spoken sentence
   that it is time; any tag in that reply is stripped, never acted on. It runs under its

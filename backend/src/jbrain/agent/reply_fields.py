@@ -11,8 +11,14 @@ before the reply is filed or spoken:
 
 "It's [[time]]." is spoken "It's 6:42 PM." A tag that can't be filled in (a sum the grammar
 refuses, a reminder a limit refuses) takes its whole sentence with it, and the box says why in
-one of its own. A reminder's time is a clock time or an ISO date-time, as the tool takes, or
-"in 20 min"; jerv light never names the hour, so a wrong clock in the model can't set one.
+one of its own; a reminder set in that sentence is still said. A sentence still holding `[[` or
+`]]` once every tag is filled (a tag nested, unclosed or missing its colon) is dropped, so a
+half-tag is never filed or read out, and a reply left with nothing says `NOTHING_LEFT`.
+
+A reminder's time is what the tool takes (a clock time, an ISO date-time) or a few spoken
+forms the box turns into one: "in 20 min", "in half an hour", "tomorrow 9:00". The model
+writes the time it was asked for ("18:00"), but never today's date or the clock now: the
+day is worked out here from the box's clock, so a wrong guess of the date can't move one.
 
 WHOSE WORDS. The model picks only when and the line the phone shows. The reminder's `prompt`,
 what its turn acts on when it goes off, is the owner's own words as the watch heard them
@@ -29,11 +35,16 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Final
 
+import structlog
+
 from jbrain.agent.mathtools import EVAL_TIMEOUT_SECONDS, MathError, evaluate
-from jbrain.agent.remindertools import MAX_LINE_CHARS, Reminder, zone_for
+from jbrain.agent.remindertools import MAX_LINE_CHARS, Reminder, clock_time, zone_for
+
+log = structlog.get_logger()
 
 TAG: Final = re.compile(r"\[\[\s*([A-Za-z]+)\s*(?::([^\[\]]*))?\]\]")
 _SENTENCE: Final = re.compile(r"(?<=[.!?])\s+")
@@ -43,16 +54,28 @@ _IN: Final = re.compile(
     re.IGNORECASE,
 )
 _PART: Final = re.compile(r"(\d+(?:\.\d+)?)\s*(h|m)", re.IGNORECASE)
+_DAY: Final = re.compile(r"^(today|tomorrow)\s+(?:at\s+)?(.+)$", re.IGNORECASE)
+#: Spoken spans said as numbers, longest first so "an hour and a half" isn't read as "an hour".
+_SPOKEN_SPANS: Final = (
+    (re.compile(r"\ban hour and a half\b", re.IGNORECASE), "90 min"),
+    (re.compile(r"\bhalf an hour\b", re.IGNORECASE), "30 min"),
+    (re.compile(r"\ban hour\b", re.IGNORECASE), "1 h"),
+    (re.compile(r"\ba minute\b", re.IGNORECASE), "1 min"),
+)
 #: One reply sets at most this many: "at 6 and at 7" is a person; ten is a page talking.
 MAX_REMINDERS: Final = 2
 #: A reply carries at most this many tags; the rest are dropped with their sentences.
 MAX_FIELDS: Final = 6
 #: Digits a spoken result keeps. The exact form is still `calculate`'s, rounded only to say.
 SPOKEN_DIGITS: Final = 6
-#: The longest exact result said as it is; past it the rounded decimal is said.
-_SAY_EXACT_CHARS: Final = 16
+#: Past this in size a result is said "about 1.18 times 10 to the 21": a longer string of
+#: digits is more than a listener can hold, and a rounded one read out in full sounds exact.
+_SAY_ABOUT: Final = Decimal(10**7)
+#: Below this a non-zero result is said the same way, not as a run of spoken zeros.
+_SAY_TINY: Final = Decimal("0.001")
 
 COULD_NOT_SUM: Final = "I couldn't work that sum out."
+NOTHING_LEFT: Final = "Sorry, I couldn't put that answer together."
 NO_REMINDERS: Final = "I can't set a reminder from here."
 TOO_MANY: Final = f"I can set {MAX_REMINDERS} reminders at a time."
 
@@ -82,7 +105,12 @@ Setter = Callable[[dict], Awaitable[Reminder | str]]
 
 
 def has_tags(text: str) -> bool:
-    return TAG.search(text) is not None
+    """Any tag, or what is left of one: a half-tag needs the same pass a whole one does."""
+    return "[[" in text or "]]" in text
+
+
+def _half_tag(sentence: str) -> bool:
+    return "[[" in sentence or "]]" in sentence
 
 
 def clock(at: datetime, *, spoken: bool) -> str:
@@ -117,11 +145,21 @@ def chip(fire_at: datetime, message: str, tz: str | None, now: datetime) -> str:
     return f"{day}{clock(at, spoken=False)} · {message}"
 
 
-def when_arguments(raw: str) -> dict[str, object]:
-    """The tool's `in_minutes` for "in 20 min" or "in 1 h 30 min", else its `at`, which
-    reads a clock time or an ISO date-time and refuses anything else in words."""
+def when_arguments(raw: str, *, tz: str | None, now: datetime) -> dict[str, object]:
+    """The tool's `in_minutes` for "in 20 min", "in 1 h 30 min" or "in half an hour", an ISO
+    `at` for "tomorrow 9:00" or "today 5pm" (the day from the box's clock in the owner's
+    zone), else `at` as written, which the tool reads as a clock time or an ISO date-time and
+    refuses anything else in words."""
     raw = " ".join(raw.split())
-    if m := _IN.match(raw):
+    if (day := _DAY.match(raw)) and (at := clock_time(day.group(2))) is not None:
+        date = now.astimezone(zone_for(tz)).date()
+        if day.group(1).lower() == "tomorrow":
+            date += timedelta(days=1)
+        return {"at": datetime.combine(date, at).isoformat(timespec="minutes")}
+    spans = raw
+    for spoken, said in _SPOKEN_SPANS:
+        spans = spoken.sub(said, spans)
+    if m := _IN.match(spans):
         minutes = 0.0
         for amount, unit in _PART.findall(m.group(1)):
             minutes += float(amount) * (60 if unit.lower() == "h" else 1)
@@ -137,9 +175,27 @@ async def _sum(expression: str) -> str | None:
     except (MathError, TimeoutError):
         return None
     exact = rendered.exact
-    if re.fullmatch(r"-?\d+", exact) and len(exact) <= _SAY_EXACT_CHARS:
-        return f"{int(exact):,}"
-    return rendered.decimal or (exact if len(exact) <= _SAY_EXACT_CHARS else None)
+    if re.fullmatch(r"-?\d+", exact):
+        whole = Decimal(exact)
+        return f"{int(exact):,}" if abs(whole) < _SAY_ABOUT else _about(whole)
+    # `calculate` gives no decimal for a result that isn't real: sqrt(-4) is 2*I, no answer
+    # to read out to someone who asked for a number.
+    if rendered.decimal is None:
+        return None
+    value = Decimal(rendered.decimal)
+    if value and not _SAY_TINY <= abs(value) < _SAY_ABOUT:
+        return _about(value)
+    return rendered.decimal
+
+
+def _about(value: Decimal) -> str:
+    """ "about 1.18 times 10 to the 21": words Kokoro says as they are written, where
+    "1.18e+21" has no spoken form at all."""
+    mantissa, power = f"{value:.2e}".split("e")
+    mantissa = mantissa.rstrip("0").rstrip(".")
+    exponent = int(power)
+    said = f"minus {-exponent}" if exponent < 0 else str(exponent)
+    return f"about {mantissa} times 10 to the {said}"
 
 
 def _first_sentence(why: str) -> str:
@@ -168,6 +224,9 @@ async def fill(
     for sentence in sentences:
         failure: str | None = None
         pieces: list[str] = []
+        # The reminders this sentence set, said even when another of its tags fails: one
+        # that is set but never mentioned would go off as a surprise.
+        reminded: list[str] = []
         last = 0
         for m in _HELD.finditer(sentence):
             out.tags += 1
@@ -186,6 +245,8 @@ async def fill(
                 value, why = await _remind(arg, out, set_reminder, prompt, tz, now)
                 if value is None:
                     failure = failure or why
+                else:
+                    reminded.append(value)
             else:
                 failure = failure or ""
             if value is None:
@@ -193,12 +254,21 @@ async def fill(
             pieces.append(sentence[last : m.start()] + (value or ""))
             last = m.end()
         if failure is not None:
+            if reminded:
+                kept.append(f"I'll remind you {' and '.join(reminded)}.")
             if failure:
                 kept.append(failure)
             continue
         pieces.append(sentence[last:])
-        kept.append("".join(pieces))
+        said = "".join(pieces)
+        if _half_tag(said):
+            out.failed.append("malformed")
+            log.warning("agent.reply_fields_malformed", sentence=said[:200])
+            continue
+        kept.append(said)
     out.text = re.sub(r"[ \t]{2,}", " ", " ".join(s for s in kept if s.strip())).strip()
+    if not out.text and text.strip():
+        out.text = NOTHING_LEFT
     return out
 
 
@@ -219,7 +289,12 @@ async def _remind(
     if not when.strip() or not message:
         return None, "I didn't catch when to remind you."
     made = await set_reminder(
-        {"action": "set", "message": message, "prompt": prompt, **when_arguments(when)}
+        {
+            "action": "set",
+            "message": message,
+            "prompt": prompt,
+            **when_arguments(when, tz=tz, now=now),
+        }
     )
     if isinstance(made, str):
         return None, f"I couldn't set that reminder. {_first_sentence(made)}"
@@ -249,4 +324,4 @@ def strip_tags(text: str) -> str:
     if not has_tags(text):
         return text
     _tags, sentences = _sentences(text)
-    return " ".join(s for s in sentences if not _HELD.search(s)).strip()
+    return " ".join(s for s in sentences if not _HELD.search(s) and not _half_tag(s)).strip()

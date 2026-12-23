@@ -68,3 +68,15 @@ async def test_a_composed_message_is_not_his_words() -> None:
     )
     await _fill(request, body, session, acc, live)
     assert repo.rows == []
+
+
+@pytest.mark.asyncio
+async def test_the_next_turn_replays_the_filled_reply_not_the_tags() -> None:
+    from jbrain.agent.transcript_accumulator import RoundRecord
+
+    _repo, request, body, session, acc, live = _parts()
+    acc.record_round(RoundRecord(REPLY, "", "m"))
+    await _fill(request, body, session, acc, live)
+    wire = acc.wire()
+    assert wire is not None and wire["final"]["text"] == acc.answer_text
+    assert "[[" not in wire["final"]["text"]
