@@ -1,4 +1,4 @@
-"""What one turn may do with shared pads (docs/plans/SHARED_PADS_PLAN.md S2).
+"""What one turn may do with shared pads (docs/archive/SHARED_PADS_PLAN.md S2).
 
 `/chat` makes a pass for a root Jerv chat whose owner switched shared pads on, and a scheduled
 task's run for its own chat when the task uses pads (`agent/task_pads.py`); every other loop

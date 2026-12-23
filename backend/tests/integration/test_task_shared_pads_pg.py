@@ -1,5 +1,5 @@
-"""A scheduled task's run and shared pads against real Postgres (docs/plans/SHARED_PADS_PLAN.md
-S4, migration 0361): the run's lapsing grants, the task's own pad given to that run's chat
+"""A scheduled task's run and shared pads against real Postgres (docs/archive/SHARED_PADS_PLAN.md
+S4, migration 0364): the run's lapsing grants, the task's own pad given to that run's chat
 alone while the task has it on and for half an hour, and only the owner renaming or deleting
 it. The isolation test CLAUDE.md rule 3 asks of the policy change."""
 
@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -171,10 +170,10 @@ async def test_a_run_writes_its_task_pad_but_only_the_owner_renames_or_deletes_i
         pad = (await repo.ensure_task_pad(s, task, "Morning briefing!")).id
     chat = await _chat(maker, owner)
     await _run(maker, owner, task, chat)
-    for change in ({"name": "Other"}, {"deleted": True}):
-        with pytest.raises((DBAPIError, Exception), match="(?i)only by the owner"):
+    for name, deleted in (("Other", None), (None, True)):
+        with pytest.raises(Exception, match="(?i)only by the owner"):
             async with scoped_session(maker, jerv_pad_context(owner, chat)) as s:
-                await repo.change(s, pad, writer=str(chat), **change)
+                await repo.change(s, pad, writer=str(chat), name=name, deleted=deleted)
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         assert await repo.change(s, pad, writer=OWNER, name="Briefing notes")
         # Never among the chats' pads, and never counted in their twelve.
@@ -223,7 +222,9 @@ async def test_a_run_opens_its_pads_uses_shared_task_and_closes_its_switch(
     assert "- House projects · Read" in brief and "Old" not in brief
     tools = build_pad_handlers(maker)
     ctx = ToolContext(session=owner, scopes=(), agent_session_id=str(chat), shared_pads=granted)
-    wrote = await tools["pad_write"]({"name": "shared:task", "content": "did the roof\n", "append": True}, ctx)
+    wrote = await tools["pad_write"](
+        {"name": "shared:task", "content": "did the roof\n", "append": True}, ctx
+    )
     assert "now version 2" in str(wrote)
     assert "did the roof" in str(await tools["pad_read"]({"name": "shared:task"}, ctx))
     refused = await tools["pad_edit"](

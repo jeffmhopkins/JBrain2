@@ -718,7 +718,7 @@ function padsSummary(d: Draft): string {
   return parts.length ? parts.join(", ") : "None";
 }
 
-/** Which shared pads a task's runs may use, and its own pad (docs/plans/SHARED_PADS_PLAN.md
+/** Which shared pads a task's runs may use, and its own pad (docs/archive/SHARED_PADS_PLAN.md
  * S4). The choices are the draft's, saved with the task; only the own pad's text is read here. */
 function PadsFields({
   draft,

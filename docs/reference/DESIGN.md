@@ -3918,7 +3918,7 @@ composer foot to reopen it (`docs/mocks/chat-search/`, now the record only).
   returns here. On a share
   page, or once that chat is gone, it is the bare title. Copy takes only the title.
 
-### Shared pads (plan: `docs/plans/SHARED_PADS_PLAN.md` S3 — binding mock: `docs/mocks/shared-pads/`)
+### Shared pads (plan: `docs/archive/SHARED_PADS_PLAN.md` S3 — binding mock: `docs/mocks/shared-pads/`)
 
 Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
@@ -4635,6 +4635,14 @@ showing its current value and opening the shared `Sheet` with that setting's con
 - **Tools** (jerv only) — a switch per tool group (web, casting, past chats, making, reminders,
   radio, PC, helpers), shown as *All tools* or *7 of 8 groups*. A group that's off is never
   offered to that task's runs.
+- **Pads** (jerv only; `docs/archive/SHARED_PADS_PLAN.md` S4) — first an *Its own pad* switch
+  (a pad only this task's runs write, kept from one run to the next), with *Open <name>*
+  once the pad exists, opening the shared-pads sheet on it without its Chats tab; a switch on
+  before the first save says saving makes it. Then *Shared pads*: a row per pad with its
+  initial and an **Off · Read · Edit** segment, as a chat's Settings section has, a pad picked
+  and deleted since listed as *A deleted pad* so it can be set Off. The same amber note says
+  the 30-minute limit and that a run never deletes or renames a pad. The value reads *Its own
+  pad, 2 shared*, or *None*.
 - **Attachments** (`screens/TaskAttachments.tsx`, binding mock `docs/mocks/task-attachments/`,
   `../plans/TASK_ATTACHMENTS_PLAN.md`) — the files every run gets, read only, shown as *None*,
   *3* or *3 · 1 read at start* (*Save the task first* on a new one). Its sheet lists each with

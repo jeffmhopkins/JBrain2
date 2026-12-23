@@ -1,6 +1,6 @@
 """Shared pads S4: a scheduled task's run reaches the pads its task allows, and its own pad.
 
-docs/plans/SHARED_PADS_PLAN.md "Tasks, helpers, public links". A task's allowances name pads
+docs/archive/SHARED_PADS_PLAN.md "Tasks, helpers, public links". A task's allowances name pads
 Off / Read / Edit; the runner writes those as grants on the run's own chat that lapse
 `expires_at`, as a cast grant does, so a chat reopened later is back to what the owner set by
 hand. A task with `allowances.task_pad` on gives its runs its own pad (`shared_pads.task_id`,
@@ -10,15 +10,15 @@ itself (`task_runs`), never a `shared_pad_grants` row, which S1 refuses for a ta
 A task pad is the task's, so a run may write its text but not rename or delete it
 (`shared_pad_task_check`).
 
-Revision ID: 0361
-Revises: 0360
+Revision ID: 0364
+Revises: 0361
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0361"
-down_revision = "0360"
+revision = "0364"
+down_revision = "0361"
 branch_labels = None
 depends_on = None
 

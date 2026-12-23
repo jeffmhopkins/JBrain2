@@ -97,7 +97,7 @@ ALWAYS_OFFERED = frozenset(
         "pad_edit",
         "pad_read",
         "pad_write",
-        # Refused in a task run until S4 gives one a pass (docs/plans/SHARED_PADS_PLAN.md).
+        # Refused in a task run until S4 gives one a pass (docs/archive/SHARED_PADS_PLAN.md).
         "shared_pads",
         "plan",
         "pronunciation",

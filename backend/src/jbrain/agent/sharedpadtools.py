@@ -1,5 +1,5 @@
 """Jerv's shared pads: `shared:<pad>` in the pad tools, `shared_pads`, and the turn's pad block
-(docs/plans/SHARED_PADS_PLAN.md S2).
+(docs/archive/SHARED_PADS_PLAN.md S2).
 
 A shared pad is reached through the chat pad's own tools with a second kind of name, so Jerv
 learns no second edit model: `pad_read`, `pad_edit`, `pad_write` and `pad_delete` hand a
@@ -171,7 +171,7 @@ class SharedPadTools:
             return None
 
     async def _mode(self, db: AsyncSession, grant: SharedPadPass, pad: SharedPad) -> str | None:
-        # The run is the grant on its task's pad (migration 0361): Edit, for the run's window.
+        # The run is the grant on its task's pad (migration 0364): Edit, for the run's window.
         if pad.id == grant.task_pad:
             return "edit"
         return (await self._repo.grants(db, grant.chat)).get(pad.id)

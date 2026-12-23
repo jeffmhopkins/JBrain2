@@ -1,10 +1,10 @@
-"""A scheduled task's run and shared pads (docs/plans/SHARED_PADS_PLAN.md S4).
+"""A scheduled task's run and shared pads (docs/archive/SHARED_PADS_PLAN.md S4).
 
 A Jerv task's allowances name shared pads Off / Read / Edit and may turn its own pad on. A run
 turns those into what the owner's taps would have written for the run's own chat: the chat's
 switch on, a grant per pad that lapses `WINDOW_S` from the start, as a cast grant does. The
 task's own pad is no grant at all: the database gives it to the chat of a run of that task, for
-the same half hour, while the task has it on (migration 0361). The run's turn then gets the
+the same half hour, while the task has it on (migration 0364). The run's turn then gets the
 pass `/chat` would build, and the brief, so its tools and marks work as in a chat.
 
 When the run ends the switch goes back off: the run's grants are lapsing anyway, and a chat

@@ -3469,7 +3469,7 @@ export interface MintedChatShare extends ChatShareLink {
   token: string;
 }
 
-// ===== Shared pads: named notes several chats share (docs/plans/SHARED_PADS_PLAN.md) =====
+// ===== Shared pads: named notes several chats share (docs/archive/SHARED_PADS_PLAN.md) =====
 
 /** One shared pad, as the All pads page lists it. */
 export interface SharedPad {

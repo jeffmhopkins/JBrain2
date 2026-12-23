@@ -1,6 +1,6 @@
 """Shared pads (migration 0356): named text pads outside any one chat.
 
-docs/plans/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
+docs/archive/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
 "serves as memory for all the sessions"); a chat reaches only the pads the owner gives it, and
 only while he has switched pads on in its settings. Every change is a numbered version that
 names who made it, so any of them can be brought back.

@@ -630,7 +630,7 @@ def _pads_runner(pads: FakePads, executor: FakeExecutor) -> TaskRunner:
         transcript=FakeTranscript(),  # type: ignore[arg-type]
         runs=FakeRuns(),  # type: ignore[arg-type]
         executor=executor,
-        pads=pads,
+        pads=pads,  # type: ignore[arg-type]
     )
 
 

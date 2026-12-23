@@ -1,4 +1,4 @@
-// Shared pads in the app (docs/plans/SHARED_PADS_PLAN.md S3, binding mock docs/mocks/shared-pads/):
+// Shared pads in the app (docs/archive/SHARED_PADS_PLAN.md S3, binding mock docs/mocks/shared-pads/):
 // a chat's Shared pads section in its Settings tab, the All pads sheet with one pad's Text,
 // History and Chats, the receipt card a pad change leaves in the chat, and the lines the
 // Context sheet adds for what pads cost a turn.

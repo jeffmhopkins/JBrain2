@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-22 — the owner's seven decisions are in (2026-12-22)
 
-The mocks for `../../plans/SHARED_PADS_PLAN.md`. `mock.html` is self-contained (the app's
+The mocks for `../../archive/SHARED_PADS_PLAN.md`. `mock.html` is self-contained (the app's
 tokens from `frontend/src/styles/tokens.css` are inlined) and pages through ten phone screens
 with Back and Next; the two PNGs are its render. Every pad, chat, price and name in them is
 made up.

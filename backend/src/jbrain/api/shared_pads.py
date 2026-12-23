@@ -1,5 +1,5 @@
 """The owner's shared pads routes: the All pads page, one pad's text and history, and a chat's
-Shared pads switch and per-pad modes (docs/plans/SHARED_PADS_PLAN.md S1, the binding mock
+Shared pads switch and per-pad modes (docs/archive/SHARED_PADS_PLAN.md S1, the binding mock
 `docs/mocks/shared-pads/`).
 
 Owner-only. Every route runs under `owner_pad_context`, the one context that reaches every pad
