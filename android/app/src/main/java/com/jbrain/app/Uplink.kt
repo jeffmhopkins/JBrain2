@@ -1,6 +1,5 @@
 package com.jbrain.app
 
-import java.io.IOException
 import java.time.OffsetDateTime
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +13,8 @@ data class Sharing(val state: String, val untilMs: Long? = null) {
         const val ON = "on"
         const val PAUSED = "paused"
         const val OFF = "off"
+        // Before the box first answers. A fix recorded then still meets the box's own check, which
+        // drops what was captured while the switch was not on.
         val DEFAULT = Sharing(ON)
     }
 }
@@ -73,7 +74,9 @@ object Uplink {
         null
     }
 
-    enum class Outcome { SENT, LATER }
+    /** SENT: nothing waits. MORE: the box took everything, and a backlog is left for the next round.
+     * LATER: the box can't be reached or won't take it now. */
+    enum class Outcome { SENT, MORE, LATER }
 
     /** Sends a waiting switch change, then up to a couple of batches of fixes (or none, which still
      * reports the phone's status and brings back the switch). A batch leaves the queue only once
@@ -85,7 +88,8 @@ object Uplink {
         call: (method: String, path: String, body: String?) -> Http.Answer,
     ): Outcome = try {
         send(queue, state, status, call)
-    } catch (_: IOException) {
+    } catch (_: Exception) {
+        // A bad answer, a Keystore that won't sign, a box that drops the line: all a reason to wait.
         Outcome.LATER
     }
 
@@ -122,6 +126,6 @@ object Uplink {
             }
             if (batch.size < BATCH) return Outcome.SENT
         }
-        return if (queue.size() > 0) Outcome.LATER else Outcome.SENT
+        return if (queue.size() > 0) Outcome.MORE else Outcome.SENT
     }
 }

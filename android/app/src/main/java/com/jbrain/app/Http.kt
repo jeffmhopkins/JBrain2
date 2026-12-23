@@ -36,7 +36,7 @@ object Http {
             if (header.isEmpty()) break
             val (name, value) = header.split(":", limit = 2).map(String::trim).takeIf { it.size == 2 } ?: continue
             when (name.lowercase()) {
-                "content-length" -> length = value.toIntOrNull() ?: throw IOException("bad length")
+                "content-length" -> length = value.toIntOrNull()?.takeIf { it >= 0 } ?: throw IOException("bad length")
                 "transfer-encoding" -> chunked = value.lowercase().contains("chunked")
             }
         }
@@ -51,7 +51,8 @@ object Http {
     private fun chunks(input: InputStream, max: Int): ByteArray {
         val out = ByteArrayOutputStream()
         while (true) {
-            val size = line(input).substringBefore(";").trim().toIntOrNull(16) ?: throw IOException("bad chunk")
+            val size = line(input).substringBefore(";").trim().takeIf { it.all(Char::isLetterOrDigit) }
+                ?.toIntOrNull(16)?.takeIf { it >= 0 } ?: throw IOException("bad chunk")
             if (size == 0) break
             if (out.size() + size > max) throw IOException("too long")
             out.write(exactly(input, size))

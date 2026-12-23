@@ -50,7 +50,7 @@ class App : Application() {
         // Opening the app starts tracking, or picks it up after the owner turned it back on: a
         // foreground service may start while an activity is showing, and not from the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityResumed(activity: Activity) = LocationService.start(this@App)
+            override fun onActivityResumed(activity: Activity) = LocationService.start(this@App, fromForeground = true)
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit

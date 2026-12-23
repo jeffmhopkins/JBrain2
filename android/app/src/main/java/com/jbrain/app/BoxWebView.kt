@@ -152,8 +152,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         host.ask(where) { granted ->
             if (granted.isEmpty()) return@ask
             host.ask(listOf(android.Manifest.permission.POST_NOTIFICATIONS)) {
-                LocationService.start(app)
-                host.ask(listOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)) { LocationService.start(app) }
+                LocationService.start(app, fromForeground = true)
+                host.ask(listOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)) { LocationService.start(app, fromForeground = true) }
             }
         }
     }

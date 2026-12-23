@@ -70,12 +70,15 @@ class UplinkTest {
         assertEquals(3, kept.size())
         assertEquals(Uplink.Outcome.LATER, Uplink.flush(kept, Memory(), { status }) { _, _, _ -> Http.Answer(429, "") })
         assertEquals(3, kept.size())
+        // Not just a dropped line: anything that goes wrong waits for the next round.
+        assertEquals(Uplink.Outcome.LATER, Uplink.flush(kept, Memory(), { status }) { _, _, _ -> error("no key") })
+        assertEquals(3, kept.size())
     }
 
     @Test
     fun `a backlog drains a little at a time, and a batch the box refuses is dropped`() {
         val queue = queueOf(Uplink.BATCH * 3)
-        assertEquals(Uplink.Outcome.LATER, Uplink.flush(queue, Memory(), { status }) { _, _, _ -> Http.Answer(200, on) })
+        assertEquals(Uplink.Outcome.MORE, Uplink.flush(queue, Memory(), { status }) { _, _, _ -> Http.Answer(200, on) })
         assertEquals(Uplink.BATCH, queue.size())
         assertEquals(Uplink.Outcome.SENT, Uplink.flush(queue, Memory(), { status }) { _, _, _ -> Http.Answer(422, "") })
         assertEquals(0, queue.size())

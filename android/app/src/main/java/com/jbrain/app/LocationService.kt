@@ -38,8 +38,11 @@ class LocationService : Service() {
     private lateinit var queue: FileFixQueue
     private lateinit var site: OwnerSite
     private var listening: RequestParams? = null
-    private var lastFlushMs = 0L
+    private var nextFlushAtMs = 0L
     private var backoffMs = RETRY_MS
+    // Set once the service is in the foreground, and cleared for good when it goes: work still
+    // queued, a late fix or a timer must then do nothing.
+    @Volatile private var running = false
     private val listener = LocationListener(::onLocation)
     private val tick = Runnable { flushNow() }
     private val wake = Runnable { apply() }
@@ -56,13 +59,15 @@ class LocationService : Service() {
         channel(this)
         try {
             startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            running = true
         } catch (_: RuntimeException) {
-            // No location permission, or started from the background without leave to: nothing to run.
+            // Leave was taken back since [start] checked it: nothing to run.
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!running) return START_NOT_STICKY
         val now = System.currentTimeMillis()
         when (intent?.action) {
             PAUSE -> change(Sharing(Sharing.PAUSED, now + PAUSE_MS))
@@ -74,21 +79,24 @@ class LocationService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         stopListening()
         main.removeCallbacksAndMessages(null)
-        work.shutdown()
+        work.shutdownNow()
         super.onDestroy()
     }
 
     /** The owner's own change, from the notification: it holds here at once, and reaches the box
      * when the box can next be reached. */
     private fun change(to: Sharing) {
-        state.sharing = to
+        // Pending first: an upload answering in between then leaves the switch alone.
         state.pending = to
+        state.sharing = to
     }
 
     /** Follows the switch: listen while it is on, wake when a pause runs out, stop when it is off. */
     private fun apply() {
+        if (!running) return
         main.removeCallbacks(wake)
         val now = System.currentTimeMillis()
         val sharing = state.sharing
@@ -109,6 +117,7 @@ class LocationService : Service() {
 
     private fun listen(params: RequestParams) {
         stopListening()
+        if (!running) return
         val provider = if (places.hasProvider(LocationManager.FUSED_PROVIDER)) {
             LocationManager.FUSED_PROVIDER
         } else {
@@ -140,6 +149,7 @@ class LocationService : Service() {
     }
 
     private fun onLocation(fix: Location) {
+        if (!running) return
         val now = System.currentTimeMillis()
         if (!state.sharing.recording(now)) return stopListening()
         val accuracy = if (fix.hasAccuracy()) fix.accuracy.toInt() else null
@@ -156,21 +166,40 @@ class LocationService : Service() {
         work.execute { queue.enqueue(report) }
         val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time)
         if (wanted != listening) listen(wanted)
-        if (now - lastFlushMs >= FLUSH_MS) flushNow()
+        // Away from home each try costs a lookup and a timeout, so a fix waits out the backoff too.
+        if (now >= nextFlushAtMs) flushNow()
     }
 
     private fun flushNow() {
+        if (!running) return
         main.removeCallbacks(tick)
-        lastFlushMs = System.currentTimeMillis()
-        work.execute {
-            val outcome = Uplink.flush(queue, state, ::status, site::call)
-            val waiting = queue.size()
-            main.post {
-                backoffMs = if (outcome == Uplink.Outcome.SENT) RETRY_MS else (backoffMs * 2).coerceAtMost(HEARTBEAT_MS)
-                main.postDelayed(tick, if (outcome == Uplink.Outcome.SENT && waiting == 0) HEARTBEAT_MS else backoffMs)
-                apply()
+        nextFlushAtMs = System.currentTimeMillis() + FLUSH_MS
+        try {
+            work.execute {
+                val outcome = try {
+                    Uplink.flush(queue, state, ::status, site::call)
+                } catch (_: Exception) {
+                    Uplink.Outcome.LATER
+                }
+                main.post { flushed(outcome) }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Shutting down.
         }
+    }
+
+    private fun flushed(outcome: Uplink.Outcome) {
+        if (!running) return
+        val wait = when (outcome) {
+            Uplink.Outcome.SENT -> HEARTBEAT_MS.also { backoffMs = RETRY_MS }
+            // The box refills a token a second; this is about what two full batches cost.
+            Uplink.Outcome.MORE -> DRAIN_MS.also { backoffMs = RETRY_MS }
+            Uplink.Outcome.LATER -> backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(HEARTBEAT_MS) }
+        }
+        // Once all is sent, a moving phone may go again after a minute rather than at the heartbeat.
+        nextFlushAtMs = System.currentTimeMillis() + if (outcome == Uplink.Outcome.SENT) FLUSH_MS else wait
+        main.postDelayed(tick, wait)
+        apply()
     }
 
     private fun status(): Status {
@@ -240,11 +269,13 @@ class LocationService : Service() {
         private const val CHANNEL = "location"
         private const val NOTE = 0x10c
         private const val QUEUE = "fixes.ndjson"
+        internal const val PREFS = "location"
         private const val PAUSE = "com.jbrain.app.location.PAUSE"
         private const val RESUME = "com.jbrain.app.location.RESUME"
         private const val PAUSE_MS = 60 * 60_000L
         private const val FLUSH_MS = 60_000L
         private const val RETRY_MS = 2 * 60_000L
+        private const val DRAIN_MS = 100_000L
         private const val HEARTBEAT_MS = 15 * 60_000L
 
         private fun granted(context: Context, permission: String) =
@@ -258,11 +289,21 @@ class LocationService : Service() {
                     granted(context, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
 
-        /** Starts the tracker if it may run. From the background Android allows that only with
-         * leave to track all the time, and refuses it otherwise; either way there is nothing to do. */
-        fun start(context: Context) {
+        /** Starts the tracker if it may run. From the background (a restart, an update) Android lets a
+         * location service into the foreground only with leave to track all the time, and a service
+         * started that never gets there takes the app down; so without that leave it waits for the
+         * app to be opened. */
+        fun start(context: Context, fromForeground: Boolean) {
             if (!allowed(context)) return
+            if (!fromForeground && !granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return
             runCatching { context.startForegroundService(Intent(context, LocationService::class.java)) }
+        }
+
+        /** A pairing ended: nothing recorded for that box may go to the next one. */
+        fun forget(context: Context) {
+            context.stopService(Intent(context, LocationService::class.java))
+            File(context.filesDir, QUEUE).delete()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         }
 
         fun channel(context: Context) {
@@ -278,7 +319,7 @@ class LocationService : Service() {
 
 /** The tracker's memory, in its own preferences file. */
 class PrefsTrackState(context: Context) : TrackState {
-    private val prefs = context.getSharedPreferences("location", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(LocationService.PREFS, Context.MODE_PRIVATE)
 
     override var sharing: Sharing
         get() = read("state", "until") ?: Sharing.DEFAULT

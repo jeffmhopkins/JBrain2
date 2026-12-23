@@ -34,5 +34,7 @@ class HttpTest {
         assertThrows(IOException::class.java) { read("HTTP/1.1 200 OK\r\n\r\n" + "x".repeat(20), max = 10) }
         assertThrows(IOException::class.java) { read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n" + "x".repeat(255), max = 10) }
         assertThrows(IOException::class.java) { read("SSH-2.0\r\n\r\n") }
+        assertThrows(IOException::class.java) { read("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n") }
+        assertThrows(IOException::class.java) { read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n") }
     }
 }

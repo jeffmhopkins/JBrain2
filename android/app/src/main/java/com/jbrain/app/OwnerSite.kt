@@ -26,8 +26,13 @@ class OwnerSite(
     fun call(method: String, path: String, body: String?): Http.Answer {
         val (key, cert) = credentials() ?: throw IOException("not paired")
         val raw = dial()
-        raw.soTimeout = TIMEOUT_MS
-        val tls = context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket
+        val tls = try {
+            raw.soTimeout = TIMEOUT_MS
+            context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket
+        } catch (e: Exception) {
+            raw.close()
+            throw e
+        }
         tls.use {
             it.sslParameters = it.sslParameters.apply {
                 endpointIdentificationAlgorithm = "HTTPS"
