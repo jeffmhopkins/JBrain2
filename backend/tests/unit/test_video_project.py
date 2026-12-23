@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from jbrain.video import audio_data, render
+from jbrain.video import audio_data, page_root, render
 from jbrain.video.recipes import with_track
 from jbrain.video.render import (
     AUDIO_DATA_PATH,
@@ -29,8 +29,8 @@ SCRIPTS = '<script src="audio/audio-data.js"></script><script src="vendor/jb-aud
 
 
 class MemBlobs:
-    """A BlobStore whose reads come from memory, counted, and whose `path_for` names a sized
-    file for the service's stat: it may check a size, but every byte it uses is a `get`."""
+    """A BlobStore whose reads come from memory, counted, and whose `path_for` holds the same
+    bytes: the service stats it, and ffmpeg measures stored audio from it."""
 
     def __init__(self) -> None:
         self.data: dict[str, bytes] = {}
@@ -41,8 +41,8 @@ class MemBlobs:
         sha = hashlib.sha256(data).hexdigest()
         self.data[sha] = data
         path = self.path_for(sha)
-        with path.open("wb") as fh:
-            fh.truncate(len(data))
+        # The real bytes: ffmpeg reads stored audio from its file (the mix's loudness).
+        path.write_bytes(data)
         return sha
 
     async def put_stream(self, chunks: AsyncIterator[bytes]) -> str:
@@ -155,6 +155,28 @@ async def test_a_remote_reference_is_refused() -> None:
         await build_project(page, None, MemBlobs())
     with pytest.raises(VideoProjectError, match="internet"):
         await build_project('<img src="//cdn.example.com/x.png">', None, MemBlobs())
+
+
+async def test_a_page_longer_than_any_video_is_refused_with_its_length() -> None:
+    """The sidecar 413s past 900 s; refused here first, with the number, it never reaches
+    the lint that used to say only "try again in a moment"."""
+    page = "<div data-composition-id='m' data-duration='1200'></div>"
+    with pytest.raises(VideoProjectError, match=r"declares data-duration 1200 s.*at most 900 s"):
+        await render.check_project(page, None, MemBlobs())
+    await render.check_project(page.replace("1200", "900"), None, MemBlobs())
+
+
+@pytest.mark.parametrize("size", ["1081' data-height='1920", "1080' data-height='1919"])
+async def test_an_odd_frame_side_is_refused(size: str) -> None:
+    page = f"<div data-composition-id='m' data-width='{size}'></div>"
+    with pytest.raises(VideoProjectError, match="both sides even"):
+        await render.check_project(page, None, MemBlobs())
+
+
+async def test_the_built_page_states_its_root_as_the_sidecar_reads_it() -> None:
+    files = await build_project(SILENT, None, MemBlobs(), jb_fx=b"")
+    page = files["index.html"].decode()
+    assert '<div data-composition-id="main" data-duration="70" data-width="1920"' in page
 
 
 async def test_an_svg_namespace_is_not_remote() -> None:
@@ -312,7 +334,9 @@ async def test_a_page_with_no_audio_gets_the_chats_track(
     manifest["track"]["duration_s"] = track_s
     files = await build_project(SILENT, manifest, blobs, jb_audio=b"", jb_fx=b"")
     page = files["index.html"].decode()
-    root_end = page.index("data-height='1080'>") + len("data-height='1080'>")
+    root = page_root.find_root(page)
+    assert root is not None
+    root_end = root.end
     assert page[root_end:].startswith('<audio id="track" src="assets/track.mp3"')
     assert f'data-start="0" data-duration="{plays}" data-volume="1"' in page
     assert ("data-fade-out" in page) is fade

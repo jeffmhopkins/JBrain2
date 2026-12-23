@@ -3200,6 +3200,49 @@ a.devices-primary {
 .devices-msg {
   margin-top: 10px;
 }
+/* Settings → Devices → This device (MEDIA_CACHE_PLAN C4): what this browser keeps. */
+.this-device-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.this-device-used {
+  font-size: var(--fs-screen);
+  font-weight: 600;
+}
+.this-device-of {
+  margin: 0;
+}
+.this-device-bar {
+  height: 10px;
+  margin: 10px 0 8px;
+  background: var(--surface-2);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.this-device-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.this-device .theme-picker {
+  margin: 0 0 14px;
+  padding: 0;
+  min-inline-size: 0;
+}
+.this-device-said {
+  display: block;
+  margin: 10px 0 0;
+}
+.this-device .seg {
+  white-space: nowrap;
+}
+.this-device-clear {
+  min-height: 44px;
+  color: var(--danger);
+  background: var(--danger-tint);
+  border-color: transparent;
+}
 .devices-armed {
   text-align: center;
   padding: 8px 0;

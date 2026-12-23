@@ -1,0 +1,37 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C · A line on this phone, a sheet to change it</title><style>:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--green:#8fbc9a;--violet:#a493c9;--amber:#c9a36a;--scrim:rgba(14,15,17,.6)}
+*{box-sizing:border-box}body{margin:0;background:#000;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px}
+.phone{width:min(390px,100%);min-height:780px;background:var(--bg);border:1px solid var(--border);border-radius:28px;overflow:hidden;position:relative}
+.top{display:flex;align-items:center;gap:10px;padding:16px;border-bottom:1px solid var(--border)}.top b{font-weight:600}.back{color:var(--text-2);font-size:20px}
+.body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:0 0 10px}
+.meta{color:var(--text-2);font-size:13px;margin:0 0 12px}
+.segs{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.seg{flex:1;min-height:44px;white-space:nowrap;background:transparent;border:0;color:var(--text-2);font:500 14px system-ui;cursor:pointer}.seg+.seg{border-left:1px solid var(--border)}
+.seg.on{color:var(--text);font-weight:600;background:var(--steel-tint)}
+.bar{height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden;display:flex}.bar i{display:block;height:100%}
+.big{font-size:22px;font-weight:600}.row{display:flex;justify-content:space-between;align-items:baseline}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:500 14px system-ui;cursor:pointer}
+.btn.danger{color:var(--rose);border-color:var(--rose-tint);background:var(--rose-tint)}
+.legend{display:flex;flex-direction:column;gap:6px;margin-top:12px;font-size:13px;color:var(--text-2)}.legend div{display:flex;justify-content:space-between}.dot{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:8px}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:none;align-items:flex-end}.scrim.open{display:flex}
+.sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;display:flex;flex-direction:column;gap:12px}
+.toast{position:absolute;left:16px;right:16px;bottom:20px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px;display:none}.toast.show{display:block}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;align-items:center;gap:12px;cursor:pointer}
+.note{max-width:390px;color:#9a9da3;font-size:13px}
+</style></head><body><div class="note"><b style="color:#e6e7e9">C · A line on this phone, a sheet to change it</b><br>This phone's row in Devices gets one quiet line, <i>1.2 of 2 GB kept here</i>. Tapping it opens a sheet with the limit and Clear. Least space; the setting is one tap deeper.</div><div class="phone"><div class="top"><span class="back">‹</span><b>Devices</b></div><div class="body">
+<section class="card"><h2 class="label">Your phones · 2</h2>
+<div class="tile" style="margin-bottom:8px" onclick="open_()"><div style="flex:1"><b>Pixel 9</b> <span class="meta" style="margin:0">· this one</span><div class="meta" style="margin:4px 0 0" id="line"></div></div><span style="color:var(--text-3)">›</span></div>
+<div class="tile" style="cursor:default"><div style="flex:1"><b>Galaxy Tab</b><div class="meta" style="margin:4px 0 0">last seen yesterday</div></div></div></section>
+<section class="card"><h2 class="label">Add a phone</h2><p class="meta" style="margin:0">Scan the code on the new phone.</p></section></div>
+<div class="scrim" id="sc" onclick="if(event.target===this)this.classList.remove('open')"><div class="sheet"><b>Kept on this phone</b>
+<div class="row"><span class="big" id="used"></span><span class="meta" style="margin:0" id="of"></span></div><div class="bar"><i id="fill" style="background:var(--steel)"></i></div>
+<p class="meta" style="margin:0">So photos, artifacts, music and long chats open at once. The oldest go first.</p>
+<h2 class="label" style="margin:6px 0 0">Keep up to</h2><div class="segs" id="segs"></div>
+<button class="btn danger" onclick="small=full=chats=0;draw();toast('Cleared')">Clear this phone</button><button class="btn" onclick="sc.classList.remove('open')">Done</button></div></div><div class="toast" id="toast"></div></div><script>const GB=1e9,MB=1e6;let small=0.18*GB,full=1.02*GB,chats=0.03*GB,limit=2*GB;
+const fmt=b=>b>=GB?(b/GB).toFixed(b>=10*GB?0:1)+" GB":Math.round(b/MB)+" MB";
+const LIMITS=[0.5*GB,1*GB,2*GB,5*GB,10*GB];
+function trimTo(l){let over=small+full+chats-l;if(over>0){const f=Math.min(full,over);full-=f;over-=f}if(over>0){const c=Math.min(chats,over);chats-=c;over-=c}if(over>0)small=Math.max(0,small-over)}
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),2600)}
+function segs(el,onPick){el.innerHTML=LIMITS.map(l=>`<button class="seg${l===limit?" on":""}" data-l="${l}">${l<GB?"500 MB":fmt(l).replace(".0","")}</button>`).join("");el.querySelectorAll(".seg").forEach(b=>b.onclick=()=>{const l=+b.dataset.l;if(small+full+chats>l){trimTo(l);toast("Made room: kept the newest within "+fmt(l).replace(".0",""))}limit=l;onPick()})}
+function open_(){sc.classList.add("open")}function draw(){const u=small+full+chats;line.innerHTML='<span style="color:var(--text)">'+fmt(u)+'</span> of '+fmt(limit).replace(".0","")+' kept here';used.textContent=fmt(u);of.textContent="of "+fmt(limit).replace(".0","");fill.style.width=Math.min(100,u/limit*100)+"%";segs(document.getElementById("segs"),draw)}draw()</script></body></html>

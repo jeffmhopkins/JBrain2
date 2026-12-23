@@ -24,6 +24,7 @@ import type {
   DetectionSettings,
   DeviceAppReport,
   DeviceSummary,
+  DoorTalk,
   EgoGraph,
   EngineEffortInfo,
   EngineId,
@@ -71,6 +72,7 @@ import type {
   NoteAnalysis,
   NoteOut,
   OwnerDevice,
+  PackageVisit,
   PanelAlarm,
   PanelAlarmIn,
   PanelNoticeIn,
@@ -4823,6 +4825,197 @@ let mockLiveCasts: CameraLiveCast[] = [];
 let mockLiveN = 0;
 
 /** A live cast to the castable TVs picked, the way the box gates it (busy ones skipped). */
+// --- The front door (DOOR_TALK_PLAN.md A4): an answer waits on the porch when the app opens, a
+// visitor replies a few seconds after each thing said to them, and two past talks are listed.
+interface MockDoor {
+  due: number | null;
+  talk: DoorTalk | null;
+  // When the visitor next says something, and what.
+  replyAt: number | null;
+}
+const MOCK_VISITOR_SAYS = [
+  "Hi, I'm from the water company. We're checking meters on the street.",
+  "No, the meter's by the side gate. Just letting you know.",
+  "Will do. Have a good one.",
+];
+const mockDoors: Record<string, MockDoor> = {
+  "cam-porch": { due: Date.now() + 20_000, talk: null, replyAt: null },
+};
+const MOCK_PAST_TALKS: DoorTalk[] = [
+  {
+    id: "b1c2d3e4-0000-4000-8000-000000000001",
+    camera_id: "cam-porch",
+    camera_name: "Porch",
+    event_id: null,
+    started_by: "motion",
+    live: false,
+    taken_over: true,
+    end_reason: "silence",
+    summary: "From the door: water company checking meters, by the side gate",
+    lines: [
+      {
+        who: "jerv",
+        text: "Hi, I'm the house assistant. This conversation is recorded. How can I help?",
+      },
+      { who: "visitor", text: MOCK_VISITOR_SAYS[0] ?? "" },
+      { who: "owner", text: "(spoke)" },
+      { who: "visitor", text: MOCK_VISITOR_SAYS[2] ?? "" },
+    ],
+    audio_s: 80,
+    created_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+    ended_at: new Date(Date.now() - 3 * 3600_000 + 80_000).toISOString(),
+  },
+  {
+    id: "b1c2d3e4-0000-4000-8000-000000000002",
+    camera_id: "cam-porch",
+    camera_name: "Porch",
+    event_id: null,
+    started_by: "sound",
+    live: false,
+    taken_over: false,
+    end_reason: "silence",
+    summary: "Jerv greeted someone at Porch; nobody answered.",
+    lines: [
+      {
+        who: "jerv",
+        text: "Hi, I'm the house assistant. This conversation is recorded. How can I help?",
+      },
+    ],
+    audio_s: 9,
+    created_at: new Date(Date.now() - 26 * 3600_000).toISOString(),
+    ended_at: new Date(Date.now() - 26 * 3600_000 + 9_000).toISOString(),
+  },
+];
+
+function mockDoorStart(cam: MockCamera, mode: "jerv" | "owner", startedBy: string): DoorTalk {
+  const d = mockDoors[cam.id] ?? { due: null, talk: null, replyAt: null };
+  mockDoors[cam.id] = d;
+  d.due = null;
+  d.talk = {
+    id: `d0000000-0000-4000-8000-${String(Date.now()).slice(-12).padStart(12, "0")}`,
+    camera_id: cam.id,
+    camera_name: cam.name,
+    event_id: null,
+    started_by: startedBy,
+    live: true,
+    taken_over: mode === "owner",
+    end_reason: "",
+    summary: "",
+    lines:
+      mode === "jerv"
+        ? [
+            {
+              who: "jerv",
+              text: "Hi, I'm the house assistant. This conversation is recorded. How can I help?",
+            },
+          ]
+        : [],
+    audio_s: null,
+    created_at: new Date().toISOString(),
+    ended_at: null,
+  };
+  d.replyAt = mode === "jerv" ? Date.now() + 3000 : null;
+  return d.talk;
+}
+
+/** Moves the fake door along: the countdown answers, and the visitor replies. */
+function mockDoorTick(cam: MockCamera, d: MockDoor) {
+  const now = Date.now();
+  if (d.due !== null && now >= d.due && !d.talk?.live) mockDoorStart(cam, "jerv", "motion");
+  const t = d.talk;
+  if (!t?.live || d.replyAt === null || now < d.replyAt) return;
+  const heard = t.lines.filter((l) => l.who === "visitor").length;
+  const words = MOCK_VISITOR_SAYS[heard];
+  d.replyAt = null;
+  if (!words) return;
+  t.lines = [...t.lines, { who: "visitor", text: words }];
+  if (!t.taken_over) {
+    t.lines = [
+      ...t.lines,
+      { who: "jerv", text: "Thanks. I'll pass that on. Do you need anyone to do anything?" },
+    ];
+    d.replyAt = now + 4000;
+  }
+}
+
+function mockDoorEnd(d: MockDoor) {
+  const t = d.talk;
+  if (!t?.live) return;
+  t.live = false;
+  t.end_reason = "ended";
+  t.ended_at = new Date().toISOString();
+  t.audio_s = Math.round((Date.now() - Date.parse(t.created_at)) / 1000);
+  t.summary = t.taken_over
+    ? "You talked with someone at Porch."
+    : "Jerv talked with someone at Porch.";
+  MOCK_PAST_TALKS.unshift(t);
+  d.talk = null;
+  d.replyAt = null;
+}
+
+function mockDoor(path: string, method: string, init?: RequestInit): Response | null {
+  const body = () => JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+  const at = path.match(/^\/api\/cameras\/([^/]+)\/door(\/hold)?$/);
+  if (at?.[1] && at[1] !== "door-talks") {
+    const cam = MOCK_CAMERAS.find((c) => c.id === at[1]);
+    if (!cam) return json({ detail: "no such camera" }, 404);
+    const d = mockDoors[cam.id] ?? { due: null, talk: null, replyAt: null };
+    mockDoors[cam.id] = d;
+    mockDoorTick(cam, d);
+    if (at[2] && method === "POST") {
+      d.due = null;
+      return new Response(null, { status: 204 });
+    }
+    if (method === "POST") {
+      if (d.talk?.live) return json({ detail: `${cam.name} is already in a conversation` }, 409);
+      const mode = body().mode === "owner" ? "owner" : "jerv";
+      return json(mockDoorStart(cam, mode, "owner"));
+    }
+    const left = d.due === null ? null : Math.max(0, (d.due - Date.now()) / 1000);
+    return json({
+      waiting: left !== null,
+      answers_in_s: left === null ? null : Math.round(left * 10) / 10,
+      talk_id: d.talk?.live ? d.talk.id : null,
+    });
+  }
+  if (path === "/api/cameras/door-talks" && method === "GET") {
+    const live = Object.values(mockDoors)
+      .map((d) => d.talk)
+      .filter((t): t is DoorTalk => !!t?.live);
+    return json({ talks: [...live, ...MOCK_PAST_TALKS] });
+  }
+  const one = path.match(/^\/api\/cameras\/door-talks\/([^/]+)(?:\/([a-z.-]+))?$/);
+  if (!one?.[1]) return null;
+  const entry = Object.entries(mockDoors).find(([, d]) => d.talk?.id === one[1]);
+  const cam = entry ? MOCK_CAMERAS.find((c) => c.id === entry[0]) : undefined;
+  const d = entry?.[1];
+  if (cam && d) mockDoorTick(cam, d);
+  const talk = d?.talk ?? MOCK_PAST_TALKS.find((t) => t.id === one[1]);
+  if (!talk) return json({ detail: "no such conversation" }, 404);
+  const act = one[2];
+  if (!act) return json(talk);
+  if (act === "audio.wav") {
+    return new Response(new Blob([new Uint8Array(44)], { type: "audio/wav" }), {
+      headers: { "Content-Type": "audio/wav" },
+    });
+  }
+  if (!d || !talk.live) return json({ detail: "that conversation has ended" }, 409);
+  if (act === "take-over") {
+    talk.taken_over = true;
+    d.replyAt = null;
+  } else if (act === "hand-back") {
+    talk.taken_over = false;
+  } else if (act === "end") {
+    mockDoorEnd(d);
+  } else if (act === "say" || act === "clip") {
+    const text = act === "say" ? String(body().text ?? "") : "(spoke)";
+    talk.lines = [...talk.lines, { who: "owner", text }];
+    d.replyAt = Date.now() + 3000;
+    return json({ seconds: 2.1 });
+  }
+  return new Response(null, { status: 204 });
+}
+
 function mockLive(camera: { id: string; name: string }, tvIds: string[], seconds: number) {
   const took = MOCK_CAST_TVS.filter((t) => tvIds.includes(t.id));
   const tvs = took.map((t) => ({
@@ -4870,8 +5063,20 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    detector: true,
+    packages: {
+      enabled: false,
+      view_id: null,
+      zone_id: null,
+      gone_after_s: 60,
+      still_out_after_h: null,
+      tell_taken: false,
+    },
     cast_live: false,
     cast_tvs: [],
+    listen: true,
+    answer_door: true,
+    answer_wait_s: 20,
   },
   "cam-living": {
     enabled: false,
@@ -4884,11 +5089,40 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    detector: true,
+    packages: {
+      enabled: false,
+      view_id: null,
+      zone_id: null,
+      gone_after_s: 60,
+      still_out_after_h: null,
+      tell_taken: false,
+    },
     cast_live: false,
     cast_tvs: [],
   },
 };
 const MOCK_MOTION_HOOKS = new Set<string>(["cam-porch"]);
+const MOCK_PACKAGE: PackageVisit = {
+  id: "pkg-1",
+  camera_id: "cam-porch",
+  camera_name: "Porch",
+  view_id: "v-gate",
+  state: "left",
+  reason: "",
+  before_image_id: "still-porch-now",
+  after_image_id: "still-porch-package",
+  box: { x: 44, y: 72, w: 9, h: 10 },
+  started_at: new Date(Date.now() - 50 * 60_000).toISOString(),
+  last_seen_at: new Date(Date.now() - 48 * 60_000).toISOString(),
+  checked_at: new Date(Date.now() - 47 * 60_000).toISOString(),
+  told_at: new Date(Date.now() - 46 * 60_000).toISOString(),
+  reminded_at: null,
+  closed_at: null,
+  alert_session_id: null,
+  jerv_said: "PACKAGE: a brown box on the step\nA courier left it and walked back to the van.",
+  created_at: new Date(Date.now() - 50 * 60_000).toISOString(),
+};
 const MOCK_ZONES: CameraZone[] = [
   {
     id: "z-path",
@@ -5056,6 +5290,11 @@ function mockMotion(path: string, method: string, url: URL, init?: RequestInit):
     );
     return json({ items: rows.slice(0, limit) });
   }
+  const visit = path.match(/^\/api\/cameras\/motion\/packages\/([^/]+)$/);
+  if (visit && method === "GET") {
+    if (visit[1] !== MOCK_PACKAGE.id) return json({ detail: "no such package visit" }, 404);
+    return json(MOCK_PACKAGE);
+  }
   const one = path.match(/^\/api\/cameras\/motion\/events\/([^/]+)$/);
   if (one && method === "GET") {
     const e = mockEvents.find((x) => x.id === one[1]);
@@ -5102,6 +5341,8 @@ function mockMotion(path: string, method: string, url: URL, init?: RequestInit):
       camera_id: cam.id,
       settings: MOCK_MOTION_SETTINGS[cam.id],
       has_webhook: MOCK_MOTION_HOOKS.has(cam.id),
+      detector_ready: true,
+      stream_ready: true,
     });
   }
   if (what === "motion/webhook") {
@@ -5203,6 +5444,8 @@ async function mockCameras(path: string, method: string, url: URL, init?: Reques
       }),
     });
   }
+  const door = mockDoor(path, method, init);
+  if (door) return door;
   const cc = path.match(/^\/api\/cameras\/chat\/([^/]+)(?:\/([^/]+))?$/);
   if (cc?.[1]) {
     const chat = cc[1];

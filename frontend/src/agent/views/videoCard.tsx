@@ -64,6 +64,10 @@ function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
   };
 }
 
+// A stop the agent or owner asked for keeps its row failed with this exact sentence
+// (backend jbrain.video.render STOPPED): a choice, not a failure to alarm anyone with.
+const STOPPED = "the render was stopped before it finished";
+
 function audioOf(raw: unknown): GeneratedVideoAudio | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
@@ -295,11 +299,14 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
         </div>
       )}
       {video.title && <div className="tv-video-title">{video.title}</div>}
-      {video.status === "failed" && (
-        <p className="tv-video-note bad" role="alert">
-          {video.error || "The render failed."}
-        </p>
-      )}
+      {video.status === "failed" &&
+        (video.error === STOPPED ? (
+          <p className="tv-video-note">Stopped</p>
+        ) : (
+          <p className="tv-video-note bad" role="alert">
+            {video.error || "The render failed."}
+          </p>
+        ))}
       <div className="tv-video-meta">
         {meta.map((m, i) => (i === 0 ? <b key={m}>{m}</b> : <span key={m}>{m}</span>))}
       </div>

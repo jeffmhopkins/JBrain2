@@ -29,6 +29,7 @@ from string import Template
 from typing import Any, TypeGuard
 
 from jbrain.video import narration as speech
+from jbrain.video import page_root
 
 RECIPES: tuple[str, ...] = (
     "slideshow",
@@ -493,12 +494,6 @@ def _audio(
     return "".join(parts), spoken
 
 
-_ROOT_OPEN = re.compile(r"<[a-zA-Z][^>]*\bdata-composition-id\b[^>]*>")
-_ROOT_SECONDS = re.compile(r"\bdata-duration\s*=\s*[\"']?\s*([0-9]*\.?[0-9]+)")
-# Markup the browser never shows: a root found inside one would hide the track with it.
-_INERT = re.compile(r"<!--.*?-->|<template\b.*?</template\s*>", re.IGNORECASE | re.DOTALL)
-
-
 def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
     """The page with the chat's track added from 0 s when it plays no audio of its own.
 
@@ -512,14 +507,11 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
     name = track["name"]
     if re.search(r"<audio\b", page, re.IGNORECASE) or f"assets/{name}" in page:
         return page, False
-    # Blanked to spaces, not removed, so the match's offsets still index the real page.
-    visible = _INERT.sub(lambda m: " " * len(m.group(0)), page)
-    root = _ROOT_OPEN.search(visible)
+    root = page_root.find_root(page)
     if root is None:
         return page, False
     track_s = _track_s(track)
-    secs = _ROOT_SECONDS.search(root.group(0))
-    length = float(secs.group(1)) if secs else track_s
+    length = root.seconds() or track_s
     plays = min(length, track_s) if track_s and length else track_s or length
     if plays <= 0:
         return page, False
@@ -531,7 +523,7 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
         f' data-asset="{_esc(name)}" data-start="0" data-duration="{_num(plays)}"'
         f' data-volume="1"{fade}></audio>'
     )
-    return page[: root.end()] + audio + page[root.end() :], True
+    return page[: root.end] + audio + page[root.end :], True
 
 
 def _narration_flag(p: _Params, assets: _Assets) -> bool:

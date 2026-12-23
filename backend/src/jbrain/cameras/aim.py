@@ -8,7 +8,7 @@ so a nudge from jerv and a nudge from the PWA land on the same step. The wire st
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
@@ -124,13 +124,22 @@ async def aim(
     arguments: Mapping[str, object],
     action: str,
     views: Sequence[SavedView] = (),
+    on_send: Callable[[], None] | None = None,
 ) -> Aimed | Refused:
     """Run one move (`ACTIONS`) on an open camera. The position is read first in every case,
-    so the activity log can say where the camera pointed before."""
+    so the activity log can say where the camera pointed before. `on_send` hears that a move
+    is going out, once the request is known good: a camera following someone gives way to
+    it then (`cameras.follow`), and not for a move that is refused."""
+
+    def sending() -> None:
+        if on_send is not None:
+            on_send()
+
     before = await cam.position()
     if action == "where":
         return Aimed(before, before)
     if action == "home":
+        sending()
         return Aimed(before, await cam.home(motors))
     if action == "view":
         want = str(arguments.get("view") or "")
@@ -143,6 +152,7 @@ async def aim(
                 return Refused(f"Which view? Saved: {names}.")
             return Refused(f"There is no view called {want.strip()!r}. Saved: {names}.")
         x, y = steps(view.pan_pct, motors.steps_pan), steps(view.tilt_pct, motors.steps_tilt)
+        sending()
         await cam.move_to(x, y)
         return Aimed(before, await cam.settle(Position(x, y)))
     if action == "goto":
@@ -152,6 +162,7 @@ async def aim(
         # An axis left out stays where it is.
         x = before.x if pan is None else steps(pan, motors.steps_pan)
         y = before.y if tilt is None else steps(tilt, motors.steps_tilt)
+        sending()
         await cam.move_to(x, y)
         return Aimed(before, await cam.settle(Position(x, y)))
     direction = str(arguments.get("direction") or "").strip().lower()
@@ -169,5 +180,6 @@ async def aim(
         return Refused(
             f"Already as far {direction} as it goes ({describe(before, motors)}).", at=before
         )
+    sending()
     await cam.move_by(dx, dy)
     return Aimed(before, await cam.settle(Position(target_x, target_y)))

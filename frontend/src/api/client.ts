@@ -10,6 +10,7 @@
 // module loads via dynamic import, so fixtures never ship in real builds.
 
 import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
+import { cachedTranscript, forgetTranscript, takeTranscript } from "../agent/transcriptCache";
 import type {
   AgentSession,
   ChatAttachment,
@@ -2177,7 +2178,16 @@ export interface CameraActivity {
 // Motion detection (docs/plans/LAN_CAMERAS_PLAN.md W3b): the shapes of
 // backend/src/jbrain/cameras/motion_rules.py and api/camera_motion.py. Zones are percent of
 // the picture (0-100, y down), drawn on the camera's watch view.
-export type ObjectClass = "person" | "vehicle" | "animal" | "package" | "motion";
+export type ObjectClass =
+  | "person"
+  | "vehicle"
+  | "animal"
+  | "package"
+  | "motion"
+  // What the camera's microphone hears (DOOR_TALK_PLAN.md A2): a watch zone only, no dwell.
+  | "knock"
+  | "doorbell"
+  | "speech";
 /** What a watch zone does with a hit: wake jerv with the still, tell the phone straight
  *  away, or only log it. */
 export type MotionAction = "wake_jerv" | "notify" | "log";
@@ -2196,6 +2206,9 @@ export interface WatchRule {
   min_dwell_s: number;
   hours: MotionHours | null;
   action: MotionAction;
+  /** The door agent may answer an alert from this zone, on a camera whose `answer_door` is
+   *  on (DOOR_TALK_PLAN.md A3b). Absent from an older box. */
+  answer?: boolean;
 }
 
 /** Null classes drop everything in the zone. */
@@ -2203,9 +2216,48 @@ export interface IgnoreRule {
   classes: ObjectClass[] | null;
 }
 
+/** Package drop-offs at the door (W3g): off until switched on. `view_id` null is the watch
+ *  view; `zone_id` null is every watch zone on it. */
+export interface PackageRule {
+  enabled: boolean;
+  view_id: string | null;
+  zone_id: string | null;
+  gone_after_s: number;
+  still_out_after_h: number | null;
+  tell_taken: boolean;
+}
+
+/** A pan/tilt camera following what it sees from its watch view, then going back
+ *  (LAN_CAMERAS_PLAN.md W3h). Off until switched on. */
+export type FollowClass = "person" | "vehicle" | "animal";
+export interface FollowRule {
+  enabled: boolean;
+  classes: FollowClass[];
+  /** smooth: small moves keep it centred; views: a jump to the nearest saved view. */
+  mode: "smooth" | "views";
+  max_follow_s: number;
+  /** Nothing followed seen for this long: back to the watch view. */
+  return_after_s: number;
+  move_every_s: number;
+  settle_s: number;
+  slow_move_s: number;
+  dead_zone_pct: number;
+  fov_pan_pct: number;
+  fov_tilt_pct: number;
+}
+
+/** The camera's follow now: how it follows (views once its moves proved too slow) and why. */
+export interface FollowStatus {
+  following: boolean;
+  mode: "smooth" | "views";
+  note: string;
+}
+
 export interface DetectionSettings {
   enabled: boolean;
   sensitivity: number;
+  /** Ask the box's object model what moved; off, motion is plain "motion". */
+  detector: boolean;
   quiet_hours: MotionHours | null;
   quiet_mode: QuietMode;
   repeat_s: number;
@@ -2214,15 +2266,87 @@ export interface DetectionSettings {
   keep_dropped_stills: boolean;
   history_days: number;
   return_after_s: number | null;
+  packages: PackageRule;
   /** A person in a watch zone casts this camera live to `cast_tvs`, with no card (W3e). */
   cast_live: boolean;
   cast_tvs: string[];
+  /** Hear knocks, the doorbell and speech at the door (DOOR_TALK_PLAN.md A2). Keeps nothing. */
+  listen?: boolean;
+  /** The door agent answers an alert from a zone that asks it to, after `answer_wait_s`. */
+  answer_door?: boolean;
+  answer_wait_s?: number;
+  /** Absent from an older box. */
+  follow?: FollowRule;
+}
+
+/** What the front-door screen opens on (GET /api/cameras/{id}/door, DOOR_TALK_PLAN.md A4). */
+export interface DoorState {
+  /** The door agent will answer an alert unless the owner chooses first. */
+  waiting: boolean;
+  /** Seconds until it does; null with nothing waiting. */
+  answers_in_s: number | null;
+  /** The conversation running on the camera now. */
+  talk_id: string | null;
+}
+
+export interface DoorLine {
+  /** "visitor", "jerv" or "owner". */
+  who: string;
+  text: string;
+}
+
+export interface DoorTalk {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  event_id: string | null;
+  started_by: string;
+  live: boolean;
+  /** The owner is talking themselves. */
+  taken_over: boolean;
+  end_reason: string;
+  summary: string;
+  lines: DoorLine[];
+  /** Seconds of recording, once it has ended with one. */
+  audio_s: number | null;
+  created_at: string;
+  ended_at: string | null;
 }
 
 export interface MotionSettingsOut {
   camera_id: string;
   settings: DetectionSettings;
   has_webhook: boolean;
+  /** Whether the object model answered its last call; null before the first. */
+  detector_ready: boolean | null;
+  /** Whether the box reads the cameras' streams (the camaudio relay is set up): a package
+   *  visit's before still comes only from the stream. Absent from an older box. */
+  stream_ready?: boolean;
+  /** Null on a box with no follow; absent from an older one. */
+  follow?: FollowStatus | null;
+}
+
+/** One visit to a camera's door (GET /api/cameras/motion/packages/{id}): visit, pending,
+ *  running, left, taken, none, skipped or failed; `reason` says why one was skipped. */
+export interface PackageVisit {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  view_id: string | null;
+  state: string;
+  reason: string;
+  before_image_id: string | null;
+  after_image_id: string | null;
+  box: MotionBox | null;
+  started_at: string;
+  last_seen_at: string;
+  checked_at: string | null;
+  told_at: string | null;
+  reminded_at: string | null;
+  closed_at: string | null;
+  alert_session_id: string | null;
+  jerv_said: string;
+  created_at: string;
 }
 
 /** The webhook's token, shown this once: the box keeps only its hash. */
@@ -8272,6 +8396,11 @@ export const api = {
     return ((await response.json()) as { items: MotionEvent[] }).items;
   },
 
+  async packageVisit(id: string): Promise<PackageVisit> {
+    const response = await request(`/api/cameras/motion/packages/${encodeURIComponent(id)}`);
+    return (await response.json()) as PackageVisit;
+  },
+
   async motionEvent(eventId: string): Promise<MotionEvent> {
     const response = await request(`/api/cameras/motion/events/${encodeURIComponent(eventId)}`);
     return (await response.json()) as MotionEvent;
@@ -8560,6 +8689,81 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proposal_id: proposalId, minutes }),
     });
+  },
+
+  // A conversation at the door (DOOR_TALK_PLAN.md A4): what is waiting or running on a camera,
+  // starting one (jerv answering, or the owner talking), switching who talks, and the past ones.
+  async doorState(cameraId: string): Promise<DoorState> {
+    const response = await request(`/api/cameras/${encodeURIComponent(cameraId)}/door`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as DoorState;
+  },
+
+  async startDoorTalk(
+    cameraId: string,
+    body: { mode: "jerv" | "owner"; event_id?: string | null },
+  ): Promise<DoorTalk> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(cameraId)}/door`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as DoorTalk;
+  },
+
+  /** Don't answer: the waiting answer is not given. */
+  async holdDoor(cameraId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(cameraId)}/door/hold`, { method: "POST" });
+  },
+
+  async doorTalks(opts: { cameraId?: string; limit?: number } = {}): Promise<DoorTalk[]> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/door-talks${qs ? `?${qs}` : ""}`, {
+      cache: "no-store",
+    });
+    return ((await response.json()) as { talks: DoorTalk[] }).talks;
+  },
+
+  async doorTalk(talkId: string): Promise<DoorTalk> {
+    const response = await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as DoorTalk;
+  },
+
+  async doorTalkAct(talkId: string, act: "take-over" | "hand-back" | "end"): Promise<void> {
+    await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}/${act}`, {
+      method: "POST",
+    });
+  },
+
+  /** Typed words, said through the door's speaker in the house voice. */
+  async doorSay(talkId: string, text: string): Promise<number> {
+    const response = await request(
+      `/api/cameras/door-talks/${encodeURIComponent(talkId)}/say`,
+      jsonInit("POST", { text }),
+    );
+    return ((await response.json()) as { seconds: number }).seconds;
+  },
+
+  /** The owner's own voice, held-to-talk, as a WAV. */
+  async doorClip(talkId: string, wav: Blob): Promise<number> {
+    const response = await request(`/api/cameras/door-talks/${encodeURIComponent(talkId)}/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
+    });
+    return ((await response.json()) as { seconds: number }).seconds;
+  },
+
+  async doorTalkAudio(talkId: string): Promise<Blob> {
+    const response = await request(
+      `/api/cameras/door-talks/${encodeURIComponent(talkId)}/audio.wav`,
+    );
+    return await response.blob();
   },
 
   async chatCameras(chatId: string): Promise<ChatCameras> {
@@ -10857,7 +11061,15 @@ export const api = {
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/transcript`);
-    return (await response.json()) as TranscriptTurn[];
+    if (MOCK_MODE) return (await response.json()) as TranscriptTurn[];
+    // Kept as the next open's copy (MEDIA_CACHE_PLAN C5); the same array as the copy on
+    // screen when nothing changed.
+    return takeTranscript(sessionId, await response.text());
+  },
+
+  /** This device's last copy of a chat, drawn before the box answers; null when none. */
+  cachedTranscript(sessionId: string): Promise<TranscriptTurn[] | null> {
+    return MOCK_MODE ? Promise.resolve(null) : cachedTranscript(sessionId);
   },
 
   // ----- Shared pads (owner routes, api/shared_pads.py) -----
@@ -11094,6 +11306,7 @@ export const api = {
 
   async deleteSession(id: string): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    void forgetTranscript(id);
   },
 
   async archiveSession(id: string): Promise<void> {

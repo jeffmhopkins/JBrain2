@@ -89,6 +89,15 @@ const DETECT: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
   cast_live: false,
   cast_tvs: [],
 };
@@ -142,9 +151,16 @@ beforeEach(() => {
     camera_id: id,
     settings: { ...DETECT, enabled: false },
     has_webhook: false,
+    detector_ready: true,
   }));
   vi.spyOn(api, "motionEvents").mockResolvedValue([]);
   vi.spyOn(api, "motionCounts").mockResolvedValue({ timezone: "UTC", days: [] });
+  vi.spyOn(api, "doorState").mockResolvedValue({
+    waiting: false,
+    answers_in_s: null,
+    talk_id: null,
+  });
+  vi.spyOn(api, "doorTalks").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -833,6 +849,7 @@ describe("motion", () => {
       camera_id: id,
       settings: DETECT,
       has_webhook: false,
+      detector_ready: true,
     }));
     vi.spyOn(api, "moveCamera").mockResolvedValue({
       ok: true,
@@ -896,6 +913,66 @@ describe("motion", () => {
     );
     expect(await screen.findByText("Just the wind.")).toBeTruthy();
     expect(api.motionEvent).toHaveBeenCalledWith("e9");
+    expect(done).toHaveBeenCalled();
+  });
+});
+
+describe("the front door", () => {
+  it("opens from a camera's menu, and Visitors lists the talks", async () => {
+    renderScreen();
+    const porch = await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(within(porch).getByRole("button", { name: "More for Porch" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Talk through it/ }));
+    expect(await screen.findByRole("button", { name: /Let jerv answer/ })).toBeTruthy();
+    expect(api.doorState).toHaveBeenCalledWith("porch");
+    fireEvent.click(screen.getByRole("button", { name: "Back a page" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Visitors/ }));
+    expect(await screen.findByText(/No one has talked at a door yet/)).toBeTruthy();
+  });
+
+  it("opens over a motion alert when the door is waiting on the owner", async () => {
+    vi.spyOn(api, "motionEvent").mockResolvedValue(ev());
+    vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v1", zones: [] });
+    vi.mocked(api.doorState).mockResolvedValue({ waiting: true, answers_in_s: 12, talk_id: null });
+    // As the app does: the event is handed over once, then taken back.
+    const props = { onOpenSession: vi.fn(), onOpenTasks: vi.fn(), onOpenSettings: vi.fn() };
+    const { rerender } = render(<CamerasScreen {...props} openEvent="e1" />);
+    rerender(<CamerasScreen {...props} openEvent={null} />);
+    expect(await screen.findByText(/Jerv answers in 1[12] s/)).toBeTruthy();
+    // The event is a page back.
+    fireEvent.click(screen.getByRole("button", { name: "Back a page" }));
+    expect(await screen.findByRole("button", { name: /Look now/ })).toBeTruthy();
+  });
+
+  it("opens straight from a door notification", async () => {
+    vi.spyOn(api, "doorTalk").mockResolvedValue({
+      id: "t9",
+      camera_id: "porch",
+      camera_name: "Porch",
+      event_id: null,
+      started_by: "owner",
+      live: false,
+      taken_over: true,
+      end_reason: "silence",
+      summary: "From the door: a parcel for next door",
+      lines: [],
+      audio_s: 12,
+      created_at: new Date().toISOString(),
+      ended_at: new Date().toISOString(),
+    });
+    const done = vi.fn();
+    render(
+      <CamerasScreen
+        onOpenSession={vi.fn()}
+        onOpenTasks={vi.fn()}
+        onOpenSettings={vi.fn()}
+        openDoor={{ camera: "porch", talk: "t9" }}
+        onOpenDoorDone={done}
+      />,
+    );
+    // The notification's talk has ended: it opens on its summary.
+    expect(await screen.findByText("From the door: a parcel for next door")).toBeTruthy();
+    expect(api.doorTalk).toHaveBeenCalledWith("t9");
     expect(done).toHaveBeenCalled();
   });
 });

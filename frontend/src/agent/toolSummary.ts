@@ -209,6 +209,7 @@ const STEP_LABELS: Record<string, string> = {
   cast_to_tv: "Cast to a TV",
   camera_look: "Looked through a camera",
   camera_move: "Moved a camera",
+  camera_events: "Looked over camera motion",
   camera_say: "Spoke through a camera",
   camera_listen: "Listened through a camera",
   // Weather
@@ -738,6 +739,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   cast_to_tv: ["tv"],
   camera_look: ["camera"],
   camera_move: ["camera", "action", "direction"],
+  camera_events: ["camera", "minutes", "outcome"],
   camera_say: ["camera", "text"],
   camera_listen: ["camera"],
   weather: ["location", "when"],

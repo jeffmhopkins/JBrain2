@@ -26,6 +26,7 @@ from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.camera_alerts import CameraAlertRunner, run_camera_alert_loop
 from jbrain.agent.cameraaudiotools import build_camera_audio_handlers
 from jbrain.agent.camerachat import ChatCameraGate
+from jbrain.agent.cameraeventtools import build_camera_event_handlers
 from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
@@ -276,9 +277,12 @@ from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.door_cast import DoorCast
 from jbrain.cameras.ear import Ear, run_ear_loop
+from jbrain.cameras.follow import CameraFollow
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
+from jbrain.cameras.package_store import PackageRepo
+from jbrain.cameras.packages import PackageWatch, run_package_loop
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
 from jbrain.cameras.talk_grants import TalkGrants
@@ -688,6 +692,12 @@ def _notify_heard(bus: NotifyBus | None, note: Notification) -> bool:
     return bus is not None and bus.subscriber_count > 0
 
 
+def _yield_follow(app: FastAPI, camera_id: str) -> None:
+    follow = getattr(app.state, "camera_follow", None)
+    if follow is not None:
+        follow.yield_now(camera_id)
+
+
 def _mint_growbot_secret(store: InternalSecrets) -> None:
     """Best-effort, like the others: without it the GrowBot sidecar is refused."""
     try:
@@ -898,6 +908,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.camera_motion_settings = MotionSettingsRepo(maker)
         app.state.camera_zones = ZoneRepo(maker)
         app.state.camera_motion_events = MotionEventRepo(maker)
+        # Package drop-offs at a camera's door (W3g).
+        app.state.camera_packages = PackageRepo(maker)
         app.state.camera_detector = ObjectDetectClient(settings.rapidocr_url)
         # The cameras' microphones and speakers (DOOR_TALK_PLAN.md A1), through the camaudio
         # sidecar; the grants say which chat holds each one.
@@ -1765,6 +1777,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             views=app.state.camera_views,
             activity=app.state.camera_activity,
+            # A camera following someone gives way before jerv's move (W3h); read late,
+            # since the follow is made after the tools.
+            on_aim=lambda camera_id: _yield_follow(app, camera_id),
+            gate=ChatCameraGate(
+                lambda: app.state.settings_store,
+                app.state.camera_chat_switches,
+                app.state.agent_proposals,
+            ),
+        )
+        # Looking back over the cameras' motion (W3g): what an hourly review task reads.
+        camera_handlers |= build_camera_event_handlers(
+            lambda: app.state.settings_store,
+            app.state.camera_motion_events,
+            camera_still_loader(maker, app.state.blob_store),
             gate=ChatCameraGate(
                 lambda: app.state.settings_store,
                 app.state.camera_chat_switches,
@@ -2498,6 +2524,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
+            packages=app.state.camera_packages,
+        )
+        # Package drop-offs (W3g): a person at a camera's door view opens a visit, and once
+        # they have gone the before and after stills are compared and left for jerv's look.
+        app.state.package_watch = PackageWatch(
+            store=app.state.camera_packages,
+            settings=app.state.camera_motion_settings,
+            views=app.state.camera_views,
+            zones=app.state.camera_zones,
+            activity=app.state.camera_activity,
+            cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+            camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
+            keep_still=camera_still_keeper(maker, app.state.blob_store, app.state.agent_image_repo),
+            load_still=camera_still_loader(maker, app.state.blob_store),
+            detector=app.state.camera_detector,
+            notify=app.state.notify_bus,
+            on_check=app.state.camera_alert_runner.poke,
         )
         app.state.door_cast = DoorCast(app.state.cast_notices, app.state.camera_activity)
 
@@ -2516,6 +2559,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     wait_s=wait_s,
                 )
 
+        # A pan/tilt camera following what it sees from its watch view, and back (W3h).
+        app.state.camera_follow = CameraFollow(
+            settings=app.state.camera_motion_settings,
+            views=app.state.camera_views,
+            activity=app.state.camera_activity,
+            camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
+            detector=app.state.camera_detector,
+            packages=app.state.package_watch,
+        )
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2533,6 +2585,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # A person at the door goes live on the TVs its Detection settings pick (W3e).
             on_hit=app.state.door_cast.on_hit,
             on_answer=_answer_door,
+            packages=app.state.package_watch,
+            follow=app.state.camera_follow,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
@@ -2553,6 +2607,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
                 video_url=_video_url,
                 ctx=SYSTEM_CTX,
+                packages=app.state.package_watch,
             )
             camera_watch_task = asyncio.create_task(run_watch_loop(app.state.motion_watcher))
             # The ear (DOOR_TALK_PLAN.md A2): a knock, a doorbell or speech at a camera whose
@@ -2580,6 +2635,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         camera_return_task = asyncio.create_task(
             run_return_loop(app.state.motion_pipeline, SYSTEM_CTX)
+        )
+        camera_package_task = asyncio.create_task(
+            run_package_loop(app.state.package_watch, SYSTEM_CTX)
         )
         # Camera events, the stills of dropped motion, the camera log and camera stills,
         # each kept as long as its camera's detection settings say.
@@ -2849,6 +2907,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.reminder_runner.drain()
         camera_alert_task.cancel()
         camera_return_task.cancel()
+        camera_package_task.cancel()
         if camera_watch_task is not None:
             camera_watch_task.cancel()
             # Its finally stops every ffmpeg and in-flight pipeline run, and a run writes
@@ -2867,6 +2926,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # After the watcher: no new visit can start. The cast's own time takes it down.
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(app.state.door_cast.aclose(), timeout=5.0)
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(app.state.camera_follow.stop(), timeout=5.0)
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()

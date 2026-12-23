@@ -582,3 +582,17 @@ button.mo-row > svg:last-child {
   padding: 0;
   min-width: 0;
 }
+/* A package visit's before still, small under the after one it is compared with. */
+.mo-before {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.mo-before img {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+}

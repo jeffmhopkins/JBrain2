@@ -520,3 +520,31 @@ async def test_a_still_that_fails_after_a_move_is_not_a_failed_move(
     assert "Couldn't get a still afterwards" in out
     (entry,) = rig.activity.entries
     assert entry.ok and (entry.from_pan, entry.to_pan) == (50, 40) and entry.image_id is None
+
+
+async def test_a_move_tells_a_following_camera_to_give_way_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    heard: list[tuple[str, int]] = []
+    handlers = build_camera_handlers(
+        lambda: rig.store,
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        views=rig.views,
+        activity=rig.activity,
+        camera_factory=lambda c: ThinginoCamera(
+            c.host, c.user, c.password, transport=rig.fake.transport(), sleep=_no_sleep
+        ),
+        chat_origin=rig._origin,
+        on_aim=lambda camera_id: heard.append((camera_id, len(rig.fake.motor_calls()))),
+    )
+    await handlers["camera_move"]({"action": "where"}, _ctx())
+    assert heard == []
+    # A move that is refused (no such view) moves nothing, so the follow keeps on.
+    await handlers["camera_move"]({"action": "view", "view": "Nowhere"}, _ctx())
+    assert heard == []
+    await handlers["camera_move"]({"action": "nudge", "direction": "left"}, _ctx())
+    # Heard before the motor moved.
+    assert heard == [(heard[0][0], 0)] and len(rig.fake.motor_calls()) == 1

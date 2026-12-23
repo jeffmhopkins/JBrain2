@@ -22,8 +22,9 @@ from jbrain.db.session import SessionContext, scoped_session
 
 # "cast" is a camera's live picture put on a TV (W3d/W3e), whoever put it there.
 Kind = Literal["look", "move", "cast"]
-# "motion" is the box itself, sending a camera back to its watch view (W3b).
-Actor = Literal["jerv", "task", "owner", "motion"]
+# "motion" is the box itself, sending a camera back to its watch view (W3b); "follow" is a
+# camera following what it sees and coming back (W3h, `cameras.follow`).
+Actor = Literal["jerv", "task", "owner", "motion", "follow"]
 MAX_DETAIL_CHARS = 500
 MAX_PAGE = 200
 

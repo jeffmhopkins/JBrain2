@@ -8,18 +8,26 @@ import type {
   CameraStatus,
   CameraZone,
   DetectionSettings,
+  FollowClass,
+  FollowRule,
+  FollowStatus,
   IgnoreRule,
   MotionAction,
   MotionBox,
   MotionCounts,
   MotionEvent,
   ObjectClass,
+  PackageVisit,
   QuietMode,
   WatchRule,
 } from "./api/client";
 import { clock, dayLabel } from "./cameras";
+import { doorTarget } from "./doorTalk";
 
 export const CLASSES: readonly ObjectClass[] = ["person", "vehicle", "animal", "package", "motion"];
+/** What the microphone hears: offered to a watch zone only (an ignore zone covers a place in
+ *  the picture, and a sound has none), and it needs no dwell or confidence. */
+export const SOUND_CLASSES: readonly ObjectClass[] = ["knock", "doorbell", "speech"];
 
 export const CLASS_LABEL: Record<ObjectClass, string> = {
   person: "Person",
@@ -27,6 +35,9 @@ export const CLASS_LABEL: Record<ObjectClass, string> = {
   animal: "Animal",
   package: "Package",
   motion: "Motion",
+  knock: "Knock",
+  doorbell: "Doorbell",
+  speech: "Speech",
 };
 
 export const CLASS_PLURAL: Record<ObjectClass, string> = {
@@ -35,6 +46,9 @@ export const CLASS_PLURAL: Record<ObjectClass, string> = {
   animal: "Animals",
   package: "Packages",
   motion: "Motion",
+  knock: "Knocks",
+  doorbell: "The doorbell",
+  speech: "Speech",
 };
 
 /** A class as a row's headline names it; an unknown one (a newer detector's) as itself. */
@@ -97,6 +111,79 @@ export const RETURN_CHOICES = [60, 120, 600, null] as const;
 export const REPEAT_CHOICES = [0, 60, 300, 900] as const;
 export const RETENTION_CHOICES = [3, 7, 30] as const;
 export const CAP_CHOICES = [5, 10, 20, 50] as const;
+
+// --- the object model and packages at the door (W3g)
+
+/** The follow's picks (W3h): how long at most, and how long without them before home. */
+export const FOLLOW_FOR_CHOICES = [30, 60, 90, 180] as const;
+export const FOLLOW_LOST_CHOICES = [5, 10, 30] as const;
+export const FOLLOW_PACE_CHOICES = [1, 2, 4] as const;
+export const FOLLOW_CLASSES: readonly FollowClass[] = ["person", "vehicle", "animal"];
+export const DEFAULT_FOLLOW: FollowRule = {
+  enabled: false,
+  classes: ["person"],
+  mode: "smooth",
+  max_follow_s: 90,
+  return_after_s: 10,
+  move_every_s: 2,
+  settle_s: 1.5,
+  slow_move_s: 4,
+  dead_zone_pct: 15,
+  fov_pan_pct: 25,
+  fov_tilt_pct: 30,
+};
+
+/** The follow's row line: what it does now, or why it does nothing. */
+export function followLine(
+  rule: FollowRule,
+  status: FollowStatus | null | undefined,
+  detector: boolean,
+): string {
+  if (!rule.enabled) return "Off: the camera stays on its watch view";
+  if (!detector) return "Needs the object model on: it is how the box knows what to follow";
+  if (status?.following) return status.note || "Following now";
+  return status?.note || "Turns to keep them in the picture, then goes back";
+}
+
+/** How long nobody at the door ends a visit. */
+export const GONE_CHOICES = [30, 60, 120, 300] as const;
+/** Hours a package may stay out before a second line; null is never. */
+export const STILL_OUT_CHOICES = [null, 2, 4, 8] as const;
+
+/** The object model's row: what it does, or why it does nothing now. */
+export function detectorLine(on: boolean, ready: boolean | null): string {
+  if (!on) return "Off: everything that moves counts as plain motion";
+  if (ready === false) return "Not answering: Ops → Update brings it; until then, plain motion";
+  if (ready === null) return "Tells people, vehicles and animals apart; not asked yet";
+  return "Tells people, vehicles and animals apart, on the box";
+}
+
+const PACKAGE_STATES: Record<string, string> = {
+  visit: "Someone is at the door",
+  pending: "Waiting for jerv to look",
+  running: "jerv is looking",
+  left: "Package left",
+  taken: "Taken",
+  none: "Nothing was left",
+  failed: "jerv couldn't look",
+};
+
+const SKIP_REASONS: Record<string, string> = {
+  off_door_view: "the camera pointed away from the door",
+  no_door_view: "the door view is gone",
+  no_before_still: "there was no still from before",
+  unreachable: "the camera didn't answer",
+  person_stayed: "someone stayed too long",
+  disabled: "package alerts were switched off",
+  camera_moving: "the camera was moving",
+};
+
+/** A package visit's state in words: *Package left*, *Skipped: the camera pointed away…*. */
+export function packageState(v: PackageVisit): string {
+  if (v.state === "skipped") return `Not checked: ${SKIP_REASONS[v.reason] ?? v.reason}`;
+  if (v.state === "left" && v.closed_at === null && v.reminded_at) return "Still there";
+  return PACKAGE_STATES[v.state] ?? v.state;
+}
 
 /** "2 s", "1 min", "15 min", "1 h"; null is "Never". */
 export function seconds(s: number | null): string {
@@ -382,6 +469,7 @@ export function zoneSummary(z: CameraZone): string {
     if (w.min_dwell_s > 0) bits.push(`stays ${seconds(w.min_dwell_s)}`);
     if (w.hours) bits.push(`${w.hours.start}–${w.hours.end}`);
     bits.push(ACTION_SHORT[w.action]);
+    if (w.answer) bits.push("answers the door");
     return bits.join(" · ");
   }
   // null is everything; an empty list (the API allows one) drops nothing at all.
@@ -395,7 +483,7 @@ export function zoneSummary(z: CameraZone): string {
 export function lookingFor(zones: readonly CameraZone[]): ObjectClass[] {
   const seen = new Set<ObjectClass>();
   for (const z of zones) for (const c of watchRule(z)?.classes ?? []) seen.add(c);
-  return CLASSES.filter((c) => seen.has(c));
+  return [...CLASSES, ...SOUND_CLASSES].filter((c) => seen.has(c));
 }
 
 /** How many watch zones end in each action: who hears about this camera. */
@@ -452,15 +540,25 @@ declare global {
 
 const NOTIFICATION_REF = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type NotificationTarget = { event: string } | { session: string };
+export type NotificationTarget =
+  | { event: string }
+  | { session: string }
+  | { package: string }
+  | { door: { camera: string; talk: string } };
 
 /** Where a tapped notification goes: a motion alert to its event, a woken jerv's line to its
- *  Camera alerts chat. Other kinds keep opening the app as they did. */
+ *  Camera alerts chat, a package alert to its visit (the after still), a door conversation's
+ *  word to that camera's live view. Other kinds keep
+ *  opening the app as they did. */
 export function notificationTarget(kind: string, ref: string): NotificationTarget | null {
+  // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
+  const door = doorTarget(kind, ref);
+  if (door) return { door };
   // A ref is an id the box made (a uuid or a short token); anything else is not ours to open.
   if (!NOTIFICATION_REF.test(ref)) return null;
   if (kind === "camera_motion") return { event: ref };
   if (kind === "camera_alert") return { session: ref };
+  if (kind === "camera_package") return { package: ref };
   return null;
 }
 

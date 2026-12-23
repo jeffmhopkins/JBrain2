@@ -1708,11 +1708,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
         # starts, and points at video_status. v6: a draft is a third the size and much
-        # faster, offered first for a long video's review.
+        # faster, offered first for a long video's review. v7: every recipe's params in full,
+        # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
         "make_video.tool": (
             "make_video",
-            6,
-            "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
+            7,
+            "69baa9e1a0a6ea3f91363ac3a75a1c72bb2a857474b68bafae286e07a6ecd33e",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1742,10 +1743,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # page_error); ids hold no dots; a tween's duration is a length, never an end time.
         # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
         # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
+        # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
+        # (and a length's `dur` takes `duration`), and transition names are forgiving (an
+        # explicit hard `cut`).
         "check_video.tool": (
             "check_video",
-            22,
-            "f860bc6cdfbd21a2a806a206a82ef4554b87f04c0d57fea102fee8582d6c27f5",
+            23,
+            "c168e97ea29ca5342166e31173deb45ae15163225a5d0ecacffd9e4a8e9d9b12",
         ),
         "read_video.tool": (
             "read_video",
@@ -1778,6 +1782,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "camera_look",
             1,
             "8b029116af2b8655c5804c61cc5c9f6090725cf149c07536389c7fe42e851c47",
+        ),
+        # W3g: the motion the cameras recorded in a window, and a few of its stills.
+        "camera_events.tool": (
+            "camera_events",
+            1,
+            "d93d93294083172eae0ed80e17c7d8e42e73451787b9417ecbeb77676eddf59d",
         ),
         # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
@@ -2048,10 +2058,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
         # call with calc() widths and a viewBox in data units, no run_python first.
+        # v16: which ops need a measured model or a height, and the per-figure show cap.
+        # v17: scripts do not run (the renderer turns JavaScript off).
         "canvas.tool": (
             "canvas",
-            15,
-            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
+            17,
+            "bfe0c525537b1403a8caeb9e72958bd1607fee4ccd03d1735e35741ee53ea3dc",
         ),
         "crop_regions.tool": (
             "crop_regions",

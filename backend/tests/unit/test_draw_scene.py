@@ -23,6 +23,7 @@ from jbrain.draw.scene import (
     MAX_TEXT_CHARS,
     SCENE_VERSION,
     Background,
+    Element,
     Scene,
     SceneError,
     apply_ops,
@@ -677,3 +678,79 @@ def test_fixed_page_clamps_y_to_the_content_box() -> None:
     scene, report = apply_ops(_page(pad=50), [{"op": "rect", "x": 0, "y": 700, "w": 10, "h": 300}])
     assert scene.elements[0].at["y2"] == 800.0
     assert "y+h=1000 is outside 0..800" in report.notes[0]
+
+
+# --- moves clamp their delta, never a corner --------------------------------
+
+
+def test_a_move_past_the_edge_stops_the_box_at_it_whole() -> None:
+    # Clamping each corner squashed this 100px box to zero width, and a zero-width html
+    # block then failed the whole figure's render.
+    scene, _ = apply_ops(_scene(1024, 500), [{"op": "rect", "x": 900, "y": 10, "w": 100, "h": 50}])
+    scene, report = apply_ops(scene, [{"op": "move", "id": "e1", "dx": 200}])
+    at = scene.elements[0].at
+    assert (at["x"] * 1024, at["x2"] * 1024) == pytest.approx((924, 1024))
+    assert report.applied == ["moved e1"]
+    assert "dx=200 would push e1 off the canvas — moved dx=24" in report.notes[0]
+
+
+def test_a_move_past_the_top_of_a_page_keeps_the_size() -> None:
+    scene, _ = apply_ops(
+        _page(), [{"op": "html", "x": 10, "y": 30, "w": 100, "h": 50, "html": "a"}]
+    )
+    scene, report = apply_ops(scene, [{"op": "move", "id": "e1", "dx": -40, "dy": -100}])
+    assert scene.elements[0].at == {"x": 0.0, "y": 0.0, "x2": 100.0, "y2": 50.0}
+    assert len(report.notes) == 2
+
+
+def test_resize_refuses_a_box_stuck_on_the_edge() -> None:
+    # Only a scene saved before the delta clamp holds one; resizing it would still be empty.
+    stuck = Scene(
+        canvas_id="cv1",
+        background=Background(kind="blank", width=1000, height=500),
+        elements=(Element(id="e1", kind="rect", at={"x": 1.0, "y": 0.1, "x2": 1.0, "y2": 0.2}),),
+        next_seq=2,
+    )
+    _, report = apply_ops(stuck, [{"op": "resize", "id": "e1", "w": 50}])
+    assert "starts on the canvas edge (x=1000) — move it in" in _skipped(report)
+
+
+# --- a label's y is its baseline ----------------------------------------------
+
+
+def test_text_near_the_top_is_noted_as_lowered() -> None:
+    _, report = _apply([{"op": "text", "x": 20, "y": 5, "text": "Title", "size": 40}])
+    assert "y=5 is its text's baseline" in report.notes[0]
+    assert "baseline at y=40" in report.notes[0]
+
+
+def test_text_past_the_right_edge_is_noted() -> None:
+    _, report = _apply(
+        [{"op": "callout", "x": 900, "y": 100, "x2": 10, "y2": 10, "text": "a long label"}]
+    )
+    assert any("past the right edge at 1000" in n for n in report.notes)
+
+
+def test_moving_text_up_into_the_edge_is_noted() -> None:
+    scene, report = _apply([{"op": "text", "x": 20, "y": 200, "text": "a"}])
+    assert report.notes == []
+    _, report = apply_ops(scene, [{"op": "move", "id": "e1", "dy": -195}])
+    assert any("is its text's baseline" in n for n in report.notes)
+
+
+# --- an inner id is not a mark ------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["move", "set", "edit", "delete"])
+def test_an_inner_id_is_named_as_inside_its_component(name: str) -> None:
+    scene, _ = apply_ops(
+        _page(),
+        [
+            {"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5},
+            {"op": "html", "x": 0, "y": 0, "w": 9, "h": 9, "html": '<b id="weight">3</b>'},
+        ],
+    )
+    _, report = apply_ops(scene, [{"op": name, "id": "weight", "dx": 1, "text": "x"}])
+    reason = _skipped(report)
+    assert "'weight' is an id inside e2's html, not a mark" in reason
+    assert "edit" in reason and "on e2 with `find`" in reason

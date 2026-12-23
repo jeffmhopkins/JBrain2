@@ -175,6 +175,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "cast_to_tv",
             "camera_look",
             "camera_move",
+            "camera_events",
             "camera_say",
             "camera_listen",
             "plan",

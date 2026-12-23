@@ -1,6 +1,6 @@
 """Motion detection's API (docs/plans/LAN_CAMERAS_PLAN.md W3b): each camera's detection
-settings, its watch and ignore zones, the motion events and their daily counts, all
-owner-only; and the one route a camera calls itself, its motion webhook.
+settings, its watch and ignore zones, the motion events and their daily counts, and the
+package visits (W3g), all owner-only; and the one route a camera calls itself, its motion webhook.
 
 The webhook is outside the owner's session by necessity (the camera has no cookie), so it
 carries its own credential: a token minted here, shown once, stored only as its sha-256,
@@ -53,6 +53,8 @@ from jbrain.cameras.motion_store import (
     new_token,
     token_matches,
 )
+from jbrain.cameras.package_store import CameraPackage, PackageStore
+from jbrain.cameras.packages import door_view
 from jbrain.cameras.views import CameraViewStore
 from jbrain.db.session import SessionContext
 from jbrain.queue import SYSTEM_CTX
@@ -98,6 +100,11 @@ def _views(request: Request) -> CameraViewStore:
     return cast(CameraViewStore, _state(request, "camera_views"))
 
 
+def _packages(request: Request) -> PackageStore:
+    return cast(PackageStore, _state(request, "camera_packages"))
+
+
+PackagesDep = Annotated[PackageStore, Depends(_packages)]
 SettingsDep = Annotated[MotionSettingsStore, Depends(_settings)]
 ZonesDep = Annotated[ZoneStore, Depends(_zones)]
 EventsDep = Annotated[MotionEventStore, Depends(_events)]
@@ -118,6 +125,31 @@ class SettingsOut(BaseModel):
     # Whether the box's object detector answered its last call (None: not asked yet), so the
     # settings screen can say the "detector" switch has nothing behind it.
     detector_ready: bool | None = None
+    # Whether the box reads the cameras' streams (the camaudio relay is set up): a package
+    # visit's before still comes only from the stream, so without it none is ever checked.
+    stream_ready: bool = False
+    # The camera's follow now (W3h): None on a box that has no follow (no pipeline).
+    follow: FollowOut | None = None
+
+
+class FollowOut(BaseModel):
+    following: bool
+    # How it follows: the setting, or views once its moves proved too slow for smooth.
+    mode: str
+    note: str
+
+
+def _follow(request: Request, camera_id: str, settings: DetectionSettings) -> FollowOut | None:
+    pipeline = getattr(request.app.state, "motion_pipeline", None)
+    follow = pipeline.follow if isinstance(pipeline, MotionPipeline) else None
+    if follow is None:
+        return None
+    now = follow.status(camera_id, settings.follow)
+    return FollowOut(following=now.following, mode=now.mode, note=now.note)
+
+
+def _stream_ready(request: Request) -> bool:
+    return getattr(request.app.state, "camera_audio", None) is not None
 
 
 def _detector_ready(request: Request) -> bool | None:
@@ -213,6 +245,39 @@ class EventsOut(BaseModel):
     items: list[EventOut]
 
 
+class PackageOut(BaseModel):
+    """One visit to a camera's door and what it left (W3g): `state` is visit, pending,
+    running, left, taken, none, skipped or failed; `reason` says why a visit was skipped."""
+
+    id: str
+    camera_id: str
+    camera_name: str
+    view_id: str | None
+    state: str
+    reason: str
+    before_image_id: str | None
+    after_image_id: str | None
+    box: dict[str, float] | None
+    started_at: datetime
+    last_seen_at: datetime
+    checked_at: datetime | None
+    told_at: datetime | None
+    reminded_at: datetime | None
+    closed_at: datetime | None
+    alert_session_id: str | None
+    jerv_said: str
+    created_at: datetime
+
+    @classmethod
+    def of(cls, p: CameraPackage) -> PackageOut:
+        fields = {k: v for k, v in p.__dict__.items() if k != "looked_at"}
+        return cls(**fields)
+
+
+class PackagesOut(BaseModel):
+    items: list[PackageOut]
+
+
 class DayOut(BaseModel):
     day: str
     motion: int
@@ -247,11 +312,14 @@ async def get_settings(
 ) -> SettingsOut:
     ctx = ctx_for(principal)
     camera = await _camera(store, ctx, camera_id)
+    settings = await motion.get(ctx, camera.id)
     return SettingsOut(
         camera_id=camera.id,
-        settings=await motion.get(ctx, camera.id),
+        settings=settings,
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
+        stream_ready=_stream_ready(request),
+        follow=_follow(request, camera.id, settings),
     )
 
 
@@ -263,15 +331,33 @@ async def put_settings(
     principal: PrincipalDep,
     store: SettingsStoreDep,
     motion: SettingsDep,
+    views: ViewsDep,
+    zones: ZonesDep,
 ) -> SettingsOut:
     ctx = ctx_for(principal)
     camera = await _camera(store, ctx, camera_id)
+    rule = body.packages
+    # A door view or area that names nothing of this camera's would leave the rule on with
+    # nothing behind it, so it is refused rather than saved.
+    saved_views = await views.list(ctx, camera.id)
+    if rule.view_id is not None and not any(v.id == rule.view_id for v in saved_views):
+        raise HTTPException(422, "the door view is not one of this camera's saved views")
+    if rule.zone_id is not None:
+        # The door area is read on the door view's own picture: a zone drawn on another view
+        # would mask a place the door view never shows.
+        door = door_view(saved_views, rule)
+        if door is None or not any(
+            z.id == rule.zone_id for z in await zones.list(ctx, camera.id, door.id)
+        ):
+            raise HTTPException(422, "the door area is not one of the door view's zones")
     saved = await motion.put(ctx, camera.id, body)
     return SettingsOut(
         camera_id=camera.id,
         settings=saved,
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
+        stream_ready=_stream_ready(request),
+        follow=_follow(request, camera.id, saved),
     )
 
 
@@ -439,6 +525,29 @@ async def get_event(event_id: str, principal: PrincipalDep, events: EventsDep) -
     if found is None:
         raise HTTPException(404, "no such event")
     return EventOut.of(found)
+
+
+@router.get("/motion/packages")
+async def list_packages(
+    principal: PrincipalDep,
+    packages: PackagesDep,
+    camera_id: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=20, ge=1, le=MAX_PAGE),
+) -> PackagesOut:
+    """The visits to the cameras' doors, newest first."""
+    rows = await packages.list(ctx_for(principal), camera_id=camera_id, limit=limit)
+    return PackagesOut(items=[PackageOut.of(p) for p in rows])
+
+
+@router.get("/motion/packages/{package_id}")
+async def get_package(
+    package_id: str, principal: PrincipalDep, packages: PackagesDep
+) -> PackageOut:
+    """One visit: what a package alert opens."""
+    found = await packages.get(ctx_for(principal), package_id)
+    if found is None:
+        raise HTTPException(404, "no such package visit")
+    return PackageOut.of(found)
 
 
 @router.get("/motion/counts")

@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e✅(built; the first real visit is the test) W3f✅(built; tuning waits for the cameras)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e✅(built; the first real visit is the test) W3f✅(built; tuning waits for the cameras) W3g✅(built; thresholds wait for the cameras) W3h✅(built; the motor pace waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -401,9 +401,7 @@ only, measured below).
   With it off, or with the sidecar unreachable (asked again after a minute), motion counts as
   plain "motion" as before. With it on, a zone that lists "motion" still hears the regions.
   `GET|PUT …/motion/settings` answer `detector_ready` (true, false, or null before the
-  first call) for the settings screen. **Follow-up:** the PWA has no control for the switch
-  yet: it is set only through `PUT …/motion/settings`, so the motion settings
-  screen needs a toggle for it.
+  first call) for the settings screen, whose *Object model* switch (W3g) sets it.
 - **The webhook stays** an optional trigger; with the detector on, its still is checked by the
   model too (the whole picture, since it has no regions).
 
@@ -428,3 +426,168 @@ size is scaled to it, so a non-16:9 substream would be stretched), go2rtc's `?vi
 its RTSP server, how the sensitivity numbers feel on a real scene by day and by IR at night,
 and the measured cost at the camera's real frame rate.
 
+
+### W3g — reviewing motion, packages at the door, and the object model's switch ✅
+
+Three asks from the owner (2026-12-23): a task that "would review all motion in the last
+hour, and verify there is nothing that needs my attention"; "someone coming up to the door
+and dropping off boxes but not knocking"; and the W3f follow-up, a switch for the detector.
+
+- **`camera_events`** (`agent/cameraeventtools.py`, a `.tool` sidecar, `web`-class). Lists
+  the motion events of a window (one camera or all; `minutes`, default 60, or `since` /
+  `until`; an outcome filter: any, alerts, not_dropped, dropped, logged, notify, wake) with
+  each one's time in the owner's zone, zone, classes, outcome, drop reason and jerv's line,
+  fenced as camera data. `show` attaches up to 4 chosen events' stills as images. A camera
+  switched off in the chat (`ChatCameraGate`) is left out, or carded when named. jerv-only, in
+  `NEVER_CREW_TOOLS` and the owner reads like `camera_look`, in the *Cameras* task tool
+  group, and **not** in `CAMERA_ALERT_TOOLS`: a woken jerv judges one event and never reads
+  the history.
+- **A task stays quiet** (`tasks/runner.py` `quiet_answer`). Opt-in: only a task whose own
+  prompt contains the word `QUIET` (in capitals) has its answer read for it. The answer is
+  read after the turn's last tool call (the last tool step's `text_offset`), so a "Let me
+  check…" preamble doesn't hide it. One whose first word is `QUIET`, in capitals, sends no
+  notification or push; the run and its answer are kept in the task's history as always.
+  `TELL:` is the other way to start: the rest of the answer is told, without the word, with
+  links removed (`camera_alerts.without_links`) and capped at 200 characters. Any other
+  answer, and every task that doesn't name `QUIET`, notifies as before. The review is a
+  second layer over the live alerts and can be talked into staying quiet by what it reads.
+- **Packages at the door** (`cameras/packages.py`, `cameras/package_store.py`, the
+  `camera_packages` migration, table `app.camera_packages`, owner-only RLS with jmolt denied).
+  Per camera, off by default, a `PackageRule` in `DetectionSettings.packages`: on, the door
+  view (the watch view, or a saved view a pan/tilt camera turns to), the door area (all
+  watch zones, one zone of the door view, or the whole picture), *gone after* (no person for
+  15 s to 15 min, `PackageRule.gone_after_s` 15-900, default 60 s; the PWA offers 30 s to
+  5 min), *still there after* (never, or 2, 4 or 8 h) and *tell me when it's taken*.
+  - The before still comes only from the box's own stream read (the watcher, through the
+    camaudio relay). A box without the relay, with only the camera's webhook as a trigger,
+    skips every visit as `no_before_still`; the settings answer `stream_ready` and the PWA
+    says so. The rule alone arms the watcher and the detector, so a door area of the whole
+    picture works with no watch zone drawn.
+  - The watcher keeps the last 6 calm frames per camera (one every 5 s, only when the
+    differencer is settled and saw nothing). A person the detector finds at the door view,
+    feet in or within 10 % of the door area and not in an ignore-everything zone, opens or
+    extends a *visit*, keeping the newest calm frame from 1 s to 30 min before as the before
+    still (none if the camera moved within 8 s of it, or the frame is from before the
+    camera's previous visit ended). A camera parked on a door view that
+    is not its watch view has no zones to alert there; the detector still looks so a person
+    counts toward the visit.
+  - Every 5 s, an open visit whose person has been gone for *gone after* is checked: the
+    camera must be at the door view and not moving. One turned away (`off_door_view`) or
+    swinging (`camera_moving`) is asked again each tick until 30 min from the visit's start,
+    then **skipped** with that reason; `no_door_view` and `unreachable` skip at once, and a
+    visit with no before still is skipped `no_before_still`. While a visit is open at a door
+    view that is not the watch view, the way back to the watch view waits. A fresh still is
+    taken, and if a person is still in it the visit goes on. The after still is
+    compared with the before by frame difference over the door area (brightness shift
+    removed by the whole picture's median): under 0.5 % changed is *nothing left*, and over
+    45 % (a light, the IR switch) still goes to jerv, flagged `scene_changed`. A visit still
+    open after 30 min is skipped as `person_stayed`.
+  - Something new is a *pending* row; the alert runner (`agent/camera_alerts.py`) claims it
+    like a motion wake, fenced, with the before and after stills attached and the same closed
+    `CAMERA_ALERT_TOOLS`. jerv answers `PACKAGE` or `NONE`; only `PACKAGE` sends the one line
+    **"Package left at Front door"** (kind `camera_package`, a tap opens the visit page with
+    the after still, the new area boxed, and the before still). A pending check unclaimed in
+    3 h (`package_store.CHECK_EXPIRES_S`) is failed and told as the box's own **"Something
+    was left at Front door, not checked"**, with no model text; a running one whose turn is
+    lost is failed and never told.
+  - Follow-ups for a day, one look every 10 min, over the new thing's box: the door like the
+    after still is *still there* (the *still there after* line once, when due); like the
+    before still, *taken* (told only with the switch on); like neither, nothing is said.
+  - The stills of open and recent visits are spared by camera retention; closed visits
+    older than the retention window are deleted with their events.
+  - `GET /cameras/motion/packages` and `…/packages/{id}` (owner only) serve the rows; a
+    settings save checks the door view and zone belong to the camera.
+- **The PWA** (`CameraMotion.tsx`, the detection page): *What sees it* with the *Object
+  model* switch and its state (`detector_ready`), and *Packages at the door* with the switch,
+  the pick-one rows (`PickOne`) and the taken switch; the package visit page a tap opens.
+
+Unverified until the cameras arrive (W2): the 0.5 % and 45 % thresholds on a real porch by
+day and by IR, whether YOLOX-nano finds a courier at the door's distance, how exactly a
+pan/tilt camera returns to a saved door view (the before and after must line up), and the
+before still's timing at the real frame rate. The phone notification carries no image: the
+still is one tap away. **Follow-up:** the PWA has no list of package visits, so a visit that
+was skipped or found nothing is seen only through the API.
+
+### W3h — follow and go home, and the zone editor's sounds ✅
+
+The owner, 2026-12-23: "since it's a PTZ, could we have a default position that it's looking
+at, and then when it has motion it follows it? ... as the Amazon guy goes to deliver, it tracks
+it to the front door. And then after it times out or whatever it goes back to the home
+position."
+
+- **The setting** is `DetectionSettings.follow`, a `FollowRule` (JSON, no column), off by
+  default: the classes to follow (person, vehicle, animal; person by default), the mode
+  (`smooth` or `views`), `max_follow_s` (90, at most 180, the Detection page's longest pick), `return_after_s` (10 s out of sight), and the
+  motor numbers, all guesses until W2: `move_every_s` (2 s), `settle_s` (1.5 s),
+  `slow_move_s` (4 s), `dead_zone_pct` (15 % of the picture each way from the middle) and the
+  share of each axis's travel one picture spans (`fov_pan_pct` 25, `fov_tilt_pct` 30).
+- **Starting** (`cameras/follow.py`, `CameraFollow.spotted`): the pipeline hands each
+  detection it makes at the watch view (also on a camera with no watch zone: the rule alone
+  arms the watcher and the detector, as the package rule does) to the follow, and a followed
+  class there starts one. Not while one runs, and not for 30 s after one ended (a full
+  `max_follow_s` after one that timed out, so someone standing at the door isn't followed
+  over and over).
+- **Tracking** (`Tracker`, pure): the box nearest where the last one was (else the biggest),
+  its centre's offset from the middle. *Smooth* is a `goto` (`aim.py`, so the percent mapping
+  and the clamp are the shared ones) by 80 % of the offset times the field of view, each axis
+  only past the dead zone. *Views* jumps to the saved view nearest where the box would be
+  centred, only if it is 5 % of travel nearer than the view the camera sits at. A move waits
+  `move_every_s` since the last.
+- **Its own movement is not motion.** While a camera follows, and for `settle_s` after each of
+  its moves (the way home too), the watcher hands its frames to the follow instead of the
+  differencer, resets the background and keeps no calm frame. The follow reads the newest
+  frame once the settle is over, or a still when the stream has none. The pipeline treats a
+  following camera as off its watch view, so the zones are paused and a webhook trigger drops
+  as `off_watch_view` (or `camera_moving` just after a turn), but not for what the
+  microphone heard (`heard`): a knock or the doorbell during a follow skips both and still
+  goes through the zones. A watch zone's `min_dwell_s` is not met while it follows (the
+  pipeline never sees the person again until the camera is home), a trade-off the runbook
+  states. The box's way back
+  (`return_to_watch`) leaves a following camera alone.
+- **The package watch while it follows**: each look's detections also go to
+  `PackageWatch.looked` (the same door-view check, door area and `sighted` the pipeline's
+  `_door_seen` uses), since the pipeline doesn't run while a camera follows: a driver first
+  seen out by the street and followed to the door view still opens a visit.
+- **Yielding**: the PWA's move route and `camera_move` call `yield_now` as their move goes out,
+  through `aim(on_send=…)`, so only once `aim` has found the request good (the tool through
+  `build_camera_handlers(on_aim=…)`); it ends the follow at once with no way back. The
+  activity log is read before every follow move and before the way back as a backstop (a
+  move by anyone but `follow` or `motion` since it began ends it the same way). It starts
+  only from the watch view: the follow reads the position first and rests if it is elsewhere.
+- **Failing safe**: a follow that raises anything but a cancel (the yield), a `CameraError`
+  included, rests and tries once, on a
+  fresh connection, to put the camera on its watch view (logged as `follow` `return`); the
+  box's `return_to_watch` sends home at once, whatever `return_after_s` says, a camera whose
+  last move (ok or not) was the follow's and not at the watch view. `CameraFollow.stop()` at shutdown
+  ends each follow and sends its camera home within `STOP_HOME_S` (5 s).
+- **Going back**: lost for `return_after_s`, or `max_follow_s` up: to the watch view, or, with
+  a package visit open (`PackageWatch.open_view`), to that visit's door view, where
+  `return_to_watch` already waits while the visit is open there. `PackageWatch._last_move`
+  skips the follow's round trip (`follow_start`, `follow`, `return`), paging the log past a
+  long one, since a follow starts at
+  the watch view, keeps no calm frame and lands back where it began, so a visit opening right
+  after still gets the before still from before the follow; a follow ended at a door view
+  (`door`) counts as a real move.
+- **A slow camera**: `ThinginoCamera.last_move_s` times each move from its command to
+  `settle()` seeing the motors stop. Two smooth moves in a row slower than `slow_move_s` switch
+  that camera to views for the rest of the box's run; the settings answer's `follow` (`following`,
+  `mode`, `note`) says so, and the Detection page shows it.
+- **The log**: the `camera_follow` migration lets `camera_activity.actor` say `follow`; the
+  start is a `move` row `follow_start` (no motion), each turn `follow`, the way back `return`
+  or `door`, with why in `detail`. Activity shows them as the owner's (*Started following with
+  Porch*, *Followed with Porch to pan 57 · tilt 50*, the way back as a move to the view).
+- **The PWA**: the Detection page's *Follow* section (the switch with a line saying what it
+  does or why not, then *Follow* chips, *How it moves*, *Follow for at most*, *Back home*, *Turn
+  at most once every*, each a `PickOne` bar). The zone rules sheet offers *Knock*, *Doorbell*
+  and *Speech* on a watch zone only (an ignore zone refuses a sound), says a sound alerts at once,
+  and has *Answer at the door* (`WatchRule.answer`), whose line says it does nothing while the
+  camera's door is set to just alert.
+
+Unverified until the cameras arrive (W2): the Pan v3's real step speed (known only
+second-hand, about 350 ms a step), so the pace, the settle and the slow limit; the field of
+view numbers, so whether a smooth move centres or over- or undershoots; which way is up
+(`PAN_RIGHT`, `TILT_UP`); and whether YOLOX-nano keeps a courier at the door's distance from
+frame to frame. **Not done:** a move already on its way when the owner aims the camera still
+lands (the yield stops the next one), the follow does not open or extend a package visit
+while it is away from the door view, and following state is in memory (a restart mid-follow
+leaves the camera where it was until the box's way back brings it home).

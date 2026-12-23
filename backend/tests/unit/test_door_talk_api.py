@@ -225,10 +225,11 @@ async def test_the_door_says_what_is_waiting_and_the_owner_can_leave_it() -> Non
 
     talks._wait = wait
     state = await api.door_state(CAM_ID, req, OWNER)
-    assert (state.waiting, state.talk_id) == (False, None)
+    assert (state.waiting, state.answers_in_s, state.talk_id) == (False, None, None)
     camera = await api._camera(req, CTX, CAM_ID)
     assert talks.answer_later(CTX, camera, event_id=EVENT, started_by="motion", wait_s=20)
-    assert (await api.door_state(CAM_ID, req, OWNER)).waiting
+    state = await api.door_state(CAM_ID, req, OWNER)
+    assert state.waiting and state.answers_in_s is not None and 0 < state.answers_in_s <= 20
     await api.hold_answer(CAM_ID, req, OWNER)
     assert not (await api.door_state(CAM_ID, req, OWNER)).waiting
     talk = await api.start_talk(CAM_ID, api.StartIn(), req, OWNER)

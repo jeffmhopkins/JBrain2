@@ -11,6 +11,7 @@ raises is recorded as an `error` run, never propagated to the scheduler tick.
 
 import asyncio
 import contextlib
+import re
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ import structlog
 
 from jbrain import model_calls
 from jbrain.agent.agents import AgentProfile, agent_for
+from jbrain.agent.camera_alerts import MAX_LINE_CHARS, without_links
 from jbrain.agent.chat_message_pass import AskBackPass
 from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
@@ -307,6 +309,42 @@ class LoopTurnExecutor:
         )
 
 
+# The task's own prompt opts into the QUIET/TELL convention by naming it: the word, in capitals.
+_OPTS_IN = re.compile(r"\bQUIET\b")
+# The answer's leading word, through any bold or code marks a model puts round it.
+_LEAD = re.compile(r"[`*_\s]*(QUIET|TELL)\b[`*_]*\s*(:?)")
+
+
+def answer_tail(text: str, tools: Sequence[dict[str, Any]]) -> str:
+    """The answer after the turn's last tool call: what the model said once it had looked,
+    without the "Let me check…" written before it. The whole answer for a turn with no
+    tools, or one whose tail is blank."""
+    offsets = [int(t.get("text_offset") or 0) for t in tools]
+    tail = text[min(max(offsets), len(text)) :] if offsets else text
+    return tail if tail.strip() else text
+
+
+def quiet_answer(text: str, *, prompt: str) -> tuple[bool, str | None]:
+    """Whether a run asked to stay quiet, and the line to tell (None: the summary, as any run
+    is told). Opt-in: only a task
+    whose own prompt names `QUIET` (the hourly camera review's says "answer with just QUIET")
+    has its answer read for it, so a morning brief that opens "QUIET day on the markets"
+    still tells. Then an answer (`answer_tail`) whose first word is `QUIET`, in capitals,
+    sends nothing, and one opening `TELL:` is told as the rest, with no links and capped: it
+    was written after reading camera pictures anyone can stand in."""
+    if not _OPTS_IN.search(prompt):
+        return False, None
+    lead = _LEAD.match(text)
+    if lead is None:
+        return False, None
+    if lead[1] == "QUIET":
+        return True, ""
+    if not lead[2]:
+        return False, None
+    lines = (ln.strip().strip("`*").strip() for ln in text[lead.end() :].splitlines())
+    return False, without_links(" ".join(ln for ln in lines if ln))[:MAX_LINE_CHARS]
+
+
 class _Stopped(Exception):
     """A Stop ended the turn; caught in `TaskRunner.run`, never raised past it."""
 
@@ -510,7 +548,7 @@ class TaskRunner:
         recorder = self._runlog.bound(owner_ctx, run_id)
 
         status = "error"
-        summary = ""
+        summary = tail = ""
         error: str | None = None
         steps = 0
         cost = 0
@@ -558,6 +596,7 @@ class TaskRunner:
             result = executed.result
             status, summary, steps, cost = "done", result.text, result.steps, result.cost_tokens
             stop_reason = result.stop_reason
+            tail = answer_tail(result.text, executed.tools)
             if executed.context_window and executed.context_used:
                 with contextlib.suppress(Exception):
                     # Seed the meter for the session this task created, so reopening it shows the
@@ -627,11 +666,16 @@ class TaskRunner:
         with contextlib.suppress(Exception):
             await self._sessions.touch(owner_ctx, session.id)
 
+        # A finished run that answered QUIET asked for no notification at all.
+        quiet, line = quiet_answer(tail, prompt=task.prompt) if status == "done" else (False, None)
+        told = summary if line is None else line
+        notify = task.notify_push and not quiet
+
         # Self-hosted delivery: publish a task-ready notification to the owner's connected
         # devices (the native app's SSE stream renders it locally). Content-carrying — it's
         # the owner's own server and device — and best-effort, never breaking the run.
-        if task.notify_push:
-            summary_line = summary[:_SUMMARY_LEN].strip() if status == "done" else (error or "")
+        if notify:
+            summary_line = told[:_SUMMARY_LEN].strip() if status == "done" else (error or "")
             notify_owner(
                 self._notify,
                 Notification(

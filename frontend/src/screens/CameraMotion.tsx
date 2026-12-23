@@ -12,14 +12,20 @@ import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } 
 import {
   ApiError,
   type CameraStatus,
+  type CameraView,
   type CameraZone,
   type CameraZones,
   type CastTv,
   type DetectionSettings,
+  type FollowClass,
+  type FollowRule,
+  type FollowStatus,
   type IgnoreRule,
   type MotionEvent,
   type MotionWebhookToken,
   type ObjectClass,
+  type PackageRule,
+  type PackageVisit,
   type WatchRule,
   type ZoneKind,
   api,
@@ -33,7 +39,13 @@ import {
   CLASSES,
   CLASS_LABEL,
   CLASS_PLURAL,
+  DEFAULT_FOLLOW,
   DWELL_CHOICES,
+  FOLLOW_CLASSES,
+  FOLLOW_FOR_CHOICES,
+  FOLLOW_LOST_CHOICES,
+  FOLLOW_PACE_CHOICES,
+  GONE_CHOICES,
   MAX_ZONE_NAME,
   MAX_ZONE_POINTS,
   type Pt,
@@ -41,18 +53,23 @@ import {
   REPEAT_CHOICES,
   RETENTION_CHOICES,
   RETURN_CHOICES,
+  SOUND_CLASSES,
+  STILL_OUT_CHOICES,
   type TodayCounts,
   boxFrom,
   boxLabel,
   classLabel,
   closesAt,
+  detectorLine,
   dropReasons,
   dropSummary,
   eventTitle,
+  followLine,
   footOf,
   hasArea,
   lookingFor,
   outcomeTag,
+  packageState,
   pctOf,
   seconds,
   svgPoints,
@@ -92,7 +109,7 @@ function errorText(e: unknown): string {
 }
 
 /** A page inside the Cameras screen: its own header, and back closes it first. */
-function Page({
+export function Page({
   title,
   onBack,
   action,
@@ -118,7 +135,7 @@ function Page({
   );
 }
 
-function Switch({
+export function Switch({
   on,
   label,
   disabled,
@@ -174,18 +191,20 @@ function Choices<T extends string | number | null>({
   );
 }
 
-function ClassChips({
+function ClassChips<C extends ObjectClass>({
   picked,
   onToggle,
   label,
+  options = CLASSES as readonly C[],
 }: {
-  picked: readonly ObjectClass[];
-  onToggle: (c: ObjectClass) => void;
+  picked: readonly C[];
+  onToggle: (c: C) => void;
   label: string;
+  options?: readonly C[];
 }) {
   return (
     <fieldset className="cam-chips wrap mo-fieldset" aria-label={label}>
-      {CLASSES.map((c) => {
+      {options.map((c) => {
         const on = picked.includes(c);
         return (
           <button
@@ -301,6 +320,11 @@ export function DetectionPage({
 }) {
   const [settings, setSettings] = useState<DetectionSettings | null>(null);
   const [hasHook, setHasHook] = useState(false);
+  const [detectorReady, setDetectorReady] = useState<boolean | null>(null);
+  const [streamReady, setStreamReady] = useState<boolean | undefined>(undefined);
+  const [follow, setFollow] = useState<FollowStatus | null | undefined>(undefined);
+  const [views, setViews] = useState<CameraView[]>([]);
+  const [doorZones, setDoorZones] = useState<CameraZone[]>([]);
   const [zones, setZones] = useState<CameraZone[] | null>(null);
   const [today, setToday] = useState<TodayCounts | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -335,8 +359,15 @@ export function DetectionPage({
         show(out.settings);
         saved.current = out.settings;
         setHasHook(out.has_webhook);
+        setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
+        setFollow(out.follow);
       })
       .catch((e) => live && setLoadError(errorText(e)));
+    api
+      .cameraViews(id)
+      .then((v) => live && setViews(v))
+      .catch(() => {});
     api
       .cameraZones(id)
       .then((z) => live && setZones(z.zones))
@@ -369,6 +400,9 @@ export function DetectionPage({
       if (n === saveSeq.current) {
         show(out.settings);
         onSettings(out.settings);
+        setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
+        setFollow(out.follow);
       }
       return true;
     } catch (e) {
@@ -388,6 +422,32 @@ export function DetectionPage({
     const now = shown.current;
     if (now) void save({ ...now, ...(typeof p === "function" ? p(now) : p) });
   }
+
+  function patchPackages(p: Partial<PackageRule>) {
+    if (shown.current) patch({ packages: { ...shown.current.packages, ...p } });
+  }
+
+  function patchFollow(p: Partial<FollowRule>) {
+    if (shown.current) patch({ follow: { ...(shown.current.follow ?? DEFAULT_FOLLOW), ...p } });
+  }
+
+  // The door area is drawn on the door view: the watch view's zones are already here, and
+  // another view's are read when it is picked.
+  const doorViewId = settings?.packages.view_id ?? null;
+  useEffect(() => {
+    let live = true;
+    if (doorViewId === null) {
+      setDoorZones([]);
+      return;
+    }
+    api
+      .cameraZones(id, doorViewId)
+      .then((z) => live && setDoorZones(z.zones))
+      .catch(() => live && setDoorZones([]));
+    return () => {
+      live = false;
+    };
+  }, [id, doorViewId]);
 
   // The slider saves once it settles, not on every step of a drag, and then only its own
   // value on top of whatever is shown by then: other changes may have landed meanwhile.
@@ -463,6 +523,9 @@ export function DetectionPage({
   }
 
   const s = settings;
+  const areaZones = (doorViewId === null ? (zones ?? []) : doorZones).filter(
+    (z) => z.kind === "watch" || z.id === s?.packages.zone_id,
+  );
   const looking = lookingFor(zones ?? []);
   const hears = whoHears(zones ?? []);
   return (
@@ -557,6 +620,146 @@ export function DetectionPage({
             </span>
             <ChevronRightIcon size={18} />
           </button>
+
+          <h3 className="cam-sec">What sees it</h3>
+          <section className="cam-card mo-list">
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Object model</span>
+                <span
+                  className={`mo-row-s${s.detector && detectorReady === false ? " cam-warn" : ""}`}
+                >
+                  {detectorLine(s.detector, detectorReady)}
+                </span>
+              </span>
+              <Switch
+                on={s.detector}
+                label="Object model"
+                onChange={(on) => patch({ detector: on })}
+              />
+            </div>
+          </section>
+
+          <FollowSection
+            rule={s.follow ?? DEFAULT_FOLLOW}
+            status={follow}
+            detector={s.detector}
+            savedViews={views.length}
+            onPatch={patchFollow}
+          />
+
+          <h3 className="cam-sec">Packages at the door</h3>
+          <section className="cam-card mo-list">
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Package alerts</span>
+                <span className="mo-row-s">
+                  Someone leaves something and goes: jerv checks the stills from before and after,
+                  and you get one line, <em>Package left at {camera.name}</em>.
+                </span>
+              </span>
+              <Switch
+                on={s.packages.enabled}
+                label="Package alerts"
+                onChange={(on) => patchPackages({ enabled: on })}
+              />
+            </div>
+            {s.packages.enabled && (
+              <>
+                {!s.detector && (
+                  <div className="mo-row mo-note-row">
+                    <span className="mo-row-s cam-warn">
+                      Needs the object model on: it is how the box knows someone came and went.
+                    </span>
+                  </div>
+                )}
+                {streamReady === false && (
+                  <div className="mo-row mo-note-row">
+                    <span className="mo-row-s cam-warn">
+                      Needs the box to read the camera&apos;s stream (the camaudio relay), which
+                      this box doesn&apos;t have: the still from before a visit comes only from it,
+                      so no visit is checked. The camera&apos;s own alarm can&apos;t stand in.
+                    </span>
+                  </div>
+                )}
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">
+                    Door view{" "}
+                    <span className="mo-row-s">
+                      a pan/tilt camera checks only here, and while a visit is open there it waits
+                      there instead of going back to the watch view
+                    </span>
+                  </span>
+                  <Choices
+                    label="Door view"
+                    value={s.packages.view_id}
+                    options={[null, ...views.filter((v) => !v.is_watch).map((v) => v.id)]}
+                    word={(v) =>
+                      v === null
+                        ? `Watch view${camera.watch_view ? ` (${camera.watch_view})` : ""}`
+                        : (views.find((x) => x.id === v)?.name ?? "Gone")
+                    }
+                    onPick={(v) => patchPackages({ view_id: v, zone_id: null })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">Door area</span>
+                  <Choices
+                    label="Door area"
+                    value={s.packages.zone_id}
+                    options={[null, ...areaZones.map((z) => z.id)]}
+                    word={(v) =>
+                      v === null
+                        ? areaZones.length
+                          ? "All watch zones"
+                          : "The whole picture"
+                        : (areaZones.find((z) => z.id === v)?.name ?? "Gone")
+                    }
+                    onPick={(v) => patchPackages({ zone_id: v })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">
+                    Gone after <span className="mo-row-s">nobody seen at the door for</span>
+                  </span>
+                  <Choices
+                    label="Gone after"
+                    value={s.packages.gone_after_s}
+                    options={withValue(GONE_CHOICES, s.packages.gone_after_s)}
+                    word={seconds}
+                    onPick={(v) => patchPackages({ gone_after_s: v })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">Still there after</span>
+                  <Choices
+                    label="Still there after"
+                    value={s.packages.still_out_after_h}
+                    options={
+                      STILL_OUT_CHOICES.includes(
+                        s.packages.still_out_after_h as (typeof STILL_OUT_CHOICES)[number],
+                      )
+                        ? [...STILL_OUT_CHOICES]
+                        : [...STILL_OUT_CHOICES, s.packages.still_out_after_h]
+                    }
+                    word={(v) => (v === null ? "Don't tell" : `${v} h`)}
+                    onPick={(v) => patchPackages({ still_out_after_h: v })}
+                  />
+                </div>
+                <div className="mo-row">
+                  <span className="cam-grow">
+                    <span className="mo-row-t">Tell me when it's taken</span>
+                    <span className="mo-row-s">checked every 10 minutes for a day</span>
+                  </span>
+                  <Switch
+                    on={s.packages.tell_taken}
+                    label="Tell me when it's taken"
+                    onChange={(on) => patchPackages({ tell_taken: on })}
+                  />
+                </div>
+              </>
+            )}
+          </section>
 
           <h3 className="cam-sec">Quiet hours</h3>
           <section className="cam-card mo-list">
@@ -777,6 +980,121 @@ export function DetectionPage({
         </>
       )}
     </Page>
+  );
+}
+
+/** A pan/tilt camera following what it sees from its watch view, then going back
+ *  (LAN_CAMERAS_PLAN.md W3h). The motor pace and the field of view stay the box's defaults
+ *  until the cameras are measured; only what the owner would choose is here. */
+function FollowSection({
+  rule,
+  status,
+  detector,
+  savedViews,
+  onPatch,
+}: {
+  rule: FollowRule;
+  status: FollowStatus | null | undefined;
+  detector: boolean;
+  savedViews: number;
+  onPatch: (p: Partial<FollowRule>) => void;
+}) {
+  const slowed = status?.mode === "views" && rule.mode === "smooth";
+  return (
+    <>
+      <h3 className="cam-sec">Follow</h3>
+      <section className="cam-card mo-list">
+        <div className="mo-row">
+          <span className="cam-grow">
+            <span className="mo-row-t">Follow what it sees</span>
+            <span className={`mo-row-s${rule.enabled && (!detector || slowed) ? " cam-warn" : ""}`}>
+              {followLine(rule, status, detector)}
+            </span>
+          </span>
+          <Switch
+            on={rule.enabled}
+            label="Follow what it sees"
+            onChange={(on) => onPatch({ enabled: on })}
+          />
+        </div>
+        {rule.enabled && (
+          <>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">Follow</span>
+              <ClassChips<FollowClass>
+                label="Follow"
+                options={FOLLOW_CLASSES}
+                picked={rule.classes}
+                onToggle={(c) => {
+                  const next = toggled(rule.classes, c);
+                  if (next.length) onPatch({ classes: next });
+                }}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                How it moves{" "}
+                <span className="mo-row-s">
+                  {rule.mode === "views"
+                    ? savedViews >= 2
+                      ? "jumps to the saved view nearest them"
+                      : "needs a saved view or two besides the watch view"
+                    : "small turns keep them in the middle"}
+                </span>
+              </span>
+              <Choices
+                label="How it moves"
+                value={rule.mode}
+                options={["smooth", "views"] as const}
+                word={(m) => (m === "smooth" ? "Smoothly" : "By saved views")}
+                onPick={(m) => onPatch({ mode: m })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">Follow for at most</span>
+              <Choices
+                label="Follow for at most"
+                value={rule.max_follow_s}
+                options={withValue(FOLLOW_FOR_CHOICES, rule.max_follow_s)}
+                word={seconds}
+                onPick={(v) => onPatch({ max_follow_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                Back home <span className="mo-row-s">once they're out of sight for</span>
+              </span>
+              <Choices
+                label="Back home after"
+                value={rule.return_after_s}
+                options={withValue(FOLLOW_LOST_CHOICES, rule.return_after_s)}
+                word={seconds}
+                onPick={(v) => onPatch({ return_after_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                Turn at most <span className="mo-row-s">once every</span>
+              </span>
+              <Choices
+                label="Turn at most once every"
+                value={rule.move_every_s}
+                options={withValue(FOLLOW_PACE_CHOICES, rule.move_every_s)}
+                word={(v) => `${v} s`}
+                onPick={(v) => onPatch({ move_every_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-note-row">
+              <span className="mo-row-s">
+                Starts only from the watch view. While it follows, the watch view&apos;s zones are
+                paused; you or jerv aiming it stops it, and with a package visit open it ends at the
+                door view.
+              </span>
+            </div>
+          </>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -1403,6 +1721,21 @@ export function ZoneRulesSheet({
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Whether the camera's door answering is on: the zone's Answer switch does nothing without.
+  const [answerDoor, setAnswerDoor] = useState<boolean | null>(null);
+  const isWatch = watch !== null;
+  useEffect(() => {
+    if (!isWatch) return;
+    let live = true;
+    api
+      .motionSettings(camera.id)
+      .then((out) => live && setAnswerDoor(!!out.settings.answer_door))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [camera.id, isWatch]);
+  const sounds = rule.classes.filter((c) => SOUND_CLASSES.includes(c));
 
   async function save() {
     setBusy(true);
@@ -1449,9 +1782,16 @@ export function ZoneRulesSheet({
             <span className="cam-label">Alert on</span>
             <ClassChips
               label="Alert on"
+              options={[...CLASSES, ...SOUND_CLASSES]}
               picked={rule.classes}
               onToggle={(c) => setRule({ ...rule, classes: toggled(rule.classes, c) })}
             />
+            {sounds.length > 0 && (
+              <p className="mo-help">
+                {sounds.map(classLabel).join(", ")}: heard by the camera&apos;s microphone, so it
+                alerts at once, with no wait and no sureness check.
+              </p>
+            )}
             <span className="cam-label">Only if it stays</span>
             <Choices
               label="Only if it stays"
@@ -1517,6 +1857,23 @@ export function ZoneRulesSheet({
                 ? `No jerv, just “Person at ${name || zone.name}”`
                 : ACTIONS.find((a) => a.action === rule.action)?.sub}
             </p>
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Answer at the door</span>
+                <span
+                  className={`mo-row-s${rule.answer && answerDoor === false ? " cam-warn" : ""}`}
+                >
+                  {answerDoor === false
+                    ? "Does nothing yet: this camera's door is set to Just alert me (its door page, At the door)"
+                    : "jerv talks to whoever it is, after the camera's wait if you haven't picked"}
+                </span>
+              </span>
+              <Switch
+                on={!!rule.answer}
+                label="Answer at the door"
+                onChange={(on) => setRule({ ...rule, answer: on })}
+              />
+            </div>
           </>
         ) : (
           <>
@@ -1893,6 +2250,140 @@ export function EventPage({
             onZones(event.camera_id);
           }}
         />
+      )}
+    </Page>
+  );
+}
+
+/** A package visit (what a package alert opens): the after still with what changed boxed,
+ *  the before beside it, what came of it, and jerv's words. */
+export function PackagePage({
+  packageId,
+  onBack,
+  onOpenSession,
+  onAim,
+}: {
+  packageId: string;
+  onBack: () => void;
+  onOpenSession: (sessionId: string) => void;
+  onAim: (cameraId: string) => void;
+}) {
+  const [visit, setVisit] = useState<PackageVisit | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+  const [frame, onStill] = useStillShape();
+
+  useEffect(() => {
+    let live = true;
+    setVisit(null);
+    setProblem(null);
+    api
+      .packageVisit(packageId)
+      .then((v) => live && setVisit(v))
+      .catch((e) => {
+        if (!live) return;
+        setProblem(
+          e instanceof ApiError && e.status === 404
+            ? "That visit is gone: visits are kept as long as the camera's events."
+            : errorText(e),
+        );
+      });
+    return () => {
+      live = false;
+    };
+  }, [packageId]);
+
+  const title = visit ? `${visit.camera_name} · ${clock(visit.started_at)}` : "Package";
+  const after = visit?.after_image_id ?? null;
+  const before = visit?.before_image_id ?? null;
+  const said = visit?.jerv_said.replace(/^(PACKAGE|NONE):\s*/, "").trim() ?? "";
+  return (
+    <Page title={title} onBack={onBack}>
+      {problem ? (
+        <div className="cam-banner bad">
+          <div className="cam-banner-t">Couldn't open that visit</div>
+          <p>{problem}</p>
+        </div>
+      ) : !visit ? (
+        <p className="cam-empty">Loading…</p>
+      ) : (
+        <>
+          <div className="cam-pic mo-event-pic" style={after && !broken.after ? frame : undefined}>
+            {after && !broken.after ? (
+              <img
+                src={generatedImageUrl(after)}
+                alt={`${visit.camera_name} after the visit`}
+                onLoad={onStill}
+                onError={() => setBroken((b) => ({ ...b, after: true }))}
+              />
+            ) : (
+              <div className="cam-pic-empty">
+                <EyeOffIcon size={28} />
+                <span>{after ? "The still is gone" : "No after still yet"}</span>
+              </div>
+            )}
+            {visit.box && after && !broken.after && (
+              <span
+                className="mo-box"
+                style={{
+                  left: `${visit.box.x}%`,
+                  top: `${visit.box.y}%`,
+                  width: `${visit.box.w}%`,
+                  height: `${visit.box.h}%`,
+                }}
+              >
+                <b>New</b>
+              </span>
+            )}
+            <span className="cam-badge bl">After</span>
+            {visit.checked_at && (
+              <span className="cam-badge tr cam-mono">{clock(visit.checked_at)}</span>
+            )}
+          </div>
+          {before && !broken.before && (
+            <div className="mo-before">
+              <img
+                src={generatedImageThumbUrl(before)}
+                alt={`${visit.camera_name} before the visit`}
+                onError={() => setBroken((b) => ({ ...b, before: true }))}
+              />
+              <span className="mo-row-s">Before · {clock(visit.started_at)}</span>
+            </div>
+          )}
+          <div className="cam-chips wrap mo-event-tags">
+            <span className={`mo-tag ${visit.state === "left" ? "amber" : "gray"}`}>
+              {packageState(visit)}
+            </span>
+            <span className="cam-faint">{dayLabel(visit.started_at)}</span>
+          </div>
+          {said && (
+            <section className="cam-card mo-pad mo-said">
+              <span className="mo-said-h">
+                <BotIcon size={14} /> jerv looked
+              </span>
+              <p>{said}</p>
+            </section>
+          )}
+          <div className="mo-actions">
+            <button type="button" className="cam-btn pri" onClick={() => onAim(visit.camera_id)}>
+              <MoveIcon size={18} />
+              Look now
+            </button>
+            {visit.alert_session_id && (
+              <button
+                type="button"
+                className="cam-btn"
+                onClick={() => onOpenSession(visit.alert_session_id as string)}
+              >
+                <MessageIcon size={18} />
+                Ask jerv
+              </button>
+            )}
+            <button type="button" className="cam-btn" onClick={onBack}>
+              Dismiss
+            </button>
+          </div>
+        </>
       )}
     </Page>
   );

@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 22
+version: 23
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -86,16 +86,19 @@ CustomEase), Physics2DPlugin, TextPlugin, ScrambleTextPlugin (then `gsap.registe
 `vendor/d3.min.js`; and `vendor/jb-fx.js` (`JBFX`): pure functions of t that follow the track
 when there is one. Use JBFX for everything below; never redefine lerp, ease or noise or draw
 a scope or bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
-`JBFX.drawLoop(tl, (t) => ...)` on `JBFX.canvas(el)`. Filter and move helpers on one element
-stack (grade first); tween your own filter on a wrapper. Helpers reading `duration` also take
-`dur`. `slides` shows and hides its shots itself, so never animate their visibility;
+`JBFX.drawLoop(tl, (t) => ...)` on `JBFX.canvas(el)` (`glow(ctx, t, (ctx) => ..., {...})`); a
+`colors` option takes one colour or a list. Filter and move helpers on one element
+stack (grade first); tween your own filter on a wrapper. A `duration` option also takes `dur`,
+and countUp, scramble, focusPull and letterbox take either; a title's, lower third's,
+kinetic line's or montage's `dur` is its time on screen, never `duration`.
+`slides` shows and hides its shots itself, so never animate their visibility;
 `captions` clear a `letterbox` bar.
 - scenes: `cutTimes(n, {on: "bar"|"beat"})`; `slides(tl, shots, {transition, duration,
   cuts})`, shots as elements, {el, start, dur, transition}, or `<div id="shots"
   data-shots="p1.png p2.png">` filled one full-frame shot per picture, then
   `slides(tl, "#shots", {cuts: [{start, dur, transition}]})`; each drifts. Transitions
   crossfade, push, wipe, zoom, flash, dip (`dipColor`), morph, whip, glitch, dissolve, iris,
-  or a list; or a WebGL cut "gl:<Name>" (drawn from shot pictures, so keep text outside
+  cut (hard), or a list (an unknown name is a crossfade); or a WebGL cut "gl:<Name>" (drawn from shot pictures, so keep text outside
   shots; `params` tunes it, colours "#ff8800" or [1,0.5,0]; ms per 1080p frame, keep slow
   ones rare): CrossWarp 40, Morph 54, LiquidFill 58, InkBleed 211, LuminanceMelt 57,
   WaterDrop 52, Ripple 40, HeatHaze 111, Refraction 259, Swirl 360, BurnThrough 54

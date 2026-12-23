@@ -242,8 +242,9 @@ def build_canvas_handlers(
         )
         return None
 
-    async def _background_bytes(ctx: ToolContext, scene: Scene) -> bytes | None | str:
-        """The photo under a photo-backed canvas, None for a sketch, or an error."""
+    async def _background_bytes(ctx: ToolContext, scene: Scene) -> tuple[bytes, str] | None | str:
+        """The photo under a photo-backed canvas with its blob sha, None for a sketch, or
+        an error. Resolved on every render, so each one is read under this chat's RLS."""
         ref = scene.background.ref
         if scene.kind != "photo" or not ref:
             return None
@@ -260,9 +261,7 @@ def build_canvas_handlers(
             maker=maker,
             reach=crew_reach(ctx),
         )
-        if isinstance(resolved, str):
-            return resolved
-        return resolved[0]
+        return resolved
 
     async def _inline_blocks(ctx: ToolContext, scene: Scene) -> tuple[Scene, list[str]]:
         """The scene with each html block's `jbrain-image:<id>` swapped for the picture's
@@ -310,9 +309,10 @@ def build_canvas_handlers(
         background = await _background_bytes(ctx, scene)
         if isinstance(background, str):
             return background
+        data, sha = background if background is not None else (None, None)
         try:
             scene, inline_notes = await _inline_blocks(ctx, scene)
-            png, notes = await compose_png(scene, background, htmlrender)
+            png, notes = await compose_png(scene, data, htmlrender, background_key=sha)
             return _Shot(png, (*inline_notes, *notes))
         except Exception as exc:  # noqa: BLE001 - a render failure is recoverable
             log.warning("canvas.render_failed", canvas=scene.canvas_id, error=str(exc))
@@ -400,8 +400,11 @@ def build_canvas_handlers(
             return f"\n(could not convert those coordinates to pixels: {exc})"
         # The read covers the whole page; ops are placed inside its padded content box.
         inset = scene.background.pad if scene.kind == "page" else 0
+        # Clamped at the content box's corner: a box in the gutter would otherwise read
+        # as a negative position the fold then clamps with a note.
         listed = "; ".join(
-            f"{b.label or 'region'} x={b.x1 - inset} y={b.y1 - inset} w={b.width} h={b.height}"
+            f"{b.label or 'region'} x={max(0, b.x1 - inset)} y={max(0, b.y1 - inset)}"
+            f" w={b.width} h={b.height}"
             for b in resolved
         )
         width, height = scene.frame_size
