@@ -7893,10 +7893,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
               },
               {
                 id: "mock-rem-pickup",
-                message: "Pick up the kids",
+                message: "Starship launch update",
                 fire_at: at(111),
                 created_at: at(-1),
                 notified: false,
+                every_minutes: 60,
+                repeat_index: 0,
+                repeat_count: 8,
               },
             ]
           : [];

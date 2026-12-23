@@ -71,16 +71,24 @@ describe("the reminder strip", () => {
     expect(repeatLine(oven)).toBeNull();
   });
 
-  it("lists a repeating reminder with its cadence, and its X stops the repeat", async () => {
+  it("has no one-tap stop: a repeating one stops the rest from its sheet, after a confirm", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const hourly = { ...laundry, every_minutes: 60, repeat_index: 0, repeat_count: 5 };
     vi.spyOn(api, "listReminders").mockResolvedValue([oven, hourly]);
+    const cancel = vi.spyOn(api, "cancelReminder").mockResolvedValue();
     render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     expect(await screen.findByText(/every 1 h · 1 of 5/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Stop repeating Move the laundry" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel Check the oven" })).toBeInTheDocument();
+    // Owner, 2026-12-23: one stray tap on a row's X lost a reminder.
+    expect(screen.queryByRole("button", { name: /^(Cancel|Stop repeating) / })).toBeNull();
+    fireEvent.click(screen.getByLabelText("Change or stop Move the laundry"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop all 5 left" }));
+    expect(screen.getByText("Stop all 5 still to come? None of them will go off.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop all 5 left" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop it" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("s1", "r2"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("shows nothing when the chat has no reminders", async () => {
@@ -120,7 +128,7 @@ describe("the reminder strip", () => {
     render(<ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />);
     await screen.findAllByText("Check the oven");
     // The pencil opens the edit sheet; a nudge counts from the reminder's own time.
-    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    fireEvent.click(screen.getByLabelText("Change or stop Check the oven"));
     expect(screen.getByRole("dialog", { name: "Change reminder" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "+15 min" }));
     await waitFor(() =>
@@ -131,7 +139,9 @@ describe("the reminder strip", () => {
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    fireEvent.click(screen.getByLabelText("Cancel Move the laundry"));
+    fireEvent.click(screen.getByLabelText("Change or stop Move the laundry"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop this reminder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop it" }));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("s1", "r2"));
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(3));
     // The Chats list's timer chip re-reads after each one.
@@ -148,7 +158,7 @@ describe("the reminder strip", () => {
       .mockResolvedValue(oven);
     render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     await screen.findAllByText("Check the oven");
-    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    fireEvent.click(screen.getByLabelText("Change or stop Check the oven"));
     const field = screen.getByLabelText("Go off at");
     fireEvent.change(field, { target: { value: "2026-12-19T09:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -171,7 +181,7 @@ describe("the reminder strip", () => {
       .mockResolvedValue([laundry]);
     const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     await screen.findAllByText("Check the oven");
-    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    fireEvent.click(screen.getByLabelText("Change or stop Check the oven"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     // The oven went off: the next read no longer has it.
     rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);
@@ -277,8 +287,10 @@ describe("the reminder strip", () => {
     vi.spyOn(api, "cancelReminder").mockRejectedValue(new Error("500"));
     render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     await screen.findAllByText("Check the oven");
-    fireEvent.click(screen.getByLabelText("Cancel Check the oven"));
-    expect(await screen.findByText("Couldn't cancel that reminder.")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Change or stop Check the oven"));
+    fireEvent.click(screen.getByRole("button", { name: "Stop this reminder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop it" }));
+    expect(await screen.findByText("Couldn't stop that reminder.")).toBeInTheDocument();
     expect(screen.getAllByText("Check the oven").length).toBeGreaterThan(0);
   });
 

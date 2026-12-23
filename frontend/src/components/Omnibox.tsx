@@ -24,6 +24,7 @@ import { placePhrase } from "../dictation";
 import { useGrowBox } from "../growBox";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
+import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
 import { ContextSheet, fmtContext } from "./ContextSheet";
 import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip";
@@ -313,21 +314,8 @@ export function Omnibox({
     inputRef.current?.setSelectionRange(at, at);
   }, [text]);
 
-  // The box grows with what is typed, staged and banner'd, so its height is measured, not
-  // assumed: a fixed pad would let the last message hide behind a three-line draft.
-  useLayoutEffect(() => {
-    const dock = dockRef.current;
-    const host = dock?.parentElement;
-    if (!floating || !dock || !host) return;
-    const publish = () => host.style.setProperty("--dock-h", `${dock.offsetHeight}px`);
-    publish();
-    const sizer = new ResizeObserver(publish);
-    sizer.observe(dock);
-    return () => {
-      sizer.disconnect();
-      host.style.removeProperty("--dock-h");
-    };
-  }, [floating]);
+  // The box grows with what is typed, staged and banner'd, so the scroller needs its live height.
+  usePublishHeight(dockRef, "--dock-h", floating);
 
   // The queued send goes the moment the turn ends (or was stopped by Send now).
   useEffect(() => {

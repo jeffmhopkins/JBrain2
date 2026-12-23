@@ -116,6 +116,25 @@ h3 {
   flex-direction: column;
 }
 
+/* TopBar's wrapper: invisible to layout unless home floats it. */
+.top-flow {
+  display: contents;
+}
+/* Home's top bar floats over the chat as the omnibox does (owner 2026-12-23: "the same
+   transparency to the very top bar too"): same spot, out of the flow, the same glass, so
+   the chat scrolls up behind it instead of being cut off at its bottom edge. The engine
+   banner rides inside it. The scrollers pad by --top-h, which TopBar measures. */
+.top-float {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+}
+
 .top-bar {
   display: flex;
   align-items: center;
@@ -427,7 +446,8 @@ button.vitals:focus-visible {
 .stream {
   flex: 1;
   overflow-y: auto;
-  padding: 0 16px var(--dock-h, 0px);
+  padding: var(--top-h, 0px) 16px var(--dock-h, 0px);
+  scroll-padding: var(--top-h, 0px) 0 var(--dock-h, 0px);
   display: flex;
   flex-direction: column;
 }
@@ -827,15 +847,19 @@ button.chip-ask {
   position: absolute;
   inset: calc(-36px * var(--font-scale)) 0 0;
   z-index: -1;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent) 55%);
+  /* 55%, not 85%: at 85% the lower half of the box blurred mostly fade, so the picture
+     behind barely showed (owner 2026-12-23: "a little more transparent"). */
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 55%, transparent) 55%);
   pointer-events: none;
 }
-/* Frosted glass: blurred and dimmed enough that a bright video behind it never fights the
-   words being typed. --glass-dim brightens instead in the light theme. */
+/* Frosted glass, dimmed enough that a bright video behind it never fights the words being
+   typed; --glass-dim brightens instead in the light theme. The owner asked for "a little less
+   diffused and a little more transparent" (2026-12-23), so the blur and tint are lighter
+   than the mock's 18px / 62%, and the dim carries the readability instead. */
 .dock-float .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 62%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
-  backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
+  background: color-mix(in srgb, var(--surface-composer) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
 }
 
 .omnibox {
@@ -10258,8 +10282,7 @@ button.small {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.fb-shell .rem-edit-btn,
-.fb-shell .rem-cancel {
+.fb-shell .rem-edit-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -10276,8 +10299,7 @@ button.small {
 .fb-shell .rem-edit-btn {
   color: var(--text);
 }
-.fb-shell .rem-edit-btn:disabled,
-.fb-shell .rem-cancel:disabled {
+.fb-shell .rem-edit-btn:disabled {
   opacity: 0.5;
 }
 .fb-shell .rem-foot {
@@ -10382,9 +10404,21 @@ button.small {
   transition: transform 0.18s ease, opacity 0.18s ease;
   touch-action: pan-y;
 }
+/* Under a floating top bar the chat starts at the screen's top. The reminder strip and the
+   tucked bell step down below the bar; with the strip showing, it is what holds the top, so
+   the chat under it needs no extra pad. */
+.fb-shell {
+  --chat-top: var(--top-h, 0px);
+}
+.fb-shell:has(> .rem-strip) {
+  --chat-top: 0px;
+}
+.fb-shell > .rem-strip {
+  margin-top: calc(6px * var(--font-scale) + var(--top-h, 0px));
+}
 .fb-shell .rem-tuck {
   position: absolute;
-  top: calc(6px * var(--font-scale));
+  top: calc(6px * var(--font-scale) + var(--top-h, 0px));
   right: calc(14px * var(--font-scale));
   z-index: 3;
   width: calc(46px * var(--font-scale));
@@ -10535,6 +10569,12 @@ button.small {
     calc(4px * var(--font-scale));
   /* Under a floating box: clear the box and the status line that floats over it. */
   padding-bottom: calc(4px * var(--font-scale) + var(--dock-h, 0px) + var(--status-room, 0px));
+  /* Under a floating top bar: clear it too, unless a reminder strip already holds the top. */
+  padding-top: calc(8px * var(--font-scale) + var(--chat-top, 0px));
+  /* Padding doesn't move where scrollIntoView lands a row; this keeps it out from under the
+     floating bars. */
+  scroll-padding-top: var(--chat-top, 0px);
+  scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--status-room, 0px));
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -12724,7 +12764,7 @@ button.small {
    helper ends. Over the chat rather than in it, at the chat's own side padding. */
 .fb-shell .fb-hsm-pin {
   position: absolute;
-  top: 0;
+  top: var(--chat-top, 0px);
   left: 0;
   right: 0;
   z-index: 3;
@@ -14026,13 +14066,21 @@ button.small {
 /* With the box floating, the chat runs under it, so the live status floats too: pinned just
    over the box's top, on its fade, where it sat in the flow before. */
 :has(> .dock-float) {
-  --status-room: calc(24px * var(--font-scale));
+  --status-room: calc(32px * var(--font-scale));
 }
+/* Over a picture the bare line was unreadable, so it gets a frosted pill of its own. The
+   pill's left edge plus its padding keeps the text where it sat before, 16px in. */
 :has(> .dock-float) .fb-shell .fb-status {
   position: absolute;
-  left: 0;
-  bottom: var(--dock-h, 0px);
+  left: calc(6px * var(--font-scale));
+  bottom: calc(var(--dock-h, 0px) + 4px * var(--font-scale));
+  max-width: calc(100% - 12px * var(--font-scale));
   z-index: 11;
+  padding: calc(3px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 .fb-shell .fb-status-mark {
   width: calc(7px * var(--font-scale));
@@ -14255,7 +14303,9 @@ button.small {
 .fb-shell .panel {
   position: absolute;
   inset: 0;
-  /* Stops at a floating box's top, where the chat area ended before the box floated. */
+  /* Stops at the floating bars' edges, where the chat area ended before they floated. The
+     full-height docks below override both. */
+  top: var(--top-h, 0px);
   bottom: var(--dock-h, 0px);
   background: var(--bg);
   z-index: 20;
@@ -17899,7 +17949,8 @@ button.small {
    the scroller's bottom while any of the picture shows, then settles under it. */
 .fb-shell .tv-genimg-scrub {
   position: sticky;
-  bottom: 8px;
+  /* Above the floating omnibox and its status line, not behind them. */
+  bottom: calc(8px + var(--dock-h, 0px) + var(--status-room, 0px));
   z-index: 2;
   /* A 44px tap floor, never scaled by the text-size setting. */
   height: 44px;
@@ -40804,6 +40855,8 @@ button.lyc-pill {
 }
 .rem-edit-nudge,
 .rem-edit-cancel,
+.rem-edit-stop,
+.rem-edit-stop-yes,
 .rem-edit-save {
   min-height: 44px;
   padding: 0 calc(16px * var(--font-scale));
@@ -40851,7 +40904,37 @@ button.lyc-pill {
   background: var(--amber-tint);
   color: var(--warn-text);
 }
+/* Stopping is the quiet way out, on the far side from Save; its confirm is the red one. */
+.rem-edit-stop {
+  margin-right: auto;
+  background: none;
+  border-color: transparent;
+  color: var(--danger-text);
+}
+.rem-edit-stop-ask {
+  margin: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(10px * var(--font-scale));
+  border: 1px solid var(--danger);
+  border-radius: var(--r-input);
+  background: var(--danger-tint);
+}
+.rem-edit-stop-q {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.rem-edit-stop-yes {
+  border-color: var(--danger);
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
 .rem-edit-nudge:disabled,
+.rem-edit-stop:disabled,
+.rem-edit-stop-yes:disabled,
 .rem-edit-save:disabled {
   opacity: 0.5;
 }
