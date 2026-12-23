@@ -73,9 +73,26 @@ describe("words", () => {
 });
 
 describe("SharedPadsSection", () => {
+  /** The section is one row; its switch and pads sit in the sheet the row opens. */
+  async function openRow() {
+    fireEvent.click(await screen.findByRole("button", { name: /^Shared pads/ }));
+  }
+
+  it("reads Off on its row, and On with how many pads it uses", async () => {
+    const load = vi.fn().mockResolvedValue({ on: false, pads: SECTION.pads });
+    const { unmount } = render(<SharedPadsSection sessionId="s1" publicLink={false} load={load} />);
+    expect(await screen.findByRole("button", { name: /^Shared pads/ })).toHaveTextContent("Off");
+    unmount();
+    render(<SharedPadsSection sessionId="s1" publicLink={false} load={async () => SECTION} />);
+    expect(await screen.findByRole("button", { name: /^Shared pads/ })).toHaveTextContent(
+      /On · \d in use/,
+    );
+  });
+
   it("is off by default and says what the chat can't do", async () => {
     const load = vi.fn().mockResolvedValue({ on: false, pads: SECTION.pads });
     render(<SharedPadsSection sessionId="s1" publicLink={false} load={load} />);
+    await openRow();
     expect(await screen.findByText(/can't see or change any of your 3 pads/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Gift ideas in this chat" })).toBeNull();
   });
@@ -85,6 +102,7 @@ describe("SharedPadsSection", () => {
     const sw = vi.spyOn(api, "switchChatSharedPads").mockResolvedValue(SECTION);
     const set = vi.spyOn(api, "setChatSharedPad").mockResolvedValue(SECTION);
     render(<SharedPadsSection sessionId="s1" publicLink={false} load={load} />);
+    await openRow();
     fireEvent.click(await screen.findByRole("switch", { name: "Use shared pads in this chat" }));
     expect(sw).toHaveBeenCalledWith("s1", true);
     const meal = await screen.findByRole("group", { name: "Meal plan in this chat" });
@@ -102,6 +120,7 @@ describe("SharedPadsSection", () => {
   it("can't be switched on in a chat with a public link, and shows a refusal", async () => {
     const load = vi.fn().mockResolvedValue({ on: false, pads: [] });
     render(<SharedPadsSection sessionId="s1" publicLink load={load} />);
+    await openRow();
     expect(await screen.findByText(/public link can't use pads/)).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Use shared pads in this chat" })).toBeDisabled();
   });
@@ -112,6 +131,7 @@ describe("SharedPadsSection", () => {
       new ApiError(409, "This chat may not use shared pads."),
     );
     render(<SharedPadsSection sessionId="s1" publicLink={false} load={load} />);
+    await openRow();
     fireEvent.click(await screen.findByRole("switch", { name: "Use shared pads in this chat" }));
     expect(await screen.findByText("This chat may not use shared pads.")).toBeInTheDocument();
   });

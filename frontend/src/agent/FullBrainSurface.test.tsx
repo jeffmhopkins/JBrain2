@@ -4440,6 +4440,10 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByText("open-artifacts"));
     const panel = document.querySelector(".panel.right") as HTMLElement;
     fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    expect(within(panel).getByRole("button", { name: /^Keep this chat/ })).toHaveTextContent(
+      "Forever",
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: /^Keep this chat/ }));
     const keep = within(panel).getByRole("group", { name: "Keep this chat" });
     expect(within(keep).getByRole("button", { name: "Forever" })).toHaveAttribute(
       "aria-pressed",
@@ -4456,12 +4460,15 @@ describe("FullBrainSurface", () => {
       "aria-pressed",
       "true",
     );
-    expect(within(panel).getByText(/^Archives /)).toBeInTheDocument();
+    expect(within(panel).getByText(/Archives \w/)).toBeInTheDocument();
     fireEvent.click(within(then).getByRole("button", { name: "Delete it" }));
     await waitFor(() =>
       expect(setSessionPolicy).toHaveBeenCalledWith("s1", { retention_action: "delete" }),
     );
-    expect(within(panel).getByText(/^Deletes /)).toBeInTheDocument();
+    expect(within(panel).getByText(/Deletes \w/)).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /^Keep this chat/ })).toHaveTextContent(
+      /30 days · deletes [A-Z]/,
+    );
 
     setSessionPolicy.mockRejectedValueOnce(new Error("422"));
     fireEvent.click(within(keep).getByRole("button", { name: "7 days" }));
@@ -4488,6 +4495,7 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByText("open-artifacts"));
     const panel = document.querySelector(".panel.right") as HTMLElement;
     fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(panel).getByRole("button", { name: /^Search your past chats/ }));
     const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
     fireEvent.click(within(pick).getByRole("button", { name: "Never" }));
     await waitFor(() =>
@@ -4522,6 +4530,7 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByText("open-artifacts"));
     const panel = document.querySelector(".panel.right") as HTMLElement;
     fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(panel).getByRole("button", { name: /^Search your past chats/ }));
     const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
     fireEvent.click(within(pick).getByRole("button", { name: "Always allow" }));
     await waitFor(() =>
@@ -4559,6 +4568,7 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByText("open-artifacts"));
     const panel = document.querySelector(".panel.right") as HTMLElement;
     fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(panel).getByRole("button", { name: /^Search your past chats/ }));
     const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
     fireEvent.click(within(pick).getByRole("button", { name: "Always allow" }));
     expect(await within(panel).findByText(/public link; turn it off/)).toBeInTheDocument();

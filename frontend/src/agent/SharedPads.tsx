@@ -21,6 +21,7 @@ import {
 import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { Listing } from "./PadFiles";
+import { SettingRow, SettingSheet } from "./SettingRow";
 
 // The pad store's own limits (backend models/shared_pads.py MAX_PADS, MAX_TOP_LINES).
 const MAX_PADS = 12;
@@ -119,6 +120,7 @@ export function SharedPadsSection({
   const [st, setSt] = useState<ChatSharedPads | null>(null);
   const [error, setError] = useState("");
   const [allPads, setAllPads] = useState(false);
+  const [open, setOpen] = useState(false);
   // One change at a time: answers that came back out of order could show a stale mode.
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
@@ -149,63 +151,72 @@ export function SharedPadsSection({
       .finally(() => setBusy(false));
   };
   const count = st.pads.length;
+  const using = st.pads.filter((p) => p.mode !== "off").length;
   return (
     <>
-      <p className="cp-sec">Shared pads</p>
-      <div className="cp-group">
-        <div className="settings-switch-row cp-switch">
-          <span className="settings-meta">
-            <b>Use shared pads in this chat</b>
-            <br />
-            {st.on
-              ? "On. Jerv sees each pad's name and reads the ones set below."
-              : publicLink
-                ? "Off. A chat with a public link can't use pads."
-                : `Off. This chat can't see or change any of your ${count} ${count === 1 ? "pad" : "pads"}.`}
-          </span>
-          <Switch
-            label="Use shared pads in this chat"
-            on={st.on}
-            disabled={busy || (publicLink && !st.on)}
-            onChange={(on) => act(() => api.switchChatSharedPads(sessionId, on))}
-          />
-        </div>
-        {st.on &&
-          st.pads.map((p) => (
-            <div key={p.id} className="spad-mode-row">
-              <Initial name={p.name} mode={p.mode} />
-              <span className="cp-meta">
-                <b>{p.name}</b>
-                <small>
-                  {fmtSize(p.size)}
-                  {p.top_lines ? " · loads its top" : ""}
-                </small>
+      <SettingRow
+        title="Shared pads"
+        value={st.on ? `On · ${using} in use` : "Off"}
+        changed={st.on}
+        onOpen={() => setOpen(true)}
+      />
+      {open && (
+        <SettingSheet
+          title="Shared pads"
+          hint="Pads are notes that outlast a chat: running lists, decisions, project state. Jerv gets a short list of the pads it may use each turn, not their text, and reads a pad when it needs to. A pad made later starts Off here."
+          onClose={() => setOpen(false)}
+        >
+          <div className="cp-group">
+            <div className="settings-switch-row cp-switch">
+              <span className="settings-meta">
+                <b>Use shared pads in this chat</b>
+                <br />
+                {st.on
+                  ? "On. Jerv sees each pad's name and reads the ones set below."
+                  : publicLink
+                    ? "Off. A chat with a public link can't use pads."
+                    : `Off. This chat can't see or change any of your ${count} ${count === 1 ? "pad" : "pads"}.`}
               </span>
-              <PickOne
-                label={`${p.name} in this chat`}
-                className="spad-pick"
-                options={MODES.map((m) => ({ ...m, disabled: busy }))}
-                value={p.mode}
-                onPick={(mode) => act(() => api.setChatSharedPad(sessionId, p.id, mode))}
+              <Switch
+                label="Use shared pads in this chat"
+                on={st.on}
+                disabled={busy || (publicLink && !st.on)}
+                onChange={(on) => act(() => api.switchChatSharedPads(sessionId, on))}
               />
             </div>
-          ))}
-        <div className="cp-row">
-          <span className="cp-meta">
-            <b>All pads</b>
-            <small>Open, edit, see history</small>
-          </span>
-          <button type="button" className="plan-mini" onClick={() => setAllPads(true)}>
-            Open
-          </button>
-        </div>
-      </div>
-      {error && <p className="pc-error">{error}</p>}
-      <p className="cp-note">
-        Pads are notes that outlast a chat: running lists, decisions, project state. Jerv gets a
-        short list of the pads it may use each turn, not their text, and reads a pad when it needs
-        to. A pad made later starts Off here.
-      </p>
+            {st.on &&
+              st.pads.map((p) => (
+                <div key={p.id} className="spad-mode-row">
+                  <Initial name={p.name} mode={p.mode} />
+                  <span className="cp-meta">
+                    <b>{p.name}</b>
+                    <small>
+                      {fmtSize(p.size)}
+                      {p.top_lines ? " · loads its top" : ""}
+                    </small>
+                  </span>
+                  <PickOne
+                    label={`${p.name} in this chat`}
+                    className="spad-pick"
+                    options={MODES.map((m) => ({ ...m, disabled: busy }))}
+                    value={p.mode}
+                    onPick={(mode) => act(() => api.setChatSharedPad(sessionId, p.id, mode))}
+                  />
+                </div>
+              ))}
+            <div className="cp-row">
+              <span className="cp-meta">
+                <b>All pads</b>
+                <small>Open, edit, see history</small>
+              </span>
+              <button type="button" className="plan-mini" onClick={() => setAllPads(true)}>
+                Open
+              </button>
+            </div>
+          </div>
+          {error && <p className="pc-error">{error}</p>}
+        </SettingSheet>
+      )}
       {allPads && (
         <SharedPadsSheet
           onClose={() => {

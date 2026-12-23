@@ -262,6 +262,22 @@ function row(over: Partial<ChatReminder>): ChatReminder {
 }
 
 describe("Settings: Future tasks", () => {
+  /** The section is one row; its list and picks sit in the sheet the row opens. */
+  async function openRow() {
+    const rows = await screen.findAllByRole("button", { name: /^Future tasks/ });
+    fireEvent.click(rows[0] as HTMLElement);
+  }
+
+  it("names the pick on its row, with how many are set, in the accent off the default", async () => {
+    vi.spyOn(api, "listFutureTasks").mockResolvedValue([row({})]);
+    render(
+      <FutureTasksSection chat={{ ...CHAT, future_tasks_policy: "ask" }} setPolicy={vi.fn()} />,
+    );
+    const line = await screen.findByRole("button", { name: /^Future tasks/ });
+    await waitFor(() => expect(line).toHaveTextContent("1 set · Asks first"));
+    expect(line.querySelector(".cp-line-v")).toHaveClass("changed");
+  });
+
   it("lists this chat's future tasks with a 44px cancel and the count line", async () => {
     const list = vi
       .spyOn(api, "listFutureTasks")
@@ -278,6 +294,7 @@ describe("Settings: Future tasks", () => {
       .mockResolvedValueOnce([row({ id: "r2", title: "Swim sign-ups" })]);
     const cancel = vi.spyOn(api, "cancelFutureTask").mockResolvedValue();
     render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
+    await openRow();
     await waitFor(() =>
       expect(screen.getByText("Poster checklist for the science fair")).toBeTruthy(),
     );
@@ -301,6 +318,7 @@ describe("Settings: Future tasks", () => {
         }),
     );
     render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
+    await openRow();
     const x = await screen.findByRole("button", {
       name: "Cancel Poster checklist for the science fair",
     });
@@ -326,6 +344,7 @@ describe("Settings: Future tasks", () => {
         <FutureTasksSection chat={{ ...CHAT, id: "s2" }} setPolicy={vi.fn()} />
       </>,
     );
+    await openRow();
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: /Schedule it/ }));
     await waitFor(() =>
@@ -339,6 +358,7 @@ describe("Settings: Future tasks", () => {
     vi.spyOn(api, "listFutureTasks").mockResolvedValue([]);
     const setPolicy = vi.fn();
     render(<FutureTasksSection chat={CHAT} setPolicy={setPolicy} />);
+    await openRow();
     await waitFor(() => expect(screen.getByText(/0 of 3/)).toBeTruthy());
     const pick = screen.getByRole("group", { name: "Jerv can schedule work here" });
     expect(pick.classList.contains("pick-one")).toBe(true);

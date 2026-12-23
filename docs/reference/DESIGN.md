@@ -2048,7 +2048,7 @@ local append with an amber "pending sync" chip until the outbox clears.
   (or right-clicking) the **Research** or **Full Brain** tab opens the open chat's
   left-swipe panel on its **Settings** tab (owner 2026-12-22; the bottom sheet that held
   these is gone). The tab lists no models (owner 2026-12-22: a chat runs on the default
-  route). When the default route reasons, a **Reasoning** section holds a radio pill row
+  route). When the default route reasons, a **Reasoning** row opens a sheet with a radio pill row
   (None / Low / Medium / High, styled like the chat picker's Today/Older/Archived
   segments) — no separate "Auto": the route's effective default level carries a small
   **"(default)"** marker under its label and reads selected while no override is set.
@@ -2060,7 +2060,7 @@ local append with an amber "pending sync" chip until the outbox clears.
   memory (a reload reverts it); it never touches the global task routing in Settings. The
   foot's chip shows the level when one is set. Only conversation tabs arm the gesture;
   capture tabs keep their native tap/right-click.
-- **A chat's Memory card reads the composer meter**: the Settings tab's *Context* row is
+- **A chat's Memory card reads the composer meter**: the Settings tab's *Memory used* line is
   the meter's own reading in the meter's units (binary k on a local window), so the two
   never disagree (*73k of 1M · 7%* beside *73k/1M · 7%*).
 - **Read-aloud (per turn)**: when the owner has enabled read-aloud (the
@@ -2285,15 +2285,28 @@ in that panel.
 **The chat panel is tabbed** (`agent/ChatPanel`, `.cp-*`; owner 2026-12-21, binding mock
 `docs/mocks/chat-panel-tabs/`). The left swipe opens one panel for the open chat: its bar names the
 chat and its agent, and a `.seg-row` of three tabs sits under it. **Artifacts** is the shelf below,
-kept mounted under the other tabs so a track keeps playing. **Settings** is grouped rows that save
-at once through the Chats rail's own calls: the name with **Rename**, *Started* and the turn count,
-**Can read** (the read-scope sheet, only for an agent that reads the knowledge base), **Public
-link** (the share sheet), on a jerv chat **Future tasks** ("Future tasks in the chat"), the past-chat **Search** rows ("Past chats in the chat") with *Ask each
-time · Never* wherever jerv could ask, **Keep this chat** (*Forever* · 1 year · 90 · 30 · 7 days
-from the last message; once a limit is set, *Archive it* · *Delete it*, the delete choice rose when
-on, and a *Next* row with when it acts), **Context** (the last turn's fill of its window), then
-**Archive now** and **Delete chat**, which asks for a second tap. The choices are `PickOne` bars
-("Pick-one control"), *Delete it* tinted rose when picked. Settings → Assistant → *Keep new chats* is the same
+kept mounted under the other tabs so a track keeps playing. **Settings** is one line per setting
+(owner's pick A of `docs/mocks/chat-settings/`, 2026-12-23: the old page was "dense and hard to
+look at"): a `SettingRow` (`agent/SettingRow.tsx`, `.cp-line`) names the setting, shows its current
+value (`.cp-line-v`, steel and semibold when it differs from its default) and a chevron, and a tap
+opens a `SettingSheet` that holds the choices, with what the current one means under them
+(`.cp-sheet-hint`). Everything saves at once through the Chats rail's own calls. A hero card has the
+name with **Rename**, the agent, *started* and the turn count, and *Memory used* (the composer
+meter's figure over a thin accent bar). Then, under sentence-case headings (`.cp-sec`, no caps):
+**What <agent> can do here**: on a jerv chat **Future tasks** ("Future tasks in the chat", its value
+*N set · 1 needs your OK · When you ask*), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
+("Past chats in the chat"; *Ask each time · Always allow · Never* wherever jerv could ask), on a
+root jerv chat **Shared pads** ("Shared pads") and, once it has any and isn't archived, **Cameras**
+(*1 of 2 on*, or *Mic on · 38 min left* while it holds a camera's mic and speaker), and **Can read**
+(the read-scope sheet, only for an agent that reads the knowledge base); **Who can see it**:
+**Public link** (the share sheet, which says a link stops the chat searching past chats) and
+**Other chats can search this**; **Housekeeping**: **Keep this
+chat** (its row reads *30 days · archives Jan 5*; *Forever* · 1 year · 90 · 30 · 7 days from the last message; once a limit is set, *Archive
+it* · *Delete it*, the delete choice rose when on, and when it acts next under the pick). A card
+whose rows all have nothing to show hides with its heading. Then **Archive now** and **Delete chat**,
+which asks for a second tap. The choices are `PickOne` bars ("Pick-one control"), *Delete it* tinted
+rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a clear edge, and a
+switch row in a card or sheet has one title colour and even padding. Settings → Assistant → *Keep new chats* is the same
 choice, in Settings' own matching `.theme-picker` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
 *Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
@@ -3986,7 +3999,8 @@ composer foot to reopen it (`docs/mocks/chat-search/`, now the record only).
 
 Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
-- **A chat's section.** A root Jerv chat's Settings tab has *Shared pads*: a switch, off by
+- **A chat's row.** A root Jerv chat's Settings tab has a *Shared pads* row (*Off*, or *On · N in
+  use*) whose sheet holds a switch, off by
   default and disabled under a public link. On, a row per pad gives its initial, size and an
   **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
@@ -4048,13 +4062,13 @@ pending colour. The server holds every limit; the UI shows its answers and sends
 - **The divider** above a future task's own turn: *Future task ran · 9:00 AM · title*, the plan
   divider's centred label with amber rules and amber words and no glyph (`.fb-future-task-ran`),
   the amber twin of *Reminder went off*.
-- **The Settings tab's *Future tasks* section** (mock G, `FutureTasksSection`), on jerv chats only,
-  between the chat's facts and *Search*: this chat's open future tasks soonest first (asks
+- **The Settings tab's *Future tasks* row** (mock G, `FutureTasksSection`), on jerv chats only,
+  first under *What Jerv can do here*, its sheet holding this chat's open future tasks soonest first (asks
   included, marked *needs your OK*), each a row with the day block, title, time (a repeat's ↻
   cadence and runs left) and a 44px ✕ that cancels it; **Jerv can schedule work here** with *Ask
   first · Yes · Never* (a `PickOne` bar, "Pick-one control", saved through `setPolicy`, its hint
   saying what the pick means); **Show on the Tasks page**, a settings switch (off: *they still run and
-  still count*); and under the group *2 of 3 this chat can hold. Each run is one turn, in this
+  still count*); and last *2 of 3 this chat can hold. Each run is one turn, in this
   chat. A repeat counts as one.* Not on the reminder strip: its timeline is minutes and hours.
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)

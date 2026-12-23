@@ -1,10 +1,11 @@
 // The left-swipe panel of a chat, tabbed (owner 2026-12-21; mock docs/mocks/chat-panel-tabs/):
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
 // rail and the composer (name, read scope, public link, reasoning, past-chat search,
-// archive, delete), and Sub agents lists the helpers and builders this chat started, and under
-// Other chats the messages it sent other chats (↗) or was sent (↙) (option A,
-// docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
-// makes, so the two never disagree.
+// archive, delete) as one line per setting whose sheet holds its choices (owner's pick A of
+// docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
+// chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
+// (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls
+// the Chats rail makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
@@ -17,6 +18,7 @@ import { ConversationModel } from "./ConversationModel";
 import { FutureTasksSection } from "./FutureTasks";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
+import { SettingRow, SettingSheet } from "./SettingRow";
 import { SharedPadsSection } from "./SharedPads";
 import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
 import type { ChatPanelTab, FullBrain } from "./useFullBrain";
@@ -143,31 +145,16 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
   );
 }
 
-function Row({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: ReactNode;
-  children?: ReactNode;
-}): ReactNode {
-  return (
-    <div className="cp-row">
-      <span className="cp-meta">
-        <b>{title}</b>
-        {hint && <small>{hint}</small>}
-      </span>
-      {children}
-    </div>
-  );
-}
-
 const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 function keepLabel(days: number | null): string {
   if (days === null) return "Forever";
   return days === 365 ? "1 year" : `${days} days`;
+}
+
+/** "Archives Jan 5" read mid-line, the month keeping its capital. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 /** When the sweep will act, counted from the last message as the server counts it. */
@@ -196,6 +183,8 @@ function ChatSettings({
   const [scoping, setScoping] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The sheet a row of this tab opened; the rows that need loaded state open their own.
+  const [sheet, setSheet] = useState<"search" | "findable" | "keep" | null>(null);
   const [searchError, setSearchError] = useState("");
   const searchBusy = useRef(false);
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
@@ -250,8 +239,13 @@ function ChatSettings({
     }
   }
 
-  // The composer meter's own reading, so the two never show different counts.
+  // The composer meter's own reading, so the two never show different counts. A fresh chat's
+  // seeded 0 is the composer's capacity hint, not a fill worth showing.
   const meter = fb.usage;
+  const fill = meter && meter.window > 0 && meter.used > 0 ? meter : null;
+  const showSearch = chat.past_chats_never || pastChats !== null || searchPolicy;
+  const searchPick = chat.past_chats_never ? "never" : chat.past_chats_allowed ? "always" : "ask";
+  const close = () => setSheet(null);
   return (
     <div className="panel-body cp-settings">
       <div className="cp-group">
@@ -289,140 +283,83 @@ function ChatSettings({
             </button>
           )}
         </div>
-        {agent.readsKb && (
-          <Row title="Can read">
-            <button type="button" className="plan-mini" onClick={() => setScoping(true)}>
-              {scope.label}
-            </button>
-          </Row>
+        {fill && (
+          <div className="cp-mem">
+            <span className="cp-mem-l">
+              <span>Memory used</span>
+              <span>
+                {`${fmtContext(fill.used, fill.window)} of ${fmtContext(fill.window, fill.window)} · ${Math.round(Math.min(fill.used / fill.window, 1) * 100)}%`}
+              </span>
+            </span>
+            <span className="cp-mem-bar" aria-hidden="true">
+              <span style={{ width: `${Math.min(fill.used / fill.window, 1) * 100}%` }} />
+            </span>
+          </div>
         )}
-        <Row
-          title="Public link"
-          hint={
-            chat.shared
-              ? "On. Anyone with the link can read this chat."
-              : pastChats
-                ? "Off. Turning it on stops this chat searching past chats."
-                : "Off."
-          }
-        >
-          <button type="button" className="plan-mini" onClick={() => setSharing(true)}>
-            {chat.shared ? "Manage" : "Create"}
-          </button>
-        </Row>
       </div>
 
-      <FutureTasksSection chat={chat} setPolicy={setPolicy} />
+      {/* A row that has nothing to show here (no cameras, a route that doesn't reason) draws
+          nothing, so the CSS hides a card left empty and its heading. */}
+      <p className="cp-sec">What {agent.label} can do here</p>
+      <div className="cp-group">
+        <FutureTasksSection chat={chat} setPolicy={setPolicy} />
+        <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
+        {showSearch && (
+          <SettingRow
+            title="Search your past chats"
+            value={pastValue(chat, pastChats)}
+            changed={pastValue(chat, pastChats) !== "Asks first"}
+            onOpen={() => setSheet("search")}
+          />
+        )}
+        {chat.agent === "jerv" && !chat.parent_session_id && (
+          <SharedPadsSection sessionId={chat.id} publicLink={chat.shared ?? false} />
+        )}
+        {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
+          <ChatCamerasSection chatId={chat.id} />
+        )}
+        {agent.readsKb && (
+          <SettingRow
+            title="Can read"
+            value={scope.label.charAt(0).toUpperCase() + scope.label.slice(1)}
+            onOpen={() => setScoping(true)}
+          />
+        )}
+      </div>
 
-      <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
-
-      {(chat.search_eligible || pastChats || chat.could_search_chats) && (
-        <>
-          <p className="cp-sec">Search</p>
-          <div className="cp-group">
-            {chat.search_eligible && (
-              <SearchableSwitch
-                className="cp-switch"
-                on={chat.searchable ?? false}
-                hint={
-                  chat.searchable
-                    ? "Only when you ask, and only after you allow it."
-                    : "Barred. No other chat can find it."
-                }
-                onChange={(on) => fb.setSearchable(chat.id, on)}
-              />
-            )}
-            {chat.past_chats_never ? (
-              <Row
-                title="Jerv searching your past chats"
-                hint="Never. Jerv won’t ask to search them in this chat."
-              />
-            ) : (
-              pastChats && <PastChatsRow st={pastChats} stoppable={!searchPolicy} />
-            )}
-            {searchPolicy && (
-              <PickOne
-                label="Jerv searching your past chats"
-                options={[
-                  { key: "ask", label: "Ask each time" },
-                  { key: "always", label: "Always allow" },
-                  { key: "never", label: "Never" },
-                ]}
-                value={chat.past_chats_never ? "never" : chat.past_chats_allowed ? "always" : "ask"}
-                onPick={(k) => void pickSearch(k)}
-              />
-            )}
-            {searchError && <p className="pc-error">{searchError}</p>}
-          </div>
-        </>
-      )}
-
-      {chat.agent === "jerv" && !chat.parent_session_id && (
-        <SharedPadsSection sessionId={chat.id} publicLink={chat.shared ?? false} />
-      )}
-
-      {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
-        <ChatCamerasSection chatId={chat.id} />
-      )}
+      <p className="cp-sec">Who can see it</p>
+      <div className="cp-group">
+        <SettingRow
+          title="Public link"
+          value={chat.shared ? "On" : "Off"}
+          changed={chat.shared === true}
+          onOpen={() => setSharing(true)}
+        />
+        {chat.search_eligible && (
+          <SettingRow
+            title="Other chats can search this"
+            value={chat.searchable ? "On" : "Off"}
+            onOpen={() => setSheet("findable")}
+          />
+        )}
+      </div>
 
       {setPolicy && !chat.parent_session_id && (
         <>
-          <p className="cp-sec">Keep this chat</p>
+          <p className="cp-sec">Housekeeping</p>
           <div className="cp-group">
-            <Row
-              title="Keep for"
-              hint="Counted from the last message. Set the default for new chats in Settings."
-            />
-            <PickOne
-              label="Keep this chat"
-              options={RETENTION_DAYS.map((d) => ({ key: String(d), label: keepLabel(d) }))}
-              value={String(days)}
-              onPick={(k) =>
-                setPolicy(chat.id, { retention_days: k === "null" ? null : Number(k) })
+            <SettingRow
+              title="Keep this chat"
+              value={
+                days === null
+                  ? "Forever"
+                  : `${keepLabel(days)} · ${lowerFirst(nextLapse(chat, days, action))}`
               }
+              onOpen={() => setSheet("keep")}
             />
-            {days !== null && (
-              <>
-                <Row
-                  title="When it runs out"
-                  hint={
-                    action === "delete"
-                      ? "Deleting takes its artifacts with it. A reminder still to go off holds it."
-                      : "A reminder still to go off holds it."
-                  }
-                />
-                <PickOne
-                  label="When it runs out"
-                  options={[
-                    { key: "archive", label: "Archive it" },
-                    { key: "delete", label: "Delete it", warn: true },
-                  ]}
-                  value={action}
-                  onPick={(k) =>
-                    setPolicy(chat.id, { retention_action: k === "delete" ? "delete" : "archive" })
-                  }
-                />
-                <Row title="Next">
-                  <output className="cp-val">{nextLapse(chat, days, action)}</output>
-                </Row>
-              </>
-            )}
           </div>
         </>
       )}
-
-      {/* A fresh chat's seeded 0 is the composer's capacity hint, not a fill worth a card. */}
-      {meter && meter.window > 0 && meter.used > 0 ? (
-        <>
-          <p className="cp-sec">Memory</p>
-          <div className="cp-group">
-            <Row
-              title="Context"
-              hint={`${fmtContext(meter.used, meter.window)} of ${fmtContext(meter.window, meter.window)} · ${Math.round(Math.min(meter.used / meter.window, 1) * 100)}%`}
-            />
-          </div>
-        </>
-      ) : null}
 
       <div className="cp-danger">
         <button
@@ -465,6 +402,89 @@ function ChatSettings({
       </div>
       {confirmDelete && keeping !== null && <p className="cp-delete-note">{deleteNote(keeping)}</p>}
 
+      {sheet === "search" && (
+        <SettingSheet
+          title="Jerv searching your past chats"
+          hint={pastHint(chat, pastChats)}
+          onClose={close}
+        >
+          {searchPolicy && (
+            <PickOne
+              label="Jerv searching your past chats"
+              options={[
+                { key: "ask", label: "Ask each time" },
+                { key: "always", label: "Always allow" },
+                { key: "never", label: "Never" },
+              ]}
+              value={searchPick}
+              onPick={(k) => void pickSearch(k)}
+            />
+          )}
+          {/* Without the pick, Stop is how a grant from the card is taken back. */}
+          {!searchPolicy && !chat.past_chats_never && pastChats?.allowed && (
+            <button
+              type="button"
+              className="plan-mini"
+              disabled={pastChats.busy}
+              onClick={pastChats.stop}
+            >
+              Stop
+            </button>
+          )}
+          {pastChats?.error && <p className="pc-error">{pastChats.error}</p>}
+          {searchError && <p className="pc-error">{searchError}</p>}
+        </SettingSheet>
+      )}
+      {sheet === "findable" && (
+        <SettingSheet title="Other chats can search this" onClose={close}>
+          <SearchableSwitch
+            className="cp-switch"
+            on={chat.searchable ?? false}
+            hint={
+              chat.searchable
+                ? "Only when you ask, and only after you allow it."
+                : "Barred. No other chat can find it."
+            }
+            onChange={(on) => fb.setSearchable(chat.id, on)}
+          />
+        </SettingSheet>
+      )}
+      {sheet === "keep" && setPolicy && (
+        <SettingSheet title="Keep this chat" onClose={close}>
+          <p className="cp-sheet-label">Keep for</p>
+          <PickOne
+            label="Keep this chat"
+            options={RETENTION_DAYS.map((d) => ({ key: String(d), label: keepLabel(d) }))}
+            value={String(days)}
+            onPick={(k) => setPolicy(chat.id, { retention_days: k === "null" ? null : Number(k) })}
+          />
+          <p className="cp-sheet-hint">
+            Counted from the last message. Set the default for new chats in Settings.
+          </p>
+          {days !== null && (
+            <>
+              <p className="cp-sheet-label">When it runs out</p>
+              <PickOne
+                label="When it runs out"
+                options={[
+                  { key: "archive", label: "Archive it" },
+                  { key: "delete", label: "Delete it", warn: true },
+                ]}
+                value={action}
+                onPick={(k) =>
+                  setPolicy(chat.id, { retention_action: k === "delete" ? "delete" : "archive" })
+                }
+              />
+              <p className="cp-sheet-hint">
+                {action === "delete"
+                  ? "Deleting takes its artifacts with it. A reminder still to go off holds it."
+                  : "A reminder still to go off holds it."}{" "}
+                {nextLapse(chat, days, action)}.
+              </p>
+            </>
+          )}
+        </SettingSheet>
+      )}
       {scoping && (
         <ScopeSheet
           sheetTitle="Change scope"
@@ -481,6 +501,11 @@ function ChatSettings({
       {sharing && (
         <ChatShareSheet
           session={chat}
+          note={
+            pastChats && !chat.shared
+              ? "Turning it on stops this chat searching past chats."
+              : undefined
+          }
           onClose={() => setSharing(false)}
           onChanged={fb.reloadSessions}
         />
@@ -489,39 +514,21 @@ function ChatSettings({
   );
 }
 
-/** Whether jerv may search past chats here. Its Stop shows only where the Ask each time /
- * Always allow / Never choice below can't take the grant back itself. */
-function PastChatsRow({ st, stoppable }: { st: PastChats; stoppable: boolean }): ReactNode {
-  const waiting = st.ask?.state === "waiting";
-  return (
-    <>
-      <Row
-        title="Jerv searching your past chats"
-        hint={
-          st.linked
-            ? "Off while this chat has a public link."
-            : waiting
-              ? "Jerv is asking in the chat now."
-              : st.allowed
-                ? "Allowed for the rest of this chat."
-                : "Asks you in the chat each time."
-        }
-      >
-        {st.allowed ? (
-          stoppable && (
-            <button type="button" className="plan-mini" disabled={st.busy} onClick={st.stop}>
-              Stop
-            </button>
-          )
-        ) : (
-          <output className={`plan-chip${waiting ? " flag-not_approved" : ""}`}>
-            {st.linked ? "Off" : waiting ? "Needs your OK" : "Asks first"}
-          </output>
-        )}
-      </Row>
-      {st.error && <p className="pc-error">{st.error}</p>}
-    </>
-  );
+/** The past-chat search row's value: what jerv does now, the waiting ask first. */
+function pastValue(chat: AgentSession, st: PastChats | null): string {
+  if (chat.past_chats_never) return "Never";
+  if (st?.linked) return "Off";
+  if (st?.ask?.state === "waiting") return "Needs your OK";
+  return st?.allowed || chat.past_chats_allowed ? "Allowed" : "Asks first";
+}
+
+/** What the current past-chat search setting means, under the sheet's pick. */
+function pastHint(chat: AgentSession, st: PastChats | null): string {
+  if (chat.past_chats_never) return "Never. Jerv won’t ask to search them in this chat.";
+  if (st?.linked) return "Off while this chat has a public link.";
+  if (st?.ask?.state === "waiting") return "Jerv is asking in the chat now.";
+  if (st?.allowed || chat.past_chats_allowed) return "Allowed for the rest of this chat.";
+  return "Asks you in the chat each time.";
 }
 
 /** This chat's messages with other chats, read when the panel opens and after each turn. */

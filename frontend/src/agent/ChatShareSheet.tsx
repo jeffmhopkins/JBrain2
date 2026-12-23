@@ -61,8 +61,11 @@ export function ChatShareSheet({
   session,
   onClose,
   onChanged,
+  note,
 }: {
   session: AgentSession;
+  /** What else a link changes in this chat, said before one is made. */
+  note?: string | undefined;
   onClose: () => void;
   /** A link was minted or revoked — the Chats list refreshes its link glyph. */
   onChanged?: (() => void) | undefined;
@@ -172,6 +175,7 @@ export function ChatShareSheet({
           Anyone with the link can read the whole chat, tool steps included. Each time they open it,
           they see it as it is then, so turns you add later show up on their next load.
         </p>
+        {note && <p className="cshare-sub">{note}</p>}
 
         {firewalled.length > 0 && (
           <div className="cshare-warn">

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>C. Same controls, quieter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+button:focus-visible{outline:2px solid #7fa7c9;outline-offset:2px}
+.sc::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#0e0f11;color:#e6e7e9">
+<div class="sc" style="position:absolute;inset:0;overflow-y:auto;scrollbar-width:none">
+  <div style="position:sticky;top:0;z-index:2;background:#0e0f11;padding:12px 16px 10px;border-bottom:1px solid #26282c">
+    <div style="display:flex;align-items:center;gap:14px;height:36px">
+      <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2 2 8l6 6" fill="none" stroke="#9a9da3" stroke-width="2" stroke-linecap="round"></path></svg>
+      <span style="flex:1;font-size:17px;font-weight:600">Nearest Gas Station</span>
+      <span style="font-size:13px;color:#9a9da3">Jerv</span>
+    </div>
+    <div style="display:flex;gap:1px;background:#26282c;border:1px solid #26282c;border-radius:14px;overflow:hidden;margin-top:10px">
+      <span style="flex:1;text-align:center;padding:10px 0;background:#17181b;color:#9a9da3;font-size:14px">Artifacts</span>
+      <span style="flex:1;text-align:center;padding:10px 0;background:#252b32;font-size:14px;font-weight:600">Settings</span>
+      <span style="flex:1;text-align:center;padding:10px 0;background:#17181b;color:#9a9da3;font-size:14px">Sub agents</span>
+    </div>
+  </div>
+
+  <div style="padding:16px 16px 40px;display:flex;flex-direction:column;gap:8px">
+    <div style="background:#17181b;border:1px solid #26282c;border-radius:16px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:12px;padding:16px">
+        <div style="flex:1">
+          <div style="font-size:18px;font-weight:600">Nearest Gas Station</div>
+          <div style="font-size:13px;color:#9a9da3;margin-top:3px">Jerv · started Dec 23 · 1 turn</div>
+        </div>
+        <button type="button" style="border:1px solid #26282c;border-radius:12px;padding:8px 14px;font-size:13px;color:#e6e7e9">Rename</button>
+      </div>
+      <div style="padding:0 16px 16px">
+        <div style="display:flex;justify-content:space-between;font-size:13px;color:#9a9da3"><span>Memory used</span><span>72k of 1M · 7%</span></div>
+        <div style="height:4px;border-radius:999px;background:#26282c;margin-top:8px;overflow:hidden"><div style="width:7%;height:100%;background:#7fa7c9"></div></div>
+      </div>
+    </div>
+
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+      <div style="font-size:13px;color:#9a9da3;padding:14px 4px 4px">{{g.name}}</div>
+      <div style="background:#17181b;border:1px solid #26282c;border-radius:16px;overflow:hidden">
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+          <div style="padding:12px 16px;border-top:{{r.line}}">
+            <div style="display:flex;align-items:center;gap:8px;min-height:32px">
+              <span style="font-size:15px">{{r.title}}</span>
+              <button type="button" onClick="{{r.info}}" aria-label="What this does" style="width:32px;height:32px;display:flex;align-items:center;justify-content:center">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="{{r.infoColor}}" stroke-width="1.3"></circle><path d="M8 7v4M8 4.6v.1" stroke="{{r.infoColor}}" stroke-width="1.5" stroke-linecap="round"></path></svg>
+              </button>
+              <span style="flex:1"></span>
+              <sc-if value="{{r.isSwitch}}" hint-placeholder-val="{{false}}">
+                <button type="button" onClick="{{r.flip}}" aria-label="{{r.title}}" style="width:46px;height:28px;border-radius:999px;box-sizing:border-box;border:1px solid {{r.swBorder}};background:{{r.swBg}};position:relative">
+                  <span style="position:absolute;top:3px;left:{{r.knobX}};width:20px;height:20px;border-radius:999px;background:{{r.knob}}"></span>
+                </button>
+              </sc-if>
+            </div>
+            <sc-if value="{{r.showHint}}" hint-placeholder-val="{{false}}">
+              <div style="font-size:13.5px;line-height:1.5;color:#9a9da3;margin:2px 0 6px">{{r.hint}}</div>
+            </sc-if>
+            <sc-if value="{{r.isPick}}" hint-placeholder-val="{{true}}">
+              <div style="display:flex;gap:1px;background:#26282c;border:1px solid #26282c;border-radius:12px;overflow:hidden;margin-top:8px">
+                <sc-for list="{{r.opts}}" as="o" hint-placeholder-count="3">
+                  <button type="button" onClick="{{o.pick}}" style="flex:1;min-height:40px;padding:0 2px;text-align:center;background:{{o.bg}};color:{{o.fg}};font-weight:{{o.fw}};font-size:13.5px">{{o.label}}</button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+
+    <div style="display:flex;gap:10px;margin-top:20px">
+      <button type="button" style="flex:1;border:1px solid #26282c;border-radius:14px;padding:13px 0;text-align:center;font-size:14px;color:#9a9da3">Archive now</button>
+      <button type="button" style="flex:1;border:1px solid #26282c;border-radius:14px;padding:13px 0;text-align:center;font-size:14px;color:#cf8a8f">Delete chat</button>
+    </div>
+    <div style="font-size:12.5px;color:#9a9da3;text-align:center;margin-top:10px">Tap ⓘ beside a setting for what it does.</div>
+  </div>
+</div>
+
+<sc-if value="{{sheetOpen}}" hint-placeholder-val="{{false}}">
+  <div style="position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;justify-content:flex-end">
+    <button type="button" aria-label="Close" onClick="{{close}}" style="position:absolute;inset:0;background:rgba(14,15,17,.7)"></button>
+    <div style="position:relative;background:#17181b;border-top:1px solid #26282c;border-radius:20px 20px 0 0;padding:10px 20px 28px">
+      <div style="width:36px;height:4px;border-radius:999px;background:#5c5f66;margin:0 auto 16px"></div>
+      <div style="font-size:18px;font-weight:600">{{sheet.title}}</div>
+      <div style="display:flex;gap:1px;background:#26282c;border:1px solid #26282c;border-radius:14px;overflow:hidden;margin-top:16px">
+        <sc-for list="{{sheet.opts}}" as="o" hint-placeholder-count="3">
+          <button type="button" onClick="{{o.pick}}" style="flex:1;min-height:48px;padding:6px 2px;text-align:center;background:{{o.bg}};color:{{o.fg}};font-weight:{{o.fw}};font-size:14px">{{o.label}}</button>
+        </sc-for>
+      </div>
+      <div style="font-size:14px;line-height:1.5;color:#9a9da3;margin-top:14px">{{sheet.hint}}</div>
+      <sc-if value="{{sheet.extra}}" hint-placeholder-val="{{false}}">
+        <button type="button" style="margin-top:14px;border:1px solid #26282c;border-radius:12px;padding:10px 14px;font-size:14px">{{sheet.extra}}</button>
+      </sc-if>
+      <button type="button" onClick="{{close}}" style="display:block;width:100%;margin-top:20px;border-radius:14px;padding:13px 0;text-align:center;background:#252b32;color:#7fa7c9;font-weight:600;font-size:15px">Done</button>
+    </div>
+  </div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { link: 'off', sched: 'yes', tasks: 'on', effort: 'high', past: 'ask', pads: 'off', findable: 'on', cams: 'none', keep: 'forever', sheet: null, info: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const D = {
+      link: { t: 'Public link', d: 'off', o: [['off', 'Off'], ['on', 'On']], v: { off: 'Off', on: 'On' },
+        h: { off: 'Off. Turning it on stops this chat searching past chats.', on: 'On. Anyone with the link can read this chat.' } },
+      sched: { t: 'Future tasks', d: 'ask', o: [['ask', 'Ask first'], ['yes', 'Yes'], ['never', 'Never']], v: { ask: 'Asks first', yes: 'When you ask', never: 'Never' },
+        h: { ask: 'Jerv asks before it sets each one.', yes: 'When you ask in this chat. A turn you didn’t start always asks first. 0 of 3 this chat can hold.', never: 'Jerv won’t schedule work from this chat.' } },
+      tasks: { t: 'Show on the Tasks page', d: 'on', o: [['on', 'On'], ['off', 'Off']], v: { on: 'On', off: 'Off' },
+        h: { on: 'Its future tasks show under Upcoming on Tasks.', off: 'Its future tasks stay in this chat only.' } },
+      effort: { t: 'Reasoning', d: 'high', o: [['none', 'None'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], v: { none: 'None', low: 'Low', medium: 'Medium', high: 'High' },
+        h: { none: 'How hard the model thinks in this chat. High is the default.', low: 'How hard the model thinks in this chat. High is the default.', medium: 'How hard the model thinks in this chat. High is the default.', high: 'How hard the model thinks in this chat. This is the default.' } },
+      past: { t: 'Search your past chats', d: 'ask', o: [['ask', 'Ask each time'], ['always', 'Always allow'], ['never', 'Never']], v: { ask: 'Asks first', always: 'Always', never: 'Never' },
+        h: { ask: 'Jerv asks you in the chat each time.', always: 'Allowed for the rest of this chat.', never: 'Jerv won’t ask to search them in this chat.' } },
+      pads: { t: 'Shared pads', d: 'off', o: [['off', 'Off'], ['on', 'On']], v: { off: 'Off', on: 'On' }, x: 'Open all pads',
+        h: { off: 'Pads are notes that outlast a chat: running lists, decisions, project state. This chat can’t see any of them.', on: 'Jerv gets a short list of the pads it may use each turn and reads one when it needs to.' } },
+      cams: { t: 'Cameras', d: 'none', o: [['none', 'None'], ['porch', 'Porch'], ['living', 'Living room']], v: { none: 'None', porch: 'Porch', living: 'Living room' },
+        h: { none: 'No cameras are linked to this chat.', porch: 'Jerv can look through the porch camera here.', living: 'Jerv can look through the living room camera here.' } },
+      findable: { t: 'Other chats can search this', d: 'on', o: [['on', 'On'], ['off', 'Off']], v: { on: 'On', off: 'Off' },
+        h: { on: 'Only when you ask, and only after you allow it.', off: 'Barred. No other chat can find it.' } },
+      keep: { t: 'Keep this chat', d: 'forever', o: [['forever', 'Forever'], ['1y', '1 year'], ['90', '90 days'], ['30', '30 days'], ['7', '7 days']], v: { forever: 'Forever', '1y': '1 year', '90': '90 days', '30': '30 days', '7': '7 days' },
+        h: { forever: 'Counted from the last message. Set the default for new chats in Settings.', '1y': 'Archived a year after the last message.', '90': 'Archived 90 days after the last message.', '30': 'Archived 30 days after the last message.', '7': 'Archived 7 days after the last message.' } },
+    };
+    const SW = { link: 1, tasks: 1, pads: 1, findable: 1 };
+    const row = (k, i) => {
+      const d = D[k], sw = !!SW[k], on = s[k] === 'on', open = !!s.info[k];
+      return {
+        title: d.t, line: i ? '1px solid #26282c' : '0', hint: d.h[s[k]], showHint: open, infoColor: open ? '#7fa7c9' : '#5c5f66',
+        info: () => this.setState({ info: { ...s.info, [k]: !open } }),
+        isSwitch: sw, isPick: !sw,
+        flip: () => this.setState({ [k]: on ? 'off' : 'on' }),
+        swBorder: on ? '#7fa7c9' : '#26282c', swBg: on ? '#252b32' : 'transparent', knob: on ? '#7fa7c9' : '#9a9da3', knobX: on ? '21px' : '3px',
+        opts: sw ? [] : d.o.map(([key, label]) => {
+          const p = s[k] === key;
+          return { label, bg: p ? '#252b32' : '#17181b', fg: p ? '#e6e7e9' : '#9a9da3', fw: p ? 600 : 400, pick: () => this.setState({ [k]: key }) };
+        }),
+      };
+    };
+    const grp = (name, keys) => ({ name, rows: keys.map(row) });
+    const groups = [
+      grp('What Jerv can do here', ['sched', 'effort', 'past', 'pads']),
+      grp('Who can see it', ['link', 'findable', 'tasks']),
+      grp('Housekeeping', ['keep']),
+    ];
+    let sheet = { title: '', opts: [], hint: '', extra: '' };
+    if (s.sheet) {
+      const d = D[s.sheet];
+      sheet = {
+        title: d.t, hint: d.h[s[s.sheet]], extra: d.x || '',
+        opts: d.o.map(([key, label]) => {
+          const on = s[s.sheet] === key;
+          return { label, bg: on ? '#252b32' : '#17181b', fg: on ? '#e6e7e9' : '#9a9da3', fw: on ? 600 : 400, pick: () => this.setState({ [s.sheet]: key }) };
+        }),
+      };
+    }
+    return { groups, sheet, sheetOpen: !!s.sheet, close: () => this.setState({ sheet: null }) };
+  }
+}
+</script>
+</body>
+</html>
