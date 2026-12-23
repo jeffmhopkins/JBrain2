@@ -109,4 +109,26 @@ describe("KeptShelf", () => {
     await waitFor(() => expect(removeKept).toHaveBeenCalledWith("k1"));
     expect(await screen.findByText(/Nothing kept yet/)).toBeInTheDocument();
   });
+
+  it("opens a kept picture in the full-screen zoomable viewer", async () => {
+    vi.spyOn(api, "keptArtifacts").mockResolvedValue([
+      kept({
+        id: "k4",
+        key: "att:p1",
+        kind: "file",
+        title: "cabin.png",
+        view: null,
+        has_file: true,
+        filename: "cabin.png",
+        media_type: "image/png",
+      }),
+    ]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "cabin.png · from Storm prep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom cabin.png" }));
+    const viewer = document.querySelector(".fb-lightbox-img") as HTMLImageElement;
+    expect(viewer).toHaveAttribute("src", "/api/kept/k4/file");
+    fireEvent.click(screen.getByRole("button", { name: "Close image" }));
+    expect(document.querySelector(".fb-lightbox")).toBeNull();
+  });
 });
