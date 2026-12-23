@@ -548,6 +548,43 @@ GALLERY_THUMB_MAX_RATIO = 3
 #: ~680 MB. The same ceiling `chat_images` stores pictures under, kept here so media stays
 #: free of the agent package.
 GALLERY_THUMB_MAX_PIXELS = 40_000_000
+#: An uncropped small version fits in this many widths: a long screenshot stays whole, only
+#: narrower, and the full file is a tap away.
+SMALL_MAX_RATIO = 6
+
+
+class FrameUnavailable(Exception):
+    """No frame this time (ffmpeg missing, slow or out of resources), so ask again later:
+    unlike a None from `first_frame`, which means the file itself has none."""
+
+
+# The video demuxers a first frame is read with: `AV_FORMATS` less the audio-only ones, plus
+# MPEG, which the chat's upload allowlist takes (`video/mpeg`).
+_VIDEO_FORMATS = ["-format_whitelist", "mov,mp4,3gp,3g2,mj2,matroska,webm,mpeg,mpegts"]
+
+
+async def first_frame(src: Path) -> bytes | None:
+    """A representative early frame of the local video `src` as a JPEG at most 1280 wide, for
+    a tile that would otherwise fetch the video to draw one frame. None when the file yields
+    no frame; raises `FrameUnavailable` when the box couldn't try. ffmpeg's `thumbnail`
+    filter picks the most typical of the first 50 frames, so a fade-in from black doesn't
+    become the tile; it holds all 50 decoded, so they are scaled down first (an 8K clip's
+    would be gigabytes)."""
+    if not ffmpeg_available():
+        raise FrameUnavailable("ffmpeg unavailable")
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", *INPUT_PROTOCOLS, *_VIDEO_FORMATS]
+    cmd += ["-i", str(src), "-an", "-sn", "-dn"]
+    cmd += ["-vf", "scale='min(1280,iw)':-2,thumbnail=50", "-frames:v", "1"]
+    cmd += ["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "pipe:1"]
+    try:
+        rc, out, stderr = await run_media_proc(cmd, timeout_s=30)
+    except (OSError, TimeoutError) as exc:
+        log.warning("video.first_frame_failed", error=str(exc))
+        raise FrameUnavailable(str(exc)) from exc
+    if rc != 0 or not out:
+        log.info("video.first_frame_none", stderr=stderr.decode("utf-8", "replace")[-300:])
+        return None
+    return out
 
 
 def gallery_thumbnail(
@@ -555,12 +592,16 @@ def gallery_thumbnail(
     *,
     width: int = GALLERY_THUMB_WIDTH,
     max_pixels: int = GALLERY_THUMB_MAX_PIXELS,
+    crop: bool = True,
+    formats: tuple[str, ...] | None = None,
 ) -> bytes | None:
     """A WebP tile for the image gallery, `width` wide at most (never upscaled) and cropped
     to its top `GALLERY_THUMB_MAX_RATIO` widths, or None when the bytes don't decode or are
-    too big to — the caller then serves the original rather than nothing."""
+    too big to — the caller then serves the original rather than nothing. With `crop` off
+    (a chat card or a list tile, which crops with CSS) the whole picture is kept, fitted in
+    `SMALL_MAX_RATIO` widths. `formats` limits which of Pillow's decoders may read it."""
     try:
-        with Image.open(io.BytesIO(data)) as img:
+        with Image.open(io.BytesIO(data), formats=formats) as img:
             if img.width * img.height > max_pixels:
                 return None
             # JPEG can decode straight at a fraction of its size, which is most of the cost
@@ -570,9 +611,10 @@ def gallery_thumbnail(
             # The browser honours EXIF orientation on the full image, so the tile must too.
             upright = ImageOps.exif_transpose(img)
             out = upright.convert("RGBA" if upright.mode in ("RGBA", "LA", "P") else "RGB")
-            if out.height > out.width * GALLERY_THUMB_MAX_RATIO:
-                out = out.crop((0, 0, out.width, out.width * GALLERY_THUMB_MAX_RATIO))
-            out.thumbnail((width, width * GALLERY_THUMB_MAX_RATIO), Image.Resampling.LANCZOS)
+            ratio = GALLERY_THUMB_MAX_RATIO if crop else SMALL_MAX_RATIO
+            if crop and out.height > out.width * ratio:
+                out = out.crop((0, 0, out.width, out.width * ratio))
+            out.thumbnail((width, width * ratio), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
             out.save(buf, format="WEBP", quality=80, method=4)
             return buf.getvalue()

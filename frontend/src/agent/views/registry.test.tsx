@@ -255,8 +255,9 @@ describe("ToolView registry", () => {
       />,
     );
     const img = container.querySelector("img") as HTMLImageElement;
-    // Data-only: the component BUILDS the src from image_id (no model URL).
-    expect(img.getAttribute("src")).toBe("/api/images/generated/img_7fa1");
+    // Data-only: the component BUILDS the src from image_id (no model URL). The card shows
+    // the box's small version; the full render loads only in the full-screen viewer.
+    expect(img.getAttribute("src")).toBe("/api/images/generated/img_7fa1/small/1280");
     expect(img).toHaveAttribute("alt", "A watercolor lighthouse at dusk");
     // Sized from width/height to avoid layout shift.
     expect(img).toHaveAttribute("width", "768");
@@ -265,6 +266,9 @@ describe("ToolView registry", () => {
     expect(frame.style.aspectRatio).toBe("768 / 1024");
     // A generate has no before/after compare.
     expect(container.querySelector(".tv-genimg-cmp")).toBeNull();
+    fireEvent.click(frame);
+    const full = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(full).toContain("/api/images/generated/img_7fa1");
   });
 
   it("renders a video_analysis card, building the chat-attachment src by id", () => {
