@@ -559,7 +559,7 @@ of the conversation goes through a 128 MiB LRU of decoded, resized pixels, in or
 about 20 pictures at 1920x1080, and a chat with more misses on every one, every step. Benchmarked
 off the box: 60 pictures took 4.3 s a step and take 7 ms once they fit, 140 took 10 s and take 14 ms.
 Qwen4's and Flash-Next's cache is now 1 GiB, about 150 pictures, taken from host RAM only as
-pictures arrive. Each picture is also hashed once, not at every step (0.35 s for 60), which
+pictures arrive but booked whole in the ledger's host column (`picture_cache_gb`). Each picture is also hashed once, not at every step (0.35 s for 60), which
 changes the image part of a cache identity: a checkpoint with pictures from before the bump is not
 found again, and the primed prefixes hold none. Owed on the box: `queue_ms` past 256k.
 

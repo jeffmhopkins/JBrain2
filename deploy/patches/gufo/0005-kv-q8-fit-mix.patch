@@ -15,19 +15,19 @@ q8_0 and F16 rows keep their bytes; each type has its own snapshot magic and
 cache identity.
 ---
  src/families/qwen/qwen4exp_engine/drivers.cpp |   5 +-
- src/families/qwen/qwen4exp_engine/kv_type.hpp | 118 +++++++++-
+ src/families/qwen/qwen4exp_engine/kv_type.hpp | 118 +++++++-
  .../qwen/qwen4exp_engine/rocm/executor.cpp    |   8 +
  .../qwen4exp_engine/rocm/executor_layers.cpp  |   2 +-
- .../qwen4exp_engine/rocm/executor_passes.cpp  |  28 ++-
+ .../qwen4exp_engine/rocm/executor_passes.cpp  |  28 +-
  .../qwen/qwen4exp_engine/rocm/kernels.hpp     |  11 +-
- .../rocm/kernels_attention.hip.cpp            | 150 +++++++++---
+ .../rocm/kernels_attention.hip.cpp            | 150 +++++++---
  .../qwen4exp_engine/rocm/kernels_gemm.hip.cpp |   2 +-
- .../qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp |  76 +++++-
+ .../qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp |  76 ++++-
  src/families/qwen/qwen4exp_engine/runner.cpp  |   5 +-
  src/models/qwen4_35b_a3b/extension.json       |   2 +-
- .../qwen/qwen4exp/attention_ops_test.cpp      | 218 +++++++++++++++++-
- tests/families/qwen/qwen4exp/kv_type_test.cpp |  96 +++++++-
- 13 files changed, 643 insertions(+), 78 deletions(-)
+ .../qwen/qwen4exp/attention_ops_test.cpp      | 265 +++++++++++++++++-
+ tests/families/qwen/qwen4exp/kv_type_test.cpp |  96 ++++++-
+ 13 files changed, 688 insertions(+), 80 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
 index 0fe30576..c9390ab2 100644
@@ -858,20 +858,23 @@ index 097c2413..96cbc41b 100644
    ],
    "targets": {
 diff --git a/tests/families/qwen/qwen4exp/attention_ops_test.cpp b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
-index 6ac6e9d0..b161ffbc 100644
+index 6ac6e9d0..d958add4 100644
 --- a/tests/families/qwen/qwen4exp/attention_ops_test.cpp
 +++ b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
-@@ -1556,7 +1556,8 @@ void CheckQ8Attention(std::uint32_t n_tokens, std::uint32_t start_pos,
+@@ -1555,8 +1555,10 @@ void CheckQ8Attention(std::uint32_t n_tokens, std::uint32_t start_pos,
+ }
  
  /// PrepareAttention's fused q8_0 store equals StoreKv of the rows its F16
- /// route writes (the same normalized, rotated F32 values).
+-/// route writes (the same normalized, rotated F32 values).
 -void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
++/// route writes (the same normalized, rotated F32 values). Up to eight decode
++/// rows also store their raw indexer keys in the same launch.
 +void CheckQ8Preparation(std::uint32_t n, std::uint32_t start,
 +                        qfn::KvType kQ8 = qfn::KvType::kQ8_0) {
    constexpr std::uint32_t heads = 16;
    constexpr std::uint32_t q_width = heads * kDim;
    const std::uint32_t stride = 2 * (q_width + kKvWidth);
-@@ -1577,7 +1578,6 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
+@@ -1577,7 +1579,6 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
    Upload(&q_gamma, gammas);
    Upload(&k_gamma, gammas);
    Upload(&pos, std::vector<std::uint32_t>{start});
@@ -879,9 +882,45 @@ index 6ac6e9d0..b161ffbc 100644
    q::UnpackQGate(packed.get(), stride, q_ref.get(), gate_ref.get(), k.get(),
                   v.get(), n, heads, kDim, kKvWidth, nullptr);
    q::RmsNormRows(k.get(), k_gamma.get(), k.get(), n * kKvHeads, kDim, 1, 1e-6F,
-@@ -1596,8 +1596,8 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
+@@ -1585,19 +1586,43 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
+   q::Rope(k.get(), n, kKvHeads, kDim, 64, pos.get(), 1e7F, nullptr);
+   q::StoreKv(k.get(), k_ref.get(), n, kKvWidth, pos.get(), nullptr, kQ8);
+   q::StoreKv(v.get(), v_ref.get(), n, kKvWidth, pos.get(), nullptr, kQ8);
++  constexpr unsigned width = 128, hidden = 2048, capacity = 16;
++  HipBuffer<std::uint16_t> weights(width * hidden);
++  HipBuffer<float> key_rows(8 * width), ring_ref(capacity * width),
++      ring(capacity * width);
++  q::RawIndexerKeys keys{};
++  if (n <= 8) {
++    std::vector<std::uint16_t> bf16(width * hidden);
++    const auto values = MakeValues(bf16.size(), 71, 0.125F);
++    for (std::size_t i = 0; i < bf16.size(); ++i)
++      bf16[i] = std::bit_cast<std::uint32_t>(values[i]) >> 16;
++    Upload(&weights, bf16);
++    Upload(&ring_ref, std::vector<float>(capacity * width, -77.0F));
++    Upload(&ring, std::vector<float>(capacity * width, -77.0F));
++    keys = {weights.get(), packed.get(), ring.get(), capacity};
++    q::SmallGemm(keys.weights, q::WeightType::kBF16, keys.input, key_rows.get(),
++                 n, width, hidden, nullptr);
++    q::StoreRows(key_rows.get(), ring_ref.get(), n, width, pos.get(), capacity,
++                 nullptr);
++  }
+   for (const bool prefill : {false, true}) {
+     if (!q::PrepareAttention(
+             packed.get(), stride, q_gamma.get(), k_gamma.get(), q_out.get(),
+             gate_out.get(), k_out.get(), v_out.get(), n, heads, kKvHeads, kDim,
+-            64, pos.get(), 1e7F, 1e-6F, nullptr, nullptr, prefill, {}, {}, kQ8))
++            64, pos.get(), 1e7F, 1e-6F, nullptr, nullptr, prefill, {},
++            prefill ? q::RawIndexerKeys{} : keys, kQ8))
+       throw std::runtime_error("q8_0 preparation rejected the geometry");
+     CheckHip(hipDeviceSynchronize(), "q8_0 preparation");
+     if (DownloadBytes(&k_ref) != DownloadBytes(&k_out) ||
          DownloadBytes(&v_ref) != DownloadBytes(&v_out))
        throw std::runtime_error("q8_0 preparation differs from StoreKv");
++    if (keys.ring != nullptr &&
++        Download(&ring, capacity * width) !=
++            Download(&ring_ref, capacity * width))
++      throw std::runtime_error("q8_0 preparation changed the raw keys");
    }
 -  std::cout << "q8_0 preparation n=" << n << " start=" << start
 -            << ": rows identical to StoreKv\n";
@@ -890,7 +929,7 @@ index 6ac6e9d0..b161ffbc 100644
  }
  
  /// Re-rotating q8_0 keys from one YaRN factor to another lands within two
-@@ -1656,6 +1656,207 @@ void CheckQ8Rerotation(float from, float to, std::uint32_t rows) {
+@@ -1656,6 +1681,223 @@ void CheckQ8Rerotation(float from, float to, std::uint32_t rows) {
              << " positions: within two steps, plain blocks kept\n";
  }
  
@@ -1033,16 +1072,32 @@ index 6ac6e9d0..b161ffbc 100644
 +  Upload(&d_q, qv);
 +  q::Attention(d_q.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
 +               d_out.get(), nullptr, 1, n_tokens, d_pos.get(), kHeads, kKvHeads,
-+               kDim, kRatio, nullptr, nullptr, nullptr, 0, 0, type);
++               kDim, kRatio, nullptr, nullptr, nullptr, 0, 0, false, nullptr,
++               nullptr, type);
 +  q::SigmoidMul(d_out.get(), d_gate.get(), q_count, nullptr);
 +  CheckHip(hipDeviceSynchronize(), "q8 variant decode attention");
 +  Upload(&d_q, qv);
 +  q::Attention(d_q.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
 +               d_split.get(), d_partials.get(), 8, n_tokens, d_pos.get(),
 +               kHeads, kKvHeads, kDim, kRatio, nullptr, nullptr, nullptr, 0, 0,
-+               type);
-+  q::SigmoidMul(d_split.get(), d_gate.get(), q_count, nullptr);
++               false, nullptr, nullptr, type);
++  // The gate a decode pass hands the split merge, against the separate one.
++  const auto gate_bytes = q_count / 32 * 36;
++  HipBuffer<std::uint8_t> d_gated(gate_bytes), d_gated_ref(gate_bytes);
++  if (!q::SigmoidMulQ8_1(d_split.get(), d_gate.get(), q_count,
++                         d_gated_ref.get(), nullptr))
++    throw std::runtime_error(name + " attention gate rejected aligned rows");
++  Upload(&d_q, qv);
++  q::Attention(d_q.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
++               d_wmma.get(), d_partials.get(), 8, n_tokens, d_pos.get(), kHeads,
++               kKvHeads, kDim, kRatio, nullptr, nullptr, nullptr, 0, 0, false,
++               d_gate.get(), d_gated.get(), type);
 +  CheckHip(hipDeviceSynchronize(), "q8 variant split attention");
++  if (std::memcmp(Download(&d_wmma, q_count).data(),
++                  Download(&d_split, q_count).data(),
++                  q_count * sizeof(float)) != 0 ||
++      DownloadBytes(&d_gated) != DownloadBytes(&d_gated_ref))
++    throw std::runtime_error(name + " fused gate changed context or Q8_1");
 +  Upload(&d_q, qv);
 +  Upload(&d_last, std::vector<float>(q_count, 123.0F));
 +  bool ran = q::WmmaCausalAttention(
@@ -1098,14 +1153,16 @@ index 6ac6e9d0..b161ffbc 100644
  }  // namespace
  
  int main() {
-@@ -1698,6 +1899,15 @@ int main() {
+@@ -1698,6 +1940,17 @@ int main() {
      CheckQ8Attention(77, 51, true, 0x0803U);
      CheckQ8Attention(96, 4096, true, 0x0804U);
      CheckQ8Attention(17, 2047, true, 0x0805U);
 +    for (const auto type :
 +         {qfn::KvType::kQ8Fit, qfn::KvType::kQ8Mix, qfn::KvType::kQ8MixFit}) {
 +      CheckQ8Preparation(1, 0, type);
++      CheckQ8Preparation(4, 2046, type);
 +      CheckQ8Preparation(65, 131069, type);
++      CheckQ8Variant(type, 2, 255, false, 0x0810U);
 +      CheckQ8Variant(type, 4, 4096, false, 0x0811U);
 +      CheckQ8Variant(type, 100, 0, false, 0x0812U);
 +      CheckQ8Variant(type, 77, 51, true, 0x0813U);
