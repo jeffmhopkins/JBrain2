@@ -104,7 +104,8 @@ def check_page(page: str) -> None:
         return
     try:
         value = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
+        # Nesting deep enough to exhaust the parser is no finish either.
         raise FinishError(f"data-finish is not JSON: {exc}") from None
     check(value)
 

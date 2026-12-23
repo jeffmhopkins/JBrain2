@@ -631,7 +631,8 @@ def page_finish(index_html: str) -> Finish | None:
     text = html_unescape(found.group(1) if found.group(1) is not None else found.group(2))
     try:
         value = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
+        # Nesting deep enough to exhaust the parser is no finish either.
         raise FinishError(f"data-finish is not JSON: {exc}") from None
     return parse_finish(value)
 
@@ -715,7 +716,7 @@ def still_finish_filter(finish: Finish | None) -> str | None:
 def _still_look(index_html: Path) -> str | None:
     try:
         return still_finish_filter(page_finish(index_html.read_text(errors="replace")))
-    except (OSError, FinishError):
+    except (OSError, FinishError, RecursionError):
         return None  # a still without its finish beats none; the render refuses a bad one
 
 
@@ -1575,6 +1576,9 @@ async def _one_shot(
     try:
         await _receive(request, work / "project.tar")
         await asyncio.to_thread(unpack, work / "project.tar", work / "project")
+        # A span job's earlier render rides in the project for the splice alone; a check or a
+        # still must not serve it to the page or count it as the page's.
+        (work / "project" / SPLICE_BASE).unlink(missing_ok=True)
         outs = []
         for tail in cmd_tails:
             cmd = ["nice", "-n", "10", CLI, tail[0], str(work / "project"), *tail[1:]]

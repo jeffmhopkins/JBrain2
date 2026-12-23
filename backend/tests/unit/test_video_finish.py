@@ -88,3 +88,10 @@ def test_a_recipe_refuses_a_bad_finish(look: object, says: str) -> None:
         recipes.build_recipe(
             "title_card", {"title": "Hi", "finish": look}, None, width=1920, height=1080
         )
+
+
+def test_a_finish_nested_past_the_parser_is_refused_not_crashed() -> None:
+    deep = "[" * 100_000 + "]" * 100_000
+    page = f"<div data-composition-id='v' data-finish='{deep}'></div>"
+    with pytest.raises(finish.FinishError, match="not JSON"):
+        finish.check_page(page)
