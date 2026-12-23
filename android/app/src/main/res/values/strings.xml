@@ -75,8 +75,6 @@
     <string name="location_resume">Resume</string>
     <!-- Add a watch (watch/AddWatchActivity.kt, docs/plans/WATCH_APP_PLAN.md W3, mock D). -->
     <string name="watch_shortcut">Add a watch</string>
-    <string name="watch_title">Add a watch</string>
-    <string name="watch_update_title">Update the watch</string>
     <string name="watch_kicker">Step %1$d of %2$d · %3$s</string>
     <string name="watch_where_watch">On the watch</string>
     <string name="watch_where_both">On the watch, then here</string>

@@ -1,0 +1,112 @@
+package com.jbrain.watch
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import java.io.IOException
+import kotlin.concurrent.thread
+
+/** [SelfUpdate]'s side that talks to the box and to Android's installer. Every request goes over the
+ * watch's own owner-site line, so only this enrolled watch is handed the build, and Android takes it
+ * only signed by the key the box signed the installed one with. */
+object WatchUpdater {
+    private const val PREFS = "update"
+    private const val LAST = "checked"
+    private const val ACTION = "com.jbrain.watch.UPDATED"
+    private const val READ_MS = 60_000
+
+    @Volatile private var offered: SelfUpdate.Offered? = null
+
+    /** Asks the box for a newer build when a day has passed since it last found none; quietly gives up
+     * (the box out of reach, or the watch locked, when its key signs nothing). */
+    fun checkIfDue(context: Context) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (!SelfUpdate.due(prefs.getLong(LAST, 0), now)) return
+        thread(name = "update-check") {
+            runCatching {
+                val answer = WatchBox.of(app).call("GET", SelfUpdate.OFFERED)
+                val found = SelfUpdate.offered(answer.status, answer.body)
+                offered = found
+                val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())
+                // Only an answer with nothing new waits a day: one on offer is asked again at each
+                // opening until it is in, so it is never forgotten by a restarted app.
+                if (next == SelfUpdate.Shown.None) prefs.edit().putLong(LAST, now).apply()
+                SelfUpdate.show(next)
+            }
+        }
+    }
+
+    /** The owner tapped the update: the build streamed into a session, which Android then shows them. */
+    fun install(context: Context) {
+        val app = context.applicationContext
+        val build = offered ?: return
+        if (!app.packageManager.canRequestPackageInstalls()) return SelfUpdate.show(SelfUpdate.Shown.FromPhone(build.version))
+        SelfUpdate.show(SelfUpdate.Shown.Getting)
+        thread(name = "update") {
+            val installer = app.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(app.packageName)
+                setSize(build.size)
+            }
+            val id = installer.createSession(params)
+            try {
+                installer.openSession(id).use { session ->
+                    val line = WatchBox.of(app).openLine(READ_MS)
+                    line.tls.use { tls ->
+                        tls.outputStream.apply {
+                            write(SelfUpdate.request())
+                            flush()
+                        }
+                        val input = tls.inputStream.buffered()
+                        val head = TalkWire.readHead(input)
+                        if (head.status != 200) throw IOException("box answered ${head.status}")
+                        val body = TalkWire.body(input, head)
+                        session.openWrite("jbrain-watch.apk", 0, build.size).use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            var got = 0L
+                            while (true) {
+                                val n = body.read(buffer)
+                                if (n < 0) break
+                                got += n
+                                if (got > build.size) throw IOException("longer than offered")
+                                out.write(buffer, 0, n)
+                            }
+                            if (got != build.size) throw IOException("cut short")
+                            session.fsync(out)
+                        }
+                    }
+                    // Mutable: the installer adds its answer to it.
+                    val answer = PendingIntent.getBroadcast(
+                        app, id, Intent(ACTION).setClass(app, Answer::class.java),
+                        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    session.commit(answer.intentSender)
+                }
+            } catch (e: Exception) {
+                runCatching { installer.abandonSession(id) }
+                SelfUpdate.show(SelfUpdate.Shown.Failed)
+            }
+        }
+    }
+
+    /** Android's answer to an install. Not exported: only the installer's own PendingIntent reaches it. */
+    class Answer : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    val ask = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) ?: return
+                    // The owner has just tapped the update on the open screen, so this may come forward.
+                    runCatching { context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { SelfUpdate.show(SelfUpdate.Shown.Failed) }
+                }
+                PackageInstaller.STATUS_SUCCESS -> SelfUpdate.show(SelfUpdate.Shown.None)
+                PackageInstaller.STATUS_FAILURE_ABORTED -> offered?.let { SelfUpdate.show(SelfUpdate.Shown.Ready(it)) }
+                else -> SelfUpdate.show(SelfUpdate.Shown.Failed)
+            }
+        }
+    }
+}

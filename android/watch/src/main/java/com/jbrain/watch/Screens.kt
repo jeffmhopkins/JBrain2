@@ -50,7 +50,7 @@ object Tokens {
 /** Mock D's watch: the logo at the top with the state and the road under it, the talk scrolling up
  * beneath, a tap anywhere to end it (or, idle, to begin one). */
 @Composable
-fun TalkScreen(ui: TalkUi, onTap: () -> Unit, onAddNetwork: () -> Unit) {
+fun TalkScreen(ui: TalkUi, update: SelfUpdate.Shown, onTap: () -> Unit, onAddNetwork: () -> Unit, onUpdate: () -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(ui.lines.size, ui.lines.lastOrNull()?.shown) {
         if (ui.lines.isNotEmpty()) list.animateScrollToItem(ui.lines.size - 1)
@@ -85,6 +85,18 @@ fun TalkScreen(ui: TalkUi, onTap: () -> Unit, onAddNetwork: () -> Unit) {
                 if (ui.addNetwork) {
                     item {
                         Button(onClick = onAddNetwork, modifier = Modifier.fillMaxWidth()) { Text("Add network", fontSize = 12.sp) }
+                    }
+                }
+                // Only between talks: an install closes the app.
+                val offer = SelfUpdate.line(update)?.takeIf { ui.phase == TalkUi.Phase.IDLE }
+                if (offer != null) {
+                    item {
+                        val (text, taps) = offer
+                        if (taps) {
+                            Button(onClick = onUpdate, modifier = Modifier.fillMaxWidth()) { Text(text, fontSize = 12.sp) }
+                        } else {
+                            Text(text, color = Tokens.TEXT_2, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(8.dp)) }

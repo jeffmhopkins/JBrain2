@@ -43,8 +43,8 @@ class HandoverTest {
         val phone = File("../app/src/main/java/com/jbrain/app/watch/WatchLink.kt").readText()
         val authority = Regex("android:authorities=\"([^\"]+)\"").find(manifest)!!.groupValues[1]
         assertEquals("com.jbrain.watch.handover", authority)
-        assertTrue(phone.contains("content://\$WATCH_PACKAGE.handover/qr"))
-        assertTrue(phone.contains("WATCH_PACKAGE = \"com.jbrain.watch\""))
+        assertTrue(phone.contains("content://\$PACKAGE.handover/qr"))
+        assertTrue(phone.contains("PACKAGE = \"com.jbrain.watch\""))
     }
 
     @Test

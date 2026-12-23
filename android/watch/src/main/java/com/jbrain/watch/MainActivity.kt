@@ -51,8 +51,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val ui by Talks.ui.collectAsState()
+            val update by SelfUpdate.shown.collectAsState()
             when (val s = shown) {
-                Shown.Talk -> TalkScreen(ui, onTap = ::tapped, onAddNetwork = ::addNetwork)
+                Shown.Talk -> TalkScreen(ui, update, onTap = ::tapped, onAddNetwork = ::addNetwork) { WatchUpdater.install(this) }
                 Shown.Unpaired -> Message("Pair from your phone", "In the JBrain app: Settings → Devices → Add a watch.")
                 Shown.CanJoin -> Message("Join your box", "Your phone passed this watch a pairing code. Joining works on home Wi-Fi.", "Join") { join() }
                 Shown.Joining -> Message("Joining…", "Asking the box for this watch's own key.")
@@ -80,6 +81,12 @@ class MainActivity : ComponentActivity() {
         }
         // A screen rebuilt (turned, or the process back) is not a new tap on the tile.
         route(talkNow = savedInstanceState == null && marked(intent))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Off the talk's way: its own request, on a screen being opened, at most daily.
+        if (box.pairing.paired && keyguard.isDeviceSecure && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
     }
 
     override fun onNewIntent(intent: Intent) {
