@@ -372,6 +372,38 @@ async def test_a_prompt_read_is_resent_between_the_whole_seconds(
     assert clock[0] == 1001.0, "the read ended, so the stream went back to whole seconds"
 
 
+async def test_a_stalled_prompt_read_hands_back_to_the_whole_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probe holds its last prefill through a stall, so the sub-ticks would otherwise
+    keep going and starve the frames that carry the gauge."""
+    from jbrain.api import ops
+
+    clock = [1000.0]
+    monkeypatch.setattr(ops, "seconds_to_next_tick", lambda i, *, now=None: i - (clock[0] % i))
+
+    async def sleep(seconds: float) -> None:
+        clock[0] = round(clock[0] + seconds, 6)
+
+    monkeypatch.setattr(ops.asyncio, "sleep", sleep)
+    times = iter([0.0, 2.0])
+    monkeypatch.setattr(
+        ops.asyncio, "get_running_loop", lambda: SimpleNamespace(time=lambda: next(times))
+    )
+
+    async def loading() -> dict[str, object]:
+        return {"kind": "prefill", "percent": 0.5}
+
+    frames = [
+        frame
+        async for frame in ops.vitals_frames(
+            _stops_after(2), lambda _after: {"gpu_busy_percent": 90.0}, loading
+        )
+    ]
+    assert [f.split(b" ", 1)[0] for f in frames] == [b"data:", b"event:"]
+    assert clock[0] == 1001.0
+
+
 async def test_no_sub_ticks_without_a_prompt_read(monkeypatch: pytest.MonkeyPatch) -> None:
     from jbrain.api import ops
 

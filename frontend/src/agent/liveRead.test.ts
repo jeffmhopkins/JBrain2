@@ -70,6 +70,29 @@ describe("useReadUntilWritten", () => {
   });
 });
 
+describe("useReadUntilWritten once closed", () => {
+  it("stays closed when the turn settles before the box says the read is over", () => {
+    const { result, rerender } = renderHook(({ msgs }) => useReadUntilWritten(read(1), msgs), {
+      initialProps: { msgs: turn() },
+    });
+    rerender({ msgs: turn({ text: "Hi" }) });
+    expect(result.current).toBeNull();
+    rerender({ msgs: turn({ text: "Hi.", streaming: false }) });
+    expect(result.current).toBeNull();
+  });
+
+  it("re-baselines across a reattach instead of closing on the restored turn", () => {
+    const { result, rerender } = renderHook(({ msgs }) => useReadUntilWritten(read(1), msgs), {
+      initialProps: { msgs: turn({ text: "abc" }) },
+    });
+    rerender({ msgs: turn({ text: "abc", streaming: false }) });
+    rerender({ msgs: turn({ text: "ab" }) });
+    expect(result.current).not.toBeNull();
+    rerender({ msgs: turn({ text: "abcd" }) });
+    expect(result.current).toBeNull();
+  });
+});
+
 describe("writtenMark", () => {
   it("is null with no streaming turn", () => {
     expect(writtenMark([])).toBeNull();

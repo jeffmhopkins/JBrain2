@@ -559,11 +559,12 @@ class _LoadProbe:
     that reports it.
 
     Shared because the cost is per-READ, not per-client. The three surfaces that want it
-    (the chat status line, the vitals event list, the top bar's probe) are all 1 Hz, on a
+    (the chat status line, the vitals event list, the top bar's probe) are 1 Hz (4 Hz while a
+    prompt is read, `_PREFILL_TICK_S`), on a
     screen that may have several open at once, and each read is a database round trip. Read
     per client per frame, a box with four open streams would make four of them a second
     during a load, which is the one minute the box has nothing to spare. Cached here it is
-    one query per second no matter how many are watching.
+    one query per tick no matter how many are watching.
 
     Single-flight, not merely cached: without the lock, N frames landing together on an
     expired entry all miss and all go to the box — the stampede the cache exists to stop.
@@ -612,8 +613,10 @@ class _LoadProbe:
                 # so we go quiet rather than keep asserting it.
                 self._value, self._value_at = None, None
             # Stamped either way: the next frame must not be sent straight back into the
-            # same stall. The whole tick is what has to stay cheap, not each attempt.
-            self._read_at = after
+            # same stall. The whole tick is what has to stay cheap, not each attempt. A read
+            # that landed is stamped from its start, so a 60 ms read does not make the next
+            # quarter-second tick find it still fresh and resend it.
+            self._read_at = now if landed else after
         return self._value
 
     async def _bounded(self, request: Request) -> tuple[bool, dict[str, object] | None]:
@@ -763,7 +766,8 @@ async def vitals_frames(
     loading: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
     prefill: Callable[[], Awaitable[float | None]] | None = None,
 ) -> AsyncIterator[bytes]:
-    """SSE frames of host vitals, one per `_VITALS_PERIOD_S`, until the client goes.
+    """SSE frames of host vitals, one per `_VITALS_PERIOD_S` (plus `loading` sub-ticks while
+    a prompt is read), until the client goes.
 
     Every frame is sent whether or not the value moved: the constant tick doubles as
     the liveness signal that tells the meter its reading is still current, so a
@@ -811,8 +815,13 @@ async def vitals_frames(
             await asyncio.sleep(seconds_to_next_tick(_PREFILL_TICK_S))
             if await disconnected():
                 return
+            began = asyncio.get_running_loop().time()
             load = await loading()
             yield f"event: loading\ndata: {json.dumps({'loading': load})}\n\n".encode()
+            if asyncio.get_running_loop().time() - began > _PREFILL_TICK_S:
+                # A stalled read: the probe holds its last prefill, so staying here would
+                # starve the whole-second frames that carry the gauge.
+                break
         await asyncio.sleep(seconds_to_next_tick(_VITALS_PERIOD_S))
 
 
@@ -1560,7 +1569,7 @@ async def report_client_vitals(body: ClientVitalsReport, request: Request) -> No
 
 @router.get("/vitals/stream")
 async def vitals_stream(request: Request) -> StreamingResponse:
-    """Host vitals as SSE at 1 Hz, for the top bar's GPU reading.
+    """Host vitals as SSE at 1 Hz (prompt reads at 4 Hz), for the top bar's GPU reading.
 
     The headers are load-bearing, not decoration. An intermediary that BUFFERS a
     `text/event-stream` turns this into a socket that connects, reports itself healthy,

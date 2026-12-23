@@ -25,18 +25,29 @@ export function useReadUntilWritten(
   load: ModelLoad | null,
   messages: TranscriptMessage[],
 ): ModelLoad | null {
-  const seen = useRef<{ at: number; mark: string | null } | null>(null);
+  // `closed` holds per read: the turn settling (no mark) before the box's report catches up
+  // must not bring a finished read back.
+  const seen = useRef<{ at: number; mark: string | null; closed: boolean } | null>(null);
   if (!load || load.kind !== "prefill") {
     seen.current = null;
     return load;
   }
   const mark = writtenMark(messages);
   const prior = seen.current;
-  if (prior === null || prior.at !== load.at_ms || prior.mark === null) {
-    // First sight of this read, or of the turn that owns it: what is written by now came
-    // before it.
-    seen.current = { at: load.at_ms, mark };
+  if (prior === null || prior.at !== load.at_ms) {
+    seen.current = { at: load.at_ms, mark, closed: false };
     return load;
   }
-  return mark !== null && mark !== prior.mark ? null : load;
+  if (prior.closed) return null;
+  if (mark === null || prior.mark === null) {
+    // No live turn to measure against (not started yet, or reattaching): what it holds once
+    // it is back came before now, so it is the baseline.
+    prior.mark = mark;
+    return load;
+  }
+  if (mark !== prior.mark) {
+    prior.closed = true;
+    return null;
+  }
+  return load;
 }
