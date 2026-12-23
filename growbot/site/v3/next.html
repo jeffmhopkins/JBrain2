@@ -3384,7 +3384,7 @@ function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.p
   txt=gbUnloop(txt);
   var nh=normSay(txt);                                                                              // ANTI-ECHO: if it closely matches what IT just said, it's hearing itself — drop it
   if(nh&&lastSaid&&Date.now()-lastSaidT<9000&&(nh===lastSaid||(nh.length>8&&(lastSaid.indexOf(nh)>=0||nh.indexOf(lastSaid)>=0)))){ _heardDrop("echo",meta); toast("…(that was my own voice)"); return; }
-  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return;
+  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;
   if(meta&&meta.soft&&!_bodyVet(txt,meta)) meta.soft=null;   // 0925 body sounds, signal 3 and the command veto (_bodyVet): every guard above has already run; a candidate that fails either is the person's turn below, exactly as before
   if(meta&&meta.soft){ _bodySound(txt,meta); sendTxtFrom(txt,meta); return; }   // 0925 body sounds (round 2): delivered as a sound THROUGH the one funnel, so a busy, paused or cooling creature queues it like any turn and every local command runs; only the "you:" line and the language evidence are skipped, as round 1 did
   _convLangSaw(detectedLang,txt,meta);
@@ -9238,7 +9238,7 @@ function _earWords(wav,m,ms,t){ if(!(m>=EAR_WORDS_THR)||!(ms<EAR_WORDS_MS)) retu
 var EAR_REACT_MS=60000,_earReactT=0;
 
 function _earReact(label,own){ try{ var n=Date.now(); label=String(label||"").replace(/[.!]+$/,"").trim(); if(!label) return 0;
-  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;
+  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;
   var _hold=n<vadHoldUntil&&!(own>0&&vadHoldUntil<=own);   // _personTalking() minus this clip's own hold, plus _sttBusy
   if(typeof think!=="function"||vadOn||_pcmLive||recording||_hold||window._sttBusy||(_humanT>0&&n-_humanT>=0&&n-_humanT<5000)||(typeof _speechBusy==="function"&&_speechBusy())||(typeof pendingUser!=="undefined"&&pendingUser)) return 0;
   var c0=callsSinceBoot; think("you just heard "+label+". respond in your own voice.","event"); if(callsSinceBoot===c0) return 0;
@@ -9576,7 +9576,7 @@ function _gbSend(p,buf,n){
     _sttLane="pcm"; _gbPieceNext=p; transcribe(new Blob([w],{type:"audio/wav"}),"audio/wav",Math.round(n/_pcmRate*1000)); }
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
-  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop())){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
   if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
@@ -9591,7 +9591,7 @@ function _gbFlush(id,force){ var g=_gbUtts[id]; if(!g||(!g.fin&&!force)) return;
     return; }
   try{ logEv("stt_join",{n:g.n,ms:Date.now()-g.t0,force:force?1:0}); }catch(e){}
   try{ _convLangSaw(g.lang,txt,g.meta); }catch(e){}
-  if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
+  if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
 function _gbFinal(u,send,tailMs){ var id=u.gbId, g=_gbUtts[id];
   if(!send){ delete _gbUtts[id]; _gbDead[id]=1; try{ var el=document.getElementById("youSaid"); if(el) el.style.display="none"; }catch(e){} return; }
   var p={id:id,seq:g.n++,fin:true}, cut=Math.round(Math.max(0,(+tailMs||0))/1000*_pcmRate), n=Math.max(0,u.n-cut);
@@ -15164,9 +15164,10 @@ var lastBeatT=0, beatN=0, lastWatchT=0, lastSpokeT=-1e9, lastReplyT=0;   // [P6]
 var _dreamPt0=0, _dreamRetry=false;   // 1021: the person's turns when this dream started; turns taken while it ran count toward the next one (review 3). The plain retry keeps the first attempt's count (fix-check 1022)
 var _typedT=0;   // 1021: the last keystroke in #txt or the design bar's #gbkTxt (one capture listener on the document); maybeDream holds a dream while someone is typing
 var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message the person TYPED and sent (sendTxt); the owner write compares this turn's request to it
-var _gbDeafT=0, GB_DEAF_TAIL_MS=15000;
+var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
 function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
-function gbDeafDrop(){ try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
+function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
+  try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
 var _gbSleepOK=false, _gbSleepAt=0, _gbDreamOnOpen=false, _gbSleepWhy="", _gbBootT=Date.now(),
   GB_SLEEP_IDLE_MS=300000, GB_OPEN_GAP_MS=600000, GB_LATER_GAP_MS=3900000, GB_TIRED_REPLIES=60, GB_TIRED_MIN=20,
   GB_TIRED_MS=1800000, GB_DREAM_SESS=80, GB_SLEEP_HOLD_MS=180000;

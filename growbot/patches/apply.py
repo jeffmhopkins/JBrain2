@@ -5983,16 +5983,17 @@ PATCHES += [
 # Ear off until the dream starts (owner, 2026-12-22: told he could sleep, he woke about 30 s
 # later "as he heard some stuff going on", and no dream ran; asked, the owner chose the ear off
 # from goodnight until the dream begins). While the leave to sleep stands, what the open mic
-# hears is not a turn and does not hold the dream back; typing, a tap and ▶ still reach him, and
-# the stop word still stops the body (gbEStop runs before this). A few seconds past the dream's
-# start cover a clip that was already on its way to the transcriber.
+# hears is not a turn, nor a sound he answers, and does not hold the dream back; typing, the talk
+# button, a tap and ▶ still reach him, and the stop word still stops the body (gbEStop runs
+# before this). The dream's first 30 s cover a clip that was already at the transcriber.
 SLEEP_EAR_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "var _gbSleepOK=false, _gbSleepAt=0,",
-        "var _gbDeafT=0, GB_DEAF_TAIL_MS=15000;\n"
+        "var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;\n"
         "function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }\n"
-        "function gbDeafDrop(){ try{ logEv(\"heard_drop\",{why:\"asleep\"}); }catch(e){} return true; }\n"
+        "function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane===\"talk\") return false;\n"
+        "  try{ logEv(\"heard_drop\",{why:\"asleep\"}); }catch(e){} return true; }\n"
         "var _gbSleepOK=false, _gbSleepAt=0,",
         1,
     ),
@@ -6018,19 +6019,27 @@ SLEEP_EAR_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }",
         "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }"
-        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return;',
+        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;',
         1,
     ),
     (
         "v3/next.html",
         "if(txt&&!_gbDead[p.id]){",
-        'if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop())){',
+        'if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){',
         1,
     ),
     (
         "v3/next.html",
         "showYouSaid(txt); sendTxtFrom(txt,g.meta); }",
-        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }',
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }',
+        1,
+    ),
+    # A sound he names is a turn too ("you just heard …"): not while he is going to sleep.
+    (
+        "v3/next.html",
+        "if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;",
+        "if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;"
+        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
         1,
     ),
 ]

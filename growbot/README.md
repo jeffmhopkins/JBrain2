@@ -655,9 +655,10 @@ My thoughts' **dream now** used to refuse a paused creature as *"…already drif
 After goodnight the ear is off until the dream starts (owner, 2026-12-22: room noise woke him
 about 30 s after he said goodnight, and he never dreamed). While the leave to sleep stands
 (3 minutes), what the open mic hears is dropped (`heard_drop` `why: "asleep"`) instead of
-becoming a turn, and an open clip or a transcript on its way no longer holds the dream back; the
-first 15 s of the dream are covered too, for a clip already at the transcriber. Typing, a tap
-and ▶ still reach him, and the stop word still stops his body (`SLEEP_EAR_PATCHES`).
+becoming a turn, a sound he hears is not one he answers, and an open clip or a transcript on its
+way no longer holds the dream back; the first 30 s of the dream are covered too, for a clip
+already at the transcriber. Typing, the talk button, a tap and ▶ still reach him, and the stop
+word still stops his body (`SLEEP_EAR_PATCHES`).
 
 | Route | Answer |
 | --- | --- |
