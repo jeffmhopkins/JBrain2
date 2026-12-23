@@ -334,6 +334,9 @@ export interface FullBrainDeps {
   }>;
 }
 
+/** How long a send waits for the box's transcript while the chat shows its saved copy. */
+const COPY_WAIT_MS = 3000;
+
 const LIVE: FullBrainDeps = {
   listSessions: api.listSessions,
   createSession: api.createSession,
@@ -1014,6 +1017,11 @@ export function useFullBrain(
   // Reads of the active chat's stored transcript overlap (open, a settled helper's re-reads):
   // only the newest one applies, so an early empty answer can't land over a later full one.
   const transcriptReadSeq = useRef(0);
+  // A chat drawn from this device's saved copy, and the open's read of the box that replaces
+  // it: a send in that window waits for the box (bounded), so it never builds its history or
+  // its recovery baseline on a copy that may be turns behind.
+  const copyShown = useRef<Set<string>>(new Set());
+  const openReads = useRef<Map<string, Promise<TranscriptMessage[] | null>>>(new Map());
   // Replay the active session's stored transcript on open/switch (keyed on id, so
   // a live turn's own setMessages never triggers a reload). A failure just leaves
   // the conversation empty.
@@ -1040,21 +1048,37 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     // A long chat opens at once from this device's last copy; the box's answer replaces it.
     let fresh = false;
-    cachedTranscript?.(activeId)
+    let copy: TranscriptTurn[] | null = null;
+    const id = activeId;
+    copyShown.current.delete(id);
+    cachedTranscript?.(id)
       .then((turns) => {
         if (!turns || fresh || stale || seq !== transcriptReadSeq.current) return;
-        if (turnsRef.current.has(activeId)) return;
-        setSessionMessages(activeId, (ms) => (ms.length ? ms : turns.map(fromTurn)));
+        if (turnsRef.current.has(id)) return;
+        setSessionMessages(id, (ms) => {
+          if (ms.length) return ms;
+          copy = turns;
+          copyShown.current.add(id);
+          return turns.map(fromTurn);
+        });
       })
       .catch(() => {});
-    getTranscript(activeId)
-      .then((turns) => {
-        fresh = true;
-        // A send that started meanwhile (a late mid-turn message) owns the buffer now.
-        if (!stale && seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
-          setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
-      })
-      .catch(() => {});
+    const read = getTranscript(id).then((turns) => {
+      fresh = true;
+      // Unchanged since the copy on screen (the client hands back the very same array):
+      // a long chat is not rebuilt and drawn a second time.
+      const same = turns === copy;
+      const mapped = turns.map(fromTurn);
+      // A send that started meanwhile (a late mid-turn message) owns the buffer now.
+      if (!same && !stale && seq === transcriptReadSeq.current && !turnsRef.current.has(id))
+        setSessionMessages(id, (ms) => carryUnreadNotes(mapped, ms));
+      copyShown.current.delete(id);
+      return mapped;
+    });
+    openReads.current.set(
+      id,
+      read.catch(() => null),
+    );
     return () => {
       stale = true;
     };
@@ -1242,13 +1266,23 @@ export function useFullBrain(
     },
   ): Promise<boolean> {
     setRefused(null);
+    // The chat is still showing this device's saved copy: wait (a few seconds at most) for
+    // the box's answer, and take the history from it rather than from the copy.
+    let current = messages;
+    if (activeId !== null && copyShown.current.has(activeId)) {
+      const fresh = await Promise.race([
+        openReads.current.get(activeId) ?? Promise.resolve(null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), COPY_WAIT_MS)),
+      ]);
+      if (fresh) current = fresh;
+    }
     const text = textRaw.trim();
     const files = opts?.files ?? [];
     // The question block's answers ride THIS send (§3b I7): one send is one turn carrying
     // every answer plus whatever free text is in the box. Narrowed to the set that is
     // actually open, so a draft left over from a set the thread has moved past cannot
     // post an id `_pair` would only drop.
-    const ask = openAsk(messages);
+    const ask = openAsk(current);
     // ANSWERABLE ones only ride the send: a deploy-window step names its questions
     // positionally, and `_pair` drops those ids in silence.
     const asked = ask.answerable ? ask.questions : [];
@@ -1297,10 +1331,10 @@ export function useFullBrain(
     // as an "added" line at once, from what the shelf already knows (no wait on the box). One
     // that landed unseen shows on the next reload.
     const shelved = opts?.deferredOutcome || chatSearchAsk ? [] : takeKnownShelf(active.id);
-    const history = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
+    const history = current.map((m) => ({ role: m.role, content: historyContent(m) }));
     // Snapshot before the optimistic append so a dropped-stream recovery knows how
     // many turns predate this exchange (the recovery loop waits for the transcript to grow).
-    const baseline = messages.length;
+    const baseline = current.length;
     // What the owner's bubble SAYS. An answers-only send arrives with `message` blank, and
     // the server renders the Q/A pairs into the turn's own text so the words survive a
     // failed clarification append (`clarify.owner_turn_text`); mirroring that here is what

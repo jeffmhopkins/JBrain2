@@ -10,7 +10,7 @@
 // module loads via dynamic import, so fixtures never ship in real builds.
 
 import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
-import { cachedTranscript, forgetTranscript, rememberTranscript } from "../agent/transcriptCache";
+import { cachedTranscript, forgetTranscript, takeTranscript } from "../agent/transcriptCache";
 import type {
   AgentSession,
   ChatAttachment,
@@ -10858,10 +10858,10 @@ export const api = {
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/transcript`);
-    const turns = (await response.json()) as TranscriptTurn[];
-    // The next open draws this at once (MEDIA_CACHE_PLAN C5); best-effort, never awaited.
-    if (!MOCK_MODE) void rememberTranscript(sessionId, turns);
-    return turns;
+    if (MOCK_MODE) return (await response.json()) as TranscriptTurn[];
+    // Kept as the next open's copy (MEDIA_CACHE_PLAN C5); the same array as the copy on
+    // screen when nothing changed.
+    return takeTranscript(sessionId, await response.text());
   },
 
   /** This device's last copy of a chat, drawn before the box answers; null when none. */

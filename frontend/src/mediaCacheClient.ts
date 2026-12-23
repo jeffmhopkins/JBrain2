@@ -45,5 +45,10 @@ export function forgetCached(...paths: string[]): Promise<void> {
 
 /** A session began: a different principal than the cache was filled for starts it empty. */
 export function mediaCacheSignedIn(principalId: string): Promise<void> {
-  return bounded((d) => signedInAs(d, principalId));
+  return bounded(async (d) => {
+    // signedInAs clears the files on a change of principal; the chats go with them.
+    const was = await d.index.setting("who");
+    await signedInAs(d, principalId);
+    if (was !== undefined && was !== principalId) await clearTranscripts();
+  });
 }

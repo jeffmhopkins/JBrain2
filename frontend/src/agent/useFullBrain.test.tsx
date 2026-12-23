@@ -400,6 +400,45 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("new since"));
   });
 
+  it("a send while the saved copy shows waits for the box and builds on its history", async () => {
+    let answer: (t: TranscriptTurn[]) => void = () => {};
+    const getTranscript = vi.fn(
+      () =>
+        new Promise<TranscriptTurn[]>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const cachedTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[] | null> => [
+        { role: "user", content: "old question", tools: [] },
+      ],
+    );
+    const bodies: { history?: unknown[] }[] = [];
+    async function* chat(body: { history?: unknown[] }): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      yield { type: "run", run_id: "r1" };
+      yield { type: "done" } as ChatEvent;
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ getTranscript, cachedTranscript, listSessions, chat: chat as never });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("old question"));
+    let sent: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      sent = result.current.send("next");
+    });
+    await act(async () =>
+      answer([
+        { role: "user", content: "old question", tools: [] },
+        { role: "assistant", content: "answer the copy lacked", tools: [] },
+      ]),
+    );
+    await act(async () => {
+      await sent;
+    });
+    expect(bodies[0]?.history).toHaveLength(2);
+  });
+
   it("never lets a late saved copy land over the box's answer", async () => {
     let copy: (t: TranscriptTurn[] | null) => void = () => {};
     const cachedTranscript = vi.fn(
