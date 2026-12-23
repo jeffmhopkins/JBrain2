@@ -1,6 +1,7 @@
 package com.jbrain.app.notify
 
 import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -57,7 +58,10 @@ class Listener(
                     session.lapsed(cookie)
                     return true
                 }
-                else -> throw BoxSession.Refused(answer.status)
+                // Only a plain no is a refusal. A box mid-update answers 502 or 503 for a minute,
+                // and three of those must not end listening until the app is next opened.
+                in BoxSession.REFUSALS -> throw BoxSession.Refused(answer.status)
+                else -> throw IOException("stream answered ${answer.status}")
             }
             runCatching(connected)
             try {

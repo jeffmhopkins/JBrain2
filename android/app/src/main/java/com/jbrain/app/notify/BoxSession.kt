@@ -47,7 +47,8 @@ class BoxSession(private val link: BoxSend) {
 
     private fun signIn(held: (Closeable) -> Unit): String {
         link.send("POST", PATH, mapOf("Content-Length" to "0"), held = held).use { answer ->
-            if (answer.status != 204) throw Refused(answer.status)
+            if (answer.status in REFUSALS) throw Refused(answer.status)
+            if (answer.status != 204) throw IOException("session answered ${answer.status}")
             val pairs = answer.header("set-cookie").map { it.substringBefore(';').trim() }.filter { '=' in it }
             if (pairs.isEmpty()) throw IOException("no session")
             return pairs.joinToString("; ").also { cookie = it }
@@ -56,6 +57,9 @@ class BoxSession(private val link: BoxSend) {
 
     companion object {
         const val PATH = "/api/owner-devices/session"
+
+        /** What the box says to a phone it won't let in; anything else is worth trying again. */
+        val REFUSALS = setOf(401, 403, 409)
         private const val MAX_ANSWER = 512 * 1024
     }
 }
