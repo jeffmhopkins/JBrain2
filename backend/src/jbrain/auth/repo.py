@@ -218,9 +218,6 @@ class SqlAuthRepo:
                         # the moment it lapses — the cookie can't outlive the share's
                         # expiry. Owner/device principals have NULL expiry, so unaffected.
                         or_(Principal.expires_at.is_(None), Principal.expires_at > func.now()),
-                        # Only a phone holds a member cookie: one a panel key minted before
-                        # mint was phone-only must stop working, not linger until revoked.
-                        or_(Principal.kind != "device_key", _is_phone()),
                     )
                 )
             ).scalar_one_or_none()

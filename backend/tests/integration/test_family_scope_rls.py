@@ -275,8 +275,8 @@ async def test_device_cannot_register_under_another_principal(maker: async_sessi
 
 async def test_a_device_audits_only_a_subject_it_may_see(maker: async_sessionmaker) -> None:
     pid_a, sid_a = await _device(maker, "Alice")
-    _, sid_b = await _device(maker, "Bob")
-    _, sid_c = await _device(maker, "Carol")
+    pid_b, sid_b = await _device(maker, "Bob")
+    pid_c, sid_c = await _device(maker, "Carol")
     await _group(maker, "fam", [sid_a, sid_b])
     alice = device_context(pid_a, sid_a)
     insert = text(
@@ -285,6 +285,10 @@ async def test_a_device_audits_only_a_subject_it_may_see(maker: async_sessionmak
     )
     async with scoped_session(maker, alice) as session:
         await session.execute(insert, {"p": pid_a, "v": sid_a, "t": sid_b})
+    # The viewer and the viewed read the row; a third device doesn't.
+    count = "SELECT count(*) FROM app.view_audit WHERE target_subject_id = cast(:t AS uuid)"
+    for pid, sid, seen in ((pid_a, sid_a, 1), (pid_b, sid_b, 1), (pid_c, sid_c, 0)):
+        assert await _scalar(maker, device_context(pid, sid), count, t=sid_b) == seen
     # A stranger as the target, or someone else as the viewer: refused.
     for viewer, target in ((sid_a, sid_c), (sid_b, sid_a)):
         with pytest.raises(ProgrammingError):

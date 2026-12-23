@@ -331,7 +331,6 @@ class _WS:
 
 
 def test_origin_allowed_requires_origin_equal_host() -> None:
-    Settings(database_url=_DB)
     assert origin_allowed(_WS("https://brain.example.com")) is True  # type: ignore[arg-type]
     assert origin_allowed(_WS("https://brain.example.com:443")) is True  # type: ignore[arg-type]
     assert origin_allowed(_WS("https://x-preview.brain.example.com")) is False  # type: ignore[arg-type]
