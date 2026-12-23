@@ -2907,13 +2907,16 @@ def test_patch_switches_search_without_renaming(
     assert sessions_store._by_id[sid].searchable
 
 
-def test_a_new_chat_is_kept_forever_unless_settings_set_a_default(
+def test_a_new_chat_is_archived_after_90_days_unless_settings_set_a_default(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
     login(client, repo)
     out = client.post("/api/sessions", json={"agent": "jerv"}).json()
-    assert (out["retention_days"], out["retention_action"]) == (None, "archive")
+    assert (out["retention_days"], out["retention_action"]) == (90, "archive")
     store = client.app.state.settings_store  # type: ignore[attr-defined]
+    store.values["chat_retention_default"] = {"days": None, "action": "archive"}
+    out = client.post("/api/sessions", json={"agent": "jerv"}).json()
+    assert (out["retention_days"], out["retention_action"]) == (None, "archive")
     store.values["chat_retention_default"] = {"days": 90, "action": "delete"}
     out = client.post("/api/sessions", json={"agent": "jerv"}).json()
     assert (out["retention_days"], out["retention_action"]) == (90, "delete")

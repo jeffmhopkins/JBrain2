@@ -89,7 +89,7 @@ class SettingsOut(BaseModel):
     # Jerv's plans approve themselves as they are saved (PLANS_AUTO_APPROVE_KEY).
     plans_auto_approve: bool = False
     # How long a new chat is kept after its last message (null: forever), and what then
-    # (CHAT_RETENTION_DEFAULT_KEY).
+    # (CHAT_RETENTION_DEFAULT_KEY; 90 days then archive until the owner picks).
     chat_retention_days: int | None = None
     chat_retention_action: Literal["archive", "delete"] = "archive"
     # Read the streamed wall-display turns aloud (piper TTS on the box). OFF by
