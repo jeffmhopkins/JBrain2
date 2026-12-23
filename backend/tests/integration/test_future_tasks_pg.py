@@ -227,6 +227,12 @@ async def test_approving_an_ask(
     # Approved twice is still approved once.
     again = await tasks.approve(ctx, sid, ask.id, now=NOW + timedelta(minutes=1))
     assert again is not None and again.approved_at == NOW
+    # But a new time for it now is refused, and the time it has stays.
+    with pytest.raises(BookingRefused, match="already scheduled") as refused:
+        await tasks.approve(ctx, sid, ask.id, now=NOW, fire_at=at + timedelta(days=1))
+    assert refused.value.limit == "approved"
+    [row, *_] = await tasks.pending(ctx, sid)
+    assert row.fire_at == at
     assert not await tasks.decline(ctx, sid, ask.id)
 
 
@@ -309,6 +315,32 @@ async def test_approving_refuses_once_the_chat_turned_never(
         )
     with pytest.raises(BookingRefused, match="turned off in this chat"):
         await tasks.approve(ctx, sid, ask.id, now=NOW)
+    [row] = await tasks.pending(ctx, sid)
+    assert row.awaiting_approval
+
+
+async def test_a_never_set_while_approve_waits_on_the_lock_still_refuses(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    owner: SessionContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import futuretasktools
+
+    sid = await _session(sessions, owner, ("general",))
+    ctx = _general(owner)
+    ask = await _book(tasks, ctx, sid, propose=True)
+    real_lock = futuretasktools._lock
+
+    async def lock_then_never(session, session_id):  # type: ignore[no-untyped-def]
+        await real_lock(session, session_id)
+        # The owner's switch lands, from another connection, while approve holds the lock.
+        await sessions.set_future_tasks(owner, sid, policy="never")
+
+    monkeypatch.setattr(futuretasktools, "_lock", lock_then_never)
+    with pytest.raises(BookingRefused, match="turned off in this chat"):
+        await tasks.approve(ctx, sid, ask.id, now=NOW)
+    monkeypatch.undo()
     [row] = await tasks.pending(ctx, sid)
     assert row.awaiting_approval
 

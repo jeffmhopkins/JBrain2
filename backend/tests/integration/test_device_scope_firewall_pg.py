@@ -4,9 +4,9 @@
 honored that claim for any principal kind, so a member phone passed every
 location-domain policy guarded by it alone — notes, chunks, entities, facts, events,
 review items. These prove the scope arm is owner-only now: a device reads and writes none
-of that, still runs its own fixed queries (the flows have their own suites: member
-reads, geofence detect, view audit, FCM, OwnTracks/MQTT ingest), and reads only the
-geofence events its member timeline needs.
+of that, and still runs its own fixed queries (the flows have their own suites: geofence
+detect, OwnTracks/MQTT ingest). The family arms (`view_scope`, `place_share` and the geofence
+read on `events`) outlive the family map until the migration that drops its tables.
 """
 
 import uuid
@@ -225,18 +225,6 @@ async def test_a_device_reads_only_geofence_events_it_may_see(maker: async_sessi
         ).all()
     assert sorted((r.type, r.s, r.p) for r in rows) == sorted(
         (crossing, subject, shared) for subject in (sid, kin)
-    )
-    # The member timeline over the same rows: its own + family crossings at the shared
-    # place, nothing else.
-    timeline = await SqlLocationRepo(maker).member_timeline(
-        device_context(pid, sid),
-        viewer_subject_id=sid,
-        since=datetime(2000, 1, 1, tzinfo=UTC),
-        until=datetime(2100, 1, 1, tzinfo=UTC),
-        limit=50,
-    )
-    assert sorted((e.subject_id, e.place_entity_id) for e in timeline) == sorted(
-        (subject, shared) for subject in (sid, kin)
     )
 
     with pytest.raises(ProgrammingError):

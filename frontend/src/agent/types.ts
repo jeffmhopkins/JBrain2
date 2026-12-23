@@ -705,6 +705,19 @@ export interface LiveRun {
   waitingNotes?: { id: string; text: string; sentAt: number }[];
   /** The turn takes mid-turn messages (a plan step or a reminder's turn does not). */
   takesNotes?: boolean;
+  /** The turn's context meter so far. The stream resumes past the frames that set it, so
+   * without this an attached chat's meter read 0 until the next step ended. */
+  usage?: LiveMeter;
+}
+
+/** The live-run snapshot's meter: the last usage event's fill, the turn's carried floor, and
+ * each slot the turn filled. */
+export interface LiveMeter {
+  used: number;
+  base: number;
+  window: number;
+  slot?: string;
+  slots: Record<string, { used: number; window: number }>;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat
@@ -768,6 +781,10 @@ export interface AgentSession {
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;
   next_reminder_at?: string | null;
+  /** Whether jerv may schedule work here, and whether its future tasks show on the Tasks page
+   * (the Settings tab's Future tasks section, FUTURE_TASKS_PLAN §6). */
+  future_tasks_policy?: FutureTasksPolicy;
+  future_tasks_listed?: boolean;
   /** The last completed turn's context fill + the window it ran against, so the
    * composer's context-usage meter restores when this chat is reopened (null/absent
    * until a turn reports usage). */
@@ -941,6 +958,9 @@ export type Decision = "approve" | "reject";
 export interface EnactResult {
   enacted: string[];
   held: string[];
+  /** Approved leaves that were tried and refused at enact (a TV that turned a cast away),
+   * each with why. Absent from an older box. */
+  failed?: { id: string; label: string; reason: string }[];
   /** A server-authored, DB-derived summary of what the enact did (approved /
    * corrected / declined-with-reason / held). The PWA sends it back to the assistant
    * as a data-framed turn so it follows up. "" when nothing ran. */
@@ -957,4 +977,8 @@ export interface SessionPolicy {
   retention_days?: number | null;
   retention_action?: RetentionAction;
   past_chats_never?: boolean;
+  future_tasks_policy?: FutureTasksPolicy;
+  future_tasks_listed?: boolean;
 }
+
+export type FutureTasksPolicy = "ask" | "yes" | "never";

@@ -25,6 +25,7 @@ export function PickOne<K extends string>({
   value,
   onPick,
   className,
+  describedBy,
   repick = false,
 }: {
   /** The group's accessible name: what is being picked. */
@@ -33,6 +34,8 @@ export function PickOne<K extends string>({
   value: K | null;
   onPick: (key: K) => void;
   className?: string;
+  /** The id of a line under the bar that says what the pick means. */
+  describedBy?: string;
   /** Let a tap on the picked option reach onPick too, for a caller where it still acts
    * (it picks the model a pool belongs to, or clears an override back to the default). */
   repick?: boolean;
@@ -41,6 +44,7 @@ export function PickOne<K extends string>({
   return (
     <fieldset
       aria-label={label}
+      aria-describedby={describedBy}
       className={`seg-row pick-one${grid ? " pick-one-grid" : ""}${className ? ` ${className}` : ""}`}
     >
       {options.map((o) => {

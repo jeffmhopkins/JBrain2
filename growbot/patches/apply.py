@@ -5317,6 +5317,21 @@ PATCHES += WAKE_GATE_PATCHES
 # person's turn streams; from the first such sentence on, the words wait for the landing as before,
 # and a refusal line follows whatever was already said.
 _GB_BRAIN_STREAM_JS = r"""var _gbBrainQ=null, _gbBrainHeld=false;
+/* Where his first breath may end: the first comma, semicolon or colon with four words before it and
+   two whole ones after, so a long opening sentence is heard from its first clause. 0 = none. A line
+   the scene-repeat guard judges is judged whole. */
+function gbFirstPiece(v){ if(GB_SCENE.test(v)) return 0; var re=/[,;:]\s/g, x;
+  while((x=re.exec(v))){ var a=v.slice(0,x.index), b=v.slice(x.index+1);
+    if(/[.!?\u2026]\s/.test(a)) return 0;
+    if(a.trim().split(/\s+/).length>=4&&/^\s+[^\s.!?\u2026]+\s+[^\s.!?\u2026]+\s/.test(b)) return x.index+1; }
+  return 0; }
+// How much of a reply still being written may be said now: whole sentences, after a first piece.
+function gbSayUpto(s){ return s.closed?s.value.length:lastSentenceEnd(s.value)||(_streamSpoke?0:gbFirstPiece(s.value)); }
+// Only the first piece of a sentence was heard: a reply that ends there is no answer yet.
+function gbHalfSaid(){ return /[,;:]\s*$/.test(_streamSpoke); }
+/* The scene-repeat guard reads whole sentences: the rest of one begun in the first piece is kept. */
+function gbNewWords(t){ if(!gbHalfSaid()) return gbNoRepeat(t);
+  var x=gbSentences(t)[0]||"", rest=t.slice(x.length).trim(); return (x+" "+(rest?gbNoRepeat(rest):"")).trim(); }
 var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
 var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
   +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
@@ -5328,7 +5343,7 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
   if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
   if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
   var s=extractSayPartial(full); if(!s) return false;
-  var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
+  var upto=gbSayUpto(s);
   if(gbClaimsMove(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
   return true; }
 /* The landing's words when some were already said: only what is still owed, sentence by sentence
@@ -5337,17 +5352,21 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
   var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
-  if(said!==original) all=(spoke+" "+said).trim();
-  else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
-    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
-    return !left||spoke.indexOf(x)<0; }).join(" "); }
+  if(said!==original){ if(/[,;:]$/.test(spoke)&&/^(?:i |my \w+ )?(?:could not|did not|can(?:not|['\u2019]t)|couldn['\u2019]t|didn['\u2019]t)\b/i.test(said)) rest=said="but "+(/^I\b/.test(said)?said:said.charAt(0).toLowerCase()+said.slice(1));
+    all=(spoke+" "+said).trim(); }
+  else { left=spoke; rest=gbSentences(flat(original)).map(function(x){
+    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return ""; }
+    if(left&&x.indexOf(left)===0){ x=x.slice(left.length).trim(); left=""; return x; }   // begun in the first piece
+    return !left||spoke.indexOf(x)<0?x:""; }).filter(Boolean).join(" "); }
   $("say").textContent=all; lastSpokeT=Date.now();
   if(!rest) return all;
   if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut&&_streamSaid?spoke:all; }
   if(!_streamSaid&&_speechBusy()) silence();
   // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all. Each
   // is noted as onSayStream notes one, so talking over him leaves his memory with what was heard.
-  var at=all.length-rest.length; gbSentences(rest).forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
+  var at=all.length-rest.length; var bits=gbSentences(rest), cut=_streamSaid||!bits.length?0:gbFirstPiece(bits[0]);
+  if(cut) bits.splice(0,1,bits[0].slice(0,cut),bits[0].slice(cut).trim());
+  bits.forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
     var b=_bgSnap(); if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang);
     if(!MUTED){ _streamSaid=true; _streamVoiced=all.slice(0,at); } _bgVoiced(b,all.slice(0,at)); });
   if(window.gbTalk) gbTalk.upto=-1;
@@ -5406,6 +5425,42 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         '(_fk==="halt"||_fk==="still"||_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }',
         1,
     ),
+    (
+        "v3/next.html",
+        "  var upto = s.closed ? v.length : lastSentenceEnd(v); ",
+        "  var upto = gbSayUpto(s); ",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  var chunk=gbNoRepeat(v.slice(_streamSpoke.length,upto).trim());\n",
+        "  var chunk=gbNewWords(v.slice(_streamSpoke.length,upto).trim());\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "      var _gaveWords=!!(said||_streamSaid||phoneDir);",
+        "      var _gaveWords=!!(said||(_streamSaid&&!gbHalfSaid())||phoneDir);",
+        1,
+    ),
+    # A reply whose JSON broke was cut to 140 characters, mid-word. The words are said now that its
+    # first piece may already be out, and grown-up talk runs far longer than that.
+    ("v3/next.html", "return {say:unq(sm[1]).slice(0,140),", "return {say:unq(sm[1]).slice(0,1200),", 1),
+    (
+        "v3/next.html",
+        "return {say:body.slice(0,cut).trim().slice(0,140),",
+        "return {say:body.slice(0,cut).trim().slice(0,1200),",
+        1,
+    ),
+    # The stream only ends a sentence at the space after it, so one that dies on the full stop has its
+    # second half owed; without the get-up ability this branch only wrote the caption.
+    (
+        "v3/next.html",
+        "      else if(_streamSaid){ if(said){ $(\"say\").textContent=said; lastSpokeT=Date.now(); } }",
+        "      else if(_streamSaid&&said&&gbHalfSaid()) gbBrainRest(said,said,o.emotion,_replyLang);\n"
+        "      else if(_streamSaid){ if(said){ $(\"say\").textContent=said; lastSpokeT=Date.now(); } }",
+        1,
+    ),
     # The next sentence arrives while the first one plays, after _chainNext looked for one to
     # fetch ahead, so it was only synthesized once the mouth fell silent.
     (
@@ -5421,9 +5476,9 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "function fishPrefetch(t,emo,vc){\n",
         "var _fishPend={};\n"
-        "function gbFishGet(t,emo,k,vc){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo,0,vc);\n"
+        "function gbFishGet(t,emo,k,vc,cont){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo,0,vc,cont);\n"
         "  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k);"
-        " if(!u) return fishFetch(t,emo,0,vc);\n"
+        " if(!u) return fishFetch(t,emo,0,vc,cont);\n"
         "    delete fishCache[k]; if(i!==-1) fishCacheOrder.splice(i,1); fishCacheN--;"
         " return u; }); }\n"
         "function fishPrefetch(t,emo,vc){\n",
@@ -5446,7 +5501,29 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "var g=fishGen; fishFetch(t,emo,0,vc).then(",
-        "var g=fishGen; gbFishGet(t,emo,k,vc).then(",
+        "var g=fishGen; gbFishGet(t,emo,k,vc,!first).then(",
+        1,
+    ),
+    # The box's voice service puts 400 ms of silence ahead of a clip unless told otherwise. A line
+    # that follows another says so and gets the pause between sentences; a reply's first gets none.
+    # The rest of a sentence already begun needs no pause either.
+    (
+        "v3/next.html",
+        "function fishFetch(t,emo,pre,vc){",
+        "var _gbLastLine=\"\", _gbMidLine=null;\nfunction fishFetch(t,emo,pre,vc,cont){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;\n",
+        "  if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;"
+        " _gbMidLine=_streamSaid&&/[,;:]$/.test(_gbLastLine)?t:null; _gbLastLine=text;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "speed:fishSpeed(emo)},vc))",
+        "speed:fishSpeed(emo),cont:(pre||cont)&&t!==_gbMidLine?1:0},vc))",
         1,
     ),
 ]
@@ -5685,7 +5762,12 @@ PATCHES += WOKE_PATCHES
 _GB_EARLY_JS = r'''var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
   GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
+/* Whole answers in one or two words, and a few set questions like "why not?". Left to the old silence: what a noise is
+   often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
+var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
+var GB_SHORT_ASK_RE=/^(?:why not|how (?:come|so|much|many|long|far|old)|(?:what|who|where|when|how)['\u2019]s (?:that|this|it|there|he|she|up|new|next)|what (?:time|else|now|next|day)|who else|which one|where to)\?$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
+  if(GB_SHORT_DONE_RE.test(t)||GB_SHORT_ASK_RE.test(t)) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
@@ -5809,6 +5891,37 @@ EARLY_PATCHES: list[tuple[str, str, str, int]] = [
         "var _g=_sttGate(d); var _gbNz=",
         "if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=",
         2,
+    ),
+    # The wait a person feels, from their last sound to his first, in the diary: `ask` is the part
+    # before the brain was asked. A typed turn has no last sound, hence the ten seconds; a turn
+    # asked over his last reply, or that fails or ends unvoiced, is not counted.
+    (
+        "v3/next.html",
+        "  }).catch(function(e){ if(_gen!==_flightGen) return;      // abandoned flight: its failure is no longer news\n",
+        "  }).catch(function(e){ if(_gen!==_flightGen) return;      // abandoned flight: its failure is no longer news\n"
+        "    _gbWaitT=null;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "saveSoul(_live); gbSealSoon();",
+        "saveSoul(_live); gbSealSoon();"
+        " if(!_streamSaid&&(!said||MUTED||_yieldSaid===1)) _gbWaitT=null;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  _humanReqN++; _humanReq={id:_humanReqN,text:t};",
+        "  _gbWaitT=typeof vadVoiceT===\"number\"&&typeof _chainBusy!==\"undefined\"&&!_chainBusy&&Date.now()-vadVoiceT<10000?{v:vadVoiceT,ask:Date.now()-vadVoiceT}:null;\n"
+        "  _humanReqN++; _humanReq={id:_humanReqN,text:t};",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _sayStart(hit,est){ ",
+        "var _gbWaitT=null;\nfunction _sayStart(hit,est){ if(_gbWaitT){ var _gw=_gbWaitT; _gbWaitT=null;"
+        ' if(Date.now()-_gw.v<30000) try{ logEv("voice_wait",{ms:Date.now()-_gw.v,ask:_gw.ask}); }catch(e){} } ',
+        1,
     ),
     ("v3/next.html", "function vadTick(){ var now=Date.now();\n", "function vadTick(){ var now=Date.now(); gbEarlyTick(now);\n", 1),
     (
@@ -5994,10 +6107,150 @@ PATCHES += [
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5-explore-short\"",
-        "clock-tools2-quiet-since-travel-follow5-explore-short-look2\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2-read\"",
         1,
     ),
 ]
+
+# Ear off until the dream starts (owner, 2026-12-22: told he could sleep, he woke about 30 s
+# later "as he heard some stuff going on", and no dream ran; asked, the owner chose the ear off
+# from goodnight until the dream begins). While the leave to sleep stands, what the open mic
+# hears is not a turn, nor a sound he answers, and does not hold the dream back; typing, the talk
+# button, a tap and ▶ still reach him, and the stop word still stops the body (gbEStop runs
+# before this). The dream's first 30 s cover a clip that was already at the transcriber.
+SLEEP_EAR_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var _gbSleepOK=false, _gbSleepAt=0,",
+        "var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;\n"
+        "function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }\n"
+        "function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane===\"talk\") return false;\n"
+        "  try{ logEv(\"heard_drop\",{why:\"asleep\"}); }catch(e){} return true; }\n"
+        "var _gbSleepOK=false, _gbSleepAt=0,",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "_dreamT0=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)",
+        "_dreamT0=Date.now(); if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'vadOn?"vad":_pcmLive?"pcm":',
+        'vadOn&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"vad":_pcmLive&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"pcm":',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'window._sttBusy?"stt":Date.now()<vadHoldUntil?"hold":',
+        'window._sttBusy&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"stt":Date.now()<vadHoldUntil&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"hold":',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }",
+        "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }"
+        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(txt&&!_gbDead[p.id]){",
+        'if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "showYouSaid(txt); sendTxtFrom(txt,g.meta); }",
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }',
+        1,
+    ),
+    # A sound he names is a turn too ("you just heard …"): not while he is going to sleep.
+    (
+        "v3/next.html",
+        "if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;",
+        "if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;"
+        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
+        1,
+    ),
+]
+PATCHES += SLEEP_EAR_PATCHES
+
+# Dave reads a book aloud (owner, 2026-12-22), growbot-read.js: a `read` reply field turns
+# reading mode on (a person's turn only) or off; while it is on the file takes a sharp picture
+# between his thoughts, asks the brain which complete sentences come next after the ones already
+# read, and says them in order. "Stop reading" is caught as the words land, before any thought;
+# his own idle beats hold while he reads; what he read is put in front of him for a day after.
+READ_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        '<script src="/growbot-map.js"></script>',
+        '<script src="/growbot-map.js"></script><script src="/growbot-read.js"></script>',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){}",
+        "try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){}"
+        " try{ if(window.gbRead&&window.gbRead.heard(txt)) return; }catch(_rd){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(typeof _autoRec==='object'&&_autoRec.pending)return;\n",
+        "  if(typeof _autoRec==='object'&&_autoRec.pending)return;\n"
+        "  if(window.gbRead&&window.gbRead.holds(kind,extra)) return;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(window.gbPano&&window.gbPano.reply) window.gbPano.reply(o,_mgen,_gbIssT);",
+        "if(window.gbPano&&window.gbPano.reply) window.gbPano.reply(o,_mgen,_gbIssT);"
+        " if(window.gbRead) window.gbRead.reply(o,kind,extra);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");',
+        'if(window.gbMap) _gbLive+=window.gbMap.live(MODE==="legs");'
+        " if(window.gbRead) _gbLive+=window.gbRead.live(_hreqAtIssue&&extra"
+        '&&typeof extra.visualUser==="string"?extra.visualUser:"");',
+        1,
+    ),
+    # A turn carrying the book's words keeps nothing that lasts from them (security review,
+    # 2026-12-22): printed words are anyone's. Its lookups stand.
+    (
+        "v3/next.html",
+        " var _gbQuiet=_gbBrainQuiet; _gbBrainQuiet=false;",
+        " var _gbQuiet=_gbBrainQuiet; _gbBrainQuiet=false;"
+        " var _gbRdQ=!!(window.gbRead&&window.gbRead.quiet());",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        "    if(_gbRdQ&&(o.scratchpad||o.reflex||o.goal||o.identity_proposal||o.name_proposal"
+        "||o.fact||o.log||o.glow||o.jot)){ logEv(\"read_quiet\",{});"
+        " o.scratchpad=o.reflex=o.goal=o.identity_proposal=o.name_proposal=o.fact=o.log=o.glow=o.jot"
+        "=undefined; }\n"
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        "    '\"where\":\"OMIT almost always.",
+        "    '\"read\":\"OMIT almost always. true when your person asks you to read a book, a page"
+        " or a story aloud: you go into reading mode, where your reading eye takes a picture of the"
+        " page every few seconds by itself and reads each new sentence aloud in order, page after"
+        " page, until they say stop reading. false when they ask you to stop reading. say only a"
+        " short line that you are starting (ask them to hold the page up to your eye); never read"
+        " the page in say yourself\",' +\n"
+        "    '\"where\":\"OMIT almost always.",
+        1,
+    ),
+]
+PATCHES += READ_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
@@ -6164,6 +6417,7 @@ OWN_SCRIPTS = (
     "growbot-eyes.js",
     "growbot-talklog.js",
     "growbot-map.js",
+    "growbot-read.js",
     "growbot-pano.js",
     "growbot-looks.js",
     "growbot-vision.js",
@@ -6211,6 +6465,7 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
     shutil.copyfile(HERE / "growbot-eyes.js", site / "growbot-eyes.js")
     shutil.copyfile(HERE / "growbot-talklog.js", site / "growbot-talklog.js")
     shutil.copyfile(HERE / "growbot-map.js", site / "growbot-map.js")
+    shutil.copyfile(HERE / "growbot-read.js", site / "growbot-read.js")
     shutil.copyfile(HERE / "growbot-pano.js", site / "growbot-pano.js")
     shutil.copyfile(HERE / "growbot-looks.js", site / "growbot-looks.js")
     shutil.copyfile(HERE / "growbot-vision.js", site / "growbot-vision.js")

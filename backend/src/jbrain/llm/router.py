@@ -114,6 +114,9 @@ TASK_DEFAULTS: dict[str, str] = {
     # doubtful lines the timed whisper transcript shows were sung. Like the title it follows
     # agent.turn in the small slot, so it never evicts the chat's primed prefix.
     "music.lyrics": DEFAULT_SPEC,
+    # The door agent's reply to a visitor (doortalk/persona.py): a few words, fast. It follows
+    # agent.turn in the small slot, so a visitor at the door never evicts the chat's prefix.
+    "door.reply": DEFAULT_SPEC,
     # A stray foreign-script word in a streamed answer (agent/script_guard.py): one low-tier
     # one-shot names what the marked run meant. It follows agent.turn in the small slot, so the
     # repair runs on the model the owner is talking to and never evicts the chat's prefix.
@@ -187,6 +190,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "session.title": "low",
     "music.title": "low",
     "music.lyrics": "low",
+    "door.reply": "low",
     "agent.script_repair": "low",
     # One click per call: medium sent no level, so Flash-Next fell to its template's xhigh and
     # thought for up to a minute per click (BROWSER_AGENT_PLAN.md B1, 2026-10-05).
@@ -261,6 +265,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
         "session.title",
         "music.title",
         "music.lyrics",
+        "door.reply",
         "browse.step",
         "agent.script_repair",
         "agent.tool_review",

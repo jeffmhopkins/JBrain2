@@ -1,6 +1,5 @@
 {
  "script_hashes": [
-  "sha256-0VQenK9gLbgxP9WjGyTsoYqSdcGuZPzQHBhABJpxI6w=",
   "sha256-3tgJDmGAmQXOL8yOc9sHeEctunVTGmLnWQ6b/0wP5No=",
   "sha256-4yDoFz3088//m5zN3N6dmAXXOR7us/I/gcjXvtWJA0I=",
   "sha256-8WNZCh2qZDFoUww8jWyaxSWPvEl7B4GaIi3Q0aboClQ=",
@@ -17,6 +16,7 @@
   "sha256-l/kVgJanrwLMue5M3w7Q1YluS0La0bHiEp7BgNdbUxA=",
   "sha256-pDK2bW91FHLqvuYSU5a40N9jHayocOGZ5RwBMP0GK5Y=",
   "sha256-paTuRESq2g+BCizzhrQHnUsowEaP2CLbY1BK/H+dXuI=",
+  "sha256-rsIleTsTMtXAPi7vOf1WUelKuQFP2jkX8+cc/63cqm0=",
   "sha256-y9xq8YTXHIK33Z3oR7pn2ho3HxX/UejfznWTl1z4HPg="
  ],
  "unsafe_hashes": true

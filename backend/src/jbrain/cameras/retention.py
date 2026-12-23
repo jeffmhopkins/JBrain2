@@ -1,5 +1,6 @@
 """Retention for what the cameras leave behind: motion events, the stills of dropped motion,
-the camera log, and the camera stills themselves (docs/plans/LAN_CAMERAS_PLAN.md W3b).
+the camera log, the camera stills themselves (docs/plans/LAN_CAMERAS_PLAN.md W3b), and door
+conversations with their recordings (DOOR_TALK_PLAN.md §8).
 
 Each camera's detection settings say how long (`retention_days` for events,
 `history_days` for its looks, moves and stills); a camera with no settings row, or one
@@ -120,7 +121,14 @@ async def sweep_cameras(
     per_camera: dict[str | None, DetectionSettings] = {k: v for k, v in saved.items()}
     known = [c for c in per_camera if c is not None]
     per_camera[None] = DetectionSettings()
-    counts = {"events": 0, "dropped_stills": 0, "activity": 0, "stills": 0, "blobs": 0}
+    counts = {
+        "events": 0,
+        "dropped_stills": 0,
+        "activity": 0,
+        "door_talks": 0,
+        "stills": 0,
+        "blobs": 0,
+    }
     shas: set[str] = set()
     async with scoped_session(maker, ctx) as session:
         unlinked = (
@@ -166,6 +174,21 @@ async def sweep_cameras(
                 {**params, "days": s.history_days},
             )
             counts["activity"] += int(gone.rowcount)  # type: ignore[attr-defined]
+            # A door conversation is kept as long as its camera's motion events, its
+            # recording with it (DOOR_TALK_PLAN.md §8). A live one is never swept.
+            talks = (
+                await session.execute(
+                    text(
+                        "DELETE FROM app.door_talks WHERE "
+                        + _PER_CAMERA
+                        + " AND created_at < now() - make_interval(days => :days)"
+                        " AND state = 'ended' RETURNING audio_sha256"
+                    ),
+                    {**params, "days": s.retention_days},
+                )
+            ).all()
+            counts["door_talks"] += len(talks)
+            shas |= {row.audio_sha256 for row in talks if row.audio_sha256}
         for cid, s in per_camera.items():
             rows = (
                 await session.execute(

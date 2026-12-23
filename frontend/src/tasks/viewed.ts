@@ -45,3 +45,32 @@ export function writeViewed(taskId: string, startedAt: string): void {
     // best-effort; a dropped marker just re-shows the band/badge as "new"
   }
 }
+
+// A future task runs in the chat that booked it, so its result is "seen" once that chat is
+// opened on this device, from anywhere. The same map holds those, keyed `ft:<chat id>` → when
+// the chat was last opened, so the badge reads one store.
+const CHAT_KEY = "ft:";
+
+/** Record that a chat was opened on this device (FullBrain calls it on every open). */
+export function markChatOpened(sessionId: string, at: Date = new Date()): void {
+  try {
+    localStorage.setItem(
+      TASKS_VIEWED_KEY,
+      JSON.stringify({ ...loadViewed(), [CHAT_KEY + sessionId]: at.toISOString() }),
+    );
+  } catch {
+    // best-effort, as writeViewed
+  }
+}
+
+/** Finished future tasks whose chat hasn't been opened here since: the badge's second part. */
+export function countUnseenFuture(
+  ran: { session_id: string; finished_at: string | null }[],
+  viewed: Record<string, string>,
+): number {
+  return ran.reduce((n, r) => {
+    if (r.finished_at === null) return n;
+    const seen = viewed[CHAT_KEY + r.session_id];
+    return n + (seen === undefined || new Date(seen) < new Date(r.finished_at) ? 1 : 0);
+  }, 0);
+}

@@ -70,30 +70,20 @@ async def test_login_accepts_only_the_owner_key(kind: str) -> None:
     assert repo.sessions == []
 
 
-@pytest.mark.parametrize("kind", ["capability_token", "external_llm"])
+@pytest.mark.parametrize("kind", ["capability_token", "external_llm", "device_key"])
 async def test_a_session_for_a_kind_that_never_holds_one_is_refused(kind: str) -> None:
-    # Such a session can only have been minted by the old unfiltered login; it must not
-    # keep authenticating now that login can't mint it.
+    # Such a session can only be left over from the old unfiltered login or the retired
+    # family dashboard; it must not keep authenticating now that nothing mints it.
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "leftover")
     await repo.create_session(repo.principals[0].id, keys.hash_token("tok"), "old")
     assert await service.authenticate(repo, "tok", device=None) is None
 
 
-@pytest.mark.parametrize("kind", ["owner", "device_key", "jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["owner", "jcode_share_link", "intake_link"])
 async def test_the_session_holding_kinds_still_authenticate(kind: str) -> None:
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "holder")
     await repo.create_session(repo.principals[0].id, keys.hash_token("tok"), "s")
     principal = await service.authenticate(repo, "tok", device=None)
     assert principal is not None and principal.kind == kind
-
-
-async def test_a_member_cookie_held_by_a_panel_key_stops_authenticating() -> None:
-    # A panel key could mint a member session before mint was phone-only; that session
-    # must not outlive the fix.
-    repo = FakeAuthRepo()
-    await repo.create_principal("device_key", keys.hash_key("panel-key"), "panel", "sub-p")
-    repo.principals[-1].device_role = "jpet"
-    await repo.create_session(repo.principals[-1].id, keys.hash_token("tok"), "panel")
-    assert await service.authenticate(repo, "tok", device=None) is None

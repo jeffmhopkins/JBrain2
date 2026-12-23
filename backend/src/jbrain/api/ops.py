@@ -1433,6 +1433,8 @@ async def vitals_call_trace(
 
 
 class TurnToolOut(BaseModel):
+    # The model's call id, so the live stream's result lands on this row.
+    id: str = ""
     name: str
     # The argument that says what the call was about, and the start of what came back.
     arg: str
@@ -1472,6 +1474,9 @@ class TurnPeekOut(BaseModel):
     # "calls" (no transcript: a sub-agent still running, or a turn whose chat is gone).
     source: str
     calls: list[ModelCallOut]
+    # A live turn's stream frame count at the moment its rounds were read: the sheet resumes
+    # the stream there. Null unless `source` is "live".
+    frames: int | None = None
 
 
 @router.get("/vitals/turns/{turn}")
@@ -1481,11 +1486,17 @@ async def vitals_turn(request: Request, principal: PrincipalDep, turn: str) -> T
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
     live = getattr(request.app.state, "live_turns", {}).get(turn)
+    acc = getattr(live, "acc", None)
+    # The render so far and the frame count are read with no await between, so the sheet's
+    # stream resumes exactly where this snapshot ends.
+    said = vitals_turns.from_live(acc) if acc is not None else None
+    frames = getattr(live, "frame_index", None) if said is not None else None
     found = await vitals_turns.peek(
         maker,
         ctx,
         turn[:64],
-        live_acc=getattr(live, "acc", None),
+        live_said=said,
+        live_frames=frames,
         live_question=getattr(live, "question", "") or "",
         live_running=live is not None and not getattr(live, "done", False),
         live_session=getattr(live, "session_id", "") or "",

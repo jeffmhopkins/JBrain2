@@ -534,7 +534,6 @@ _NOT_BLOB_DIGESTS: frozenset[tuple[str, str]] = frozenset(
         ("deploy_history", "git_sha"),  # a git revision, not a stored file
         ("note_conversations", "note_body_sha"),  # a hash of a note's TEXT, for change detection
         ("canonical_predicates", "value_shape"),  # caught by "sha" inside "shape"
-        ("place_share", "shared_at"),  # caught by "sha" inside "shared"
         ("rpg_seat_links", "token_sha256"),  # a hash of a seat link's secret token, not a file
     }
 )

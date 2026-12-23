@@ -105,13 +105,14 @@ function SeedFields({
   return (
     <div className="mc-set">
       <div className="mc-set-l">Seed</div>
-      <div className="mc-seg" role="radiogroup" aria-label="Seed">
+      <div className="seg-row mc-seg" role="radiogroup" aria-label="Seed">
         {(["random", "enter"] as const).map((m) => (
           <button
             type="button"
             // biome-ignore lint/a11y/useSemanticElements: a styled option card or segment; a native radio can't carry this 44px button layout.
             role="radio"
             key={m}
+            className={`seg${mode === m ? " seg-on" : ""}`}
             aria-checked={mode === m}
             onClick={() => onMode(m)}
           >

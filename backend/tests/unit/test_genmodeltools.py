@@ -109,6 +109,13 @@ def test_xl_is_named_the_instrumental_default_while_standard_is_off() -> None:
     assert "model=standard." in text
 
 
+def test_report_says_a_switched_off_klein_gives_way_to_the_other() -> None:
+    text = _report({m.id for m in catalog.CATALOG}, frozenset({"flux2-klein-9b"}))
+    line = next(x for x in text.splitlines() if "(id flux2-klein-9b;" in x)
+    assert "SWITCHED OFF" in line and "runs on the other model of its kind" in line
+    assert "SWITCHED OFF" not in next(x for x in text.splitlines() if "(id flux2-klein-4b;" in x)
+
+
 async def test_handler_reads_the_switches_on_every_call() -> None:
     """A switch flipped in Settings shows on jerv's very next call, with no restart."""
     fake = _Render({m.id for m in catalog.CATALOG})

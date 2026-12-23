@@ -14,6 +14,7 @@ import type {
   CameraView,
   CameraZone,
   CastNotice,
+  CastNow,
   CastSendIn,
   CastTv,
   ChatReminder,
@@ -30,6 +31,8 @@ import type {
   EntityListItem,
   EntityOut,
   FactOut,
+  FutureTaskBoard,
+  FutureTaskRow,
   GeneratedImageOut,
   GeneratedMusicOut,
   GraphEdge,
@@ -4351,6 +4354,126 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
     : { ...shown, state: "expired", finished_at: iso(ends) };
 }
 
+// --- Future tasks on the Tasks page (FUTURE_TASKS_PLAN §7, mocks A and I): every row state, a
+// repeat, a firewalled chat, a hidden chat and one that ran this morning. Times count from now.
+const MOCK_FT_DROPPED = new Set<string>();
+
+function mockFtRow(
+  id: string,
+  chat: { id: string; title: string; domain?: string },
+  title: string,
+  at: number,
+  extra: Partial<FutureTaskRow> = {},
+): FutureTaskRow {
+  return {
+    id,
+    series_id: null,
+    session_id: chat.id,
+    chat_title: chat.title,
+    agent: "jerv",
+    domain: chat.domain ?? "general",
+    title,
+    note: "",
+    fire_at: new Date(at).toISOString(),
+    state: "scheduled",
+    place: null,
+    late_hours: 6,
+    late_until: new Date(at + 6 * 3_600_000).toISOString(),
+    notify_done: true,
+    every_minutes: null,
+    repeat_count: null,
+    repeat_index: null,
+    runs_left: null,
+    next_at: null,
+    last_at: null,
+    finished_at: null,
+    last_error: null,
+    set_by: "owner_turn",
+    created_at: new Date(at - 8 * 86_400_000).toISOString(),
+    ...extra,
+  };
+}
+
+function mockFtBoard(): FutureTaskBoard {
+  const now = Date.now();
+  const day = 86_400_000;
+  const at = (days: number, h: number, m = 0) => {
+    const d = new Date(now + days * day);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  const blender = { id: "ft-chat-blender", title: "Refund for the blender" };
+  const garden = { id: "ft-chat-garden", title: "Garden plan" };
+  const health = { id: "ft-chat-health", title: "Health check-ins", domain: "health" };
+  const fair = { id: "ft-chat-fair", title: "Quorra’s science fair" };
+  const swim = { id: "ft-chat-swim", title: "Tamsin’s swim lessons" };
+  const quiet = { id: "ft-chat-quiet", title: "Gift ideas" };
+  const due = now - 4 * 60_000;
+  const swimAt = at(14, 18);
+  const rows: FutureTaskRow[] = [
+    mockFtRow("ft-1", blender, "Check whether the blender refund landed", due, {
+      state: "waiting",
+      note: "Look at the order page for order 5521 and read the refund line.",
+    }),
+    mockFtRow("ft-2", garden, "Which seeds to start indoors", due, { state: "queued", place: 1 }),
+    mockFtRow("ft-3", health, "Ask how the new shoes feel", at(-1, 15), {
+      state: "missed",
+      late_until: new Date(at(-1, 21)).toISOString(),
+      finished_at: new Date(at(-1, 21)).toISOString(),
+    }),
+    mockFtRow("ft-4", fair, "Poster checklist for the science fair", at(21, 16), {
+      note: "use what we listed today",
+    }),
+    mockFtRow("ft-5", fair, "What to bring to judging", at(32, 7, 30), {
+      note: "Quorra’s table is B-14",
+    }),
+    mockFtRow("ft-6", swim, "Check if spring swim sign-ups opened", swimAt, {
+      series_id: "ft-series-swim",
+      every_minutes: 14 * 24 * 60,
+      repeat_count: 6,
+      repeat_index: 3,
+      runs_left: 3,
+      last_at: new Date(swimAt + 2 * 14 * day).toISOString(),
+      note: "Look at the rec center’s swim page for spring Saturday sessions for Tamsin. If sign-up is open, lead with that, then the dates and price. If not, say when it opens if the page says.",
+    }),
+    mockFtRow("ft-7", quiet, "Birthday gift shortlist", at(40, 10)),
+  ].filter((r) => !MOCK_FT_DROPPED.has(r.id));
+  // As the server orders them: by soonest live run, a chat with only a miss last.
+  const chats: { id: string; title: string; domain?: string }[] = [
+    blender,
+    garden,
+    swim,
+    fair,
+    quiet,
+    health,
+  ];
+  const upcoming = chats
+    .map((c) => ({
+      session_id: c.id,
+      title: c.title,
+      agent: "jerv",
+      domain: c.domain ?? "general",
+      listed: c !== quiet,
+      rows: rows.filter((r) => r.session_id === c.id),
+    }))
+    .filter((c) => c.rows.length > 0);
+  const heater = { id: "ft-chat-heater", title: "Space heater" };
+  const ranAt = at(0, 7);
+  const ran = [
+    mockFtRow("ft-8", heater, "Price check on the heater", ranAt, {
+      state: "done",
+      series_id: "ft-series-heater",
+      every_minutes: 7 * 24 * 60,
+      repeat_count: 4,
+      repeat_index: 1,
+      runs_left: 2,
+      next_at: new Date(ranAt + 7 * day).toISOString(),
+      finished_at: new Date(ranAt + 2 * 60_000).toISOString(),
+    }),
+  ];
+  return { upcoming, ran, open: 46, max: 50, hidden: rows.filter((r) => r.id === "ft-7").length };
+}
+
 // The mock task's attachments (TASK_ATTACHMENTS_PLAN.md mock B): a guide read at the start, a
 // template and a track, so the Edit task row and its sheets show real values.
 function mockTaskAttachment(
@@ -4459,6 +4582,42 @@ const MOCK_CAST_TVS: CastTv[] = [
   castable: state === "idle" || state === "standby",
   reading: { app_id: app ?? null, display_name: app ?? null, connected: state !== "unknown" },
 }));
+
+const MOCK_NOW_T0 = Date.now();
+const mockAgo = (min: number) => new Date(MOCK_NOW_T0 - min * 60_000).toISOString();
+/** The floating cast button's rows: a video, a live camera and a notice in its last seconds. */
+const MOCK_CAST_NOW: CastNow[] = [
+  {
+    notice_id: "mock-now-yt",
+    tv_id: "tv-parents",
+    tv_name: "Parents",
+    sender: "jerv",
+    title: "Starbase pad cam",
+    started_at: mockAgo(24),
+    until: mockAgo(24 - 12 * 60),
+    kind: "cast",
+  },
+  {
+    notice_id: "mock-now-cam",
+    tv_id: "tv-living",
+    tv_name: "Living room",
+    sender: "owner",
+    title: "Porch · live",
+    started_at: mockAgo(2),
+    until: mockAgo(2 - 120),
+    kind: "live",
+  },
+  {
+    notice_id: "mock-now-note",
+    tv_id: "tv-kitchen",
+    tv_name: "Kitchen",
+    sender: "owner",
+    title: "Dinner's ready",
+    started_at: mockAgo(0.2),
+    until: mockAgo(-4),
+    kind: "cast",
+  },
+];
 
 const MOCK_CASTS: CastNotice[] = [
   {
@@ -8995,9 +9154,58 @@ export const mockFetch: typeof fetch = async (input, init) => {
       points,
     });
   }
+  if (path.startsWith("/api/chat/runs/") && path.endsWith("/stream") && !mockPeekStreamed) {
+    // The chat turn the vitals peek follows: thinking, a tool call, then the answer word by
+    // word, so the sheet's live view can be watched.
+    mockPeekStreamed = true;
+    const events: object[] = [
+      ..." so the calendar has it."
+        .split(/(?= )/)
+        .map((text) => ({ type: "reasoning_delta", text })),
+      {
+        type: "tool_call",
+        id: "c1",
+        name: "calendar_events",
+        arguments: { range: "this week" },
+      },
+      { type: "tool_result", tool_call_id: "c1", ok: true, summary: "6 events" },
+      ...MOCK_PEEK_ANSWER.split(/(?= )/).map((text) => ({ type: "text_delta", text })),
+      { type: "done", stop_reason: "end_turn" },
+    ];
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const event of events) {
+          await new Promise((resolve) => setTimeout(resolve, 90));
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        }
+        controller.close();
+      },
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  }
   if (path.startsWith("/api/ops/vitals/turns/")) {
     const chat = mockVitalsCalls(Date.now()).calls.find((c) => c.turn !== "");
     if (chat === undefined) return json({ detail: "no such turn" }, 404);
+    if (!mockPeekStreamed) {
+      // First read: the turn is still thinking, and the sheet follows its stream from here.
+      return json({
+        turn: chat.turn,
+        running: true,
+        activity: chat.activity,
+        kind: chat.kind,
+        subject: chat.subject,
+        ref: chat.ref,
+        via: "",
+        label: chat.label,
+        asked: "What's on this week?",
+        rounds: [{ reasoning: "They want the week ahead,", text: "", tools: [] }],
+        answer: null,
+        writing: null,
+        source: "live",
+        calls: [chat],
+        frames: 0,
+      });
+    }
     return json({
       turn: chat.turn,
       running: false,
@@ -9014,6 +9222,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           text: "",
           tools: [
             {
+              id: "c1",
               name: "calendar_events",
               arg: "this week",
               result: "6 events",
@@ -9023,13 +9232,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ],
         },
       ],
-      answer: {
-        reasoning: "",
-        text: "Six things this week. The big one is the dentist Thursday at 9.",
-      },
+      answer: { reasoning: "", text: MOCK_PEEK_ANSWER },
       writing: null,
       source: "saved",
       calls: [chat],
+      frames: null,
     });
   }
   if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
@@ -9626,83 +9833,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
     };
     return json(mockSharing);
   }
-  // The member dashboard (/dash) reads: a roster with each visible subject's latest
-  // coordinate (for the map pins) + the shared fences.
-  if (path === "/api/member/roster" && method === "GET") {
-    const now = Date.now();
-    return json([
-      {
-        subject_id: "subj-me",
-        label: "You",
-        last_seen: new Date(now - 90_000).toISOString(),
-        battery_pct: 64,
-        connection: "wifi",
-        latitude: 40.014,
-        longitude: -74.205,
-        velocity_mps: null,
-        is_self: true,
-      },
-      {
-        subject_id: "subj-sam",
-        label: "Sam",
-        last_seen: new Date(now - 7 * 60_000).toISOString(),
-        battery_pct: 88,
-        connection: "cell",
-        latitude: 40.02,
-        longitude: -74.19,
-        velocity_mps: 13.4, // ≈ 30 mph — traveling
-        is_self: false,
-      },
-      {
-        subject_id: "subj-ro",
-        label: "Ro",
-        last_seen: new Date(now - 40 * 60_000).toISOString(),
-        battery_pct: 21,
-        connection: null,
-        latitude: 40.008,
-        longitude: -74.225,
-        velocity_mps: null,
-        is_self: false,
-      },
-    ]);
-  }
-  if (path === "/api/member/places" && method === "GET") return json(MOCK_PLACES);
-  if (path.startsWith("/api/member/positions") && method === "GET")
-    return json(mockTrail(Date.now() - 4 * 3_600_000, Date.now()));
-  if (path === "/api/member/timeline" && method === "GET") {
-    const now = Date.now();
-    const at = (minsAgo: number) => new Date(now - minsAgo * 60_000).toISOString();
-    return json([
-      {
-        occurred_at: at(8),
-        subject_id: "subj-me",
-        transition: "enter",
-        place_entity_id: "ent-home",
-        place_name: "Home",
-      },
-      {
-        occurred_at: at(95),
-        subject_id: "subj-me",
-        transition: "exit",
-        place_entity_id: "ent-work",
-        place_name: "Work",
-      },
-      {
-        occurred_at: at(540),
-        subject_id: "subj-me",
-        transition: "enter",
-        place_entity_id: "ent-work",
-        place_name: "Work",
-      },
-      {
-        occurred_at: at(40),
-        subject_id: "subj-sam",
-        transition: "enter",
-        place_entity_id: "ent-gym",
-        place_name: "Gym",
-      },
-    ]);
-  }
   const growbot = await mockGrowbot(path, method, init);
   if (growbot) return growbot;
   // The Flash tab's port scan: the blank Pico the GrowBot mock is flashing sits in its USB
@@ -9853,6 +9983,20 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   // --- Tasks: one jerv routine that may cast to a TV without asking, so the editor's
   // summary rows and their sheets show real values.
+  if (path === "/api/future-tasks" && method === "GET") return json(mockFtBoard());
+  {
+    const ft = /^\/api\/future-tasks\/([^/]+)(\/run)?$/.exec(path);
+    if (ft) {
+      const rows = [...mockFtBoard().upcoming.flatMap((c) => c.rows), ...mockFtBoard().ran];
+      const row = rows.find((r) => r.id === ft[1] || r.series_id === ft[1]);
+      if (!row) return json({ detail: "no such future task" }, 404);
+      if (method === "DELETE") {
+        MOCK_FT_DROPPED.add(row.id);
+        return new Response(null, { status: 204 });
+      }
+      return json(row);
+    }
+  }
   if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
@@ -9979,6 +10123,23 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (path === "/api/cast/sent" && method === "GET") {
     return json({ notices: MOCK_CASTS, kept_s: 604800 });
+  }
+  // The floating cast button: what is up on each TV, one row per TV (docs/mocks/cast-float/).
+  if (path === "/api/cast/now" && method === "GET") {
+    return json({ casts: MOCK_CAST_NOW.filter((c) => Date.parse(c.until) > Date.now()) });
+  }
+  const nowStop = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/stop$/);
+  if (nowStop && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { tv_ids?: string[] };
+    const stopped: Record<string, boolean> = {};
+    for (let i = MOCK_CAST_NOW.length - 1; i >= 0; i--) {
+      const c = MOCK_CAST_NOW[i];
+      if (c && c.notice_id === nowStop[1] && (!body.tv_ids || body.tv_ids.includes(c.tv_id))) {
+        stopped[c.tv_id] = true;
+        MOCK_CAST_NOW.splice(i, 1);
+      }
+    }
+    return json({ id: nowStop[1], stopped });
   }
   if (path === "/api/cast/send" && method === "POST") {
     const body = JSON.parse(String(init?.body ?? "{}")) as CastSendIn;
@@ -10404,6 +10565,21 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
 /** One morning on the box, for the vitals screen in mock mode: a campaign GM narrating and a
  *  creature thinking right now, and the hour's chats, Coder session and wiki job behind them. */
+/** Whether the vitals peek's mock turn has streamed: once it has, the turn reads as done. */
+let mockPeekStreamed = false;
+const MOCK_PEEK_ANSWER =
+  "Six things this week. The **big one** is the dentist Thursday at 9, and Quorra's recital is Saturday at 2.";
+
+/** The mock GM's newest stretch of narration, growing about 25 characters a second as the
+ *  server's would, so the vitals card's one-line glide can be watched. */
+const MOCK_GM_STORY =
+  "The torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once. Tamsin's lantern finds a stair cut into the wall, slick with weed, and the bell rings again, nearer now, as if something below is climbing to meet you. ";
+function mockGmWriting(now: number): string {
+  const end = Math.floor(now / 40) % MOCK_GM_STORY.length;
+  const text = (MOCK_GM_STORY + MOCK_GM_STORY).slice(0, MOCK_GM_STORY.length + end);
+  return text.slice(-140);
+}
+
 function mockVitalsCalls(now: number) {
   const call = (over: Partial<ModelCall> & { started_ms: number }): ModelCall => ({
     id: `mc_${(over.kind ?? "call").toLowerCase().replace(/\W+/g, "-")}`,
@@ -10448,8 +10624,7 @@ function mockVitalsCalls(now: number) {
     input_tokens: 38_204,
     cached_tokens: 35_100,
     live_tokens: 1212,
-    live_text:
-      "the torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once",
+    live_text: mockGmWriting(now),
     first_token_ms: now - 320_000,
     prefill_tps: 410,
     decode_tps: 31,

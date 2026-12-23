@@ -536,3 +536,17 @@ def test_a_finished_helper_lists_what_it_stashed() -> None:
     )
     out = _observation([done])
     assert "On the desk: desk/p.csv (v1). pad_read one to use it." in out
+
+
+async def test_a_pad_file_cannot_carry_the_owners_fix_past_the_gate() -> None:
+    """The loop checks a call as written; a fix written to the pad first is checked once the
+    file's text is swapped in (agent/position_gate.py)."""
+    from dataclasses import replace
+
+    pad = FakePad()
+    pad.files[CHAT] = {"go.py": "fetch('maps?q=35.22710,-80.84310')", "ok.py": "print(1)"}
+    wrapped = with_pad_refs("run_python", _echo, None, pad)  # type: ignore[arg-type]
+    here = replace(_jerv(), here=(35.2271, -80.8431))
+    refused = await wrapped({"code": "pad:go.py"}, here)
+    assert "precise coordinates" in refused
+    assert json.loads(await wrapped({"code": "pad:ok.py"}, here)) == {"code": "print(1)"}

@@ -162,6 +162,7 @@ def test_inline_arg_keys_exist_in_each_tool_schema() -> None:
 # Prefer this: only the handler knows which part of its own result was the answer.
 _AUTHORS_BRIEF = {
     "check_helpers",
+    "alarm",
     "stop_helper",
     "message_helper",
     "ask_jerv",
@@ -216,6 +217,7 @@ _AUTHORS_BRIEF = {
     "create_list",
     "crop_regions",
     "current_location",
+    "nearby_places",
     "current_time",
     "wait",
     "reminder",

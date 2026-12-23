@@ -547,20 +547,20 @@ function ConversationTab() {
           `jp-seg` AS WELL AS `jp-who`, so this is the same control as the tabs above rather than
           something that resembles them. The owner, on the row of pills this first shipped as:
           *"it should be in the same kind of radio selection as the top selector."* */}
-      <div className="jp-seg jp-who" role="tablist" aria-label="Which panel">
+      <div className="seg-row jp-seg jp-who" role="tablist" aria-label="Which panel">
         {panels.map((p) => (
           <button
             type="button"
             role="tab"
             key={p.device_id}
             aria-selected={p.device_id === active.device_id}
-            className={p.device_id === active.device_id ? "on" : ""}
+            className={`seg${p.device_id === active.device_id ? " seg-on" : ""}`}
             onClick={() => setPicked(p.device_id)}
           >
             {/* Wrapped, so a long name truncates inside its own share of the row instead of
                 shoving the count off the end of it. */}
             <span>{p.name}</span>
-            {p.unplayed > 0 && <span className="jp-who-badge">{p.unplayed}</span>}
+            {p.unplayed > 0 && <span className="seg-n">{p.unplayed}</span>}
           </button>
         ))}
       </div>
@@ -1462,12 +1462,12 @@ export function JpanelScreen({
       </header>
       <EngineBanner />
 
-      <div className="jp-seg" role="tablist" aria-label="Messages, Panels or Flash">
+      <div className="seg-row jp-seg" role="tablist" aria-label="Messages, Panels or Flash">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "messages"}
-          className={tab === "messages" ? "on" : ""}
+          className={`seg${tab === "messages" ? " seg-on" : ""}`}
           onClick={() => setTab("messages")}
         >
           Messages
@@ -1476,7 +1476,7 @@ export function JpanelScreen({
           type="button"
           role="tab"
           aria-selected={tab === "panels"}
-          className={tab === "panels" ? "on" : ""}
+          className={`seg${tab === "panels" ? " seg-on" : ""}`}
           onClick={() => setTab("panels")}
         >
           Panels
@@ -1485,7 +1485,7 @@ export function JpanelScreen({
           type="button"
           role="tab"
           aria-selected={tab === "flash"}
-          className={tab === "flash" ? "on" : ""}
+          className={`seg${tab === "flash" ? " seg-on" : ""}`}
           onClick={() => setTab("flash")}
         >
           Flash

@@ -1,0 +1,128 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+</style><style>
+*{box-sizing:border-box}html,body{margin:0}
+body{background:#05070a;color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px;width:2620px}
+h1{color:#c9ccd1;font-size:24px;margin:0 0 4px 4px}
+.sub{color:#8a8e96;font-size:14px;margin:0 0 22px 4px;max-width:2100px}
+.cols{display:flex;gap:24px}.col{width:410px}
+.ttl{font-size:18px;font-weight:650;color:#dfe1e4;margin:0 0 4px 2px}
+.desc{font-size:13.5px;color:#8a8e96;margin:0 0 12px 2px;min-height:78px}
+.phone{width:410px;height:720px;background:var(--bg);border:1px solid #1c1e22;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.top{padding:20px 18px 10px;display:flex;align-items:center;gap:10px}
+.top b{font-size:17px;flex:1}.top .pct{color:var(--text-3);font-size:11px}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.chat{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 12px 10px;overflow:hidden}
+.u{align-self:flex-end;max-width:82%;background:#1b2128;border:1px solid #262c33;border-radius:18px;padding:10px 14px;font-size:14.5px}
+.a{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:11px 14px 9px;font-size:14.5px}
+.meta{display:flex;gap:14px;color:var(--text-3);font-size:11px;border-top:1px solid var(--border);margin-top:9px;padding-top:7px}
+.comp{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:var(--surface-composer)}
+.tabs{display:flex;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-2)}
+.tabs div{flex:1;text-align:center;padding:9px 0}.tabs .on{background:#29251d;color:var(--text)}
+.ph{color:var(--text-3);font-size:13.5px;padding:10px 14px 26px}
+.fb{position:absolute;right:14px;width:46px;height:46px;border-radius:50%;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:3}
+.fb svg.r{position:absolute;inset:-1px}
+.fb .b{display:flex}.fb.amb .b{color:var(--amber)}
+.fb.cast{border-color:rgba(127,167,201,.55);box-shadow:0 0 0 3px var(--steel-tint),0 6px 18px rgba(0,0,0,.5)}
+.fb.cast .b{color:var(--steel)}
+.live{position:absolute;left:-2px;bottom:-1px;width:12px;height:12px;border-radius:50%;background:var(--rose);border:2px solid var(--bg)}
+.badge{position:absolute;right:-4px;top:-4px;font-size:10px;font-weight:700;border-radius:99px;padding:0 5px;line-height:15px}
+.badge.a{background:var(--amber);color:#1a1408}.badge.s{background:var(--steel);color:#0b1520}
+.finger{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.55);z-index:9}
+.note{font-size:12.5px;color:#8a8e96;margin:8px 2px 0}
+.scrim{position:absolute;inset:0;background:rgba(5,6,8,.55);z-index:5}
+.pan{position:absolute;right:10px;left:10px;top:58px;background:var(--surface);border:1px solid #2c2f34;border-radius:18px;z-index:6;box-shadow:0 14px 40px rgba(0,0,0,.6);overflow:hidden}
+.ph1{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-2)}
+.ph1 b{color:var(--text);font-size:14.5px;flex:1}
+.grab{width:36px;height:4px;border-radius:4px;background:#3a3d43;margin:8px auto 2px}
+.row{display:flex;gap:11px;padding:11px 14px;border-bottom:1px solid var(--border);align-items:center}
+.row:last-child{border-bottom:0}
+.thumb{width:64px;height:36px;border-radius:7px;flex:none;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--text-3)}
+.thumb .tag{position:absolute;left:3px;bottom:3px;font-size:8.5px;font-weight:700;background:var(--rose);color:#1d0d0e;border-radius:3px;padding:0 3px}
+.w{flex:1;min-width:0}
+.t1{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t2{font-size:11.5px;color:var(--text-2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t3{font-size:11px;color:var(--text-3);margin-top:1px}
+.stop{flex:none;display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--danger-text);background:var(--rose-tint);border:1px solid rgba(207,138,143,.35);border-radius:99px;padding:6px 11px}
+.ghost{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-2);background:var(--surface-2);border:1px solid var(--border)}
+.foot{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;font-size:12.5px;color:var(--text-2);background:var(--surface-2)}
+.foot .all{color:var(--danger-text);font-weight:600}
+.opt{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:var(--violet-text);background:var(--violet-tint);border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:1px}
+.ctl{display:flex;gap:8px;align-items:center;padding:0 14px 11px 89px;margin-top:-4px;border-bottom:1px solid var(--border)}
+.slider{flex:1;height:4px;border-radius:4px;background:var(--border);position:relative}.slider i{position:absolute;left:0;top:0;bottom:0;width:62%;background:var(--steel);border-radius:4px}
+.slider u{position:absolute;left:62%;top:-5px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--text)}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:140px;background:var(--surface-2);border:1px solid #33363b;border-radius:12px;padding:8px 13px;font-size:12.5px;color:var(--text);z-index:7;white-space:nowrap}
+.dim{opacity:.45}
+.ytt{background:linear-gradient(135deg,#2a3340,#4b3a2c 60%,#8a5a34)}
+.camt{background:linear-gradient(160deg,#1d2a22,#33402f 55%,#536245)}
+.ntt{background:#1c2430;color:var(--steel);font-size:9px;font-weight:700}
+.pairt{background:var(--surface-2)}
+.lbl{font-size:10.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;padding:9px 14px 0}
+</style></head><body><h1>A floating button for what's on the TVs</h1><div class="sub">While anything is casting, a round cast button floats top right, like the tucked timer bell. Tap it to see every TV that's showing something, what it is and where it came from, and stop any of them. Same Starship chat as your screenshot.</div><div class="cols"><div class="col"><div class="ttl">1 · One cast going</div><div class="desc">While anything is on a TV, a round cast button floats top right, same size and spot as the tucked timer bell. Steel blue, not amber, with a small red live dot so it never reads as a timer.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb cast " style="top:62px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">It floats on every screen, not just this chat: a cast is the house's, not the chat's. It goes away when the last cast ends.</div></div><div class="col"><div class="ttl">2 · Several TVs</div><div class="desc">Two TVs are casting, so the badge says 2. One button no matter how many TVs, so the corner never fills up.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb cast " style="top:62px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span><span class="badge s">2</span></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div><div class="u">Nice. Put the front porch camera on the living room too</div><div class="a">The porch camera is live on the Living room TV now.<div class="meta"><span>Thought for 2s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">The badge counts TVs, not casts, since each TV shows one thing at a time.</div></div><div class="col"><div class="ttl">3 · A timer and a cast</div><div class="desc">When the chat also has timers tucked, the two buttons stack: the timer bell first, the cast button right under it. Each opens its own thing.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb amb" style="top:62px"><svg class="r" width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="20.25" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="20.25" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="54.7 127.2" transform="rotate(-90 23 23)"/></svg><span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><span class="badge a">2</span></div><div class="fb cast " style="top:116px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span><span class="badge s">2</span></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div><div class="u">Nice. Put the front porch camera on the living room too</div><div class="a">The porch camera is live on the Living room TV now.<div class="meta"><span>Thought for 2s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Option: put the cast button first when a cast is live. I'd keep the bell on top so it never jumps.</div></div><div class="col"><div class="ttl">4 · Tap to open</div><div class="desc">Tap the button (or pull down on it) and a panel drops from the top: one row per TV with what's playing, which TV, who started it (you, jerv, or a rule), how long, and Stop.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb cast " style="top:62px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span><span class="badge s">3</span></div><div class="scrim"></div><div class="pan"><div class="ph1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg><b>Casting to 3 TVs</b><span>⌃</span></div><div class="row "><div class="thumb ytt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Starbase pad cam (YouTube)</div><div class="t2">Parents TV · started by jerv</div><div class="t3"><span class="mono">24 min</span> · comes down by 7:10 AM</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="row "><div class="thumb camt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Front porch camera</div><div class="t2">Living room TV · from Cameras</div><div class="t3"><span class="mono">2 min</span> · comes down by 9:32 PM</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="row "><div class="thumb ntt">NOTICE</div><div class="w"><div class="t1">"Dinner's ready"</div><div class="t2">Kitchen TV · notice from Cast</div><div class="t3"><span class="mono">0:18</span> left on screen</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="foot"><span>Shows casts on every TV, from anywhere</span><span class="all">Stop all</span></div></div><div class="finger" style="right:20px;top:68px"></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div><div class="u">Nice. Put the front porch camera on the living room too</div><div class="a">The porch camera is live on the Living room TV now.<div class="meta"><span>Thought for 2s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Every kind of cast shows: YouTube, live cameras, clips, notices and rules like the front-door camera. The phone pairing code never appears at all.</div></div><div class="col"><div class="ttl">5 · Stop one</div><div class="desc">Tap Stop and that TV's row says "Stopping…", then drops out once the box confirms the TV let go. Swipe the panel up or tap outside to close it.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb cast " style="top:62px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span><span class="badge s">2</span></div><div class="scrim"></div><div class="pan"><div class="ph1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg><b>Casting to 2 TVs</b><span>⌃</span></div><div class="row dim"><div class="thumb ytt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Starbase pad cam (YouTube)</div><div class="t2">Parents TV · stopping…</div><div class="t3">Waiting for the TV to let go</div></div><span class="t2">…</span></div><div class="row "><div class="thumb camt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Front porch camera</div><div class="t2">Living room TV · from Cameras</div><div class="t3"><span class="mono">2 min</span> · comes down by 9:32 PM</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="row "><div class="thumb ntt">NOTICE</div><div class="w"><div class="t1">"Dinner's ready"</div><div class="t2">Kitchen TV · notice from Cast</div><div class="t3"><span class="mono">0:18</span> left on screen</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="foot"><span>Shows casts on every TV, from anywhere</span><span class="all">Stop all</span></div></div><div class="finger" style="right:28px;top:142px"></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div><div class="u">Nice. Put the front porch camera on the living room too</div><div class="a">The porch camera is live on the Living room TV now.<div class="meta"><span>Thought for 2s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Stop all at the foot ends everything in one tap, with a second tap to confirm. If someone turned the TV off with the remote, the row stays until its time runs out (the box can't tell yet).</div></div><div class="col"><div class="ttl">6 · Option: pause and volume</div><div class="desc">If you want it, each video row can grow a pause button and a volume slider under it. Notices and the pairing code never get them.</div><div class="phone"><div class="top"><b>SpaceX Starship Texas Livestream</b><span class="pct">0 %</span></div><div class="fb cast " style="top:62px"><span class="b"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg></span><span class="live"></span><span class="badge s">2</span></div><div class="scrim"></div><div class="pan"><div class="ph1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg><b>Casting to 2 TVs</b><span>⌃</span></div><div class="row "><div class="thumb ytt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Starbase pad cam<span class="opt">OPTION</span></div><div class="t2">Parents TV · started by jerv</div><div class="t3"><span class="mono">24 min</span> · comes down by 7:10 AM</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="ctl"><span class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></span><span class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></span><span class="slider"><i></i><u></u></span></div><div class="row "><div class="thumb camt"><span class="tag">LIVE</span></div><div class="w"><div class="t1">Front porch camera</div><div class="t2">Living room TV · from Cameras</div><div class="t3"><span class="mono">2 min</span> · comes down by 9:32 PM</div></div><span class="stop"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>Stop</span></div><div class="row " style="display:none"><div class="w"><div class="t1"></div><div class="t2"></div><div class="t3"></div></div></div><div class="foot"><span>Shows casts on every TV, from anywhere</span><span class="all">Stop all</span></div></div><div class="chat"><div class="a">Done, the live Starbase pad cam is up on the Parents' TV (it was off, so the cast woke it). It'll stay up until someone grabs the remote or its sleep timer; the box pulls it down after 12 hours either way.<div class="meta"><span>Thought for 10s</span><span>Worked · 1 step</span></div></div><div class="u">Nice. Put the front porch camera on the living room too</div><div class="a">The porch camera is live on the Living room TV now.<div class="meta"><span>Thought for 2s</span><span>Worked · 1 step</span></div></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Not assumed: say if you want it. Needs new box support either way; cameras would only get volume.</div></div></div></body></html>

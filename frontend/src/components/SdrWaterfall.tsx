@@ -57,6 +57,7 @@ import {
   shadeRow,
   stackFor,
 } from "../sdrWaterfall";
+import { PickOne } from "./PickOne";
 
 /** Whether a provisional color window is worth re-taking at this history length.
  *
@@ -451,20 +452,17 @@ export function SdrWaterfall({
               Signals
               {marks === "off" ? null : <span className="wf-sigcount">{placed.length}</span>}
             </span>
-            <fieldset className="wf-seg">
-              <legend>Which signals to mark</legend>
-              {(["off", "live", "held"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className={marks === option ? "on" : undefined}
-                  aria-pressed={marks === option}
-                  onClick={() => setMarks(option)}
-                >
-                  {option === "off" ? "Off" : option === "live" ? "Live" : "Held"}
-                </button>
-              ))}
-            </fieldset>
+            <PickOne
+              label="Which signals to mark"
+              className="wf-marks-pick"
+              value={marks}
+              onPick={setMarks}
+              options={[
+                { key: "off", label: "Off" },
+                { key: "live", label: "Live" },
+                { key: "held", label: "Held" },
+              ]}
+            />
             {/* Held keeps what it has seen until this is pressed: a band watched for an
                 hour should still be able to say what went through it, and an expiry
                 would make the answer depend on when you happened to look. */}

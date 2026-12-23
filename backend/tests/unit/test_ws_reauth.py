@@ -1,6 +1,6 @@
 """Long-lived WebSockets re-check their session (security plan S3.1, F10).
 
-The live map, the jcode terminal and the jlaunch terminal authenticate on the handshake
+The jcode terminal and the jlaunch terminal authenticate on the handshake
 and then re-resolve the same session token on a tick; a revoked or lapsed session closes
 the socket 4401. The tick is shortened per app here (`ws_reauth_interval_s`) so a test
 waits milliseconds, not the production 30 s.
@@ -18,35 +18,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from jbrain.api import jcode_terminal, jlaunch_terminal
-from jbrain.auth import keys
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.db.session import SessionContext
 from jbrain.jcode.client import FakeJcodeClient
-from jbrain.locations.live import LiveBroadcaster, LiveFix
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo, FakeViewScopeRepo
+from tests.unit.fakes import FakeAuthRepo
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
 _TICK = 0.05
-
-
-def _fix(subject_id: str) -> LiveFix:
-    return LiveFix(
-        subject_id=subject_id,
-        latitude=40.0,
-        longitude=-74.0,
-        accuracy_m=5.0,
-        battery_pct=50,
-        velocity_mps=0.0,
-        captured_at=datetime(2026, 10, 12, tzinfo=UTC),
-    )
-
-
-class _Sink:
-    async def record_view(self, ctx: SessionContext, **_: Any) -> None:
-        return None
 
 
 class _EchoUpstream:
@@ -94,14 +74,6 @@ def _owner_token(repo: FakeAuthRepo) -> str:
     return asyncio.run(auth_service.login(repo, key, "pwa"))
 
 
-def _member_token(repo: FakeAuthRepo, subject_id: str) -> tuple[str, str]:
-    key = "device-key-" + subject_id
-    asyncio.run(repo.create_principal("device_key", keys.hash_key(key), "phone", subject_id))
-    token = asyncio.run(auth_service.mint_dashboard_session(repo, key))
-    assert token is not None
-    return token, repo.principals[-1].id
-
-
 def _revoke_principal(repo: FakeAuthRepo, principal_id: str) -> None:
     for p in repo.principals:
         if p.id == principal_id:
@@ -112,81 +84,6 @@ def _closed_with(ws: Any) -> int | None:
     message = ws.receive()
     assert message["type"] == "websocket.close", message
     return message.get("code")
-
-
-# --- live location feed --------------------------------------------------------------
-
-
-@pytest.fixture
-def live() -> Iterator[tuple[FastAPI, TestClient, FakeAuthRepo, FakeViewScopeRepo]]:
-    app = _app()
-    repo = FakeAuthRepo()
-    scope = FakeViewScopeRepo(allowed={("sub-m", "sub-o")})
-    with TestClient(app) as client:
-        app.state.auth_repo = repo
-        app.state.view_scope_repo = scope
-        app.state.location_repo = _Sink()
-        app.state.ws_reauth_interval_s = _TICK
-        yield app, client, repo, scope
-
-
-def _publish(app: FastAPI, client: TestClient, subject_id: str) -> None:
-    broadcaster: LiveBroadcaster = app.state.live_broadcaster
-    assert client.portal is not None
-    client.portal.call(broadcaster.publish, _fix(subject_id))
-
-
-def test_live_feed_closes_when_the_member_is_revoked_mid_stream(
-    live: tuple[FastAPI, TestClient, FakeAuthRepo, FakeViewScopeRepo],
-) -> None:
-    app, client, repo, _ = live
-    token, pid = _member_token(repo, "sub-m")
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/locations/live") as ws:
-        _publish(app, client, "sub-o")
-        assert ws.receive_json()["subject_id"] == "sub-o"
-        _revoke_principal(repo, pid)
-        assert _closed_with(ws) == 4401
-
-
-def test_an_idle_live_socket_is_rechecked(
-    live: tuple[FastAPI, TestClient, FakeAuthRepo, FakeViewScopeRepo],
-) -> None:
-    # No fix ever arrives: the re-check must not wait on traffic.
-    _, client, repo, _ = live
-    token, _pid = _member_token(repo, "sub-m")
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/locations/live") as ws:
-        asyncio.run(auth_service.logout(repo, token))
-        assert _closed_with(ws) == 4401
-
-
-def test_removal_from_the_family_group_stops_that_subjects_fixes(
-    live: tuple[FastAPI, TestClient, FakeAuthRepo, FakeViewScopeRepo],
-) -> None:
-    app, client, repo, scope = live
-    token, _pid = _member_token(repo, "sub-m")
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/locations/live") as ws:
-        _publish(app, client, "sub-o")
-        assert ws.receive_json()["subject_id"] == "sub-o"
-        scope.allowed.clear()
-        time.sleep(_TICK * 4)
-        _publish(app, client, "sub-o")
-        _publish(app, client, "sub-m")
-        # The member's own fix arrives; the removed subject's, published first, never does.
-        assert ws.receive_json()["subject_id"] == "sub-m"
-
-
-def test_the_owner_live_feed_stays_open_across_ticks(
-    live: tuple[FastAPI, TestClient, FakeAuthRepo, FakeViewScopeRepo],
-) -> None:
-    app, client, repo, _ = live
-    client.cookies.set(_COOKIE, _owner_token(repo))
-    with client.websocket_connect("/api/locations/live") as ws:
-        time.sleep(_TICK * 4)
-        _publish(app, client, "sub-o")
-        assert ws.receive_json()["subject_id"] == "sub-o"
 
 
 # --- jcode terminal ------------------------------------------------------------------

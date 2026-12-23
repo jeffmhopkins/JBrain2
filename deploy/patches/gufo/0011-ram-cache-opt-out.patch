@@ -48,13 +48,13 @@ event=acquire log line now ends in keep_ram=0|1.
  src/serving/text/text_model_runner.cpp        |   5 +-
  src/serving/text/text_model_runner.hpp        |   5 +-
  tests/runtime/cache/retention_test.cpp        |  22 +++
- tests/serving/api/openai_chat_test.cpp        |  32 ++++
+ tests/serving/api/openai_chat_test.cpp        |  31 ++++
  tests/serving/text/chat_request_test.cpp      |  19 +++
- .../text/component_text_cache_test.cpp        | 143 ++++++++++++++++++
- 24 files changed, 362 insertions(+), 25 deletions(-)
+ .../component_text_cache_assignment_test.cpp  | 141 ++++++++++++++++++
+ 24 files changed, 359 insertions(+), 25 deletions(-)
 
 diff --git a/docs/cache.md b/docs/cache.md
-index 4a140dde..9a1741fc 100644
+index 1424cdec..ce78cc78 100644
 --- a/docs/cache.md
 +++ b/docs/cache.md
 @@ -147,10 +147,11 @@ took 1.8 s, against about 50 s from scratch.
@@ -72,10 +72,10 @@ index 4a140dde..9a1741fc 100644
  ## Checking reuse
  
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index dc187546..f71dfdc1 100644
+index c75602d5..241435b9 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
-@@ -1122,6 +1122,18 @@ checkpoints are captured and kept as usual. `null` keeps the default, `false`;
+@@ -1156,6 +1156,18 @@ checkpoints are captured and kept as usual. `null` keeps the default, `false`;
  a non-boolean returns 400 `invalid_cache_sacrificial`. The `event=acquire` log
  line reports it as `sacrificial=0|1`.
  
@@ -95,10 +95,10 @@ index dc187546..f71dfdc1 100644
  
  | Log line | Meaning |
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index 989df825..3ec683b8 100644
+index a694cf07..7ecb8227 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
-@@ -683,6 +683,9 @@ struct ChatRequest {
+@@ -688,6 +688,9 @@ struct ChatRequest {
    /// it says otherwise: automated work, which can re-prefill, yields to
    /// conversations a person is waiting on.
    bool cache_sacrificial{false};
@@ -242,7 +242,7 @@ index d699650d..b4a009ac 100644
 +    assert!(host.events.iter().any(|event| (event.0, event.2) == (Op::CacheRam, 0)));
 +}
 diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
-index 04133b05..72842638 100644
+index 3ccbf4d8..ddef0634 100644
 --- a/src/runtime/cache/retention.cpp
 +++ b/src/runtime/cache/retention.cpp
 @@ -575,6 +575,8 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
@@ -255,10 +255,10 @@ index 04133b05..72842638 100644
      if (r.optional_frontier &&
          (records_[i].checkpoint->Purpose() != CheckpointPurpose::kGenerated ||
 diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
-index 904695af..4c7591d6 100644
+index 46a6e44d..edb765e8 100644
 --- a/src/runtime/cache/retention.hpp
 +++ b/src/runtime/cache/retention.hpp
-@@ -127,6 +127,10 @@ struct RetentionRequest {
+@@ -129,6 +129,10 @@ struct RetentionRequest {
    // it, so byte pressure reclaims those before any other conversation's
    // (see RetentionPolicy::Victim).
    bool supersedes_prefixes{false};
@@ -284,10 +284,10 @@ index e8960da3..c4048d0b 100644
          chat.return_progress = on;
          return;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index 5c9e51eb..6319c5e0 100644
+index 7b26bccd..bdd7a6ae 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
-@@ -1648,6 +1648,10 @@ struct ComponentTextCache::Impl {
+@@ -1651,6 +1651,10 @@ struct ComponentTextCache::Impl {
        return false;
      }
    }
@@ -298,7 +298,7 @@ index 5c9e51eb..6319c5e0 100644
    enum class Reclaim { kFreed, kNothing, kPendingFull };
    // Frees what a capture needs: discards unused frontier writes, then
    // removes one RAM record `retain` may evict. For a disk capture's write
-@@ -1941,6 +1945,8 @@ struct ComponentTextCache::Lease::Impl {
+@@ -1942,6 +1946,8 @@ struct ComponentTextCache::Lease::Impl {
    bool persist{true};
    // False skips all RAM, disk, and live-frontier retention for this lease.
    bool capture{true};
@@ -307,7 +307,7 @@ index 5c9e51eb..6319c5e0 100644
    bool generated_frontier{false};
    cache::CheckpointId source{};
    std::array<cache::CheckpointId, cache::RetentionPolicy::kRecordLimit>
-@@ -2010,7 +2016,15 @@ struct ComponentTextCache::Lease::Impl {
+@@ -2011,7 +2017,15 @@ struct ComponentTextCache::Lease::Impl {
          .reused_tokens = cached,
          .turn = entry->used,
          .persistable = persist,
@@ -324,7 +324,7 @@ index 5c9e51eb..6319c5e0 100644
    }
    [[nodiscard]] bool DiskGrid(std::size_t boundary) const noexcept {
      return disk_grid && boundary == disk_grid;
-@@ -2472,7 +2486,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2473,7 +2487,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      std::size_t state_tokens, mem::StateReservation* reservation,
      const RestoreRunner& run_copies, std::uint64_t waited_checkpoint,
      std::shared_ptr<void>* pinned_slot, bool capture, RequestLora lora,
@@ -333,7 +333,7 @@ index 5c9e51eb..6319c5e0 100644
    if (cancelled && cancelled())
      return {};
    auto* const pin = pinned_slot && *pinned_slot
-@@ -2686,6 +2700,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2687,6 +2701,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      auto& request = *lease->impl_;
      request.persist = persist;
      request.capture = capture;
@@ -341,7 +341,7 @@ index 5c9e51eb..6319c5e0 100644
      // Claim the request's tokens before a restore or prefill writes them.
      // An older frontier's need falls to them; its pages past them stay
      // charged until reclaimed.
-@@ -3072,6 +3087,21 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -3073,6 +3088,21 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
            const std::lock_guard lock(impl_->mutex);
            entry->durable = candidate.durable;
          }
@@ -363,7 +363,7 @@ index 5c9e51eb..6319c5e0 100644
        } catch (...) {
          LogRestoreFailure(candidate.boundary, std::current_exception());
          request.SettleCapture();
-@@ -3133,7 +3163,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -3134,7 +3164,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
                       " selected_tokens=" + std::to_string(request.cached) +
                       " restored_bytes=" + std::to_string(request.restored) +
                       " remapped_bytes=" + std::to_string(request.remapped) +
@@ -373,7 +373,7 @@ index 5c9e51eb..6319c5e0 100644
      if (const auto estimate = impl_->resources->adapter->Cost())
        Logger::Info(
            "cache",
-@@ -3537,12 +3568,12 @@ bool ComponentTextCache::Lease::HasSnapshotFor(
+@@ -3544,12 +3575,12 @@ bool ComponentTextCache::Lease::HasSnapshotFor(
  bool ComponentTextCache::Lease::TryReserveSnapshot(
      std::size_t bytes, std::size_t boundary, bool preserve,
      SnapshotPurpose purpose, std::span<const ContinuationToken> tokens) {
@@ -388,7 +388,7 @@ index 5c9e51eb..6319c5e0 100644
      return false;
    if (!boundary || boundary > impl_->prompt.size() ||
        (bytes > impl_->cache->budget && (!impl_->cache->queue || ram_only)))
-@@ -3551,7 +3582,7 @@ bool ComponentTextCache::Lease::TryReserveSnapshot(
+@@ -3558,7 +3589,7 @@ bool ComponentTextCache::Lease::TryReserveSnapshot(
      tokens = std::span<const cache::Token>(impl_->prompt).first(boundary);
    // A capture within the disk step has nowhere to go when the RAM cache is
    // off. Refuse it here so callers do not log it as a failed capture.
@@ -397,7 +397,7 @@ index 5c9e51eb..6319c5e0 100644
        impl_->cache->WithinDiskStep(tokens, At(impl_->input, tokens.size()),
                                     impl_->cache->Digest(impl_->adapted.get())))
      return false;
-@@ -3642,8 +3673,10 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3649,8 +3680,10 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
          std::string("schema=component-cache-v1 event=capture_failed reason=") +
              error.what());
    };
@@ -410,7 +410,7 @@ index 5c9e51eb..6319c5e0 100644
      try {
        return request.CaptureDurable();
      } catch (const DurableCaptureRefused& error) {
-@@ -3945,7 +3978,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -3953,7 +3986,7 @@ std::size_t ComponentTextCache::Lease::Commit(
    bool async_frontier = false;
    const bool capture_frontier =
        live.size() > impl_->prompt.size() &&
@@ -419,7 +419,7 @@ index 5c9e51eb..6319c5e0 100644
    // Clear admission's barrier even if commit bookkeeping fails before launch.
    struct FrontierBarrier {
      ComponentTextCache::Impl* cache;
-@@ -4036,7 +4069,8 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -4044,7 +4077,8 @@ std::size_t ComponentTextCache::Lease::Commit(
      for (bool reclaimed = true; !indexed && reclaimed;) {
        try {
          const std::lock_guard lock(cache.mutex);
@@ -429,7 +429,7 @@ index 5c9e51eb..6319c5e0 100644
          indexed = reclaimed && index_live();
        } catch (const std::exception&) {
          // The reply stands; only the frontier's index record is lost.
-@@ -4068,7 +4102,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -4076,7 +4110,7 @@ std::size_t ComponentTextCache::Lease::Commit(
                         adapted = impl_->adapted, prompt = impl_->prompt,
                         stable = impl_->stable, cached = impl_->cached,
                         source = impl_->source, persist = impl_->persist,
@@ -438,7 +438,7 @@ index 5c9e51eb..6319c5e0 100644
              try {
                auto slot = entry->slot->Acquire(location);
                std::unique_ptr<Impl> request;
-@@ -4084,6 +4118,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+@@ -4092,6 +4126,7 @@ std::size_t ComponentTextCache::Lease::Commit(
                task.impl_->active = false;
                try {
                  task.impl_->persist = persist;
@@ -446,7 +446,7 @@ index 5c9e51eb..6319c5e0 100644
                  task.impl_->cached = cached;
                  task.impl_->source = source;
                  task.impl_->generated_frontier = true;
-@@ -4136,7 +4171,7 @@ std::vector<ComponentTextCache::Lease::PlannedCapture>
+@@ -4144,7 +4179,7 @@ std::vector<ComponentTextCache::Lease::PlannedCapture>
  ComponentTextCache::Lease::PlannedCaptures(
      std::size_t stable, std::span<const std::size_t> branch_points) const {
    // Off with no disk cache, or a read-only lease, keeps no checkpoint.
@@ -455,7 +455,7 @@ index 5c9e51eb..6319c5e0 100644
      return {};
    const auto& adapter = *impl_->cache->resources->adapter;
    // Checkpoints closer than a window share their window rows, so this bound
-@@ -4153,7 +4188,8 @@ ComponentTextCache::Lease::PlannedCaptures(
+@@ -4161,7 +4196,8 @@ ComponentTextCache::Lease::PlannedCaptures(
         true,
         false,
         {},
@@ -466,10 +466,10 @@ index 5c9e51eb..6319c5e0 100644
    std::vector<PlannedCapture> captures;
    for (const auto& capture : plan)
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 468ddcf3..3192bfc6 100644
+index 2f4ee82e..8e62ea9f 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
-@@ -187,6 +187,9 @@ public:
+@@ -191,6 +191,9 @@ public:
    // as it is worth; 0 skips none. A `sacrificial` request marks the session
    // it lands on, until its next request, as the first whose idle state cold
    // admission and ReclaimState take: automated work yields to conversations.
@@ -479,7 +479,7 @@ index 468ddcf3..3192bfc6 100644
    [[nodiscard]] std::unique_ptr<Lease> Acquire(
        std::span<const ContinuationToken>, const std::function<bool()>&,
        std::shared_ptr<const TextPromptContext>, bool, std::size_t, bool,
-@@ -194,7 +197,7 @@ public:
+@@ -198,7 +201,7 @@ public:
        mem::StateReservation* reservation = nullptr,
        const RestoreRunner& run_copies = {}, std::uint64_t waited_checkpoint = 0,
        std::shared_ptr<void>* pinned_slot = nullptr, bool capture = true,
@@ -539,7 +539,7 @@ index 2b9649b4..0ae8c698 100644
    // Tokens of the shared instructions (the leading system turns) the
    // runner may checkpoint for other conversations (#1672).
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index 881ae6fc..1802ffae 100644
+index e39a9e3d..d3931807 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -1079,7 +1079,9 @@ struct TextGenerationScheduler::Impl {
@@ -552,7 +552,7 @@ index 881ae6fc..1802ffae 100644
              !resident->runner_request ||
              resident->runner_request.prefill_complete() ||
              resident->lora.Selection() != request->lora.Selection())
-@@ -1551,7 +1553,8 @@ struct TextGenerationScheduler::Impl {
+@@ -1552,7 +1554,8 @@ struct TextGenerationScheduler::Impl {
                  ? request->publication.checkpoint_id
                  : 0,
              request->cache_capture, request->lora,
@@ -562,7 +562,7 @@ index 881ae6fc..1802ffae 100644
          // What the session did not claim returns to the budget.
          request->state_ticket.reset();
          // Each admission may restore or capture a checkpoint of its own.
-@@ -3134,6 +3137,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
+@@ -3135,6 +3138,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
    request->cache_persist = metadata.cache_persist;
    request->cache_capture = metadata.cache_capture;
    request->cache_sacrificial = metadata.cache_sacrificial;
@@ -670,14 +670,14 @@ index e071db02..1d481617 100644
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
 diff --git a/tests/serving/api/openai_chat_test.cpp b/tests/serving/api/openai_chat_test.cpp
-index cff41b8c..03da9829 100644
+index 5b956cc5..408afd86 100644
 --- a/tests/serving/api/openai_chat_test.cpp
 +++ b/tests/serving/api/openai_chat_test.cpp
-@@ -622,6 +622,37 @@ void TestCacheSacrificialOption() {
+@@ -258,6 +258,37 @@ TEST_CASE("TestCacheSacrificialOption") {
    }
  }
  
-+void TestCacheRamOption() {
++TEST_CASE("TestCacheRamOption") {
 +  for (bool stream : {false, true}) {
 +    for (const auto value : {"true", "false", "null", "1", "\"true\""}) {
 +      FakeBackend backend;
@@ -708,17 +708,9 @@ index cff41b8c..03da9829 100644
 +  }
 +}
 +
- void TestStreamingWithoutUsage() {
+ TEST_CASE("TestStreamingWithoutUsage") {
    for (const auto* options :
         {"", R"(,"stream_options":{"include_usage":false})"}) {
-@@ -8333,6 +8364,7 @@ int main() {
-   TestCachePersistOption();
-   TestCacheCaptureOption();
-   TestCacheSacrificialOption();
-+  TestCacheRamOption();
-   TestToolChoiceEnforcement();
-   TestStructuredRequiredHoldsCallSeparator();
-   TestStreamingIsLive();
 diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
 index 8de1e870..00a1fe9c 100644
 --- a/tests/serving/text/chat_request_test.cpp
@@ -756,15 +748,15 @@ index 8de1e870..00a1fe9c 100644
        {"chat: stop",
         ChatApi::kChat,
         {},
-diff --git a/tests/serving/text/component_text_cache_test.cpp b/tests/serving/text/component_text_cache_test.cpp
-index cb990a84..8ce41c0f 100644
---- a/tests/serving/text/component_text_cache_test.cpp
-+++ b/tests/serving/text/component_text_cache_test.cpp
-@@ -1965,6 +1965,147 @@ void ColdAssignmentTakesSacrificialSessionsFirst() {
+diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
+index 63af1d0b..78ab413b 100644
+--- a/tests/serving/text/component_text_cache_assignment_test.cpp
++++ b/tests/serving/text/component_text_cache_assignment_test.cpp
+@@ -1018,6 +1018,147 @@ TEST_CASE("ColdAssignmentTakesSacrificialSessionsFirst") {
    conversation.push_back(8);
    assert(turn(conversation, false) == 0);
  }
-+void DeclinedDiskCaptureTakesOnlyCoveredCheckpoints() {
++TEST_CASE("DeclinedDiskCaptureTakesOnlyCoveredCheckpoints") {
 +  // Disk captures stage their private state in the RAM budget. With that
 +  // full, a request kept out of the RAM cache makes room from a turn a newer
 +  // one covers; when only last copies are left it goes without its
@@ -843,7 +835,7 @@ index cb990a84..8ce41c0f 100644
 +    next->Invalidate();
 +  }
 +}
-+void DeclinedRequestsLeaveRamCheckpointsAlone() {
++TEST_CASE("DeclinedRequestsLeaveRamCheckpointsAlone") {
 +  // A request with `keep_ram` false retains nothing in RAM, so however many
 +  // run, a conversation's checkpoint outlives them and serves the message
 +  // that follows a cancelled reply. With a disk cache, a declined request that
@@ -905,15 +897,6 @@ index cb990a84..8ce41c0f 100644
 +    }
 +  }
 +}
- void ColdSideRequestsKeepPreservedDeepFrontier() {
+ TEST_CASE("ColdSideRequestsKeepPreservedDeepFrontier") {
    auto runner = std::make_shared<Runner>();
    runner->defer_idle = true;
-@@ -8711,6 +8852,8 @@ int main() {
-   ColdAssignmentPrefersPreservedSlot();
-   ColdAssignmentKeepsLiveFrontiers();
-   ColdAssignmentTakesSacrificialSessionsFirst();
-+  DeclinedRequestsLeaveRamCheckpointsAlone();
-+  DeclinedDiskCaptureTakesOnlyCoveredCheckpoints();
-   ColdSideRequestsKeepPreservedDeepFrontier();
-   ReuseAndBranches();
-   SharedRowsNeedNoBackingAndRestoreInPlace();

@@ -386,14 +386,14 @@ export function ShopShelves({
           </section>
         </>
       )}
-      <div className="tv-tabs" role="tablist">
+      <div className="seg-row tv-tabs" role="tablist">
         {SECTIONS.map(([k, label]) => (
           <button
             key={k}
             type="button"
             role="tab"
             aria-selected={section === k}
-            className={section === k ? "on" : ""}
+            className={`seg${section === k ? " seg-on" : ""}`}
             onClick={() => setSection(k)}
           >
             {label}

@@ -169,6 +169,16 @@ GESTURES_MAX = 32
 # by then is busy or gone, and the api's own call to here is 5 s.
 MOVE_ACK_S = 3.0
 MODELS_CACHE_S = 30.0
+# Silence ahead of a spoken line, ms. tts-stt's own default (400) covers a wall display's cold
+# speaker, and was the last thing between a person and every reply. A line that follows another
+# (`cont`) keeps a pause between sentences.
+VOICE_LEAD_MS = 80
+VOICE_PAUSE_MS = 320
+# The owner's pronunciation list: an edit in Settings reaches the creature's next line within
+# this; a failed read keeps the last good list and asks again after the retry.
+LEXICON_CACHE_S = 30.0
+LEXICON_RETRY_S = 5.0
+LEXICON_TIMEOUT_S = 2.0
 # A creature polls its robot's calibration every few seconds; one api read serves them all.
 CAL_CACHE_S = 2.0
 CAL_PATH = "/api/box/cal"
@@ -707,6 +717,18 @@ def cookie_value(headers: list[tuple[str, str]], name: str) -> str:
             if sep and k == name:
                 return v.strip()
     return ""
+
+
+def apply_pronunciation(text: str, lexicon: dict[str, str]) -> str:
+    """The owner's respellings, by the box's rule (backend api/brain.py, which this must match):
+    whole word, any case, the longest entry first so "Merritt Island" wins over "Merritt"."""
+    if not lexicon:
+        return text
+    words = sorted(lexicon, key=len, reverse=True)
+    alternation = "|".join(re.escape(w) for w in words)
+    pattern = re.compile(rf"(?<!\w)(?:{alternation})(?!\w)", re.IGNORECASE)
+    lower = {w.lower(): s for w, s in lexicon.items()}
+    return pattern.sub(lambda m: lower.get(m.group(0).lower(), m.group(0)), text)
 
 
 # ── outbound calls (api and tts-stt only) ─────────────────────────────────────
@@ -1403,6 +1425,8 @@ class GrowBot:
         self._root_cert = b""
         self._root_cert_at = -math.inf
         self._models_at = -math.inf
+        self._lexicon: dict[str, str] = {}
+        self._lexicon_at = -math.inf
         self._cals: dict[str, tuple[float, Any]] = {}
         self._policies: dict[str, tuple[float, bytes]] = {}
         self._wears: dict[tuple[str, str, str], tuple[float, bool]] = {}
@@ -1518,6 +1542,34 @@ class GrowBot:
         if up.status == 200 and b"BEGIN CERTIFICATE" in up.body and len(up.body) < 64 * 1024:
             self._root_cert, self._root_cert_at = up.body, time.monotonic()
         return self._root_cert
+
+    def lexicon(self) -> dict[str, str]:
+        """The owner's respelling list, from the api. A creature's voice reaches tts-stt from
+        here, not through `/api/brain/tts`, so this is the only place it can be applied. A
+        failed or garbled read keeps the last good list: a blip never undoes a fixed word."""
+        now = time.monotonic()
+        if now - self._lexicon_at < LEXICON_CACHE_S:
+            return self._lexicon
+        self._lexicon_at = now - LEXICON_CACHE_S + LEXICON_RETRY_S
+        up = http_call(
+            self.config.api_url + "/internal/growbot/pronunciation",
+            headers=self._auth(),
+            timeout=LEXICON_TIMEOUT_S,
+        )
+        if up.status != 200:
+            return self._lexicon
+        try:
+            raw = json.loads(up.body).get("lexicon")
+        except (ValueError, AttributeError):
+            return self._lexicon
+        if isinstance(raw, dict):
+            self._lexicon = {
+                w: v
+                for w, v in raw.items()
+                if isinstance(w, str) and isinstance(v, str) and w.strip() and v.strip()
+            }
+            self._lexicon_at = time.monotonic()
+        return self._lexicon
 
     def models(self) -> list[dict[str, Any]]:
         """The box's installed models, as the api lists them. A failed read keeps the last good
@@ -3022,7 +3074,13 @@ class GrowBot:
         text = body["text"].strip()[:2000]
         if not text:
             return json_response(400, {"error": "no text"})
-        params = {"text": text}
+        lexicon = await self._call(self.lexicon, pool=self._streams)
+        spoken_text = apply_pronunciation(text, lexicon)
+        follows = bool(body.get("cont"))
+        params = {
+            "text": spoken_text,
+            "lead": str(VOICE_PAUSE_MS if follows else VOICE_LEAD_MS),
+        }
         voice = body.get("voice")
         # An empty or non-Kokoro id (upstream's fish voice ids) is Kokoro's default voice.
         if isinstance(voice, str) and KOKORO_VOICE_RE.fullmatch(voice):
@@ -3051,7 +3109,13 @@ class GrowBot:
                 "model": "kokoro",
                 "error": "" if ok else f"tts HTTP {up.status} {up.why}".strip(),
                 "text": text,
-                "detail": {"voice": params.get("voice", ""), "audio_bytes": len(up.body)},
+                # Only whether a respelling applied, never the respelled words: the brain
+                # log's name scrub would miss a name written as it sounds.
+                "detail": {
+                    "voice": params.get("voice", ""),
+                    "audio_bytes": len(up.body),
+                    "respelled": spoken_text != text,
+                },
                 "timings": {"upstream_ms": took}
                 | ({"audio_s": round(spoken, 2)} if spoken is not None else {}),
                 **self._who(req),

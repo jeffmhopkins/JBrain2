@@ -123,8 +123,7 @@ class FakeAuthRepo:
                 for p in self.principals:
                     live = p.expires_at is None or p.expires_at > now
                     holder = p.kind in SESSION_KINDS
-                    phone = p.kind != "device_key" or p.device_role is None
-                    if p.id == s.principal_id and not p.revoked and live and holder and phone:
+                    if p.id == s.principal_id and not p.revoked and live and holder:
                         return _info(p)
         return None
 
@@ -384,16 +383,6 @@ def _external(p: FakePrincipal) -> ExternalSession:
         out_tokens=p.ext_out_tokens,
         requests=p.ext_requests,
     )
-
-
-@dataclass
-class FakeViewScopeRepo:
-    """In-memory view-scope: the (viewer_subject, target_subject) pairs allowed to see."""
-
-    allowed: set[tuple[str, str]] = field(default_factory=set)
-
-    async def may_view(self, viewer_subject_id: str, target_subject_id: str) -> bool:
-        return bool(viewer_subject_id) and (viewer_subject_id, target_subject_id) in self.allowed
 
 
 @dataclass

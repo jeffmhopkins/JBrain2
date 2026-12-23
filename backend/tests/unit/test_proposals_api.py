@@ -15,6 +15,7 @@ from tests.unit.fakes import FakeAuthRepo
 
 class FakeProposals:
     def __init__(self) -> None:
+        self.plan = EnactmentPlan(enactable=("n1",), held=())
         self.decided: list[tuple[str, bool, str | None]] = []
         self.edited: list[tuple[str, str]] = []
         self.enacted: list[str] = []
@@ -54,7 +55,7 @@ class FakeProposals:
 
     async def enact(self, ctx: object, proposal_id: str, executor: object) -> EnactmentPlan:
         self.enacted.append(proposal_id)
-        return EnactmentPlan(enactable=("n1",), held=())
+        return self.plan
 
 
 @pytest.fixture
@@ -126,7 +127,23 @@ def test_decide_and_enact(client: TestClient, repo: FakeAuthRepo, proposals: Fak
     assert payload["held"] == []
     # The enact now carries a server-authored outcome the PWA returns to the assistant.
     assert "Returned to assistant as 1 approval" in payload["outcome"]
+    assert payload["failed"] == []
     assert proposals.enacted == ["p1"]
+
+
+def test_enact_says_which_leaf_failed_and_why(
+    client: TestClient, repo: FakeAuthRepo, proposals: FakeProposals
+) -> None:
+    """A leaf the executor refused comes back as failed with its reason, not as held: the
+    card says the TV turned it away instead of "held, not run" (owner, 2026-12-23)."""
+    login(client, repo)
+    proposals.plan = EnactmentPlan(enactable=(), held=(), refused=(("n1", "the TV said no"),))
+    payload = client.post("/api/proposals/p1/enact").json()
+    assert payload["held"] == []
+    assert payload["failed"] == [
+        {"id": "n1", "label": "PCP is Dr. Lin", "reason": "the TV said no"}
+    ]
+    assert "didn't go through" in payload["outcome"]
 
 
 def test_decline_forwards_reason(
