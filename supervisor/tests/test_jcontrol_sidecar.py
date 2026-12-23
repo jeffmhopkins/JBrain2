@@ -317,7 +317,8 @@ def test_a_stopped_agent_refuses_and_resume_starts_it_again(pool) -> None:
     _wait(lambda: not agent.running)
     with pytest.raises(agents.AgentError, match="isn't running"):
         pool.call("Desk PC", "list_pcs", {})
-    _wait(lambda: "stopped" in agent.log[-1][1])
+    # The stop is noted after `running` drops, so the log can still be empty.
+    _wait(lambda: bool(agent.log) and "stopped" in agent.log[-1][1])
     pool.resume()
     assert pool._agents["Desk PC"].running
     pool.restart_all()
