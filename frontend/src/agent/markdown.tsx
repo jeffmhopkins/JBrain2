@@ -514,7 +514,7 @@ function FlagMark({ flag, ctx, fkey }: { flag: MdFlag; ctx: Ctx; fkey: string })
         title={FLAG_TITLE[flag.kind ?? "grounding"]}
         onClick={() => ctx.onFlag?.(flag.id)}
       >
-        <AlertTriangleIcon size={10} />
+        <AlertTriangleIcon />
       </button>
       {open && (
         <span className="md-flag-note" role="note">

@@ -12039,6 +12039,10 @@ button.small {
   color: var(--amber);
   cursor: pointer;
 }
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag svg {
+  width: 1em;
+  height: 1em;
+}
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag[aria-expanded="true"] {
   outline: 1px solid var(--amber);
 }
@@ -43821,6 +43825,9 @@ button.lyc-pill {
   align-items: center;
   gap: calc(8px * var(--font-scale));
   color: var(--text);
+}
+.fb-shell .row.kept-row .ico-inline {
+  margin-right: 0;
 }
 .fb-shell .row.kept-row .seg-n {
   margin-left: auto;

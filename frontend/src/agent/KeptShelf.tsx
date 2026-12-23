@@ -23,7 +23,7 @@ const KIND: Record<KeptArtifact["kind"], string> = {
 const GLYPH: Record<KeptArtifact["kind"], string> = {
   image: "▧",
   audio: "♪",
-  video: "▶",
+  video: "▶\uFE0E",
   report: "⌕",
   document: "¶",
   plan: "☰",
