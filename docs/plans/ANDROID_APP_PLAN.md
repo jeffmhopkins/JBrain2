@@ -25,10 +25,12 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   until a time of at most 7 days, or off), read and set at `/api/locations/sharing` and by the phone at
   `/api/locations/app/sharing`. The phone posts batches to `/api/locations/app/fixes`, which the owner-site guard's
   confirmed key authenticates with no session. The answer carries the switch, and a fix captured while it was not on is
-  dropped, including one queued before a pause and sent after it. A paused or off switch also empties jerv's "where am I": the
-  position the PWA sends is withheld and `current_location` says it is paused. A phone links to the owner's existing location
+  dropped, including one queued before a pause and sent after it. A paused or off switch also empties jerv's present: no
+  position or presence line reaches the turn, and the "now" tools (`current_location`, `nearby_places`, `where_was_i`,
+  `home_status`, `nearby_now`) say it is paused; past windows still answer. A phone links to the owner's existing location
   subject, so its history continues the old phone's (`PUT /api/locations/app/phones/{id}/history` moves it).
-  `/api/locations/visits` turns fixes into stays and trips (`locations/visits.py`). Left: the app's tracker service.
+  `/api/locations/visits` turns fixes into stays and trips (`locations/visits.py`). Built in the app: the tracker service
+  (`android/README.md` "Location"), which follows the switch and pauses from its notification.
 
 ## Owner decisions (2026-12-22)
 
