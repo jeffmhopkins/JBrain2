@@ -27,7 +27,6 @@ import structlog
 
 from jbrain.audio.pcm import RATE, SAMPLE_BYTES, rms_dbfs, wav_bytes
 from jbrain.audio.tagger import Tag, TaggerUnavailable, door_sounds
-from jbrain.audio.vad import MIN_VOICE_DBFS
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.motion import Source
 from jbrain.cameras.motion_rules import SOUND_CLASSES, Detection, ObjectClass, WatchRule
@@ -44,6 +43,9 @@ REFRESH_S = 30.0
 # One long read, opened again when it ends.
 READ_S = 600.0
 RETRY_S = 5.0
+# Quieter than this is not worth asking CED about. Above the endpointer's voice floor, since a
+# street's traffic and wind clear that; a guess until A5 hears a real porch.
+EAR_FLOOR_DBFS = -40.0
 RETRY_MAX_S = 120.0
 
 # CED's AudioSet labels, as the zones name them.
@@ -94,7 +96,11 @@ def heard_of(tags: list[Tag]) -> list[Detection]:
 @dataclass
 class _Heard:
     camera: CameraConfig
+    # The sounds its watch zones name: anything else heard runs nothing.
+    sounds: frozenset[str] = frozenset()
     task: asyncio.Task[None] | None = None
+    # The one window being tagged; windows that come meanwhile are dropped.
+    tagging: asyncio.Task[None] | None = None
     last_trigger: float = field(default=-1e9)
     pending: set[asyncio.Task[object]] = field(default_factory=set)
 
@@ -134,51 +140,62 @@ class Ear:
 
     async def refresh(self) -> None:
         """Listen to the cameras whose zones listen for a sound, and stop on the rest."""
-        want: dict[str, CameraConfig] = {}
+        want: dict[str, tuple[CameraConfig, frozenset[str]]] = {}
         for camera in await self._cameras(self._ctx):
             try:
-                if await self._armed(camera):
-                    want[camera.id] = camera
+                sounds = await self._armed(camera)
             except Exception:  # noqa: BLE001 — one camera must not stop the others
                 log.warning("camera.ear_refresh_failed", camera_id=camera.id, exc_info=True)
+                sounds = frozenset()
+            if sounds:
+                want[camera.id] = (camera, sounds)
         for camera_id in [c for c in self._heard if c not in want]:
             await self._stop(camera_id)
-        for camera_id, camera in want.items():
+        for camera_id, (camera, sounds) in want.items():
             heard = self._heard.get(camera_id)
             if heard is not None and heard.camera != camera:
                 await self._stop(camera_id)
                 heard = None
             if heard is None:
-                heard = _Heard(camera)
+                heard = _Heard(camera, sounds)
                 self._heard[camera_id] = heard
                 heard.task = asyncio.create_task(self._listen(heard))
+            else:
+                heard.sounds = sounds
 
-    async def _armed(self, camera: CameraConfig) -> bool:
+    async def _armed(self, camera: CameraConfig) -> frozenset[str]:
+        """The sounds the camera's watch zones listen for; none when it isn't listening."""
         settings = await self._settings.get(self._ctx, camera.id)
         if not settings.enabled or not settings.listen:
-            return False
+            return frozenset()
         watch = next((v for v in await self._views.list(self._ctx, camera.id) if v.is_watch), None)
         if watch is None:
-            return False
-        return any(
-            z.kind == "watch"
-            and isinstance(z.rule, WatchRule)
-            and SOUND_CLASSES & set(z.rule.classes)
-            for z in (x.as_zone() for x in await self._zones.list(self._ctx, camera.id, watch.id))
-        )
+            return frozenset()
+        named: set[str] = set()
+        for row in await self._zones.list(self._ctx, camera.id, watch.id):
+            zone = row.as_zone()
+            if zone.kind == "watch" and isinstance(zone.rule, WatchRule):
+                named |= SOUND_CLASSES & set(zone.rule.classes)
+        return frozenset(named)
 
-    async def _stop(self, camera_id: str) -> None:
+    async def _stop(self, camera_id: str, *, runs: bool = False) -> None:
+        """Stop listening. A pipeline run already under way finishes (its event and wake
+        stand) unless `runs`, at shutdown."""
         heard = self._heard.pop(camera_id, None)
         if heard is None:
             return
-        tasks = [t for t in (heard.task, *heard.pending) if t is not None]
+        tasks: list[asyncio.Task[object] | asyncio.Task[None]] = [
+            t for t in (heard.task, heard.tagging) if t is not None
+        ]
+        if runs:
+            tasks += heard.pending
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def stop(self) -> None:
         for camera_id in list(self._heard):
-            await self._stop(camera_id)
+            await self._stop(camera_id, runs=True)
 
     async def _listen(self, heard: _Heard) -> None:
         fails = 0
@@ -192,20 +209,32 @@ class Ear:
                         got += 1
                         window += chunk
                         if len(window) >= size:
-                            await self.window(heard, window[:size])
+                            self.offer(heard, window[:size])
                             window = window[size:]
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — retried below
                 log.info("camera.ear_failed", camera_id=heard.camera.id, error=str(exc))
-            fails = 0 if got else fails + 1
-            await self._sleep(min(RETRY_S * 2 ** min(max(fails - 1, 0), 16), RETRY_MAX_S))
+            if got:
+                # A read that ran out its time: open the next at once, so the door is not
+                # deaf between reads.
+                fails = 0
+                continue
+            fails += 1
+            await self._sleep(min(RETRY_S * 2 ** min(fails - 1, 16), RETRY_MAX_S))
+
+    def offer(self, heard: _Heard, pcm: bytes) -> None:
+        """A window from the read, tagged beside it so a slow tagger never holds the read
+        (the pipe behind ffmpeg holds about two seconds). One at a time; the rest dropped."""
+        if heard.tagging is not None and not heard.tagging.done():
+            return
+        heard.tagging = asyncio.create_task(self.window(heard, pcm))
 
     async def window(self, heard: _Heard, pcm: bytes) -> None:
         """Two seconds of the camera's audio: dropped if quiet, or while the camera speaks or
         talks; otherwise tagged, and a door sound runs the pipeline. Then forgotten."""
         camera = heard.camera
-        if rms_dbfs(pcm) < MIN_VOICE_DBFS:
+        if rms_dbfs(pcm) < EAR_FLOOR_DBFS:
             return
         if self._mic.speaking(camera.id) or self._talking(camera.id):
             return
@@ -217,7 +246,7 @@ class Ear:
         except TaggerUnavailable as exc:
             log.info("camera.ear_tagger_failed", camera_id=camera.id, error=str(exc))
             return
-        found = heard_of(tags)
+        found = [d for d in heard_of(tags) if d.cls in heard.sounds]
         if not found:
             return
         heard.last_trigger = now

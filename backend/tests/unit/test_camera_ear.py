@@ -10,14 +10,17 @@ import math
 from collections.abc import AsyncGenerator
 
 import numpy as np
+import pytest
+from pydantic import ValidationError
 
 from jbrain.audio.tagger import Tag, TaggerUnavailable
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.ear import TRIGGER_EVERY_S, WINDOW_S, Ear, _Heard, heard_of, run_ear_loop
-from jbrain.cameras.motion_rules import DetectionSettings, WatchRule
+from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, WatchRule
 from tests.unit.test_motion_pipeline import CTX, PORCH, Rig
 
 CHUNK = 3200
+KNOCK = frozenset({"knock"})
 
 
 def _tone(seconds: float, dbfs: float = -20) -> bytes:
@@ -130,17 +133,20 @@ async def test_only_cameras_whose_zones_listen_are_heard() -> None:
     assert ear3.listening == [] and mic.closed == 1
 
 
-async def test_a_knock_runs_the_pipeline_as_sound_and_nothing_is_kept() -> None:
+async def test_a_knock_runs_the_pipeline_as_sound_with_only_the_still_kept() -> None:
     rig = Rig()
     await _arm(rig)
     tagger = Tagger()
     ear, clock = _ear(rig, Mic(), tagger)
-    heard = _Heard(PORCH)
+    heard = _Heard(PORCH, KNOCK)
     await ear.window(heard, _tone(WINDOW_S))
     await asyncio.gather(*heard.pending)
     [event] = rig.events.rows
     assert event.source == "sound" and tuple(event.classes) == ("knock",)
-    assert event.outcome == "wake" and len(rig.kept) == 1
+    # What reaches the record: the label and score, and the camera's still (a JPEG, not
+    # the audio).
+    assert event.outcome == "wake" and event.confidence == 0.4
+    assert len(rig.kept) == 1 and rig.kept[0][:2] == b"\xff\xd8"
     # Within the trigger limit, another knock isn't even tagged.
     clock.t += TRIGGER_EVERY_S / 2
     await ear.window(heard, _tone(WINDOW_S))
@@ -153,13 +159,13 @@ async def test_quiet_and_busy_windows_are_never_tagged() -> None:
     tagger = Tagger()
     mic = Mic()
     ear, _ = _ear(rig, mic, tagger)
-    heard = _Heard(PORCH)
+    heard = _Heard(PORCH, KNOCK)
     await ear.window(heard, _quiet(WINDOW_S))
     mic.talking = True
     await ear.window(heard, _tone(WINDOW_S))
     assert tagger.asked == 0
     talking, _ = _ear(rig, Mic(), tagger, talking=True)
-    await talking.window(_Heard(PORCH), _tone(WINDOW_S))
+    await talking.window(_Heard(PORCH, KNOCK), _tone(WINDOW_S))
     assert tagger.asked == 0 and rig.events.rows == []
 
 
@@ -168,24 +174,54 @@ async def test_a_failed_tagger_or_no_door_sound_runs_nothing() -> None:
     await _arm(rig)
     for tagger in (Tagger(fail=True), Tagger(tags=[Tag("Vehicle", 0.9)])):
         ear, _ = _ear(rig, Mic(), tagger)
-        heard = _Heard(PORCH)
+        heard = _Heard(PORCH, KNOCK)
         await ear.window(heard, _tone(WINDOW_S))
         assert tagger.asked == 1 and not heard.pending
     assert rig.events.rows == []
 
 
-async def test_the_read_is_cut_into_windows_and_stopped_with_the_loop() -> None:
+async def test_a_sound_no_zone_names_runs_nothing() -> None:
+    rig = Rig()
+    await _arm(rig)  # the zone names a knock, not speech
+    ear, _ = _ear(rig, Mic(), Tagger(tags=[Tag("Speech", 0.9)]))
+    heard = _Heard(PORCH, KNOCK)
+    await ear.window(heard, _tone(WINDOW_S))
+    assert not heard.pending and rig.events.rows == []
+
+
+async def test_the_read_is_cut_into_windows_tagged_beside_it_and_stopped_with_the_loop() -> None:
     rig = Rig()
     await _arm(rig)
-    tagger = Tagger()
-    mic = Mic(_tone(WINDOW_S * 2.5))
-    ear, clock = _ear(rig, mic, tagger)
+
+    class Slow(Tagger):
+        def __init__(self) -> None:
+            super().__init__(tags=[])
+            self.go = asyncio.Event()
+
+        async def tag(self, wav: bytes) -> list[Tag]:
+            self.asked += 1
+            await self.go.wait()
+            return []
+
+    tagger = Slow()
+    mic = Mic(_tone(WINDOW_S * 3.5))
+    ear, _ = _ear(rig, mic, tagger)
     loop = asyncio.create_task(run_ear_loop(ear, every_s=3600))
     for _ in range(100):
         if tagger.asked:
             break
         await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    # The read went on past the first window while the tagger sat on it; the windows that
+    # came meanwhile were dropped, not queued.
     assert tagger.asked == 1 and mic.opened == ["porch"]
+    tagger.go.set()
     loop.cancel()
     await asyncio.gather(loop, return_exceptions=True)
     assert ear.listening == [] and mic.closed == 1
+
+
+def test_an_ignore_zone_cannot_name_a_sound() -> None:
+    with pytest.raises(ValidationError):
+        IgnoreRule(classes=["knock"])  # type: ignore[list-item]
+    assert IgnoreRule(classes=["vehicle"]).classes == ["vehicle"]

@@ -137,6 +137,14 @@ class IgnoreRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     classes: list[ObjectClass] | None = None
 
+    @field_validator("classes")
+    @classmethod
+    def _no_sounds(cls, value: list[ObjectClass] | None) -> list[ObjectClass] | None:
+        # A sound has no place in the picture for an ignore zone to cover.
+        if value is not None and SOUND_CLASSES & set(value):
+            raise ValueError("an ignore zone covers a place in the picture, not a sound")
+        return value
+
 
 class DetectionSettings(BaseModel):
     """One camera's detection settings. Everything the PWA's settings page sets."""

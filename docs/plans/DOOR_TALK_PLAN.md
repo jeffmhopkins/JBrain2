@@ -226,9 +226,9 @@ Built (the shape agreed with the LAN cameras thread, which owns the pipeline):
 - `cameras/ear.py`: a camera is listened to while detection is on, its `listen` setting is
   on (`DetectionSettings.listen`, off by default, set through the camera's detection
   settings), and a watch zone on its watch view names a sound. Its audio is read from
-  camaudio as it plays (`CameraAudio.hear`), two seconds at a time; a window quieter than a
-  voice is never sent anywhere, a louder one goes to CED (`/tag`), and a knock, doorbell or
-  speech over its floor runs the motion pipeline with `source="sound"`, at most once in 10 s
+  camaudio as it plays (`CameraAudio.hear`), two seconds at a time; a window quieter than
+  -40 dBFS is never sent anywhere, a louder one goes to CED (`/tag`) beside the read, one at
+  a time, and a knock, doorbell or speech over its floor that a zone names runs the motion pipeline with `source="sound"`, at most once in 10 s
   a camera. It holds off while the camera's speaker plays and while a door talk runs on it.
   Nothing heard is kept: the event has the label and its score.
 - The rules (`motion_rules`): `knock`, `doorbell` and `speech` are classes a watch zone can
