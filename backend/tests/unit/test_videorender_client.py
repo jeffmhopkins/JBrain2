@@ -21,6 +21,7 @@ from jbrain.video_probe import build_project, slide_starts
 from jbrain.videorender import (
     VideoRenderClient,
     VideoRenderError,
+    _job,
     pack_project,
     remote_references,
 )
@@ -151,6 +152,18 @@ def test_the_client_speaks_the_sidecar_api() -> None:
         assert await client.snapshots(b"tar", [0.5, 2]) == [(0.5, b"png"), (2.0, b"png")]
 
     asyncio.run(go())
+
+
+def test_a_span_job_sends_its_seconds_and_reads_what_it_came_to() -> None:
+    sidecar = _Sidecar(polls=1)
+    client = _client(sidecar)
+    job = asyncio.run(client.start(b"tar", span=(20.0, 30.0)))
+    assert (sidecar.params[0]["start_s"], sidecar.params[0]["end_s"]) == ("20.0", "30.0")
+    assert (job.span, job.spliced, job.span_note) == (None, False, "")
+    spliced = _job({"id": "j", "state": "done", "span": [15, 30], "spliced": True})
+    assert (spliced.span, spliced.spliced) == ((15.0, 30.0), True)
+    whole = _job({"id": "j", "state": "done", "span": None, "span_note": "rendered whole: x"})
+    assert (whole.span, whole.span_note) == (None, "rendered whole: x")
 
 
 def test_the_client_reports_refusals_with_their_status() -> None:

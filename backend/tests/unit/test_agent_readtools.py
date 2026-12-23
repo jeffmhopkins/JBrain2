@@ -1710,11 +1710,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # starts, and points at video_status. v6: a draft is a third the size and much
         # faster, offered first for a long video's review. v7: every recipe's params in full,
         # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
-        # v8: every recipe takes `finish`, the grade, grain and vignette added at the encode.
+        # v8: every recipe takes `finish`, the grade, grain and vignette added at the encode;
+        # span re-renders only the changed seconds of a revised page, spliced into the earlier
+        # full-quality video (into_video_id names it), or as a draft clip alone.
         "make_video.tool": (
             "make_video",
             8,
-            "ac05fa65fc3c0051c73c8c8152a87a161fdd14881c194b566f21e0e9bac270b7",
+            "3f011af9ed59e2e9d0b6bbbeb3ba074079d9126ff4da692aed603ca7e9afd1c7",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
@@ -1755,7 +1757,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "check_video.tool": (
             "check_video",
             24,
-            "RECOMPUTE",
+            "9278e12593e4411acc6779d0b6ed5e7ca147c1f26008b115af2fea0c09fbb72a",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (

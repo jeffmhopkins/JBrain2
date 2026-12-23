@@ -69,6 +69,7 @@ from jbrain.videorender import (
     MAX_PROJECT_BYTES,
     MAX_SNAPSHOTS,
     QUALITIES,
+    SPLICE_BASE,
     RenderJob,
     VideoRenderClient,
     VideoRenderError,
@@ -117,6 +118,9 @@ CRASHED = "the render stopped on an unexpected error"
 REFUSED = "the renderer refused the project"
 QUEUE_FULL = "two videos are already rendering or waiting; ask again once one is done"
 ALREADY = "a full-quality copy of this video is already rendering"
+
+# The chat's recent videos a span looks through for the earlier render to splice into.
+SPLICE_SCAN = 50
 
 # The live progress card's filmstrip: stills of the page at evenly spaced times, taken by the
 # sidecar's snapshot command beside the render. The render streams its frames straight into
@@ -538,6 +542,76 @@ class _Live:
     # the render ends. That frees the api's copy; the sidecar's snapshot runs on to its own end
     # in the spare slot it was given, so it never stands in check_video's way.
     strip_task: asyncio.Task[None] | None = field(default=None, repr=False)
+    # A span render (`SpanPlan`): the seconds asked for, and the earlier render's file it is
+    # spliced into (None renders the span as a clip of its own).
+    span: tuple[float, float] | None = None
+    base_sha256: str | None = None
+    span_note: str = ""
+
+
+@dataclass(frozen=True)
+class SpanPlan:
+    """What a span ask comes to. `span` None renders the page whole; `base_sha256` None
+    renders the span alone as a clip. `note` is the sentence for the model either way."""
+
+    span: tuple[float, float] | None = None
+    base_sha256: str | None = None
+    base_id: uuid.UUID | None = None
+    note: str = ""
+
+
+def check_span(span: tuple[float, float], seconds: float | None) -> tuple[float, float]:
+    """The asked span, inside the page's declared length, or a sentence saying what to fix."""
+    if seconds is None:
+        raise VideoProjectError(
+            "a span needs the page's root to declare data-duration, so its seconds mean"
+            " something; give the root data-duration with check_video edits"
+        )
+    start, end = (round(float(t), 3) for t in span)
+    if not 0 <= start < end:
+        raise VideoProjectError("a span is [from_s, to_s] with 0 <= from_s < to_s")
+    if start >= seconds:
+        raise VideoProjectError(f"the span starts at {start:g} s, past the page's {seconds:g} s")
+    return start, min(end, seconds)
+
+
+def _asset_keys(manifest: dict[str, Any] | None) -> dict[str, tuple[object, object]]:
+    found: dict[str, tuple[object, object]] = {}
+    for key in ("pictures", "clips", "narration"):
+        for entry in (manifest or {}).get(key) or []:
+            if isinstance(entry, dict):
+                found[str(entry.get("name"))] = (entry.get("sha256"), None)
+    return found
+
+
+def _track_key(manifest: dict[str, Any] | None) -> tuple[object, ...] | None:
+    track = (manifest or {}).get("track")
+    if not isinstance(track, dict):
+        return None
+    return (track.get("name"), track.get("sha256"), track.get("audio_data_sha256"))
+
+
+def assets_kept(old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
+    """Whether every asset the earlier render played is still the same bytes under the same
+    name, and the track the same track. A new picture is fine (only the span can show it);
+    a replaced one, or another track, changes frames or sound outside the span."""
+    if _track_key(old) != _track_key(new):
+        return False
+    kept = _asset_keys(new)
+    return all(kept.get(name) == key for name, key in _asset_keys(old).items())
+
+
+def splice_misfit(row: GeneratedVideo, *, width: int, height: int, fps: int, seconds: float) -> str:
+    """Why `row` cannot be the earlier render a span is spliced into, or "" when it can."""
+    if row.status != "ready" or not (row.source_sha256 or row.blob_sha256):
+        return f"video {row.id} is not a finished video"
+    if row.quality != "standard":
+        return f"video {row.id} is a draft, and a span splices into a full-quality video"
+    if (row.width, row.height, row.fps) != (width, height, fps):
+        return f"video {row.id} is {row.width}x{row.height} at {row.fps} fps and this page is not"
+    if row.duration_s is None or abs(row.duration_s - seconds) > 0.5 / fps:
+        return f"video {row.id} runs {row.duration_s or 0:g} s and the page {seconds:g} s"
+    return ""
 
 
 def _row_message(exc: BaseException) -> str:
@@ -679,8 +753,15 @@ class VideoRenderService:
         title: str = "",
         recipe: str | None = None,
         notify_when_done: bool = False,
+        span: tuple[float, float] | None = None,
+        into_video_id: uuid.UUID | None = None,
     ) -> GeneratedVideo:
         """Check the project, record a `rendering` row and start the render in the background.
+
+        `span` renders only those seconds of the page. At standard quality it is spliced into
+        the earlier render, `into_video_id` or else the chat's newest that fits (`SpanPlan`),
+        and with none that fits the page renders whole; as a draft it is a clip of its own.
+        `span_note` says afterwards which it came to.
 
         The page is exactly one of `draft_id` (the chat's own draft, whose manifest is used
         unless `manifest_id` names another of the chat's) or `html`, page text this stores.
@@ -704,7 +785,20 @@ class VideoRenderService:
                     page_sha = None
                 manifest = await self._manifest(session, manifest_id, agent_session_id)
             page = html if html is not None else await self._read_page(page_sha or "")
-            await check_project(page, manifest, self._blobs)
+            parts = await check_project(page, manifest, self._blobs)
+            plan = SpanPlan()
+            if span is not None:
+                plan = await self._plan_span(
+                    ctx,
+                    page,
+                    check_span(span, page_root.declared_seconds(page)),
+                    quality=quality,
+                    chat=agent_session_id,
+                    manifest=manifest,
+                    size=(width, height, fps),
+                    into=into_video_id,
+                    project_bytes=sum(p.size for p in parts),
+                )
             if page_sha is None:
                 page_sha = await self._blobs.put(page.encode())
             return await self._record(
@@ -720,7 +814,81 @@ class VideoRenderService:
                 title=title,
                 recipe=recipe,
                 notify=notify_when_done,
+                plan=plan,
             )
+
+    async def _plan_span(
+        self,
+        ctx: SessionContext,
+        page: str,
+        span: tuple[float, float],
+        *,
+        quality: str,
+        chat: uuid.UUID,
+        manifest: dict[str, Any] | None,
+        size: tuple[int, int, int],
+        into: uuid.UUID | None,
+        project_bytes: int,
+    ) -> SpanPlan:
+        clock = f"{span[0]:g}-{span[1]:g} s"
+        if quality == "draft":
+            return SpanPlan(span=span, note=f"a draft clip of {clock} alone")
+        seconds = page_root.declared_seconds(page) or 0.0
+        width, height, fps = size
+        why = "this chat has no full-quality video of this page's size and length to splice into"
+        async with scoped_session(self._maker, ctx) as session:
+            if into is not None:
+                found = await self._videos.get(session, into)
+                rows = [found] if found is not None and found.agent_session_id == chat else []
+                if not rows:
+                    why = f"video {into} is not one of this chat's videos"
+            else:
+                rows = await self._videos.in_chat(session, chat, limit=SPLICE_SCAN)
+            shaped = False
+            for row in rows:
+                misfit = splice_misfit(row, width=width, height=height, fps=fps, seconds=seconds)
+                # Past the shape, the newest video of this page's shape says why it did not fit.
+                says = into is not None or (not misfit and not shaped)
+                shaped = shaped or not misfit
+                if not misfit:
+                    misfit = await self._assets_misfit(session, row, chat, manifest)
+                if not misfit:
+                    base = row.source_sha256 or row.blob_sha256 or ""
+                    base_size = await _size(self._blobs, base)
+                    if base_size is None:
+                        misfit = f"video {row.id}'s file is no longer stored"
+                    elif project_bytes + base_size > MAX_PROJECT_BYTES:
+                        misfit = f"video {row.id} and the project together are over 1 GB"
+                    else:
+                        return SpanPlan(
+                            span=span,
+                            base_sha256=base,
+                            base_id=row.id,
+                            note=f"{clock} rendered and spliced into a copy of video {row.id}",
+                        )
+                if says:
+                    why = misfit
+        return SpanPlan(note=f"rendered whole: {why}")
+
+    async def _assets_misfit(
+        self,
+        session: AsyncSession,
+        row: GeneratedVideo,
+        chat: uuid.UUID,
+        manifest: dict[str, Any] | None,
+    ) -> str:
+        try:
+            old = await self._manifest(session, row.manifest_id, chat)
+        except VideoProjectError:
+            return f"video {row.id}'s assets are gone"
+        if not assets_kept(old, manifest):
+            return f"video {row.id} played assets or a track this page no longer has"
+        return ""
+
+    def span_note(self, video_id: uuid.UUID) -> str:
+        """What a span ask came to, while this process follows the render."""
+        live = self._live.get(video_id)
+        return live.span_note if live is not None else ""
 
     async def rerender(
         self, ctx: SessionContext, video_id: str, *, quality: str = "standard"
@@ -802,6 +970,7 @@ class VideoRenderService:
         title: str,
         recipe: str | None,
         notify: bool,
+        plan: SpanPlan | None = None,
     ) -> GeneratedVideo:
         async with scoped_session(self._maker, ctx) as session:
             row = await self._videos.insert(
@@ -825,6 +994,9 @@ class VideoRenderService:
             manifest=manifest,
             fps=fps,
             quality=quality,
+            span=plan.span if plan else None,
+            base_sha256=plan.base_sha256 if plan else None,
+            span_note=plan.note if plan else "",
         )
         self._live[row.id] = live
         self._spawn(self._run(row.id, live))
@@ -904,7 +1076,9 @@ class VideoRenderService:
             if live.cancelled:
                 raise _Stopped(CANCELLED)
             try:
-                return await self._client.start(project, fps=live.fps, quality=live.quality)
+                return await self._client.start(
+                    project, fps=live.fps, quality=live.quality, span=live.span
+                )
             except VideoRenderError as exc:
                 if refused(exc):
                     # Its words say what to change, where FAILED would send the model to check
@@ -950,6 +1124,12 @@ class VideoRenderService:
         files = await build_project(
             html, live.manifest, self._blobs, jb_audio=self._jb_audio, depth=self.depth, step=step
         )
+        if live.base_sha256 is not None:
+            # The earlier render's own file: the sidecar keeps nothing between jobs.
+            if await _size(self._blobs, live.base_sha256) is None:
+                raise VideoProjectError("the earlier video a span splices into is gone")
+            files[SPLICE_BASE] = await self._blobs.get(live.base_sha256)
+            step()
         try:
             packed = await asyncio.to_thread(pack_project, files)
         except VideoRenderError as exc:
@@ -962,7 +1142,9 @@ class VideoRenderService:
     async def _take_strip(self, live: _Live, project: bytes, seconds: float) -> None:
         """Fill the live card's filmstrip. A nicety beside the render: any failure here only
         leaves the card without pictures, and the render's end cancels it."""
-        times = strip_times(seconds)
+        # A span job renders only its span, so the card's stills are of that, timed from it.
+        start, seconds = (live.span[0], live.span[1] - live.span[0]) if live.span else (0, seconds)
+        times = [round(start + t, 3) for t in strip_times(seconds)]
         if not times:
             return
         if len(project) > STRIP_MAX_PROJECT_BYTES:
@@ -992,7 +1174,9 @@ class VideoRenderService:
         except Exception as exc:  # noqa: BLE001 - a nicety: no failure here reaches the render
             log.info("video.strip_skipped", error=str(exc))
             return
-        live.strip = tuple(sorted((t, uri) for t, uri in thumbs if uri is not None))
+        live.strip = tuple(
+            sorted((round(t - start, 3), uri) for t, uri in thumbs if uri is not None)
+        )
 
     async def _queue(self, live: _Live) -> None:
         """Take the renderer, waiting while its holder makes progress: TimeoutError once it
@@ -1123,6 +1307,9 @@ class VideoRenderService:
         return await self._blobs.put_stream(counted()), size
 
     async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+        if live.span is not None and job.span_note:
+            # The sidecar found the earlier video unfit after all; the row is the whole page.
+            log.info("video.span_rendered_whole", video_id=str(video_id), why=job.span_note)
         blob, size = await self._store(self._client.stream_output(job.id))
         # The sidecar re-encoded a render too heavy to stream; its own file is the download.
         # Losing it costs the download its full quality, not the video: the stream plays.

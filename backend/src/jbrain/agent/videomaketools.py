@@ -203,6 +203,26 @@ def _recipe(arguments: dict) -> tuple[str, dict[str, object]]:
     return recipe, params
 
 
+def _span(arguments: dict) -> tuple[float, float] | None:
+    """`span` as [from_s, to_s]; a model may send it as its JSON text."""
+    raw = arguments.get("span")
+    if raw is None or raw in ("", []):
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = None
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 2
+        or not all(isinstance(t, int | float) and not isinstance(t, bool) for t in raw)
+        or not 0 <= raw[0] < raw[1]
+    ):
+        raise _Invalid("span must be [from_s, to_s], two times in seconds with from_s < to_s.")
+    return float(raw[0]), float(raw[1])
+
+
 def _draft_wanted(arguments: dict) -> str:
     wanted = _text(arguments, "draft_id").lower()
     if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
@@ -725,6 +745,12 @@ def build_video_make_handlers(
         wanted = ""
         try:
             quality = _quality(arguments)
+            span = _span(arguments)
+            if span is not None and not has_draft:
+                raise _Invalid(
+                    "span goes with draft_id: it re-renders part of a page you revised. A"
+                    " recipe renders whole."
+                )
             if has_recipe:
                 width, height = _size(arguments)
                 recipe, params = _recipe(arguments)
@@ -765,6 +791,13 @@ def build_video_make_handlers(
                     " and data-height (64 to 4096 pixels) with check_video edits, then render it."
                 )
             width, height = size
+        into: uuid.UUID | None = None
+        if span is not None and (wanted_into := _text(arguments, "into_video_id").lower()):
+            async with scoped_session(maker, ctx.session) as session:
+                base = await find_chat_video(session, videos, wanted_into, chat)
+            if isinstance(base, str):
+                return base
+            into = base.id
         if recipe is not None:
             manifest = await current_manifest(ctx, chat)
             manifest_id = manifest.id if manifest else None
@@ -809,13 +842,20 @@ def build_video_make_handlers(
                 recipe=recipe,
                 # The owner hears of jerv's videos; a builder's is jerv's to place and tell of.
                 notify_when_done=ctx.depth == 0,
+                span=span,
+                into_video_id=into,
             )
         except VideoProjectError as exc:
             refund_render(ctx, "make_video")
             return _start_failed(exc, crew=ctx.depth > 0)
         if ctx.depth > 0 and tree is not None:
             tree.crew_videos.append(row.id)
-        return _rendered(row, crew=ctx.depth > 0, draft_id=draft)
+        made = _rendered(row, crew=ctx.depth > 0, draft_id=draft)
+        if span is None or not (note := service.span_note(row.id)):
+            return made
+        return ToolOutput(
+            f"The span: {note}. {made}", view=made.view, result_brief=made.result_brief
+        )
 
     async def chat_video(arguments: dict, ctx: ToolContext) -> GeneratedVideo | str:
         chat = _chat(ctx)

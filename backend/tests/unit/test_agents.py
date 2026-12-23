@@ -855,7 +855,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # reported done, and the JBFX catalogue comes from check_video reference=true.
         "jerv": (
             "agent-jerv-v121",
-            "0a88e89c266ef76740df5c75a7da6e527f1e3f1436879d6b139713ef8ae4f084",
+            "6c3b2432a5759091ccd031a9f3e1e0dc52a578d679b97a0c2106b46f016774aa",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -870,7 +870,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # JBFX catalogue comes from check_video reference=true.
         "builder": (
             "agent-builder-v10",
-            "fe4b64412c468c880f8e794d96b7130d910bdcd8792314c193290fce04daf5c2",
+            "f5d31d7c99d88a00038800da1c9b02e23b5aaf8747c362e95af8cbe12a2d498b",
         ),
         "intake": (
             "agent-intake-v2",
