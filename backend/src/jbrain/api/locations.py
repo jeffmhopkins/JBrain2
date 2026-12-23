@@ -152,6 +152,8 @@ class DeviceSummaryOut(BaseModel):
     ) -> "DeviceSummaryOut":
         last_seen = a.last_seen if a else None
         revoked = d.revoked and link is None
+        # A phone told to stop recording is quiet on purpose.
+        stopped = bool(link and link.report and link.report.get("tracking") in ("paused", "off"))
         return cls(
             id=d.id,
             label=d.label,
@@ -159,7 +161,17 @@ class DeviceSummaryOut(BaseModel):
             revoked=revoked,
             last_seen=last_seen.isoformat() if last_seen else None,
             age_seconds=devicehealth.fix_age_seconds(last_seen, now),
-            silent=devicehealth.is_silent(last_seen, now, revoked=revoked),
+            silent=not stopped
+            and devicehealth.is_silent(
+                last_seen,
+                now,
+                revoked=revoked,
+                horizon_seconds=(
+                    devicehealth.APP_SILENT_AFTER_SECONDS
+                    if link
+                    else devicehealth.SILENT_AFTER_SECONDS
+                ),
+            ),
             source="app" if link else "owntracks",
             owner_device_id=link.owner_device_id if link else None,
             app=AppReportOut.of(link) if link else None,
