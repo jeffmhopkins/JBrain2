@@ -285,11 +285,23 @@ describe("a conversation", () => {
     expect(
       await screen.findByText("From the door: meters, side gate", {}, { timeout: 3000 }),
     ).toBeTruthy();
+    // Ended: read once more, then left alone.
+    const reads = vi.mocked(api.doorTalk).mock.calls.length;
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(vi.mocked(api.doorTalk).mock.calls.length).toBe(reads);
     expect(screen.getByRole("button", { name: /Let jerv answer/ })).toBeTruthy();
   });
 });
 
 describe("the door's settings", () => {
+  it("say when they can't be read", async () => {
+    vi.mocked(api.motionSettings).mockRejectedValue(new ApiError(500, "the box is busy"));
+    renderPage();
+    expect(
+      await screen.findByText(/Couldn't read the door's settings: the box is busy/),
+    ).toBeTruthy();
+  });
+
   it("switch listening and how jerv answers, keeping the rest", async () => {
     vi.spyOn(api, "saveMotionSettings").mockImplementation(async (_id, s) => ({
       camera_id: CAM.id,

@@ -69,6 +69,8 @@ export function DoorPage({
   // a slow poll can't put back a countdown just stopped or a talk just ended.
   const seq = useRef(0);
   const reading = useRef(false);
+  // No poll while an act runs: one started mid-act would read the state from before it.
+  const acting = useRef(false);
 
   async function read() {
     const mine = ++seq.current;
@@ -111,7 +113,7 @@ export function DoorPage({
   useEffect(() => {
     if (!foreground) return;
     const poll = window.setInterval(() => {
-      if (!reading.current) void read();
+      if (!reading.current && !acting.current) void read();
     }, POLL_MS);
     const tick = window.setInterval(() => setNow(Date.now()), 250);
     return () => {
@@ -132,6 +134,7 @@ export function DoorPage({
 
   async function act(run: () => Promise<unknown>, failed: string) {
     setBusy(true);
+    acting.current = true;
     seq.current++;
     try {
       await run();
@@ -141,6 +144,7 @@ export function DoorPage({
     }
     // The buttons come back once the screen shows what the act did, not before.
     await read();
+    acting.current = false;
     setBusy(false);
   }
 

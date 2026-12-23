@@ -568,8 +568,8 @@ export function CamerasScreen({
           <p className="cam-empty">{cameras === null ? "Loading…" : "That camera is gone."}</p>
         ) : page.kind === "door" ? (
           <DoorPage
-            // A page per camera: its reads and its talk are that camera's alone.
-            key={pageCam.id}
+            // A page per camera and named talk: its reads and its talk are theirs alone.
+            key={`${pageCam.id}:${page.talk ?? ""}`}
             camera={pageCam}
             eventId={page.event ?? null}
             talkId={page.talk ?? null}
