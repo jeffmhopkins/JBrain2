@@ -3,6 +3,7 @@ bus and the master limiter, written as HyperFrames attributes."""
 
 from __future__ import annotations
 
+import asyncio
 import html
 import io
 import json
@@ -10,6 +11,7 @@ import math
 import re
 import shutil
 import wave
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -400,6 +402,40 @@ async def test_apply_mix_measures_each_file_once(monkeypatch: pytest.MonkeyPatch
     out, report = await apply_mix(page, {"assets/m.wav": b"m"})
     assert seen == [b"m"] and report.changed
     assert _attr(_tag(out, "again"), "data-volume") == _attr(_tag(out, "track"), "data-volume")
+
+
+async def test_stored_files_are_measured_in_place_a_few_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A long briefing has dozens of narration lines: each is read from its blob's own file
+    (no staged copy), at most MEASURE_AT_ONCE ffmpegs at once, and once per sha."""
+    running = peak = 0
+    read: list[Path] = []
+
+    async def measure(path: Path) -> Loudness:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        read.append(path)
+        return _flat(-20, 4)
+
+    async def staged(_: bytes) -> Loudness:
+        raise AssertionError("a stored file was staged from memory")
+
+    monkeypatch.setattr(mix, "measure_file", measure)
+    monkeypatch.setattr(mix, "measure_bytes", staged)
+    monkeypatch.setattr(mix, "_cache", OrderedDict())
+    lines = "".join(LINE.format(i=i, start=i * 5) for i in range(10))
+    files = {f"assets/n{i}.wav": b"w" for i in range(10)}
+    stored = {f"assets/n{i}.wav": (f"{i:064x}", tmp_path / f"n{i}") for i in range(10)}
+    out, report = await apply_mix(_page(lines), files, stored=stored)
+    assert sorted(read) == sorted(p for _, p in stored.values())
+    assert 1 < peak <= mix.MEASURE_AT_ONCE and report.changed
+    read.clear()
+    await apply_mix(_page(lines), files, stored=stored)
+    assert read == []  # remembered by sha
 
 
 async def test_a_file_that_fails_to_measure_is_mixed_unmeasured(

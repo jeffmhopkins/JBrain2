@@ -19,6 +19,7 @@ import type {
   WatchRule,
 } from "./api/client";
 import { clock, dayLabel } from "./cameras";
+import { doorTarget } from "./doorTalk";
 
 export const CLASSES: readonly ObjectClass[] = ["person", "vehicle", "animal", "package", "motion"];
 
@@ -495,12 +496,20 @@ declare global {
 
 const NOTIFICATION_REF = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type NotificationTarget = { event: string } | { session: string } | { package: string };
+export type NotificationTarget =
+  | { event: string }
+  | { session: string }
+  | { package: string }
+  | { door: { camera: string; talk: string } };
 
 /** Where a tapped notification goes: a motion alert to its event, a woken jerv's line to its
- *  Camera alerts chat, a package alert to its visit (the after still). Other kinds keep
+ *  Camera alerts chat, a package alert to its visit (the after still), a door conversation's
+ *  word to that camera's live view. Other kinds keep
  *  opening the app as they did. */
 export function notificationTarget(kind: string, ref: string): NotificationTarget | null {
+  // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
+  const door = doorTarget(kind, ref);
+  if (door) return { door };
   // A ref is an id the box made (a uuid or a short token); anything else is not ours to open.
   if (!NOTIFICATION_REF.test(ref)) return null;
   if (kind === "camera_motion") return { event: ref };

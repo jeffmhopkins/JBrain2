@@ -269,6 +269,19 @@ describe("generated_video card", () => {
     expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
   });
 
+  it("shows a deliberate stop as stopped, not as a failure", () => {
+    const { container } = show(
+      card({
+        status: "failed",
+        error: "the render was stopped before it finished",
+        size_bytes: null,
+      }),
+    );
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(container.querySelector(".bad")).toBeNull();
+  });
+
   it("re-renders a draft at full quality and follows the new render in place", async () => {
     const NEW = "0a1b2c3d-0000-4000-8000-0000000000bb";
     const full = vi.spyOn(api, "renderVideoFullQuality").mockResolvedValue(

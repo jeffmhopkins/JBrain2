@@ -168,6 +168,8 @@ async def start_talk(
 class DoorOut(BaseModel):
     # The door agent will answer an alert unless the owner chooses first (A3b).
     waiting: bool
+    # Seconds until it does, for the countdown; null with nothing waiting.
+    answers_in_s: float | None
     talk_id: str | None
 
 
@@ -177,9 +179,14 @@ async def door_state(camera_id: str, request: Request, principal: OwnerDep) -> D
     camera = await _camera(request, ctx_for(principal), camera_id)
     talks = getattr(request.app.state, "door_talks", None)
     if talks is None:
-        return DoorOut(waiting=False, talk_id=None)
+        return DoorOut(waiting=False, answers_in_s=None, talk_id=None)
     live = talks.live_on(camera.id)
-    return DoorOut(waiting=talks.waiting(camera.id), talk_id=live.talk.id if live else None)
+    due = talks.answers_in(camera.id)
+    return DoorOut(
+        waiting=due is not None,
+        answers_in_s=round(due, 1) if due is not None else None,
+        talk_id=live.talk.id if live else None,
+    )
 
 
 @router.post("/{camera_id}/door/hold", status_code=204)

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import io
 import math
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -65,6 +67,14 @@ _CALLOUT_GAP_PX = 4.0
 # stays a sane vision input for the verification pass (matching imageprep's cap).
 MAX_RENDER_SIDE = 2048
 
+# Prepared photo grounds by blob sha. Every call on a photo figure re-renders it, and
+# decoding, rotating and re-encoding a 12 MP photo was half of each render. Keyed by the
+# content hash only after the caller's own RLS-scoped read returned those bytes, so a hit
+# hands back nothing the caller did not already hold.
+_GROUNDS: OrderedDict[str, bytes] = OrderedDict()
+_GROUNDS_MAX = 4
+_GROUNDS_LOCK = threading.Lock()
+
 
 class RenderError(RuntimeError):
     """The scene could not be rasterized."""
@@ -82,6 +92,7 @@ def render_png(
     scene: Scene,
     background: bytes | None = None,
     overlays: Mapping[str, bytes] | None = None,
+    background_key: str | None = None,
 ) -> bytes:
     """Rasterize `scene` over `background` (or a white sheet) and return PNG bytes.
 
@@ -99,7 +110,7 @@ def render_png(
     doc = pymupdf.open()
     try:
         page = doc.new_page(width=width, height=height)
-        _paint_background(page, background, width, height)
+        _paint_background(page, background, width, height, background_key)
         ctx = _Ctx(
             page=page,
             font=_font(),
@@ -117,7 +128,7 @@ def render_png(
 
 
 def _paint_background(
-    page: pymupdf.Page, background: bytes | None, width: int, height: int
+    page: pymupdf.Page, background: bytes | None, width: int, height: int, key: str | None
 ) -> None:
     rect = pymupdf.Rect(0, 0, width, height)
     if background is None:
@@ -126,19 +137,48 @@ def _paint_background(
         shape.finish(fill=(1, 1, 1), color=None)
         shape.commit()
         return
-    # EXIF-normalize before compositing: `image_dimensions` reports the DISPLAYED
-    # (rotated) size, so the scene's frame is the rotated one. Inserting the raw bytes
-    # would paint a landscape photo into a portrait frame and every fractional
-    # coordinate would land on the wrong part of the picture.
+    data = _cached_ground(key) if key else None
+    if data is None:
+        data = _prepare_ground(background)
+        if key:
+            _cache_ground(key, data)
+    page.insert_image(rect, stream=data, keep_proportion=False)
+
+
+def _cached_ground(key: str) -> bytes | None:
+    with _GROUNDS_LOCK:
+        data = _GROUNDS.get(key)
+        if data is not None:
+            _GROUNDS.move_to_end(key)
+        return data
+
+
+def _cache_ground(key: str, data: bytes) -> None:
+    with _GROUNDS_LOCK:
+        _GROUNDS[key] = data
+        while len(_GROUNDS) > _GROUNDS_MAX:
+            _GROUNDS.popitem(last=False)
+
+
+def _prepare_ground(background: bytes) -> bytes:
+    """The photo as the render will use it: upright and no larger than the output.
+
+    EXIF-normalized because `image_dimensions` reports the DISPLAYED (rotated) size, so
+    the scene's frame is the rotated one; inserting the raw bytes would paint a landscape
+    photo into a portrait frame and every fractional coordinate would land on the wrong
+    part of the picture. Shrunk to MAX_RENDER_SIDE because the page is rasterized at no
+    more than that, so the extra pixels were decoded only to be thrown away."""
     try:
         with Image.open(io.BytesIO(background)) as img:
-            oriented = ImageOps.exif_transpose(img)
+            # A JPEG decodes straight to a reduced scale no smaller than the target.
+            img.draft("RGB", (MAX_RENDER_SIDE, MAX_RENDER_SIDE))
+            oriented = ImageOps.exif_transpose(img).convert("RGB")
+            oriented.thumbnail((MAX_RENDER_SIDE, MAX_RENDER_SIDE))
             buf = io.BytesIO()
-            oriented.convert("RGB").save(buf, format="JPEG", quality=92)
-            data = buf.getvalue()
+            oriented.save(buf, format="JPEG", quality=92)
+            return buf.getvalue()
     except Exception as exc:  # noqa: BLE001 - any decode failure means "not usable"
         raise RenderError("that background image could not be read") from exc
-    page.insert_image(rect, stream=data, keep_proportion=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +249,9 @@ def _draw(ctx: _Ctx, element: Element) -> None:
     y2 = at.get("y2", 0.0) * ctx.height
 
     if element.kind == "text":
-        _text(ctx, x, y, element, colour)
+        # `y` is the baseline; lowered so the text's top stays on the canvas, which the
+        # fold has already told the model.
+        _text(ctx, x, max(y, element.size), element, colour)
     elif element.kind == "line":
         _line(ctx, x, y, x2, y2, element, colour)
     elif element.kind == "arrow":
@@ -225,7 +267,7 @@ def _draw(ctx: _Ctx, element: Element) -> None:
             baseline = y + element.size + _PLATE_PAD_PX
         _text(ctx, x, baseline, element, colour)
     elif element.kind == "callout":
-        _callout(ctx, x, y, x2, y2, element, colour)
+        _callout(ctx, x, max(y, element.size), x2, y2, element, colour)
     elif element.kind == "html":
         _html_block(ctx, x, y, x2, y2, element)
 
@@ -237,7 +279,9 @@ def _html_block(ctx: _Ctx, x: float, y: float, x2: float, y2: float, el: Element
     caller has already told the model so in the op report. Painting a placeholder box
     would look like a successfully drawn empty block."""
     overlay = ctx.overlays.get(el.id)
-    if not overlay:
+    # An empty rect (a scene saved before moves clamped their delta) can hold no image,
+    # and PyMuPDF raises on one, which would fail the whole figure; compose notes it.
+    if not overlay or x2 <= x or y2 <= y:
         return
     ctx.page.insert_image(
         pymupdf.Rect(x, y, x2, y2), stream=overlay, keep_proportion=False, overlay=True

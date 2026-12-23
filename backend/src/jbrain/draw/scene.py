@@ -430,21 +430,21 @@ def _edit_one(
         raise _OpRejected(f"{name} needs `id`: one of this figure's elements ({known})")
     index = next((i for i, e in enumerate(elements) if e.id == target), None)
     if index is None:
-        known = ", ".join(e.id for e in elements) or "none"
-        raise _OpRejected(f"no mark {target!r} on this canvas — marks are: {known}")
+        raise _OpRejected(_missing(elements, target, name))
     element = elements[index]
     if element.kind != "html" and not marks_allowed:
         raise _OpRejected(MARKS_REFUSAL)
     if name in ("move", "resize") and frame.flowing:
         raise _OpRejected(FLOWING_REFUSAL)
     if name == "move":
-        updated = _move(element, raw, frame)
+        updated = _move(element, raw, frame, notes)
     elif name == "resize":
         updated = _resize(element, raw, frame, notes)
     elif name == "set":
         updated = _set(element, raw)
     else:
         updated = _edit(element, raw)
+    notes.extend(_text_fit(updated, frame))
     if updated.html != element.html:
         _check_cap(frame, elements, updated)
     out = list(elements)
@@ -460,22 +460,47 @@ def _delete(elements: list[Element], raw: dict[str, Any]) -> tuple[list[Element]
         raise _OpRejected(f"delete needs `id`: one of this figure's elements ({known})")
     kept = [e for e in elements if e.id != target]
     if len(kept) == len(elements):
-        known = ", ".join(e.id for e in elements) or "none"
-        raise _OpRejected(f"no mark {target!r} on this canvas — marks are: {known}")
+        raise _OpRejected(_missing(elements, target, "delete"))
     return kept, f"deleted {target}"
 
 
-def _move(element: Element, raw: dict[str, Any], frame: _Frame) -> Element:
+def _missing(elements: list[Element], target: str, name: str) -> str:
+    """Why `target` names no mark. The summary lists a component's inner ids beside its
+    own, so a model aiming at one of those (`weight` under e2) is told where it lives
+    rather than handed a list that seems not to contain what it just read."""
+    owner = next((e for e in elements if e.kind == "html" and target in inner_ids(e.html)), None)
+    if owner is not None:
+        fix = "edit" if name != "delete" else "edit (replace it with nothing)"
+        return (
+            f"{target!r} is an id inside {owner.id}'s html, not a mark — use op {fix} on"
+            f' {owner.id} with `find` copied from the markup around id="{target}"'
+        )
+    known = ", ".join(e.id for e in elements) or "none"
+    return f"no mark {target!r} on this canvas — marks are: {known}"
+
+
+def _move(element: Element, raw: dict[str, Any], frame: _Frame, notes: list[str]) -> Element:
+    """Shift every coordinate by one delta per axis. The DELTA is clamped, not each
+    corner: clamping corners separately squashed a box pushed past the edge to zero
+    width, which then broke the whole render."""
     dx, dy = _number(raw, "dx", 0.0), _number(raw, "dy", 0.0)
     if dx == 0.0 and dy == 0.0:
         raise _OpRejected("move needs a non-zero dx and/or dy, in pixels")
-    shifted = {
-        key: frame.shift(value, dx, frame.width)
-        if key.startswith("x")
-        else frame.shift(value, dy, frame.height)
-        for key, value in element.at.items()
-    }
-    return replace(element, at=shifted)
+    at = dict(element.at)
+    for axis, delta, extent in (("x", dx, frame.width), ("y", dy, frame.height)):
+        keys = [key for key in at if key.startswith(axis)]
+        if not keys or delta == 0.0:
+            continue
+        pixels = [frame.to_px(at[key], extent) for key in keys]
+        allowed = min(max(delta, -min(pixels)), extent - max(pixels))
+        if allowed != delta:
+            notes.append(
+                f"d{axis}={delta:g} would push {element.id} off the canvas — moved"
+                f" d{axis}={allowed:g}, to the edge"
+            )
+        for key in keys:
+            at[key] = frame.shift(at[key], allowed, extent)
+    return replace(element, at=at)
 
 
 def _resize(element: Element, raw: dict[str, Any], frame: _Frame, notes: list[str]) -> Element:
@@ -498,6 +523,12 @@ def _resize(element: Element, raw: dict[str, Any], frame: _Frame, notes: list[st
         if size <= 0:
             raise _OpRejected(f"{size_key} must be positive, got {size:g}")
         start_px = frame.to_px(at[start_key], extent)
+        if start_px >= extent:
+            # Only a scene saved before moves clamped their delta can hold such a box.
+            raise _OpRejected(
+                f"{element.id} starts on the canvas edge ({start_key}={start_px:g}) — move it"
+                " in before resizing"
+            )
         end_px = start_px + size
         if end_px > extent:
             notes.append(
@@ -625,21 +656,53 @@ def _build(
         at = {} if frame.flowing else _box(raw, frame, notes)
     else:  # pragma: no cover - ALL_OPS is the gate above
         raise _OpRejected(f"unhandled op {kind!r}")
-    return (
-        Element(
-            id=element_id,
-            kind=kind,
-            at=at,
-            text=text,
-            tone=tone,
-            size=size,
-            stroke=stroke,
-            fill=bool(raw.get("fill", False)),
-            origin=str(raw.get("origin", "vlm")),
-            html=html,
-        ),
-        notes,
+    element = Element(
+        id=element_id,
+        kind=kind,
+        at=at,
+        text=text,
+        tone=tone,
+        size=size,
+        stroke=stroke,
+        fill=bool(raw.get("fill", False)),
+        origin=str(raw.get("origin", "vlm")),
+        html=html,
     )
+    notes.extend(_text_fit(element, frame))
+    return element, notes
+
+
+def _text_fit(element: Element, frame: _Frame) -> list[str]:
+    """What a free label's placement will do to it. `y` of `text` and `callout` is the
+    text's BASELINE (label_box places its own caption), so a label near the top would sit
+    above the frame; the renderers lower it to fit, and this says so. Running off the
+    right edge is only reported: there is no right place to move it to."""
+    if element.kind not in ("text", "callout") or not element.at or not element.text:
+        return []
+    out: list[str] = []
+    x = frame.to_px(element.at["x"], frame.width)
+    y = frame.to_px(element.at["y"], frame.height)
+    if y < element.size:
+        out.append(
+            f"{element.id}'s y={y:g} is its text's baseline, and {element.size:g}px text"
+            f" would sit above the top edge — drawn with its baseline at y={element.size:g}"
+        )
+    width = text_width(element.text, element.size)
+    if x + width > frame.width:
+        out.append(
+            f"{element.id}'s text runs about {width:.0f}px from x={x:g}, past the right edge"
+            f" at {frame.width} — move it left or shorten it"
+        )
+    return out
+
+
+# The average advance of the fonts the labels render in, as a fraction of the type size:
+# close enough to warn about, and to size a plate behind, a short label.
+TEXT_ADVANCE = 0.56
+
+
+def text_width(text: str, size: float) -> float:
+    return len(text) * size * TEXT_ADVANCE
 
 
 def _text(raw: dict[str, Any]) -> str:
