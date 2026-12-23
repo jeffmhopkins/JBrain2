@@ -15,8 +15,10 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
   `Networks`), and otherwise through `Tunnel`: a WebSocket through Cloudflare to `/api/owner-tunnel`, which pipes the same
   end-to-end TLS to the same `:8443`. The page, notifications and location all use it.
 - **Sign-in.** `StartPage` is served by the app itself on the box's origin and trades the certificate for a session.
-- **The bridge.** `PageBridge` gives the page what WebView lacks: sharing, saving a file to Downloads, and
-  `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the tracker.
+- **The bridge.** `PageBridge` gives the page what WebView lacks: sharing, saving a file to Downloads, a held picture's
+  Copy, Download and Share image menu (`Pictures`; only the box's own pictures, and only where the page has no hold menu
+  of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
+  tracker.
 - **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
   (`SamplingPolicy` sets the cadence, `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to

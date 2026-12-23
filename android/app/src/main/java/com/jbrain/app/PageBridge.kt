@@ -9,7 +9,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, open GrowBot's creature in the page's place, and start (or recheck) location tracking.
+ * a file, offer a held picture's menu, open GrowBot's creature in the page's place, and start (or recheck) location tracking.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
@@ -20,8 +20,11 @@ class PageBridge(
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
         fun share(title: String?, text: String)
-        fun save(name: String, type: String): Saver
-        fun saved(ok: Boolean, name: String)
+        fun save(name: String, type: String, keep: Keep): Saver
+        fun saved(ok: Boolean, name: String, keep: Keep)
+
+        /** The page's picture at [url] was held; [done] hears what to do with it, if anything. */
+        fun pictureMenu(url: String, done: (Keep) -> Unit)
     }
 
     /** Where a file being saved goes. */
@@ -33,6 +36,7 @@ class PageBridge(
 
     private var saving: Saver? = null
     private var name = ""
+    private var keep = Keep.DOWNLOADS
 
     fun install() {
         val origins = setOf(OWNER_ORIGIN)
@@ -69,18 +73,35 @@ class PageBridge(
             "save" -> {
                 reset()
                 name = o.optString("name")
-                saving = runCatching { host.save(name, o.optString("type")) }.getOrNull()
+                keep = when (o.optString("to")) {
+                    "copy" -> Keep.CLIPBOARD
+                    "share" -> Keep.SHARE
+                    else -> Keep.DOWNLOADS
+                }
+                saving = runCatching { host.save(name, o.optString("type"), keep) }.getOrNull()
                 next(reply)
             }
             "saved" -> {
                 val ok = saving?.let { runCatching(it::finish).isSuccess } ?: false
                 saving = null
-                host.saved(ok, name)
+                host.saved(ok, name, keep)
+            }
+            "picture" -> o.optString("url").takeIf(Pictures::isPicture)?.let { url ->
+                host.pictureMenu(url) { picked ->
+                    // The page may have changed while the menu was up: only the box's page hears.
+                    if (!isBox(Uri.parse(web.url.orEmpty()))) return@pictureMenu
+                    val to = when (picked) {
+                        Keep.CLIPBOARD -> "copy"
+                        Keep.SHARE -> "share"
+                        Keep.DOWNLOADS -> "download"
+                    }
+                    web.evaluateJavascript("window.__jbrainPicture?.(${JSONObject.quote(url)}, \"$to\")", null)
+                }
             }
             "location" -> trackLocation()
             "unsaved" -> {
                 reset()
-                host.saved(false, name)
+                host.saved(false, name, keep)
             }
         }
     }
@@ -116,12 +137,14 @@ class PageBridge(
               const answer = () => new Promise((done, stop) => {
                 app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));
               });
-              const save = async (url, name, type) => {
+              const save = async (url, name, type, to) => {
                 try {
                   const r = await fetch(url);
                   if (!r.ok) throw new Error(String(r.status));
+                  type ||= (r.headers.get("content-type") ?? "").split(";")[0].trim();
+                  name ??= pictureName(type);
                   let ready = answer();
-                  tell({ do: "save", name, type });
+                  tell({ do: "save", name, type, to });
                   await ready;
                   const from = r.body.getReader();
                   for (;;) {
@@ -145,11 +168,35 @@ class PageBridge(
               // Pages let go of a file as soon as they have clicked it; the app reads it a moment later.
               const revoke = URL.revokeObjectURL.bind(URL);
               URL.revokeObjectURL = (url) => { setTimeout(revoke, 60_000, url); };
+              // A picture's file name: the box's addresses carry ids, not names.
+              const pictureName = (type) => {
+                const ext = { "image/jpeg": "jpg", "image/svg+xml": "svg" }[type] ?? type.split("/")[1] ?? "png";
+                const at = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+                return "jbrain-" + at + "." + ext;
+              };
+              // WebView offers nothing on a held picture; the page's own hold menus come first.
+              const own = (url) => url.startsWith(location.origin + "/") || url.startsWith("blob:" + location.origin + "/") || url.startsWith("data:image/");
+              addEventListener("contextmenu", (e) => {
+                if (e.defaultPrevented) return;
+                const at = e.target;
+                // A badge or a clear layer over the picture is still a hold on the picture; text over
+                // it is held to be selected.
+                const bare = at instanceof Element && !at.textContent.trim();
+                const img = document.elementsFromPoint(e.clientX, e.clientY)
+                  .find((el) => el instanceof HTMLImageElement && (el === at || (bare && el.parentElement?.contains(at))));
+                const url = img?.currentSrc || img?.src;
+                if (!url || !own(url)) return;
+                e.preventDefault();
+                tell({ do: "picture", url });
+              });
+              window.__jbrainPicture = (url, to) => {
+                last = last.then(() => save(url, null, "", to === "download" ? undefined : to));
+              };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               let last = Promise.resolve();
               window.__jbrainSave = (url, name, type, unnamed) => {
                 if (unnamed && named.url === url) name = named.name;
-                last = last.then(() => save(url, name, type));
+                last = last.then(() => save(url, name, type, undefined));
               };
             })();
         """.trimIndent()
