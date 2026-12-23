@@ -251,13 +251,22 @@ export function phoneRows(alarms: readonly PhoneAlarm[], sessionId: string): Str
     }));
 }
 
-/** An unlabelled one by what it is: *2 min timer*, *1 h 30 min timer*, *Alarm*. */
+/** An unlabelled one by what it is: *2 min timer*, *1 min 30 s timer*, *6:30 AM alarm*. The
+ *  time tells two unlabelled alarms apart, on screen and in their ✕'s name. */
 export function phoneName(a: PhoneAlarm): string {
-  if (a.kind !== "timer") return "Alarm";
-  const m = Math.round((a.duration_s ?? 0) / 60);
-  if (m < 1) return "Timer";
-  const h = Math.floor(m / 60);
-  const parts = [h ? `${h} h` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean);
+  if (a.kind !== "timer") {
+    const at = a.next_ring ?? a.ring_at;
+    const time = at
+      ? new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : "";
+    return time ? `${time} alarm` : "Alarm";
+  }
+  const total = Math.round(a.duration_s ?? 0);
+  if (total < 1) return "Timer";
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const parts = [h ? `${h} h` : "", m ? `${m} min` : "", sec ? `${sec} s` : ""].filter(Boolean);
   return `${parts.join(" ")} timer`;
 }
 
@@ -312,18 +321,38 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   // Each read on its own: a failed one keeps what the strip showed of it, and the next turn or
   // tick reads again. The phone's list is the owner's alone, so anyone else's read fails.
+  // Reads overlap (a turn, the tab coming back, a cancel's re-read): an answer from an older
+  // read landing last would bring a canceled one back, so only the newest applies. A phone
+  // timer leaving here has rung or gone, which starts no turn: the Chats chip hears of it.
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
+  const readSeq = useRef(0);
+  const appliedSeq = useRef({ reminders: 0, phone: 0 });
+  const shownPhone = useRef<ReadonlySet<string>>(new Set());
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
+    const fresh = (part: "reminders" | "phone") => {
+      if (!live.current || seq <= appliedSeq.current[part]) return false;
+      appliedSeq.current[part] = seq;
+      return true;
+    };
     await Promise.all([
       api
         .listReminders(sessionId)
         .then((got) => {
-          if (live.current) setReminders(got);
+          if (fresh("reminders")) setReminders(got);
         })
         .catch(() => undefined),
       api
         .phoneAlarms()
         .then((got) => {
-          if (live.current) setPhone(phoneRows(got, sessionId));
+          if (!fresh("phone")) return;
+          const rows = phoneRows(got, sessionId);
+          const ids = new Set(rows.map((r) => r.id));
+          const left = [...shownPhone.current].some((id) => !ids.has(id));
+          shownPhone.current = ids;
+          setPhone(rows);
+          if (left) onChangedRef.current?.();
         })
         .catch(() => undefined),
     ]);

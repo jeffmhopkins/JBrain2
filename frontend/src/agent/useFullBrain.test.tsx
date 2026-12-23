@@ -1952,3 +1952,26 @@ describe("useFullBrain — the meter of a turn it attaches to", () => {
     await waitFor(() => expect(result.current.usage?.used).toBe(232_000));
   });
 });
+
+describe("useFullBrain — the Chats chip after a phone timer rings", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reads the list again just after the soonest chip's time, since no turn will", async () => {
+    const due = new Date(Date.now() + 60_000).toISOString();
+    let rang = false;
+    const listSessions = vi.fn(async () => [
+      rang ? session({ id: "A" }) : session({ id: "A", reminder_count: 1, next_reminder_at: due }),
+    ]);
+    const timeouts = vi.spyOn(window, "setTimeout");
+    const { result } = renderHook(() => useFullBrain("fullbrain", deps({ listSessions })));
+    await waitFor(() => expect(listSessions).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.sessions[0]?.next_reminder_at).toBe(due));
+    // One wait reaches just past the chip's time: run it now rather than in a minute.
+    const wait = timeouts.mock.calls.find(([, ms]) => (ms ?? 0) > 60_000 && (ms ?? 0) < 70_000);
+    expect(wait).toBeDefined();
+    rang = true;
+    timeouts.mockRestore();
+    act(() => (wait?.[0] as () => void)());
+    await waitFor(() => expect(result.current.sessions[0]?.next_reminder_at).toBeUndefined());
+  });
+});

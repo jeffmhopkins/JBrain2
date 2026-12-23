@@ -480,8 +480,38 @@ describe("jerv's phone timers in the strip", () => {
   it("names an unlabelled one by what it is", () => {
     expect(phoneName({ ...timer, duration_s: 90 * 60 })).toBe("1 h 30 min timer");
     expect(phoneName({ ...timer, duration_s: 3600 })).toBe("1 h timer");
-    expect(phoneName({ ...timer, duration_s: 20 })).toBe("Timer");
-    expect(phoneName({ ...timer, kind: "alarm" })).toBe("Alarm");
+    expect(phoneName({ ...timer, duration_s: 90 })).toBe("1 min 30 s timer");
+    expect(phoneName({ ...timer, duration_s: 20 })).toBe("20 s timer");
+    expect(phoneName({ ...timer, duration_s: null })).toBe("Timer");
+    expect(phoneName({ ...timer, kind: "alarm", next_ring: null })).toBe("Alarm");
+    const wake = new Date(2026, 11, 24, 6, 30).toISOString();
+    expect(phoneName({ ...timer, kind: "alarm", next_ring: wake })).toMatch(/^6:30\s?AM alarm$/);
+  });
+
+  it("tells the Chats list when a timer leaves the strip, which no turn would", async () => {
+    vi.spyOn(api, "listReminders").mockResolvedValue([]);
+    vi.spyOn(api, "phoneAlarms").mockResolvedValueOnce([timer]).mockResolvedValue([]);
+    const changed = vi.fn();
+    const { rerender } = render(
+      <ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />,
+    );
+    await screen.findByText("1 set in this chat");
+    expect(changed).not.toHaveBeenCalled();
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" onChanged={changed} />);
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  });
+
+  it("an older read landing last doesn't bring a canceled timer back", async () => {
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+    let late: (rows: PhoneAlarm[]) => void = () => undefined;
+    vi.spyOn(api, "phoneAlarms")
+      .mockImplementationOnce(() => new Promise((done) => (late = done)))
+      .mockResolvedValue([]);
+    const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);
+    expect(await screen.findByText("1 set in this chat")).toBeInTheDocument();
+    await act(async () => late([timer]));
+    expect(screen.getByText("1 set in this chat")).toBeInTheDocument();
   });
 
   it("lists them among the reminders by time, and its X cancels it on the phone", async () => {
