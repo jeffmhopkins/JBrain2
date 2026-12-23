@@ -21,7 +21,8 @@ class PageBridge(
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
         fun share(title: String?, text: String)
-        fun save(name: String, type: String, keep: Keep): Saver
+        /** [size] is the file's weight as the box gave it, 0 when it didn't. */
+        fun save(name: String, type: String, keep: Keep, size: Long): Saver
         fun saved(ok: Boolean, name: String, keep: Keep)
 
         /** The page's picture at [url] was held; [done] hears what to do with it, if anything. */
@@ -79,7 +80,7 @@ class PageBridge(
                     "share" -> Keep.SHARE
                     else -> Keep.DOWNLOADS
                 }
-                saving = runCatching { host.save(name, o.optString("type"), keep) }.getOrNull()
+                saving = runCatching { host.save(name, o.optString("type"), keep, o.optLong("size").coerceAtLeast(0)) }.getOrNull()
                 next(reply)
             }
             "saved" -> {
@@ -145,8 +146,9 @@ class PageBridge(
                   if (!r.ok) throw new Error(String(r.status));
                   type ||= (r.headers.get("content-type") ?? "").split(";")[0].trim();
                   name ??= pictureName(type);
+                  const size = Number(r.headers.get("content-length")) || 0;
                   let ready = answer();
-                  tell({ do: "save", name, type, to });
+                  tell({ do: "save", name, type, to, size });
                   await ready;
                   const from = r.body.getReader();
                   for (;;) {
