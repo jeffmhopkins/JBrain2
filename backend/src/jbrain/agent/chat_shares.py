@@ -212,6 +212,12 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
         # of the helper's own would show.
         asked_by = sensitivity_reasons([], await _stored_tools(session, chat.parent_session_id))
         reasons |= {PAST_CHATS} & set(asked_by)
+        parent_pads = await session.execute(
+            text("SELECT shared_pads_at FROM app.agent_sessions WHERE id = :p"),
+            {"p": chat.parent_session_id},
+        )
+        if parent_pads.scalar() is not None:
+            reasons.add(SHARED_PADS)
     if await received(session, sid):
         reasons.add(OTHER_CHAT)
     # A chat that ever had pads may quote one: a pad's top reaches each turn with no step to

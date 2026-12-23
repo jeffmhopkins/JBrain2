@@ -309,17 +309,24 @@ async def test_a_task_pad_is_refused_to_another_tasks_run_a_curators_and_once_de
     assert await _sees(maker, owner, run_mine, pad)
 
 
-async def test_a_runs_chat_makes_no_pads_and_a_lapsed_edit_grant_writes_nothing(
+async def test_a_live_runs_chat_makes_no_pads_and_a_lapsed_edit_grant_writes_nothing(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:
-    chat = await _chat(maker, owner)
+    task = await _task(maker, owner, {})
+    chat, later = await _chat(maker, owner), await _chat(maker, owner)
+    await _run(maker, owner, task, chat)
+    await _run(maker, owner, task, later, ago=31)
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         pad = await repo.create(s, "House projects", "roof\n", writer=OWNER)
         await repo.set_switch(s, chat, True)
+        await repo.set_switch(s, later, True)
         await repo.set_grant(s, chat, pad, "edit", seconds=60)
     with pytest.raises(Exception, match="(?i)makes no shared pads"):
         async with scoped_session(maker, jerv_pad_context(owner, chat)) as s:
             await repo.create(s, "Mine", "x\n", writer=str(chat))
+    # Past its run's half hour, a task's chat the owner carries on in is an ordinary chat.
+    async with scoped_session(maker, jerv_pad_context(owner, later)) as s:
+        assert await repo.create(s, "Mine", "x\n", writer=str(later))
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         await s.execute(
             text("UPDATE app.shared_pad_grants SET expires_at = now() - interval '1 second'")

@@ -8,22 +8,23 @@ S1), Edit, for 30 minutes from the run's start, and to no other chat: the grant 
 itself (`task_runs`), never a `shared_pad_grants` row, which S1 refuses for a task pad.
 
 A task pad is the task's, so a run may write its text but not rename or delete it
-(`shared_pad_task_check`); and a run's chat makes no pads of its own (`shared_pad_made_check`),
-whose grant would never lapse, even if its switch outlives the run.
+(`shared_pad_task_check`); and a run's chat makes no pads of its own while the run is live
+(`shared_pad_made_check`), whose grant would never lapse; a chat the owner carries on in later
+is an ordinary chat.
 
 `agent_sessions.shared_pads_at` remembers that a chat's switch was ever on. Turning it off
 ends the database's refusal of a public link, so from then on only a share's warning says the
 chat may quote a pad, and a pad's top lines reach a turn without any step to point at.
 
 Revision ID: 0364
-Revises: 0362
+Revises: 0363
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
 revision = "0364"
-down_revision = "0362"
+down_revision = "0363"
 branch_labels = None
 depends_on = None
 
@@ -123,9 +124,9 @@ def upgrade() -> None:
         AS $$
         BEGIN
             IF current_setting('app.agent_role', true) IS DISTINCT FROM 'owner'
-               AND EXISTS (SELECT 1 FROM app.agent_sessions s
-                            WHERE s.id::text = current_setting('app.agent_session_id', true)
-                              AND s.origin = 'task') THEN
+               AND EXISTS (SELECT 1 FROM app.task_runs r
+                            WHERE r.session_id::text = current_setting('app.agent_session_id', true)
+                              AND r.started_at > now() - interval '30 minutes') THEN
                 RAISE EXCEPTION 'a task''s run makes no shared pads'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
