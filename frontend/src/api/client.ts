@@ -4999,6 +4999,11 @@ export function generatedVideoDownloadUrl(id: string): string {
   return `/api/videos/${encodeURIComponent(id)}/download`;
 }
 
+/** A generated track's audio file. */
+export function generatedMusicAudioUrl(id: string): string {
+  return `/api/music/generated/${encodeURIComponent(id)}/audio`;
+}
+
 export function generatedVideoPosterUrl(id: string): string {
   return `/api/videos/${encodeURIComponent(id)}/poster`;
 }

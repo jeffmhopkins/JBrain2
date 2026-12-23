@@ -1393,6 +1393,13 @@ async def test_a_reviewer_takes_a_picture_to_check(service: SpawnService) -> Non
             {"role": "reviewer", "handover": [f"music:{_IMG}"]},
             "a reviewer looks only at pictures",
         ),
+        (
+            {"role": "reviewer", "handover": [f"genvideo:{_IMG}"]},
+            "a reviewer looks only at pictures",
+        ),
+        ({"handover": [f"narr:{_IMG}"]}, '"role": "builder"` to use a track, video or narration'),
+        # Text goes by the desk, and the refusal says so.
+        ({"role": "builder", "handover": ["doc:Gift guide"]}, "put it there with desk_share"),
     ],
 )
 async def test_a_handover_the_child_cannot_read_is_refused_with_the_fix(
@@ -1403,6 +1410,16 @@ async def test_a_handover_the_child_cannot_read_is_refused_with_the_fix(
     assert out.startswith("Spawn refused: task 0 (H): ")
     assert fix in out
     assert not tree.handover and tree.agents_spawned == 0
+
+
+async def test_a_builder_takes_every_artifact_a_key_names(service: SpawnService) -> None:
+    """owner 2026-12-23: "Builders should be able to take all artifacts"."""
+    svc, tree = _beside(), TreeState()
+    keys = [f"{k}:{_IMG}" for k in ("img", "att", "music", "genvideo", "narr")]
+    task = {"role": "builder", "brief": "cut it", "label": "Cut", "handover": keys}
+    out = await _fan(svc, _crew_ctx(tree), [task])
+    assert "refused" not in out.lower()
+    assert tree.handover == set(keys)
 
 
 async def test_a_refused_spawn_shows_as_a_failed_step(service: SpawnService) -> None:

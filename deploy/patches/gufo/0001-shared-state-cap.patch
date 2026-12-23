@@ -21,10 +21,10 @@ copy verification narrows to leave room for it.
  create mode 100644 tests/runtime/mem/shared_cap_test.cpp
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index 9fc7718f..2fbfe68c 100644
+index 9045927c..aff2f961 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
-@@ -324,6 +324,12 @@ struct TextRunnerResourceClaim {
+@@ -331,6 +331,12 @@ struct TextRunnerResourceClaim {
    /// Experimental: the expert cache serving sizes with the prompt cache.
    /// Declared last for the same reason.
    TextRunnerExpertCacheClaim expert_cache{};
@@ -38,7 +38,7 @@ index 9fc7718f..2fbfe68c 100644
  
  /// The automatic RAM prompt-cache budget the claim allows for `sessions`:
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index f0f22c82..43a0d88b 100644
+index 5dd3bff3..02840213 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -24,6 +24,7 @@
@@ -79,7 +79,7 @@ index f0f22c82..43a0d88b 100644
      };
    }
  
-@@ -1035,9 +1052,15 @@ public:
+@@ -1034,9 +1051,15 @@ public:
        const std::size_t deferred = model_->DeferredScratchBytes();
        if (free_bytes <= deferred)
          return {.fit = {.kind = mem::SessionFit::Kind::kRefused}};
@@ -98,7 +98,7 @@ index f0f22c82..43a0d88b 100644
      };
      // Prefer the widest width that fits every session at full context; when
      // sessions share demand-mapped K/V, keep the widest width that shares from
-@@ -1075,6 +1098,7 @@ private:
+@@ -1074,6 +1097,7 @@ private:
    /// MTP or DFlash2 sessions (speculative decoding).
    bool speculative_;
    std::uint32_t max_draft_tokens_;
@@ -106,7 +106,7 @@ index f0f22c82..43a0d88b 100644
    cache::Identity component_identity_;
    /// The model files of a TP2 rank, for the pair's handshake.
    std::string tp_model_identity_;
-@@ -1128,6 +1152,18 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1127,6 +1151,18 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
                            &rope_scaling, error)) {
      return nullptr;
    }
@@ -125,7 +125,7 @@ index f0f22c82..43a0d88b 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1233,11 +1269,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1232,11 +1268,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
                            : gufo::core::SessionMode::kAutoregressive;
      const std::uint64_t sessions =
          std::max<std::size_t>(1, options.session_count);
@@ -156,7 +156,7 @@ index f0f22c82..43a0d88b 100644
      const std::uint64_t fixed =
          gufo::mem::HostFreeFloorBytes() + model->DeferredScratchBytes();
      model->PlaceNgramTable(claimed > std::numeric_limits<std::uint64_t>::max() -
-@@ -1250,6 +1303,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1249,6 +1302,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
        std::move(model), max_context, use_mtp,
        options.speculative.max_draft_tokens, runner_ids.model, runner_ids.draft,
        runner_ids.model_scheme, runner_ids.draft_scheme);
@@ -275,7 +275,7 @@ index 8de2bef1..ff125a19 100644
  ///
  /// A session's regions reserve their whole context as addresses, but the
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index f6eeeace..e300dcd9 100644
+index 5a379bd7..ccae88fc 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
 @@ -271,19 +271,36 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,

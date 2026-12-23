@@ -1127,6 +1127,57 @@ describe("ArtifactsPanel", () => {
       }
     });
 
+    it("downloads a video from its menu", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
+        {
+          key: "genvideo:gv1",
+          name: "Launch (final)",
+          note: "",
+          role: "final",
+          source_for: "",
+          kept: false,
+        },
+      ]);
+      vi.spyOn(api, "getGeneratedVideo").mockResolvedValue({ status: "ready" } as VideoStatus);
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      render(
+        <ArtifactsPanel
+          messages={renderTurn({ video_id: "gv1", title: "Every launch" })}
+          sessionId="s1"
+          onClose={vi.fn()}
+        />,
+      );
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /^Launch \(final\)/ }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Download" }));
+      const a = click.mock.contexts[0] as HTMLAnchorElement;
+      expect(a.getAttribute("href")).toBe("/api/videos/gv1/download");
+      expect(a.download).toBe("launch-final.mp4");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("offers no Download for a plan, which is no one file", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const plan = [
+        {
+          ...streamingAssistant(),
+          streaming: false,
+          views: [
+            {
+              view: "plan_card",
+              surface: "inline" as const,
+              data: { plan_id: "p1", title: "Trip", status: "active", tasks: [] },
+              refs: [],
+            },
+          ],
+        },
+      ];
+      render(<ArtifactsPanel messages={plan} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /^Trip/ }));
+      expect(
+        within(screen.getByRole("dialog")).queryByRole("button", { name: "Download" }),
+      ).toBeNull();
+    });
+
     it("lets a scroll that starts on a tile pass, and a right-click open the menu", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {

@@ -51,6 +51,7 @@ import {
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
 import { PadFileView, PadShelf, usePadFiles } from "./PadFiles";
 import { SharedPadShelf } from "./SharedPads";
+import { artifactFile, downloadArtifact } from "./artifactDownload";
 import {
   type Artifact,
   collectArtifacts,
@@ -659,6 +660,7 @@ export function ArtifactsPanel({
 
   // The long-press menu and the full-screen viewer stand over the shelf and over an open
   // plan alike: a picture a plan made opens and is labelled from inside the plan.
+  const menuFile = menu && artifactFile(menu, labels[menu.key]?.name || menu.title);
   const overlays = (
     <>
       {menu &&
@@ -692,6 +694,18 @@ export function ArtifactsPanel({
                 }}
               >
                 Open
+              </button>
+            )}
+            {menuFile && (
+              <button
+                type="button"
+                className="sheet-action"
+                onClick={() => {
+                  setMenu(null);
+                  downloadArtifact(menuFile);
+                }}
+              >
+                Download
               </button>
             )}
             {chatTask && canAddToTask(menu) && (

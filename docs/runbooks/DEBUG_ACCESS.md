@@ -124,7 +124,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   on an unknown flag, so an unrestricted argv here could make a model permanently unloadable
   from a box with no shell. Clearing is the same call with `{"args": []}` — and clearing does
   not need the model to be loadable, so a bad *value* is always recoverable. A Gufo entry takes
-  Gufo's own list instead (`launch_flags.GUFO_EXTRA_ARG_FLAGS`): `--speculative mtp|off` (Gufo refuses `none`), our patch 0007's MTP knobs `--mtp-draft-max 1-7` and the four gates `--mtp-gate`, `--mtp-alone-gate`, `--mtp-sampled-gate`, `--mtp-batch-drop` (each a probability, 0-1; the load log's `event=mtp_tuning` line echoes them),
+  Gufo's own list instead (`launch_flags.GUFO_EXTRA_ARG_FLAGS`): `--speculative mtp|off` (Gufo refuses `none`),
   `--reasoning-budget`, `--max-pending` and `--stall-timeout-ms`, bounded, and `--log-level info|debug` (debug adds shared-prefix and disk-step cache lines to `GET /llm/gufo-cache-log`); its cache sizes and
   K/V type are costed settings, not flags. For the llama-server engines the list covers
   `--swa-full`, `-b`/`-ub`, the four speculative-decoding knobs

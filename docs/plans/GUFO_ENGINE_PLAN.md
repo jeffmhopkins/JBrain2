@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-23 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -552,6 +552,19 @@ matches nothing. It also runs `openai_chat_test`, which showed that 0009 streame
 argument whose value is not a list, before the call failed; it now waits for the opening bracket.
 Owed on the box: the G1 probe with its GPU tests, and decode speed before and after.
 
+**Pin bump for the screened head (2026-12-23, later the same day).** `PIN` moved from `ae2856c3` to
+Gufo main at `d033f30b`, 33 commits later, for `gufo` #2366: the output head computes only the
+tokens that can still be chosen, and MTP ends each draft chain by its estimated survival instead of
+fixed gates. Upstream measured UD-Q4_K_XL with MTP at its default sampling, which is ours, at
+128.25 → 144.43 tok/s (+11.7% averaged over ten kinds of request), greedy +3 to +7% at 8k-111k
+tokens, and the same greedy text. It takes about 143 MB more GPU memory. Upstream tests at about
+120 W and this box runs at 85 W, so our gain may differ. The other patches rebased with only
+neighbouring include lines to merge. 0007 is dropped rather than carried: the survival rule replaces
+the gates it exposed for sampled calls, and no setting of them had beaten the defaults (G5). The
+numbers of the later patches stay. Baseline for the box check: 97 tok/s over ten answers of up to
+3,000 tokens, box idle, on `ae2856c3` (2026-12-23). Owed on the box before this is trusted: Gufo's
+GPU tests, and that same speed run.
+
 **Patch 0013, a long chat's pictures (2026-12-23).** Traces of 30 hours showed chats past 256k
 tokens waiting 2.6 s (median, 4.7 s at the 90th percentile) in the queue before every step, with
 their session live and nothing to restore. Gufo prepares a prompt before it queues it: each picture
@@ -718,6 +731,11 @@ threshold (`traits().MtpAloneDropProbability()`), still a constant.
 each on prompts up to 6k):** the defaults 91.6 and 91.7 tok/s (before and after), sampled gate
 0.85 92.3, 0.70 91.4, 0.98 91.4, `--mtp-draft-max 4` 91.5. No setting beats the noise, so the
 defaults stay. Not measured on long chats.
+
+**Patch 0007 was dropped on 2026-12-23**, with the pin bump to `d033f30b`: upstream now ends a
+sampled chain by its estimated survival, so these gates no longer decide our traffic. The
+allowlist no longer takes the flags; a saved list that still has one is not applied at all, and the
+reason is reported.
 
 **DFlash2 is parked (2026-12-22):** its published gain is 2-10% on short prompts and code and a
 loss on long ones, which is most of this box's traffic. What follows is the plan if that changes.

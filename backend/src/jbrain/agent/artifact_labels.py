@@ -671,15 +671,15 @@ class _Catalog:
 
 
 def crew_artifact_finder(maker: async_sessionmaker[AsyncSession]) -> CrewFinder:
-    """A child's `artifact_finder`: only a picture or track its crew stored or jerv handed
-    over, since a builder's own render this turn is not on any stored transcript yet. Videos
-    wait for the video tools that would make them a crew's (B4c)."""
+    """A child's `artifact_finder`: only a picture, track or made video its crew stored or jerv
+    handed over, since a builder's own render this turn is not on any stored transcript yet."""
     images, music = GeneratedImageRepo(hidden_models=RETIRED_HIDDEN_IDS), GeneratedMusicRepo()
+    videos = GeneratedVideoRepo()
 
     async def find(ctx: SessionContext, ref: str, reach: CrewReach) -> ChatArtifact | None:
         kind, _, raw = ref.strip().rpartition(":")
         prefix = id_prefix(raw)
-        if prefix is None or reach.chat is None or kind not in ("", "img", "music"):
+        if prefix is None or reach.chat is None or kind not in _CREW_FINDABLE:
             return None
         async with scoped_session(maker, ctx) as session:
             if kind in ("", "img"):
@@ -696,9 +696,20 @@ def crew_artifact_finder(maker: async_sessionmaker[AsyncSession]) -> CrewFinder:
                 if track is not None:
                     title = _first_line(track.prompt) or "Music track"
                     return ChatArtifact(f"music:{track.id}", "audio", title, "made")
+            if kind in ("", "genvideo", "video"):
+                video = await videos.get_in_crew(
+                    session, prefix, chat=reach.chat, granted=reach.videos
+                )
+                if video is not None:
+                    title = _first_line(video.title) or "Video"
+                    return ChatArtifact(f"genvideo:{video.id}", "video", title, "made")
         return None
 
     return find
+
+
+# The kinds a crew member's `find_artifacts` looks up by id ("" is a bare id).
+_CREW_FINDABLE = frozenset({"", "img", "music", "genvideo", "video"})
 
 
 def _within(label: Label, keys: set[str]) -> Label:
@@ -720,6 +731,10 @@ def _crew_reaches(a: ChatArtifact, reach: CrewReach) -> bool:
         return value in reach.images
     if kind == "music":
         return value in reach.music
+    if kind == "genvideo":
+        return value in reach.videos
+    if kind == "narr":
+        return value in reach.narration
     return kind == "att" and value in reach.attachments
 
 

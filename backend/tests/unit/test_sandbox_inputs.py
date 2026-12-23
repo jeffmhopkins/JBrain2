@@ -293,7 +293,7 @@ def _crew_fetch(images: _CrewImages) -> sandbox_inputs.ArtifactFetch:
         blobs=cast(Any, _Blobs()),
         images=cast(Any, images),
         music=cast(Any, _CrewMusic()),
-        videos=cast(Any, _ByPrefix()),
+        videos=cast(Any, _CrewVideos()),
         assets=cast(Any, _ByPrefix()),
         attachments=cast(Any, _Attachments()),
     )
@@ -353,10 +353,78 @@ async def test_a_crew_member_loads_its_crews_tracks_and_what_jerv_handed_it() ->
     assert got == [("music-22222222.mp3", b"ID3 song")]
 
 
-@pytest.mark.parametrize("ref", ["genvideo:33333333", "video:33333333", f"narr:{MANIFEST}"])
-async def test_a_crew_member_loads_no_video_or_narration(ref: str) -> None:
-    out = str(await _crew_fetch(_CrewImages())(_child(), ref, BIG))
-    assert "loads only pictures (img:), tracks (music:) and handed-over files (att:)" in out
+CREW_VID = uuid.UUID("cccccccc-0000-4000-8000-00000000000c")
+
+
+class _CrewVideos(_ByPrefix):
+    """`get_in_crew` for made videos: the crew's own, or one handed over."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            SimpleNamespace(id=VID, blob_sha256="vid", status="done"),
+            SimpleNamespace(id=CREW_VID, blob_sha256="vid", status="done"),
+            SimpleNamespace(id=RENDERING, blob_sha256=None, status="rendering"),
+        )
+
+    async def get_in_crew(
+        self, _s: object, ref: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> Any:
+        hit = next((r for r in self.rows if str(r.id).startswith(ref)), None)
+        mine = hit is not None and (hit.id == CREW_VID or hit.id in granted)
+        return hit if mine else None
+
+
+def _crew_fetch_all() -> sandbox_inputs.ArtifactFetch:
+    return sandbox_inputs.artifact_inputs(
+        maker=cast(Any, None),
+        blobs=cast(Any, _Blobs()),
+        images=cast(Any, _CrewImages()),
+        music=cast(Any, _CrewMusic()),
+        videos=cast(Any, _CrewVideos()),
+        assets=cast(
+            Any,
+            _ByPrefix(
+                SimpleNamespace(
+                    id=MANIFEST,
+                    agent_session_id=uuid.UUID(CHAT),
+                    manifest={"narration": [{"name": "n1.wav", "sha256": "n1"}]},
+                )
+            ),
+        ),
+        attachments=cast(Any, _Attachments()),
+    )
+
+
+async def test_a_crew_member_loads_its_crews_videos_and_what_jerv_handed_it() -> None:
+    """owner 2026-12-23: "Builders should be able to take all artifacts"."""
+    fetch = _crew_fetch_all()
+    assert await fetch(_child(), "genvideo:cccccccc", BIG) == [("video-cccccccc.mp4", b"mp4 bytes")]
+    assert "crew made or jerv handed over" in str(await fetch(_child(), f"genvideo:{VID}", BIG))
+    got = await fetch(_child({f"genvideo:{VID}"}), f"video:{VID}", BIG)
+    assert got == [(f"video-{str(VID)[:8]}.mp4", b"mp4 bytes")]
+    unready = await fetch(_child({f"genvideo:{RENDERING}"}), f"genvideo:{RENDERING}", BIG)
+    assert "has no finished file yet (rendering)" in str(unready)
+
+
+async def test_a_reviewer_loads_no_video_or_narration_however_the_turn_handed_them() -> None:
+    """The handover set is the turn's: a reviewer's view_images must not open a builder's
+    handed video or narration to its run_python."""
+    from dataclasses import replace
+
+    handed = _child({f"genvideo:{VID}", f"narr:{MANIFEST}"})
+    reviewer = replace(handed, agent_tools=frozenset({"view_images", "run_python"}))
+    fetch = _crew_fetch_all()
+    for ref in (f"video:{VID}", f"genvideo:{VID}", str(VID), "genvideo:cccccccc"):
+        out = str(await fetch(reviewer, ref, BIG))
+        assert out.startswith("artifacts:") and "mp4" not in out
+    assert "no tool that works with narr" in str(await fetch(reviewer, f"narr:{MANIFEST}", BIG))
+
+
+async def test_a_crew_member_loads_jervs_narration_only_by_hand_over() -> None:
+    fetch = _crew_fetch_all()
+    assert "crew made or jerv handed over" in str(await fetch(_child(), f"narr:{MANIFEST}", BIG))
+    got = await fetch(_child({f"narr:{MANIFEST}"}), f"narr:{MANIFEST}", BIG)
+    assert got == [("narr-55555555-n1.wav", b"RIFF n1")]
 
 
 async def test_a_crew_member_with_no_crew_link_loads_nothing() -> None:

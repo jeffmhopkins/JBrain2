@@ -858,3 +858,26 @@ async def test_load_crew_skips_an_unreadable_child_and_keeps_the_newest_24() -> 
 
     crew = await load_crew(_Sessions(), _ByIdTranscript({}), CTX, "chat")  # type: ignore[arg-type]
     assert [m.session_id for m in crew] == ids[:MAX_CREW_SESSIONS]
+
+
+def test_a_child_reaches_every_kind_jerv_handed_it_and_nothing_else() -> None:
+    """A builder takes every artifact a key names (owner 2026-12-23), so its shelf lists each
+    kind jerv handed it, and only those."""
+    import uuid
+
+    from jbrain.agent.artifact_labels import ChatArtifact, _crew_reaches
+    from jbrain.agent.chat_images import CrewReach
+
+    ids = {k: uuid.uuid4() for k in ("img", "att", "music", "genvideo", "narr")}
+    reach = CrewReach(
+        chat=uuid.uuid4(),
+        images=frozenset({ids["img"]}),
+        attachments=frozenset({ids["att"]}),
+        music=frozenset({ids["music"]}),
+        videos=frozenset({ids["genvideo"]}),
+        narration=frozenset({ids["narr"]}),
+    )
+    for kind, value in ids.items():
+        assert _crew_reaches(ChatArtifact(f"{kind}:{value}", "file", "t", "made"), reach)
+        assert not _crew_reaches(ChatArtifact(f"{kind}:{uuid.uuid4()}", "file", "t", "made"), reach)
+    assert not _crew_reaches(ChatArtifact("doc:Plan", "document", "Plan", "made"), reach)

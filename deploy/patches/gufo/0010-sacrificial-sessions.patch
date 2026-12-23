@@ -85,10 +85,10 @@ index 53f86458..c75602d5 100644
  
  | Log line | Meaning |
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index eb57135a..a694cf07 100644
+index a9456ae7..67db6ca2 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
-@@ -683,6 +683,11 @@ struct ChatRequest {
+@@ -694,6 +694,11 @@ struct ChatRequest {
    bool cache_prompt{true};
    bool cache_persist{true};
    bool cache_capture{true};
@@ -366,10 +366,10 @@ index dee73173..2f4ee82e 100644
    [[nodiscard]] bool shared_state() const noexcept;
    // Whether restores copy where decode work cannot hold them up, and so may
 diff --git a/src/serving/text/inference_backend.cpp b/src/serving/text/inference_backend.cpp
-index e79b980d..e2c6f934 100644
+index 947d4245..e9322f11 100644
 --- a/src/serving/text/inference_backend.cpp
 +++ b/src/serving/text/inference_backend.cpp
-@@ -613,7 +613,8 @@ struct InferenceBackend::Impl {
+@@ -635,7 +635,8 @@ struct InferenceBackend::Impl {
        InitialOutputState initial = InitialOutputState::kContent,
        bool cache_persist = true, bool chat_template = false,
        bool cache_capture = true, LoraSnapshot lora = {},
@@ -379,7 +379,7 @@ index e79b980d..e2c6f934 100644
      Result result;
      result.prompt_tokens = prompt_tokens.size();
      result.client_id = client_id.empty() ? "anonymous" : client_id;
-@@ -638,6 +639,7 @@ struct InferenceBackend::Impl {
+@@ -660,6 +661,7 @@ struct InferenceBackend::Impl {
                     .cache_prompt = cache_prompt,
                     .cache_persist = cache_persist,
                     .cache_capture = cache_capture,
@@ -387,7 +387,7 @@ index e79b980d..e2c6f934 100644
                     .cache_prefix_tokens = cache_prefix_tokens,
                     .shared_prefix_tokens = shared_prefix_tokens,
                     .stop_sequences = stop_sequences,
-@@ -1350,7 +1352,8 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
+@@ -1381,7 +1383,8 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
        std::move(prompt->context), request.cache_prompt,
        prompt->cache_prefix_tokens, request.stop_sequences, initial,
        request.cache_persist, true, request.cache_capture, std::move(selection),
@@ -397,7 +397,7 @@ index e79b980d..e2c6f934 100644
  }
  
  std::shared_ptr<InferenceBackend::GenerationRequest>
-@@ -1461,6 +1464,7 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
+@@ -1495,6 +1498,7 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
                            .cache_prompt = request.cache_prompt,
                            .cache_persist = request.cache_persist,
                            .cache_capture = request.cache_capture,
@@ -418,10 +418,10 @@ index 44842f87..2b9649b4 100644
    // Tokens of the shared instructions (the leading system turns) the
    // runner may checkpoint for other conversations (#1672).
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index f0c6d418..e39a9e3d 100644
+index a415532f..74c69eac 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
-@@ -1552,7 +1552,7 @@ struct TextGenerationScheduler::Impl {
+@@ -1563,7 +1563,7 @@ struct TextGenerationScheduler::Impl {
                  ? request->publication.checkpoint_id
                  : 0,
              request->cache_capture, request->lora,
@@ -430,7 +430,7 @@ index f0c6d418..e39a9e3d 100644
          // What the session did not claim returns to the budget.
          request->state_ticket.reset();
          // Each admission may restore or capture a checkpoint of its own.
-@@ -3134,6 +3134,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
+@@ -3150,6 +3150,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
    request->cache_prompt = metadata.cache_prompt;
    request->cache_persist = metadata.cache_persist;
    request->cache_capture = metadata.cache_capture;
@@ -453,10 +453,10 @@ index 6b82c8c7..564e0a63 100644
      /// Ends the prefix new prompts are expected to repeat
      /// (TextPreparedPrompt::shared_prefix_tokens), or 0.
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index 41dbe7e2..8eece76c 100644
+index 9756ce93..40f26459 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
-@@ -2137,7 +2137,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+@@ -2136,7 +2136,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
      std::size_t cache_prefix_tokens, bool stop_at_eos, bool persist,
      StateTicket* state, const RestoreCopyRunner& run_copies,
      std::uint64_t waited_checkpoint, bool capture, RequestLora lora,
@@ -465,7 +465,7 @@ index 41dbe7e2..8eece76c 100644
    sampling_config.Validate();
    if (prompt.empty()) {
      throw std::invalid_argument("text runner prompt must not be empty");
-@@ -2159,7 +2159,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+@@ -2158,7 +2158,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
          prompt, is_cancelled, context, reuse_prompt, cache_prefix_tokens,
          stop_at_eos, persist, state ? state->tokens : 0,
          state ? &state->reservation : nullptr, run_copies, waited_checkpoint,
@@ -475,7 +475,7 @@ index 41dbe7e2..8eece76c 100644
        return {};
      Request request(std::make_unique<Request::Impl>(
 diff --git a/src/serving/text/text_model_runner.hpp b/src/serving/text/text_model_runner.hpp
-index b83f335c..c91c6eb8 100644
+index 1447bfa5..ef87f30a 100644
 --- a/src/serving/text/text_model_runner.hpp
 +++ b/src/serving/text/text_model_runner.hpp
 @@ -235,6 +235,8 @@ public:

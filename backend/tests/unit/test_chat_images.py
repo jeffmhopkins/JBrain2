@@ -155,12 +155,15 @@ def test_jerv_reaches_the_whole_library_and_a_child_only_its_crews() -> None:
     # A blocking fan's child has no crew link, so it reaches nothing by id.
     assert crew_reach(_reach_ctx(1, None)) == CrewReach(chat=None)  # type: ignore[arg-type]
     song = "0d0d0d0d-0000-4000-8000-00000000000d"
-    granted = {f"img:{_IMG}", f"att:{_ATT}", f"music:{song}"}
+    video, narr = "0e0e0e0e-0000-4000-8000-00000000000e", "0f0f0f0f-0000-4000-8000-00000000000f"
+    granted = {f"img:{_IMG}", f"att:{_ATT}", f"music:{song}", f"genvideo:{video}", f"narr:{narr}"}
     assert crew_reach(_reach_ctx(1, _CHAT, granted)) == CrewReach(  # type: ignore[arg-type]
         chat=uuid.UUID(_CHAT),
         images=frozenset({uuid.UUID(_IMG)}),
         attachments=frozenset({uuid.UUID(_ATT)}),
         music=frozenset({uuid.UUID(song)}),
+        videos=frozenset({uuid.UUID(video)}),
+        narration=frozenset({uuid.UUID(narr)}),
     )
 
 
@@ -171,7 +174,10 @@ def test_jerv_reaches_the_whole_library_and_a_child_only_its_crews() -> None:
         (f" ATT:{_ATT.upper()} ", f"att:{_ATT}"),
         (f"img:{_IMG[:8]}", None),
         (f"MUSIC:{_IMG} ", f"music:{_IMG}"),
-        (f"genvideo:{_IMG}", None),
+        # A builder takes every artifact a key names (owner 2026-12-23).
+        (f"genvideo:{_IMG}", f"genvideo:{_IMG}"),
+        (f"narr:{_IMG}", f"narr:{_IMG}"),
+        (f"doc:{_IMG}", None),
         (_IMG, None),
         (3, None),
     ],
