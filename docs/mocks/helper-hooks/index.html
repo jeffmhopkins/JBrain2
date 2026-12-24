@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Helper box options</title>
+<meta name="claude:search" content="An interactive phone mock-up of a chat app's helper agents display, with four design options in a light hook-and-thread style to switch between. Change how many helpers there are and whether they are working, done or failed, and tap a helper or the desk file. Dark app-style design review prototype.">
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--s2:#1e2024;--border:#26282c;--text:#e6e7e9;--t2:#9a9da3;--t3:#5c5f66;--steel:#7fa7c9;--steel-t:rgba(127,167,201,.13);--green:#8fbc9a;--green-t:rgba(143,188,154,.13);--violet:#a493c9;--violet-t:rgba(164,147,201,.16);--amber:#c9a36a;--amber-t:rgba(201,163,106,.13);--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:var(--text);font:15px/1.45 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.wrap{max-width:460px;margin:0 auto;padding:14px 12px 30px}
+h1{font-size:22px;line-height:1.1;margin:4px 2px 4px}
+.lede{color:var(--t2);font-size:13.5px;margin:0 2px 12px}
+.picks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:3px;position:sticky;top:6px;z-index:5}
+.picks button{min-height:44px;border-radius:9px;font-weight:600;color:var(--t2);font-size:15px}
+.picks button[aria-pressed=true]{background:var(--s2);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+.opt{margin:12px 2px 4px}.opt b{font-size:16px}.opt p{margin:3px 0 0;color:var(--t2);font-size:13px}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;margin:10px 2px 12px}
+.ctl button{min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:12.5px;color:var(--t2)}
+.ctl button[aria-pressed=true]{color:var(--text);border-color:var(--steel);background:var(--steel-t)}
+.phone{background:var(--bg);border:1px solid #222;border-radius:24px;overflow:hidden;position:relative;min-height:620px;display:flex;flex-direction:column}
+.top{padding:14px 16px 10px;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--border)}
+.top b{font-size:18px}.vit{font-size:11px;color:var(--steel);text-align:right}.vit span{color:var(--t3)}
+.body{flex:1;padding:10px 12px;display:flex;flex-direction:column;gap:9px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:10px}
+.hsm{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:0 12px;min-height:44px;font-size:13.5px;background:var(--s2)}
+.hsm .tx{flex:1}.hsm .j{color:var(--steel);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--steel)}
+.tk{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--t2);margin:8px 0 6px}
+.tk .p{border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 9px}
+.trace{background:#1b1c22;border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:11px;color:var(--t2);line-height:1.5}
+.lane{border:1px solid var(--border);border-radius:10px;padding:8px 9px;background:var(--s2);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+.lane h4{margin:0;font-size:13px;display:flex;gap:6px;align-items:center;font-weight:600}
+.g{display:inline-flex;gap:2px}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel);animation:b 1s infinite}.g i:nth-child(2){animation-delay:.15s}.g i:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.g i{animation:none}}
+.tag{align-self:flex-start;font-size:10px;font-weight:700;color:var(--violet);background:var(--violet-t);border-radius:4px;padding:0 4px;letter-spacing:.04em}
+.lane .ln{color:var(--t2);line-height:1.35}
+.bar{height:3px;background:var(--surface);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:14%;background:var(--steel)}
+.status{font-size:12px;color:var(--t2);padding:2px 4px;display:flex;align-items:center;gap:7px}.status b{color:var(--steel);font-weight:500}
+.composer{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:#141518;font-size:13px;color:var(--t3)}
+.composer .tabs{display:flex;border-bottom:1px solid var(--border)}.composer .tabs div{flex:1;text-align:center;padding:9px;color:var(--t2)}
+.composer .tabs .on{background:#2a2419;color:var(--text)}.composer .in{padding:12px 14px 16px}
+.ft{flex:none;width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;font-weight:700}
+.ft.html{background:var(--amber-t);color:var(--amber)}.ft.md{background:var(--steel-t);color:var(--steel)}.ft.csv{background:var(--green-t);color:var(--green)}
+.m3{color:var(--t3)}.who{color:var(--steel)}
+/* A */
+.att{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:54px;border:1px solid var(--border);border-radius:12px;background:var(--s2);width:100%;text-align:left}
+.att .t{flex:1;display:flex;flex-direction:column;gap:2px}
+.att .t b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att .t small{font-size:11.5px;color:var(--t3)}
+.pill{flex:none;font-size:12px;color:var(--t2);border:1px solid var(--border);border-radius:999px;padding:0 12px;min-height:36px}
+.rowA{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;background:var(--s2);padding-right:8px}
+.rowA .att{border:0;background:none}
+/* B */
+.stack{position:relative;margin-top:12px}
+.stack .sh{position:absolute;left:10px;right:10px;top:-7px;height:24px;border:1px solid #33363b;border-radius:12px;background:#1b1d21}
+.stack .sh2{left:22px;right:22px;top:-13px;background:#18191c}
+.stack .att{position:relative}
+.cnt{position:absolute;right:-4px;top:-14px;background:var(--steel);color:#0e0f11;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;z-index:2}
+/* C */
+.cap3{display:flex;align-items:center;gap:7px;min-height:44px;font-size:12.5px;color:var(--t2);padding:0 4px}
+.lnk{color:var(--text);text-decoration:underline;text-decoration-color:var(--t3);text-underline-offset:3px;min-height:44px;padding:0 2px}
+.cap3 .lnk{font-family:var(--mono);font-size:12px}
+.more{margin-left:auto;color:var(--steel);min-height:44px;padding:0 6px}
+/* D */
+.sh-h{display:flex;justify-content:space-between;margin:2px 2px 5px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+.sh-h span{font-weight:500;letter-spacing:0;text-transform:none}
+.strip{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:none}
+.tile{flex:none;width:128px;scroll-snap-align:start;border:1px solid var(--border);border-radius:10px;background:var(--s2);padding:8px;display:flex;flex-direction:column;gap:5px;position:relative;text-align:left}
+.tile b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile small{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .ft{width:28px;height:28px;font-size:9px}
+.tile.new{border-color:rgba(127,167,201,.5)}.tile.new:after{content:"";position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--steel)}
+/* E */
+.hook{display:flex;align-items:flex-start;gap:8px;margin:-9px 0 0 16px;font-size:13px;color:var(--t2)}
+.hook .crv{flex:none;width:12px;height:22px;border-left:1.5px solid var(--t3);border-bottom:1.5px solid var(--t3);border-bottom-left-radius:10px}
+.hook .w{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding-top:6px}
+.hook .lnk{min-height:32px}
+.hook .more{padding-top:0;min-height:36px;margin-top:2px}
+.flash{animation:fl 1.2s ease}
+@keyframes fl{0%{background:var(--steel-t)}100%{background:transparent}}
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(14,15,17,.6);display:none;align-items:flex-end;z-index:9}
+.scrim.on{display:flex}
+.sheet{width:100%;background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:8px 14px 18px;max-height:78%;overflow:auto}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--t3);margin:0 auto 10px}
+.sheet h3{margin:0 0 2px;font-size:16px}.sheet .sum{font-size:12px;color:var(--t3);margin-bottom:10px}
+.sheet .fr{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;border-top:1px solid var(--border);text-align:left;padding:4px 0}
+.sheet .fr .fx{flex:1;display:flex;flex-direction:column}.sheet .fr b{font-family:var(--mono);font-size:12.5px;font-weight:500}.sheet .fr small{font-size:11.5px;color:var(--t3)}
+.sheet pre{background:#1b1c22;border-radius:10px;padding:10px;font:11.5px/1.5 var(--mono);color:var(--t2);overflow-x:auto;margin:8px 0}
+.sheet .back{color:var(--steel);min-height:40px;padding:0}
+.close{float:right;color:var(--t2);min-height:36px;padding:0 4px}
+.note{font-size:12px;color:var(--t3);margin:12px 4px 0}
+
+.picks{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hk{display:flex;gap:8px;align-items:flex-start;margin-left:16px;width:calc(100% - 16px);text-align:left;font-size:13px;color:var(--t2)}
+.hk .crv{flex:none;width:12px;height:22px;border-left:1.5px solid var(--t3);border-bottom:1.5px solid var(--t3);border-bottom-left-radius:10px}
+.hk .w{flex:1;padding-top:7px;display:flex;flex-direction:column;gap:2px;min-height:40px}
+.nm{color:var(--text);font-weight:600}
+.role{font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--violet);margin-left:6px}
+.role.b{color:var(--amber)}
+.line1{width:100%;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
+.ltx{color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ltx.two{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:12px}
+.ul{height:3px;border-radius:2px;background:var(--s2);overflow:hidden;width:90px;margin-top:3px}.ul i{display:block;height:100%;background:var(--steel)}
+.ok{color:var(--green)}.bad{color:#cf8a8f}
+.st{font-size:11.5px;color:var(--t3);margin-left:auto;flex:none}
+.st.run{color:var(--steel)}
+/* stacked hooks: each after the first continues the rail */
+.rail{position:relative;margin-left:16px}
+.rail .br{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;font-size:13px;position:relative;min-height:44px;padding-left:20px}
+.rail .br:before{content:"";position:absolute;left:0;top:-10px;bottom:0;border-left:1.5px solid var(--t3)}
+
+.rail .br:last-child:before{bottom:auto;height:27px;border-bottom:1.5px solid var(--t3);border-bottom-left-radius:10px;width:12px}
+.rail .br .tw{position:absolute;left:0;top:16px;width:12px;height:0;border-top:1.5px solid var(--t3)}
+.rail .br:last-child .tw{display:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding-top:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;border:1px solid var(--border);border-radius:999px;padding:0 11px;font-size:12.5px;background:var(--s2);color:var(--text)}
+.chip[aria-pressed=true]{border-color:var(--steel)}
+.chip.done{border-color:rgba(143,188,154,.4)}.chip.failed{border-color:rgba(207,138,143,.4)}
+.peek{font-size:12px;color:var(--t2);margin:6px 0 0;line-height:1.4}.peek .lnk{min-height:0;padding:6px 2px}
+.ring{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;margin-top:3px}
+.ring span{width:20px;height:20px;border-radius:50%;background:var(--bg);display:grid;place-items:center}
+.toast{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);background:var(--s2);border:1px solid var(--border);border-radius:999px;padding:8px 14px;font-size:12.5px;display:none;z-index:8;white-space:nowrap}
+.toast.on{display:block}
+.turn{margin-bottom:-2px}
+</style></head><body>
+<div class="wrap">
+<h1>Helper box, four options</h1>
+<p class="lede">Each one drops the boxed lanes for the hook style from desk option E, which closes each design. Tap a letter to switch. Tap a helper to open its chat.</p>
+<div class="picks" id="picks"></div>
+<div class="opt" id="opt"></div>
+<div class="ctl" id="ctl"></div>
+<div class="phone" id="phone">
+ <div class="top"><b>News</b><div class="vit">59 t/s<br><span>98 %</span></div></div>
+ <div class="body">
+  <div class="card turn"><div class="hsm"><span class="dot"></span><span class="tx" id="head">1 helper working</span><span class="j">Live below ↓</span></div>
+  <div class="tk"><span class="p">Thinking…</span>Working · 68 steps</div>
+  <div class="trace">All scenes are rendering beautifully. Waiting on reviewer and draft rendering:<br>· Reading the helpers' results</div></div>
+  <div id="crew"></div>
+  <div class="status"><span class="dot" style="width:5px;height:5px;background:var(--t3)"></span>Using <b>wait_subagents</b>… 16m 10s</div>
+ </div>
+ <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+ <div class="toast" id="toast"></div>
+</div>
+<p class="note">Sample helpers and text, for the mock-up only.</p>
+</div>
+<script>
+{
+const OPTS={
+ A:["Hook lines","Every helper gets its own hook line, like the desk: name, role, the newest thing it's doing on one line, and a short progress underline. The desk is the last hook."],
+ B:["One rail","A single thread runs down from jerv's card and branches off to each helper, ending in the desk. Each branch has two lines: who and how it's doing, then its newest line."],
+ C:["Hook and chips","One hook holds every helper as a small chip. Tap a chip to peek at its newest line right there, tap again to open its chat. Smallest when there are many."],
+ D:["Progress rings","Hook lines where a ring around a status mark shows how far each helper is, with its newest work in two muted lines beside it. The most at-a-glance progress."]
+};
+const CREW=[
+ {id:"a",n:"page review",role:"helper",line:"Let me re-read: LINES has S3L1..S3L6, then S4L1 at 190.48",p:14},
+ {id:"b",n:"fact check",role:"helper",line:"Checked all 9 claims against the sources, 2 need a softer wording",p:60},
+ {id:"c",n:"scene builder",role:"builder",line:"Editing desk/video.html, the solar comparison scene",p:38}
+];
+let st={opt:"A",n:2,mode:"run",peek:null};
+try{const s=JSON.parse(localStorage.getItem("helperopt")||"{}");if(OPTS[s.opt])st.opt=s.opt}catch(e){}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+function crew(){
+ return CREW.slice(0,st.n).map((c,i)=>{
+  let s="running";
+  if(st.mode==="mixed"&&i===1)s="done";
+  if(st.mode==="mixed"&&i===2)s="failed";
+  if(st.mode==="done")s="done";
+  const line=s==="done"?(i===0?"Found two timing overlaps and a missing photo credit":"All claims checked, notes on the desk"):s==="failed"?"Stopped: the page wouldn't load in the preview":c.line;
+  return {...c,s,line,p:s==="running"?c.p:100};
+ });
+}
+const mark=c=>c.s==="done"?'<span class="ok">✓</span>':c.s==="failed"?'<span class="bad">✕</span>':'<span class="g"><i></i><i></i><i></i></span>';
+const stw=c=>c.s==="done"?'<span class="st ok">done</span>':c.s==="failed"?'<span class="st bad">failed</span>':'<span class="st run">working</span>';
+const role=c=>`<span class="role${c.role==="builder"?" b":""}">${c.role.toUpperCase()}</span>`;
+const desk=`<div class="hk"><span class="crv"></span><span class="w"><span class="line1"><span>jerv shared</span><button class="lnk" data-desk>video.html</button><span class="m3">· 1m</span><button class="more" data-desk>+2 ›</button></span></span></div>`;
+function draw(){
+ const k=crew(),o=st.opt;
+ if(o==="A")return k.map(c=>`<button class="hk" data-open="${c.id}"><span class="crv"></span><span class="w"><span class="line1">${mark(c)}<span class="nm">${esc(c.n)}</span>${role(c)}${stw(c)}</span><span class="ltx">${esc(c.line)}</span>${c.s==="running"?`<span class="ul"><i style="width:${c.p}%"></i></span>`:''}</span></button>`).join('')+desk;
+ if(o==="B")return `<div class="rail">${k.map(c=>`<button class="br" data-open="${c.id}"><span class="tw"></span><span class="w"><span class="line1">${mark(c)}<span class="nm">${esc(c.n)}</span>${role(c)}${stw(c)}</span><span class="ltx two">${esc(c.line)}</span></span></button>`).join('')}<div class="br"><span class="tw"></span><span class="w"><span class="line1"><span class="m3">jerv shared</span><button class="lnk" data-desk>video.html</button><span class="m3">· 1m</span><button class="more" data-desk>+2 ›</button></span></span></div></div>`;
+ if(o==="C"){const pk=k.find(c=>c.id===st.peek);return `<div class="hk"><span class="crv"></span><span class="w"><span class="chips">${k.map(c=>`<button class="chip ${c.s}" aria-pressed="${st.peek===c.id}" data-peek="${c.id}">${mark(c)}${esc(c.n)}</button>`).join('')}</span>${pk?`<p class="peek">${esc(pk.line)} <button class="lnk" data-open="${pk.id}">Open chat ›</button></p>`:''}</span></div>`+desk;}
+ return k.map(c=>{const col=c.s==="done"?"var(--green)":c.s==="failed"?"#cf8a8f":"var(--steel)";return `<button class="hk" data-open="${c.id}"><span class="crv"></span><span class="ring" style="background:conic-gradient(${col} ${c.p}%,var(--surface) 0)"><span>${c.s==="running"?'<span class="g" style="gap:1px"><i></i><i></i><i></i></span>':mark(c)}</span></span><span class="w" style="padding-top:4px"><span class="line1"><span class="nm">${esc(c.n)}</span>${role(c)}</span><span class="ltx two">${esc(c.line)}</span></span></button>`}).join('')+desk;
+}
+function render(){
+ $("picks").innerHTML=Object.keys(OPTS).map(k=>`<button aria-pressed="${k===st.opt}" data-pick="${k}">${k}</button>`).join('');
+ $("opt").innerHTML=`<b>${st.opt}. ${OPTS[st.opt][0]}</b><p>${OPTS[st.opt][1]}</p>`;
+ $("ctl").innerHTML=[1,2,3].map(n=>`<button aria-pressed="${st.n===n}" data-n="${n}">${n} helper${n>1?'s':''}</button>`).join('')+[["run","All working"],["mixed","Mixed"],["done","All done"]].map(([m,l])=>`<button aria-pressed="${st.mode===m}" data-mode="${m}">${l}</button>`).join('');
+ const k=crew(),w=k.filter(c=>c.s==="running").length;
+ $("head").textContent=w?`${k.length} helper${k.length>1?'s':''} working`:`${k.length} helper${k.length>1?'s':''} finished`;
+ $("crew").innerHTML=draw();
+}
+let tt=0;
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("on"),1400)}
+document.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if("desk" in d){toast("Opens the desk sheet");return}
+ if(d.open){const c=CREW.find(x=>x.id===d.open);toast(`Opens ${c.n}'s chat`);return}
+ if(d.pick){st.opt=d.pick;st.peek=null;try{localStorage.setItem("helperopt",JSON.stringify({opt:st.opt}))}catch(_){}}
+ else if(d.n){st.n=+d.n}
+ else if(d.mode){st.mode=d.mode}
+ else if(d.peek){st.peek=st.peek===d.peek?null:d.peek}
+ else return;
+ render();
+});
+render();
+}
+</script>
+</body></html>

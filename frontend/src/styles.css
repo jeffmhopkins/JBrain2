@@ -12913,79 +12913,6 @@ button.small {
 .fb-shell .fb-hl {
   margin-top: calc(8px * var(--font-scale));
 }
-/* The crew's desk row (BUILDER_AGENTS_PLAN B1; owner's pick B2 of docs/mocks/desk-display/):
-   one row under the lanes, the newest file and who saved it, then +N to the sheet. */
-.fb-shell .fb-hl-desk {
-  display: flex;
-  align-items: stretch;
-  margin-top: calc(6px * var(--font-scale));
-  border: 1px solid var(--border);
-  border-radius: calc(10px * var(--font-scale));
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.fb-shell .fb-hl-desk-new,
-.fb-shell .fb-hl-desk-all {
-  display: flex;
-  align-items: center;
-  /* The 44px tap floor never scales (DESIGN.md "Principles"). */
-  min-height: 44px;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--text);
-  cursor: pointer;
-}
-.fb-shell .fb-hl-desk-new {
-  flex: 1;
-  min-width: 0;
-  gap: calc(8px * var(--font-scale));
-  padding: 0 calc(10px * var(--font-scale));
-  text-align: left;
-}
-.fb-shell .fb-hl-desk-all {
-  flex: none;
-  padding: 0 calc(12px * var(--font-scale));
-  border-left: 1px solid var(--border);
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.fb-shell .fb-hl-desk-new:focus-visible,
-.fb-shell .fb-hl-desk-all:focus-visible {
-  outline: 2px solid var(--steel);
-  outline-offset: -2px;
-}
-.fb-shell .fb-hl-desk-lbl {
-  flex: none;
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-desk-ic {
-  flex: none;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-desk-nm {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fb-shell .fb-hl-desk-by {
-  flex: none;
-  max-width: 45%;
-  font-size: var(--fs-micro);
-  color: var(--steel-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .fb-shell .fb-hl-sr {
   position: absolute;
   width: 1px;
@@ -12993,35 +12920,51 @@ button.small {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+/* Helpers as hooks off jerv's card (owner 2026-12-24, pick A of docs/mocks/helper-hooks/,
+   after the desk's hook line, pick E of docs/mocks/desk-refresh/): no boxes, a curved stroke
+   per helper into a name line and its newest work, and each desk file hooked again under the
+   helper it belongs to. */
 .fb-shell .fb-hl-lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
-  gap: calc(6px * var(--font-scale));
+  display: flex;
+  flex-direction: column;
+}
+.fb-shell .fb-hl-hook {
+  flex: none;
+  width: calc(12px * var(--font-scale));
+  height: calc(20px * var(--font-scale));
+  border-left: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  border-bottom-left-radius: calc(10px * var(--font-scale));
 }
 .fb-shell .fb-hl-lane {
   display: flex;
-  flex-direction: column;
-  gap: calc(4px * var(--font-scale));
-  min-width: 0;
+  align-items: flex-start;
+  gap: calc(8px * var(--font-scale));
+  width: 100%;
   min-height: 44px;
-  padding: calc(7px * var(--font-scale));
-  border: 1px solid var(--border);
-  border-radius: calc(10px * var(--font-scale));
-  background: var(--surface-2);
+  padding: 0 0 calc(6px * var(--font-scale)) calc(16px * var(--font-scale));
+  border: 0;
+  background: none;
   text-align: left;
   font: inherit;
   color: var(--text);
   cursor: pointer;
 }
-.fb-shell .fb-hl-lane.done {
-  border-color: color-mix(in srgb, var(--green) 40%, var(--border));
-}
-.fb-shell .fb-hl-lane.failed {
-  border-color: color-mix(in srgb, var(--rose) 40%, var(--border));
-}
-.fb-shell .fb-hl-lane:focus-visible {
+.fb-shell .fb-hl-lane:focus-visible,
+.fb-shell .fb-hl-fl:focus-visible,
+.fb-shell .fb-hl-fl-more:focus-visible,
+.fb-shell .fb-hl-desk button:focus-visible {
   outline: 2px solid var(--steel);
   outline-offset: 2px;
+  border-radius: 6px;
+}
+.fb-shell .fb-hl-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+  padding-top: calc(8px * var(--font-scale));
 }
 .fb-shell .fb-hl-top {
   display: flex;
@@ -13037,19 +12980,27 @@ button.small {
   text-overflow: ellipsis;
 }
 .fb-shell .fb-hl-role {
-  align-self: flex-start;
+  flex: none;
   font-size: var(--fs-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  border-radius: 4px;
-  padding: 0 calc(4px * var(--font-scale));
   color: var(--violet-text);
-  background: var(--violet-tint);
 }
 .fb-shell .fb-hl-role.b {
   color: var(--warn-text);
-  background: var(--amber-tint);
+}
+.fb-shell .fb-hl-st {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+}
+.fb-shell .fb-hl-lane.done .fb-hl-st {
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-lane.failed .fb-hl-st {
+  color: var(--danger-text);
 }
 .fb-shell .fb-hl-file {
   font-family: var(--font-mono);
@@ -13063,18 +13014,18 @@ button.small {
   font-size: var(--fs-micro);
   color: var(--text-2);
   line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
+/* A short underline, not a full bar: how far into its step budget a working helper is. */
 .fb-shell .fb-hl-pr {
   display: block;
+  width: calc(90px * var(--font-scale));
   height: calc(3px * var(--font-scale));
-  margin-top: auto;
+  margin-top: calc(2px * var(--font-scale));
   border-radius: 2px;
-  background: var(--surface);
+  background: var(--surface-2);
   overflow: hidden;
 }
 .fb-shell .fb-hl-pr i {
@@ -13083,11 +13034,117 @@ button.small {
   background: var(--steel);
   transition: width 0.4s ease;
 }
-.fb-shell .fb-hl-lane.done .fb-hl-pr i {
-  background: var(--green);
+.fb-shell .fb-hl-lane.done .fb-hl-pr,
+.fb-shell .fb-hl-lane.failed .fb-hl-pr {
+  display: none;
 }
-.fb-shell .fb-hl-lane.failed .fb-hl-pr i {
-  background: var(--rose);
+/* A helper's desk files, hooked a step further in under it. */
+.fb-shell .fb-hl-files {
+  display: flex;
+  flex-direction: column;
+  padding-left: calc(36px * var(--font-scale));
+  margin-top: calc(-6px * var(--font-scale));
+}
+.fb-shell .fb-hl-fl,
+.fb-shell .fb-hl-fl-more {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(7px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-fl > :not(.fb-hl-hook) {
+  padding-top: calc(10px * var(--font-scale));
+}
+.fb-shell .fb-hl-fl-ic {
+  flex: none;
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-fl-nm {
+  min-width: 0;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .fb-hl-fl-by {
+  flex: none;
+  max-width: 50%;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-fl-more {
+  padding-left: calc(19px * var(--font-scale));
+  padding-top: calc(10px * var(--font-scale));
+  color: var(--steel-text);
+}
+/* jerv's own line after the crew: the desk files no helper has picked up yet. */
+.fb-shell .fb-hl-desk {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(6px * var(--font-scale));
+  padding-left: calc(16px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .fb-hl-desk .fb-hl-hook {
+  margin-right: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hl-desk-w,
+.fb-shell .fb-hl-desk-by {
+  flex: none;
+  padding-top: calc(10px * var(--font-scale));
+  white-space: nowrap;
+}
+.fb-shell .fb-hl-desk-by {
+  color: var(--text-3);
+}
+.fb-shell .fb-hl-desk-nm,
+.fb-shell .fb-hl-desk-all {
+  display: flex;
+  align-items: flex-start;
+  /* The 44px tap floor, both ways, never scales (DESIGN.md "Principles"). */
+  min-width: 44px;
+  min-height: 44px;
+  padding: calc(10px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.fb-shell .fb-hl-desk-nm {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+.fb-shell .fb-hl-desk-nm span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .fb-hl-desk-all {
+  flex: none;
+  justify-content: center;
+  margin-left: auto;
+  padding-right: calc(4px * var(--font-scale));
+  color: var(--steel-text);
 }
 .fb-shell .fb-hl-g {
   flex: none;

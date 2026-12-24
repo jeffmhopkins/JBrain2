@@ -5,10 +5,12 @@ import {
   HelperLanes,
   HelperStartMarker,
   PinnedHelperMarkers,
+  deskPlaces,
   isCrewFan,
   laneFile,
   laneLine,
   shortAgo,
+  stepFile,
 } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -165,43 +167,74 @@ describe("the crew's desk", () => {
     const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
     const kids = fan([child({ childId: "a" })]);
     const { rerender } = render(<HelperLanes fan={kids} running chatId="chat1" deskMoved={0} />);
-    await screen.findByRole("button", { name: "Desk, 1 file" });
+    await screen.findByRole("button", { name: /^brief\.md, shared by jerv, / });
     rerender(<HelperLanes fan={kids} running chatId="chat1" deskMoved={1} />);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
-  it("rows the newest desk file with who saved it, and +N for the rest", async () => {
+  it("hooks each file under the helper it belongs to, and the rest on jerv's line", async () => {
     vi.spyOn(api, "listPad").mockResolvedValue([
       desk("desk/brief.md", "jerv", "2026-12-21T05:00:00Z"),
       desk("desk/specs.csv", "helper:a", "2026-12-21T05:09:00Z"),
       desk("desk/old.md", "jerv", "2026-12-21T04:00:00Z"),
+      desk("desk/plan.md", "jerv", "2026-12-21T03:00:00Z"),
     ]);
     vi.spyOn(api, "padVersions").mockResolvedValue([desk("desk/specs.csv", "helper:a")]);
     const read = vi
       .spyOn(api, "readPad")
       .mockResolvedValue({ name: "desk/specs.csv", version: 1, content: "bike,torque\n" });
-    render(
-      <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
-    );
-    const row = await screen.findByRole("button", {
-      name: /^Desk: specs\.csv, by Specs, .+\. Read it$/,
+    const reader = child({
+      childId: "b",
+      label: "Proof",
+      liveTrace: [{ kind: "tool", name: "pad_read", arg: "pad:desk/plan.md", ok: true }],
     });
-    expect(row.textContent).toContain("Specs · ");
-    expect(screen.getByRole("button", { name: "Desk, 3 files" }).textContent).toBe("+2 ›");
-    // The newest opens straight in the sheet, which can still go back to the whole desk.
-    fireEvent.click(row);
+    const { container } = render(
+      <HelperLanes
+        fan={fan([child({ childId: "a", label: "Specs" }), reader])}
+        running
+        chatId="chat1"
+      />,
+    );
+    // A helper's own file sits under it, with no "from" since it is the helper's.
+    const own = await screen.findByRole("button", { name: /^specs\.csv, .+\. Read it$/ });
+    expect(own.getAttribute("aria-label")).not.toContain("from");
+    const items = container.querySelectorAll(".fb-hl-item");
+    expect(items[0]?.textContent).toContain("specs.csv");
+    // A file jerv shared shows under the helper that read it, saying where it came from.
+    expect(items[1]?.textContent).toContain("plan.md");
+    expect(screen.getByRole("button", { name: /^plan\.md, from jerv, / })).toBeInTheDocument();
+    // What nobody holds or read stays on jerv's line, newest first, the rest behind +N.
+    expect(
+      screen.getByRole("button", { name: /^brief\.md, shared by jerv, / }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "+1 more, desk of 4 files. Open the desk" }).textContent,
+    ).toBe("+1 ›");
+    fireEvent.click(own);
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
     );
     fireEvent.click(screen.getByRole("button", { name: "‹ Desk" }));
-    expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
+    expect(screen.getByText("4 of 16 files · 4.8 KB")).toBeInTheDocument();
   });
 
-  it("shows only a chevron to the sheet when one file is on the desk", async () => {
-    vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
-    render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
-    expect((await screen.findByRole("button", { name: "Desk, 1 file" })).textContent).toBe("›");
-    expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
+  it("shows two of a helper's files and points to the desk for the rest", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      desk("desk/a.md", "helper:a", "2026-12-21T05:03:00Z"),
+      desk("desk/b.md", "helper:a", "2026-12-21T05:02:00Z"),
+      desk("desk/c.md", "helper:a", "2026-12-21T05:01:00Z"),
+    ]);
+    render(<HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="c" />);
+    await screen.findByText("a.md");
+    expect(screen.getByText("b.md")).toBeInTheDocument();
+    expect(screen.queryByText("c.md")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "1 more of Specs's files. Open the desk" }));
+    expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
+    // Nothing is left for jerv's own line, which still opens the whole desk.
+    expect(screen.queryByText(/shared$/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const all = screen.getByRole("button", { name: "Desk, 3 files. Open the desk" });
+    expect(all.textContent).toBe("Desk · 3 ›");
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -209,6 +242,7 @@ describe("the crew's desk", () => {
       desk("notes.md", "jerv"),
       desk("desk/specs.csv", "helper:a"),
       desk("desk/brief.md", "jerv"),
+      desk("desk/more.md", "owner"),
     ]);
     vi.spyOn(api, "padVersions").mockResolvedValue([desk("desk/specs.csv", "helper:a")]);
     const read = vi
@@ -217,16 +251,57 @@ describe("the crew's desk", () => {
     render(
       <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Desk, 2 files" }));
-    expect(screen.getByText("2 of 16 files · 2.4 KB")).toBeInTheDocument();
-    expect(screen.getByText(/by Specs/)).toBeInTheDocument();
-    expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+1 more, desk of 3 files. Open the desk" }),
+    );
+    const sheet = within(screen.getByRole("dialog", { name: "Desk" }));
+    expect(sheet.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
+    expect(sheet.getByText(/by Specs/)).toBeInTheDocument();
+    expect(sheet.getByText(/shared by jerv/)).toBeInTheDocument();
     // jerv's own pad files never show on the desk.
     expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Desk" })).getByText("specs.csv"));
+    fireEvent.click(sheet.getByText("specs.csv"));
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
     );
+  });
+
+  it("names a file the owner shared as theirs", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/mine.md", "owner")]);
+    render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
+    expect(await screen.findByText("You shared")).toBeInTheDocument();
+  });
+
+  it("places files by owner, then by a helper's good reads, newest first", () => {
+    const kids = [
+      child({
+        childId: "r",
+        liveTrace: [
+          { kind: "tool", name: "pad_read", arg: "desk:plan.md", ok: true },
+          { kind: "tool", name: "pad_read", arg: "desk/plan.md", ok: true },
+          { kind: "tool", name: "pad_read", arg: "desk/bad.md", ok: false },
+        ],
+      }),
+      child({ childId: "b", persona: "builder" }),
+    ];
+    const files = [
+      desk("desk/plan.md", "jerv", "2026-12-21T05:00:00Z"),
+      desk("desk/bad.md", "jerv", "2026-12-21T05:00:00Z"),
+      desk("desk/page.html", "builder:b", "2026-12-21T05:01:00Z"),
+      desk("desk/notes.md", "reviewer:r", "2026-12-21T05:02:00Z"),
+      desk("desk/gone.md", "helper:x", "2026-12-21T05:00:00Z"),
+      desk("mine.md", "jerv"),
+    ];
+    const { byChild, loose } = deskPlaces(files, kids);
+    // Read twice under its old and new prefix, it still shows once.
+    expect(byChild.get("r")?.map((f) => f.name)).toEqual(["desk/notes.md", "desk/plan.md"]);
+    expect(byChild.get("b")?.map((f) => f.name)).toEqual(["desk/page.html"]);
+    // A failed read places nothing; an owner gone from the crew falls to jerv's line. Equal
+    // stamps order by name.
+    expect(loose.map((f) => f.name)).toEqual(["desk/bad.md", "desk/gone.md"]);
+    expect(files[0]?.name).toBe("desk/plan.md");
+    expect(stepFile("pad:desk/a.md")).toBe("desk/a.md");
+    expect(stepFile("notes.md")).toBe("");
   });
 
   it("ages a file in a few characters", () => {

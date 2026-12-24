@@ -73,7 +73,7 @@ export function savedBy(author: string | undefined, labels?: ReadonlyMap<string,
   if (!author || author === "jerv") return "shared by jerv";
   if (author === "owner") return "by you";
   const [kind, child] = author.split(":", 2);
-  if ((kind === "helper" || kind === "builder") && child) {
+  if ((kind === "helper" || kind === "builder" || kind === "reviewer") && child) {
     const label = labels?.get(child);
     return label ? `by ${label}` : `by a ${kind}`;
   }
