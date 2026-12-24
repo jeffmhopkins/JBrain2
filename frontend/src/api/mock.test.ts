@@ -862,7 +862,9 @@ describe("mock GrowBot", () => {
 
     const robots = (await (await call("/api/growbot/robots")).json()) as GrowbotRobot[];
     expect(robots.map((r) => r.name)).toContain("Pip");
-  });
+    // Four whole flashes, each polled a step at a time through the mock's real 120ms latency:
+    // about 5s of honest waiting, which is the default budget, so CI timed it out.
+  }, 15_000);
 
   it("rekeys and revokes a robot", async () => {
     const rekey = await flashTo({ mode: "rekey", target: "gb-91d0e4" });
