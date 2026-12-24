@@ -2,6 +2,7 @@
 them into jerv's next tool result, and the transcript keeping them on that step. The endpoint
 is tested with the other chat-run endpoints (test_agent_api.py). No model or database."""
 
+from jbrain.agent.attachment_content import MAX_IMAGES_PER_TURN
 from jbrain.agent.contracts import (
     OwnerNoteRead,
     OwnerNoteReadEvent,
@@ -10,6 +11,7 @@ from jbrain.agent.contracts import (
 )
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext
+from jbrain.agent.outside_text import steps_read_outside
 from jbrain.agent.owner_notes import (
     MAX_NOTES,
     NOTE_MAX,
@@ -324,3 +326,20 @@ async def test_a_notes_pictures_ride_the_next_result_and_its_files_reach_the_eve
     assert read.notes[0].files == [
         {"id": "a1", "filename": "shot.png", "media_type": "image/png", "size_bytes": 2}
     ]
+
+
+def test_a_turns_notes_share_one_turns_worth_of_pictures() -> None:
+    img = LlmImage(media_type="image/png", data="aGk=")
+    inbox = OwnerInbox(sees_images=True)
+    shot = (NoteFile("a1", "shot.png", "image/png", 2),)
+    first = inbox.put("a", files=shot, images=(img,) * (MAX_IMAGES_PER_TURN - 1))
+    second = inbox.put("b", files=shot, images=(img, img, img))
+    assert not isinstance(first, str) and not isinstance(second, str)
+    assert len(first.images) + len(second.images) == MAX_IMAGES_PER_TURN
+
+
+def test_a_step_whose_note_carried_files_read_outside_text() -> None:
+    plain = {"name": "calculate", "owner_notes": [{"id": "n", "text": "go"}]}
+    filed = {"name": "calculate", "owner_notes": [{"id": "n", "text": "", "files": [{"id": "a"}]}]}
+    assert not steps_read_outside([plain])
+    assert steps_read_outside([filed])

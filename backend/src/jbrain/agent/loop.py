@@ -2414,6 +2414,10 @@ class AgentLoop:
                     wait_images = note_images(taken)
                     if any(n.files for n in taken):
                         tool_ctx.outside_reads.append("attachments")
+                        # As a turn that starts with files does: a pad written from here on
+                        # is marked as following outside text.
+                        if tool_ctx.shared_pads is not None:
+                            await tool_ctx.shared_pads.mark()
                     await hear(taken)
                     seen_texts.extend(n.text for n in taken)
                     read_at = time.time()
@@ -2641,6 +2645,10 @@ class AgentLoop:
                         images[last] = (*images.get(last, ()), *pictures)
                     if any(n.files for n in taken):
                         tool_ctx.outside_reads.append("attachments")
+                        # As a turn that starts with files does: a pad written from here on
+                        # is marked as following outside text.
+                        if tool_ctx.shared_pads is not None:
+                            await tool_ctx.shared_pads.mark()
                     # Owner-supplied figures are a source for the number verifier.
                     seen_texts.extend(n.text for n in taken)
                     read_at = time.time()

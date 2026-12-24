@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from jbrain.agent.attachment_content import MAX_IMAGES_PER_TURN
 from jbrain.llm import LlmImage
 
 # A mid-turn word is a steer, not a new brief. Generous, so a pasted paragraph fits.
@@ -55,6 +56,8 @@ class OwnerInbox:
     closed: bool = False
     # Whether the turn's model sees pictures: a note's images ride its result only then.
     sees_images: bool = False
+    # Pictures still to come across all of the turn's notes: one turn's worth, as one send's.
+    image_room: int = MAX_IMAGES_PER_TURN
     # Called on each note queued: a long wait (`wait_subagents`) ends on it, so a note is read
     # at once instead of after the wait times out.
     on_put: Callable[[], None] | None = None
@@ -71,27 +74,36 @@ class OwnerInbox:
     ) -> OwnerNote | str:
         """Queue a note. Returns it, or why it was refused."""
         text = text.strip()
-        if self.closed:
-            return "the turn has ended"
-        if not text and not files:
-            return "empty message"
-        if len(text) > NOTE_MAX:
-            return f"too long (over {NOTE_MAX} characters)"
-        if self._count >= MAX_NOTES:
-            return f"this turn has had its {MAX_NOTES} messages"
+        refused = self.refuses(text, has_files=bool(files))
+        if refused is not None:
+            return refused
         self._count += 1
+        kept = images[: self.image_room] if self.sees_images else ()
+        self.image_room -= len(kept)
         note = OwnerNote(
             uuid.uuid4().hex,
             text,
             time.time(),
             files=files,
             attach_text=attach_text.strip(),
-            images=images if self.sees_images else (),
+            images=kept,
         )
         self._waiting.append(note)
         if self.on_put is not None:
             self.on_put()
         return note
+
+    def refuses(self, text: str, *, has_files: bool = False) -> str | None:
+        """Why a note would be refused, or None: asked before its files are read."""
+        if self.closed:
+            return "the turn has ended"
+        if not text.strip() and not has_files:
+            return "empty message"
+        if len(text.strip()) > NOTE_MAX:
+            return f"too long (over {NOTE_MAX} characters)"
+        if self._count >= MAX_NOTES:
+            return f"this turn has had its {MAX_NOTES} messages"
+        return None
 
     def take(self) -> list[OwnerNote]:
         """The notes jerv has not read yet, now marked read."""

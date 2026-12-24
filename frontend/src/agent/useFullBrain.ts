@@ -1282,6 +1282,8 @@ export function useFullBrain(
     if (busy || activeId === null) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant" || last.streaming) return;
+    // A note jerv read needs its files no more: only an unread one can come back to the box.
+    for (const n of last.notes ?? []) if (n.readAt !== undefined) noteFiles.current.delete(n.id);
     const [, unread] = takeUnreadNotes(messages, { local: true });
     if (unread.length === 0) return;
     const session = activeId;
@@ -2009,16 +2011,9 @@ export function useFullBrain(
       handBack();
       return true;
     }
-    if (sent === null) {
-      if (uploaded.length === 0) return false;
-      // Its files are on the box already: the turn just ended, so they go with the words as
-      // the next message rather than back to the box to be uploaded twice.
-      void send(text, { lateNote: true, uploaded }).then(
-        (started) => started || handBack(),
-        handBack,
-      );
-      return true;
-    }
+    // Refused (the turn just ended, or took its last message): the box keeps it, files and
+    // all, and sends it the moment the turn settles.
+    if (sent === null) return false;
     if (turnsRef.current.get(sessionId) !== turn) {
       // The turn settled before the answer came back, and another may have started: this
       // note was never read, so it goes on as its own message.

@@ -2781,6 +2781,10 @@ async def send_owner_note(
     inbox = getattr(live, "owner_notes", None) if live is not None else None
     if live is None or inbox is None or getattr(live, "done", True):
         raise HTTPException(status_code=409, detail="the turn has ended")
+    # Refused before any file is read: a stuck client past the cap pays no conversions.
+    refused = inbox.refuses(body.text, has_files=bool(body.attachment_ids))
+    if refused is not None:
+        raise HTTPException(status_code=409, detail=refused)
     files: tuple[NoteFile, ...] = ()
     attach_text = ""
     images: tuple[LlmImage, ...] = ()
