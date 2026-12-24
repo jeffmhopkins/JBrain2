@@ -6437,6 +6437,68 @@ EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += EAR_SHUT_PATCHES
 
+# A switch of lens on his person's ask is followed by a look through it (owner, 2026-12-24:
+# asked to use his rear camera and say what he saw, Dave said he was switching and went quiet).
+# The reply that carries `eye` was thought with the old lens's frames, and nothing thought
+# again once the new one opened. Now the first frame of the lens his own switch opened arms one
+# event beat, sent once that reply is done (in flight and spoken) as the walk's roll-ended beat
+# is, so its frames are the new lens's. A turn that went out after the lens opened saw through
+# it already, so the beat is dropped; so is a switch whose lens never opened within 15 s. The
+# beat carries no person's ask, so its own reply cannot switch again.
+EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function gbEyeTo(to,by){",
+        "var _gbEyeLook=null;\n"
+        "function gbEyeLookArm(to){ _gbEyeLook={to:to,t:Date.now()}; }\n"
+        "function gbEyeLookLand(){ var a=_gbEyeLook; if(!a) return; _gbEyeLook=null;"
+        " if(Date.now()-a.t>15000) return;"
+        " var ok=camFacing===a.to, c0=callsSinceBoot, t1=Date.now(),"
+        ' b=camFacing==="environment"?"back":"front", w=a.to==="environment"?"back":"front";\n'
+        "  var go=function(){ try{ if(callsSinceBoot!==c0||!camOn||paused) return;"
+        " if(inFlight||_speechBusy()){ if(Date.now()-t1<20000) setTimeout(go,250); return; }"
+        ' think(ok?"(your body, not your person:) your "+b+" camera is open now, the one your'
+        " person asked you to look through. This is your first look through it: look RIGHT NOW"
+        ' and tell them what you see. Leave eye out."'
+        ':"(your body, not your person:) your "+w+" camera would not open, so you are still'
+        ' looking through your "+b+" camera. Tell your person, and tell them what you see'
+        ' through this one. Leave eye out.","event",{beat:true});'
+        ' logEv("eye_look",{to:a.to,ok:ok?1:0,sent:callsSinceBoot!==c0?1:0}); }catch(e){} };\n'
+        "  setTimeout(go,800); }\n"
+        "function gbEyeTo(to,by){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        ' gbEyeTo(o.eye==="back"?"environment":"user","self");',
+        ' if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
+        ' gbEyeLookArm(o.eye==="back"?"environment":"user");',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(!prevL&&typeof _eyePickLand==="function") try{ _eyePickLand(sum/n); }catch(_ep){}',
+        'if(!prevL&&typeof _eyePickLand==="function") try{ _eyePickLand(sum/n); }catch(_ep){}'
+        " if(!prevL) try{ gbEyeLookLand(); }catch(_gl){}",
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        " the back of your head at the world. It stays until they ask again\",' +\n",
+        " the back of your head at the world. It stays until they ask again. You get a fresh"
+        " look through it right after the switch, so in this reply just say you are switching"
+        " and do not describe what you see yet\",' +\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2-read\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2-read-eyelook\"",
+        1,
+    ),
+]
+PATCHES += EYE_LOOK_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

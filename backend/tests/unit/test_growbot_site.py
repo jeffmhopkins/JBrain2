@@ -542,7 +542,7 @@ def test_the_creature_switches_cameras_for_its_person_or_the_owner() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
         'if(_hreqAtIssue&&!dreaming&&(o.eye==="front"||o.eye==="back"))'
-        ' gbEyeTo(o.eye==="back"?"environment":"user","self");'
+        ' if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
     ) in page
     start = page.index("function gbEyeTo(to,by){")
     code = page[start : page.index("function flipEye(target,his){", start)]
@@ -573,6 +573,68 @@ def test_the_creature_switches_cameras_for_its_person_or_the_owner() -> None:
     assert got["mid"] == "👁 eye: back"
     assert got["end"] == "👁 eye: front (screen side)"
     assert got["bad"] is False
+
+
+def _eye_look(script: str) -> dict:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("var _gbEyeLook=null;")
+    code = page[start : page.index("function gbEyeTo(to,by){", start)]
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = (
+        "var camFacing='user', camOn=true, paused=false, inFlight=false, busy=false,"
+        " callsSinceBoot=3, thinks=[], logs=[], timers=[], now=1000;"
+        "Date.now=function(){ return now; };"
+        "function setTimeout(f,ms){ timers.push([f,ms]); }"
+        "function run(ms){ now+=ms; var t=timers; timers=[]; t.forEach(function(x){ x[0](); }); }"
+        "function _speechBusy(){ return busy; }"
+        "function logEv(n,d){ logs.push([n,d]); }"
+        "function think(e,k,x){ thinks.push([e,k,x]); callsSinceBoot++; }\n"
+        + code
+        + script
+        + "console.log(JSON.stringify({thinks:thinks,logs:logs}));"
+    )
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_a_camera_switch_his_person_asked_for_is_followed_by_a_look() -> None:
+    """Dave said he was switching and went quiet: the new lens's first frame now sends one
+    event beat once his reply is done, and only that once."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert (
+        'if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
+        ' gbEyeLookArm(o.eye==="back"?"environment":"user");'
+    ) in page
+    assert "if(!prevL) try{ gbEyeLookLand(); }catch(_gl){}" in page
+    got = _eye_look(
+        "gbEyeLookArm('environment'); camFacing='environment'; inFlight=true;"
+        " gbEyeLookLand(); gbEyeLookLand(); run(800); busy=true; inFlight=false; run(250);"
+        " busy=false; run(250); run(250);"
+    )
+    assert len(got["thinks"]) == 1
+    event, kind, extra = got["thinks"][0]
+    assert "your back camera is open now" in event
+    assert "tell them what you see" in event
+    assert kind == "event"
+    assert extra == {"beat": True}
+    assert got["logs"] == [["eye_look", {"to": "environment", "ok": 1, "sent": 1}]]
+
+
+def test_a_failed_switch_is_said_and_a_newer_turn_or_a_late_lens_drops_the_look() -> None:
+    failed = _eye_look("gbEyeLookArm('environment'); gbEyeLookLand(); run(800);")
+    assert "your back camera would not open" in failed["thinks"][0][0]
+    assert "still looking through your front camera" in failed["thinks"][0][0]
+    newer = _eye_look(
+        "gbEyeLookArm('environment'); camFacing='environment'; gbEyeLookLand();"
+        " callsSinceBoot++; run(800);"
+    )
+    assert newer["thinks"] == []
+    late = _eye_look("gbEyeLookArm('environment'); now+=15001; gbEyeLookLand(); run(800);")
+    assert late["thinks"] == []
+    unarmed = _eye_look("gbEyeLookLand(); run(800);")
+    assert unarmed["thinks"] == []
 
 
 def test_mespeak_is_not_shipped_and_kokoro_is_the_only_engine() -> None:
@@ -1131,7 +1193,7 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
     ].replace("sys+=_gbLive;", "").replace(fixed, "")
     assert (
         '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
-        'tools2-quiet-since-travel-follow5-explore-short-look2-read"' in page
+        'tools2-quiet-since-travel-follow5-explore-short-look2-read-eyelook"' in page
     )
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.gbBoxLive = function (msgs, live)" in shim
