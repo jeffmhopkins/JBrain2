@@ -63,13 +63,34 @@ class WatchBridgeTest {
         bridge.handle(name, args) { heard += it }
 
     @Test
-    fun `finding a watch that still knows this phone pins its host`() {
+    fun `finding the pinned watch still knowing this phone skips pairing`() {
+        pins.host = "192.168.1.20"
         fake.wireless = Outcome.Ok("192.168.1.20")
         val answer = call("watch.find")
         assertTrue(answer.getBoolean("ok"))
         assertTrue(answer.getBoolean("paired"))
-        assertEquals("192.168.1.20", pins.host)
         assertEquals(1, fake.looked)
+    }
+
+    @Test
+    fun `a device that answers but was never paired is not taken for the watch`() {
+        fake.wireless = Outcome.Ok("192.168.1.66")
+        assertFalse(call("watch.find", JSONObject().put("address", "192.168.1.66:5555")).getBoolean("paired"))
+        assertNull(pins.host)
+        pins.host = "192.168.1.20"
+        assertFalse(call("watch.find", JSONObject().put("address", "192.168.1.66:5555")).getBoolean("paired"))
+        assertEquals("192.168.1.20", pins.host)
+    }
+
+    @Test
+    fun `a typed address reaches only the pinned watch`() {
+        pins.host = "192.168.1.20"
+        call("watch.handOver", JSONObject().put("qr", "jbrain:code").put("address", "192.168.1.66:5555"))
+        assertEquals(null to "192.168.1.20", fake.connectSaw)
+        call("watch.install", JSONObject().put("address", "192.168.1.20:5555"))
+        assertEquals(WatchLink.Endpoint("192.168.1.20", 5555) to "192.168.1.20", fake.connectSaw)
+        fake.at = null
+        assertEquals("WATCH_NOT_FOUND", call("watch.reach").getString("fix"))
     }
 
     @Test

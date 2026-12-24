@@ -67,6 +67,7 @@ describe("AddWatchSheet", () => {
         return { ok: true, selfUpdate: true };
       },
       "watch.handOver": { ok: true },
+      "watch.reach": { ok: true },
     });
     const joinedWatch = device({});
     const list = vi
@@ -142,15 +143,29 @@ describe("AddWatchSheet", () => {
     expect(calls).toEqual([]);
   });
 
+  it("asks the box for no code while the watch can't be reached", async () => {
+    const { bridge } = fakeBridge({ "watch.reach": { ok: false, fix: "WATCH_NOT_FOUND" } });
+    const show = vi.spyOn(api, "showPairingCode");
+    localStorage.setItem(
+      "jbrain.watchWalk",
+      JSON.stringify({ mode: "add", at: 4, done: false, watchId: "a1" }),
+    );
+    render(<AddWatchSheet bridge={bridge} update={false} onClose={() => {}} />);
+    await tap("Send the code");
+    expect(screen.getByText(/I can't find your watch/)).toBeInTheDocument();
+    expect(show).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem("jbrain.watchWalk") ?? "{}").watchId).toBe("a1");
+  });
+
   it("says a phone is waiting when the box won't make a code", async () => {
-    const { bridge, calls } = fakeBridge({});
+    const { bridge, calls } = fakeBridge({ "watch.reach": { ok: true } });
     vi.spyOn(api, "ownerDevices").mockResolvedValue([]);
     vi.spyOn(api, "showPairingCode").mockRejectedValue(new ApiError(409, "waiting"));
     localStorage.setItem("jbrain.watchWalk", JSON.stringify({ mode: "add", at: 4, done: false }));
     render(<AddWatchSheet bridge={bridge} update={false} onClose={() => {}} />);
     await tap("Send the code");
     expect(screen.getByText(/A phone was just added/)).toBeInTheDocument();
-    expect(calls).toEqual([]);
+    expect(calls.map((c) => c.name)).toEqual(["watch.reach"]);
   });
 
   it("updates a watch over wireless debugging, keeping its pairing", async () => {

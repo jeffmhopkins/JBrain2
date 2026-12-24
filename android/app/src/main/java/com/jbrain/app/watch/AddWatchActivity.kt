@@ -172,6 +172,8 @@ class AddWatchActivity : Activity() {
 
     private fun pair(asOf: Int) {
         val digits = code.text.toString()
+        // Left in the box to correct, as a wrong code is.
+        if (!WatchLink.validCode(digits)) return settle(asOf) { it.failed(Fix.BAD_CODE) }
         val typedPair = WatchLink.parse(pairAddress.text.toString())
         work.execute {
             settled(asOf, steps.pair(digits, typedPair)) { w, host -> w.paired(host) }

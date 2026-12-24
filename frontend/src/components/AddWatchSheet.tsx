@@ -119,6 +119,10 @@ export function AddWatchSheet({ bridge, update, onClose }: AddWatchSheetProps) {
   };
 
   async function join(asOf: number) {
+    // The watch first, as the native walk did: a code the box hands out for a watch that isn't
+    // there is wasted, and the walk would forget the watch it last joined for nothing.
+    const reached = await bridge.call("watch.reach", { address });
+    if (!reached.ok) return fail(asOf, reached);
     const before = await devices();
     if (before === null) return settle(asOf, (w) => failed(w, "BOX_UNREACHABLE"));
     let qr: string | null | undefined;
@@ -243,8 +247,8 @@ export function AddWatchSheet({ bridge, update, onClose }: AddWatchSheetProps) {
   if (walk.done) return <Done walk={walk} onPrimary={primary} onAgain={again} onClose={onClose} />;
 
   const v = shown(walk);
-  const showPairing =
-    s === "pair" && (walk.fix === "PAIRING_NOT_FOUND" || walk.fix === "PAIR_FAILED");
+  // The pairing address is the way on when the phone can't see Pair new device by itself.
+  const showPairing = s === "pair" && (walk.fix !== null || pairing !== "");
   const showAddress =
     (s === "wireless" || s === "install" || s === "join") &&
     (walk.fix === "WATCH_NOT_FOUND" || walk.fix === "NO_LOCAL_NETWORK" || address !== "");

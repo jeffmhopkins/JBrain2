@@ -84,4 +84,12 @@ class WatchLinkTest {
         assertEquals("pm clear com.jbrain.app", WatchLink.CLEAR)
         assertEquals("pm uninstall com.jbrain.watch", WatchLink.REMOVE_OLD)
     }
+
+    @Test
+    fun `tells a watch from another device by its characteristics`() {
+        assertTrue(WatchLink.isWatch("nosdcard,watch\n"))
+        assertFalse(WatchLink.isWatch("tablet"))
+        assertFalse(WatchLink.isWatch("smartwatchish"))
+        assertFalse(WatchLink.isWatch(""))
+    }
 }

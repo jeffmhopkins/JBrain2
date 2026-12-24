@@ -20,16 +20,20 @@ class WatchBridge(private val steps: WatchSteps, private val pins: Pins) {
      * install's way along. Blocking. */
     fun handle(call: String, args: JSONObject, progress: (JSONObject) -> Unit): JSONObject {
         steps.look()
-        // As the native walk takes it: an address that doesn't read is no address at all.
-        val typed = args.optString("address").takeIf { it.isNotBlank() }?.let(WatchLink::parse)
+        // An address that doesn't read is no address at all. One typed is only a port for the
+        // watch the pairing proved: anything that answers wireless debugging on the Wi-Fi can say
+        // yes to it, so the page never points the install or the code at another device by one.
+        val pinned = pins.host
+        val asked = args.optString("address").takeIf { it.isNotBlank() }?.let(WatchLink::parse)
+        val typed = asked?.takeIf { it.host == pinned }
         return when (call) {
-            "watch.find" -> when (val o = steps.wireless(typed, pins.host)) {
-                is Outcome.Ok -> {
-                    o.value?.let { pins.host = it }
-                    ok().put("paired", o.value != null)
-                }
+            // Finding may dial an address typed, to see the watch at all when mDNS can't.
+            "watch.find" -> when (val o = steps.wireless(asked, pinned)) {
+                // Not pinned here: a device that knows this phone is the watch only once a pairing said so.
+                is Outcome.Ok -> ok().put("paired", o.value != null && o.value == pinned)
                 is Outcome.Failed -> failed(o)
             }
+            "watch.reach" -> if (steps.connect(typed, pinned) != null) ok() else failed(steps.notFound(typed, pinned))
             "watch.pair" -> {
                 val pairing = args.optString("pairing").takeIf { it.isNotBlank() }?.let(WatchLink::parse)
                 when (val o = steps.pair(args.optString("code"), pairing)) {
@@ -41,7 +45,7 @@ class WatchBridge(private val steps: WatchSteps, private val pins: Pins) {
                 }
             }
             "watch.install" -> {
-                val at = steps.connect(typed, pins.host) ?: return failed(steps.notFound(typed, pins.host))
+                val at = steps.connect(typed, pinned) ?: return failed(steps.notFound(typed, pinned))
                 val outcome = steps.install(at, adding = args.optBoolean("adding", true)) { putting, percent ->
                     progress(JSONObject().put("putting", putting).put("percent", percent))
                 }
@@ -52,7 +56,7 @@ class WatchBridge(private val steps: WatchSteps, private val pins: Pins) {
             }
             "watch.handOver" -> {
                 val qr = args.optString("qr").takeIf { it.isNotBlank() && it.length <= MAX_QR } ?: return failed(AddWatch.Fix.NO_CODE)
-                val at = steps.connect(typed, pins.host) ?: return failed(steps.notFound(typed, pins.host))
+                val at = steps.connect(typed, pinned) ?: return failed(steps.notFound(typed, pinned))
                 when (val o = steps.handOver(at, qr)) {
                     is Outcome.Ok -> ok()
                     is Outcome.Failed -> failed(o)
@@ -74,6 +78,7 @@ class WatchBridge(private val steps: WatchSteps, private val pins: Pins) {
          * comes as `watch.v2`, beside this one. */
         const val CAPABILITY = "watch.v1"
         const val UNKNOWN = "UNKNOWN_CALL"
+        val CALLS = setOf("watch.find", "watch.reach", "watch.pair", "watch.install", "watch.handOver")
 
         /** As the box hands it out ([BoxAnswers.qrText]'s own bound). */
         private const val MAX_QR = 8 * 1024

@@ -178,6 +178,7 @@ class WatchWork(context: Context) : WatchSteps {
                 } catch (e: Exception) {
                     // A watch being added keeps nothing worth a refusal; one being updated keeps its pairing.
                     if (!WatchLink.otherSigner(e.message) || !adding) throw e
+                    if (!WatchLink.isWatch(watch.shell(WatchLink.ASK_KIND).output)) throw e
                     watch.uninstall(WatchLink.PACKAGE)
                     watch.install(apk)
                 }
@@ -204,6 +205,7 @@ class WatchWork(context: Context) : WatchSteps {
      * joins rather than keeping its old pairing, with the box's home address beside it. */
     override fun handOver(at: WatchLink.Endpoint, qr: String): Outcome<Unit> = try {
         Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+            if (!WatchLink.isWatch(watch.shell(WatchLink.ASK_KIND).output)) throw NotAWatch()
             watch.shell(WatchLink.CLEAR)
             // Clearing the app's data may take its ops with its permissions: the right to update
             // itself is given back, as the install gave it.
@@ -212,6 +214,9 @@ class WatchWork(context: Context) : WatchSteps {
         }
         trail.note("watch.code_handed_over")
         Outcome.Ok(Unit)
+    } catch (e: NotAWatch) {
+        trail.failed("watch.not_a_watch", e)
+        Outcome.Failed(Fix.WATCH_NOT_FOUND)
     } catch (e: WatchHandOver.Refused) {
         trail.failed("watch.handover_refused", e)
         Outcome.Failed(Fix.HANDOVER_REFUSED, e.message.orEmpty().take(80))
@@ -229,6 +234,10 @@ class WatchWork(context: Context) : WatchSteps {
     override fun look() {
         if (looking.isNotEmpty() || !hasLocalNetwork()) return
         stopped = false
+        // Wireless debugging takes new ports each time it is turned on: what an earlier look saw
+        // would be dialled at once instead of waiting for the watch's new announcement.
+        found.clear()
+        pairAt = null
         listOf(WatchLink.PAIRING_SERVICE, WatchLink.CONNECT_SERVICE).forEach { type ->
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onServiceFound(info: NsdServiceInfo) = queue(info, type)
@@ -265,12 +274,13 @@ class WatchWork(context: Context) : WatchSteps {
 
     private fun next() {
         val (info, type) = synchronized(toResolve) {
+            // Stopped, the line is dropped and freed, so the next look resolves again.
+            if (stopped) toResolve.clear()
             toResolve.removeFirstOrNull() ?: run {
                 resolving = false
                 return
             }
         }
-        if (stopped) return
         resolve(info, type)
     }
 
@@ -295,6 +305,8 @@ class WatchWork(context: Context) : WatchSteps {
             }
         })
     }
+
+    private class NotAWatch : Exception("not a watch")
 
     companion object {
         private const val FIND_MS = 10_000L

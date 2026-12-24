@@ -38,7 +38,8 @@ class NativeBridge(private val web: WebView, context: Context) {
     fun install() {
         val origins = setOf(OWNER_ORIGIN)
         WebViewCompat.addWebMessageListener(web, NAME, origins) { _, message, origin, mainFrame, reply ->
-            if (mainFrame && isBox(origin)) receive(message.data ?: return@addWebMessageListener, reply)
+            val data = message.data ?: return@addWebMessageListener
+            if (mainFrame && isBox(origin) && data.length <= MAX_MESSAGE) receive(data, reply)
         }
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, origins)
     }
@@ -63,16 +64,16 @@ class NativeBridge(private val web: WebView, context: Context) {
             return
         }
         val id = o.optInt("id", -1).takeIf { it >= 0 } ?: return
-        val call = o.optString("call")
+        val call = o.optString("call").takeIf { it in WatchBridge.CALLS }
         val args = o.optJSONObject("args") ?: JSONObject()
         val asOf = page
-        if (call.startsWith("watch.")) askForNearby()
+        if (call != null) askForNearby(asOf)
         work.execute {
+            // A page that has gone has its waiting calls dropped, not only their answers.
+            if (asOf != page) return@execute
             val answer = runCatching {
-                when {
-                    call.startsWith("watch.") -> watch.handle(call, args) { tell(asOf, reply, JSONObject().put("id", id).put("progress", it)) }
-                    else -> JSONObject().put("ok", false).put("fix", WatchBridge.UNKNOWN)
-                }
+                if (call == null) JSONObject().put("ok", false).put("fix", WatchBridge.UNKNOWN)
+                else watch.handle(call, args) { tell(asOf, reply, JSONObject().put("id", id).put("progress", it)) }
             }.getOrElse {
                 Trail.of(context).failed("bridge.failed", it, "call" to call)
                 JSONObject().put("ok", false).put("fix", "FAILED")
@@ -86,9 +87,13 @@ class NativeBridge(private val web: WebView, context: Context) {
         if (asOf == page) reply.postMessage(o.toString())
     }
 
-    /** API 37 finds nothing on the Wi-Fi without it; the next call looks once it is given. */
-    private fun askForNearby() {
-        if (Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return
+    @Volatile private var askedOn = -1
+
+    /** API 37 finds nothing on the Wi-Fi without it; the next call looks once it is given. Asked
+     * once a page, so a page can't keep Android's question up. */
+    private fun askForNearby(asOf: Int) {
+        if (Build.VERSION.SDK_INT < 37 || askedOn == asOf || context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return
+        askedOn = asOf
         main.post { (web.context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), NEARBY) }
     }
 
@@ -109,6 +114,8 @@ class NativeBridge(private val web: WebView, context: Context) {
         const val VERSION = 1
         private const val NAME = "jbrainNative"
         private const val NEARBY = 37
+        /** The largest call is a pairing code's contents, 8 KiB at most. */
+        private const val MAX_MESSAGE = 16 * 1024
         private const val HOST = "host"
         private val HOST_FORM = Regex("[0-9A-Za-z.:%-]{1,253}")
 
