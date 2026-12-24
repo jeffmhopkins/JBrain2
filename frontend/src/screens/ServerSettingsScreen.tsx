@@ -3,7 +3,7 @@
 // categories that open in place, sorted into running the box, the assistant, and who can reach
 // it. What a single phone keeps for itself is Device settings.
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SharedPadsSheet } from "../agent/SharedPads";
 import { RETENTION_DAYS, type RetentionAction } from "../agent/types";
 import type {
@@ -27,11 +27,12 @@ import {
   SettingsCategory,
   SettingsSection,
   SettingsSub,
+  useOnClosed,
   useOpenOne,
 } from "../components/SettingsList";
 import { isLiveToken } from "../debugAccess";
 import { publicOrigin } from "../publicOrigin";
-import { DebugAccessLine } from "./DebugAccessLine";
+import { DEBUG_WARNING, DebugAccessLine } from "./DebugAccessLine";
 import { ExternalLlmLine } from "./ExternalLlmLine";
 import { NetworkLines, shareHost, useNetwork } from "./NetworkSettings";
 import { VoiceLines, WALL_WARNING, useVoiceSettings, voiceSummary } from "./VoiceSettings";
@@ -77,6 +78,13 @@ function retentionKey(days: number | null): string {
 
 function retentionLabel(days: number | null): string {
   return days === null ? "Forever" : days === 365 ? "1 year" : `${days} days`;
+}
+
+/** What Gmail's Connect flow came back with (`/settings?gmail=connected|error`), if anything. */
+export function gmailOutcome(search: string): string | null {
+  const outcome = new URLSearchParams(search).get("gmail");
+  if (!outcome) return null;
+  return outcome === "connected" ? "Gmail connected." : "Couldn't connect to Gmail — try again.";
 }
 
 const IMAGE_LABEL: Record<ImageAnalysisMode, string> = {
@@ -151,7 +159,8 @@ export function ServerSettingsScreen({
   // The archivist's Gmail connection. Status is booleans only (secrets never leave the box);
   // the inputs are write-only, and an empty one leaves its value unchanged.
   const [gmail, setGmail] = useState<GmailSettings | null>(null);
-  const [gmailNotice, setGmailNotice] = useState<string | null>(null);
+  // Read on the first render, so Connections can open on the Gmail line that shows it.
+  const [gmailNotice] = useState(() => gmailOutcome(window.location.search));
   useEffect(() => {
     let stale = false;
     api
@@ -160,19 +169,12 @@ export function ServerSettingsScreen({
         if (!stale) setGmail(s);
       })
       .catch(() => {});
-    // The in-app Connect flow bounces back to /settings?gmail=connected|error, which opens this
-    // screen on Connections; show the outcome, then strip the query so a reload doesn't repeat it.
-    const outcome = new URLSearchParams(window.location.search).get("gmail");
-    if (outcome) {
-      setGmailNotice(
-        outcome === "connected" ? "Gmail connected." : "Couldn't connect to Gmail — try again.",
-      );
-      window.history.replaceState(null, "", window.location.pathname);
-    }
+    // Strip the outcome off the address so a reload doesn't repeat it.
+    if (gmailNotice) window.history.replaceState(null, "", window.location.pathname);
     return () => {
       stale = true;
     };
-  }, []);
+  }, [gmailNotice]);
 
   // The read-only appointments ICS feed: a revocable subscribe URL. Absent token = off.
   const [feed, setFeed] = useState<FeedConfig | null>(null);
@@ -191,24 +193,33 @@ export function ServerSettingsScreen({
     };
   }, []);
 
-  // Only the count, for the closed Access row; the line reads its own list when opened.
+  // Only the count, for the closed Access row; the line reads its own list when opened, and
+  // folding the category reads the count again, so a key minted or revoked inside shows.
   const [liveKeys, setLiveKeys] = useState<number | null>(null);
-  useEffect(() => {
-    let stale = false;
+  const keysRead = useRef(0);
+  const readLiveKeys = useCallback(() => {
+    const seq = ++keysRead.current;
     api
       .debugTokens()
       .then((tokens) => {
         const now = Date.now();
         const list = Array.isArray(tokens) ? tokens : [];
-        if (!stale) setLiveKeys(list.filter((t) => isLiveToken(t, now) && !t.suspended_at).length);
+        if (seq === keysRead.current)
+          setLiveKeys(list.filter((t) => isLiveToken(t, now) && !t.suspended_at).length);
       })
       .catch(() => {
-        if (!stale) setLiveKeys(0);
+        if (seq === keysRead.current) setLiveKeys(0);
       });
-    return () => {
-      stale = true;
-    };
   }, []);
+  useEffect(() => {
+    readLiveKeys();
+    return () => {
+      keysRead.current++;
+    };
+  }, [readLiveKeys]);
+  useOnClosed(open, (id) => {
+    if (id === "access") readLiveKeys();
+  });
 
   function pickImageMode(mode: ImageAnalysisMode) {
     setImageMode(mode);
@@ -321,7 +332,7 @@ export function ServerSettingsScreen({
         <SettingsCategory
           title="Voice & wall display"
           value={voiceSummary(voice)}
-          warnings={[voice.wall !== null && voice.wall !== "off" && WALL_WARNING]}
+          warnings={[voice.stream === true && WALL_WARNING]}
           open={open === "voice"}
           onToggle={() => toggle("voice")}
         >
@@ -447,6 +458,7 @@ export function ServerSettingsScreen({
           ]}
           open={open === "connections"}
           onToggle={() => toggle("connections")}
+          initialLine={gmailNotice ? "gmail" : undefined}
         >
           <SettingsSub title="Your PCs" />
           <JControlAccessLine j={jcontrol} />
@@ -474,6 +486,7 @@ export function ServerSettingsScreen({
                 ? "No live keys"
                 : `${liveKeys} debug ${liveKeys === 1 ? "key" : "keys"} live`
           }
+          warnings={[liveKeys !== null && liveKeys > 0 && DEBUG_WARNING]}
           open={open === "access"}
           onToggle={() => toggle("access")}
         >

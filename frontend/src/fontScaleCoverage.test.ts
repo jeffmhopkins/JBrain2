@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // directory is the frontend package root.
 const CSS = readFileSync("src/styles.css", "utf8");
 
-// The text-size setting (Settings → Text size, --font-scale) is only honest if the
+// The text-size setting (Device settings → This phone → Text size, --font-scale) is only honest if the
 // surfaces it governs are sized in terms of it. The chat surface and the omnibox were
 // both authored in flat px, so at the owner's 75% the type around them shrank and the
 // turn — its bubble, and the Thinking/Worked strip at its foot — did not; the same

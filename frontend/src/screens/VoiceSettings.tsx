@@ -19,28 +19,13 @@ const VOICE_SAMPLE_TEXT = "This is how the assistant will sound when it reads yo
 // "piper" engine marker), "native" is the device's own voice.
 type ReadAloudModel = "kokoro" | "native";
 
-/** The wall display as one pick over two flags. Reading aloud only ever spoke streamed turns,
- *  so "speak without showing" was never a real state and is not offered. */
-export type WallMode = "off" | "show" | "speak";
+// Two lines over two flags, never one pick: `brain_read_aloud` is also the play button on every
+// chat answer, so read-aloud on with the wall off is the ordinary state, not a gap.
+type OnOff = "on" | "off";
 
-export function wallMode(stream: boolean | null, read: boolean | null): WallMode | null {
-  if (stream === null || read === null) return null;
-  if (!stream) return "off";
-  return read ? "speak" : "show";
+function onOff(v: boolean | null): OnOff | null {
+  return v === null ? null : v ? "on" : "off";
 }
-
-export function wallFlags(mode: WallMode): {
-  brain_llm_stream: boolean;
-  brain_read_aloud: boolean;
-} {
-  return { brain_llm_stream: mode !== "off", brain_read_aloud: mode === "speak" };
-}
-
-const WALL_LABEL: Record<WallMode, string> = {
-  off: "Off",
-  show: "Show",
-  speak: "Show and speak",
-};
 
 export const WALL_WARNING = "Puts your real prompts and answers on a screen with no login.";
 
@@ -148,7 +133,6 @@ export function useVoiceSettings() {
     kokoroVoices,
     model,
     syncError,
-    wall: wallMode(stream, readAloud),
     apply,
     applyDefaults,
     commit,
@@ -178,9 +162,17 @@ function signed(n: number): string {
   return `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
 }
 
-export function VoiceLines({ v }: { v: VoiceSettings }): ReactNode {
+export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
   const [samplePlaying, setSamplePlaying] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
+  // A change of voice, speed or effect makes an old "couldn't play a sample" stale.
+  const v = {
+    ...hook,
+    commit: (patch: Parameters<VoiceSettings["commit"]>[0]) => {
+      setSampleError(null);
+      hook.commit(patch);
+    },
+  };
   const sampleAudio = useRef<HTMLAudioElement | null>(null);
   const [readTextOpen, setReadTextOpen] = useState(false);
   // Which row is auditioning (a word, or "" for the add form), so only its Test shows playing.
@@ -333,11 +325,14 @@ export function VoiceLines({ v }: { v: VoiceSettings }): ReactNode {
     saveLexicon(next);
   }
 
-  function pickWall(mode: WallMode) {
-    const flags = wallFlags(mode);
-    v.setStream(flags.brain_llm_stream);
-    v.setReadAloud(flags.brain_read_aloud);
-    v.commit(flags);
+  function pickReadAloud(on: boolean) {
+    v.setReadAloud(on);
+    v.commit({ brain_read_aloud: on });
+  }
+
+  function pickStream(on: boolean) {
+    v.setStream(on);
+    v.commit({ brain_llm_stream: on });
   }
 
   const kokoro = v.model === "kokoro";
@@ -355,6 +350,24 @@ export function VoiceLines({ v }: { v: VoiceSettings }): ReactNode {
         </div>
       )}
       <SettingsSub title="Reading answers aloud" />
+      <SettingLine
+        id="readaloud"
+        title="Read answers aloud"
+        value={v.readAloud === null ? "…" : v.readAloud ? "On" : "Off"}
+        changed={v.readAloud === true}
+        hint="The play button on chat answers, and speaking on the wall when it shows chats."
+      >
+        <PickOne
+          label="Read answers aloud"
+          value={onOff(v.readAloud)}
+          onPick={(k) => pickReadAloud(k === "on")}
+          options={(["on", "off"] as const).map((k) => ({
+            key: k,
+            label: k === "on" ? "On" : "Off",
+            disabled: v.readAloud === null,
+          }))}
+        />
+      </SettingLine>
       <SettingLine
         id="engine"
         title="Voice engine"
@@ -622,19 +635,19 @@ export function VoiceLines({ v }: { v: VoiceSettings }): ReactNode {
       <SettingLine
         id="wall"
         title="Show chats on the wall"
-        value={v.wall === null ? "…" : WALL_LABEL[v.wall]}
-        changed={v.wall !== null && v.wall !== "off"}
-        warn={v.wall !== null && v.wall !== "off" && WALL_WARNING}
-        hint="Show and speak reads each turn aloud on the box with the voice above."
+        value={v.stream === null ? "…" : v.stream ? "Show" : "Off"}
+        changed={v.stream === true}
+        warn={v.stream === true && WALL_WARNING}
+        hint="With Read answers aloud on, the box also speaks each turn."
       >
         <PickOne
           label="Wall display"
-          value={v.wall}
-          onPick={pickWall}
-          options={(["off", "show", "speak"] as const).map((m) => ({
-            key: m,
-            label: WALL_LABEL[m],
-            disabled: v.wall === null,
+          value={v.stream === null ? null : v.stream ? "show" : "off"}
+          onPick={(k) => pickStream(k === "show")}
+          options={(["off", "show"] as const).map((k) => ({
+            key: k,
+            label: k === "show" ? "Show" : "Off",
+            disabled: v.stream === null,
           }))}
         />
         <SettingWarn>

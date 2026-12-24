@@ -608,8 +608,7 @@ def build_jcontrol_handlers(
             return f"JBrain isn't paired with a PC named {wanted!r}. It serves: {names}."
         if not served:
             return (
-                "JBrain isn't paired with any PC yet. The owner pairs one in Settings →"
-                " Connections → JControl."
+                "JBrain isn't paired with any PC yet. The owner pairs one in Device settings → PCs."
             )
         if len(served) > 1:
             names = ", ".join(repr(str(p["pc"])) for p in served)
@@ -827,8 +826,8 @@ def build_jcontrol_handlers(
         if write is None or not await write(ctx.session):
             return ToolOutput(
                 "JControl is read-only for Jerv: you can look but not click, type or press"
-                " keys. Tell the owner; they can switch it to read and write in Settings →"
-                " Connections → JControl.",
+                " keys. Tell the owner; they can switch it to read and write in Server"
+                " settings → Connections → JControl.",
                 result_brief="read-only",
             )
         tool = str(arguments.get("tool") or "")

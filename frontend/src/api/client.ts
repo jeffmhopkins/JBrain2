@@ -2015,7 +2015,7 @@ export interface TavilyTestResult {
   detail: string;
 }
 
-/** A LAN camera as Settings → Cameras shows it (GET /api/settings/cameras). Its password is
+/** A LAN camera as Device settings → Cameras shows it (GET /api/settings/cameras). Its password is
  * stored server-side and NEVER returned — only whether one is set. */
 export interface CameraSetting {
   id: string;

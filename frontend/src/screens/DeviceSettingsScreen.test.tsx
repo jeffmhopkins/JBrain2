@@ -129,6 +129,19 @@ describe("DeviceSettingsScreen categories", () => {
     expect(await screen.findByRole("region", { name: "Pixel 9 Pro wants in" })).toBeInTheDocument();
   });
 
+  it("reads the phones again when the category folds, so a phone let in clears the warning", async () => {
+    // Read per request, so flipping it stands in for a Let in tap inside the category.
+    const box = { waiting: true };
+    fakeBox(box);
+    setup();
+    expect(await screen.findByText(WAITING_WARNING)).toBeInTheDocument();
+    tap("Phones & watch");
+    box.waiting = false;
+    tap("Phones & watch");
+    await waitFor(() => expect(screen.queryByText(WAITING_WARNING)).toBeNull());
+    expect(row("Phones & watch")).toHaveTextContent("1 phone");
+  });
+
   it("counts radios and PCs on their closed rows", async () => {
     fakeBox();
     setup();

@@ -2233,7 +2233,7 @@ fieldset.settings-field > legend {
   margin-bottom: 6px;
 }
 
-/* A line under a control saying what the setting will actually do — Settings → Radios
+/* A line under a control saying what the setting will actually do — Device settings → Radios
    uses them for gain and the upconverter. ALWAYS present rather than only in the bad
    state: a caption that appears when something is wrong teaches the reader to ignore
    captions (docs/mocks/radio-settings/README.md). */
@@ -3024,7 +3024,7 @@ fieldset.settings-field > legend {
   margin: 12px 0;
 }
 
-/* Settings → Devices → Cameras: the Test button's still, at the card's width. */
+/* Device settings → Cameras: the Test button's still, at the card's width. */
 .settings-camera-still {
   display: block;
   max-width: 100%;
@@ -3109,7 +3109,7 @@ fieldset.settings-field > legend {
   border: 0;
 }
 
-/* Settings → Access → Debug access for Claude (DESIGN.md "Settings → Access", owner's pick C
+/* Server settings → Access → Debug access for Claude (DESIGN.md "Settings → Access", owner's pick C
    of docs/mocks/access-page/). Rows follow the Devices list: a hairline between rows, the
    name over one meta line; a switch on the left is the token's on/off. */
 .settings-error {
@@ -3224,7 +3224,7 @@ fieldset.settings-field > legend {
 .debug-token-name.off {
   color: var(--text-2);
 }
-/* Settings → Access → External LLM: each endpoint row opens its screen, so the whole row is
+/* Server settings → Access → External LLM: each endpoint row opens its screen, so the whole row is
    the 44px-tall tap target. */
 .ext-llm-list {
   margin-top: 14px;
@@ -3287,7 +3287,7 @@ fieldset.settings-field > legend {
   text-decoration: none;
 }
 
-/* ===== Settings → Devices (binding mock docs/mocks/owner-devices/b-devices-page.html) =====
+/* ===== Device settings → Phones & watch (binding mock docs/mocks/owner-devices/b-devices-page.html) =====
    A waiting phone is an amber banner, not a card: confirming it is the security step, so it
    is the one thing on the page that must not read like the settings around it. */
 .devices-banner {
@@ -3398,7 +3398,7 @@ a.devices-primary {
   color: var(--steel-text);
   font-weight: 600;
 }
-/* Settings → Devices → This device (MEDIA_CACHE_PLAN C4): what this browser keeps. */
+/* Device settings → This phone → Storage (MEDIA_CACHE_PLAN C4): what this browser keeps. */
 .this-device-row {
   display: flex;
   justify-content: space-between;

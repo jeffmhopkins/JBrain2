@@ -2294,17 +2294,19 @@ There is no Service settings screen: a service's own settings stay on its launch
 - **Setting line.** Inside a category, small headings (`.sl-nsec`) group one-line settings:
   title, value (steel when changed from the default), chevron. A line opens in place to its
   controls and at most one short hint (`.sl-hint`); one line is open at a time, and closing
-  the category forgets it. Long card paragraphs became that one hint: what it does and what to
-  watch for stay, how it works goes.
+  the category forgets it. A closed row's count re-reads as its category folds, and a return
+  from an outside flow (Gmail's Connect) opens the line that shows its outcome. Long card
+  paragraphs became that one hint: what it does and what to watch for stay, how it works goes.
 - **Warnings** are one amber line (`--warn-text`) under the title. A risky choice warns on its
   line while it is on, and on the closed category row (the first warning in force), so it can't
-  hide behind a collapsed row: the wall display not Off, auto-approve plans on, the calendar
-  feed on, JControl *Always allow*, a phone waiting to be let in. An opened line may add the
+  hide behind a collapsed row: the wall display showing chats, auto-approve plans on, the
+  calendar feed on, JControl *Always allow*, a live debug key, a phone waiting to be let in. An opened line may add the
   longer warning box (`.sl-warnbox`).
 - **Server settings.** *Running the box*: Updates (weekly security refresh), Background work
   (GrowBot goes first). *The assistant*: Voice & wall display (the voice, speed and pitch,
-  effects, pronunciations; the wall display is one Off / Show / Show and speak pick over
-  `brain_llm_stream` + `brain_read_aloud`), Assistant (keep new chats, shared pads, auto-approve
+  effects, pronunciations; *Read answers aloud* On / Off is `brain_read_aloud`, which is both
+  the play button on chat answers and the wall's speaking, and *Show chats on the wall*
+  Off / Show is `brain_llm_stream` alone; neither pick moves the other flag), Assistant (keep new chats, shared pads, auto-approve
   plans, reading pictures, browser agent), Web search (SearXNG, Brave, Tavily, in the order
   tried), Connections (JControl access, Gmail, calendar feed). *Who can reach it*: Network
   (links you share, home network, the box certificate), Access (debug tokens, External LLM).

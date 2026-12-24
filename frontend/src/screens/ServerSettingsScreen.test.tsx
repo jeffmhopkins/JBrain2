@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onReadAloudSettings } from "../agent/readAloudBus";
 import { closeTopModalLayer } from "../backLayers";
+import { DEBUG_WARNING } from "./DebugAccessLine";
 import { ServerSettingsScreen } from "./ServerSettingsScreen";
-import { wallFlags, wallMode } from "./VoiceSettings";
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -345,37 +345,63 @@ describe("ServerSettingsScreen browser-agent loop switch", () => {
   });
 });
 
-describe("ServerSettingsScreen wall display", () => {
-  it("maps Off / Show / Show and speak onto the stream and read-aloud flags", () => {
-    expect(wallFlags("off")).toEqual({ brain_llm_stream: false, brain_read_aloud: false });
-    expect(wallFlags("show")).toEqual({ brain_llm_stream: true, brain_read_aloud: false });
-    expect(wallFlags("speak")).toEqual({ brain_llm_stream: true, brain_read_aloud: true });
-    expect(wallMode(false, false)).toBe("off");
-    expect(wallMode(true, false)).toBe("show");
-    expect(wallMode(true, true)).toBe("speak");
-    // Reading aloud only ever spoke streamed turns, so the flag alone shows nothing.
-    expect(wallMode(false, true)).toBe("off");
-    expect(wallMode(null, false)).toBeNull();
-  });
-
-  it("defaults to Off and saves both flags in one pick", async () => {
+describe("ServerSettingsScreen wall display and read-aloud", () => {
+  // Two lines over two flags: read-aloud also gates chat playback, so neither pick may move
+  // the other flag.
+  it("defaults both to Off and shows the wall without turning read-aloud on", async () => {
     const { puts } = stubSettingsFetch();
     setup("Voice & wall display", "Show chats on the wall");
     const group = within(screen.getByLabelText("Wall display"));
     await waitFor(() =>
       expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
     );
-    fireEvent.click(group.getByRole("button", { name: "Show and speak" }));
-    await waitFor(() =>
-      expect(puts).toContainEqual({ brain_llm_stream: true, brain_read_aloud: true }),
-    );
+    expect(group.queryByRole("button", { name: "Show and speak" })).toBeNull();
     fireEvent.click(group.getByRole("button", { name: "Show" }));
-    await waitFor(() =>
-      expect(puts).toContainEqual({ brain_llm_stream: true, brain_read_aloud: false }),
-    );
+    await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
+    expect(puts.every((p) => !("brain_read_aloud" in (p as object)))).toBe(true);
   });
 
-  it("warns on the line, and on the closed category, while it is not Off", async () => {
+  it("keeps chat read-aloud on while the wall stays off", async () => {
+    const { state, puts } = stubSettingsFetch();
+    state.brainReadAloud = true;
+    setup("Voice & wall display", "Read answers aloud");
+    const read = within(screen.getByLabelText("Read answers aloud"));
+    await waitFor(() =>
+      expect(read.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    // Stream off with read-aloud on is the ordinary state: the wall line reads Off, no warning.
+    const wall = screen.getByRole("button", { name: /^Show chats on the wall/ });
+    expect(wall).toHaveTextContent("Off");
+    expect(wall).not.toHaveTextContent(/screen with no login/);
+    tap("Show chats on the wall");
+    fireEvent.click(
+      within(screen.getByLabelText("Wall display")).getByRole("button", { name: "Show" }),
+    );
+    await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
+    tap("Read answers aloud");
+    fireEvent.click(
+      within(screen.getByLabelText("Read answers aloud")).getByRole("button", { name: "Off" }),
+    );
+    await waitFor(() => expect(puts).toContainEqual({ brain_read_aloud: false }));
+    expect(puts).toEqual([{ brain_llm_stream: true }, { brain_read_aloud: false }]);
+  });
+
+  it("turns read-aloud on alone, and tells the chat hook", async () => {
+    const { puts } = stubSettingsFetch();
+    const heard: unknown[] = [];
+    const off = onReadAloudSettings((p) => heard.push(p));
+    setup("Voice & wall display", "Read answers aloud");
+    const read = within(screen.getByLabelText("Read answers aloud"));
+    await waitFor(() =>
+      expect(read.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    fireEvent.click(read.getByRole("button", { name: "On" }));
+    await waitFor(() => expect(puts).toEqual([{ brain_read_aloud: true }]));
+    expect(heard).toContainEqual({ brain_read_aloud: true });
+    off();
+  });
+
+  it("warns on the line, and on the closed category, while the wall shows chats", async () => {
     const { state } = stubSettingsFetch();
     state.brainStream = true;
     render(<ServerSettingsScreen />);
@@ -830,6 +856,31 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     fireEvent.click(sample);
     await waitFor(() => expect(played).toHaveLength(1));
   });
+
+  it("drops a stale sample error once the speed changes", async () => {
+    class BrokenAudio {
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      play() {
+        return Promise.reject(new Error("no audio"));
+      }
+      pause() {}
+    }
+    vi.stubGlobal("Audio", BrokenAudio);
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:x" });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+    stubSettingsFetch();
+    setup("Voice & wall display", "Voice");
+    fireEvent.click(await screen.findByRole("button", { name: "Play sample" }));
+    expect(await screen.findByText("Couldn't play a sample.")).toBeInTheDocument();
+    tap("Speed and pitch");
+    const slider = screen.getByLabelText("Reading speed");
+    fireEvent.change(slider, { target: { value: "1.5" } });
+    fireEvent.pointerUp(slider);
+    tap("Voice");
+    await screen.findByRole("button", { name: "Play sample" });
+    expect(screen.queryByText("Couldn't play a sample.")).toBeNull();
+  });
 });
 
 describe("ServerSettingsScreen pronunciations", () => {
@@ -1069,6 +1120,26 @@ describe("ServerSettingsScreen debug access", () => {
     expect(line).toHaveTextContent(/run prompts, read-only SQL and read logs/);
   });
 
+  it("warns on the closed Access row while a key is live", async () => {
+    stubDebug({ tokens: [tokenRow()] });
+    render(<ServerSettingsScreen />);
+    const access = screen.getByRole("button", { name: /^Access/ });
+    await waitFor(() => expect(access).toHaveTextContent(DEBUG_WARNING));
+  });
+
+  it("reads the live-key count again when Access folds", async () => {
+    const tokens: unknown[] = [];
+    stubDebug({ tokens });
+    render(<ServerSettingsScreen />);
+    const access = () => screen.getByRole("button", { name: /^Access/ });
+    await waitFor(() => expect(access()).toHaveTextContent("No live keys"));
+    tap("Access");
+    // A key minted inside the category, as the Debug access line does.
+    tokens.push(tokenRow());
+    tap("Access");
+    await waitFor(() => expect(access()).toHaveTextContent("1 debug key live"));
+  });
+
   it("lists an active token and revokes it on a confirmed tap", async () => {
     const { deletes } = stubDebug({ tokens: [tokenRow()] });
     openDebug();
@@ -1226,9 +1297,24 @@ describe("ServerSettingsScreen Gmail (Archivist)", () => {
     stubGmail();
     window.history.replaceState(null, "", "/settings?gmail=connected");
     render(<ServerSettingsScreen initialCategory="connections" />);
-    tap("Gmail (Archivist)");
+    // No tap: the line opens itself, or the outcome would sit behind a folded row.
+    expect(row("Gmail (Archivist)")).toHaveAttribute("aria-expanded", "true");
     expect(await screen.findByText("Gmail connected.")).toBeInTheDocument();
     expect(window.location.search).toBe("");
+  });
+
+  it("opens on a failed Connect too, and says so", async () => {
+    stubGmail();
+    window.history.replaceState(null, "", "/settings?gmail=error");
+    render(<ServerSettingsScreen initialCategory="connections" />);
+    expect(row("Gmail (Archivist)")).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText(/Couldn't connect to Gmail/)).toBeInTheDocument();
+  });
+
+  it("leaves the Gmail line folded with no outcome on the address", () => {
+    stubGmail();
+    render(<ServerSettingsScreen initialCategory="connections" />);
+    expect(row("Gmail (Archivist)")).toHaveAttribute("aria-expanded", "false");
   });
 });
 

@@ -266,6 +266,8 @@ async def test_nothing_is_asked_of_a_pc_before_it_is_paired(
     handler = _handler(secrets)
     out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
     assert "isn't paired with any PC" in out
+    # The pairing half lives in Device settings; Server settings keeps only the access line.
+    assert "Device settings → PCs" in out
     fake.pcs = [_paired(pairing="waiting")]
     out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
     assert "isn't paired yet" in out
@@ -878,6 +880,7 @@ async def test_read_only_refuses_every_act(
         {"action": "act", "tool": "mouse_click", "shot": shot, "x": 500, "y": 500}, _ctx()
     )
     assert "read-only" in out and len(fake.calls()) == before
+    assert "Server settings → Connections → JControl" in out
 
 
 async def test_an_act_needs_a_screenshot_it_has_seen(

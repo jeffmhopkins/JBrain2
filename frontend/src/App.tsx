@@ -68,6 +68,7 @@ import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
+import { CAMERA_SETTINGS, type SettingsLink, gmailReturn } from "./settingsLinks";
 import { useBackGesture } from "./useBackGesture";
 
 // The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
@@ -403,6 +404,12 @@ export function App() {
     setCard(next.card);
     setCardTrail(next.trail);
     setLauncherOpen(next.launcher);
+  }
+
+  /** Point the settings card a link opens at its category. */
+  function landSettings(link: SettingsLink) {
+    if (link.card === "server-settings") setServerCategory(link.category);
+    else setDeviceCategory(link.category);
   }
 
   function navigate(target: LauncherTarget) {
@@ -741,9 +748,10 @@ export function App() {
   // Connections, which reads the outcome off the address and clears it.
   const signedIn = session.status === "in";
   useEffect(() => {
-    if (!signedIn || !new URLSearchParams(window.location.search).has("gmail")) return;
-    setServerCategory("connections");
-    applyNavRef.current({ card: "server-settings", trail: [], launcher: false });
+    const link = signedIn ? gmailReturn(window.location.search) : null;
+    if (link?.card !== "server-settings") return;
+    setServerCategory(link.category);
+    applyNavRef.current({ card: link.card, trail: [], launcher: false });
   }, [signedIn]);
 
   // The engine banner under every top bar reads one shared store; the shell keeps it fed
@@ -892,8 +900,8 @@ export function App() {
                   }}
                   onOpenTasks={() => openCard("tasks")}
                   onOpenSettings={() => {
-                    setDeviceCategory("cameras");
-                    openCard("device-settings");
+                    landSettings(CAMERA_SETTINGS);
+                    openCard(CAMERA_SETTINGS.card);
                   }}
                 />
               )}

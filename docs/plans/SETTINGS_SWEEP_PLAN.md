@@ -38,8 +38,9 @@ be").
   wall display, Assistant, Web search, Connections; Network; Access) and Device settings
   (This phone: appearance, location tag, time zone line, storage, notifications, signed
   in and build; Phones & watch; Cameras setup; Radios and callsign; PCs, the pairing half
-  of the JControl card). The two wall-display switches become one Off / Show / Show and
-  speak pick over the same two flags. Image analysis becomes *Reading pictures* under
+  of the JControl card). The two wall-display switches become two one-line picks, *Read
+  answers aloud* and *Show chats on the wall* (the mock's merged pick was dropped:
+  read-aloud also gates chat playback, so each flag keeps its own line). Image analysis becomes *Reading pictures* under
   Assistant. The old SettingsScreen tile grid and its category pages are deleted.
 - **W2 — bring in what lives elsewhere, and remove it there.** Ops → Updates' three Auto
   switches (Update now stays in Ops); Engine & models (engine, thinking and replay, free

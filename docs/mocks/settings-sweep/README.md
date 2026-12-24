@@ -19,3 +19,7 @@ devices took everything you plug in or carry (radios, panels, phones, the watch,
 PCs, trackers), and finally Service settings was dropped: a service's own settings live
 on its launcher screen, and the assistant's (voice, search, connections) went to Server.
 The build plan is `../../plans/SETTINGS_SWEEP_PLAN.md`.
+
+The mock's one Off / Show / Show and speak wall pick was dropped in the build: read-aloud
+also gates the play button on chat answers, so it stays its own On / Off line beside a wall
+Off / Show line.

@@ -3,7 +3,7 @@
 // docs/mocks/settings-sweep/Main.dc.html). Setting up and pairing lives here; using a thing
 // (tuning a radio, watching a camera) stays on its own launcher screen.
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import { BUILD_SHA, BUILD_TIME } from "../buildInfo";
 import { JControlPairing } from "../components/JControlSettings";
@@ -14,6 +14,7 @@ import {
   SettingsCategory,
   SettingsSection,
   SettingsSub,
+  useOnClosed,
   useOpenOne,
 } from "../components/SettingsList";
 import { FONT_SCALES, type FontScale, getFontScale, setFontScale } from "../fontScale";
@@ -65,10 +66,51 @@ export function DeviceSettingsScreen({
   const [callsign, setCallsign] = useState<string | null>(null);
   const [kept, setKept] = useState<number | null>(null);
   const cameras = useCameras();
-  // Counts for the closed rows; each category reads its own list again when it opens.
+  // Counts for the closed rows; each category reads its own list again when it opens, and
+  // folding it reads its count again, so a phone let in or a PC paired inside shows.
   const [phones, setPhones] = useState<{ active: number; waiting: number } | null>(null);
   const [radios, setRadios] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const readPhones = useCallback(() => {
+    api
+      .ownerDevices()
+      .then((list) => {
+        if (!live.current) return;
+        setPhones({
+          active: list.filter((d) => d.confirmed && !d.revoked).length,
+          waiting: list.filter((d) => !d.confirmed && !d.revoked && !d.lapsed).length,
+        });
+      })
+      .catch(() => {});
+  }, []);
+  const readRadios = useCallback(() => {
+    api
+      .getSdrRadios()
+      .then((r) => {
+        if (live.current) setRadios(asRadios(r)?.radios.length ?? 0);
+      })
+      .catch(() => {});
+  }, []);
+  const readPcs = useCallback(() => {
+    api
+      .getJControl()
+      .then((j) => {
+        if (live.current) setPcs(j.pcs.length);
+      })
+      .catch(() => {});
+  }, []);
+  useOnClosed(open, (id) => {
+    if (id === "phones") readPhones();
+    else if (id === "radio") readRadios();
+    else if (id === "pcs") readPcs();
+  });
 
   useEffect(() => {
     let live = true;
@@ -87,32 +129,13 @@ export function DeviceSettingsScreen({
         if (live && d) setKept(d.used);
       })
       .catch(() => {});
-    api
-      .ownerDevices()
-      .then((list) => {
-        if (!live) return;
-        setPhones({
-          active: list.filter((d) => d.confirmed && !d.revoked).length,
-          waiting: list.filter((d) => !d.confirmed && !d.revoked && !d.lapsed).length,
-        });
-      })
-      .catch(() => {});
-    api
-      .getSdrRadios()
-      .then((r) => {
-        if (live) setRadios(asRadios(r)?.radios.length ?? 0);
-      })
-      .catch(() => {});
-    api
-      .getJControl()
-      .then((j) => {
-        if (live) setPcs(j.pcs.length);
-      })
-      .catch(() => {});
+    readPhones();
+    readRadios();
+    readPcs();
     return () => {
       live = false;
     };
-  }, []);
+  }, [readPhones, readRadios, readPcs]);
 
   function pickTheme(pref: ThemePref) {
     setThemePref(pref);

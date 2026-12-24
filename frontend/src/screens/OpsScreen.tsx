@@ -542,7 +542,7 @@ function UpdateTargets({
               {t.id === "phone" && line.tone === "new" && appVersion() !== null && <PhoneInstall />}
               {t.id === "watch" && typeof window.__jbrainUpdateWatch === "function" && (
                 // The watch's own pointer for a build it may not install itself (moved here
-                // from Settings → Devices, owner 2026-12-24).
+                // from the old Settings → Devices, owner 2026-12-24).
                 <button
                   type="button"
                   className="ops-updates-fallback"

@@ -14,6 +14,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -22,6 +23,19 @@ export function useOpenOne(initial: string | null = null): [string | null, (id: 
   const [open, setOpen] = useState<string | null>(initial);
   const toggle = useCallback((id: string) => setOpen((o) => (o === id ? null : id)), []);
   return [open, toggle];
+}
+
+/** Calls `onClosed` with the row that just folded. A closed row's summary is read once, so
+ *  what changed inside it (a phone let in, a key revoked) re-reads as the owner folds it. */
+export function useOnClosed(open: string | null, onClosed: (id: string) => void): void {
+  const last = useRef(open);
+  const cb = useRef(onClosed);
+  cb.current = onClosed;
+  useEffect(() => {
+    const was = last.current;
+    last.current = open;
+    if (was !== null && was !== open) cb.current(was);
+  }, [open]);
 }
 
 interface LineSlot {
@@ -68,6 +82,7 @@ export function SettingsCategory({
   warnings = [],
   open,
   onToggle,
+  initialLine,
   children,
 }: {
   title: string;
@@ -75,9 +90,12 @@ export function SettingsCategory({
   warnings?: readonly (string | null | undefined | false)[];
   open: boolean;
   onToggle: () => void;
+  /** The setting to show open on arrival, as a return from an outside flow (Gmail's OAuth)
+   *  does, so its outcome isn't hidden behind a folded line. */
+  initialLine?: string | undefined;
   children: ReactNode;
 }): ReactNode {
-  const [line, setLine] = useState<string | null>(null);
+  const [line, setLine] = useState<string | null>(open ? (initialLine ?? null) : null);
   const slot = useMemo(
     () => ({ open: line, toggle: (id: string) => setLine((o) => (o === id ? null : id)) }),
     [line],
