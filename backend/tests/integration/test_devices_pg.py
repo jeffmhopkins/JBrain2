@@ -154,6 +154,91 @@ async def test_delete_works_when_the_fixes_name_the_key_that_sent_them(
     assert left == 0
 
 
+async def test_delete_works_when_the_key_once_signed_in(maker: async_sessionmaker) -> None:
+    # The owner's old phone tracker had a PWA session from its key; that row pinned the
+    # key principal and Delete failed until the owner could remove device-key sessions.
+    devices = SqlDeviceRepo(maker)
+    sid = (await device_service.provision_device(devices, OWNER, "old phone")).device.id
+    async with scoped_session(maker, OWNER) as session:
+        pid = (
+            await session.execute(
+                text("SELECT id FROM app.principals WHERE subject_id = :sid"), {"sid": sid}
+            )
+        ).scalar_one()
+        await session.execute(
+            text(
+                "INSERT INTO app.device_sessions (id, principal_id, token_hash, label)"
+                " VALUES (:id, :pid, :th, 'old phone')"
+            ),
+            {"id": str(uuid.uuid4()), "pid": pid, "th": uuid.uuid4().hex},
+        )
+    assert await device_service.revoke_device(devices, OWNER, sid) is True
+
+    assert await device_service.delete_device(devices, OWNER, sid) is True
+    async with scoped_session(maker, OWNER) as session:
+        left = (
+            await session.execute(
+                text("SELECT count(*) FROM app.device_sessions WHERE principal_id = :pid"),
+                {"pid": pid},
+            )
+        ).scalar()
+    assert left == 0
+
+
+async def test_only_the_owner_deletes_sessions_and_only_device_key_ones(
+    maker: async_sessionmaker,
+) -> None:
+    # RLS for migration 0378: the owner's new DELETE reaches device-key sessions alone,
+    # so it can't sign out an owner session, and a device key can't delete its own.
+    devices = SqlDeviceRepo(maker)
+    sid = (await device_service.provision_device(devices, OWNER, "tracker")).device.id
+    owner_pid = str(uuid.uuid4())
+    async with scoped_session(maker, OWNER) as session:
+        key_pid = (
+            await session.execute(
+                text("SELECT id FROM app.principals WHERE subject_id = :sid"), {"sid": sid}
+            )
+        ).scalar_one()
+        await session.execute(
+            text(
+                "INSERT INTO app.principals (id, kind, key_hash, label)"
+                " VALUES (:id, 'owner', :kh, 'owner')"
+            ),
+            {"id": owner_pid, "kh": uuid.uuid4().hex},
+        )
+        for pid in (key_pid, owner_pid):
+            await session.execute(
+                text(
+                    "INSERT INTO app.device_sessions (id, principal_id, token_hash)"
+                    " VALUES (:id, :pid, :th)"
+                ),
+                {"id": str(uuid.uuid4()), "pid": pid, "th": uuid.uuid4().hex},
+            )
+
+    as_key = SessionContext(principal_id=str(key_pid), principal_kind="device_key", subject_id=sid)
+    delete_all = text("DELETE FROM app.device_sessions WHERE principal_id IN (:a, :b) RETURNING id")
+    async with scoped_session(maker, as_key) as session:
+        gone = (await session.execute(delete_all, {"a": key_pid, "b": owner_pid})).all()
+        assert len(gone) == 0
+    async with scoped_session(maker, OWNER) as session:
+        gone = (await session.execute(delete_all, {"a": key_pid, "b": owner_pid})).all()
+        assert len(gone) == 1
+        left = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT principal_id::text FROM app.device_sessions"
+                        " WHERE principal_id IN (:a, :b)"
+                    ),
+                    {"a": key_pid, "b": owner_pid},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert left == [owner_pid]
+
+
 async def test_rotate_revoke_rename_delete_unknown_device_are_noops(
     maker: async_sessionmaker,
 ) -> None:

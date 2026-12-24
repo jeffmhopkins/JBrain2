@@ -96,3 +96,64 @@ async def test_projects_a_geofence_fact_then_supersession_removes_the_row(
         )
         await project_place_geofences(session, {uuid.UUID(eid)})
         assert (await session.execute(count, {"e": eid})).scalar() == 0
+
+
+async def _place_from_a_saved_place_note(maker: async_sessionmaker, body: str) -> str:
+    """A Place the extractor made from a saved-place note with loose facts only (no
+    `geofence`), the shape found on the owner's box. Returns the entity id."""
+    note, _ = await SqlNotesRepo(maker).create_note(
+        OWNER,
+        client_id=f"geo-{uuid.uuid4().hex[:8]}",
+        domain="location",
+        destination=None,
+        body=body,
+    )
+    async with scoped_session(maker, OWNER) as session:
+        eid = (
+            await session.execute(
+                text(
+                    "INSERT INTO app.entities (id, kind, canonical_name, domain_code)"
+                    " VALUES (gen_random_uuid(), 'Place', 'Gym', 'location') RETURNING id"
+                )
+            )
+        ).scalar()
+        await session.execute(
+            text(
+                "INSERT INTO app.facts"
+                " (id, entity_id, predicate, kind, statement, value_json, assertion,"
+                "  reported_at, note_id, extractor, prompt_version, domain_code)"
+                " VALUES (gen_random_uuid(), :e, 'geofence.radius', 'state', 'Gym radius',"
+                "  cast(:v AS jsonb), 'asserted', :now, :n, 'test', 'v1', 'location')"
+            ),
+            {
+                "e": eid,
+                "v": json.dumps({"unit": "meters", "value": 75}),
+                "now": datetime.now(UTC),
+                "n": note.id,
+            },
+        )
+    return str(eid)
+
+
+async def test_a_place_with_only_its_saved_place_note_still_gets_its_fence(
+    maker: async_sessionmaker,
+) -> None:
+    eid = await _place_from_a_saved_place_note(
+        maker,
+        "Place geofence: Gym. is a circular geofence with a radius of 75 meters centered at"
+        " latitude 40.5, longitude -74.25.",
+    )
+    async with scoped_session(maker, OWNER) as session:
+        await project_place_geofences(session, {uuid.UUID(eid)})
+    async with scoped_session(maker, OWNER) as session:
+        row = (
+            await session.execute(
+                text(
+                    "SELECT name, radius_m, ST_Y(center::geometry) AS lat,"
+                    " ST_X(center::geometry) AS lon"
+                    " FROM app.place_geofence WHERE place_entity_id = :e"
+                ),
+                {"e": eid},
+            )
+        ).one()
+    assert (row.name, row.radius_m, row.lat, row.lon) == ("Gym", 75.0, 40.5, -74.25)

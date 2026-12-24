@@ -221,13 +221,19 @@ async def _evaluate_on_session(
 # SYMMETRIC DIFFERENCE, not every place: project_place_geofences is delete-then-
 # insert with a fresh id, and geofence_state cascades on the mirror id, so
 # re-deriving an *unchanged* row would wipe the subject's hysteresis state every
-# sweep. Matched (live AND mirrored) rows are left untouched — the inline projector
+# sweep. A place counts as live when its saved-place note carries the fence instead of a
+# fact. Matched (live AND mirrored) rows are left untouched — the inline projector
 # already refreshes a row whose geometry actually changed, on fact-apply.
 _MIRROR_DRIFT_IDS_SQL = text(
     "WITH live AS ("
     "  SELECT e.id FROM app.entities e JOIN app.facts f ON f.entity_id = e.id"
     "  WHERE lower(e.kind) = 'place' AND f.predicate = 'geofence'"
     "    AND f.status = 'active' AND f.valid_to IS NULL"
+    # A place whose fence is only in its saved-place note (`_fence_from_place_note`).
+    "  UNION SELECT e.id FROM app.entities e JOIN app.facts f ON f.entity_id = e.id"
+    "    JOIN app.notes n ON n.id = f.note_id"
+    "  WHERE lower(e.kind) = 'place' AND f.status = 'active' AND n.deleted_at IS NULL"
+    "    AND n.body LIKE '%circular geofence%'"
     "), mirrored AS (SELECT place_entity_id AS id FROM app.place_geofence)"
     " SELECT id FROM ("
     "   (SELECT id FROM live EXCEPT SELECT id FROM mirrored)"

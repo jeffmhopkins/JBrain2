@@ -22781,6 +22781,15 @@ button.auto-sect[aria-expanded="true"] > svg {
   align-items: center;
   gap: 10px;
 }
+/* A switch row in a sheet: room above and below so the switch doesn't butt against the
+ * boxes around it. */
+.lr-switch-row {
+  min-height: 44px;
+  margin: 6px 0;
+}
+.loc-place-waiting {
+  opacity: 0.7;
+}
 .lr-line {
   min-height: 44px;
   border-top: 1px solid var(--border);

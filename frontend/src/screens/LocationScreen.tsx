@@ -212,6 +212,11 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
   const [reload, setReload] = useState(0);
+  // Places saved here that the box hasn't listed yet (it reads the note first), and how
+  // long to keep re-reading the list for them; without this a new place only appeared
+  // after leaving and reopening the screen.
+  const [waiting, setWaiting] = useState<{ name: string; filedAt: number }[]>([]);
+  const [pollUntil, setPollUntil] = useState(0);
   // An older tracker picked from its sheet, to replay its history instead.
   const [followId, setFollowId] = useState<string | null>(null);
   // A tapped stop or trip stays framed while the slider moves through it.
@@ -238,6 +243,24 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       stale = true;
     };
   }, [d, reload]);
+
+  useEffect(() => {
+    if (pollUntil <= d.now()) return;
+    const t = setInterval(() => {
+      if (d.now() >= pollUntil) clearInterval(t);
+      else setReload((n) => n + 1);
+    }, READ_POLL_MS);
+    return () => clearInterval(t);
+  }, [pollUntil, d]);
+
+  useEffect(() => {
+    if (meta.phase !== "done") return;
+    const listed = new Set(meta.value.places.map((p) => p.name.toLowerCase()));
+    setWaiting((ws) => {
+      const left = ws.filter((w) => !listed.has(w.name.toLowerCase()));
+      return left.length === ws.length ? ws : left;
+    });
+  }, [meta]);
 
   // After asking the app to track, the row steps aside until the phone's next report
   // is read back, so a stale "Stopped" doesn't sit beside "Your phone is recording".
@@ -555,7 +578,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
               writeTileScheme(s);
             }}
           />
-          <div className="lr-row">
+          <div className="lr-row lr-switch-row">
             <span className="lr-grow">Show saved places</span>
             <button
               type="button"
@@ -571,7 +594,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           <button type="button" className="lr-btn lr-btn-row" onClick={() => setSheet("places")}>
             <PinIcon size={18} />
             <span className="lr-grow">Saved places</span>
-            <span className="lr-dim">{places.length}</span>
+            <span className="lr-dim">{places.length + waiting.length}</span>
             <ChevronRightIcon size={18} />
           </button>
           <p className="lr-credit-line">Map data {MAP_CREDIT}</p>
@@ -580,6 +603,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       {sheet === "places" && (
         <PlacesSheet
           places={places}
+          waiting={waiting.map((w) => ({ name: w.name, late: d.now() - w.filedAt > READ_WAIT_MS }))}
           onClose={() => setSheet(null)}
           onEdit={(p) => {
             setSheet(null);
@@ -593,7 +617,17 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           start={editing !== "new" && "stop" in editing ? editing.stop : lastFixAt(fixes)}
           locate={() => locateMe(d, phoneId)}
           onClose={() => setEditing(null)}
-          onFile={d.filePlaceNote}
+          onFile={async (p) => {
+            await d.filePlaceNote(p);
+            const at = d.now();
+            setPollUntil(at + READ_WAIT_MS);
+            const key = p.name.toLowerCase();
+            if (places.some((x) => x.name.toLowerCase() === key)) return;
+            setWaiting((ws) => [
+              ...ws.filter((w) => w.name.toLowerCase() !== key),
+              { name: p.name, filedAt: at },
+            ]);
+          }}
         />
       )}
     </main>
@@ -828,6 +862,10 @@ function swallowNextClick(): void {
   document.addEventListener("click", swallow, true);
   setTimeout(() => document.removeEventListener("click", swallow, true), 600);
 }
+
+/** How often, and for how long, the places list is re-read after a save. */
+const READ_POLL_MS = 15_000;
+const READ_WAIT_MS = 5 * 60_000;
 
 /** How long a press is held before it counts as a long press. */
 const LONG_PRESS_MS = 500;

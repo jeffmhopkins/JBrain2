@@ -157,6 +157,29 @@ async def test_sweep_rebuilds_a_missing_mirror_then_removes_a_stale_one(
         assert (await session.execute(count, {"e": eid})).scalar() == 0
 
 
+async def test_sweep_picks_up_a_place_saved_before_its_note_was_read_right(
+    maker: async_sessionmaker,
+) -> None:
+    # The owner's Home and Hangar were saved before the projector read saved-place notes:
+    # the extractor left only loose facts, so no mirror. The next sweep finds them.
+    from tests.integration.test_geofence_projection_pg import _place_from_a_saved_place_note
+
+    eid = await _place_from_a_saved_place_note(
+        maker,
+        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
+        " longitude -74.000000, with a radius of 300 meters.",
+    )
+    await sweep_geofences(maker)
+    async with scoped_session(maker, OWNER) as session:
+        radius = (
+            await session.execute(
+                text("SELECT radius_m FROM app.place_geofence WHERE place_entity_id = :e"),
+                {"e": eid},
+            )
+        ).scalar()
+    assert radius == 300.0
+
+
 async def test_sweep_heals_a_missed_enter_then_is_idempotent(maker: async_sessionmaker) -> None:
     await _owner(maker)
     await _place_with_geofence_fact(maker)
