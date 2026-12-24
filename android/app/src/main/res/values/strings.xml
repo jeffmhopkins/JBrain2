@@ -137,6 +137,10 @@
     <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update open Settings → Devices → Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
     <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise open Settings → Devices → Update the watch.</string>
     <string name="watch_done_update">Update the watch</string>
+    <string name="watch_unpaired_title">The app is on the watch</string>
+    <string name="watch_unpaired_note">This phone hasn\'t paired it with your box yet.</string>
+    <string name="watch_unpaired_body">If the watch shows Pair from your phone, keep Wireless debugging on and tap Pair the watch: it hands the watch a pairing code from the box, then shows six words to compare. A watch already talking to jerv needs nothing; pairing it again replaces its old pairing.</string>
+    <string name="watch_unpaired_button">Pair the watch</string>
     <string name="watch_done_again">Add another</string>
 
     <string name="watch_fix_not_on_wifi">This phone isn\'t on Wi-Fi. Join the same Wi-Fi as the watch, then try again.</string>
@@ -153,6 +157,7 @@
     <string name="watch_fix_other_signer">The watch has a jerv app from somewhere else. Uninstall it on the watch (Settings → Apps), then try again.</string>
     <string name="watch_fix_phone_waiting">A phone was just added. Confirm it or turn it away in Settings → Devices, then try again.</string>
     <string name="watch_fix_no_code">The box couldn\'t make a code just now. Try again in a minute.</string>
+    <string name="watch_fix_handover_refused">The watch didn\'t take the pairing code (%1$s). Wake it and tap Try again.</string>
     <string name="watch_fix_not_joined">The watch didn\'t join. It must be on home Wi-Fi and have a screen lock; check what the watch says, then try again for a new code.</string>
     <string name="watch_fix_not_waiting">The box isn\'t waiting for this watch any more: it waited too long, or it was removed. Tap Back and send a new code.</string>
     <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>

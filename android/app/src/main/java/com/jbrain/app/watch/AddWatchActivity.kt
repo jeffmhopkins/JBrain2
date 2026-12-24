@@ -17,6 +17,7 @@ import android.os.Handler
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -89,10 +90,10 @@ class AddWatchActivity : Activity() {
         super.onCreate(savedInstanceState)
         // The adb key stays in this app and outlives a restart, so the watch is paired only once.
         KadbCert.configure(OkioFilePrivateKeyStore(File(noBackupFilesDir, "watch-adb-key.pem").absolutePath.toPath()))
-        walk = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
+        val saved = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
         // Exported for the launcher's shortcut, so any app may open this; only this app's own
         // Settings → Devices knows the token that opens it on Update the watch.
-        if (intent.getStringExtra(UPDATE) == opener) walk = walk.toUpdate()
+        walk = AddWatch.opened(saved, update = intent.getStringExtra(UPDATE) == opener)
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
@@ -103,6 +104,12 @@ class AddWatchActivity : Activity() {
             setBackgroundColor(getColor(R.color.bg))
             isFillViewport = true
             addView(column)
+            // Drawn edge to edge on API 35+: the bar of steps and the title sat under the status bar.
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
         })
         trail.note("watch.walk_opened", "mode" to walk.mode.name, "step" to walk.step.name, "done" to walk.done)
         draw()
@@ -155,7 +162,7 @@ class AddWatchActivity : Activity() {
     private fun primary() {
         if (walk.done) {
             turn++
-            return set(walk.toUpdate())
+            return set(if (walk.unpaired) walk.toPair() else walk.toUpdate())
         }
         val asOf = ++turn
         typedAt = WatchLink.parse(address.text.toString())
@@ -247,6 +254,20 @@ class AddWatchActivity : Activity() {
             trail.failed("watch.box_failed", e)
             return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         }
+        // A watch that already has this build only needs pairing: no 30 MB round trip to put the same
+        // app on again (owner, 2026-12-24).
+        val already = runCatching {
+            Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+                if (WatchLink.version(watch.shell(WatchLink.ASK_VERSION).output) != offered.version) return@use null
+                if (WatchLink.size(watch.shell(WatchLink.ASK_SIZE).output) != offered.size) return@use null
+                watch.shell(WatchLink.GRANT_INSTALL)
+                WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
+            }
+        }.getOrNull()
+        if (already != null) {
+            trail.note("watch.already_installed", "version" to offered.version, "self_update" to already)
+            return settle(asOf) { it.installed(already) }
+        }
         val apk = File(cacheDir, "jbrain-watch.apk")
         try {
             link.send("GET", BoxAnswers.APK, readTimeoutMs = DOWNLOAD_MS).use { answer ->
@@ -321,6 +342,7 @@ class AddWatchActivity : Activity() {
             trail.failed("watch.code_failed", e)
             return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         }
+        forget(asOf)
         try {
             Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
                 watch.shell(WatchLink.CLEAR)
@@ -329,6 +351,10 @@ class AddWatchActivity : Activity() {
                 watch.shell(WatchLink.GRANT_INSTALL)
                 WatchHandOver.handOver(watch, qr)
             }
+        } catch (e: WatchHandOver.Refused) {
+            trail.failed("watch.handover_refused", e)
+            failure = e.message.orEmpty().take(80)
+            return settle(asOf) { it.failed(Fix.HANDOVER_REFUSED) }
         } catch (e: Exception) {
             trail.failed("watch.handover_failed", e)
             return settle(asOf) { it.failed(Fix.WATCH_UNREACHABLE) }
@@ -343,6 +369,17 @@ class AddWatchActivity : Activity() {
             return settle(asOf) { it.joined(found.id) }
         }
         settle(asOf) { it.failed(Fix.NOT_JOINED) }
+    }
+
+    /** Saved before the wipe, not after: the app can be closed mid-join. Only once the box has handed
+     * out a code, so a join that fails before it leaves an enrolled watch known. */
+    private fun forget(asOf: Int) {
+        val saved = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            if (asOf == turn && !isDestroyed) set(walk.wiped())
+            saved.countDown()
+        }
+        saved.await()
     }
 
     private fun devices(): List<BoxAnswers.Device>? {
@@ -498,6 +535,7 @@ class AddWatchActivity : Activity() {
         Fix.PHONE_WAITING -> getString(R.string.watch_fix_phone_waiting)
         Fix.NO_CODE -> getString(R.string.watch_fix_no_code)
         Fix.NOT_JOINED -> getString(R.string.watch_fix_not_joined)
+        Fix.HANDOVER_REFUSED -> getString(R.string.watch_fix_handover_refused, failure)
         Fix.NOT_WAITING -> getString(R.string.watch_fix_not_waiting)
         Fix.CONFIRM_FAILED -> getString(R.string.watch_fix_confirm_failed)
         Fix.NOT_HEARD -> getString(R.string.watch_fix_not_heard)
@@ -544,6 +582,14 @@ class AddWatchActivity : Activity() {
     }
 
     private fun drawDone() {
+        if (walk.unpaired) {
+            column.addView(text(getString(R.string.watch_unpaired_title), 20f, R.color.text, bold = true), spaced(10))
+            column.addView(note(getString(R.string.watch_unpaired_note), R.color.rose, R.color.rose_tint), spaced(8))
+            column.addView(text(getString(R.string.watch_unpaired_body), 14f, R.color.text_2), spaced(8))
+            column.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            column.addView(foot(back = getString(R.string.watch_done_again), button = getString(R.string.watch_unpaired_button), busy = false, again = true))
+            return
+        }
         val update = walk.mode == AddWatch.Mode.UPDATE
         column.addView(text(getString(if (update) R.string.watch_updated_title else R.string.watch_done_title), 20f, R.color.text, bold = true), spaced(10))
         column.addView(note(getString(if (update) R.string.watch_updated_ok else R.string.watch_done_ok), R.color.green, R.color.green_tint), spaced(8))

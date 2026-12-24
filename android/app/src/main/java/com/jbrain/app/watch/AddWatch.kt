@@ -20,7 +20,7 @@ object AddWatch {
         NOT_ON_WIFI, NO_LOCAL_NETWORK, WATCH_NOT_FOUND,
         BAD_CODE, PAIRING_NOT_FOUND, PAIR_FAILED,
         NOT_PAIRED, WATCH_UNREACHABLE, NO_BUILD, BOX_UNREACHABLE, INSTALL_FAILED, OTHER_SIGNER,
-        PHONE_WAITING, NO_CODE, NOT_JOINED,
+        PHONE_WAITING, NO_CODE, NOT_JOINED, HANDOVER_REFUSED,
         NOT_WAITING, CONFIRM_FAILED,
         NOT_HEARD,
     }
@@ -46,6 +46,10 @@ object AddWatch {
 
         /** The step's own work is starting. */
         fun working() = copy(busy = true, fix = null)
+
+        /** Joining is about to wipe the watch app for the new code: the watch it last joined is gone
+         * from then, whether or not this join ends well. */
+        fun wiped() = copy(watchId = null)
 
         /** The step passed: on to the next, or done after the last. */
         fun passed() = if (at + 1 >= count) copy(done = true, busy = false, fix = null, welcomeBack = false)
@@ -79,6 +83,15 @@ object AddWatch {
             !done && step in setOf(Step.WORDS, Step.HELLO) && watchId == null -> copy(at = mode.steps.indexOf(Step.JOIN))
             else -> this
         }
+
+        /** An update that put the app on a watch this phone has no record of pairing with the box.
+         * The record is the phone's own and can be lost (app data cleared), so the done screen only
+         * offers [toPair], whose hand-over wipes the watch app, and says so. */
+        val unpaired: Boolean get() = mode == Mode.UPDATE && done && watchId == null
+
+        /** On from an update to the pairing code, the install already done: Wi-Fi, pairing and the
+         * watch's address carry over. */
+        fun toPair() = Walk(Mode.ADD, at = Mode.ADD.steps.indexOf(Step.JOIN), selfUpdate = selfUpdate, host = host)
 
         /** Update the watch, from wherever this walk is. */
         fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId, host = host)
@@ -123,6 +136,17 @@ object AddWatch {
             welcomeBack = at > 0 && !done,
         )
         return walk.checked()
+    }
+
+    /** What Settings → Devices's buttons open. Update the watch always updates. Add a watch picks up
+     * an add walk where it stopped, but never an update's or a finished one's, and keeps the watch it
+     * last joined, so a later update does not take an enrolled watch for an unpaired one: reopening the last update's done screen
+     * left a watch with the app and no pairing, and no way on but Add another (owner, 2026-12-24). */
+    fun opened(saved: Walk, update: Boolean): Walk = when {
+        update -> saved.toUpdate()
+        // A finished walk too: the button says Add a watch, so it adds, not shows the last done screen.
+        saved.mode == Mode.UPDATE || saved.done -> Walk(selfUpdate = saved.selfUpdate, host = saved.host, watchId = saved.watchId)
+        else -> saved
     }
 
     /** The box's device ids are UUIDs; anything else in the record is not one. */

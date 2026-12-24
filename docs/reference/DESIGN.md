@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -2251,7 +2251,7 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
 - **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Add a watch** row (**Open**), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Pixel Watch** row (a steel **Add a watch** button, and under its meta line a quiet *Already added? Update the watch* text button, so the update never takes the tap meant for adding; owner, 2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
@@ -2264,7 +2264,7 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   the item to tap outlined in steel, one short paragraph, then Back (plain) and one primary steel button.
   A step that fails shows its plain fix in a rose tint and the button becomes **Try again**; coming back
   mid-way shows a green *Welcome back. Steps 1–N are still done.* The words step shows the box's six words
-  in mono on `--surface-2`. When done it offers **Update the watch** (the same screen, three steps).
+  in mono on `--surface-2`. When done it offers **Update the watch** (the same screen, three steps). The screen keeps clear of the status and gesture bars. Add a watch always opens the add walk (where it stopped, or from the top after an update); an update whose watch this phone never paired with the box ends on *The app is on the watch* with *It isn't paired with your box yet* and **Pair the watch**, which goes on to the pairing-code step.
 - **Your phones · N** lists confirmed phones with a *connected* pill and "last seen … · via
   …", inline **Rename** and a two-tap **Revoke** (the debug tokens' *Tap to confirm*);
   revoked ones are one meta line, not rows.

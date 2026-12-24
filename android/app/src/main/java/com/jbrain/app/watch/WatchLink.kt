@@ -52,6 +52,12 @@ object WatchLink {
 
     const val ASK_VERSION = "dumpsys package $PACKAGE"
 
+    /** The installed app's file size: with the version, how the install step tells the box's own build
+     * (same version, same size) from one signed elsewhere, which is never skipped. */
+    const val ASK_SIZE = "stat -c %s \"$(pm path $PACKAGE | head -n 1 | cut -d: -f2)\""
+
+    fun size(answer: String): Long? = answer.trim().toLongOrNull()
+
     /** The installed version, from `dumpsys package`; null when it is not installed. */
     fun version(answer: String): Int? =
         Regex("versionCode=(\\d+)").find(answer)?.groupValues?.get(1)?.toIntOrNull()
@@ -60,8 +66,8 @@ object WatchLink {
     fun otherSigner(message: String?) =
         message != null && ("INSTALL_FAILED_UPDATE_INCOMPATIBLE" in message || "signatures do not match" in message)
 
-    /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run as an
-     * `exec:` service with the contents on its standard input, never on the command line, they land
+    /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run over
+     * shell v2 with the contents on its standard input, never on the command line, they land
      * in a file only the watch app can read (its `HandoverDrop`). */
     const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
     /** A watch added again keeps its old pairing through an install over itself; wiped first, it

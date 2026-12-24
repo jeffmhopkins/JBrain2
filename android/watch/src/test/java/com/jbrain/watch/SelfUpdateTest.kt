@@ -22,7 +22,7 @@ class SelfUpdateTest {
     fun `points at a button the phone's Settings, Devices really has`() {
         // A contract with the box's page (frontend DevicesSettings.tsx), which the app opens on it.
         val page = java.io.File("../../frontend/src/screens/DevicesSettings.tsx").readText()
-        assertTrue(page.contains(Regex(">\\s*Update the watch\\s*<")))
+        assertTrue(page.contains(Regex(">[^<]*Update the watch\\s*<")))
     }
 
     @Test

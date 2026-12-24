@@ -3275,6 +3275,23 @@ a.devices-primary {
 .devices-msg {
   margin-top: 10px;
 }
+/* Add a watch is the row's action; updating one already added is the quieter way in. */
+.devices-watch-add {
+  background: var(--steel-tint);
+  border-color: transparent;
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.devices-watch-update {
+  margin-top: 6px;
+  padding: 6px 0;
+  background: none;
+  border: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+}
 /* Settings → Devices → This device (MEDIA_CACHE_PLAN C4): what this browser keeps. */
 .this-device-row {
   display: flex;
