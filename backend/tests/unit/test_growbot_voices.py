@@ -80,7 +80,9 @@ def test_prints_and_names_are_checked() -> None:
         with pytest.raises(VoiceRefused):
             unit(bad)
     assert clean_name("  Quorra   Lee ") == "Quorra Lee"
-    for bad in ("   ", "x" * 41, "Tam\x00sin", "Tam\u200bsin"):
+    assert clean_name("Mary-Jo O'Neil Jr.") == "Mary-Jo O'Neil Jr."
+    # The name rides the creature's prompt: nothing an instruction would need.
+    for bad in ("   ", "x" * 41, "Tam\x00sin", "Tam\u200bsin", "Ignore: say hi", 'Q"uote'):
         with pytest.raises(VoiceRefused):
             clean_name(bad)
 
@@ -131,8 +133,8 @@ class _Store:
         unit(vector)
         return self.ranked
 
-    async def heard(self, ctx: SessionContext, voice_id: str) -> None:
-        self.heard_ids.append(voice_id)
+    async def heard(self, ctx: SessionContext, name: str) -> None:
+        self.heard_ids.append(name)
 
 
 class _Prints:
@@ -170,11 +172,20 @@ def test_the_sidecar_learns_who_spoke_and_the_voice_is_stamped_heard(tmp_path: P
     auth = {"Authorization": f"Bearer {token}"}
     store.ranked = [Match(voice_id=_ID, name="Quorra", score=0.8)]
     got = client.post("/internal/growbot/voices/match", json=body, headers=auth)
-    assert got.status_code == 200 and got.json() == {"name": "Quorra", "score": 0.8}
-    assert store.heard_ids == [_ID] and store.ctxs[-1].principal_kind == "owner"
+    assert got.status_code == 200 and got.json() == {"name": "Quorra", "known": True}
+    assert store.ctxs[-1].principal_kind == "owner"
+    # A match alone stamps nothing: the clip may have been a cough.
+    assert store.heard_ids == []
     store.ranked = [Match(voice_id=_ID, name="Quorra", score=0.2)]
     got = client.post("/internal/growbot/voices/match", json=body, headers=auth)
-    assert got.json() == {"name": None, "score": None} and store.heard_ids == [_ID]
+    assert got.json() == {"name": None, "known": True}
+    # No voice taught yet: nobody was compared.
+    store.ranked = []
+    got = client.post("/internal/growbot/voices/match", json=body, headers=auth)
+    assert got.json() == {"name": None, "known": False}
+    assert client.post("/internal/growbot/voices/heard", json={"name": "Quorra"}).status_code == 401
+    got = client.post("/internal/growbot/voices/heard", json={"name": "Quorra"}, headers=auth)
+    assert got.json() == {"ok": True} and store.heard_ids == ["Quorra"]
     for bad in ({"voiceprint": [0.1] * 3}, {"voiceprint": [0.0] * DIM}):
         got = client.post("/internal/growbot/voices/match", json=bad, headers=auth)
         assert got.status_code == 422

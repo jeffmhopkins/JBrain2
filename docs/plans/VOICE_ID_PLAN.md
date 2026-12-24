@@ -34,15 +34,18 @@ not been tried on a real child: that and a room mic at robot distance are V2's f
 1. The page sends its WAV to the sidecar's speech-to-text route as before. Beside Parakeet the
    sidecar (`growbot/server/serve.py` `stt`) tags the clip (it already did) and asks
    `tts-stt` for the clip's voiceprint, then `POST /internal/growbot/voices/match` for the
-   family voice it is closest to. Both finish inside Parakeet's time, so the turn waits on
-   nothing new.
+   family voice it is closest to. Both finish inside Parakeet's time; a voice still unknown
+   half a second after the words are back rides the turn as the guess alone, so the turn never
+   waits on it.
 2. The api (`jbrain.growbot.voices`) matches by each voice's mean print: named when it scores
-   0.45 or more and 0.05 clear of the runner-up, else nobody, and stamps when that voice was
-   last heard. A short "hi" from a known voice can fall under the floor and read as a
-   stranger, never as someone else, which is the cheaper mistake.
+   0.45 or more and 0.05 clear of the runner-up, else nobody, and says whether any voice had
+   prints to compare. The sidecar stamps a named voice last heard only when the clip held
+   words. A short "hi" from a known voice can fall under the floor and read as a stranger,
+   never as someone else, which is the cheaper mistake.
 3. `serve.py` `voice_words` says it as one line, `gb_voice` on the transcript: *"Quorra's
    voice, one you know"*, *"a voice you don't know yet, maybe a woman's"*, or, when no
-   voiceprint or match could be had, only the guess (*"maybe a man's voice"*). The call log
+   voiceprint or match could be had, no voice taught yet, or under a second of voice, only the
+   guess (*"maybe a man's voice"*). The call log
    keeps it as `detail.voice`.
 4. The page (`patches/apply.py` `VOICE_ID_PATCHES`) keeps the newest one with its time, and
    the turn's sense lines read *"the voice in the last words you heard (3s ago): Quorra's
@@ -66,7 +69,8 @@ the box with no terminal.
 
 - **V1 ✅ — hearing who spoke.** CAM++ baked and served (`/voiceprint`), the two tables, the
   match and owner routes, the sidecar's `gb_voice`, the page's sense line. With no voices taught
-  yet, every turn carries the guess alone.
+  yet, every turn carries the guess alone. Names are letters, digits, spaces and ' - . only,
+  since they are read into the creature's prompt.
 - **V2 ◻️ — the Voices tab (mock A).** A fourth GrowBot tab beside Personas, Body and Phones:
   each person a row (samples, how well known, last heard), *Add a person* opens a sheet where
   they read three lines into the phone with a live meter, and a person's sheet records more,
@@ -75,6 +79,9 @@ the box with no terminal.
 
 ## 4. Decisions
 
+- **Voice ID is never an authentication factor.** A recording played back names the person
+  it records. The name only rides a sense line marked not certain; nothing may grant, unlock
+  or approve on it.
 - **On the box, not the cloud**, on the CPU, next to Parakeet (the iGPU belongs to the LLMs).
 - **audeering's wav2vec2 age/gender model was not taken:** 90.8M parameters (about 360 MB),
   licensed non-commercial, and it never says *who*.

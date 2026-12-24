@@ -1,7 +1,9 @@
 """The GrowBot's known voices (`jbrain.growbot.voices`, docs/plans/VOICE_ID_PLAN.md).
 
 - `internal_router` — the sidecar (`growbot.token`): `POST /internal/growbot/voices/match` names
-  the voice a turn's print is closest to, or none, and stamps when that voice was last heard.
+  the voice a turn's print is closest to, or none, and says whether any voice was there to
+  compare; `POST /internal/growbot/voices/heard` stamps a named voice heard, once the sidecar
+  knows the clip held words (a cough is matched too, and is not the person speaking).
 - `router` — the owner (`OwnerDep`): the Voices tab. `GET/POST /api/growbot/voices`, `PATCH` and
   `DELETE /api/growbot/voices/{id}`, `POST /api/growbot/voices/{id}/samples` (a WAV of one line
   read aloud, made into a print by the speech service and kept as only that), and `DELETE
@@ -42,7 +44,12 @@ class MatchIn(BaseModel):
 
 class MatchOut(BaseModel):
     name: str | None
-    score: float | None
+    # False when no voice has prints yet: nobody was compared, so no one is a stranger.
+    known: bool
+
+
+class HeardIn(BaseModel):
+    name: str = Field(min_length=1, max_length=NAME_MAX)
 
 
 class NameIn(BaseModel):
@@ -98,9 +105,13 @@ async def _clip(request: Request) -> bytes:
         declared = 0
     if declared > CLIP_MAX_BYTES:
         raise HTTPException(413, "That recording is too long.")
-    wav = await request.body()
-    if len(wav) > CLIP_MAX_BYTES:
-        raise HTTPException(413, "That recording is too long.")
+    # Read to the cap and no further: a chunked body names no length up front.
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > CLIP_MAX_BYTES:
+            raise HTTPException(413, "That recording is too long.")
+    wav = bytes(buf)
     if not wav.startswith(b"RIFF"):
         raise HTTPException(400, "Send the recording as a WAV.")
     return wav
@@ -122,15 +133,18 @@ async def _print(request: Request, wav: bytes) -> Print:
 
 @internal_router.post("/voices/match")
 async def match(request: Request, body: MatchIn) -> MatchOut:
-    store = _store(request)
     try:
-        found = best_match(await store.rank(_SYSTEM_OWNER, body.voiceprint))
+        ranked = await _store(request).rank(_SYSTEM_OWNER, body.voiceprint)
     except VoiceRefused as exc:
         raise HTTPException(422, str(exc)) from None
-    if found is None:
-        return MatchOut(name=None, score=None)
-    await store.heard(_SYSTEM_OWNER, found.voice_id)
-    return MatchOut(name=found.name, score=found.score)
+    found = best_match(ranked)
+    return MatchOut(name=found.name if found else None, known=bool(ranked))
+
+
+@internal_router.post("/voices/heard")
+async def heard(request: Request, body: HeardIn) -> dict[str, bool]:
+    await _store(request).heard(_SYSTEM_OWNER, body.name)
+    return {"ok": True}
 
 
 @router.get("/voices")

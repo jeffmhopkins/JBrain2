@@ -3510,8 +3510,9 @@ PATCHES += EAR_TAG_PATCHES
 # beside Parakeet and names the family voice it matches, else guesses a man, a woman or a child
 # from the sound tags (serve.py `voice_words`), and returns it as `gb_voice`. The page keeps the
 # newest one with when the words came (`_gbSpeaker`; `_gbVoice` is the VAD's), and the turn's sense lines say whose voice the last
-# words were in, aged like every other hearing, for a minute: past that, or for a typed turn, the
-# creature is not told a voice it can no longer be sure of.
+# words were in, aged like every other hearing, for a minute (a typed turn inside it reads the
+# same line, with its age, as it reads the ear's): past that the creature is not told a voice it
+# can no longer be sure of, and words that come back with no voice clear it.
 VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",

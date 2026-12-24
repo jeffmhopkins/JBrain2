@@ -59,13 +59,16 @@ class Match:
 
 
 def clean_name(raw: str) -> str:
+    """A person's name: letters, digits, spaces and ' - . only. The name is read into the
+    creature's prompt on every turn its voice speaks, so it carries no quotes, colons or
+    other punctuation an instruction would need."""
     name = " ".join(raw.split())
     if not name:
         raise VoiceRefused("A voice needs a name.")
     if len(name) > NAME_MAX:
         raise VoiceRefused(f"Keep the name to {NAME_MAX} letters.")
-    if any(not c.isprintable() for c in name):
-        raise VoiceRefused("That name has a character the box can't keep.")
+    if any(not (c.isalnum() or c in " '-.") for c in name):
+        raise VoiceRefused("Use only letters, numbers, spaces, ' - and . in a name.")
     return name
 
 
@@ -122,7 +125,7 @@ class Voices(Protocol):
 
     async def rank(self, ctx: SessionContext, vector: Sequence[float]) -> list[Match]: ...
 
-    async def heard(self, ctx: SessionContext, voice_id: str) -> None: ...
+    async def heard(self, ctx: SessionContext, name: str) -> None: ...
 
 
 _LIST = (
@@ -169,6 +172,8 @@ class SqlVoices:
     async def create(self, ctx: SessionContext, name: str) -> Voice:
         name = clean_name(name)
         async with scoped_session(self._maker, ctx) as session:
+            # Serializes creates, so two at once can't both slip under the cap.
+            await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('growbot_voices'))"))
             count = (
                 await session.execute(text("SELECT count(*) FROM app.growbot_voices"))
             ).scalar_one()
@@ -275,14 +280,12 @@ class SqlVoices:
                 known.setdefault((r["id"], r["name"]), []).append([float(x) for x in r["print"]])
         return scores(vector, known)
 
-    async def heard(self, ctx: SessionContext, voice_id: str) -> None:
-        if not _is_uuid(voice_id):
-            return
+    async def heard(self, ctx: SessionContext, name: str) -> None:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
                     "UPDATE app.growbot_voices SET last_heard_at = now()"
-                    " WHERE id = CAST(:id AS uuid)"
+                    " WHERE lower(name) = lower(:n)"
                 ),
-                {"id": voice_id},
+                {"n": name},
             )

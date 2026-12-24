@@ -3037,8 +3037,9 @@ class GrowBot:
         )
         vp = _voiceprint(up.body) if up.status == 200 else None
         if vp is None:
-            # 422: too little voice to know it by, which is not knowing it.
-            return Known(checked=up.status == 422)
+            # 422 too: under a second of voice was compared with no one, so it is not a
+            # stranger's, only unchecked.
+            return Known(checked=False)
         got = http_call(
             self.config.api_url + "/internal/growbot/voices/match",
             json.dumps({"voiceprint": vp}).encode(),
@@ -3049,10 +3050,23 @@ class GrowBot:
         if got.status != 200:
             return Known(checked=False)
         try:
-            name = json.loads(got.body).get("name")
+            body = json.loads(got.body)
+            name, compared = body.get("name"), body.get("known")
         except (ValueError, AttributeError):
             return Known(checked=False)
-        return Known(checked=True, name=name if isinstance(name, str) and name else None)
+        # No voice taught yet: nobody was compared, so the speaker is no stranger.
+        return Known(
+            checked=compared is True, name=name if isinstance(name, str) and name else None
+        )
+
+    def voice_heard(self, name: str) -> None:
+        http_call(
+            self.config.api_url + "/internal/growbot/voices/heard",
+            json.dumps({"name": name}).encode(),
+            {"Content-Type": "application/json", **self._auth()},
+            "POST",
+            VOICE_TIMEOUT_S,
+        )
 
     def tag(self, clip: bytes) -> list[tuple[str, float]] | None:
         """The speech service's sound tags for a WAV clip, best first, or None."""
@@ -3117,7 +3131,14 @@ class GrowBot:
                     side.cancel()
             tagging = knowing = None
         tags = await tagging if tagging is not None else None
-        known = await knowing if knowing is not None else None
+        known: Known | None = None
+        if knowing is not None:
+            # Parakeet is the turn's clock: a voice still unknown a moment after the words are
+            # back rides the turn as the tagger's guess, never holding it up.
+            try:
+                known = await asyncio.wait_for(knowing, VOICE_GRACE_S)
+            except TimeoutError:
+                known = None
         took = round((time.monotonic() - started) * 1000)
         clip = wav_seconds(audio.data)
         row: dict[str, Any] = {
@@ -3143,6 +3164,11 @@ class GrowBot:
         if who:
             heard["gb_voice"] = who
             row["detail"]["voice"] = who
+        if said and known is not None and known.name:
+            # Last heard only for words, not for the cough the match also printed.
+            asyncio.ensure_future(
+                self._call(self.voice_heard, known.name, pool=self._streams)
+            )
         self.log_call({**row, "ok": True, "text": str(heard.get("text", ""))[:8000]})
         return json_response(200, heard)
 
@@ -3927,7 +3953,9 @@ def sound_name(tags: list[tuple[str, float]]) -> str:
     return _sound_words(clear, TAG_SPEECH, TAG_NAME_AT)
 
 
-VOICE_TIMEOUT_S = 5.0
+VOICE_TIMEOUT_S = 3.0
+# How long a turn whose words are back waits on its voice before going on with the guess.
+VOICE_GRACE_S = 0.5
 VOICE_DIM = 512
 # CED-tiny's three speaker labels, and who each says is talking. On LibriSpeech dev-clean (26
 # adult readers, 4 s clips) the likelier of man and woman was right 94% of the time when either

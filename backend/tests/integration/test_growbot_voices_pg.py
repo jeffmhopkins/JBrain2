@@ -96,8 +96,19 @@ async def test_a_non_owner_can_neither_read_match_nor_change_a_voice(
     assert await voices.add_sample(ctx, vid, _axis(3), 2.0) is None
     with pytest.raises(DBAPIError):
         await voices.create(ctx, "Tamsin")
+    await voices.heard(ctx, "Quorra")
+    # The samples table's own policy, not only the store's check of the voice first.
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.growbot_voice_samples (voice_id, print, seconds)"
+                    " VALUES (CAST(:id AS uuid), CAST(:p AS real[]), 1.0)"
+                ),
+                {"id": vid, "p": _axis(3)},
+            )
     (voice,) = await voices.list(OWNER)
-    assert (voice.name, voice.samples) == ("Quorra", 2)
+    assert (voice.name, voice.samples, voice.last_heard_at) == ("Quorra", 2, None)
 
 
 # -- the store ------------------------------------------------------------------------------
@@ -110,7 +121,7 @@ async def test_a_print_is_matched_to_its_voice(maker: async_sessionmaker) -> Non
     ranked = await voices.rank(SYSTEM_OWNER, _axis(0, 0.05))
     assert [m.name for m in ranked] == ["Quorra", "Tamsin"]
     assert ranked[0].voice_id == vid and ranked[0].score > 0.99
-    await voices.heard(SYSTEM_OWNER, vid)
+    await voices.heard(SYSTEM_OWNER, "quorra")
     listed = {v.name: v for v in await voices.list(OWNER)}
     assert listed["Quorra"].last_heard_at is not None and listed["Tamsin"].last_heard_at is None
     assert (listed["Quorra"].samples, listed["Quorra"].seconds) == (2, 6.0)
@@ -181,9 +192,11 @@ async def test_the_sidecar_matches_against_the_owners_voices(maker: async_sessio
     assert made["samples"] == 0
     assert c.post("/internal/growbot/voices/match", json={"voiceprint": _axis(0)}).json() == {
         "name": None,
-        "score": None,
+        "known": False,
     }
     assert await SqlVoices(maker).add_sample(OWNER, made["id"], _axis(0), 2.0)
     got = c.post("/internal/growbot/voices/match", json={"voiceprint": _axis(0, 0.2)}).json()
-    assert got["name"] == "Tamsin" and got["score"] > 0.9
+    assert got == {"name": "Tamsin", "known": True}
+    assert c.get("/api/growbot/voices").json()[0]["last_heard_at"] is None
+    assert c.post("/internal/growbot/voices/heard", json={"name": "Tamsin"}).json() == {"ok": True}
     assert c.get("/api/growbot/voices").json()[0]["last_heard_at"] is not None
