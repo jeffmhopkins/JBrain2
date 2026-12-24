@@ -197,6 +197,21 @@ describe("AssistApp", () => {
     expect(screen.getByRole("textbox")).toHaveValue("");
   });
 
+  it("takes the turn back when the box turns the send down", async () => {
+    serveShot(true);
+    vi.mocked(api.chat).mockImplementationOnce(async function* () {
+      yield* [];
+      throw new Error("503");
+    });
+    render(<AssistApp />);
+    await screen.findByRole("button", { name: "Mark up your screen" });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Busy?" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    await screen.findByText(/Couldn’t reach jerv/);
+    expect(screen.getByRole("textbox")).toHaveValue("Busy?");
+    expect(screen.getByRole("button", { name: "Mark up your screen" })).toBeInTheDocument();
+  });
+
   it("ignores a page the box answered in place of the screen", async () => {
     vi.stubGlobal(
       "fetch",

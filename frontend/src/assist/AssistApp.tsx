@@ -46,6 +46,18 @@ export function closeSheet(): void {
   else window.location.assign("/");
 }
 
+/** Ends a chat's live turn whose id never came back: the box may take a moment to start it. */
+async function cancelLive(chatId: string, tries = 3): Promise<void> {
+  for (let i = 0; i < tries; i++) {
+    const live = await api.sessionLiveRun(chatId).catch(() => null);
+    if (live) {
+      await api.cancelChatRun(live.runId).catch(() => undefined);
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
 export function AssistApp(): ReactNode {
   const [shot, setShot] = useState<File | null>(null);
   const [shotUrl, setShotUrl] = useState<string | null>(null);
@@ -167,7 +179,9 @@ export function AssistApp(): ReactNode {
         }
       }
     } catch {
-      if (!posted) {
+      // No run id and not stopped means the box turned the POST down (or never got it): no turn
+      // started there either.
+      if (!posted || (runRef.current === null && !controller.signal.aborted)) {
         // The turn never reached jerv, stopped or failed: take it back, so a retry sends the
         // screen again.
         if (pictureUrl) URL.revokeObjectURL(pictureUrl);
@@ -177,12 +191,7 @@ export function AssistApp(): ReactNode {
       } else if (controller.signal.aborted) {
         // Stopped before its id came back: find the run to end it at the box all the same.
         const id = chatId;
-        if (runRef.current === null && id) {
-          void api
-            .sessionLiveRun(id)
-            .then((live) => live && api.cancelChatRun(live.runId))
-            .catch(() => undefined);
-        }
+        if (runRef.current === null && id) void cancelLive(id);
         // Stopped: what was said stays in the chat, as it does in the app.
         setTurns((t) => {
           const last = t[t.length - 1];
