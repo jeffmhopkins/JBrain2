@@ -4966,13 +4966,15 @@ in underlined mono, then *from jerv* when it came from someone else and its age 
 each minute); a helper shows its two newest, then **+N more ›**. A file nobody holds or has read
 sits on jerv's own hook after the crew (`.fb-hl-desk`, pick E of `docs/mocks/desk-refresh/`, in
 place of the B2 row and an earlier floating pill): *jerv shared* **name** *· 1m*, with **+N ›**
-for the rest of those. Every line keeps the 44px tap floor; the desk is re-read as a helper
-stashes and as jerv's own desk calls settle. A file opens the **Desk** sheet on it; a **+N**
-opens its list: *N of 16 files · size*, one row a file with who saved it (a helper by its lane
-label, *shared by jerv*, *by you*), lines, size and version, then the one-writer rule as a
-`--text-3` foot. A tap reads the file with its versions (the Artifacts panel's file view), **‹
-Desk** returning to the list; an open sheet stays while it is read. The Artifacts panel lists
-desk files under their own **Desk · N** heading below the pad's.
+for the rest of those (just **›** when none); with every file placed, the line reads **Desk · N
+›**, so the whole desk is always one tap away. Its two buttons keep the 44px floor in both
+directions. Every line keeps the 44px tap floor; the desk is re-read as a helper stashes and as
+jerv's own desk calls settle. A file opens the **Desk** sheet on it; a **+N** opens its list: *N
+of 16 files · size*, one row a file with who saved it (a helper by its lane label, *shared by
+jerv*, *by you*), lines, size and version, then the one-writer rule as a `--text-3` foot. A tap
+reads the file with its versions (the Artifacts panel's file view), **‹ Desk** returning to the
+list; an open sheet stays while it is read. The Artifacts panel lists desk files under their own
+**Desk · N** heading below the pad's.
 
 **Helpers and builders read apart** (`archive/BUILDER_AGENTS_PLAN.md` B3, mocks 1, 4 and 5 of
 `docs/mocks/builder-agents/`): each lane carries a role mark beside its label (`.fb-hl-role`,
