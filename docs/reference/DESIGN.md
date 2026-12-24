@@ -2179,6 +2179,11 @@ whatever is on screen, not the app.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
+- **The camera** (mock `d-camera.html`, D1): a Camera button beside the paperclip turns the sheet
+  into a full-screen viewfinder, a ✕ and a flip button in dark glass at the top with *Point at it,
+  then ask* between them. The box floats over its foot, frosted, with a white-ringed shutter above
+  it. Send takes the still at that moment; the shutter stages it in the box. The still then stays
+  behind the scrim while the answer comes.
 - **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
   *scheduled* and *debug*, though the owner began them.
 - **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the

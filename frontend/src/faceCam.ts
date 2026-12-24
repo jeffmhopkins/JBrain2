@@ -23,7 +23,8 @@ export interface Camera {
   stop: () => void;
 }
 
-export type StartCamera = (facing: Facing, onLost: () => void) => Promise<Camera>;
+/** `max` is the long side of a grabbed frame: a face needs FRAME_MAX, a photo to ask about more. */
+export type StartCamera = (facing: Facing, onLost: () => void, max?: number) => Promise<Camera>;
 
 export function cameraSupported(): boolean {
   return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -38,13 +39,13 @@ export function frameSize(w: number, h: number, max = FRAME_MAX): { w: number; h
 }
 
 /** Opens the camera. Rejects when it is blocked or there is none. */
-export const startCamera: StartCamera = async (facing, onLost) => {
+export const startCamera: StartCamera = async (facing, onLost, max = FRAME_MAX) => {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: {
       facingMode: facing,
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
+      width: { ideal: max > 1280 ? 1920 : 1280 },
+      height: { ideal: max > 1280 ? 1440 : 720 },
     },
   });
   // A video element of its own, off the page, so a grab never depends on the preview's state.
@@ -69,7 +70,7 @@ export const startCamera: StartCamera = async (facing, onLost) => {
       // frames, and the sheet could never say the camera gives no picture.
       const src = from ?? video;
       if (!src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
-      const size = frameSize(src.videoWidth, src.videoHeight);
+      const size = frameSize(src.videoWidth, src.videoHeight, max);
       canvas.width = size.w;
       canvas.height = size.h;
       const ctx = canvas.getContext("2d");

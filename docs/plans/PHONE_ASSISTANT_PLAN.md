@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ B◻️ C◻️ D◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -67,8 +67,14 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **C ◻️ Seen on the phone.** Still to try on the owner's Pixel: the power-button hold and corner
   swipe reaching JBrain, the screenshot arriving within the session's 1.2 s wait, the camera picker from the sheet (the sheet stays open while a picker is
   up), and *Open in JBrain* landing in the app's existing task. Fix what that shows.
-- **D ◻️ Camera from the sheet.** The owner, 2026-12-24: one button on the sheet to go to the
-  camera, point it at something and ask what it is by voice. Stills, not video. To be mocked first.
+- **D ✅ Camera from the sheet.** The owner, 2026-12-24: one button on the sheet to go to the
+  camera, point it at something and ask what it is by voice. Stills, not video. Mock
+  `../mocks/phone-assistant/d-camera.html`, D1 built (`assist/AssistCamera.tsx`): the box's
+  Camera button turns the sheet into a live viewfinder (`faceCam.startCamera`, stills up to
+  1600 px) under the same box; Send takes the still at that moment and sends it with the words
+  (an Entry too), the shutter stages it in the box instead, and the still stays behind the sheet
+  while the answer comes. Nothing is recorded, and the camera stops when the viewfinder closes.
+  The app's existing camera permission path (`onPermissionRequest`) asks for it the first time.
 
 ## Security
 

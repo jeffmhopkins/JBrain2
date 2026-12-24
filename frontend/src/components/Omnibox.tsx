@@ -33,6 +33,7 @@ import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip"
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
+  CameraIcon,
   ClipIcon,
   FileIcon,
   FinancialIcon,
@@ -187,6 +188,8 @@ interface OmniboxProps {
   /** Keep the mic beside Send while it is off too, a tap to start listening: the phone's
    * assistant sheet, where the owner wanted it in sight but not live (owner 2026-12-24). */
   micAlways?: boolean;
+  /** A camera button beside the paperclip: the phone assistant's live viewfinder. Absent: none. */
+  onCamera?: (() => void) | undefined;
 }
 
 export function Omnibox({
@@ -224,6 +227,7 @@ export function Omnibox({
   footPill,
   onShelve,
   micAlways = false,
+  onCamera,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -832,6 +836,11 @@ export function Omnibox({
               {/* The radio icon moved to the top bar, beside the vitals: this row is
                   controls you reach for, and a held lease is a readout of what the box
                   is doing. See TopBar. */}
+              {onCamera && (
+                <button type="button" className="icon-btn" aria-label="Camera" onClick={onCamera}>
+                  <CameraIcon size={24} />
+                </button>
+              )}
               {attachEnabled && (
                 <button
                   type="button"

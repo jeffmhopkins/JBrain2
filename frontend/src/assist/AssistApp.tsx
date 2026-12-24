@@ -16,6 +16,7 @@ import { MODES, type SegState } from "../notes/modes";
 import { createIdbStore } from "../notes/outbox";
 import type { SendInput } from "../notes/useNotes";
 import { useBackGesture } from "../useBackGesture";
+import { AssistCamera, type Grab } from "./AssistCamera";
 
 export const ASSIST_PATH = "/assist";
 /** Served by the Android app from memory, never by the box: the screen as the hold found it. */
@@ -308,6 +309,53 @@ export function AssistApp(): ReactNode {
     return handed;
   };
 
+  // The viewfinder (wave D). Its still becomes the backdrop the answer lands over, as the
+  // screenshot's app does for a hold.
+  const [camera, setCamera] = useState(false);
+  const grab = useRef<Grab | null>(null);
+  const [backdrop, setBackdrop] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (backdrop) URL.revokeObjectURL(backdrop);
+    },
+    [backdrop],
+  );
+  const closeCamera = useCallback(() => setCamera(false), []);
+  const cameraFailed = useCallback((why: string) => {
+    setCamera(false);
+    setError(why);
+  }, []);
+  /** The still the viewfinder holds now, which also closes it; null (said why) with none. */
+  const takeStill = async (): Promise<File | null> => {
+    const still = (await grab.current?.().catch(() => null)) ?? null;
+    if (!still) {
+      setError("The camera has no picture yet. Try again.");
+      return null;
+    }
+    setBackdrop(URL.createObjectURL(still));
+    setCamera(false);
+    return still;
+  };
+  const snap = async () => {
+    const still = await takeStill();
+    if (still) setShot([still]);
+  };
+  // In the viewfinder a send takes the picture at that moment and goes with it.
+  const sendTurn = (words: string, files: File[]): Promise<boolean> =>
+    camera
+      ? takeStill().then((still) => (still ? converse(words, [...files, still]) : false))
+      : converse(words, files);
+  const sendEntry = (input: SendInput) => {
+    if (!camera) return capture(input);
+    void takeStill().then((still) => {
+      if (still) capture({ ...input, files: [...input.files, still] });
+      else {
+        setRetry(input.body);
+        if (input.files.length) setShot(input.files);
+      }
+    });
+  };
+
   const capture = (input: SendInput) => {
     setError("");
     setSaved("Saving…");
@@ -344,8 +392,13 @@ export function AssistApp(): ReactNode {
 
   return (
     <div className="assist">
+      {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
-      <section className={`assist-sheet${answered ? " assist-tall" : ""}`} aria-label="jerv">
+      {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
+      <section
+        className={`assist-sheet${answered && !camera ? " assist-tall" : ""}${camera ? " assist-in-camera" : ""}`}
+        aria-label="jerv"
+      >
         <div className="assist-handle" aria-hidden="true" />
         <header className="assist-head">
           <b>{name}</b>
@@ -363,7 +416,7 @@ export function AssistApp(): ReactNode {
           )}
         </header>
 
-        {answered && (
+        {answered && !camera && (
           <div className="assist-turns" ref={list}>
             {turns.map((turn, i) =>
               turn.role === "user" ? (
@@ -388,7 +441,7 @@ export function AssistApp(): ReactNode {
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}
 
-        {answered && session && !busy && (
+        {answered && session && !busy && !camera && (
           <div className="assist-actions">
             <button
               type="button"
@@ -400,7 +453,7 @@ export function AssistApp(): ReactNode {
           </div>
         )}
 
-        {missed && !answered && (
+        {missed && !answered && !camera && (
           <p className="assist-missed">
             <span>{MISSED[missed]}</span>
             {missed === "off" && bridge && (
@@ -411,12 +464,23 @@ export function AssistApp(): ReactNode {
           </p>
         )}
 
+        {camera && (
+          <div className="assist-shutter-row">
+            <button
+              type="button"
+              className="assist-shutter"
+              aria-label="Take the picture"
+              onClick={() => void snap()}
+            />
+          </div>
+        )}
+
         <div className="assist-box">
           <Omnibox
             seg={seg}
             onSegChange={changeSeg}
-            onSend={capture}
-            onConversation={converse}
+            onSend={sendEntry}
+            onConversation={sendTurn}
             busy={conversing && busy}
             onStop={conversing ? stop : undefined}
             contextSessionId={conversing ? (session?.id ?? null) : null}
@@ -425,6 +489,7 @@ export function AssistApp(): ReactNode {
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
             micAlways
+            onCamera={camera ? undefined : () => setCamera(true)}
           />
         </div>
       </section>
