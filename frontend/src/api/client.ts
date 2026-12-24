@@ -1999,6 +1999,19 @@ export interface TavilySettings {
   health: "ok" | "quota" | "rate_limited" | "key_rejected";
   health_since: string;
   health_detail: string;
+  /** This billing cycle's credits as Tavily counts them (its own `/usage`); null with no key
+   * or when it could not be read, `usage_error` saying why. `limit` null = unlimited. */
+  usage: TavilyUsage | null;
+  usage_error: string;
+}
+
+export interface TavilyUsage {
+  used: number;
+  limit: number | null;
+  plan: string;
+  paygo_used: number;
+  paygo_limit: number | null;
+  read_at: string;
 }
 
 /** Partial Tavily write — omit a field to leave it unchanged. Send a non-empty `api_key`

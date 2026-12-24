@@ -1723,7 +1723,12 @@ and (b) announces it once on the owner's devices through the notify bus (`kind: 
 plus once more when it recovers. A rate limit is recorded but never announced. A quota failure
 stops both legs calling Tavily for an hour (a rate limit for a minute) so each search does not
 pay a doomed round trip; a rejected key is not cooled, because the next call after the owner
-fixes it in Settings should try it.
+fixes it in Settings should try it. **How many credits are used is Tavily's own count**, not a
+box-side counter like Brave's, because a call's cost depends on its depth and how much it
+extracts: `jbrain.web.tavily_usage` reads Tavily's free `GET /usage` with the effective key
+(cached five minutes, a failure for one), and `GET /api/settings/tavily` returns it as `usage`
+(`used` / `limit` / `plan` / pay-as-you-go) or `usage_error`, which the Settings line shows as
+"27 of 1000", the way Brave's shows its month.
 The same SearXNG also backs a **Coder session's MCP `web_search` tool**, reached through the
 api rather than from the sandbox itself — the identical no-owner-data bound applies, since the
 sandbox holds none (`docs/plans/CODER_SESSIONS_PLAN.md`).

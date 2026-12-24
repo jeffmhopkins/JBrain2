@@ -481,6 +481,7 @@ from jbrain.web.mcp_client import McpHttpClient
 from jbrain.web.portals import FlDfsResolver, FlSunbizResolver
 from jbrain.web.tavily_health import NOTIFY_KIND as TAVILY_NOTIFY_KIND
 from jbrain.web.tavily_health import TavilyHealth
+from jbrain.web.tavily_usage import TavilyUsage
 from jbrain.web.youtube import youtube_page
 from jbrain.web.youtube_card import YouTubeCardFetcher
 from jbrain.wiki.actions import WIKI_SPECS
@@ -1263,6 +1264,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # cached instances jerv uses; a sandbox never touches searxng directly.
         app.state.searxng = searxng
         app.state.web_fetcher = web_fetcher
+        # The plan's credits as Tavily counts them, for the Settings line (jbrain.web.tavily_usage).
+        app.state.tavily_usage = TavilyUsage(settings.tavily_url)
         # The deterministic OCR sidecar client (docs/plans/RAPIDOCR_PLAN.md): shared on
         # app.state so the ingest cross-validation, and the jerv `ocr` tool reach the
         # one pinned instance. Empty url ⇒ degrade to VLM-only OCR.

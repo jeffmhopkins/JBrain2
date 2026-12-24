@@ -9,6 +9,7 @@ import {
   type BraveTestResult,
   type TavilySettings,
   type TavilyTestResult,
+  type TavilyUsage,
   api,
 } from "../api/client";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
@@ -48,6 +49,11 @@ export function tavilyStatus(t: TavilySettings | null): string {
     return "Active";
   }
   return t.enabled ? "No key" : "Off";
+}
+
+/** "27 of 1000", or just the count on an unlimited plan. */
+export function creditsOf(u: TavilyUsage): string {
+  return u.limit === null ? `${u.used}` : `${u.used} of ${u.limit}`;
 }
 
 export function braveStatus(b: BraveSettings | null): string {
@@ -305,9 +311,24 @@ function TavilyLine({ w }: { w: WebSearch }): ReactNode {
     <SettingLine
       id="tavily"
       title="Tavily"
-      value={<span aria-label="Tavily status">{tavilyStatus(tavily)}</span>}
-      hint="Last resort for search, and reads pages the box can't: bot walls, paywalls, script-only sites."
+      value={
+        <span aria-label="Tavily status">
+          {tavily?.effective && tavily.health === "ok" && tavily.usage
+            ? creditsOf(tavily.usage)
+            : tavilyStatus(tavily)}
+        </span>
+      }
+      hint="Last resort for search, and reads pages the box can't: bot walls, paywalls, script-only sites. Credits are Tavily's own count for your billing cycle; a deeper search or a longer page costs more than one."
     >
+      {tavily?.key_set && (tavily.usage || tavily.usage_error) && (
+        <p className="settings-meta" aria-label="Tavily usage">
+          {tavily.usage
+            ? `Used ${creditsOf(tavily.usage)} credits this billing cycle${
+                tavily.usage.plan ? ` on the ${tavily.usage.plan} plan` : ""
+              }${tavily.usage.paygo_used ? `, plus ${tavily.usage.paygo_used} pay-as-you-go` : ""}.`
+            : `Usage unavailable: ${tavily.usage_error}.`}
+        </p>
+      )}
       {tavily?.effective && tavily.health !== "ok" && (
         <p className="settings-meta settings-error" aria-label="Tavily health">
           {tavily.health_detail || "Tavily is failing"}
