@@ -11,8 +11,9 @@ general:
   # "SearXNG/<version> <contact_url>" as their User-Agent, and switch themselves OFF when
   # this is empty, which would take the knowledge panel with them. (Wikipedia also drops
   # the Chrome TLS fingerprint; wikidata's search still rides curl_cffi's Chrome one.)
-  # Same identity as the fetcher's Wikimedia gate (backend/src/jbrain/web/wikimedia_gate.py).
-  contact_url: "https://github.com/jeffmhopkins/JBrain2"
+  # A generic contact (SearXNG's own project), not the owner's: nothing that names the owner
+  # goes to an outside service without their say-so.
+  contact_url: "https://github.com/searxng/searxng"
 
 server:
   # The official image's entrypoint replaces this placeholder with $SEARXNG_SECRET

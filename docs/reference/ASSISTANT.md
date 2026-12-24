@@ -1705,8 +1705,8 @@ SearXNG 2026.12.23, whose Wikipedia and Wikidata engines send `SearXNG/<version>
 as their User-Agent (Wikimedia's policy; Wikipedia also drops the Chrome TLS fingerprint, while
 Wikidata's search request still carries it, so whether WDQS now answers is checked on the box
 in `web.search_engines_down`) and refuse to load without
-`general.contact_url`, which the settings set to the project's URL — the same identity the
-fetcher's Wikimedia gate sends. Wikidata had been refused (`access denied`) all week before the bump.
+`general.contact_url`, which the settings set to SearXNG's own project URL, a generic contact
+that names nobody on this box. Wikidata had been refused (`access denied`) all week before the bump.
 Searching through a real browser instead was weighed the same day and turned down: Google,
 Bing, Brave, Mojeek and Startpage disallow `/search` to robots, DuckDuckGo's HTML page answered
 the fenced browser with a CAPTCHA in 4.5 s, and a browse run costs ~30 s against
