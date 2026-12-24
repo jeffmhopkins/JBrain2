@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DEBUG_ACCESS_SESSION_GUIDE.md`; later ones are in git.
 
@@ -202,6 +202,13 @@ scripts/debug-connect.sh solve https://www.reuters.com/world/us/some-story/
 # after a deploy (the same probe the Settings "Test key" button runs). A 400 tells apart "tier
 # unwired" from "disabled / keyless / a genuine miss" (bad key or Tavily error); pair with `logs api`.
 scripts/debug-connect.sh tavily https://example.com/walled-page
+
+# Calls to outside services (Tavily, Brave, Open-Meteo, NWS, Gmail, GitHub, the public-records
+# lookups...), kept 62 days in app.external_calls: per service (calls, failures, how each ended,
+# timings), per service per UTC day, and the newest calls. Answer "how often do we use X" HERE,
+# not from `logs api`, which holds only minutes. Rows carry the path's shape and never a query,
+# header or body. --hours up to 1488; --service narrows to one; the SQL is open too.
+scripts/debug-connect.sh external-calls --hours 720 --service tavily
 
 # Container logs (proxied to the supervisor).
 scripts/debug-connect.sh logs api --tail 200

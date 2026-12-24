@@ -12,7 +12,7 @@ import structlog
 from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, model_calls
+from jbrain import box_events, external_calls, model_calls
 from jbrain.access_log import hide_secret_params
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
@@ -768,6 +768,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Every model call this process makes, for the same surface (jbrain.model_calls).
         model_calls.configure(maker, source="api")
         await model_calls.settle_orphans()
+        # Every call to an outside service, so "how often do we use X" has an answer that
+        # outlives the container log (jbrain.external_calls).
+        external_calls.configure(maker, source="api")
         # When this process came up — the debug /version route pairs it with the
         # image's baked build_time so an operator can tell a freshly-published build
         # from one still running behind an un-recreated container.
@@ -3000,6 +3003,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # on a disposed engine.
         box_events.reset()
         model_calls.reset()
+        # The last couple of seconds of outside calls are still buffered; land them first.
+        await external_calls.flush()
+        external_calls.reset()
         await engine.dispose()
 
     app = FastAPI(title="JBrain", lifespan=lifespan)
