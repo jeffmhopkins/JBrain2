@@ -588,6 +588,9 @@ class OwnerNoteRead(BaseModel):
     # Set when it came from another chat instead (`agent/relay_notes.py`): drawn as that
     # chat's bubble, never as the owner's.
     relay: dict[str, Any] | None = None
+    # The files the owner attached to it (`id`, `filename`, `media_type`, `size_bytes`), drawn
+    # as chips on its bubble.
+    files: list[dict[str, Any]] | None = None
 
 
 class OwnerNoteReadEvent(BaseModel):

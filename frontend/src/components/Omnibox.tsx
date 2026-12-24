@@ -103,11 +103,11 @@ interface OmniboxProps {
   /** Abort the in-flight turn. When present, `busy` and the box empty, the send button turns
    * into a Stop button that calls this; absent outside the conversation surface. */
   onStop?: (() => void) | undefined;
-  /** Send to the turn that is running (owner 2026-12-21): while `busy`, typed text turns
-   * Stop into Send and goes here, riding in on jerv's next tool step. False when it could
-   * not go (the turn just ended): the words are queued to send once it finishes. Absent:
-   * a send while busy only queues. */
-  onMidTurn?: ((text: string) => Promise<boolean>) | undefined;
+  /** Send to the turn that is running (owner 2026-12-21): while `busy`, typed text or staged
+   * files turn Stop into Send and go here, riding in on jerv's next tool step. False when it
+   * could not go (the turn just ended): the message is queued to send once it finishes.
+   * Absent: a send while busy only queues. */
+  onMidTurn?: ((text: string, files: File[]) => Promise<boolean>) | undefined;
   /** Live context-window fill for the open chat — rendered as a compact meter in the
    * composer foot. Null/absent hides it (capture modes, or before the first turn). */
   contextUsage?: ContextUsage | null;
@@ -128,6 +128,8 @@ interface OmniboxProps {
    * of a note-thread send that reached nothing. Seeded ABOVE anything already typed rather
    * than over it; the seam has two writers and neither may discard the other's words. */
   draft?: string;
+  /** Files to stage with `draft`: a mid-turn message's, handed back by a Stop. */
+  draftFiles?: File[] | undefined;
   onConsumeDraft?: () => void;
   /** A calendar handoff's appointment, shown as a removable pill in the attach
    * area; its id rides the next Full Brain send so the agent resolves it. */
@@ -200,6 +202,7 @@ export function Omnibox({
   onOpenLauncher,
   labels,
   draft,
+  draftFiles,
   onConsumeDraft,
   apptRef,
   onClearApptRef,
@@ -357,12 +360,14 @@ export function Omnibox({
   // words. Neither half is this seam's to throw away: a handoff goes ABOVE what is already
   // there (it is the older text in both cases, and the owner can see both and edit).
   useEffect(() => {
-    if (draft) {
-      setText((cur) => (cur.trim() === "" ? draft : `${draft}\n\n${cur}`));
+    const back = draftFiles ?? [];
+    if (draft || back.length) {
+      if (draft) setText((cur) => (cur.trim() === "" ? draft : `${draft}\n\n${cur}`));
+      if (back.length) setFiles((cur) => [...back, ...cur.filter((f) => !back.includes(f))]);
       onConsumeDraft?.();
       inputRef.current?.focus();
     }
-  }, [draft, onConsumeDraft]);
+  }, [draft, draftFiles, onConsumeDraft]);
 
   // The mode too: each has its own placeholder, and an empty box is as tall as that needs.
   useGrowBox(inputRef, `${seg.mode}\n${text}`);
@@ -378,18 +383,22 @@ export function Omnibox({
     if (busy) {
       const words = textRef.current.trim();
       if (nothingToSendRef.current) return;
-      if (!midTurnRef.current || !onMidTurn || words === "") {
-        // The running turn can't take this (a plan step, a reminder's turn, staged files, the
-        // coder): it waits in the box and goes the moment the turn ends, never a Stop.
+      const staged = files;
+      if (!midTurnRef.current || !onMidTurn || (words === "" && staged.length === 0)) {
+        // The running turn can't take this (a reminder's turn, the coder, answers alone): it
+        // waits in the box and goes the moment the turn ends, never a Stop.
         queue();
         return;
       }
       textRef.current = "";
       setText("");
-      void onMidTurn(words).then((ok) => {
+      setFiles([]);
+      void onMidTurn(words, staged).then((ok) => {
         if (ok) return;
-        // The turn ended first: the words come back, queued to go the moment it settles.
+        // It could not go (the turn ended first, an upload failed): the message comes back,
+        // files and all, queued to go the moment the turn settles.
         setText((cur) => (cur === "" ? words : `${words} ${cur}`));
+        setFiles((cur) => [...staged, ...cur.filter((f) => !staged.includes(f))]);
         queue();
       });
       return;
@@ -525,10 +534,10 @@ export function Omnibox({
   // A send is worth making when there are answers to carry, even with nothing typed.
   const carrying = (carry?.answered ?? 0) > 0;
   const nothingToSend = text.trim() === "" && !(conversing && (files.length > 0 || carrying));
-  // Typed words while jerv works turn Stop into Send; an empty box keeps Stop.
-  const midTurn = busy && onMidTurn !== undefined && conversing && files.length === 0;
+  // Typed words or staged files while jerv works go to the turn; an empty box keeps Stop.
+  const midTurn = busy && onMidTurn !== undefined && conversing;
   midTurnRef.current = midTurn;
-  const sendMidTurn = midTurn && text.trim() !== "";
+  const sendMidTurn = midTurn && (text.trim() !== "" || files.length > 0);
   nothingToSendRef.current = nothingToSend;
   // Stop stands only over an EMPTY box: anything typed or staged while jerv works gets Send,
   // so a tap meant to send can never end the turn and its helpers (owner 2026-12-24, who lost

@@ -100,7 +100,7 @@ from jbrain.agent.loop import AgentLoop, ToolContext, guardrails_for_effort, out
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
-from jbrain.agent.owner_notes import NOTE_MAX, OwnerInbox
+from jbrain.agent.owner_notes import NOTE_MAX, NoteFile, OwnerInbox, defang_owner_marker
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS, plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
@@ -108,7 +108,7 @@ from jbrain.agent.readtools import (
     compose_hidden_tools,
 )
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
-from jbrain.agent.relay_notes import RelayRead, RelayTake
+from jbrain.agent.relay_notes import RelayRead, RelayTake, defang_relay_header
 from jbrain.agent.relay_turns import RelayInbox
 from jbrain.agent.remindertools import ReminderRepo, owner_turn, set_reminder
 from jbrain.agent.rpgtools import traveller_rules_prompt
@@ -2650,7 +2650,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     live.question = body.message if body.owner_authored else ""
     live.past_chats = past_chats is not None and past_chats.searches
     if not buffer_retry:
-        live.owner_notes = OwnerInbox()
+        live.owner_notes = OwnerInbox(sees_images=can_see_images)
     # The task copies the scope at creation, so every call the turn makes (its rounds, a
     # tool's vision call, a sub-agent's) is listed under this chat on Box vitals.
     if body.owner_authored:
@@ -2721,7 +2721,10 @@ async def cancel_chat_run(request: Request, run_id: str) -> None:
 
 
 class OwnerNoteIn(BaseModel):
-    text: str = Field(max_length=NOTE_MAX)
+    text: str = Field(default="", max_length=NOTE_MAX)
+    # Files uploaded to the chat first (`/chat/sessions/{id}/attachments`), as a send's are;
+    # over the per-turn cap, the rest are dropped as a turn drops them.
+    attachment_ids: list[str] = Field(default_factory=list)
 
 
 class OwnerNoteOut(BaseModel):
@@ -2729,17 +2732,67 @@ class OwnerNoteOut(BaseModel):
     sent_at: float
 
 
+async def _note_files(
+    request: Request,
+    principal: PrincipalInfo,
+    session_id: str,
+    attachment_ids: list[str],
+    sees_images: bool,
+) -> tuple[tuple[NoteFile, ...], str, tuple[LlmImage, ...]]:
+    """A mid-turn message's files, read as a turn reads its own: under the chat's scopes plus
+    the domain they were stamped with, so another domain's id reads as missing and is dropped.
+    Pictures go only to a model that sees them; the notes then point at `analyze_image`."""
+    session = await get_agent_sessions(request).get(ctx_for(principal), session_id)
+    if session is None:
+        return (), "", ()
+    ctx = read_context(principal.id, attachment_scopes(session.domain_scopes))
+    repo = get_turn_attachments(request)
+    ids = list(dict.fromkeys(attachment_ids))[:MAX_ATTACHMENTS_PER_TURN]
+    got = [await repo.get(ctx, a) for a in ids]
+    # RLS scopes a read by domain, not chat: only this chat's own uploads ride its note.
+    infos = [i for i in got if i is not None and i.session_id == session_id and not i.shelved]
+    if not infos:
+        return (), "", ()
+    registry = get_agent_registry(request)
+    content = await build_attachment_content(
+        repo,
+        get_blob_store(request),
+        ctx,
+        [i.id for i in infos],
+        transcribe_enabled="transcribe" in registry,
+        can_see_images=sees_images,
+        video_enabled="analyze_video" in registry,
+    )
+    files = tuple(NoteFile(i.id, i.filename, i.media_type, i.size_bytes) for i in infos)
+    # Text out of a file must not be able to speak as the owner or as another chat.
+    text = defang_relay_header(defang_owner_marker(content.extra_text))
+    return files, text, tuple(content.images) if sees_images else ()
+
+
 @router.post("/chat/runs/{run_id}/notes", response_model=OwnerNoteOut)
-async def send_owner_note(request: Request, run_id: str, body: OwnerNoteIn) -> Any:
+async def send_owner_note(
+    request: Request, principal: OwnerDep, run_id: str, body: OwnerNoteIn
+) -> Any:
     """The owner's message to jerv while it is mid-turn: it waits for jerv's next tool step
-    and rides in on that result (`agent/owner_notes.py`). 409 when the turn has ended or takes
-    none, which the PWA answers by sending the message as a new turn. Keyed like the turn's
-    own cancel (a server-minted run id, owner-only)."""
+    and rides in on that result (`agent/owner_notes.py`), with any files it carries. 409 when
+    the turn has ended or takes none, which the PWA answers by sending the message as a new
+    turn. Keyed like the turn's own cancel (a server-minted run id, owner-only)."""
     live = request.app.state.live_turns.get(run_id)
     inbox = getattr(live, "owner_notes", None) if live is not None else None
     if live is None or inbox is None or getattr(live, "done", True):
         raise HTTPException(status_code=409, detail="the turn has ended")
-    note = inbox.put(body.text)
+    # Refused before any file is read: a stuck client past the cap pays no conversions.
+    refused = inbox.refuses(body.text, has_files=bool(body.attachment_ids))
+    if refused is not None:
+        raise HTTPException(status_code=409, detail=refused)
+    files: tuple[NoteFile, ...] = ()
+    attach_text = ""
+    images: tuple[LlmImage, ...] = ()
+    if body.attachment_ids:
+        files, attach_text, images = await _note_files(
+            request, principal, str(live.session_id), body.attachment_ids, inbox.sees_images
+        )
+    note = inbox.put(body.text, files=files, attach_text=attach_text, images=images)
     if isinstance(note, str):
         raise HTTPException(status_code=409, detail=note)
     gufo_cache.owner_replied(str(live.session_id))

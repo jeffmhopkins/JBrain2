@@ -44,6 +44,7 @@ from urllib.parse import urljoin
 
 import httpx
 
+from jbrain import external_calls
 from jbrain.coder import netmode
 from jbrain.coder.public_address import EGRESS_PROXY
 from jbrain.web.fetch import (
@@ -202,8 +203,9 @@ def media_type(content_type: str) -> str:
 
 def egress_transport() -> httpx.AsyncHTTPTransport:
     """The only transport the Coder fetcher has: every request, plain or TLS, goes to
-    coder-egress as a proxy, which resolves and dials the target itself."""
-    return httpx.AsyncHTTPTransport(proxy=EGRESS_PROXY, retries=0)
+    coder-egress as a proxy, which resolves and dials the target itself. Untracked: the pages
+    a Coder session reads are not outside-API telemetry (jbrain.external_calls)."""
+    return external_calls.mark_untracked(httpx.AsyncHTTPTransport(proxy=EGRESS_PROXY, retries=0))
 
 
 @dataclass(frozen=True)

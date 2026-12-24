@@ -49,7 +49,13 @@ from jbrain.agent.contracts import (
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
 from jbrain.agent.outside_text import reads_outside
-from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
+from jbrain.agent.owner_notes import (
+    OwnerInbox,
+    OwnerNote,
+    defang_owner_marker,
+    note_block,
+    note_images,
+)
 from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position, guarded
 from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
 from jbrain.agent.prompt_capture import record_prompt
@@ -1012,6 +1018,20 @@ def _user_text(conversation: Sequence[LlmMessage]) -> str:
 
 def _note_text(note: str) -> str:
     return "\n\n" + note
+
+
+def _note_read(note: OwnerNote, read_at: float) -> OwnerNoteRead:
+    files = [
+        {"id": f.id, "filename": f.filename, "media_type": f.media_type, "size_bytes": f.size_bytes}
+        for f in note.files
+    ]
+    return OwnerNoteRead(
+        id=note.id,
+        text=note.text,
+        sent_at=note.sent_at,
+        read_at=read_at,
+        files=files or None,
+    )
 
 
 def _with_note(result: ToolResult, note: str) -> ToolResult:
@@ -2388,28 +2408,41 @@ class AgentLoop:
                 if news:
                     join_suffix += _note_text(news)
                 taken = owner_notes.take() if owner_notes is not None else []
+                wait_images: tuple[LlmImage, ...] = ()
                 if taken:
                     join_suffix += _note_text(note_block(taken))
+                    wait_images = note_images(taken)
+                    if any(n.files for n in taken):
+                        tool_ctx.outside_reads.append("attachments")
+                        # As a turn that starts with files does: a pad written from here on
+                        # is marked as following outside text.
+                        if tool_ctx.shared_pads is not None:
+                            await tool_ctx.shared_pads.mark()
                     await hear(taken)
                     seen_texts.extend(n.text for n in taken)
                     read_at = time.time()
                     yield OwnerNoteReadEvent(
                         tool_call_id=wait_call.id,
-                        notes=[
-                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
-                            for n in taken
-                        ],
+                        notes=[_note_read(n, read_at) for n in taken],
                     )
                 messages.append(
                     ToolResultMessage(
                         results=[
-                            ToolResult(tool_call_id=wait_call.id, content=content + join_suffix)
+                            ToolResult(
+                                tool_call_id=wait_call.id,
+                                content=content + join_suffix,
+                                images=wait_images,
+                            )
                         ]
                     )
                 )
                 if on_round is not None:
                     on_round(
-                        RoundRecord.of(turn, {wait_call.id: join_suffix} if join_suffix else None)
+                        RoundRecord.of(
+                            turn,
+                            {wait_call.id: join_suffix} if join_suffix else None,
+                            {wait_call.id: wait_images} if wait_images else None,
+                        )
                     )
                 await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
                 idx += 1
@@ -2604,15 +2637,24 @@ class AgentLoop:
                     block = note_block(taken)
                     results[-1] = _with_note(results[-1], block)
                     suffixes[last] = suffixes.get(last, "") + _note_text(block)
+                    # The owner's pictures ride the same result, as a tool's own pictures do,
+                    # so the round's replay shows them again.
+                    pictures = note_images(taken)
+                    if pictures:
+                        results[-1] = replace(results[-1], images=(*results[-1].images, *pictures))
+                        images[last] = (*images.get(last, ()), *pictures)
+                    if any(n.files for n in taken):
+                        tool_ctx.outside_reads.append("attachments")
+                        # As a turn that starts with files does: a pad written from here on
+                        # is marked as following outside text.
+                        if tool_ctx.shared_pads is not None:
+                            await tool_ctx.shared_pads.mark()
                     # Owner-supplied figures are a source for the number verifier.
                     seen_texts.extend(n.text for n in taken)
                     read_at = time.time()
                     yield OwnerNoteReadEvent(
                         tool_call_id=last,
-                        notes=[
-                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
-                            for n in taken
-                        ],
+                        notes=[_note_read(n, read_at) for n in taken],
                     )
             if relay_take is not None and another_round:
                 # What another chat sent this chat, or the reply to what it sent, rides in the
