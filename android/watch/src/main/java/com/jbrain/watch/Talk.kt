@@ -11,7 +11,8 @@ import kotlin.concurrent.thread
 /** One talk: listening, a turn to the box for each thing said, the answer spoken, and listening
  * again, until about 20 s of quiet, "thanks", or [stop] (a tap). The mic is muted from the end of
  * what the owner said until jerv has finished speaking, so the watch never hears itself (version 1:
- * no talking over it). It works only while the watch is unlocked: [locked] is asked as it listens.
+ * no talking over it). Where the owner has set a screen lock it stops when the watch locks: [locked]
+ * is asked as it listens (always false with no lock).
  * [ended] once it is over, for the service to go. */
 class Talk(
     private val box: WatchBox,
