@@ -22,6 +22,7 @@ class Talk(
     private val voiceOn: Boolean,
     private val mic: WatchSettings.Mic,
     private val locked: () -> Boolean,
+    private val tuned: TalkTuning = TalkTuning(),
     private val ended: (why: String, reply: String?, heardAny: Boolean, mode: WatchSettings.Mode) -> Unit,
 ) {
     @Volatile private var mode = mode
@@ -34,8 +35,9 @@ class Talk(
     @Volatile private var lastHeard = 0L
     @Volatile private var endAfterAnswer = false
     @Volatile private var lastReply: String? = null
-    private val endpointer = Endpointer(mic = mic)
-    private val ear = Ear { Utterance(gain = mic.gain) }
+    private val levels = tuned.levels(mic)
+    private val endpointer = Endpointer(endFrames = tuned.holdFrames, maxEndFrames = tuned.holdMaxFrames, mic = levels)
+    private val ear = Ear { Utterance(gain = levels.gain) }
     @Volatile private var added = 0
     private lateinit var voice: Voice
     private var startedAt = 0L
@@ -207,7 +209,7 @@ class Talk(
             heard
         }
         when (out) {
-            is Endpointer.Out.Quiet -> if (Talking.quietTooLong(lastHeard, now)) {
+            is Endpointer.Out.Quiet -> if (Talking.quietTooLong(lastHeard, now, tuned.quietMs)) {
                 stop("quiet")
                 return false
             }
@@ -265,7 +267,7 @@ class Talk(
         val frames = ear.heardFrames
         if (!sendAsked && frames < HAND_MAX_FRAMES) {
             // Left open with nobody speaking: the same 20 s that ends a quiet auto listen.
-            if (voicedAt < lastHeard && Talking.quietTooLong(lastHeard, now)) {
+            if (voicedAt < lastHeard && Talking.quietTooLong(lastHeard, now, tuned.quietMs)) {
                 stop("quiet")
                 return false
             }
@@ -461,7 +463,7 @@ class Talk(
                         asked = heard
                         Talks.add(TalkUi.Kind.YOU, r.text)
                         Talks.set { it.copy(heard = r.text) }
-                        if (Talking.isThanks(r.text)) endAfterAnswer = true
+                        if (Talking.isThanks(r.text, tuned.thanks)) endAfterAnswer = true
                     }
                     is Jt2.Status -> Talks.set { it.copy(doing = r.text.trimEnd('…', '.')) }
                     is Jt2.StepStart -> if (Talking.isHandOff(r.label)) {

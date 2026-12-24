@@ -15,8 +15,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ComposerRefRows } from "../agent/MessageMenu";
 import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
+import type { ComposerRef } from "../agent/messageRefs";
 import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
@@ -33,6 +35,7 @@ import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip"
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
+  CameraIcon,
   ClipIcon,
   FileIcon,
   FinancialIcon,
@@ -137,6 +140,10 @@ interface OmniboxProps {
   /** A calendar handoff's appointment, shown as a removable pill in the attach
    * area; its id rides the next Full Brain send so the agent resolves it. */
   apptRef?: AppointmentRef | null;
+  /** The message menu's quotes and correction for the next send, drawn as hook rows above the
+   * text; each one's × calls `onDropRef` with its place. */
+  composerRefs?: ComposerRef[] | undefined;
+  onDropRef?: ((index: number) => void) | undefined;
   onClearApptRef?: () => void;
   /** Full Brain only: a committed horizontal swipe across the box opens a lateral
    * panel (`dx` is the signed travel — right opens Sessions, left opens Artifacts).
@@ -184,6 +191,13 @@ interface OmniboxProps {
    * the artifact-upload mock's frame 4). Present: a video, a track or a big file picked here
    * asks first, with the shelf the default. Absent: every file goes with the message. */
   onShelve?: ((files: File[]) => void) | undefined;
+  /** Keep the mic beside Send while it is off too, a tap to start listening: the phone's
+   * assistant sheet, where the owner wanted it in sight but not live (owner 2026-12-24). */
+  micAlways?: boolean;
+  /** A camera button beside the paperclip: the phone assistant's live viewfinder. Absent: none. */
+  onCamera?: (() => void) | undefined;
+  /** A staged file to take back out of the box: the screenshot, once the owner turns to the camera. */
+  withdraw?: File | null | undefined;
 }
 
 export function Omnibox({
@@ -209,6 +223,8 @@ export function Omnibox({
   onConsumeDraft,
   apptRef,
   onClearApptRef,
+  composerRefs,
+  onDropRef,
   onLateralSwipe,
   attachEnabled = true,
   onLongPressTab,
@@ -220,6 +236,9 @@ export function Omnibox({
   header,
   footPill,
   onShelve,
+  micAlways = false,
+  onCamera,
+  withdraw,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -338,6 +357,10 @@ export function Omnibox({
   // was overwritten the moment the window closed, silently, by the owner's own older
   // words. Neither half is this seam's to throw away: a handoff goes ABOVE what is already
   // there (it is the older text in both cases, and the owner can see both and edit).
+  useEffect(() => {
+    if (withdraw) setFiles((cur) => cur.filter((f) => f !== withdraw));
+  }, [withdraw]);
+
   useEffect(() => {
     const back = draftFiles ?? [];
     if (draft || back.length) {
@@ -575,9 +598,7 @@ export function Omnibox({
   return (
     <div className={floating ? "dock dock-float" : "dock"} ref={dockRef}>
       <div
-        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}${
-          dictation.state === "paused" ? " dictating-paused" : ""
-        }`}
+        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}`}
         style={boxStyle}
       >
         {modeRow && (
@@ -688,6 +709,7 @@ export function Omnibox({
             />
           )}
           <DictationStrip dictation={dictation} />
+          {composerRefs && onDropRef && <ComposerRefRows refs={composerRefs} onDrop={onDropRef} />}
 
           <textarea
             ref={inputRef}
@@ -703,7 +725,13 @@ export function Omnibox({
               setTimeout(() => flushHeld(), 0);
             }}
             onBlur={() => flushHeld()}
-            placeholder={placeholder ?? meta.placeholder}
+            placeholder={
+              composerRefs?.some((r) => r.kind === "fix")
+                ? "Fix it here, then send…"
+                : composerRefs?.length
+                  ? "Say something about it…"
+                  : (placeholder ?? meta.placeholder)
+            }
             value={text}
             onChange={(e) => setText(e.target.value)}
             aria-label="Composer"
@@ -828,6 +856,11 @@ export function Omnibox({
               {/* The radio icon moved to the top bar, beside the vitals: this row is
                   controls you reach for, and a held lease is a readout of what the box
                   is doing. See TopBar. */}
+              {onCamera && (
+                <button type="button" className="icon-btn" aria-label="Camera" onClick={onCamera}>
+                  <CameraIcon size={24} />
+                </button>
+              )}
               {attachEnabled && (
                 <button
                   type="button"
@@ -836,6 +869,19 @@ export function Omnibox({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <ClipIcon size={24} />
+                </button>
+              )}
+              {dictation.state === "off" && micAlways && dictation.supported && (
+                <button
+                  key="mic"
+                  type="button"
+                  // Plain, like the paperclip: the filled mic is for listening only.
+                  className="icon-btn"
+                  aria-label="Start listening"
+                  aria-pressed={false}
+                  onClick={() => dictation.start()}
+                >
+                  <MicIcon size={22} />
                 </button>
               )}
               {dictation.state !== "off" && (

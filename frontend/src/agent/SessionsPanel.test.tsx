@@ -205,6 +205,28 @@ describe("SessionsPanel", () => {
     );
   });
 
+  it("pins New chat at the foot of the panel, below the chat list", () => {
+    const { container } = render(
+      <SessionsPanel
+        sessions={[]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    const list = container.querySelector(".panel-list");
+    const foot = container.querySelector(".panel-foot");
+    expect(foot).toContainElement(screen.getByText("＋ New chat"));
+    expect(list && foot && list.compareDocumentPosition(foot)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it("defaults a new chat to everything (one-tap start)", () => {
     render(
       <SessionsPanel
@@ -748,6 +770,26 @@ describe("SessionsPanel", () => {
     );
     expect(screen.getAllByText("scheduled")).toHaveLength(1);
     expect(screen.queryByText("plan")).not.toBeInTheDocument();
+  });
+
+  it("pills a chat started from the phone's assistant, though the owner began it", () => {
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ id: "a", title: "This screen", origin: "pwa", from_assistant: true }),
+          session({ id: "o", title: "Mine", origin: "pwa" }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("assistant")).toHaveLength(1);
   });
 
   it("a chat with timers going shows the soonest countdown in place of its turn count", () => {

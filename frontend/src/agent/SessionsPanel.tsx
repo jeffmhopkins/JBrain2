@@ -172,6 +172,8 @@ const BOX_STARTED: Record<string, { label: string; hint: string }> = {
   tool_review: { label: "review", hint: "started by the nightly tool review" },
   debug: { label: "debug", hint: "started over the debug API" },
 };
+// The owner's own chat, but begun from the phone's power-button sheet rather than the app.
+const FROM_ASSISTANT = { label: "assistant", hint: "started from the phone's assistant" };
 
 const LAST_SCOPE_KEY = "jb.fb.lastScope";
 
@@ -407,9 +409,6 @@ export function SessionsPanel({
         <span className="sub">tap one, or start fresh</span>
       </div>
       <div className="panel-top">
-        <button type="button" className="row new-session" onClick={() => setPicking(true)}>
-          ＋ New chat
-        </button>
         {kept && kept.length > 0 && (
           <button
             type="button"
@@ -472,6 +471,13 @@ export function SessionsPanel({
                     : "Nothing here yet."}
           </div>
         )}
+      </div>
+
+      {/* Pinned under the list, in thumb reach, rather than above the tabs. */}
+      <div className="panel-foot">
+        <button type="button" className="row new-session" onClick={() => setPicking(true)}>
+          ＋ New chat
+        </button>
       </div>
 
       {picking && (
@@ -632,7 +638,11 @@ function SessionRow({
   }
 
   const scope = scopeKind(session.domain_scopes);
-  const madeBy = session.origin ? BOX_STARTED[session.origin] : undefined;
+  const madeBy = session.from_assistant
+    ? FROM_ASSISTANT
+    : session.origin
+      ? BOX_STARTED[session.origin]
+      : undefined;
 
   return (
     <div className="session-wrap">

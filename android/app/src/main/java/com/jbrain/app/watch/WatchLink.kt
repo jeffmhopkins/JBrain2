@@ -83,5 +83,11 @@ object WatchLink {
      * Keystore key, so the old pairing is spent on the watch as well as replaced on the box. */
     const val CLEAR = "pm clear $PACKAGE"
 
+    /** Wear OS says `watch` among its characteristics: asked before anything that wipes or removes
+     * an app, so a device that merely answered on the Wi-Fi is never treated as the watch. */
+    const val ASK_KIND = "getprop ro.build.characteristics"
+
+    fun isWatch(answer: String) = answer.trim().split(',').any { it.trim() == "watch" }
+
     const val OPEN_WATCH_APP = "am start -n $PACKAGE/com.jbrain.watch.MainActivity"
 }

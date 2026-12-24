@@ -84,6 +84,9 @@ class SessionCreate(BaseModel):
     # Whether later chats may search this one. Only a jerv chat within `general` can be
     # (`search_eligible`); for any other it is stored off.
     searchable: bool = True
+    # Started from the phone's power-button sheet (docs/plans/PHONE_ASSISTANT_PLAN.md): the
+    # Chats list marks it with a pill.
+    from_assistant: bool = False
 
 
 class SessionOut(BaseModel):
@@ -146,6 +149,7 @@ class SessionOut(BaseModel):
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
+    from_assistant: bool = False
 
 
 def retention_due_at(info: AgentSessionInfo) -> datetime | None:
@@ -188,6 +192,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
         origin=info.origin,
+        from_assistant=info.from_assistant,
     )
 
 
@@ -209,6 +214,7 @@ async def create_session(
         # The panel's Recent list (`api.panel_convo`) shows the chats started here.
         origin="pwa",
         searchable=body.searchable,
+        from_assistant=body.from_assistant,
     )
     # The owner's default for new chats, set in Settings; 90 days then archive unless he chose.
     store = getattr(request.app.state, "settings_store", None)
@@ -414,6 +420,12 @@ class TurnOut(BaseModel):
     # `{"reminder": words, "fire_at": iso}`, drawn as the divider above it; null for every
     # turn the owner started.
     continuation: dict[str, Any] | None = None
+    # The turn's place in the chat, what a quote names it by (agent/message_refs.py).
+    seq: int = 0
+    # When it was written (ISO 8601): the time a quote's reference line shows.
+    at: str | None = None
+    # An owner turn's message-menu marks: `{"refs": [...], "edited": true}`; null otherwise.
+    meta: dict[str, Any] | None = None
 
 
 _TRANSCRIPT = TypeAdapter(list[TurnOut])
@@ -1069,6 +1081,9 @@ def turn_out(t: TurnRecord) -> TurnOut:
         plan=t.plan,
         stop_reason=t.stop_reason,
         continuation=t.continuation,
+        seq=t.seq,
+        at=t.at,
+        meta=t.meta,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,

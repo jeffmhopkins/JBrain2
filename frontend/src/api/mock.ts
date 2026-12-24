@@ -2,7 +2,7 @@
 // Mirrors the real API contract closely enough for UI work: idempotent
 // note creation, cursor pagination, multipart attachments, always-on auth.
 
-import type { ChatAttachment } from "../agent/types";
+import type { ChatAttachment, TranscriptTurn } from "../agent/types";
 import type { SdrRecordingState } from "../sdrSession";
 import type {
   AppSettings,
@@ -7420,6 +7420,9 @@ const MOCK_JPANEL: JpanelThread[] = [
   },
 ];
 
+/** What mock dev has sent to each chat this page load (`/api/chat`), appended to its transcript. */
+const mockChatLog = new Map<string, TranscriptTurn[]>();
+
 export const mockFetch: typeof fetch = async (input, init) => {
   await sleep();
   const url = new URL(String(input instanceof Request ? input.url : input), "http://mock");
@@ -7907,6 +7910,78 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
   }
 
+  // A chat turn, so a send in mock dev settles instead of waiting out the recovery loop: a short
+  // canned answer, saying when it answered an edit or a quote (the message menu's two paths).
+  if (path === "/api/chat" && method === "POST") {
+    const body = JSON.parse(String(init?.body)) as {
+      session_id: string;
+      message?: string;
+      edit_of?: string;
+      refs?: { kind: "quote" | "fix"; role: "user" | "assistant"; text: string; seq?: number }[];
+    };
+    // Kept, so the transcript a settled turn reloads still holds it (and an edit rewinds it).
+    const log = mockChatLog.get(body.session_id) ?? [];
+    if (body.edit_of !== undefined) {
+      const at = log.findLastIndex((t) => t.role === "user");
+      if (at < 0 || log[at]?.content !== body.edit_of) {
+        return json({ detail: "your last message changed since this chat loaded" }, 409);
+      }
+      log.splice(at);
+    }
+    const answer = body.edit_of
+      ? `Answered again for the new wording: “${body.message ?? ""}”.`
+      : body.refs?.length
+        ? `On the message you quoted: it still holds. ${body.message ?? ""}`
+        : `Mock answer to “${body.message ?? ""}”.`;
+    const now = new Date().toISOString();
+    const seq = 1000 + log.length;
+    log.push(
+      {
+        role: "user",
+        content: body.message ?? "",
+        tools: [],
+        seq,
+        at: now,
+        meta:
+          body.refs?.length || body.edit_of !== undefined
+            ? {
+                ...(body.refs?.length
+                  ? {
+                      refs: body.refs.map((r) => ({
+                        kind: r.kind,
+                        role: r.role,
+                        seq: r.seq ?? null,
+                        at: null,
+                        excerpt: r.text.slice(0, 160),
+                      })),
+                    }
+                  : {}),
+                ...(body.edit_of !== undefined ? { edited: true } : {}),
+              }
+            : null,
+      },
+      { role: "assistant", content: answer, tools: [], seq: seq + 1, at: now },
+    );
+    mockChatLog.set(body.session_id, log);
+    const enc = new TextEncoder();
+    const frames = [
+      ...answer.split(/(?<= )/).map((text) => ({ type: "text_delta", text })),
+      { type: "done", stop_reason: "end_turn" },
+    ];
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        for (const f of frames) {
+          controller.enqueue(enc.encode(`data: ${JSON.stringify(f)}\n\n`));
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "text/event-stream", "X-Run-Id": `mock-run-${Date.now()}` },
+    });
+  }
+
   // Chat composer capabilities: vision gate + the agent.turn window, so the context
   // meter can seed a fresh chat before the first turn reports live usage.
   if (path === "/api/chat/capabilities" && method === "GET") {
@@ -8127,20 +8202,20 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   const transcriptPath = path.match(/^\/api\/sessions\/([^/]+)\/transcript$/);
   if (transcriptPath && method === "GET") {
-    const coderTurns = coderTranscript(decodeURIComponent(transcriptPath[1] ?? ""));
+    const sid = decodeURIComponent(transcriptPath[1] ?? "");
+    const coderTurns = coderTranscript(sid);
     if (coderTurns) return json(coderTurns);
-    if (decodeURIComponent(transcriptPath[1] ?? "") === DAVE_SESSION.id) {
-      return json(await daveTranscript());
-    }
-    if (decodeURIComponent(transcriptPath[1] ?? "") === RENDERS_SESSION.id) {
-      return json(rendersTranscript());
-    }
-    if (decodeURIComponent(transcriptPath[1] ?? "") === DAVE_SCAN_SESSION.id) {
-      return json(await daveScanTranscript());
-    }
-    return json(
-      decodeURIComponent(transcriptPath[1] ?? "") === NOTE_SESSION.id ? NOTE_TRANSCRIPT : [],
-    );
+    const base =
+      sid === DAVE_SESSION.id
+        ? await daveTranscript()
+        : sid === RENDERS_SESSION.id
+          ? rendersTranscript()
+          : sid === DAVE_SCAN_SESSION.id
+            ? await daveScanTranscript()
+            : sid === NOTE_SESSION.id
+              ? NOTE_TRANSCRIPT
+              : [];
+    return json([...base, ...(mockChatLog.get(sid) ?? [])]);
   }
 
   if (path === "/api/notes" && method === "GET") {

@@ -40,13 +40,16 @@ list) and the Keystore key (`DeviceKey`).
   assistant app), so holding the power button or the corner swipe opens a sheet over whatever app is showing
   (`assist/`). `AssistService` only makes the app eligible; Android also insists on a recognition service, so
   `AssistRecognizer` is a stub that refuses (the page's own dictation goes through the box). Each hold starts an
-  `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when "Use screenshot" is on, keeps it in
+  `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when its screen-sharing switch is on ("Use screen and app data" on a Pixel), keeps it in
   memory only (`AssistShot`: a JPEG at most 1600 px on its long side, gone after 5 minutes or when the sheet closes),
   and starts `AssistActivity`. That is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
-  answers from memory (404 when there is none), and calls `window.__jbrainAssist.open(chatId)` to carry on in the app
-  (only a chat id, checked against the notification tap grammar) or `.close()`. On the lock screen the sheet first asks
+  answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes
+  that fetch on from its own side, so a `ServiceWorkerClientCompat` answers it too, only while a sheet is open. The
+  page calls `window.__jbrainAssist.open(chatId)` to carry on in the app (only a chat id, checked against the
+  notification tap grammar), `.close()`, or `.settings()` for Android's assistant settings. Each hold leaves
+  `assist.show` / `assist.shot` lines in the Trail. On the lock screen the sheet first asks
   Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
   when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
   replaces it. No wake word: Android keeps always-on listening for its
@@ -87,7 +90,18 @@ from an update) and 30 s after it leaves the screen, and installs a newer build 
 owner 2026-12-24: "Only when I tap Update now").
 What each did is in the trail (`update.auto*`).
 
+Many numbers need no build at all: the box tunes them (`backend/src/jbrain/device_tuning.py`, boxlink `Tuning`). The
+phone's location cadence, stillness rules, accuracy gate and upload timings (`LocationTuning`) and a talk's quiet, end
+words, pause hold and Mic bars on the watch (`TalkTuning`) are each read with the app's own value and bounds, asked at
+most hourly and kept across restarts. To retune one, change its value in `device_tuning.py`; an app only takes a value
+inside its own bounds, so widening those is still a build.
+
 ## Add a watch
+
+An app with the versioned bridge (`NativeBridge`, capability `watch.v1`) walks it on the box's own page instead
+(`frontend/src/components/AddWatchSheet.tsx`, ANDROID_APP_PLAN design change 11): the page owns the steps' words and
+order, and the phone only finds, pairs, installs and hands over (`watch/WatchBridge.kt` over `watch/WatchWork.kt`,
+which the native screen below uses too). The native screen stays for an app without the bridge.
 
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
 mock D): Device settings → Phones & watch → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is

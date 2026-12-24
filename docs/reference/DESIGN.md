@@ -2148,8 +2148,9 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
-  included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
-  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
+  included). Paused is quiet, never amber (owner, 2026-12-24): the box keeps its plain edge, the
+  mic turns a hollow steel ring, and the strip reads *Paused · not writing anything down* in
+  `--text-2` with a gray dot and *tap the mic to resume*; nothing heard while paused is sent anywhere, even a phrase still
   going when resume is tapped. Another tap resumes.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
@@ -2163,21 +2164,33 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 it goes to a normal assistant conversation."* A hold of the phone's power button opens a sheet over
 whatever is on screen, not the app.
 
-- **The sheet** (`/assist`, `assist/AssistApp.tsx`). The app underneath stays visible behind a
-  `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
-  hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
-  has one) with an expand button to *Open in JBrain* once a chat exists.
-- **The composer starts full.** The snapshot sits in it as a 56 × 112 thumbnail with a steel pen
-  badge (a tap opens Mark up), a ✕ that overhangs its corner (44px to hit, a 24px dot to see) to
-  send no picture, and a *Your screen* chip in steel tint. The mic is already on: the composer
-  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and a tap on Send waits for the last phrase. The
-  placeholder says what the sheet will do: *Ask about this screen…*, *Ask jerv…* with no
-  picture, *Ask a follow-up…* after.
-- **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
-  bubble (with the picture, small, cropped to its top), jerv's words as Markdown, *Thinking…*
-  until the first word. Tool cards are left to the full chat. Under the answer, *Keep talking*
-  (the mic again) and *Open in JBrain* (steel, the primary). A failure says *Couldn't reach jerv.
-  Try again.* in `--warn-text` and puts the words back; a cut-off answer points to the chat.
+- **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
+  background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
+  underneath stays as it is, and the box floats over its foot in Home's glass
+  (`.dock-float .omnibox`'s blur and tint). A tap anywhere else closes it.
+- **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
+  Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
+  row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
+  staged in it as `screen.jpg`, with the box's own ✕ and *Mark up* chips. The mic sits beside
+  Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
+  steel mic only while it listens); holding Send dictates as it does everywhere.
+- **No snapshot says why** in the box's own placeholder, the only place left for it: *No
+  screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
+  it came too late. Nothing when the page was opened without a hold.
+- **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
+  screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
+  *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
+  *Open in JBrain* (steel). Errors and *Saved to your notes.* are small glass pills.
+  A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
+  picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
+  notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
+- **The camera** (mock `d-camera.html`, D1): a Camera button beside the paperclip turns the sheet
+  into a full-screen viewfinder, a ✕ and a flip button in dark glass at the top with *Point at it,
+  then ask* between them. The box floats over its foot, frosted, with a white-ringed shutter above
+  it. Send takes the still at that moment; the shutter stages it in the box. The still then stays
+  behind the answer.
+- **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
+  *scheduled* and *debug*, though the owner began them.
 - **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
   top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
   first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
@@ -2463,7 +2476,7 @@ rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a c
 switch row in a card or sheet has one title colour and even padding. Server settings → Assistant → *Keep new chats* is the same
 choice, in the same `PickOne` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
-*Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
+*Kept · N* row (pin icon) at the top of the Chats panel, above the segments, shown once anything is kept: the shelf's grid of tiles, each
 named with its chat at the foot, opening the card or file with *Kept from <chat> · date* and a
 two-tap *Remove from Kept*; a kept picture opens in the `Lightbox` on a tap, to pinch-zoom. **Keep** (pin icon) sits in the artifact label bar after Source, teal when on
 (`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions in one list with no headings or footnote
@@ -2686,9 +2699,10 @@ footer chip row) didn't scale, so the picker is now:
   its `reads <scope>` label on the dot's `title`), the **title** (ellipsized), then
   **turns / a staged badge**, and a trailing chevron. **The preview and the visible
   scope chip are dropped** for density — the dot carries scope at a glance.
-- **New chat**, the segments, and the search field (shown once chats pass the
-  `SEARCH_THRESHOLD`) pin in a non-scrolling header; only the row list scrolls. Search
-  filters the rows and the count pills together.
+- The segments and the search field (shown once chats pass the `SEARCH_THRESHOLD`) pin in
+  a non-scrolling header, and **＋ New chat** pins in a non-scrolling foot (`.panel-foot`,
+  clear of the home indicator) in thumb reach (owner, 2026-12-24); only the row list
+  between them scrolls. Search filters the rows and the count pills together.
 - The **swipe-left rail** keeps the home-note paradigm but now carries **five**
   actions — **rename · share · scope · archive · delete** (`rail-5`, 48px each, scaled by
   the text size; the row opens by the rail's own scaled width, not the note rail's fixed
@@ -2715,6 +2729,45 @@ is **decorative** (`aria-hidden`) — the visible status word carries the state 
 the row button's accessible name, so a screen reader hears it without a nagging live
 region. Honors `prefers-reduced-motion` with a steady glyph. At most one chat shows it at
 a time (a single turn is in flight — `busy` gates sends).
+
+### The message menu (owner, 2026-12-24 — binding mock: `docs/mocks/message-menu/`)
+
+A long-press on a message (a right-click on a desktop) opens a menu under it
+(`agent/MessageMenu.tsx`). It is the link popover's box (`.md-linkpop`, the short-link design D):
+a title line ("You · 2m", "jerv · now"), the message's first two lines in quotes, then **one row**
+of equal buttons that never wraps — **Copy**, **Quote**, **Edit** (the owner's own messages only,
+the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads **Stop** while that
+message is speaking). The box is as wide as the chat column, its caret 40px in from the bubble's
+own side, and it opens above the message when the column's foot (above the floating composer)
+has no room. Any tap outside it closes it and goes no further (a dim scrim takes it); so do
+Escape and the message scrolling out of view. Owner: *"In that menu is just that simple little
+thing of copy, quote, edit and reply"* and *"any click outside of that box pop up should hide
+it"*.
+
+- **The hold.** 450 ms, cancelled by a finger moving 10px (a scroll); a hold on a link, a
+  button or a step's disclosure is that control's own. On a touch screen a bubble takes no
+  native selection or callout (`(pointer: coarse)`), so the hold is always the menu's; Copy
+  copies the whole message. A mouse still selects text. One listener serves the whole chat
+  (`useMessageLongPress`), reading the row from the bubble's `data-msg`.
+- **Quote is by reference.** It adds a hook row above the composer's text — the helper files'
+  curved stroke, ❝, the message's opening words underlined, "from jerv · 1m", and a × — and the
+  send carries it as `refs` (`ChatRequest.refs`: role, words, `seq` when the PWA knows it). The
+  box resolves it to the turn (`agent/message_refs.py`), puts the quoted words in front of the
+  model, and stores the reference on the owner's turn (`agent_turns.meta`). The sent bubble
+  draws the same hook above it; a tap jumps to the quoted message and flashes it, and under the
+  quoted message a backlink ("↩ you quoted this · 1m") jumps back. Up to four at once.
+- **Edit on the latest message edits in place.** The bubble becomes a small editor (steel
+  border, Cancel / **Rerun**). Rerun answers the new words in place of that exchange, which
+  the box replaces once the new answer is saved (`ASSISTANT.md` "Quotes and edits"); jerv is
+  told which tool calls the withdrawn answer already made, so a note it saved is updated, not
+  saved twice. The bubble then says **edited**; words that could not go come down to the
+  composer. The rows after an edit get a new read-aloud key (`FullBrain.turnKey`), so the new
+  answer is spoken from its start. While jerv is still answering, the editor reads "Change while jerv answers" and
+  **Send change** goes in as a mid-reply message naming the words it replaces.
+- **Edit on an older message corrects it.** Its words come down to the composer with a ✎ hook
+  ("correcting your message · 5m"); the send rides as a `fix` reference, and the bubble keeps the
+  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction; a Coder
+  chat offers neither Quote nor Edit.
 
 ### Chat reminders strip (owner's pick C, 2026-12-19 — binding mock: `docs/mocks/reminder-strip/mock.html`, column C)
 

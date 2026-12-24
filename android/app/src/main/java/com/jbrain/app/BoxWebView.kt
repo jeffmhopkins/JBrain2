@@ -25,6 +25,8 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.webkit.ProxyConfig
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -56,6 +58,9 @@ class BoxWebView(
     }
 
     private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
+
+    /** The power button's sheet has no watch to walk, so only the app proper offers it. */
+    private val native = if (assistant) null else NativeBridge(web, app)
 
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a
@@ -96,6 +101,7 @@ class BoxWebView(
             }
         }
         bridge.install()
+        native?.install()
     }
 
     /** Signs in and says how it went through [Host.started]. */
@@ -107,6 +113,16 @@ class BoxWebView(
             .setReverseBypassEnabled(true)
             .build()
         ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
+        // The web app's service worker passes the screenshot's fetch on from its own side, which
+        // the page's client never sees.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                    val shot = request.url.path == AssistShot.PATH && NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())
+                    return if (shot) AssistShot.forWorker() else null
+                }
+            })
+        }
     }
 
     /** Between asking for the app and its page arriving. The WebView's own URL can't tell: it names
@@ -173,6 +189,7 @@ class BoxWebView(
     fun close() {
         web.removeCallbacks(checkSession)
         bridge.reset()
+        native?.close()
         web.destroy()
     }
 
@@ -252,6 +269,7 @@ class BoxWebView(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             opening = false
             bridge.reset()
+            native?.reset()
             // Whatever got past the checks above, a POST's redirect say, ends here.
             val uri = Uri.parse(url)
             if (isBox(uri)) guest = null

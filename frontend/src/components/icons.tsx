@@ -1033,6 +1033,22 @@ export const ShareIcon = (p: IconProps) => (
   </Icon>
 );
 
+// A camera body and lens: take a photo (the phone assistant's camera).
+export const CameraIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+    <circle cx="12" cy="13" r="4" />
+  </Icon>
+);
+
+// Two arrows round: turn the camera to the other side.
+export const FlipIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2" />
+    <path d="M20 4v5h-5M4 20v-5h5" />
+  </Icon>
+);
+
 // A webcam on its stand: the Cameras launcher tile (docs/plans/LAN_CAMERAS_PLAN.md W3c).
 export const WebcamIcon = (p: IconProps) => (
   <Icon {...p}>

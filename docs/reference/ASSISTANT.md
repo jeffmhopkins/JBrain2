@@ -370,6 +370,41 @@ flashed as a `display`, and the owner switched `endpoint_panel.agent_access` on 
 panels never pass, whatever they send, and a closed gate keeps the old tool-less spoken Jerv
 (Dave is refused, `403`). Proved in `tests/integration/test_panel_agent_pg.py`.
 
+### Quotes and edits (the message menu)
+
+The PWA's long-press menu (`DESIGN.md` "The message menu") reaches the turn two
+ways, both on `POST /api/chat` and both owner-authored only:
+
+- **`refs`** (at most four): earlier messages the new one quotes, and at most one older message
+  of the owner's it corrects (`kind: "fix"`). Each names its role and words, plus its turn `seq`
+  when the PWA has it. `agent/message_refs.py` resolves each to its turn (by `seq` and the same
+  opening words, else the newest turn of that role with those words) and the turn carries one
+  data block saying what is quoted (`ref_block`), clipped to 2,000 characters a quote. The
+  owner's turn stores them as `agent_turns.meta.refs` (role, seq, time, a 160-character excerpt),
+  which is what draws the hooks on reload.
+- **`edit_of`**: edit and rerun. The owner's latest message as the PWA showed it. The box peeks
+  at that exchange (`AgentTranscript.peek_last_exchange`), replays the chat from just before it
+  (`chat_replay.replayed_history(before_seq=...)`), and answers `message` in its place. The old
+  exchange comes off only when the rerun's answer is recorded (`record_exchange(replaces=seq)`,
+  one transaction, the chat's row locked): a rerun that fails on the way leaves it standing,
+  and one whose chat moved on meanwhile is appended instead of deleting turns the owner has not
+  seen. A latest message that no longer matches is a `409` (`STALE_EDIT_DETAIL`); a turn still
+  starting in the chat is a `409` too. A note's thread, a helper's chat and a Coder chat refuse
+  it (`422`). The rerun's first block (`rerun_block`) lists the tool calls the withdrawn answer
+  already made and says they ran, so jerv does not repeat a side effect (a saved note is
+  updated, not saved twice); the edited message's own quotes ride again (`carried_refs`). The
+  new owner turn is marked `meta.edited`; the old one's attachments go back to unbound and the
+  PWA sends them again.
+
+A shared chat's visitor gets no turn `seq` (it counts the box's turns across every chat), time
+or `meta` (`api/chat_share.py`).
+
+Both blocks ride the turn's own blocks, so the wire record keeps the next prompt an exact
+extension of this one. The rewind is the transcript's one non-append write, and it is why
+`jbrain_app` holds `DELETE` on `app.agent_turns` (the `turn_meta` migration): the owner-only policy covers
+it, and the share and chat-search policies are SELECT-only, so a capability token can delete
+nothing (`tests/integration/test_transcript_rewind_pg.py`).
+
 ### Tools as `.tool` sidecars
 
 Tools are co-located sidecar files mirroring the `.prompt` convention
@@ -1723,7 +1758,12 @@ and (b) announces it once on the owner's devices through the notify bus (`kind: 
 plus once more when it recovers. A rate limit is recorded but never announced. A quota failure
 stops both legs calling Tavily for an hour (a rate limit for a minute) so each search does not
 pay a doomed round trip; a rejected key is not cooled, because the next call after the owner
-fixes it in Settings should try it.
+fixes it in Settings should try it. **How many credits are used is Tavily's own count**, not a
+box-side counter like Brave's, because a call's cost depends on its depth and how much it
+extracts: `jbrain.web.tavily_usage` reads Tavily's free `GET /usage` with the effective key
+(cached five minutes, a failure for one), and `GET /api/settings/tavily` returns it as `usage`
+(`used` / `limit` / `plan` / pay-as-you-go) or `usage_error`, which the Settings line shows as
+"27 of 1000", the way Brave's shows its month.
 The same SearXNG also backs a **Coder session's MCP `web_search` tool**, reached through the
 api rather than from the sandbox itself — the identical no-owner-data bound applies, since the
 sandbox holds none (`docs/plans/CODER_SESSIONS_PLAN.md`).

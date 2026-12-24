@@ -66,6 +66,8 @@ class AgentSession(Base):
     # sub-agent or a note conversation. The panel's Recent list is the panel's and the PWA's
     # chats only.
     origin: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Started from the phone's power-button sheet (migration 0383): the Chats list's pill.
+    from_assistant: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Whether later chats may find this one (migration 0338): the owner's switch. False for every
     # maker but the app, the panel and his tasks, so a new kind of session stays out.
     searchable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -229,6 +231,9 @@ class AgentTurn(Base):
     # reminder that started a reminder turn (`{"reminder": words, "fire_at": iso}`), so the
     # chat marks where it carried on by itself; None for every turn the owner started.
     continuation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # An owner turn's message-menu marks (`{"refs": [...], "edited": true}`): what it quoted
+    # or corrected, and whether it replaced an edited message; None for every other turn.
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

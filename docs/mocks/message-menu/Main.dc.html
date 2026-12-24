@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jerv chat: long-press a message</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0e0f11}
+:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;--composer:#141518;--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);--violet:#a493c9;--green:#8fbc9a;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.mm *{box-sizing:border-box}
+.mm button{font:inherit;color:inherit;cursor:pointer}
+.mm button:focus-visible,.mm textarea:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.mm-bub{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;transition:box-shadow .25s,border-color .2s}
+.mm-pop{animation:mmin .12s ease-out}
+@keyframes mmin{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.mm-pop{animation:none}.mm-bub{transition:none}}
+.mm-scroll::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div class="mm" style="width: 390px; height: 844px; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden; font-size: {{fsChat}}">
+
+<header style="display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 16px; flex: none">
+<h1 style="margin: 0; flex: 1; min-width: 0; font-size: {{fsScreen}}; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Cat go-bag</h1>
+<svg width="48" height="18" viewBox="0 0 48 18" aria-hidden="true"><g fill="#5c5f66"><rect x="0" y="8" width="2" height="10"/><rect x="4" y="6" width="2" height="12"/><rect x="8" y="9" width="2" height="9"/><rect x="12" y="5" width="2" height="13"/><rect x="16" y="7" width="2" height="11"/><rect x="20" y="4" width="2" height="14"/><rect x="24" y="6" width="2" height="12"/></g><g fill="#9a9da3"><rect x="28" y="3" width="2" height="15"/><rect x="32" y="5" width="2" height="13"/><rect x="36" y="2" width="2" height="16"/><rect x="40" y="4" width="2" height="14"/><rect x="44" y="1" width="2" height="17"/></g></svg>
+<span aria-hidden="true" style="width: 14px; height: 1.5px; background: var(--text-2); margin-left: 6px"></span>
+</header>
+
+<div class="mm-scroll" ref="{{chatRef}}" style="flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none">
+<sc-for list="{{msgs}}" as="m" hint-placeholder-count="5">
+<div id="{{m.domId}}" style="display: flex; flex-direction: column; align-items: {{m.align}}; position: relative; z-index: {{m.z}}">
+
+<sc-if value="{{m.hasQuotes}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{m.quotes}}" as="q" hint-placeholder-count="1">
+<button type="button" onClick="{{q.go}}" style="display: flex; align-items: flex-start; gap: 7px; max-width: 86%; min-height: 36px; padding: 0 2px 0 0; border: 0; background: none; text-align: left; font-size: {{fsMicro}}">
+<span aria-hidden="true" style="flex: none; width: 12px; height: 18px; border-left: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); border-bottom-left-radius: 10px"></span>
+<span style="padding-top: 8px; color: {{q.icColor}}; flex: none">{{q.icon}}</span>
+<span style="padding-top: 8px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px">{{q.excerpt}}</span>
+<span style="padding-top: 8px; flex: none; color: var(--text-3); white-space: nowrap">{{q.by}}</span>
+</button>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{m.editing}}" hint-placeholder-val="{{ false }}">
+<div style="width: 86%; background: var(--surface); border: 1px solid var(--steel); border-radius: 16px 16px 0 16px; padding: 8px 10px 10px">
+<label for="mm-edit" style="display: block; font-size: {{fsMicro}}; color: var(--steel); font-weight: 600; margin-bottom: 4px">{{editLabel}}</label>
+<textarea id="mm-edit" rows="3" value="{{editDraft}}" onChange="{{onEditInput}}" style="width: 100%; resize: none; border: 0; background: none; color: var(--text); font: inherit; font-size: {{fsChat}}; line-height: 1.45; padding: 0; outline: none"></textarea>
+<p style="margin: 6px 0 10px; font-size: {{fsMicro}}; color: var(--text-2); line-height: 1.4">{{editHint}}</p>
+<div style="display: flex; gap: 8px; justify-content: flex-end">
+<button type="button" onClick="{{cancelEdit}}" style="min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); font-size: {{fsSecondary}}">Cancel</button>
+<button type="button" onClick="{{saveEdit}}" style="min-height: 40px; padding: 0 16px; border: 1px solid var(--steel); border-radius: 12px; background: var(--steel); color: #0e0f11; font-weight: 600; font-size: {{fsSecondary}}">{{editGo}}</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{m.shown}}" hint-placeholder-val="{{ true }}">
+<div class="mm-bub" tabindex="0" role="button" aria-haspopup="menu" aria-label="{{m.aria}}" onPointerDown="{{m.down}}" onPointerUp="{{up}}" onPointerLeave="{{up}}" onPointerCancel="{{up}}" onContextMenu="{{m.ctx}}" onKeyDown="{{m.key}}" style="{{m.bubStyle}}">
+<sc-if value="{{m.thinking}}" hint-placeholder-val="{{ false }}">
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: {{fsMicro}}; color: var(--text-2)"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--steel)"></span>Thinking · reading the Cat go-bag note</span>
+</sc-if>
+<sc-if value="{{m.hasText}}" hint-placeholder-val="{{ true }}">
+<div style="white-space: pre-wrap; line-height: 1.45; overflow-wrap: anywhere"><sc-for list="{{m.words}}" as="w" hint-placeholder-count="8"><span style="{{w.st}}">{{w.t}}</span></sc-for></div>
+</sc-if>
+<sc-if value="{{m.isMidturn}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: {{fsMicro}}; color: {{m.midColor}}">{{m.midText}}</div>
+</sc-if>
+<sc-if value="{{m.foot}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: {{fsMicro}}; color: var(--text-2)">
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 0"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7fa7c9" stroke-width="2" aria-hidden="true"><path d="M12 3v18M3 12h18M6 6l12 12M18 6L6 18"/></svg>Worked · {{m.steps}}</span>
+<span style="margin-left: auto; display: inline-flex; align-items: center; color: {{m.playColor}}" aria-hidden="true"><sc-if value="{{m.playing}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg></sc-if><sc-if value="{{m.notPlaying}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M7 5v14l12-7z" fill="currentColor"/></svg></sc-if></span>
+<span style="display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); padding-left: 10px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>Copy</span>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{m.isMe}}" hint-placeholder-val="{{ false }}">
+<sc-if value="{{m.showEdited}}" hint-placeholder-val="{{ false }}"><span style="font-size: {{fsMicro}}; color: var(--text-3); margin-top: 3px">edited</span></sc-if>
+</sc-if>
+
+<sc-if value="{{m.hasHooks}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{m.hooks}}" as="h" hint-placeholder-count="1">
+<div style="display: flex; align-items: flex-start; gap: 7px; min-height: 36px; padding-left: 16px; font-size: {{fsMicro}}">
+<span aria-hidden="true" style="flex: none; width: 12px; height: 18px; border-left: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); border-bottom-left-radius: 10px"></span>
+<span style="padding-top: 8px; color: var(--text-3)">▤</span>
+<span style="padding-top: 8px; font-family: var(--mono); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px">{{h.name}}</span>
+<span style="padding-top: 8px; color: var(--text-3)">{{h.by}}</span>
+</div>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{m.hasBack}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{m.backs}}" as="b" hint-placeholder-count="1">
+<button type="button" onClick="{{b.go}}" style="display: flex; align-items: flex-start; gap: 7px; min-height: 36px; padding: 0 0 0 16px; border: 0; background: none; font-size: {{fsMicro}}; color: var(--steel)">
+<span aria-hidden="true" style="flex: none; width: 12px; height: 18px; border-left: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); border-bottom-left-radius: 10px"></span>
+<span style="padding-top: 8px">{{b.text}}</span>
+</button>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{m.menu}}" hint-placeholder-val="{{ false }}">
+<div class="mm-pop" role="menu" aria-label="{{m.aria}}" style="{{m.popStyle}}">
+<span aria-hidden="true" style="{{m.caretStyle}}"></span>
+<div style="font-weight: 600; font-size: {{fsBody}}">{{m.who}}</div>
+<div style="margin: 4px 0 12px; color: var(--text-2); font-size: {{fsSecondary}}; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{{m.excerptQ}}</div>
+<div style="display: flex; gap: 6px; flex-wrap: nowrap">
+<button type="button" role="menuitem" onClick="{{m.copy}}" style="flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: {{fsSecondary}}; white-space: nowrap; overflow: hidden"><svg style="flex: none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>{{m.copyLabel}}</button>
+<button type="button" role="menuitem" onClick="{{m.quote}}" style="flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: {{fsSecondary}}; white-space: nowrap; overflow: hidden"><svg style="flex: none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M17 6H3M21 12H8M21 18H8M3 12v6"/></svg>Quote</button>
+<sc-if value="{{m.isMe}}" hint-placeholder-val="{{ true }}">
+<button type="button" role="menuitem" onClick="{{m.edit}}" style="flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 6px; border: 1px solid var(--steel); border-radius: 12px; background: var(--steel); color: #0e0f11; font-weight: 600; font-size: {{fsSecondary}}; white-space: nowrap; overflow: hidden"><svg style="flex: none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Edit</button>
+</sc-if>
+<button type="button" role="menuitem" onClick="{{m.read}}" style="flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: {{fsSecondary}}; white-space: nowrap; overflow: hidden"><svg style="flex: none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>{{m.readLabel}}</button>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<button type="button" aria-label="Close menu" onClick="{{closeMenu}}" style="position: absolute; inset: 0; z-index: 5; background: rgba(14,15,17,.35); border: 0"></button>
+</sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position: absolute; left: 50%; bottom: 168px; transform: translateX(-50%); z-index: 30; padding: 8px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: {{fsSecondary}}; white-space: nowrap">{{toast}}</div>
+</sc-if>
+
+<div style="flex: none; padding: 6px 9px 10px">
+<div style="border: 1px solid var(--border); border-radius: 16px; background: var(--composer); overflow: hidden">
+<div role="tablist" style="display: flex; border-bottom: 1px solid var(--border)">
+<span style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: var(--text-2); font-size: {{fsSecondary}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Entry</span>
+<span style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: var(--text-2); font-size: {{fsSecondary}}; border-left: 1px solid var(--border)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4-4"/></svg>Research</span>
+<span style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: var(--text); font-weight: 600; font-size: {{fsSecondary}}; background: var(--steel-tint); border-left: 1px solid var(--border)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7fa7c9" stroke-width="1.5" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>Brain</span>
+</div>
+<div style="padding: 4px 10px 10px">
+<sc-if value="{{hasRefs}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 2px 0 2px">
+<sc-for list="{{refs}}" as="r" hint-placeholder-count="1">
+<div style="display: flex; align-items: flex-start; gap: 7px; min-height: 36px; font-size: {{fsMicro}}">
+<span aria-hidden="true" style="flex: none; width: 12px; height: 18px; border-left: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); border-bottom-left-radius: 10px"></span>
+<span style="padding-top: 8px; color: {{r.icColor}}; flex: none">{{r.icon}}</span>
+<span style="padding-top: 8px; min-width: 0; flex: 1; display: flex; gap: 6px"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px">{{r.excerpt}}</span><span style="flex: none; color: var(--text-3)">{{r.by}}</span></span>
+<button type="button" aria-label="{{r.dropLabel}}" onClick="{{r.drop}}" style="flex: none; width: 36px; height: 36px; margin: -2px -6px 0 0; border: 0; background: none; color: var(--text-3); font-size: 16px">×</button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<label for="mm-draft" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message jerv</label>
+<textarea id="mm-draft" rows="2" placeholder="{{placeholder}}" value="{{draft}}" onChange="{{onDraft}}" onKeyDown="{{draftKey}}" style="width: 100%; resize: none; border: 0; background: none; color: var(--text); font: inherit; font-size: {{fsInput}}; line-height: 1.4; padding: 8px 4px 0; outline: none"></textarea>
+<div style="display: flex; align-items: center; justify-content: flex-end; gap: 4px">
+<button type="button" aria-label="Attach files" style="width: 40px; height: 40px; border: 0; background: none; color: var(--text-2); display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m21.4 11.1-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button>
+<button type="button" aria-label="Send" onClick="{{send}}" style="width: 40px; height: 40px; border: 0; background: none; color: {{sendColor}}; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg></button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startMenu":{"editor":null,"default":null},"textSize":{"editor":"range","default":0.75,"min":0.7,"max":1.1,"step":0.05},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      msgs: [
+        { id: 'm1', role: 'me', time: '2:51 PM', text: 'Our cat is 14 and takes kidney meds twice a day' },
+        { id: 'm2', role: 'ai', time: '2:51 PM', steps: '1 step', text: 'Then her bag needs two weeks of the kidney meds, not three days, and a written dose card from the vet. Shelters ask for it before they take a pet on daily meds.' },
+        { id: 'm3', role: 'me', time: '2:56 PM', text: 'What should go in her go-bag?' },
+        { id: 'm4', role: 'ai', time: '2:57 PM', steps: '2 steps', text: 'Food and water for three days, her carrier, two weeks of kidney meds with the dose card, a copy of her vet records, a small litter tray, and a recent photo in case she gets out.\n\nI saved it as a note so it stays with your hurricane plan.', hooks: [{ name: 'Cat go-bag', by: 'saved · note' }] },
+        { id: 'm5', role: 'me', time: '3:02 PM', text: 'Add the litter box and the vet records too, the PDF one' },
+        { id: 'm6', role: 'ai', time: '3:02 PM', steps: '1 step', text: 'Added both. The note now lists the full litter box and the vet records PDF from your Pets folder.', hooks: [{ name: 'Cat go-bag', by: 'updated · note' }] }
+      ],
+      menuFor: (p && p.startMenu) || null, copied: null, refs: [], draft: '', editing: null, editDraft: '',
+      working: false, playing: null, playIdx: 0, flash: null, toast: '', n: 7, clock: 3
+    };
+    this.timers = [];
+  }
+  componentDidMount() { this.bottom(); }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); clearInterval(this.tick); clearTimeout(this.hold); }
+  later(fn, ms) { this.timers.push(setTimeout(fn, ms)); }
+  bottom() { this.later(() => { if (this.chat) this.chat.scrollTop = this.chat.scrollHeight; }, 30); }
+  now() { const m = this.state.clock + 1; this.setState({ clock: m }); return '3:' + String(m).padStart(2, '0') + ' PM'; }
+  excerpt(t, n) { const s = t.replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
+  find(id) { return this.state.msgs.find(x => x.id === id); }
+  lastMe() { const me = this.state.msgs.filter(x => x.role === 'me'); return me.length ? me[me.length - 1].id : null; }
+  say(t) { this.setState({ toast: t }); clearTimeout(this.toastT); this.toastT = setTimeout(() => this.setState({ toast: '' }), 1600); }
+  open(id) { this.setState({ menuFor: id, copied: null }); }
+  jump(id) {
+    const el = document.getElementById('msg-' + id);
+    if (el) el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    this.setState({ flash: id });
+    this.later(() => this.setState({ flash: null }), 1600);
+  }
+  quote(id) {
+    const m = this.find(id);
+    const refs = this.state.refs.filter(r => r.refId !== id);
+    if (refs.length >= 3) { this.say('Up to three quotes at once'); return; }
+    refs.push({ kind: 'quote', refId: id, who: m.role === 'me' ? 'you' : 'jerv', time: m.time, excerpt: this.excerpt(m.text, 60) });
+    this.setState({ refs, menuFor: null });
+    this.later(() => { const d = document.getElementById('mm-draft'); if (d) d.focus(); }, 40);
+  }
+  edit(id) {
+    const m = this.find(id);
+    if (id === this.lastMe()) { this.setState({ editing: id, editDraft: m.text, menuFor: null }); this.later(() => { const e = document.getElementById('mm-edit'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 40); return; }
+    const refs = this.state.refs.filter(r => r.kind !== 'fix');
+    refs.unshift({ kind: 'fix', refId: id, who: 'your message', time: m.time, excerpt: this.excerpt(m.text, 60) });
+    this.setState({ refs, draft: m.text, menuFor: null });
+    this.later(() => { const d = document.getElementById('mm-draft'); if (d) d.focus(); }, 40);
+  }
+  read(id) {
+    clearInterval(this.tick);
+    if (this.state.playing === id) { this.setState({ playing: null, menuFor: null }); return; }
+    this.setState({ playing: id, playIdx: 0, menuFor: null });
+    const words = this.find(id).text.split(/\s+/).length;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.later(() => this.setState({ playing: null }), 4000); return; }
+    this.tick = setInterval(() => {
+      const i = this.state.playIdx + 1;
+      if (i > words) { clearInterval(this.tick); this.setState({ playing: null }); } else this.setState({ playIdx: i });
+    }, 280);
+  }
+  copy(id) {
+    const t = this.find(id).text;
+    try { navigator.clipboard && navigator.clipboard.writeText(t).catch(() => {}); } catch (e) {}
+    this.setState({ copied: id });
+    this.later(() => this.setState({ menuFor: null, copied: null }), 700);
+    this.say('Copied');
+  }
+  answer(kind, info) {
+    const id = 'm' + this.state.n;
+    this.setState({ working: true, n: this.state.n + 1, msgs: [...this.state.msgs, { id, role: 'ai', thinking: true, text: '', time: '' }] });
+    this.bottom();
+    this.later(() => {
+      const fresh = this.find(this.lastMe());
+      let text = 'Noted. I added that to the Cat go-bag note.';
+      let hooks = [{ name: 'Cat go-bag', by: 'updated · note' }];
+      if (kind === 'quote') text = 'On “' + info + '”: that line is now at the top of the Cat go-bag note, so it’s the first thing you see when you pack.';
+      if (kind === 'fix') text = 'Thanks for the fix. I changed the note to match: “' + this.excerpt(fresh.text, 70) + '”. The rest of the list still holds.';
+      if (kind === 'rerun') { text = 'Updated the note I saved earlier rather than making a second one: “' + this.excerpt(fresh.text, 70) + '” is on the list now.'; hooks = [{ name: 'Cat go-bag', by: 'kept from the first reply · updated' }]; }
+      if (fresh.midturn) { text = 'Took your change mid-way: the note now says “' + this.excerpt(fresh.text, 60) + '”.'; }
+      const msgs = this.state.msgs.map(x => x.id === id ? { id, role: 'ai', time: this.now(), steps: '2 steps', text, hooks } : x.midturn === 'read' ? { ...x, midturn: null } : x);
+      this.setState({ msgs, working: false });
+      this.bottom();
+    }, 2600);
+  }
+  send() {
+    const text = this.state.draft.trim();
+    const refs = this.state.refs;
+    if (!text && !refs.length) return;
+    if (this.state.working) { this.say('jerv is answering. Use Edit on your message to change it.'); return; }
+    const id = 'm' + this.state.n;
+    const fix = refs.find(r => r.kind === 'fix');
+    const msgs = [...this.state.msgs, { id, role: 'me', time: this.now(), text: text || 'This one.', quotes: refs }];
+    this.setState({ msgs, refs: [], draft: '', n: this.state.n + 1 });
+    this.later(() => this.answer(fix ? 'fix' : refs.length ? 'quote' : 'plain', refs.length ? refs[0].excerpt : ''), 20);
+  }
+  saveEdit() {
+    const id = this.state.editing, text = this.state.editDraft.trim();
+    if (!text) return;
+    if (this.state.working) {
+      this.setState({ editing: null, msgs: this.state.msgs.map(x => x.id === id ? { ...x, text, edited: true, midturn: 'waiting' } : x) });
+      this.later(() => this.setState({ msgs: this.state.msgs.map(x => x.id === id && x.midturn ? { ...x, midturn: 'read' } : x) }), 1100);
+      return;
+    }
+    const at = this.state.msgs.findIndex(x => x.id === id);
+    const msgs = this.state.msgs.slice(0, at + 1).map(x => x.id === id ? { ...x, text, edited: true } : x);
+    this.setState({ editing: null, msgs, playing: null });
+    this.later(() => this.answer('rerun'), 20);
+  }
+  renderVals() {
+    const s = this.state, k = this.props.textSize ?? 0.75;
+    const px = n => (n * k).toFixed(2) + 'px';
+    const last = this.lastMe();
+    const backs = {};
+    s.msgs.forEach(m => (m.quotes || []).forEach(q => { (backs[q.refId] = backs[q.refId] || []).push({ text: (q.kind === 'fix' ? '✎ you corrected this · ' : '↩ you quoted this · ') + m.time, go: () => this.jump(m.id) }); }));
+    const n = s.msgs.length;
+    const msgs = s.msgs.map((m, i) => {
+      const me = m.role === 'me', open = s.menuFor === m.id, flash = s.flash === m.id;
+      let bub = me
+        ? 'align-self: flex-end; max-width: 80%; background: var(--steel-tint); border: 1px solid var(--steel-tint); border-radius: 16px 16px 0 16px;'
+        : 'align-self: flex-start; max-width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 16px 16px 16px 0;';
+      if (m.midturn === 'waiting') bub += ' background: transparent; border: 1px dashed var(--steel);';
+      if (open) bub += ' border-color: var(--steel);';
+      if (flash) bub += ' box-shadow: 0 0 0 3px rgba(127,167,201,.45);';
+      bub += ' padding: ' + px(11) + ' ' + px(14) + '; outline: none; cursor: default;';
+      const playing = s.playing === m.id;
+      let wi = 0;
+      const words = (m.text || '').split(/(\s+)/).filter(t => t.length).map(t => {
+        const isWord = /\S/.test(t); if (isWord) wi++;
+        const lit = playing && isWord && wi === s.playIdx;
+        const said = playing && isWord && wi < s.playIdx;
+        return { t, st: lit ? 'background: var(--steel-tint); color: var(--text); border-radius: 3px; box-shadow: 0 0 0 2px var(--steel-tint)' : said ? 'color: var(--text)' : playing ? 'color: var(--text-2)' : '' };
+      });
+      const above = i >= n - 2;
+      const side = me ? 'right: 0;' : 'left: 0;';
+      const pop = 'position: absolute; ' + side + (above ? 'bottom: 100%; margin-bottom: 10px;' : 'top: 100%; margin-top: 10px;') + ' z-index: 20; width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); box-shadow: 0 10px 30px rgba(0,0,0,.45); text-align: left;';
+      const caret = 'position: absolute; ' + (me ? 'right: 40px;' : 'left: 40px;') + ' width: 12px; height: 12px; background: var(--surface-2); border-top: 1px solid var(--border); border-left: 1px solid var(--border); ' + (above ? 'bottom: -7px; transform: rotate(225deg);' : 'top: -7px; transform: rotate(45deg);');
+      const quotes = (m.quotes || []).map(q => ({ icon: q.kind === 'fix' ? '✎' : '❝', icColor: q.kind === 'fix' ? 'var(--amber)' : 'var(--steel)', excerpt: q.excerpt, by: (q.kind === 'fix' ? '· corrects your ' : '· ' + q.who + ' ') + q.time, go: () => this.jump(q.refId) }));
+      return {
+        domId: 'msg-' + m.id, align: me ? 'flex-end' : 'flex-start', z: open ? 10 : 1, isMe: me,
+        shown: s.editing !== m.id, editing: s.editing === m.id, thinking: !!m.thinking, hasText: !!m.text,
+        bubStyle: bub, words, foot: !me && !m.thinking, steps: m.steps || '1 step',
+        playing, notPlaying: !playing, playColor: playing ? 'var(--steel)' : 'var(--text-3)',
+        showEdited: !!m.edited && !m.midturn, isMidturn: !!m.midturn,
+        midText: m.midturn === 'waiting' ? '◷ edited · jerv reads it on its next step' : '✓ edited · jerv read it',
+        midColor: m.midturn === 'waiting' ? 'var(--text-3)' : 'var(--steel)',
+        hasQuotes: quotes.length > 0, quotes,
+        hasHooks: !!(m.hooks && m.hooks.length), hooks: m.hooks || [],
+        hasBack: !!backs[m.id], backs: backs[m.id] || [],
+        menu: open, popStyle: pop, caretStyle: caret,
+        who: (me ? 'You' : 'jerv') + ' · ' + m.time, excerptQ: '“' + this.excerpt(m.text || '', 120) + '”',
+        aria: (me ? 'Your message, ' : 'jerv, ') + m.time + '. Hold for options.',
+        copyLabel: s.copied === m.id ? 'Copied' : 'Copy', readLabel: playing ? 'Stop' : 'Read aloud',
+        down: (e) => { if (m.thinking || e.button > 0) return; clearTimeout(this.hold); this.hold = setTimeout(() => { if (navigator.vibrate) { try { navigator.vibrate(12); } catch (x) {} } this.open(m.id); }, 450); },
+        ctx: (e) => { e.preventDefault(); if (!m.thinking) this.open(m.id); },
+        key: (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ContextMenu') { e.preventDefault(); this.open(m.id); } if (e.key === 'Escape') this.setState({ menuFor: null }); },
+        copy: () => this.copy(m.id), quote: () => this.quote(m.id), edit: () => this.edit(m.id), read: () => this.read(m.id)
+      };
+    });
+    const refs = s.refs.map(r => ({ icon: r.kind === 'fix' ? '✎' : '❝', icColor: r.kind === 'fix' ? 'var(--amber)' : 'var(--steel)', excerpt: r.excerpt, by: (r.kind === 'fix' ? '· correcting your ' : '· ' + r.who + ' ') + r.time, dropLabel: 'Remove reference', drop: () => this.setState({ refs: this.state.refs.filter(x => x !== r), draft: r.kind === 'fix' ? '' : this.state.draft }) }));
+    const latestWorking = s.working;
+    return {
+      msgs, refs, hasRefs: refs.length > 0, draft: s.draft, editDraft: s.editDraft,
+      menuOpen: !!s.menuFor, hasToast: !!s.toast, toast: s.toast,
+      fsChat: px(20), fsMicro: px(12), fsSecondary: px(14), fsBody: px(16), fsScreen: px(22), fsInput: px(17),
+      placeholder: s.refs.some(r => r.kind === 'fix') ? 'Fix it here, then send…' : s.refs.length ? 'Say something about it…' : 'Talk it out — full tool access…',
+      sendColor: s.draft.trim() || s.refs.length ? 'var(--steel)' : 'var(--text-3)',
+      editLabel: latestWorking ? 'Change while jerv answers' : 'Edit your message',
+      editHint: latestWorking ? 'jerv is still answering. Your change rides in on its next step, the way a mid-reply message does.' : 'Rerun replaces jerv’s reply below. Anything that reply already did, like the note it saved, stays done, and jerv is told so.',
+      editGo: latestWorking ? 'Send change' : 'Rerun',
+      chatRef: (el) => { this.chat = el; },
+      up: () => clearTimeout(this.hold),
+      closeMenu: () => this.setState({ menuFor: null }),
+      onDraft: (e) => this.setState({ draft: e.target.value }),
+      onEditInput: (e) => this.setState({ editDraft: e.target.value }),
+      draftKey: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } },
+      cancelEdit: () => this.setState({ editing: null }),
+      saveEdit: () => this.saveEdit(),
+      send: () => this.send()
+    };
+  }
+}
+</script>
+</body>
+</html>

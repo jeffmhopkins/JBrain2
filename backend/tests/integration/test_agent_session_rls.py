@@ -583,3 +583,18 @@ async def test_children_reads_only_a_chats_own_direct_helpers(maker: async_sessi
     assert await repo.children(owner, kid.id) == set()
     token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
     assert await repo.children(token, root.id) == set()
+
+
+async def test_power_button_chats_keep_their_mark(maker: async_sessionmaker) -> None:
+    """Migration 0383: a chat the phone's sheet starts is marked for the Chats list's pill, and
+    stays an ordinary owner chat (origin `pwa`, so it can still be searched later)."""
+    owner = await _owner_ctx(maker)
+    repo = AgentSessionRepo(maker)
+    sheet = await repo.create(
+        owner, domain_scopes=[], agent="jerv", origin="pwa", searchable=True, from_assistant=True
+    )
+    plain = await repo.create(owner, domain_scopes=[], agent="jerv", origin="pwa")
+    listed = {s.id: s for s in await repo.list(owner)}
+    assert listed[sheet.id].from_assistant is True
+    assert listed[sheet.id].origin == "pwa" and listed[sheet.id].searchable is True
+    assert listed[plain.id].from_assistant is False

@@ -24,6 +24,16 @@ object AssistShot {
     @Volatile var generation = 0L
         private set
 
+    /** Why this hold has no shot, for the page to say: `off` (Android offered none, usually its
+     * screen-sharing switch being off), `none` (the screen can't be captured), `late` (it never came). */
+    @Volatile var missed: String? = null
+        private set
+
+    /** Sheets open now: a service worker's request can't say which WebView it came from, so it
+     * is answered only while there is a sheet to have asked. */
+    @Volatile var sheets = 0
+        internal set
+
     @Synchronized
     fun hold(jpeg: ByteArray) {
         generation++
@@ -46,6 +56,11 @@ object AssistShot {
     fun clear() {
         generation++
         held = null
+        missed = null
+    }
+
+    fun miss(why: String) {
+        if (held == null) missed = why
     }
 
     /** Clears the shot only if it is still the one of [of]. */
@@ -57,14 +72,21 @@ object AssistShot {
     /** What the WebView answers for [PATH]. Not cached: the next hold is another screen. */
     fun response(): WebResourceResponse {
         val headers = mapOf("Cache-Control" to "no-store")
-        val bytes = take() ?: return missing()
+        val bytes = take() ?: return missing(missed ?: "late")
         return WebResourceResponse("image/jpeg", null, 200, "OK", headers, ByteArrayInputStream(bytes))
     }
 
     /** Answered by every page but the sheet's, so the path never reaches the box either. */
-    fun missing() = WebResourceResponse(
-        "text/plain", "utf-8", 404, "Not Found", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+    fun missing(why: String? = null) = WebResourceResponse(
+        "text/plain", "utf-8", 404, "Not Found",
+        mapOf("Cache-Control" to "no-store") + (why?.let { mapOf(REASON to it) } ?: emptyMap()),
+        ByteArrayInputStream(ByteArray(0)),
     )
+
+    /** For a request the page's service worker passed on rather than the page itself. */
+    fun forWorker() = if (sheets > 0) response() else missing()
+
+    const val REASON = "X-Assist-Shot"
 
     private fun jpeg(bitmap: Bitmap): ByteArray {
         val long = maxOf(bitmap.width, bitmap.height)

@@ -23,20 +23,22 @@ object Talking {
         else -> Leave.STOP
     }
 
-    fun quietTooLong(lastHeardMs: Long, nowMs: Long) = nowMs - lastHeardMs >= QUIET_MS
+    fun quietTooLong(lastHeardMs: Long, nowMs: Long, quietMs: Long = QUIET_MS) = nowMs - lastHeardMs >= quietMs
 
     fun offerAddNetwork(askedMs: Long, nowMs: Long, wifiUp: Boolean) = !wifiUp && nowMs - askedMs >= WIFI_WAIT_MS
 
     /** "Thanks" ends the talk once jerv has answered it. Only a thanks on its own: "thanks, and what
      * about tomorrow?" is a question. */
-    fun isThanks(heard: String): Boolean {
+    fun isThanks(heard: String, thanks: Set<String> = THANKS): Boolean = plain(heard) in thanks
+
+    /** What is heard, as [THANKS] is written: lower case, no marks, no filler words. */
+    fun plain(heard: String): String {
         val words = heard.lowercase().replace(Regex("[^a-z' ]"), " ").replace("'", "").split(" ").filter(String::isNotBlank)
-        val plain = words.filterNot { it in FILLER }.joinToString(" ")
-        return plain in THANKS
+        return words.filterNot { it in FILLER }.joinToString(" ")
     }
 
     private val FILLER = setOf("ok", "okay", "great", "jerv", "very", "much", "so", "a", "lot", "for", "now")
-    private val THANKS = setOf(
+    val THANKS = setOf(
         "thanks", "thank you", "cheers", "bye", "goodbye", "thats all", "thats it",
         "thanks thats all", "thank you thats all", "thats all thanks", "thats all thank you",
     )

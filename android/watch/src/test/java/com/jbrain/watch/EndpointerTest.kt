@@ -199,7 +199,7 @@ class EndpointerTest {
     @Test
     fun `each mic setting hears a softer voice than the one below, and none hears the room`() {
         fun hears(mic: WatchSettings.Mic, amplitude: Double): Boolean {
-            val ep = Endpointer(mic = mic)
+            val ep = Endpointer(mic = mic.levels)
             ep.run(List(100) { room() })
             return ep.run(List(40) { over(room(), voice(amplitude)) }).any { it is Endpointer.Out.Began }
         }
@@ -209,7 +209,7 @@ class EndpointerTest {
         assertTrue(hears(WatchSettings.Mic.HIGH, 380.0))
         assertTrue(hears(WatchSettings.Mic.LOW, 1200.0))
         WatchSettings.Mic.entries.forEach { mic ->
-            assertTrue(Endpointer(mic = mic).run(List(1500) { room() }).all { it is Endpointer.Out.Quiet })
+            assertTrue(Endpointer(mic = mic.levels).run(List(1500) { room() }).all { it is Endpointer.Out.Quiet })
         }
     }
 

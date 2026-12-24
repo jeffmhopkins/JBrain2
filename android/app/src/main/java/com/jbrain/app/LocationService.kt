@@ -37,7 +37,10 @@ import java.util.concurrent.Executors
 class LocationService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
-    private val policy = SamplingPolicy()
+    // The box's numbers as they were when the service began (LocationTuning): one service run
+    // keeps one set, so a change mid-trip can't reset the motion state under it.
+    private val tuned by lazy { LocationTuning((application as App).tuning.current) }
+    private val policy by lazy { tuned.policy() }
     private lateinit var places: LocationManager
     private lateinit var sensors: SensorManager
     private var motionSensor: Sensor? = null
@@ -47,7 +50,7 @@ class LocationService : Service() {
     private lateinit var site: OwnerSite
     private var listening: RequestParams? = null
     private var nextFlushAtMs = 0L
-    private var backoffMs = RETRY_MS
+    private var backoffMs = 0L
     // Set once the service is in the foreground, and cleared for good when it goes: work still
     // queued, a late fix or a timer must then do nothing.
     @Volatile private var running = false
@@ -65,6 +68,7 @@ class LocationService : Service() {
     override fun onCreate() {
         super.onCreate()
         val app = application as App
+        backoffMs = tuned.retryMs
         places = getSystemService(LocationManager::class.java)
         sensors = getSystemService(SensorManager::class.java)
         // A wake-up sensor in the motion hub: it costs next to nothing to hold, and fires once.
@@ -197,7 +201,7 @@ class LocationService : Service() {
         val accuracy = if (fix.hasAccuracy()) fix.accuracy.toInt() else null
         val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time, (accuracy ?: 0).toDouble())
         if (wanted != listening) listen(wanted)
-        if (!FixGate.accept(accuracy)) return
+        if (!FixGate.accept(accuracy, tuned.maxAccuracyM)) return
         val report = LocationReport(
             lat = fix.latitude,
             lon = fix.longitude,
@@ -215,7 +219,7 @@ class LocationService : Service() {
     private fun flushNow() {
         if (!running) return
         main.removeCallbacks(tick)
-        nextFlushAtMs = System.currentTimeMillis() + FLUSH_MS
+        nextFlushAtMs = System.currentTimeMillis() + tuned.flushMs
         try {
             work.execute {
                 val outcome = try {
@@ -239,13 +243,13 @@ class LocationService : Service() {
             Trail.of(this).shipSoon()
         }
         val wait = when (outcome) {
-            Uplink.Outcome.SENT -> HEARTBEAT_MS.also { backoffMs = RETRY_MS }
+            Uplink.Outcome.SENT -> tuned.heartbeatMs.also { backoffMs = tuned.retryMs }
             // The box refills a token a second; this is about what two full batches cost.
-            Uplink.Outcome.MORE -> DRAIN_MS.also { backoffMs = RETRY_MS }
-            Uplink.Outcome.LATER -> backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(HEARTBEAT_MS) }
+            Uplink.Outcome.MORE -> tuned.drainMs.also { backoffMs = tuned.retryMs }
+            Uplink.Outcome.LATER -> backoffMs.also { backoffMs = (backoffMs * 2).coerceAtMost(tuned.heartbeatMs) }
         }
         // Once all is sent, a moving phone may go again after a minute rather than at the heartbeat.
-        nextFlushAtMs = System.currentTimeMillis() + if (outcome == Uplink.Outcome.SENT) FLUSH_MS else wait
+        nextFlushAtMs = System.currentTimeMillis() + if (outcome == Uplink.Outcome.SENT) tuned.flushMs else wait
         main.postDelayed(tick, wait)
         apply()
     }
@@ -321,10 +325,6 @@ class LocationService : Service() {
         private const val PAUSE = "com.jbrain.app.location.PAUSE"
         private const val RESUME = "com.jbrain.app.location.RESUME"
         private const val PAUSE_MS = 60 * 60_000L
-        private const val FLUSH_MS = 60_000L
-        private const val RETRY_MS = 2 * 60_000L
-        private const val DRAIN_MS = 100_000L
-        private const val HEARTBEAT_MS = 15 * 60_000L
 
         private fun granted(context: Context, permission: String) =
             context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

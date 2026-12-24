@@ -1001,6 +1001,37 @@ describe("OpsScreen", () => {
     }
   });
 
+  it("updates the watch on this page where the app's bridge can", async () => {
+    const native = vi.fn();
+    window.__jbrainUpdateWatch = native;
+    window.__jbrainNative = {
+      version: 1,
+      capabilities: () => ["watch.v1"],
+      call: async () => ({ ok: true }),
+    };
+    serve((path) =>
+      path === "/api/ops/updates"
+        ? json({
+            server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: false },
+            phone: { version: 150, running: 150, auto: true },
+            watch: { version: 163, running: 163, auto: true },
+            wanted: false,
+          })
+        : null,
+    );
+    try {
+      render(<OpsScreen />);
+      await openUpdates();
+      fireEvent.click(await screen.findByRole("button", { name: "Update the watch" }));
+      expect(await screen.findByText("Turn on wireless debugging")).toBeInTheDocument();
+      expect(screen.getByText(/Step 1 of 3/)).toBeInTheDocument();
+      expect(native).not.toHaveBeenCalled();
+    } finally {
+      window.__jbrainUpdateWatch = undefined;
+      window.__jbrainNative = undefined;
+    }
+  });
+
   it("says a target switched off is left out of Update now", async () => {
     serve((path) => {
       if (path === "/api/ops/updates")

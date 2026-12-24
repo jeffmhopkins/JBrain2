@@ -23,6 +23,7 @@ from jbrain.config import Settings
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.web.fetch import WebFetcher
 from jbrain.web.tavily_health import HealthState
+from jbrain.web.tavily_usage import TavilyUsage, TavilyUsageReading
 
 log = structlog.get_logger()
 
@@ -39,6 +40,17 @@ def _fetcher(request: Request) -> WebFetcher:
     return cast(WebFetcher, request.app.state.web_fetcher)
 
 
+class TavilyUsageOut(BaseModel):
+    # Credits, as Tavily counts them for the current billing cycle (`GET /usage`): the plan's
+    # used and allowed (`limit` None = unlimited), its name, and pay-as-you-go beside it.
+    used: int
+    limit: int | None
+    plan: str
+    paygo_used: int
+    paygo_limit: int | None
+    read_at: str
+
+
 class TavilyStatusOut(BaseModel):
     # The KEY is never returned — only whether one is effectively present (stored OR via the env
     # fallback), plus the toggle. `wired` is whether the tier exists at all (a base URL is set);
@@ -53,6 +65,10 @@ class TavilyStatusOut(BaseModel):
     health: str = "ok"
     health_since: str = ""
     health_detail: str = ""
+    # This cycle's credits from Tavily itself; None when there is no key or it could not be
+    # read, with `usage_error` saying why ("" when there is simply no key to ask with).
+    usage: TavilyUsageOut | None = None
+    usage_error: str = ""
 
 
 class TavilyPatch(BaseModel):
@@ -87,6 +103,20 @@ async def _status(
     key_present = bool(stored or settings.tavily_api_key)
     fetcher = _fetcher(request)
     health = HealthState.parse(await store.tavily_health(ctx))
+    usage: TavilyUsageOut | None = None
+    usage_error = ""
+    reader = cast(TavilyUsage | None, getattr(request.app.state, "tavily_usage", None))
+    key = stored or settings.tavily_api_key
+    if reader is not None and fetcher.tavily_wired and key:
+        try:
+            reading: TavilyUsageReading | str = await reader.read(key)
+        except Exception:  # noqa: BLE001 - a usage read must never take the settings down
+            log.warning("tavily_settings.usage_failed", exc_info=True)
+            reading = "Tavily's usage could not be read"
+        if isinstance(reading, TavilyUsageReading):
+            usage = TavilyUsageOut(**vars(reading))
+        else:
+            usage_error = reading
     return TavilyStatusOut(
         enabled=enabled,
         key_set=key_present,
@@ -95,6 +125,8 @@ async def _status(
         health=health.state,
         health_since=health.since,
         health_detail=health.detail,
+        usage=usage,
+        usage_error=usage_error,
     )
 
 
