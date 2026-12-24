@@ -529,7 +529,9 @@ function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
                 {line.text}
               </span>
               <span className="ops-updates-versions">{line.versions}</span>
-              {t.id === "phone" && lines.tone === "new" && appVersion() !== null && <PhoneInstall />}
+              {t.id === "phone" && lines.tone === "new" && appVersion() !== null && (
+                <PhoneInstall />
+              )}
               {t.id === "watch" && <UpdateWatch />}
             </span>
           </div>
