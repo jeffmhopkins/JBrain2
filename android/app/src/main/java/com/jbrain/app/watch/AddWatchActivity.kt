@@ -17,6 +17,7 @@ import android.os.Handler
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -89,10 +90,10 @@ class AddWatchActivity : Activity() {
         super.onCreate(savedInstanceState)
         // The adb key stays in this app and outlives a restart, so the watch is paired only once.
         KadbCert.configure(OkioFilePrivateKeyStore(File(noBackupFilesDir, "watch-adb-key.pem").absolutePath.toPath()))
-        walk = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
+        val saved = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
         // Exported for the launcher's shortcut, so any app may open this; only this app's own
         // Settings → Devices knows the token that opens it on Update the watch.
-        if (intent.getStringExtra(UPDATE) == opener) walk = walk.toUpdate()
+        walk = AddWatch.opened(saved, update = intent.getStringExtra(UPDATE) == opener)
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
@@ -103,6 +104,12 @@ class AddWatchActivity : Activity() {
             setBackgroundColor(getColor(R.color.bg))
             isFillViewport = true
             addView(column)
+            // Drawn edge to edge on API 35+: the bar of steps and the title sat under the status bar.
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
         })
         trail.note("watch.walk_opened", "mode" to walk.mode.name, "step" to walk.step.name, "done" to walk.done)
         draw()
@@ -155,7 +162,7 @@ class AddWatchActivity : Activity() {
     private fun primary() {
         if (walk.done) {
             turn++
-            return set(walk.toUpdate())
+            return set(if (walk.unpaired) walk.toPair() else walk.toUpdate())
         }
         val asOf = ++turn
         typedAt = WatchLink.parse(address.text.toString())
@@ -544,6 +551,14 @@ class AddWatchActivity : Activity() {
     }
 
     private fun drawDone() {
+        if (walk.unpaired) {
+            column.addView(text(getString(R.string.watch_unpaired_title), 20f, R.color.text, bold = true), spaced(10))
+            column.addView(note(getString(R.string.watch_unpaired_note), R.color.rose, R.color.rose_tint), spaced(8))
+            column.addView(text(getString(R.string.watch_unpaired_body), 14f, R.color.text_2), spaced(8))
+            column.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            column.addView(foot(back = getString(R.string.watch_done_again), button = getString(R.string.watch_unpaired_button), busy = false, again = true))
+            return
+        }
         val update = walk.mode == AddWatch.Mode.UPDATE
         column.addView(text(getString(if (update) R.string.watch_updated_title else R.string.watch_done_title), 20f, R.color.text, bold = true), spaced(10))
         column.addView(note(getString(if (update) R.string.watch_updated_ok else R.string.watch_done_ok), R.color.green, R.color.green_tint), spaced(8))

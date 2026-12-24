@@ -171,4 +171,37 @@ class AddWatchTest {
         assertFalse(left.hello(heardAt = null) { left.ms < 6_000 })
         assertEquals(listOf(0L, 3_000L, 6_000L), left.asks)
     }
+
+    @Test
+    fun `add a watch never reopens the last update's done screen`() {
+        // Owner, 2026-12-24: Update the watch put the app on an unpaired watch, and Open showed
+        // "The watch is up to date" again with no way to pair it.
+        val updated = Walk(Mode.UPDATE, host = "192.168.1.20", selfUpdate = true).through(3)
+        val saved = AddWatch.restore(AddWatch.save(updated))
+        val opened = AddWatch.opened(saved, update = false)
+        assertEquals(Mode.ADD, opened.mode)
+        assertEquals(Step.DEVELOPER, opened.step)
+        assertFalse(opened.done)
+        assertEquals("192.168.1.20", opened.host)
+        assertEquals(true, opened.selfUpdate)
+
+        val midAdd = Walk().through(4)
+        assertEquals(midAdd, AddWatch.opened(midAdd, update = false))
+        assertEquals(Mode.UPDATE, AddWatch.opened(midAdd, update = true).mode)
+    }
+
+    @Test
+    fun `an update on a watch never paired with the box goes on to pair it`() {
+        val updated = Walk(Mode.UPDATE, host = "192.168.1.20", selfUpdate = true).through(2).installed(true)
+        assertTrue(updated.unpaired)
+        val pair = updated.toPair()
+        assertEquals(Mode.ADD, pair.mode)
+        assertEquals(Step.JOIN, pair.step)
+        assertEquals("192.168.1.20", pair.host)
+        assertTrue(pair.joined("4b1c-id").through(2).done)
+
+        val paired = Walk().through(4).joined("4b1c-id").through(2).toUpdate().through(3)
+        assertFalse(paired.unpaired)
+        assertFalse(Walk(Mode.UPDATE).through(2).unpaired)
+    }
 }

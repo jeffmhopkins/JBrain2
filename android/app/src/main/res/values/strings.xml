@@ -137,6 +137,10 @@
     <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update open Settings → Devices → Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
     <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise open Settings → Devices → Update the watch.</string>
     <string name="watch_done_update">Update the watch</string>
+    <string name="watch_unpaired_title">The app is on the watch</string>
+    <string name="watch_unpaired_note">It isn\'t paired with your box yet.</string>
+    <string name="watch_unpaired_body">Keep Wireless debugging on. Pair the watch hands it a pairing code from the box, then shows six words to compare with the watch.</string>
+    <string name="watch_unpaired_button">Pair the watch</string>
     <string name="watch_done_again">Add another</string>
 
     <string name="watch_fix_not_on_wifi">This phone isn\'t on Wi-Fi. Join the same Wi-Fi as the watch, then try again.</string>

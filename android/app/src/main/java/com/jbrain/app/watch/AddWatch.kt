@@ -80,6 +80,14 @@ object AddWatch {
             else -> this
         }
 
+        /** An update that put the app on a watch this phone never paired with the box: it is not
+         * talking to anyone yet, so its done screen offers [toPair] rather than calling it done. */
+        val unpaired: Boolean get() = mode == Mode.UPDATE && done && watchId == null
+
+        /** On from an update to the pairing code, the install already done: Wi-Fi, pairing and the
+         * watch's address carry over. */
+        fun toPair() = Walk(Mode.ADD, at = Mode.ADD.steps.indexOf(Step.JOIN), selfUpdate = selfUpdate, host = host)
+
         /** Update the watch, from wherever this walk is. */
         fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId, host = host)
 
@@ -123,6 +131,15 @@ object AddWatch {
             welcomeBack = at > 0 && !done,
         )
         return walk.checked()
+    }
+
+    /** What Settings → Devices's buttons open. Update the watch always updates. Add a watch picks up
+     * an add walk where it stopped, but never an update's: reopening the last update's done screen
+     * left a watch with the app and no pairing, and no way on but Add another (owner, 2026-12-24). */
+    fun opened(saved: Walk, update: Boolean): Walk = when {
+        update -> saved.toUpdate()
+        saved.mode == Mode.UPDATE -> Walk(selfUpdate = saved.selfUpdate, host = saved.host)
+        else -> saved
     }
 
     /** The box's device ids are UUIDs; anything else in the record is not one. */

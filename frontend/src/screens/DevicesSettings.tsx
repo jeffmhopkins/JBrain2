@@ -46,21 +46,21 @@ function AddWatch() {
       : (window.__jbrainAddWatch ?? window.__jbrainWatchTest);
   if (typeof open !== "function") return null;
   const update = window.__jbrainUpdateWatch;
+  // The button names the walk it starts: a row titled Add a watch with a button reading Open was
+  // missed, and an Update the watch beside it at the same weight took the tap meant for adding.
   return (
     <div className="devices-app">
       <div className="devices-row-main">
-        <span className="devices-name">Add a watch</span>
-        <p className="settings-meta">
-          Put jerv on your Pixel Watch and pair it, step by step, or update it.
-        </p>
+        <span className="devices-name">Pixel Watch</span>
+        <p className="settings-meta">Put jerv on your watch and pair it, step by step.</p>
+        {typeof update === "function" && (
+          <button type="button" className="devices-watch-update" onClick={() => update()}>
+            Already added? Update the watch
+          </button>
+        )}
       </div>
-      {typeof update === "function" && (
-        <button type="button" className="devices-app-get" onClick={() => update()}>
-          Update the watch
-        </button>
-      )}
-      <button type="button" className="devices-app-get" onClick={() => open()}>
-        Open
+      <button type="button" className="devices-app-get devices-watch-add" onClick={() => open()}>
+        Add a watch
       </button>
     </div>
   );

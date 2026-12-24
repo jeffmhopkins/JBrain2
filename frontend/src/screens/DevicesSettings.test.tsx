@@ -546,7 +546,7 @@ describe("the Android app", () => {
     fakeBox({ app: { version: 7, size: 1 } });
     const { unmount } = render(<DevicesSettings />);
     await screen.findByRole("link", { name: "Get the Android app" });
-    expect(screen.queryByText("Add a watch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a watch" })).not.toBeInTheDocument();
     unmount();
     const open = vi.fn();
     window.__jbrainAddWatch = open;
@@ -554,8 +554,7 @@ describe("the Android app", () => {
       inApp(7);
       render(<DevicesSettings />);
       await screen.findByText("Up to date · version 7");
-      expect(screen.getByText("Add a watch")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Open" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
       window.__jbrainAddWatch = undefined;
@@ -571,8 +570,8 @@ describe("the Android app", () => {
       fakeBox({ app: { version: 7, size: 1 } });
       inApp(7);
       render(<DevicesSettings />);
-      await screen.findByText("Add a watch");
-      fireEvent.click(screen.getByRole("button", { name: "Update the watch" }));
+      await screen.findByRole("button", { name: "Add a watch" });
+      fireEvent.click(screen.getByRole("button", { name: "Already added? Update the watch" }));
       expect(update).toHaveBeenCalledOnce();
       expect(open).not.toHaveBeenCalled();
     } finally {
@@ -588,8 +587,7 @@ describe("the Android app", () => {
       fakeBox({ app: { version: 7, size: 1 } });
       inApp(7);
       render(<DevicesSettings />);
-      await screen.findByText("Add a watch");
-      fireEvent.click(screen.getByRole("button", { name: "Open" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
       window.__jbrainWatchTest = undefined;
