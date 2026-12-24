@@ -2,6 +2,7 @@ package com.jbrain.app
 
 import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.OWNER_HOST
+import com.jbrain.app.assist.AssistShot
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
@@ -117,6 +118,12 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         web.loadUrl("$OWNER_ORIGIN/" + (target?.let { "#open=" + Uri.encode(it) } ?: ""))
     }
 
+    /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app. */
+    fun openAssist() {
+        opening = true
+        web.loadUrl("$OWNER_ORIGIN$ASSIST")
+    }
+
     private fun openCreature(url: String) {
         val origin = NavigationPolicy.creatureOrigin(url) ?: return
         if (!isBox(view())) return
@@ -135,12 +142,13 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         leaveCreature()
     }
 
-    /** Lets the page close its top layer, if it has one open. */
-    fun back() {
+    /** Lets the page close its top layer, if it has one open; [nothing] when there was none. */
+    fun back(nothing: () -> Unit = {}) {
         if (isGuest(view())) return leaveCreature()
         web.evaluateJavascript("window.__jbrainBack ? window.__jbrainBack() === true : null") { closed ->
             // Not the app's own page: a file it opened in its place.
             if (closed == "null" && web.canGoBack()) web.goBack()
+            else if (closed != "true") nothing()
         }
     }
 
@@ -214,6 +222,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             // Signing out ends the session without an error, and the page's own sign-in can't
             // work on this site.
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
+            if (request.url.path == AssistShot.PATH) return AssistShot.response()
             if (request.url.path != StartPage.PATH) return null
             return WebResourceResponse(
                 "text/html", "utf-8", 200, "OK",
@@ -329,6 +338,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     companion object {
         private const val ME = "/api/auth/me"
+        /** The web app's own route for the sheet (frontend). */
+        const val ASSIST = "/assist"
         private const val CHECK_MS = 1_000L
         // Faster than anyone can read a dialog or a settings page: Android answered by itself.
         private const val SILENT_ASK_MS = 400L

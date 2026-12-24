@@ -2144,6 +2144,35 @@ turns on … 3s blank audio, 'send', 3s blank audio submitted my turn."*
 - Listening turns itself off after two minutes with nothing said, and when the composer
   unmounts.
 
+## The phone's assistant sheet and Mark up (owner's pick A, 2026-12-24 — binding mock: `docs/mocks/phone-assistant/a-peek-sheet.html`; rivals B "circle first" and C "straight to chat" retained in `docs/mocks/phone-assistant/README.md`; plan `docs/plans/PHONE_ASSISTANT_PLAN.md`)
+
+*"I'm assuming this will be an overlay of a screenshot … once the conversation has started maybe
+it goes to a normal assistant conversation."* A hold of the phone's power button opens a sheet over
+whatever is on screen, not the app.
+
+- **The sheet** (`/assist`, `assist/AssistApp.tsx`). The app underneath stays visible behind a
+  `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
+  hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
+  has one) with an expand button to *Open in JBrain* once a chat exists.
+- **The composer starts full.** The snapshot sits in it as a 56 × 112 thumbnail with a steel pen
+  badge (a tap opens Mark up), a ✕ that overhangs its corner (44px to hit, a 24px dot to see) to
+  send no picture, and a *Your screen* chip in steel tint. The mic is already on: the composer
+  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and "send" sends. The
+  placeholder says what the sheet will do: *Ask about this screen…*, *Ask jerv…* with no
+  picture, *Ask a follow-up…* after.
+- **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
+  bubble (with the picture, small, cropped to its top), jerv's words as Markdown, *Thinking…*
+  until the first word. Tool cards are left to the full chat. Under the answer, *Keep talking*
+  (the mic again) and *Open in JBrain* (steel, the primary). A failure says *Couldn't reach jerv.
+  Try again.* in `--warn-text` and puts the words back; a cut-off answer points to the chat.
+- **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
+  top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
+  first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
+  clean steel ring a little outside it; Crop dims what is outside the box and edges it white;
+  Draw is freehand steel. Done with nothing marked hands back the picture untouched.
+- **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
+  area; Done swaps the marked copy in for it.
+
 ## Navigation: the card launcher (no bottom nav)
 
 There is **no bottom tab bar**. Navigation is a full-screen **card

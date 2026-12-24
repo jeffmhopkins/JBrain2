@@ -163,4 +163,6 @@
     <string name="watch_fix_not_waiting">The box isn\'t waiting for this watch any more: it waited too long, or it was removed. Tap Back and send a new code.</string>
     <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>
     <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the JBrain tile on the watch and talk, then try again.</string>
+    <string name="assist_label">JBrain</string>
+    <string name="assist_lost">Can\'t reach your box right now.</string>
 </resources>

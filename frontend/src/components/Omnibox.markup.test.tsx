@@ -1,0 +1,51 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Omnibox } from "./Omnibox";
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }),
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function stage(...files: File[]) {
+  render(
+    <Omnibox
+      seg={{ row: "main", mode: "fullbrain" }}
+      onSegChange={vi.fn()}
+      onSend={vi.fn()}
+      onConversation={vi.fn()}
+      onOpenLauncher={vi.fn()}
+    />,
+  );
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files } });
+}
+
+describe("Omnibox Mark up", () => {
+  it("offers Mark up on a staged picture only, and Cancel leaves the picture staged", () => {
+    stage(
+      new File(["p"], "pic.png", { type: "image/png" }),
+      new File(["d"], "a.pdf", { type: "application/pdf" }),
+    );
+    expect(screen.queryByRole("button", { name: "Mark up a.pdf" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark up pic.png" }));
+    expect(screen.getByRole("region", { name: "Mark up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Circle" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Crop" }));
+    expect(screen.getByRole("button", { name: "Crop" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove pic.png" })).toBeInTheDocument();
+  });
+});
