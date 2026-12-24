@@ -16,3 +16,13 @@ describe("status line room", () => {
     expect(CSS.slice(at, CSS.indexOf("}", at))).toMatch(/transition: padding-bottom/);
   });
 });
+
+describe("Thought / Worked strip", () => {
+  it("opens its trace as far below the chip as the rule sits above it", () => {
+    const at = CSS.indexOf(".fb-shell .fb-act-view > .fb-thinking-trace {");
+    expect(at).toBeGreaterThan(-1);
+    expect(CSS.slice(at, CSS.indexOf("}", at))).toMatch(/margin-top: calc\(6px/);
+    const row = CSS.indexOf(".fb-shell .fb-activity {");
+    expect(CSS.slice(row, CSS.indexOf("}", row))).toMatch(/padding-top: calc\(6px/);
+  });
+});

@@ -12344,6 +12344,12 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* Opened under the Thought / Worked strip, the trace's 2px top margin left the chip nearly
+   touching its panel against 6px between the strip's rule and the chip, so the row read as
+   sunk toward what it opened (owner, 2026-12-24). The same 6px on both sides of the row. */
+.fb-shell .fb-act-view > .fb-thinking-trace {
+  margin-top: calc(6px * var(--font-scale));
+}
 /* A helper's own chat as its talk with jerv (owner's pick A, docs/mocks/helper-chat/):
    jerv's brief and words sit right like the person's own, the helper's left. */
 .fb-shell .fb-hs {
