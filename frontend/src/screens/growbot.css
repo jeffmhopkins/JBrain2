@@ -2003,20 +2003,60 @@ a.gb-btn {
 }
 .gb-vo-face {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  gap: 10px;
   margin-bottom: 14px;
 }
-.gb-vo-face-acts {
+/* A person's photos, newest first, up to five; a face is matched against their mean. */
+.gb-vo-shots {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.gb-vo-face-acts .gb-linkbtn.danger {
-  background: none;
-  color: var(--rose);
+.gb-vo-shot {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-input);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
 }
-.gb-vo-face-acts .gb-linkbtn.danger.armed {
+.gb-vo-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.gb-vo-shot.armed {
+  border-color: var(--rose);
+}
+.gb-vo-shot-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 13px;
+  line-height: 24px;
+}
+.gb-vo-shot.armed .gb-vo-shot-x {
+  inset: auto 0 0 0;
+  border-radius: 0;
+  background: var(--rose);
+  color: #1a0c0d;
   font-weight: 600;
+}
+.gb-vo-shot.add {
+  white-space: nowrap;
+  border-style: dashed;
+  color: var(--text-2);
+  font-size: var(--fs-note);
 }
 .gb-vo-well {
   display: flex;
@@ -2261,6 +2301,133 @@ a.gb-btn {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   font-size: var(--fs-note);
+}
+/* Test recognition's camera (FACE_ID_PLAN F1b, mock d-test-face-and-voice.html B): the live
+   preview with each face boxed (green known, amber dashed a maybe, grey a stranger), then
+   who's here, every person marked seen, heard, or both. */
+.gb-vo-camtg {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 10px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+.gb-vo-camtg.on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--steel-text);
+}
+.gb-vo-cam {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 10px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+  background: #1b2230;
+}
+.gb-vo-cam video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.gb-vo-cam video.mirror {
+  transform: scaleX(-1);
+}
+.gb-vo-fbox {
+  position: absolute;
+  border: 2px solid var(--text-3);
+  border-radius: 10px;
+}
+.gb-vo-fbox.known {
+  border-color: var(--green);
+}
+.gb-vo-fbox.maybe {
+  border-color: var(--amber);
+  border-style: dashed;
+}
+.gb-vo-ftag {
+  position: absolute;
+  left: -2px;
+  top: calc(100% + 4px);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+}
+.gb-vo-fbox.known .gb-vo-ftag {
+  background: color-mix(in srgb, var(--green) 85%, #000);
+  color: #0d120a;
+}
+.gb-vo-fbox.maybe .gb-vo-ftag {
+  background: color-mix(in srgb, var(--amber) 85%, #000);
+  color: #1a1205;
+}
+.gb-vo-flip {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+}
+.gb-vo-here {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.gb-vo-here li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.gb-vo-here li.away {
+  opacity: 0.5;
+}
+.gb-vo-here .gb-tx {
+  flex: 1;
+  min-width: 0;
+}
+.gb-vo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.gb-vo-chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.gb-vo-chip.on,
+.gb-vo-st.on {
+  border-color: var(--green);
+  color: var(--green);
+}
+.gb-vo-chip.amb,
+.gb-vo-st.amb {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.gb-vo-st {
+  font-size: var(--fs-note);
+  color: var(--text-2);
+  white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
   .gb-vo-bar i {

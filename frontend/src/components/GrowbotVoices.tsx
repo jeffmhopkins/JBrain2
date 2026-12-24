@@ -4,11 +4,19 @@
  *  or delete, and the record sheet (GrowbotVoiceRecord) that teaches a new one. A voice
  *  belongs to the household, so the words say "every persona", never one persona's name. */
 import { useRef, useState } from "react";
-import { ApiError, type GrowbotVoice, api, growbotVoicePhotoUrl } from "../api/client";
+import {
+  ApiError,
+  GROWBOT_MAX_PHOTOS,
+  type GrowbotVoice,
+  api,
+  growbotVoicePhotoIdUrl,
+} from "../api/client";
+import type { StartCamera } from "../faceCam";
 import { ago, day } from "../growbot";
 import type { StartLine, StartListen } from "../voiceLine";
 import { shrinkPhoto } from "../voicePhoto";
 import type { Say } from "./GrowbotPersonaSheets";
+import { KNOWS_WELL, VoiceFace } from "./GrowbotVoiceFace";
 import {
   GrowbotVoiceRecord,
   type RecordMode,
@@ -20,9 +28,7 @@ import { GrowbotVoiceTest } from "./GrowbotVoiceTest";
 import { Sheet } from "./Sheet";
 import { useArm } from "./growbotArm";
 
-/** At this many samples a voice is told apart reliably (VOICE_ID_PLAN §1: three lines name a
- *  reader, but a short "hi" still falls under the floor until there are more). */
-export const KNOWS_WELL = 10;
+export { KNOWS_WELL, VoiceFace } from "./GrowbotVoiceFace";
 
 export type VoiceSheet =
   | { kind: "person"; id: string }
@@ -56,19 +62,6 @@ function Pips({ n }: { n: number }) {
   );
 }
 
-/** The person's disc: their photo when they have one, else their initial. */
-export function VoiceFace({ v, className = "" }: { v: GrowbotVoice; className?: string }) {
-  return (
-    <span className={`gb-av gb-vo-av${v.samples < KNOWS_WELL ? " low" : ""} ${className}`}>
-      {v.photo_at ? (
-        <img className="gb-vo-photo" src={growbotVoicePhotoUrl(v.id, v.photo_at)} alt="" />
-      ) : (
-        v.name.charAt(0).toUpperCase()
-      )}
-    </span>
-  );
-}
-
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -86,6 +79,7 @@ interface Props {
   /** The mic, swapped in tests. */
   record?: StartLine | undefined;
   listen?: StartListen | undefined;
+  camera?: StartCamera | undefined;
   /** The photo shrinker, swapped in tests (jsdom has no canvas). */
   shrink?: ((f: Blob) => Promise<Blob>) | undefined;
 }
@@ -99,6 +93,7 @@ export function GrowbotVoices({
   say,
   record,
   listen,
+  camera,
   shrink,
 }: Props) {
   const list = voices ?? [];
@@ -162,6 +157,8 @@ export function GrowbotVoices({
       {sheet?.kind === "test" && (
         <GrowbotVoiceTest
           listen={listen}
+          camera={camera}
+          voices={list}
           onClose={() => {
             onSheet(null);
             void reload();
@@ -207,30 +204,61 @@ function PersonSheet({
   const [photoBusy, setPhotoBusy] = useState(false);
   const picker = useRef<HTMLInputElement | null>(null);
   const armed = isArmed("del");
-  const photoArmed = isArmed("photo");
+  // An older box sends photo_at without ids; it keeps one photo, counted here though it can't
+  // be listed until the box is updated.
+  const ids = v.photo_ids ?? [];
+  const count = ids.length || (v.photo_at ? 1 : 0);
+  const room = GROWBOT_MAX_PHOTOS - ids.length;
 
-  async function setPhoto(file: File) {
+  async function addPhotos(files: File[]) {
     setPhotoBusy(true);
     setPhotoError("");
-    try {
-      await api.setGrowbotVoicePhoto(v.id, await shrink(file));
+    let added = 0;
+    const why: string[] = [];
+    // One at a time, so a photo with no face stops only itself being kept, not the rest.
+    for (const [n, f] of files.slice(0, room).entries()) {
+      try {
+        await api.addGrowbotVoicePhoto(v.id, await shrink(f));
+        added += 1;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          why.push("This box can't keep photos yet — run Ops → Update.");
+          break;
+        }
+        // The box down, or the person filled meanwhile: every photo left would say the same.
+        if (e instanceof ApiError && (e.status === 503 || e.status === 409)) {
+          why.push(message(e));
+          break;
+        }
+        why.push(files.length > 1 ? `Photo ${n + 1}: ${message(e)}` : message(e));
+      }
+    }
+    if (files.length > room) {
+      why.push(
+        `A person keeps ${GROWBOT_MAX_PHOTOS} photos, so only the first ${room} ${room === 1 ? "was" : "were"} tried.`,
+      );
+    }
+    setPhotoBusy(false);
+    setPhotoError(why.join(" "));
+    if (added) {
       await reload();
-      say(`Every persona will know ${v.name}'s face.`);
-    } catch (e) {
-      const old = e instanceof ApiError && e.status === 404;
-      setPhotoError(old ? "This box can't keep photos yet — run Ops → Update." : message(e));
-    } finally {
-      setPhotoBusy(false);
+      say(
+        `Every persona will know ${v.name}'s face${ids.length + added > 1 ? " more surely" : ""}.`,
+      );
     }
   }
 
-  async function removePhoto() {
-    if (!arm("photo")) return;
+  async function removePhoto(photoId: number) {
+    if (!arm(`photo-${photoId}`)) return;
     setPhotoError("");
     try {
-      await api.clearGrowbotVoicePhoto(v.id);
+      await api.deleteGrowbotVoicePhoto(v.id, photoId);
       await reload();
-      say(`${v.name}'s photo is gone; every persona forgot the face.`);
+      say(
+        ids.length > 1
+          ? `That photo of ${v.name} is gone.`
+          : `${v.name}'s photo is gone; every persona forgot the face.`,
+      );
     } catch (e) {
       setPhotoError(`The photo wasn't removed — ${message(e)}`);
     }
@@ -251,44 +279,62 @@ function PersonSheet({
   return (
     <Sheet title={v.name} onClose={() => onSheet(null)}>
       <div className="gb-vo-face">
-        <VoiceFace v={v} className="lg" />
         <span className="gb-tx">
-          <span className="gb-t1">{v.photo_at ? "Their face" : "No photo yet"}</span>
-          <span className="gb-t2">
-            {v.photo_at
-              ? "Every persona knows this face when it sees it."
-              : "A photo of their face, close up, lets every persona know them on sight."}
+          <span className="gb-t1">
+            {count ? `Their face · ${count} of ${GROWBOT_MAX_PHOTOS} photos` : "No photo yet"}
           </span>
-          <span className="gb-vo-face-acts">
+          <span className="gb-t2">
+            {count >= 3
+              ? "Every persona knows this face when it sees it."
+              : count
+                ? "Every persona knows this face. A few more, from other angles, make it surer."
+                : "Photos of their face, close up, let every persona know them on sight. Three or more, from a few angles, work best."}
+          </span>
+        </span>
+        <div className="gb-vo-shots">
+          {ids.map((pid) => {
+            const on = isArmed(`photo-${pid}`);
+            return (
+              <span key={pid} className={`gb-vo-shot${on ? " armed" : ""}`}>
+                <img src={growbotVoicePhotoIdUrl(v.id, pid)} alt="" />
+                <button
+                  type="button"
+                  className="gb-vo-shot-x"
+                  aria-label={
+                    on
+                      ? `Tap again to remove this photo of ${v.name}`
+                      : `Remove this photo of ${v.name}`
+                  }
+                  disabled={photoBusy}
+                  onClick={() => void removePhoto(pid)}
+                >
+                  {on ? "Remove?" : "×"}
+                </button>
+              </span>
+            );
+          })}
+          {room > 0 && (
             <button
               type="button"
-              className="gb-linkbtn"
+              className="gb-vo-shot add"
               disabled={photoBusy}
               onClick={() => picker.current?.click()}
             >
-              {photoBusy ? "Saving…" : v.photo_at ? "Change photo" : "Add a photo"}
+              {photoBusy ? "Saving…" : ids.length ? "+ Add" : "+ Add photos"}
             </button>
-            {v.photo_at && !photoBusy && (
-              <button
-                type="button"
-                className={`gb-linkbtn danger${photoArmed ? " armed" : ""}`}
-                onClick={() => void removePhoto()}
-              >
-                {photoArmed ? "Tap again to remove" : "Remove"}
-              </button>
-            )}
-          </span>
-        </span>
+          )}
+        </div>
         <input
           ref={picker}
           type="file"
           accept="image/*"
+          multiple
           hidden
-          aria-label={`Photo of ${v.name}`}
+          aria-label={`Photos of ${v.name}`}
           onChange={(e) => {
-            const f = e.target.files?.[0];
+            const files = Array.from(e.target.files ?? []);
             e.target.value = "";
-            if (f) void setPhoto(f);
+            if (files.length) void addPhotos(files);
           }}
         />
       </div>

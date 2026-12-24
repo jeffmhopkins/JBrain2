@@ -1,0 +1,85 @@
+/* The phone's camera for Test recognition (docs/plans/FACE_ID_PLAN.md F1b): a live preview,
+ * and a frame grabbed on demand as a JPEG no wider than FRAME_MAX, which is all YuNet needs to
+ * find a face across a room and keeps each frame to a few tens of KB on the way to the box. */
+
+export const FRAME_MAX = 640;
+const QUALITY = 0.8;
+
+export type Facing = "user" | "environment";
+
+export interface Frame {
+  jpeg: Blob;
+  /** The frame's own size, in which the box's face boxes come back. */
+  width: number;
+  height: number;
+}
+
+export interface Camera {
+  /** For the preview; null in tests. */
+  stream: MediaStream | null;
+  /** The newest frame, or null before the camera has one. */
+  grab: () => Promise<Frame | null>;
+  stop: () => void;
+}
+
+export type StartCamera = (facing: Facing, onLost: () => void) => Promise<Camera>;
+
+export function cameraSupported(): boolean {
+  return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+export function frameSize(w: number, h: number, max = FRAME_MAX): { w: number; h: number } {
+  const k = Math.min(1, max / Math.max(w, h));
+  return {
+    w: Math.max(1, Math.round(w * k)),
+    h: Math.max(1, Math.round(h * k)),
+  };
+}
+
+/** Opens the camera. Rejects when it is blocked or there is none. */
+export const startCamera: StartCamera = async (facing, onLost) => {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      facingMode: facing,
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    },
+  });
+  // A video element of its own, off the page, so a grab never depends on the preview's state.
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  try {
+    await video.play();
+  } catch (e) {
+    // The caller never gets the stream to stop, so the camera light would stay on.
+    for (const t of stream.getTracks()) t.stop();
+    video.srcObject = null;
+    throw e;
+  }
+  for (const t of stream.getVideoTracks()) t.addEventListener("ended", onLost);
+  const canvas = document.createElement("canvas");
+  return {
+    stream,
+    grab: async () => {
+      if (!video.videoWidth || !video.videoHeight) return null;
+      const size = frameSize(video.videoWidth, video.videoHeight);
+      canvas.width = size.w;
+      canvas.height = size.h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, size.w, size.h);
+      const jpeg = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", QUALITY));
+      return jpeg ? { jpeg, width: size.w, height: size.h } : null;
+    },
+    stop: () => {
+      for (const t of stream.getTracks()) {
+        t.removeEventListener("ended", onLost);
+        t.stop();
+      }
+      video.srcObject = null;
+    },
+  };
+};

@@ -27,7 +27,7 @@ import asyncio
 from datetime import datetime
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
@@ -37,10 +37,12 @@ from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, Voiceprin
 from jbrain.db.session import SessionContext
 from jbrain.growbot.voices import (
     DIM,
+    MAX_PHOTOS,
     MAX_SAMPLES,
     NAME_MAX,
     PHOTO_MAX_BYTES,
     Match,
+    PhotosFull,
     Voice,
     VoiceRefused,
     Voices,
@@ -93,8 +95,10 @@ class VoiceOut(BaseModel):
     seconds: float
     created_at: datetime
     last_heard_at: datetime | None
-    # When its profile photo was set; null with none.
+    # When its newest photo was added; null with none.
     photo_at: datetime | None = None
+    # Its photos' ids, newest first (FACE_ID_PLAN F1b: up to MAX_PHOTOS).
+    photo_ids: list[int] = Field(default_factory=list)
 
 
 class ScoreOut(BaseModel):
@@ -128,6 +132,7 @@ def _out(v: Voice) -> VoiceOut:
         created_at=v.created_at,
         last_heard_at=v.last_heard_at,
         photo_at=v.photo_at,
+        photo_ids=list(v.photo_ids),
     )
 
 
@@ -282,6 +287,9 @@ async def identify(request: Request, owner: OwnerDep) -> IdentifyOut:
     return await _identify(request, _owner(owner), await _clip(request))
 
 
+# A photo's id is a bigint: anything past it is refused (422), never a database error.
+PhotoId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
 # A phone photo before the PWA shrinks it would be a few MB; the PWA sends 512 px.
 PHOTO_IN_MAX_BYTES = 4 * 1024 * 1024
 
@@ -327,53 +335,71 @@ async def _faces_in(request: Request, pic: bytes) -> list[Any]:
         raise HTTPException(503, "The box can't read faces right now.") from None
 
 
-@router.put("/voices/{voice_id}/photo")
-async def set_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
+@router.post("/voices/{voice_id}/photos")
+async def add_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
     pic = await _picture(request)
     if len(pic) > PHOTO_MAX_BYTES:
         raise HTTPException(413, "That photo is too big; take it again.")
     store = _store(request)
     ctx = _owner(owner)
-    if not any(v.id == voice_id for v in await store.list(ctx)):
+    found = next((v for v in await store.list(ctx) if v.id == voice_id), None)
+    if found is None:
         raise HTTPException(404, "no such voice")
+    # Refused before the sidecar is woken; add_photo checks again under a lock.
+    if len(found.photo_ids) >= MAX_PHOTOS:
+        raise HTTPException(409, f"A person keeps {MAX_PHOTOS} photos; remove one first.")
     faces = await _faces_in(request, pic)
     if not faces:
         raise HTTPException(
             422, "There's no face in that photo the box can read. Take one close up, facing you."
         )
     try:
-        voice = await store.set_photo(ctx, voice_id, pic, faces[0].vector)
-    except VoiceRefused as exc:
-        raise HTTPException(413, str(exc)) from None
+        voice = await store.add_photo(ctx, voice_id, pic, faces[0].vector)
+    except PhotosFull as exc:
+        raise HTTPException(409, str(exc)) from None
+    except VoiceRefused:
+        # The sidecar sent a print that isn't one: the box's fault, not the photo's.
+        raise HTTPException(502, "The box misread that face; try again.") from None
     if voice is None:
         raise HTTPException(404, "no such voice")
     return _out(voice)
 
 
-@router.get("/voices/{voice_id}/photo")
-async def get_photo(request: Request, owner: OwnerDep, voice_id: str) -> Response:
-    pic = await _store(request).photo(_owner(owner), voice_id)
+def _jpeg(pic: bytes | None) -> Response:
     if pic is None:
         raise HTTPException(404, "no photo")
     # It names a person: never kept by a shared cache.
     return Response(pic, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
-@router.delete("/voices/{voice_id}/photo")
-async def clear_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
-    voice = await _store(request).clear_photo(_owner(owner), voice_id)
+@router.get("/voices/{voice_id}/photo")
+async def newest_photo(request: Request, owner: OwnerDep, voice_id: str) -> Response:
+    return _jpeg(await _store(request).photo(_owner(owner), voice_id))
+
+
+@router.get("/voices/{voice_id}/photos/{photo_id}")
+async def get_photo(
+    request: Request, owner: OwnerDep, voice_id: str, photo_id: PhotoId
+) -> Response:
+    return _jpeg(await _store(request).photo(_owner(owner), voice_id, photo_id))
+
+
+@router.delete("/voices/{voice_id}/photos/{photo_id}")
+async def delete_photo(
+    request: Request, owner: OwnerDep, voice_id: str, photo_id: PhotoId
+) -> VoiceOut:
+    voice = await _store(request).delete_photo(_owner(owner), voice_id, photo_id)
     if voice is None:
-        raise HTTPException(404, "no such voice")
+        raise HTTPException(404, "no such photo")
     return _out(voice)
 
 
-@debug_router.post("/faces/identify")
-async def debug_identify_faces(request: Request, _p: DebugDep) -> FacesOut:
+async def _identify_faces(request: Request, ctx: SessionContext) -> FacesOut:
     pic = await _picture(request)
     store = _store(request)
     out: list[FaceOut] = []
     for face in await _faces_in(request, pic):
-        ranked: list[Match] = await store.rank_faces(_DEBUG_OWNER, face.vector)
+        ranked: list[Match] = await store.rank_faces(ctx, face.vector)
         named, near = best_face(ranked), near_face(ranked)
         out.append(
             FaceOut(
@@ -384,6 +410,17 @@ async def debug_identify_faces(request: Request, _p: DebugDep) -> FacesOut:
             )
         )
     return FacesOut(faces=out)
+
+
+@router.post("/faces/identify")
+async def identify_faces(request: Request, owner: OwnerDep) -> FacesOut:
+    """Test recognition's camera: a frame's faces, each named, a maybe, or nobody."""
+    return await _identify_faces(request, _owner(owner))
+
+
+@debug_router.post("/faces/identify")
+async def debug_identify_faces(request: Request, _p: DebugDep) -> FacesOut:
+    return await _identify_faces(request, _DEBUG_OWNER)
 
 
 @debug_router.get("/voices")
