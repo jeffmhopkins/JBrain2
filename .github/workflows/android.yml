@@ -58,7 +58,16 @@ jobs:
       # The version is this workflow's run number, which only grows: a phone or a watch refuses an
       # older one. Every module's release: the phone app, the shared boxlink and the watch app
       # (android/watch, shrunk by R8), both apps left unsigned for the box.
-      - run: ./gradlew assembleRelease --no-daemon
+      # Tried again after a wait, not built from a cache (see the tests job): Maven Central answers
+      # runners 429 for a while, and Gradle then reports a plugin as not found, which failed three
+      # runs running and left a fix unpublished (2026-12-24).
+      - run: |
+          for wait in 90 240 0; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::assembleRelease failed; trying again in ${wait}s"
+            sleep "$wait"
+          done
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
       # Each app with its own `source`, what it is made of (boxlink in both). Publishing an app only
