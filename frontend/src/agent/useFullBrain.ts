@@ -83,7 +83,7 @@ interface LiveTurn {
   runId: string | null;
   /** The owner pressed Stop: a mid-turn message still on its way goes back to the box. */
   stopped?: boolean;
-  /** A reattached turn that takes no mid-turn messages (a plan step, a reminder's turn). */
+  /** A reattached turn that takes no mid-turn messages (a reminder's turn). */
   noNotes?: boolean;
   /** A reattached turn's meter from the snapshot: its later steps shade the base the turn
    * opened on (not the first resumed step's prompt), and a smaller research child after the

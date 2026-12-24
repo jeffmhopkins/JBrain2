@@ -27,6 +27,7 @@ from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
+from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import (
@@ -116,6 +117,7 @@ class TurnExecutor(Protocol):
         reveal: Collection[str] = (),
         chat_search: ChatSearchPass | None = None,
         shared_pads: SharedPadPass | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> ExecutedTurn: ...
 
 
@@ -198,6 +200,7 @@ class LoopTurnExecutor:
         reveal: Collection[str] = (),
         chat_search: ChatSearchPass | None = None,
         shared_pads: SharedPadPass | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -298,6 +301,9 @@ class LoopTurnExecutor:
                 # exactly.
                 on_round=acc.record_round,
                 on_calls=acc.open_round,
+                # What the owner types while a plan step runs rides in on its next tool step,
+                # as on their own chat turn; a turn nobody watches passes none.
+                owner_notes=owner_notes,
             )
         ) as stream:
             async for event in stream:

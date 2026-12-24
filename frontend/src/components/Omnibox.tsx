@@ -57,6 +57,8 @@ const PANEL_PX = 56; // horizontal travel that commits a Full Brain lateral pane
 // moving past the slop (so a swipe or a scroll never trips it).
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP_PX = 10;
+// How long Stop stays inert after the box empties under the owner's finger.
+const STOP_SETTLE_MS = 1000;
 
 // The composer-foot plan pill's labels, keyed by `plan_status`. The status is a flag
 // enum the theme colors (`.plan-pill.flag-*`) — never a model-sent color. The three
@@ -95,11 +97,11 @@ interface OmniboxProps {
   /** Override the mode's own placeholder — Entry's box says "Write an entry…" over the
    * notes list and "Reply about this note…" inside a note's conversation. */
   placeholder?: string | undefined;
-  /** A turn is streaming — the send button becomes a Stop button (and another send
-   * is blocked). */
+  /** A turn is streaming — an empty box's send button becomes a Stop button, and a send
+   * goes to the turn (`onMidTurn`) or waits for it to end. */
   busy?: boolean;
-  /** Abort the in-flight turn. When present and `busy`, the send button turns into a
-   * Stop button that calls this; absent outside the conversation surface. */
+  /** Abort the in-flight turn. When present, `busy` and the box empty, the send button turns
+   * into a Stop button that calls this; absent outside the conversation surface. */
   onStop?: (() => void) | undefined;
   /** Send to the turn that is running (owner 2026-12-21): while `busy`, typed text turns
    * Stop into Send and goes here, riding in on jerv's next tool step. False when it could
@@ -364,7 +366,13 @@ export function Omnibox({
   function send() {
     if (busy) {
       const words = textRef.current.trim();
-      if (!midTurnRef.current || !onMidTurn || words === "") return;
+      if (nothingToSendRef.current) return;
+      if (!midTurnRef.current || !onMidTurn || words === "") {
+        // The running turn can't take this (a plan step, a reminder's turn, staged files, the
+        // coder): it waits in the box and goes the moment the turn ends, never a Stop.
+        setQueued(true);
+        return;
+      }
       textRef.current = "";
       setText("");
       void onMidTurn(words).then((ok) => {
@@ -511,6 +519,22 @@ export function Omnibox({
   midTurnRef.current = midTurn;
   const sendMidTurn = midTurn && text.trim() !== "";
   nothingToSendRef.current = nothingToSend;
+  // Stop stands only over an EMPTY box: anything typed or staged while jerv works gets Send,
+  // so a tap meant to send can never end the turn and its helpers (owner 2026-12-24, who lost
+  // three helpers to a Stop that stood where Send should have been, during a plan step).
+  const showStop = busy && onStop !== undefined && nothingToSend;
+  // The box just emptied under a finger (a send went, or the words were cleared): Stop comes
+  // back on the very spot Send was, so a second tap of the same press is held off a beat.
+  const hadWords = useRef(false);
+  const [stopSettling, setStopSettling] = useState(false);
+  useEffect(() => {
+    const had = hadWords.current;
+    hadWords.current = !nothingToSend;
+    if (!(had && showStop)) return;
+    setStopSettling(true);
+    const t = setTimeout(() => setStopSettling(false), STOP_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [nothingToSend, showStop]);
   const boxStyle = { "--mode": meta.color, "--mode-tint": meta.tint } as CSSProperties;
   const ModeIcon = MODE_ICON[seg.mode];
 
@@ -766,9 +790,9 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
-              {busy && onStop && !sendMidTurn && (
-                // While a turn streams the send button becomes Stop — one tap aborts
-                // the run (the partial answer above stays put, settled as "Stopped").
+              {showStop && (
+                // While a turn streams an empty box's send button becomes Stop — one tap
+                // aborts the run (the partial answer above stays put, settled as "Stopped").
                 // Held, it starts dictating instead, so the next turn can be spoken
                 // while this one is still being written.
                 <button
@@ -776,6 +800,7 @@ export function Omnibox({
                   type="button"
                   className={`icon-btn stop-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Stop generating"
+                  disabled={stopSettling}
                   {...(dictation.state === "off"
                     ? hold.props(onStop)
                     : { onClick: () => hold.swallow() || onStop() })}
@@ -797,7 +822,7 @@ export function Omnibox({
                 >
                   <MicIcon size={22} />
                 </button>
-              ) : busy && onStop && !sendMidTurn ? null : (
+              ) : showStop ? null : (
                 // Held half a second, send latches dictation on, so it stays live on an
                 // empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
@@ -805,9 +830,11 @@ export function Omnibox({
                   key="send"
                   type="button"
                   className={`icon-btn send-btn${hold.holding ? " holding" : ""}`}
-                  aria-label={sendMidTurn ? "Send to jerv now" : "Send"}
+                  aria-label={
+                    sendMidTurn ? "Send to jerv now" : busy ? "Send when jerv finishes" : "Send"
+                  }
                   aria-disabled={nothingToSend || undefined}
-                  disabled={(busy && !sendMidTurn) || (nothingToSend && !dictation.supported)}
+                  disabled={(busy && nothingToSend) || (nothingToSend && !dictation.supported)}
                   {...hold.props(send)}
                 >
                   <SendIcon size={24} />

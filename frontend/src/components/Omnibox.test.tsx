@@ -404,6 +404,93 @@ describe("Omnibox", () => {
     expect(screen.getByText("Queued · sends when jerv finishes")).toBeInTheDocument();
   });
 
+  // A plan step, a reminder's turn and the coder take no mid-turn message: typed words there
+  // still get Send — never Stop, which ended a plan step and its three helpers (2026-12-24).
+  it("gives typed words Send, not Stop, on a turn that takes no message, and queues them", async () => {
+    const onStop = vi.fn();
+    const onConversation = vi.fn(async () => true);
+    const view = (busy: boolean) => (
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={onConversation}
+        onOpenLauncher={vi.fn()}
+        busy={busy}
+        onStop={onStop}
+      />
+    );
+    const { rerender } = render(view(true));
+    expect(screen.getByRole("button", { name: "Stop generating" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "check on them" } });
+    expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onConversation).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Composer")).toHaveValue("check on them");
+    expect(screen.getByText("Queued · sends when jerv finishes")).toBeInTheDocument();
+    // The turn ends: the queued words go as the next turn.
+    rerender(view(false));
+    await waitFor(() => expect(onConversation).toHaveBeenCalledWith("check on them", []));
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("gives staged files Send, not Stop, while jerv works", () => {
+    const onStop = vi.fn();
+    const { container } = render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        busy
+        onStop={onStop}
+        onMidTurn={vi.fn(async () => true)}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(["x"], "a.txt", { type: "text/plain" });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.getByText("Queued · sends when jerv finishes")).toBeInTheDocument();
+  });
+
+  it("holds Stop off for a beat after a mid-turn send empties the box", () => {
+    vi.useFakeTimers();
+    try {
+      const onStop = vi.fn();
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "fullbrain" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          busy
+          onStop={onStop}
+          onMidTurn={vi.fn(async () => true)}
+        />,
+      );
+      const stop = () => screen.getByRole("button", { name: "Stop generating" });
+      expect(stop()).not.toBeDisabled();
+      fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go on" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
+      // A second tap of the same press lands on a Stop that does nothing yet.
+      expect(stop()).toBeDisabled();
+      fireEvent.click(stop());
+      expect(onStop).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(stop()).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("renders the live context-usage meter from the usage prop", () => {
     render(
       <Omnibox
