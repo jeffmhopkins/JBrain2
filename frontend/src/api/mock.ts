@@ -39,6 +39,7 @@ import type {
   GraphEdge,
   GrowbotCal,
   GrowbotCheckpoint,
+  GrowbotFaceSeen,
   GrowbotFailCode,
   GrowbotFlashJob,
   GrowbotFlashRequest,
@@ -603,6 +604,7 @@ const mockGbVoices: GrowbotVoice[] = [
     created_at: new Date(Date.now() - 21 * 86_400_000).toISOString(),
     last_heard_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     photo_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+    photo_ids: [2, 1],
   },
   {
     id: "v-quorra",
@@ -615,9 +617,40 @@ const mockGbVoices: GrowbotVoice[] = [
 ];
 let mockGbVoiceSeq = 0;
 let mockGbHeardSeq = 0;
+let mockGbPhotoSeq = 100;
+let mockGbFaceSeq = 0;
 const MOCK_VOICE_NAME = /^[\p{L}\p{N} '.-]{1,40}$/u;
 
 function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Response | null {
+  if (path === "/api/growbot/faces/identify" && method === "POST") {
+    // Jeff in the middle of a 640 x 480 frame, a maybe for Quorra now and then, and a stranger
+    // on every third frame, so the test's three kinds of box can all be seen.
+    const n = mockGbFaceSeq++;
+    const sway = (n % 4) * 6;
+    const faces: GrowbotFaceSeen[] = [
+      {
+        box: [250 + sway, 120, 150, 170],
+        name: "Jeff",
+        maybe: null,
+        scores: [
+          { name: "Jeff", score: 0.68 },
+          { name: "Quorra", score: 0.12 },
+        ],
+      },
+    ];
+    if (n % 3 !== 2) {
+      faces.push({
+        box: [470, 170, 110, 125],
+        name: null,
+        maybe: n % 3 === 0 ? "Quorra" : null,
+        scores: [
+          { name: "Quorra", score: n % 3 === 0 ? 0.31 : 0.14 },
+          { name: "Jeff", score: 0.09 },
+        ],
+      });
+    }
+    return json({ faces });
+  }
   if (!path.startsWith("/api/growbot/voices")) return null;
   const name = () =>
     String((JSON.parse(String(init?.body ?? "{}")) as { name?: string }).name ?? "").trim();
@@ -661,15 +694,20 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
       scores,
     });
   }
-  const ph = /^\/api\/growbot\/voices\/([^/?]+)\/photo$/.exec(path);
+  const ph = /^\/api\/growbot\/voices\/([^/?]+)\/photos(?:\/(\d+))?$/.exec(path);
   if (ph) {
     const who = mockGbVoices.find((x) => x.id === decodeURIComponent(ph[1] ?? ""));
     if (!who) return json({ detail: "no such voice" }, 404);
-    if (method === "DELETE") {
-      who.photo_at = null;
+    const ids = who.photo_ids ?? [];
+    if (method === "DELETE" && ph[2]) {
+      who.photo_ids = ids.filter((n) => n !== Number(ph[2]));
+      if (!who.photo_ids.length) who.photo_at = null;
       return json(who);
     }
-    if (method === "PUT") {
+    if (method === "POST" && !ph[2]) {
+      if (ids.length >= 5)
+        return json({ detail: "A person keeps 5 photos; remove one first." }, 409);
+      who.photo_ids = [++mockGbPhotoSeq, ...ids];
       who.photo_at = new Date().toISOString();
       return json(who);
     }

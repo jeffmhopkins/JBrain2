@@ -5958,15 +5958,35 @@ export interface GrowbotVoice {
   seconds: number;
   created_at: string;
   last_heard_at: string | null;
-  /** When its profile photo was set; null (or missing, on an older box) with none. */
+  /** When its newest photo was added; null (or missing, on an older box) with none. */
   photo_at?: string | null;
+  /** Its photos' ids, newest first, up to GROWBOT_MAX_PHOTOS (missing on an older box). */
+  photo_ids?: number[];
 }
 
-/** A person's profile photo, as the box serves it. `at` (the voice's `photo_at`) is in the URL
+/** A person keeps this many photos; a face is matched against the mean of them all. */
+export const GROWBOT_MAX_PHOTOS = 5;
+
+/** A person's newest photo, as the box serves it. `at` (the voice's `photo_at`) is in the URL
  *  so a changed photo is fetched afresh. */
 export function growbotVoicePhotoUrl(id: string, at: string): string {
   if (MOCK_MODE) return mockMemoryView(`${id}${at}`, 0);
   return `/api/growbot/voices/${encodeURIComponent(id)}/photo?at=${encodeURIComponent(at)}`;
+}
+
+/** One of a person's photos, by its id (an id is never reused, so it caches as itself). */
+export function growbotVoicePhotoIdUrl(id: string, photoId: number): string {
+  if (MOCK_MODE) return mockMemoryView(`${id}-${photoId}`, 0);
+  return `/api/growbot/voices/${encodeURIComponent(id)}/photos/${photoId}`;
+}
+
+/** One face in a camera frame: its box in the frame's pixels, the person it is (null: none),
+ *  the person it may be when it isn't certain, and every person's score, best first. */
+export interface GrowbotFaceSeen {
+  box: number[];
+  name: string | null;
+  maybe: string | null;
+  scores: { name: string; score: number }[];
 }
 
 /** *Test recognition*'s answer for one clip: the voice it is (name null: none), whether any
@@ -13864,22 +13884,34 @@ export const api = {
     return (await response.json()) as GrowbotVoiceHeard;
   },
 
-  /** A person's profile photo, a JPEG. ApiError 422: no face the box can read in it; 503: the
-   *  box can't read faces now; 404: a box from before photos. */
-  async setGrowbotVoicePhoto(id: string, jpeg: Blob): Promise<GrowbotVoice> {
-    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/photo`, {
-      method: "PUT",
+  /** Adds a photo of a person, a JPEG. ApiError 422: no face the box can read in it; 409: they
+   *  have GROWBOT_MAX_PHOTOS already; 503: the box can't read faces now; 404: an older box. */
+  async addGrowbotVoicePhoto(id: string, jpeg: Blob): Promise<GrowbotVoice> {
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/photos`, {
+      method: "POST",
       headers: { "Content-Type": "image/jpeg" },
       body: jpeg,
     });
     return (await response.json()) as GrowbotVoice;
   },
 
-  async clearGrowbotVoicePhoto(id: string): Promise<GrowbotVoice> {
-    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/photo`, {
-      method: "DELETE",
-    });
+  async deleteGrowbotVoicePhoto(id: string, photoId: number): Promise<GrowbotVoice> {
+    const response = await request(
+      `/api/growbot/voices/${encodeURIComponent(id)}/photos/${photoId}`,
+      { method: "DELETE" },
+    );
     return (await response.json()) as GrowbotVoice;
+  },
+
+  /** Whose faces are in one camera frame (a JPEG), keeping nothing. ApiError 503: the box
+   *  can't read faces now; 404: a box from before the camera test. */
+  async identifyGrowbotFaces(jpeg: Blob): Promise<GrowbotFaceSeen[]> {
+    const response = await request("/api/growbot/faces/identify", {
+      method: "POST",
+      headers: { "Content-Type": "image/jpeg" },
+      body: jpeg,
+    });
+    return ((await response.json()) as { faces: GrowbotFaceSeen[] }).faces;
   },
 
   /** Drops a voice's prints but its newest `keepNewest`, which a re-record has just kept. */

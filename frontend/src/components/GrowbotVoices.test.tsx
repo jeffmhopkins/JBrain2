@@ -40,13 +40,18 @@ interface Call {
   type: string | undefined;
 }
 
-/** The box: a list of voices and its routes. `refuse` answers a sample POST by its number. */
+/** The box: a list of voices and its routes. `refuse` answers a sample POST by its number, and
+ *  a photo POST by its number made negative. */
 function serve(start: GrowbotVoice[], refuse: Record<number, [number, string]> = {}) {
   const voices = [...start];
   const calls: Call[] = [];
   let samples = 0;
+  let photos = 0;
   const json = (b: unknown, status = 200) =>
-    new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+    new Response(JSON.stringify(b), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
@@ -60,17 +65,30 @@ function serve(start: GrowbotVoice[], refuse: Record<number, [number, string]> =
       if (voices.some((v) => v.name === name)) {
         return json({ detail: `There's already a voice called ${name}.` }, 409);
       }
-      const v = voice({ id: "v-new", name, samples: 0, seconds: 0, last_heard_at: null });
+      const v = voice({
+        id: "v-new",
+        name,
+        samples: 0,
+        seconds: 0,
+        last_heard_at: null,
+      });
       voices.push(v);
       return json(v);
     }
-    const ph = /^\/api\/growbot\/voices\/([^/]+)\/photo$/.exec(path);
+    const ph = /^\/api\/growbot\/voices\/([^/]+)\/photos(?:\/(\d+))?$/.exec(path);
     if (ph) {
       const who = voices.find((x) => x.id === ph[1]);
       if (!who) return json({ detail: "no such voice" }, 404);
-      const no = refuse[-1];
-      if (method === "PUT" && no) return json({ detail: no[1] }, no[0]);
-      who.photo_at = method === "PUT" ? "2026-12-24T12:00:00Z" : null;
+      const ids = who.photo_ids ?? [];
+      if (method === "POST") {
+        photos += 1;
+        const no = refuse[-photos];
+        if (no) return json({ detail: no[1] }, no[0]);
+        who.photo_ids = [10 + photos, ...ids];
+      } else {
+        who.photo_ids = ids.filter((n) => n !== Number(ph[2]));
+      }
+      who.photo_at = who.photo_ids.length ? "2026-12-24T12:00:00Z" : null;
       return json(who);
     }
     const m = /^\/api\/growbot\/voices\/([^/]+)(\/samples)?$/.exec(path);
@@ -122,7 +140,10 @@ function fakeMic() {
       stop: () => {
         mic.live -= 1;
         mic.takes += 1;
-        return { wav: new Blob([`take ${mic.takes}`], { type: "audio/wav" }), speech: mic.heard };
+        return {
+          wav: new Blob([`take ${mic.takes}`], { type: "audio/wav" }),
+          speech: mic.heard,
+        };
       },
       cancel: () => {
         mic.live -= 1;
@@ -202,12 +223,24 @@ describe("the voice words", () => {
 
 describe("GrowbotVoices", () => {
   it("lists each person with their samples, how well they're known and when last heard", async () => {
-    serve([voice(), voice({ id: "v-quorra", name: "Quorra", samples: 4, last_heard_at: null })]);
+    serve([
+      voice(),
+      voice({
+        id: "v-quorra",
+        name: "Quorra",
+        samples: 4,
+        last_heard_at: null,
+      }),
+    ]);
     render(<Harness />);
-    const jeff = await screen.findByRole("button", { name: "Jeff — 14 samples, knows well" });
+    const jeff = await screen.findByRole("button", {
+      name: "Jeff — 14 samples, knows well",
+    });
     expect(jeff).toHaveTextContent("14 samples · knows well");
     expect(jeff).toHaveTextContent("Last heard 2 h ago");
-    const quorra = screen.getByRole("button", { name: "Quorra — 4 samples, getting there" });
+    const quorra = screen.getByRole("button", {
+      name: "Quorra — 4 samples, getting there",
+    });
     expect(quorra).toHaveTextContent("Not heard yet");
     expect(quorra.querySelectorAll(".gb-vo-pips i.on")).toHaveLength(2);
     expect(screen.getByText(/No recording is kept — only the voiceprint/)).toBeInTheDocument();
@@ -229,7 +262,9 @@ describe("GrowbotVoices", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Delete Quorra's voice" }));
     expect(box.calls.some((c) => c.method === "DELETE")).toBe(false);
     fireEvent.click(
-      within(sheet).getByRole("button", { name: "Tap again — forget Quorra's voice" }),
+      within(sheet).getByRole("button", {
+        name: "Tap again — forget Quorra's voice",
+      }),
     );
     await waitFor(() =>
       expect(screen.getByTestId("said")).toHaveTextContent("Every persona forgot Quorra's voice."),
@@ -239,44 +274,85 @@ describe("GrowbotVoices", () => {
     expect(screen.queryByRole("button", { name: /^Quorra —/ })).toBeNull();
   });
 
-  it("adds, shows and removes a person's photo, shrunk before it is sent", async () => {
-    const box = serve([voice({ photo_at: null })]);
+  it("adds several photos at once, each shrunk, and removes one with two taps", async () => {
+    const box = serve([voice({ photo_at: null, photo_ids: [] })]);
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
     const sheet = screen.getByRole("dialog", { name: "Jeff" });
     expect(sheet).toHaveTextContent("No photo yet");
-    const file = new File(["big photo"], "me.jpg", { type: "image/jpeg" });
-    fireEvent.change(within(sheet).getByLabelText("Photo of Jeff"), { target: { files: [file] } });
+    const files = ["front", "left", "right"].map(
+      (n) => new File([n], `${n}.jpg`, { type: "image/jpeg" }),
+    );
+    fireEvent.change(within(sheet).getByLabelText("Photos of Jeff"), {
+      target: { files },
+    });
     await waitFor(() =>
-      expect(screen.getByTestId("said")).toHaveTextContent("Every persona will know Jeff's face."),
+      expect(screen.getByTestId("said")).toHaveTextContent(
+        "Every persona will know Jeff's face more surely.",
+      ),
     );
-    const put = box.calls.find((c) => c.method === "PUT");
-    expect(put?.path).toBe("/api/growbot/voices/v-jeff/photo");
-    expect(put?.type).toBe("image/jpeg");
-    expect(await blobText(put?.body)).toBe("small big photo");
-    await waitFor(() => expect(sheet.querySelector("img.gb-vo-photo")).not.toBeNull());
-    expect(sheet.querySelector("img.gb-vo-photo")?.getAttribute("src")).toContain(
-      "/api/growbot/voices/v-jeff/photo?at=",
-    );
+    const posts = box.calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.path)).toEqual(Array(3).fill("/api/growbot/voices/v-jeff/photos"));
+    expect(posts.every((c) => c.type === "image/jpeg")).toBe(true);
+    expect(await Promise.all(posts.map((c) => blobText(c.body)))).toEqual([
+      "small front",
+      "small left",
+      "small right",
+    ]);
+    await waitFor(() => expect(sheet).toHaveTextContent("Their face · 3 of 5 photos"));
+    const shots = sheet.querySelectorAll(".gb-vo-shot img");
+    expect([...shots].map((s) => s.getAttribute("src"))).toEqual([
+      "/api/growbot/voices/v-jeff/photos/13",
+      "/api/growbot/voices/v-jeff/photos/12",
+      "/api/growbot/voices/v-jeff/photos/11",
+    ]);
     expect(sheet).toHaveTextContent("Every persona knows this face when it sees it.");
-    fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    const [first] = within(sheet).getAllByRole("button", {
+      name: "Remove this photo of Jeff",
+    });
+    fireEvent.click(first as HTMLElement);
     expect(box.calls.some((c) => c.method === "DELETE")).toBe(false);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Tap again to remove" }));
-    await waitFor(() => expect(sheet).toHaveTextContent("No photo yet"));
+    fireEvent.click(
+      within(sheet).getByRole("button", {
+        name: "Tap again to remove this photo of Jeff",
+      }),
+    );
+    await waitFor(() => expect(sheet).toHaveTextContent("Their face · 2 of 5 photos"));
     expect(box.calls.find((c) => c.method === "DELETE")?.path).toBe(
-      "/api/growbot/voices/v-jeff/photo",
+      "/api/growbot/voices/v-jeff/photos/13",
     );
   });
 
-  it("shows the box's words for a photo with no face in it", async () => {
-    serve([voice({ photo_at: null })], { [-1]: [422, "There's no face in that photo."] });
+  it("keeps only as many photos as there is room for, and hides Add when full", async () => {
+    const box = serve([voice({ photo_ids: [4, 3, 2, 1] })]);
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
     const sheet = screen.getByRole("dialog", { name: "Jeff" });
-    const file = new File(["x"], "me.jpg", { type: "image/jpeg" });
-    fireEvent.change(within(sheet).getByLabelText("Photo of Jeff"), { target: { files: [file] } });
+    const files = ["a", "b"].map((n) => new File([n], `${n}.jpg`, { type: "image/jpeg" }));
+    fireEvent.change(within(sheet).getByLabelText("Photos of Jeff"), {
+      target: { files },
+    });
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "A person keeps 5 photos, so only the first 1 was kept.",
+    );
+    expect(box.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    await waitFor(() => expect(sheet).toHaveTextContent("Their face · 5 of 5 photos"));
+    expect(within(sheet).queryByRole("button", { name: /Add/ })).toBeNull();
+  });
+
+  it("shows the box's words for a photo with no face, keeping the others", async () => {
+    serve([voice({ photo_at: null, photo_ids: [] })], {
+      [-2]: [422, "There's no face in that photo."],
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
+    const sheet = screen.getByRole("dialog", { name: "Jeff" });
+    const files = ["a", "b"].map((n) => new File([n], `${n}.jpg`, { type: "image/jpeg" }));
+    fireEvent.change(within(sheet).getByLabelText("Photos of Jeff"), {
+      target: { files },
+    });
     expect(await within(sheet).findByRole("alert")).toHaveTextContent("no face in that photo");
-    expect(sheet).toHaveTextContent("No photo yet");
+    await waitFor(() => expect(sheet).toHaveTextContent("Their face · 1 of 5 photos"));
   });
 
   it("renames, showing the box's refusal and saving nothing", async () => {
@@ -351,7 +427,9 @@ describe("GrowbotVoices", () => {
     });
     const { start, speak } = fakeMic();
     render(<Harness record={start} initial={{ kind: "record", mode: "more", id: "v-quorra" }} />);
-    const sheet = await screen.findByRole("dialog", { name: "More of Quorra's voice" });
+    const sheet = await screen.findByRole("dialog", {
+      name: "More of Quorra's voice",
+    });
     expect(sheet).toHaveTextContent("Three more lines go with the 4 samples already kept.");
     await readLine(speak, 1);
     await readLine(speak, 2);
