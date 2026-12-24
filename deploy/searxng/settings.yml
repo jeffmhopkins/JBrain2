@@ -7,9 +7,10 @@ use_default_settings: true
 
 general:
   # Wikimedia's User-Agent policy wants a bot to name itself and a way to reach its
-  # operator. Since 2026-12 SearXNG's wikipedia and wikidata engines send
-  # "SearXNG/<version> <contact_url>" without the browser fingerprint, and switch
-  # themselves OFF when this is empty, which would take the knowledge panel with them.
+  # operator. Since 2026.12.23 SearXNG's wikipedia and wikidata engines send
+  # "SearXNG/<version> <contact_url>" as their User-Agent, and switch themselves OFF when
+  # this is empty, which would take the knowledge panel with them. (Wikipedia also drops
+  # the Chrome TLS fingerprint; wikidata's search still rides curl_cffi's Chrome one.)
   # Same identity as the fetcher's Wikimedia gate (backend/src/jbrain/web/wikimedia_gate.py).
   contact_url: "https://github.com/jeffmhopkins/JBrain2"
 

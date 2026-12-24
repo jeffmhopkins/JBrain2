@@ -206,4 +206,5 @@ def test_wikimedia_engines_have_a_contact_to_identify_with() -> None:
 def test_searxng_is_pinned_to_a_build_with_the_wikimedia_user_agent() -> None:
     image = _spec()["services"]["searxng"]["image"]
     tag = image.rsplit(":", 1)[-1].rstrip("}")
-    assert tag >= "2026.12.23", f"{image} predates the identified Wikimedia engines"
+    built = tuple(int(part) for part in tag.split("-")[0].split("."))
+    assert built >= (2026, 12, 23), f"{image} predates the identified Wikimedia engines"
