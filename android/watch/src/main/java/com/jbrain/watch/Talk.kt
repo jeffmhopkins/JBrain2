@@ -82,7 +82,9 @@ class Talk(
     fun interrupt(): Boolean {
         val phase = Talks.ui.value.phase
         if (!running || (phase != TalkUi.Phase.SPEAKING && phase != TalkUi.Phase.THINKING)) return false
-        cutTurn = ear.muting() ?: return false
+        // Under the ear's lock, as the turn's end reads it: a tap as the turn gives the mic back is
+        // either its cut or no cut at all.
+        synchronized(ear) { cutTurn = ear.muting() ?: return false }
         if (::voice.isInitialized) runCatching { voice.cut() }
         lines.forEach { runCatching { it.close() } }
         return true
@@ -162,10 +164,13 @@ class Talk(
             if (running) offline()
         } finally {
             // Only the turn that muted the mic gives it back; one for a dropped cough says nothing.
-            val gaveBack = ear.turnOver(heard)
-            // After turnOver: a tap from then on finds no turn to cut, so this read is final.
-            val wasCut = cutTurn === heard
-            if (wasCut) cutTurn = null
+            val gaveBack: Boolean
+            val wasCut: Boolean
+            synchronized(ear) {
+                gaveBack = ear.turnOver(heard)
+                wasCut = cutTurn === heard
+                if (wasCut) cutTurn = null
+            }
             if (gaveBack && running) {
                 lastHeard = SystemClock.elapsedRealtime()
                 if (Talks.ui.value.phase != TalkUi.Phase.OFFLINE) Talks.set { it.copy(phase = TalkUi.Phase.LISTENING, doing = null) }
