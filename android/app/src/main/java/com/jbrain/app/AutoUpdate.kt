@@ -59,10 +59,11 @@ object AutoUpdate {
     }
 
     /** [asked] is the newest version Android wanted a tap for: not fetched again by itself. */
-    fun next(offered: Offered?, installed: Int, asked: Int, canInstall: Boolean, showing: Boolean): Next = when {
+    fun next(offered: Offered?, installed: Int, asked: Int, canInstall: Boolean, showing: Boolean, tapped: Boolean = false): Next = when {
         offered == null || offered.version <= installed -> Next.NOTHING
         offered.held -> Next.HELD
-        offered.version <= asked -> Next.ASKED
+        // The owner's own tap is already fetching it (Updater): a second would install it twice.
+        offered.version <= asked || tapped -> Next.ASKED
         !canInstall -> Next.NO_RIGHT
         showing -> Next.ON_SCREEN
         else -> Next.INSTALL
@@ -70,6 +71,23 @@ object AutoUpdate {
 
     /** A clock set back counts as due, or the phone would wait for its old time to come round. */
     fun due(lastMs: Long, nowMs: Long) = nowMs - lastMs !in 0 until EVERY_MS
+
+    /** An answer that settles it until the next cue; one that waits on the owner leaving does not,
+     * or the leaving that follows within [EVERY_MS] would be turned away. */
+    fun settled(next: Next) = next != Next.ON_SCREEN && next != Next.INSTALL
+
+    /** The app was on screen when the screen went off: still the owner's, mid-task, when they unlock.
+     * Only leaving it with the screen on lets an update in. */
+    @Volatile var lockedOver = false
+
+    @Volatile private var tappedAt = 0L
+
+    /** The owner tapped Update ([Updater]): left to that for a while. */
+    fun tapped() {
+        tappedAt = System.currentTimeMillis()
+    }
+
+    private const val TAP_MS = 10 * 60_000L
 
     private val busy = AtomicBoolean(false)
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -83,6 +101,7 @@ object AutoUpdate {
     }
 
     fun stay() {
+        lockedOver = false
         pending?.let(main::removeCallbacks)
         pending = null
     }
@@ -95,7 +114,6 @@ object AutoUpdate {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!due(prefs.getLong(LAST, 0), now) || !busy.compareAndSet(false, true)) return
-        prefs.edit { putLong(LAST, now) }
         thread(name = "auto-update") {
             val trail = Trail.of(app)
             try {
@@ -106,8 +124,10 @@ object AutoUpdate {
                     BuildConfig.VERSION_CODE,
                     prefs.getInt(ASKED, 0),
                     app.packageManager.canRequestPackageInstalls(),
-                    OnScreen.showing,
+                    OnScreen.showing || lockedOver,
+                    tapped = now - tappedAt in 0 until TAP_MS,
                 )
+                if (settled(next)) prefs.edit { putLong(LAST, now) }
                 if (next != Next.NOTHING) trail.note("update.auto", "why" to why, "next" to next.name, "offered" to offered?.version)
                 if (next == Next.INSTALL && offered != null) install(app, offered)
             } catch (e: Exception) {
@@ -145,7 +165,7 @@ object AutoUpdate {
                     }
                 }
                 // Back on screen while it came: the owner's next leaving tries again.
-                if (OnScreen.showing) throw IOException("on screen")
+                if (OnScreen.showing || lockedOver) throw IOException("on screen")
                 // Mutable: the installer adds its answer to it.
                 val answer = PendingIntent.getBroadcast(
                     app, id, Intent(app, Answer::class.java).putExtra(VERSION, build.version),

@@ -141,13 +141,18 @@ any owner session can fetch it.
    (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`, `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`, API 31+), so after
    an Ops → Update the phone app asks the box (`AutoUpdate.kt`) at the notification stream's first answer, the box
    being back with its new build signed, and 30 s after it leaves the screen, and installs a newer build with
-   nobody there. Never while it is on screen: the install ends the process, and `BootReceiver` starts listening
+   nobody there. Never while it is on screen, nor after the screen went off over it (the owner is mid-task):
+   the install ends the process, and `BootReceiver` starts listening
    and location again on `MY_PACKAGE_REPLACED`. The watch does the same on its charger, every six hours and never
    mid-talk (`UpdateJob.kt`). Where Android still asks, the build is let go and that version is left to the tap on
    Update, which no longer needs a second say either. Settings → Devices's **Apps update by themselves** switch
    (`PUT /api/owner-devices/app/held`, setting `app_updates_held`) holds both apps on the build they have, for a
    bad build until its fix lands; `GET /app` and `/app/watch` carry it as `held`. A held build is still served to a
-   tap. The build that brings this in is the last one installed by hand. Next, so that fewer builds are needed at
+   tap. The build that brings this in is the last one installed by hand. The trust this changes: a build on
+   `android-latest` that the box signs now reaches both devices with no person in the loop, where before the owner
+   tapped Update and Android's question. That question showed nothing the owner could check, so the gate was thin,
+   and the hold is served by the box itself, so it is no defense against a box or `main` gone bad; a real gate would
+   be an approval on CI's publish job. Next, so that fewer builds are needed at
    all: the box sends the values that keep being tuned (location cadence, notification wording, the watch's
    timings), and the native app shrinks to a versioned bridge of phone abilities that the web app drives, with
    Add a watch's screens moving to the web app. Not started; the owner decides.

@@ -20,6 +20,9 @@ object WatchUpdater {
 
     @Volatile private var offered: SelfUpdate.Offered? = null
 
+    /** The screen is up (MainActivity): the charger's check leaves an update to its tap. */
+    @Volatile var onScreen = false
+
     /** Asks the box for a newer build when a day has passed since it last found none; quietly gives up
      * (the box out of reach, or the watch not let in). */
     fun checkIfDue(context: Context) {
@@ -62,13 +65,15 @@ object WatchUpdater {
      * with nobody there. Gives up quietly; the screen's own check and offer remain. */
     fun checkQuietly(context: Context) {
         val app = context.applicationContext
+        // The owner's own tap is already fetching one.
+        if (SelfUpdate.shown.value == SelfUpdate.Shown.Getting) return
         runCatching {
             val answer = WatchBox.of(app).call("GET", SelfUpdate.OFFERED)
             val found = SelfUpdate.offered(answer.status, answer.body)
             offered = found
             val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())
             SelfUpdate.show(next)
-            if (found != null && SelfUpdate.quietly(next, TalkService.talking)) stream(app, found, quiet = true)
+            if (found != null && SelfUpdate.quietly(next, TalkService.talking || onScreen)) stream(app, found, quiet = true)
         }
     }
 
@@ -107,7 +112,7 @@ object WatchUpdater {
                     }
                 }
                 // A talk begun while it came: the install would end it.
-                if (quiet && TalkService.talking) throw IOException("talking")
+                if (quiet && (TalkService.talking || onScreen)) throw IOException("in use")
                 // Mutable: the installer adds its answer to it.
                 val answer = PendingIntent.getBroadcast(
                     app, id, Intent(ACTION).setClass(app, Answer::class.java).putExtra(QUIET, quiet),
@@ -140,7 +145,9 @@ object WatchUpdater {
                 }
                 PackageInstaller.STATUS_SUCCESS -> SelfUpdate.show(SelfUpdate.Shown.None)
                 PackageInstaller.STATUS_FAILURE_ABORTED -> offered?.let { SelfUpdate.show(SelfUpdate.Shown.Ready(it)) }
-                else -> SelfUpdate.show(SelfUpdate.Shown.Failed)
+                // One nobody started says nothing of failing: its offer stays, for a tap or the next charge.
+                else -> if (intent.getBooleanExtra(QUIET, false)) offered?.let { SelfUpdate.show(SelfUpdate.Shown.Ready(it)) }
+                else SelfUpdate.show(SelfUpdate.Shown.Failed)
             }
         }
     }

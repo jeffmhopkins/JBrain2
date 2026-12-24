@@ -49,6 +49,7 @@ class Updater(private val context: Context, private val failed: () -> Unit) {
     fun stop() = context.unregisterReceiver(answers)
 
     fun open(): PageBridge.Saver {
+        AutoUpdate.tapped()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         // The owner's tap was the say: Android's own question after it is a second one.

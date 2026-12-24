@@ -13,6 +13,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.notify.BoxSession
@@ -109,7 +110,9 @@ class App : Application() {
             override fun onActivityPaused(activity: Activity) = OnScreen.paused()
             // Gone from the screen, not just behind another of its own: the moment an update may land.
             override fun onActivityStopped(activity: Activity) {
-                if (!OnScreen.showing) AutoUpdate.soon(this@App)
+                if (OnScreen.showing) return
+                AutoUpdate.lockedOver = !getSystemService(PowerManager::class.java).isInteractive
+                if (!AutoUpdate.lockedOver) AutoUpdate.soon(this@App)
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit

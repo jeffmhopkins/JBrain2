@@ -17,7 +17,8 @@ class AutoUpdateTest {
         asked: Int = 0,
         canInstall: Boolean = true,
         showing: Boolean = false,
-    ) = AutoUpdate.next(offered, installed, asked, canInstall, showing)
+        tapped: Boolean = false,
+    ) = AutoUpdate.next(offered, installed, asked, canInstall, showing, tapped)
 
     @Test
     fun `reads the box's offer, and its hold`() {
@@ -62,5 +63,19 @@ class AutoUpdateTest {
         assertFalse(AutoUpdate.due(10 * every, 11 * every - 1))
         assertTrue(AutoUpdate.due(10 * every, 11 * every))
         assertTrue(AutoUpdate.due(10 * every, 9 * every))
+    }
+
+    @Test
+    fun `leaves a build the owner's own tap is fetching`() {
+        assertEquals(Next.ASKED, next(tapped = true))
+    }
+
+    @Test
+    fun `an answer that waits on the owner leaving is not the last look`() {
+        // Ops → Update from inside the app: the stream's look finds it on screen, and the leaving
+        // that follows within the minute must still look.
+        assertFalse(AutoUpdate.settled(Next.ON_SCREEN))
+        assertFalse(AutoUpdate.settled(Next.INSTALL))
+        for (done in listOf(Next.NOTHING, Next.HELD, Next.ASKED, Next.NO_RIGHT)) assertTrue(AutoUpdate.settled(done))
     }
 }
