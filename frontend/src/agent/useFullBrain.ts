@@ -191,7 +191,16 @@ export type ConvMode = "research" | "fullbrain" | "entry" | "coder";
  * `analysis/converse.py`, AGENT_INGEST_CONVERSATION_PLAN.md W2) and a person never
  * starts one by hand. */
 const MODE_AGENTS: Record<ConvMode, readonly string[]> = {
-  research: ["jerv", "teacher", "archivist", "jmolt_observer", "minecraft_dave", "traveller_rules"],
+  // `jerv_light` is the watch's: its day's Watch chat is listed to read back, never started here.
+  research: [
+    "jerv",
+    "teacher",
+    "archivist",
+    "jmolt_observer",
+    "minecraft_dave",
+    "traveller_rules",
+    "jerv_light",
+  ],
   fullbrain: ["curator"],
   entry: ["note_ingest"],
   // A Coder session's chat (CODER_SESSIONS_PLAN C4). Its picker is the Coder screen's

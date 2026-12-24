@@ -2680,6 +2680,12 @@ loses, so what was on screen stays where it was.
 keeps `{"step", "of"}`), live and stored, so the chat draws an amber hairline above it,
 *Reminder went off · 1:00 PM · Hourly update*, the twin of *Continuing plan · step n of m*.
 
+**Watch talk divider and the Watch chat's mark.** The first thing said in each talk on the watch
+carries `{"talk_began": iso}` in its `continuation` slot (set by the box once the turn is filed,
+`watch_talk.mark_talk`), drawn as a steel hairline above it, *Talk on the watch · 10:00 AM*, with
+a small watch glyph. The day's Watch chat (`jerv_light`, "Watch - Dec 24, 2026") is listed under
+Research with a steel watch glyph in the scope dot's lane, green while it is the open chat.
+
 **Future task ran divider.** The turn a future task starts carries
 `{"future_task": title, "fire_at": iso}` the same way (two of a chat's merged into one turn join
 their titles with " · "), and the chat draws *Future task ran · 9:00 AM · Check the renewal* in

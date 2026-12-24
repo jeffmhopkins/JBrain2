@@ -619,7 +619,14 @@ export interface RelayReplyCameIn {
 
 /** What started a turn the owner did not: a plan step, a reminder, a message from another
  *  chat, or another chat's reply. Drawn above it. */
+/** The first thing said in a talk on the watch, and when that talk began (owner 2026-12-24: a
+ * line between the talks of the day's Watch chat). */
+export interface WatchTalkBegan {
+  talk_began: string;
+}
+
 export type TurnMarker =
+  | WatchTalkBegan
   | PlanContinuation
   | ReminderChanged
   | ReminderWentOff

@@ -25,7 +25,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   JT2 stream back, the talk kept on the box under `X-Talk-Id` so a turn on a new connection
   carries it on; `DELETE /api/watch/talk/<id>` ends it, and `POST /api/watch/talk/report` logs the watch's own numbers for the talk (levels, drops, voice played). Each turn runs as jerv light on
   `agent.voice_turn` at `VOICE_TURN_EFFORT` (`chat` picks both from the persona) into one
-  rolling "Watch" chat (origin `watch`, migration 0375), and holds the worker's background work
+  "Watch" chat a day, titled by the day (origin `watch`, migration 0375; each talk marked where it began), and holds the worker's background work
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
   at once. **Built third: the reply fields, a watch reminder's turn and the QR contents.**
   `[[time]]`, `[[calc: …]]` and `[[remind: when | line]]` in jerv light's reply, filled in by the

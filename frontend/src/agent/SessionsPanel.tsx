@@ -8,7 +8,14 @@
 
 import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import { Sheet } from "../components/Sheet";
-import { LinkIcon, PencilIcon, PinIcon, SearchIcon, TrashIcon } from "../components/icons";
+import {
+  LinkIcon,
+  PencilIcon,
+  PinIcon,
+  SearchIcon,
+  TrashIcon,
+  WatchIcon,
+} from "../components/icons";
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
 import { ChatShareSheet } from "./ChatShareSheet";
@@ -724,6 +731,15 @@ function SessionRow({
           >
             {turn ? (
               <TurnGlyph kind={turn} />
+            ) : session.agent === "jerv_light" ? (
+              // The watch's day chat: a watch where the scope dot would be (owner 2026-12-24).
+              <span
+                className={`watch-mark${active ? " live" : ""}`}
+                title="talks on the watch"
+                aria-label="Watch chat"
+              >
+                <WatchIcon size={13} />
+              </span>
             ) : (
               <span
                 className={`dot ${active ? "live" : scope.cls}`}
