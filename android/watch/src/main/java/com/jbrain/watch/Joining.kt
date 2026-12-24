@@ -20,7 +20,7 @@ object Joining {
         null -> "The watch's Wi-Fi didn't come up. Check the watch is on your home Wi-Fi, then try again."
         is java.net.UnknownHostException -> "The watch is on Wi-Fi but can't find the box by its name there (${cause.message ?: "no name"})."
         is java.net.SocketTimeoutException -> "The watch is on Wi-Fi but the box didn't answer in time. Try again."
-        else -> "The watch is on Wi-Fi but couldn't reach the box (${cause.javaClass.simpleName}${cause.message?.let { ": " + it.take(60) } ?: ""})."
+        else -> "The watch is on Wi-Fi but couldn't reach the box (${cause.javaClass.simpleName}${cause.message?.let { ": " + it.takeLast(60) } ?: ""})."
     }
 
     /** The words, once the box has let the watch in; throws [Enrollment.Refused] with why not. */
@@ -36,13 +36,17 @@ object Joining {
             file.delete()
             throw Enrollment.Refused(Enrollment.Problem.NOT_OUR_BOX)
         }
-        val wifi = box.net.awaitWifi(WIFI_MS) ?: throw Enrollment.Refused(Enrollment.Problem.UNREACHABLE)
+        val wifi = box.net.awaitWifi(WIFI_MS) ?: run {
+            // The request stays open otherwise, and Wi-Fi held up costs the battery.
+            box.net.release()
+            throw Enrollment.Refused(Enrollment.Problem.UNREACHABLE)
+        }
         try {
             // A watch added again: its old pairing is the box's to remove, and no use here once this
             // code is spent, so it goes before the new key is made rather than lingering beside it.
             box.pairing.forget()
             val key = DeviceKey.create()
-            val client = BoxClient { url -> BoxClient.connect(url, wifi::openConnection) }
+            val client = BoxClient.overLan(WatchNet.over(wifi))
             val (paired, cert) = BoxClient.pair(client, qr, key, Build.MODEL, box.ownerCa)
             box.pairing.save(paired, cert, key, Handover.homeHost(qr), qr.away)
             file.delete()
