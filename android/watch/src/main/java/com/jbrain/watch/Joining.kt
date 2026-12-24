@@ -10,8 +10,18 @@ import com.jbrain.boxlink.Enrollment
  * ([BoxClient.pair], word for word the same), and the six words to compare in Settings → Devices. The box's pairing site is on the home network only, so
  * the request goes out over the watch's Wi-Fi, bound to it. */
 object Joining {
-    /** Wi-Fi this long in coming is not home Wi-Fi in range. */
-    private const val WIFI_MS = 20_000L
+    /** Wi-Fi this long in coming is not home Wi-Fi in range. Generous: next to its phone a watch
+     * brings Wi-Fi up only on request, and that can take a while. */
+    private const val WIFI_MS = 45_000L
+
+    /** Which part failed, in words: "isn't on home Wi-Fi" alone sent the owner looking at the wrong
+     * thing, with the watch on the Wi-Fi all along (2026-12-24). */
+    fun unreachable(cause: Throwable?): String = when (cause) {
+        null -> "The watch's Wi-Fi didn't come up. Check the watch is on your home Wi-Fi, then try again."
+        is java.net.UnknownHostException -> "The watch is on Wi-Fi but can't find the box by its name there (${cause.message ?: "no name"})."
+        is java.net.SocketTimeoutException -> "The watch is on Wi-Fi but the box didn't answer in time. Try again."
+        else -> "The watch is on Wi-Fi but couldn't reach the box (${cause.javaClass.simpleName}${cause.message?.let { ": " + it.take(60) } ?: ""})."
+    }
 
     /** The words, once the box has let the watch in; throws [Enrollment.Refused] with why not. */
     fun join(box: WatchBox): List<String> {
