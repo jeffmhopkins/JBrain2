@@ -62,7 +62,8 @@ def clean_name(raw: str) -> str:
     """A person's name: letters, digits, spaces and ' - . only. The name is read into the
     creature's prompt on every turn its voice speaks, so it carries no quotes, colons or
     other punctuation an instruction would need."""
-    name = " ".join(raw.split())
+    # iOS's smart punctuation types a curly apostrophe for the straight one.
+    name = " ".join(raw.replace("\u2019", "'").replace("\u2018", "'").split())
     if not name:
         raise VoiceRefused("A voice needs a name.")
     if len(name) > NAME_MAX:
@@ -121,7 +122,9 @@ class Voices(Protocol):
         self, ctx: SessionContext, voice_id: str, vector: Sequence[float], seconds: float
     ) -> Voice | None: ...
 
-    async def clear_samples(self, ctx: SessionContext, voice_id: str) -> Voice | None: ...
+    async def clear_samples(
+        self, ctx: SessionContext, voice_id: str, *, keep_newest: int = 0
+    ) -> Voice | None: ...
 
     async def rank(self, ctx: SessionContext, vector: Sequence[float]) -> list[Match]: ...
 
@@ -257,13 +260,21 @@ class SqlVoices:
             )
             return await self._one(session, voice_id)
 
-    async def clear_samples(self, ctx: SessionContext, voice_id: str) -> Voice | None:
+    async def clear_samples(
+        self, ctx: SessionContext, voice_id: str, *, keep_newest: int = 0
+    ) -> Voice | None:
+        """Every print but the newest `keep_newest`: a re-record uploads its new lines first and
+        clears the rest only once they are kept, so a failed re-record loses nothing."""
         if not _is_uuid(voice_id):
             return None
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
-                text("DELETE FROM app.growbot_voice_samples WHERE voice_id = CAST(:id AS uuid)"),
-                {"id": voice_id},
+                text(
+                    "DELETE FROM app.growbot_voice_samples WHERE voice_id = CAST(:id AS uuid)"
+                    " AND id NOT IN (SELECT id FROM app.growbot_voice_samples"
+                    " WHERE voice_id = CAST(:id AS uuid) ORDER BY id DESC LIMIT :keep)"
+                ),
+                {"id": voice_id, "keep": max(0, keep_newest)},
             )
             return await self._one(session, voice_id)
 

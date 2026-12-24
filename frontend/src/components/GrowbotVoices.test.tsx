@@ -331,11 +331,32 @@ describe("GrowbotVoices", () => {
     await readLine(speak, 3);
     fireEvent.click(within(sheet).getByRole("button", { name: "Save voice" }));
     expect(await within(sheet).findByText(down)).toBeInTheDocument();
+    // The old prints stay: a re-record clears them only once all three new lines are kept.
     const changes = box.calls.filter((c) => c.method !== "GET");
     expect(changes.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "DELETE /api/growbot/voices/v-jeff/samples",
       "POST /api/growbot/voices/v-jeff/samples",
     ]);
+    // The take wasn't the line's fault, so Save tries it again with no re-reading.
+    expect(within(sheet).getByRole("button", { name: "Save voice" })).toBeEnabled();
+    expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("re-records by keeping the new lines first, then clearing the rest", async () => {
+    const box = serve([voice()]);
+    const { start, speak } = fakeMic();
+    render(<Harness record={start} initial={{ kind: "record", mode: "redo", id: "v-jeff" }} />);
+    const sheet = await screen.findByRole("dialog", { name: "Re-record Jeff" });
+    await readLine(speak, 1);
+    await readLine(speak, 2);
+    await readLine(speak, 3);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save voice" }));
+    await waitFor(() =>
+      expect(box.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([
+        "/api/growbot/voices/v-jeff/samples?keep_newest=3",
+      ]),
+    );
+    const changes = box.calls.filter((c) => c.method !== "GET").map((c) => c.method);
+    expect(changes).toEqual(["POST", "POST", "POST", "DELETE"]);
   });
 
   it("won't keep a line too short to learn from, and says so", async () => {

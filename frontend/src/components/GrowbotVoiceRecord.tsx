@@ -65,6 +65,11 @@ interface Line {
 
 const EMPTY: Line = { take: null, kept: false, error: "" };
 
+/** iOS's smart punctuation types a curly apostrophe for the straight one a name allows. */
+export function straightQuotes(s: string): string {
+  return s.replace(/[\u2018\u2019]/g, "'");
+}
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -95,6 +100,12 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
   const rec = useRef<LineRecorder | null>(null);
   const starting = useRef<object | null>(null);
   const startedAt = useRef(0);
+  // The cap's own clock: a suspended AudioContext sends no chunks for `tick` to check it on.
+  const capTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopCap = () => {
+    if (capTimer.current) clearTimeout(capTimer.current);
+    capTimer.current = null;
+  };
   const linesRef = useRef(lines);
   linesRef.current = lines;
   const curRef = useRef(cur);
@@ -107,6 +118,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
     return () => {
       mounted.current = false;
       starting.current = null;
+      if (capTimer.current) clearTimeout(capTimer.current);
       rec.current?.cancel();
       rec.current = null;
     };
@@ -122,6 +134,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
     const r = rec.current;
     if (!r) return;
     rec.current = null;
+    stopCap();
     const take = r.stop();
     setOn(false);
     setSpeech(0);
@@ -156,6 +169,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
     const token = {};
     starting.current = token;
     record(tick, () => {
+      stopCap();
       rec.current = null;
       setOn(false);
       setMicError("The microphone stopped — tap it to read the line again.");
@@ -169,6 +183,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
         starting.current = null;
         rec.current = r;
         startedAt.current = Date.now();
+        capTimer.current = setTimeout(finish, MAX_LINE_MS);
         setSpeech(0);
         setOn(true);
       })
@@ -201,16 +216,6 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
         return;
       }
     }
-    if (mode === "redo" && !cleared.current) {
-      try {
-        await api.clearGrowbotVoiceSamples(id);
-        cleared.current = true;
-      } catch (e) {
-        setMicError(`The old samples weren't cleared — ${message(e)}`);
-        setBusy(false);
-        return;
-      }
-    }
     const next = [...linesRef.current];
     let last: GrowbotVoice | null = null;
     for (let i = 0; i < next.length; i++) {
@@ -220,9 +225,26 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
         last = await api.addGrowbotVoiceSample(id, l.take.wav);
         next[i] = { ...l, kept: true };
       } catch (e) {
-        next[i] = { take: null, kept: false, error: message(e) };
-        // Only a too-short line is that line's fault; anything else would refuse the rest too.
-        if (!(e instanceof ApiError && e.status === 422)) break;
+        const short = e instanceof ApiError && e.status === 422;
+        // A too-short line is read again; any other failure keeps the take for Save to retry,
+        // and would refuse the rest too.
+        next[i] = { take: short ? null : l.take, kept: false, error: message(e) };
+        if (!short) break;
+      }
+    }
+    // A re-record clears the old prints only once all three new lines are kept, so a failed
+    // one loses nothing.
+    if (mode === "redo" && !cleared.current && next.every((l) => l.kept)) {
+      try {
+        last = await api.clearGrowbotVoiceSamples(id, next.length);
+        cleared.current = true;
+      } catch (e) {
+        if (mounted.current) {
+          setMicError(`The new lines are kept, but the old ones weren't cleared — ${message(e)}`);
+          setLines(next);
+          setBusy(false);
+        }
+        return;
       }
     }
     if (!mounted.current) return;
@@ -238,6 +260,8 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
   }
 
   function close() {
+    // Mid-save the uploads can't be called back, so the sheet stays until they're done.
+    if (busy) return;
     // A person added whose lines were all refused is not left behind as an empty voice.
     if (made && !linesRef.current.some((l) => l.kept)) {
       void api.deleteGrowbotVoice(made).catch(() => undefined);
@@ -274,7 +298,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
               autoComplete="off"
               disabled={!!made}
               onChange={(e) => {
-                setName(e.target.value);
+                setName(straightQuotes(e.target.value));
                 setNameError("");
               }}
             />
@@ -375,7 +399,7 @@ export function GrowbotVoiceRecord({ mode, voice, record = startLine, onClose, o
       )}
       <VoiceKeepNote />
       <div className="gb-acts two">
-        <button type="button" className="gb-btn" onClick={close}>
+        <button type="button" className="gb-btn" onClick={close} disabled={busy}>
           Cancel
         </button>
         <button

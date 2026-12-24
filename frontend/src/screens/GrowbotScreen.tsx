@@ -193,14 +193,17 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
 
   // Read with the status so the tab's count is right before it is opened; a box before voice
   // ID answers 404, and one without the speech service says why.
+  const voicesAsked = useRef(0);
   const loadVoices = useCallback(async () => {
+    // A poll that left before a save must not land after the save's own reload.
+    const n = ++voicesAsked.current;
     try {
       const v = await api.growbotVoices();
-      if (!mounted.current) return;
+      if (!mounted.current || n !== voicesAsked.current) return;
       setVoices(v);
       setVoicesError("");
     } catch (e) {
-      if (!mounted.current) return;
+      if (!mounted.current || n !== voicesAsked.current) return;
       setVoicesError(
         e instanceof ApiError && e.status === 404
           ? "This box can't learn voices yet — run Ops → Update."

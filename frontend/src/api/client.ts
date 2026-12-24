@@ -13826,8 +13826,10 @@ export const api = {
   },
 
   /** Drops every sample of a voice, to teach it again from new lines. */
-  async clearGrowbotVoiceSamples(id: string): Promise<GrowbotVoice> {
-    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/samples`, {
+  /** Drops a voice's prints but its newest `keepNewest`, which a re-record has just kept. */
+  async clearGrowbotVoiceSamples(id: string, keepNewest = 0): Promise<GrowbotVoice> {
+    const keep = keepNewest > 0 ? `?keep_newest=${keepNewest}` : "";
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/samples${keep}`, {
       method: "DELETE",
     });
     return (await response.json()) as GrowbotVoice;

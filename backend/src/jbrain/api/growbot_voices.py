@@ -7,7 +7,8 @@
 - `router` — the owner (`OwnerDep`): the Voices tab. `GET/POST /api/growbot/voices`, `PATCH` and
   `DELETE /api/growbot/voices/{id}`, `POST /api/growbot/voices/{id}/samples` (a WAV of one line
   read aloud, made into a print by the speech service and kept as only that), and `DELETE
-  /api/growbot/voices/{id}/samples` to start a voice over.
+  /api/growbot/voices/{id}/samples?keep_newest=N` to start a voice over (keeping the N lines a
+  re-record has just uploaded).
 - `debug_router` — a debug token: the list, and `POST /api/debug/growbot/voices/identify` (a WAV:
   every voice's score for it), so matching can be checked on the box without a terminal.
 """
@@ -15,16 +16,25 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.internal_auth import require_growbot
 from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, VoiceprintUnavailable
 from jbrain.db.session import SessionContext
-from jbrain.growbot.voices import DIM, NAME_MAX, Match, Voice, VoiceRefused, Voices, best_match
+from jbrain.growbot.voices import (
+    DIM,
+    MAX_SAMPLES,
+    NAME_MAX,
+    Match,
+    Voice,
+    VoiceRefused,
+    Voices,
+    best_match,
+)
 
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
 router = APIRouter(prefix="/growbot", tags=["growbot"])
@@ -198,8 +208,13 @@ async def add_sample(request: Request, owner: OwnerDep, voice_id: str) -> VoiceO
 
 
 @router.delete("/voices/{voice_id}/samples")
-async def clear_samples(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
-    voice = await _store(request).clear_samples(_owner(owner), voice_id)
+async def clear_samples(
+    request: Request,
+    owner: OwnerDep,
+    voice_id: str,
+    keep_newest: Annotated[int, Query(ge=0, le=MAX_SAMPLES)] = 0,
+) -> VoiceOut:
+    voice = await _store(request).clear_samples(_owner(owner), voice_id, keep_newest=keep_newest)
     if voice is None:
         raise HTTPException(404, "no such voice")
     return _out(voice)

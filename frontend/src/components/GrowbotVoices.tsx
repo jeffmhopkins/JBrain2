@@ -8,7 +8,13 @@ import { type GrowbotVoice, api } from "../api/client";
 import { ago, day } from "../growbot";
 import type { StartLine } from "../voiceLine";
 import type { Say } from "./GrowbotPersonaSheets";
-import { GrowbotVoiceRecord, type RecordMode, VoiceKeepNote, plural } from "./GrowbotVoiceRecord";
+import {
+  GrowbotVoiceRecord,
+  type RecordMode,
+  VoiceKeepNote,
+  plural,
+  straightQuotes,
+} from "./GrowbotVoiceRecord";
 import { Sheet } from "./Sheet";
 import { useArm } from "./growbotArm";
 
@@ -293,7 +299,7 @@ function RenameSheet({
           maxLength={40}
           autoComplete="off"
           onChange={(e) => {
-            setName(e.target.value);
+            setName(straightQuotes(e.target.value));
             setError("");
           }}
         />

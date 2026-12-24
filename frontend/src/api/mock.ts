@@ -644,7 +644,7 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
     mockGbVoices.push(v);
     return json(v);
   }
-  const m = /^\/api\/growbot\/voices\/([^/]+)(\/samples)?$/.exec(path);
+  const m = /^\/api\/growbot\/voices\/([^/?]+)(\/samples)?(?:\?keep_newest=(\d+))?$/.exec(path);
   const v = m && mockGbVoices.find((x) => x.id === decodeURIComponent(m[1] ?? ""));
   if (!m) return null;
   if (!v) return json({ detail: "no such voice" }, 404);
@@ -660,8 +660,9 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
     return json({ ok: true });
   }
   if (m[2] && method === "DELETE") {
-    v.samples = 0;
-    v.seconds = 0;
+    const keep = Number(m[3] ?? 0);
+    v.seconds = v.samples ? Math.round((v.seconds * Math.min(keep, v.samples)) / v.samples) : 0;
+    v.samples = Math.min(keep, v.samples);
     return json(v);
   }
   if (m[2] && method === "POST") {
