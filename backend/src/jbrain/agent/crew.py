@@ -50,6 +50,9 @@ LONG_RUN_S = 150.0
 LONG_RUN_EVERY_S = 120.0
 # What a stopped helper's partial answer keeps.
 TAIL_MAX = 4000
+# The tool calls a stopped helper's partial lists, newest kept: what it already searched and
+# read, so a restart picks up there instead of repeating them.
+TRAIL_MAX = 30
 
 
 def _plain(results: list[Any]) -> str:
@@ -87,6 +90,7 @@ class HelperStats:
     # The newest of its answer and thinking, for a stopped helper's partial result.
     answer: str = ""
     reasoning_tail: str = ""
+    trail: list[str] = field(default_factory=list)
 
     def alive_s(self) -> float:
         return (self.ended or time.monotonic()) - self.started
@@ -102,6 +106,7 @@ class HelperStats:
     def on_tool(self, name: str, arg: str) -> None:
         self.tool_calls += 1
         self.last_tool, self.last_arg = name, arg
+        self.trail = [*self.trail, f"{name} {clip(arg, 160)}".rstrip()][-TRAIL_MAX:]
 
     def line(self) -> str:
         # Its query or url is page-derived: one line, short.

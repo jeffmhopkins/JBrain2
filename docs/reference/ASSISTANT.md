@@ -334,7 +334,14 @@ helper none, and a refusal names the `role` that would take them; a document or 
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
-and what jerv says changed, so a recheck after a fix keeps what the first pass found. jerv can also give a child a
+and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
+an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
+own kept transcript; that reaches only the chat's own children (`AgentSessionRepo.helpers`). A
+helper cut off when its turn ends (a Stop, a shutdown, the turn clock) keeps its brief and what it
+had (its answer so far or the end of its thinking, and its last tool calls) on its transcript
+before the cancel propagates, so jerv can restart it from there instead of spawning a fresh one
+that redoes the work (owner 2026-12-24). An earlier turn's plan and handover are cut from the kept
+brief: jerv gives them again with the restart. jerv can also give a child a
 `plan` (step titles) that it works with its own `work_step` tool, with no approval: statuses,
 one-line results, comments and its own sub-steps; jerv hears of each finished step in the helper
 news, and the child's summary comes back with the plan filled in. It lives only in the turn's

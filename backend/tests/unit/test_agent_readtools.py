@@ -1935,10 +1935,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v15: `reopen` starts a finished child again on its brief and findings.
         # v16: a builder takes made videos and narration too; text goes by the desk.
         # v17: `plan`, a step list a child works with work_step, no approval.
+        # v18: `reopen` reaches an earlier turn's helpers, ones a Stop cut off too.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            17,
-            "fb43fea1ef42b358eca04891aab09b130f6567eb5755eb000090b4dfef7d262b",
+            18,
+            "2bfa91a16b2f5e711a7e0685cfa3c35a31ab2bfe90892f49afeccd32944c98f1",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
