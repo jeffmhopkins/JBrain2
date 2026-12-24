@@ -7,13 +7,13 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import { Omnibox } from "../components/Omnibox";
 import { ExpandIcon } from "../components/icons";
-import { freshCoords } from "../location";
+import { freshCoords, warmFix } from "../location";
 import { MODES, type SegState } from "../notes/modes";
-import { createIdbStore, flushOutbox } from "../notes/outbox";
+import { createIdbStore } from "../notes/outbox";
 import type { SendInput } from "../notes/useNotes";
 import { useBackGesture } from "../useBackGesture";
 
@@ -82,26 +82,58 @@ const MISSED: Record<Missed, string> = {
   late: "No screenshot: it didn’t arrive in time. Try the hold again.",
 };
 
-/** An Entry goes through the app's own outbox, so a note the sheet can't send yet is sent the
- * next time the app is open, as one written there would be. */
-async function saveNote(input: SendInput): Promise<boolean> {
-  const store = createIdbStore();
-  await store.put({
+type Saved = "sent" | "queued" | "failed";
+
+/** An Entry is sent straight to the box. One the box can't be reached for goes in the app's own
+ * outbox, which the app sends the next time it is open: the sheet never flushes that outbox
+ * itself, since the app underneath may be flushing it too and would upload the files twice. */
+async function saveNote(input: SendInput): Promise<Saved> {
+  const note = {
     client_id: crypto.randomUUID(),
     domain: input.domain,
     destination: input.destination,
     body: input.body,
     created_at: new Date().toISOString(),
     tz_offset_minutes: -new Date().getTimezoneOffset(),
-    attachments: input.files.map((f) => ({
-      filename: f.name,
-      media_type: f.type || "application/octet-stream",
-      blob: f,
-    })),
     ...(freshCoords() ?? {}),
-  });
-  const { remaining } = await flushOutbox(store).catch(() => ({ remaining: 1 }));
-  return remaining === 0;
+  };
+  let created: { id: string } | null = null;
+  try {
+    created = await api.createNote({
+      ...note,
+      ...(input.files.length ? { attachments_expected: input.files.length } : {}),
+    });
+  } catch (err) {
+    // Refused by the box rather than not reached: queueing it would only be refused again.
+    if (err instanceof ApiError && err.status < 500) return "failed";
+  }
+  const left = created ? [] : input.files;
+  if (created) {
+    for (const [i, file] of input.files.entries()) {
+      try {
+        await api.uploadAttachment(created.id, file, file.name);
+      } catch {
+        // The note is in; its files still to go ride the outbox under the same client id,
+        // which the box answers with the note it already has.
+        left.push(...input.files.slice(i));
+        break;
+      }
+    }
+    if (left.length === 0) return "sent";
+  }
+  try {
+    await createIdbStore().put({
+      ...note,
+      attachments: left.map((f) => ({
+        filename: f.name,
+        media_type: f.type || "application/octet-stream",
+        blob: f,
+      })),
+    });
+    return "queued";
+  } catch {
+    return "failed";
+  }
 }
 
 export function AssistApp(): ReactNode {
@@ -130,6 +162,8 @@ export function AssistApp(): ReactNode {
   );
 
   useEffect(() => {
+    // The owner's own page, so an Entry is placed as one written in the app would be.
+    warmFix();
     document.documentElement.classList.add("assist-root");
     return () => document.documentElement.classList.remove("assist-root");
   }, []);
@@ -170,9 +204,16 @@ export function AssistApp(): ReactNode {
   };
 
   const changeSeg = (next: SegState) => {
-    // As in the app, a tap on the conversation tab already open starts a new chat.
-    if (!busy && next.mode === seg.mode && next.mode !== "entry") startFresh();
+    const talking = (m: string) => m === "research" || m === "fullbrain";
+    // The answer streaming belongs to this tab's agent: the other one waits until it is done.
+    if (busy && talking(next.mode) && next.mode !== seg.mode) return;
+    // As in the app, a tap on the conversation tab already open starts a new chat, and the
+    // other conversation tab is another agent's, so its chat starts fresh too.
+    const theirs = next.mode === "fullbrain" ? "curator" : "jerv";
+    const other = session !== null && session.agent !== theirs;
+    if (!busy && talking(next.mode) && (next.mode === seg.mode || other)) startFresh();
     setSaved("");
+    setError("");
     setSeg(next);
   };
 
@@ -270,9 +311,18 @@ export function AssistApp(): ReactNode {
   const capture = (input: SendInput) => {
     setError("");
     setSaved("Saving…");
-    void saveNote(input).then((sent) =>
-      setSaved(sent ? "Saved to your notes." : "Saved. It goes to the box once you’re online."),
-    );
+    void saveNote(input).then((how) => {
+      if (how === "failed") {
+        setSaved("");
+        setError("Couldn’t save the note. Try again.");
+        setRetry(input.body);
+        if (input.files.length) setShot(input.files);
+      } else {
+        setSaved(
+          how === "sent" ? "Saved to your notes." : "Saved. JBrain sends it when it’s next open.",
+        );
+      }
+    });
   };
 
   const stop = () => {

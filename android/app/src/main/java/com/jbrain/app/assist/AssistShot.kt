@@ -32,6 +32,7 @@ object AssistShot {
     /** Sheets open now: a service worker's request can't say which WebView it came from, so it
      * is answered only while there is a sheet to have asked. */
     @Volatile var sheets = 0
+        internal set
 
     @Synchronized
     fun hold(jpeg: ByteArray) {

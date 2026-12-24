@@ -35,8 +35,10 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **The chat.** A Research send starts a new jerv chat and a Brain send a Curator one, each with
   the scopes a new chat of that tab gets in the app, marked `from_assistant` (migration 0383) so
   the Chats list pills it *assistant*. The staged files go as that turn's attachments and the
-  reply streams into the sheet. Follow-ups stay in the same chat. An Entry is saved through the
-  app's own outbox, so one the sheet can't send yet goes the next time the app is open. Stop also cancels the run at the box (found by the chat's live run if its id has not come
+  reply streams into the sheet. Follow-ups stay in the same chat. An Entry is sent straight to the box;
+  one the box can't be reached for goes in the app's own outbox (the sheet never flushes it, as
+  the app underneath may be), and the app sends it the next time it is open. That is the one way
+  a screenshot outlives the sheet: in the outbox on the phone, until it is sent. Stop also cancels the run at the box (found by the chat's live run if its id has not come
   back yet); a turn stopped before it went out is taken back, words and picture kept to resend. *Open in JBrain* (the expand button, or the
   button under the answer) hands `chat:<id>` to the app through the bridge
   (`window.__jbrainAssist.open`), which holds it the way a notification's tap does

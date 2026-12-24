@@ -2177,8 +2177,8 @@ whatever is on screen, not the app.
   bubble (`--surface-2`, with the picture small), the reply as Markdown, *Thinking…* until the
   first word. Tool cards are left to the full chat. Under the answer, *Open in JBrain* (steel).
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
-  picture back to the box; a cut-off answer points to the chat. An Entry is saved through the
-  app's outbox and says *Saved to your notes.*
+  picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
+  notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
 - **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
   *scheduled* and *debug*, though the owner began them.
 - **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the

@@ -1,10 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { AssistApp, SHOT_REASON, SHOT_URL } from "./AssistApp";
 
 vi.mock("../api/client", () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
   api: {
     createSession: vi.fn(async () => ({ id: "s1", agent: "jerv" })),
     uploadChatAttachment: vi.fn(async () => ({ id: "a1" })),
@@ -143,6 +151,54 @@ describe("AssistApp", () => {
     );
     expect(vi.mocked(api.uploadAttachment).mock.calls[0]?.[2]).toBe("screen.jpg");
     expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it("queues an Entry the box can't be reached for, for the app to send", async () => {
+    serveShot(false);
+    vi.mocked(api.createNote).mockRejectedValueOnce(new TypeError("offline"));
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+    type("Buy milk");
+    await send();
+    await screen.findByText(/JBrain sends it when it’s next open/);
+  });
+
+  it("hands an Entry the box refused back to the box", async () => {
+    serveShot(false);
+    vi.mocked(api.createNote).mockRejectedValueOnce(new ApiError(422, "no"));
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+    type("Buy milk");
+    await send();
+    await screen.findByText(/Couldn’t save the note/);
+    await waitFor(() => expect(composer()).toHaveValue("Buy milk"));
+  });
+
+  it("keeps the jerv chat across an Entry, and Brain starts its own", async () => {
+    serveShot(false);
+    render(<AssistApp />);
+    type("Hi");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Research" }));
+    expect(screen.getByText(/Wed 7 PM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Brain" }));
+    expect(screen.queryByText(/Wed 7 PM/)).not.toBeInTheDocument();
+  });
+
+  it("stays on the tab whose answer is still coming", async () => {
+    serveShot(false);
+    vi.mocked(api.chat).mockImplementationOnce(async function* () {
+      await new Promise<void>(() => undefined);
+      yield* [];
+    });
+    render(<AssistApp />);
+    type("Long one");
+    await send();
+    await screen.findByRole("button", { name: "Stop generating" });
+    fireEvent.click(screen.getByRole("tab", { name: "Brain" }));
+    expect(screen.getByRole("tab", { name: "Research" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("closes through the app when the scrim is tapped", async () => {
