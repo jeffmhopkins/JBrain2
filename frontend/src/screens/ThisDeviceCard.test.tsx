@@ -27,6 +27,12 @@ describe("ThisDeviceCard", () => {
     expect(screen.getByRole("button", { name: "2 GB", pressed: true })).toBeTruthy();
   });
 
+  it("the limit is the app's pick-one bar, not a bare fieldset", async () => {
+    render(<ThisDeviceCard deps={deps()} />);
+    const group = await screen.findByRole("group", { name: "Keep up to" });
+    expect(group.classList.contains("pick-one")).toBe(true);
+  });
+
   it("a new limit is kept and the card re-reads what is left", async () => {
     const d = deps();
     render(<ThisDeviceCard deps={d} />);
