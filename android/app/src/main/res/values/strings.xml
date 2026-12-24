@@ -2,24 +2,24 @@
 <resources>
     <string name="app_name">JBrain</string>
     <string name="scan_title">Scan the pairing code</string>
-    <string name="scan_hint">No code yet? In JBrain, open Settings → Devices and tap Show the code.</string>
+    <string name="scan_hint">No code yet? In JBrain, open Device settings → Phones &amp; watch and tap Show the code.</string>
     <string name="scan_busy">Checking the code…</string>
     <string name="removed_title">This phone was removed</string>
-    <string name="removed_body">It can no longer reach your box. To add it again, show a new code from Settings → Devices and scan it.</string>
+    <string name="removed_body">It can no longer reach your box. To add it again, show a new code from Device settings → Phones &amp; watch and scan it.</string>
     <string name="camera_title">Allow the camera to scan</string>
     <string name="camera_body">It is used only to read the pairing code.</string>
     <string name="allow">Allow</string>
     <string name="wrong_title">That code isn\'t from your box</string>
-    <string name="wrong_body">This phone won\'t trust it. Show a new code from Settings → Devices, and scan that one.</string>
+    <string name="wrong_body">This phone won\'t trust it. Show a new code from Device settings → Phones &amp; watch, and scan that one.</string>
     <string name="late_title">That code ran out</string>
-    <string name="late_body">Codes last five minutes and work once. Show a new one from Settings → Devices.</string>
-    <string name="late_confirm">It was scanned but not confirmed within 15 minutes. Show a new code from Settings → Devices and scan it.</string>
+    <string name="late_body">Codes last five minutes and work once. Show a new one from Device settings → Phones &amp; watch.</string>
+    <string name="late_confirm">It was scanned but not confirmed within 15 minutes. Show a new code from Device settings → Phones &amp; watch and scan it.</string>
     <string name="unreachable_title">Can\'t reach your box</string>
     <string name="unreachable_scan">Join your home Wi-Fi, then scan the code again.</string>
     <string name="failed_title">That didn\'t work</string>
-    <string name="failed_body">The box couldn\'t add this phone. Show a new code from Settings → Devices and try again.</string>
+    <string name="failed_body">The box couldn\'t add this phone. Show a new code from Device settings → Phones &amp; watch and try again.</string>
     <string name="words_title">Do these match?</string>
-    <string name="words_body">Check that Settings → Devices shows the same six words, then confirm there. They also stay in a notification while you switch.</string>
+    <string name="words_body">Check that Device settings → Phones &amp; watch shows the same six words, then confirm there. They also stay in a notification while you switch.</string>
     <string name="words_wait">Waiting for you to confirm…</string>
     <string name="words_cancel">Start over</string>
     <string name="creature_failed">GrowBot didn\'t open. Try again in a moment.</string>
@@ -121,7 +121,7 @@
     <string name="watch_menu_join">Join</string>
 
     <string name="watch_words_title">Check the words</string>
-    <string name="watch_words_body">Confirm only if your watch shows these exact words. If it shows other words, or none, don\'t tap They match: tap Back and remove it in Settings → Devices. These words, not anything before them, are what keep another device from joining as your watch.</string>
+    <string name="watch_words_body">Confirm only if your watch shows these exact words. If it shows other words, or none, don\'t tap They match: tap Back and remove it in Device settings → Phones &amp; watch. These words, not anything before them, are what keep another device from joining as your watch.</string>
     <string name="watch_words_loading">Asking the box for its words…</string>
     <string name="watch_words_button">They match</string>
 
@@ -134,8 +134,8 @@
     <string name="watch_updated_title">The watch is up to date</string>
     <string name="watch_updated_ok">The newest watch app from your box is on the watch.</string>
     <string name="watch_done_self">It updates itself from the box from now on: after an Ops → Update, tap Install on the watch when it asks. You can turn Wireless debugging off now.</string>
-    <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update open Settings → Devices → Update the watch, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
-    <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise open Settings → Devices → Update the watch.</string>
+    <string name="watch_done_phone">This watch would not take the right to install its own updates, so after an Ops → Update tap Update the watch under Ops → Updates, with Wireless debugging on. You can turn Wireless debugging off until then.</string>
+    <string name="watch_done_unknown">After an Ops → Update the watch offers its new version itself where it can; otherwise tap Update the watch under Ops → Updates.</string>
     <string name="watch_done_update">Update the watch</string>
     <string name="watch_unpaired_title">The app is on the watch</string>
     <string name="watch_unpaired_note">This phone hasn\'t paired it with your box yet.</string>
@@ -156,11 +156,13 @@
     <string name="watch_fix_install_failed">The watch didn\'t take the app (%1$s). Wake it and tap Try again.</string>
     <string name="watch_fix_old_app">An older JBrain watch app is in the way. On the watch, open Settings → Apps, uninstall JBrain, then tap Try again.</string>
     <string name="watch_fix_other_signer">The watch has a JBrain app from somewhere else. Uninstall it on the watch (Settings → Apps), then try again.</string>
-    <string name="watch_fix_phone_waiting">A phone was just added. Confirm it or turn it away in Settings → Devices, then try again.</string>
+    <string name="watch_fix_phone_waiting">A phone was just added. Confirm it or turn it away in Device settings → Phones &amp; watch, then try again.</string>
     <string name="watch_fix_no_code">The box couldn\'t make a code just now. Try again in a minute.</string>
     <string name="watch_fix_handover_refused">The watch didn\'t take the pairing code (%1$s). Wake it and tap Try again.</string>
     <string name="watch_fix_not_joined">The watch didn\'t join. It must be on home Wi-Fi; check what the watch says, then try again for a new code.</string>
     <string name="watch_fix_not_waiting">The box isn\'t waiting for this watch any more: it waited too long, or it was removed. Tap Back and send a new code.</string>
     <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>
     <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the JBrain tile on the watch and talk, then try again.</string>
+    <string name="assist_label">JBrain</string>
+    <string name="assist_lost">Can\'t reach your box right now.</string>
 </resources>

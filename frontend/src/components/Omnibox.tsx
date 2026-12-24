@@ -5,6 +5,7 @@
 
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type TouchEvent,
@@ -24,6 +25,7 @@ import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
 import { placePhrase } from "../dictation";
 import { useGrowBox } from "../growBox";
+import { MarkupSheet } from "../markup/MarkupSheet";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
@@ -39,6 +41,7 @@ import {
   ImageIcon,
   MedicalIcon,
   MicIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   SendIcon,
@@ -187,6 +190,9 @@ interface OmniboxProps {
    * the artifact-upload mock's frame 4). Present: a video, a track or a big file picked here
    * asks first, with the shelf the default. Absent: every file goes with the message. */
   onShelve?: ((files: File[]) => void) | undefined;
+  /** Keep the mic beside Send while it is off too, a tap to start listening: the phone's
+   * assistant sheet, where the owner wanted it in sight but not live (owner 2026-12-24). */
+  micAlways?: boolean;
 }
 
 export function Omnibox({
@@ -225,9 +231,12 @@ export function Omnibox({
   header,
   footPill,
   onShelve,
+  micAlways = false,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  // A staged picture open in Mark up; Done swaps the marked copy in for it.
+  const [marking, setMarking] = useState<File | null>(null);
   // Picked files that ask before they go: send with the message, or just shelve them. Asked
   // about one chat only: another chat, or none, drops the question rather than shelving there.
   const [asking, setAsking] = useState<File[]>([]);
@@ -259,8 +268,6 @@ export function Omnibox({
   const textRef = useRef(text);
   textRef.current = text;
   const caretAfter = useRef<number | null>(null);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   // A send while busy goes to the running turn: only words, so staged files wait for it.
   const midTurnRef = useRef(false);
   const sendRef = useRef<() => void>(() => {});
@@ -269,7 +276,7 @@ export function Omnibox({
   // held until it commits so the two do not write over each other.
   const composing = useRef(false);
   const heldPhrases = useRef<string[]>([]);
-  // A spoken "send" while a turn still streams waits for it to end (a turn can't start mid-turn).
+  // A send while a turn still streams that the turn can't take waits for it to end.
   const [queued, setQueued] = useState(false);
   // The chat a send was queued in: only that chat's turn ending sends it.
   const queuedChat = useRef<string | null | undefined>(undefined);
@@ -279,10 +286,8 @@ export function Omnibox({
     queuedChat.current = chatRef.current;
     setQueued(true);
   }
-  // What a spoken "clear" took, for its Undo.
-  const [cleared, setCleared] = useState<string | null>(null);
-  function flushHeld(ended = true) {
-    if (ended) composing.current = false;
+  function flushHeld() {
+    composing.current = false;
     for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
   }
 
@@ -306,21 +311,6 @@ export function Omnibox({
         return;
       }
       placeAtCaret(phrase);
-    },
-    canSend: () => !nothingToSendRef.current,
-    onCommand: (command) => {
-      // A send or clear acts on everything said, held-back phrases included; the keyboard
-      // may still be mid-word, so holding carries on for what follows.
-      flushHeld(false);
-      if (command === "send") {
-        if (busyRef.current && !midTurnRef.current) queue();
-        else sendRef.current();
-      } else if (command === "clear" && textRef.current !== "") {
-        setCleared(textRef.current);
-        textRef.current = "";
-        setText("");
-        setQueued(false);
-      }
     },
   });
   const hold = useHoldToDictate(dictation);
@@ -348,13 +338,6 @@ export function Omnibox({
       sendRef.current();
     }
   }, [queued, busy, contextSessionId]);
-
-  // Undo stays offered for ten seconds after a spoken "clear".
-  useEffect(() => {
-    if (cleared === null) return;
-    const t = setTimeout(() => setCleared(null), 10_000);
-    return () => clearTimeout(t);
-  }, [cleared]);
 
   // A handoff (e.g. the calendar's "reschedule") seeds the composer once, then
   // clears so a re-render can't re-seed; the owner reviews and sends themselves.
@@ -390,7 +373,9 @@ export function Omnibox({
   function send() {
     if (busy) {
       const words = textRef.current.trim();
-      if (nothingToSendRef.current) return;
+      // Words are checked on the ref: a settled send runs before the render that would
+      // update `nothingToSendRef` for the phrase that just landed.
+      if (words === "" && nothingToSendRef.current) return;
       const staged = files;
       if (!midTurnRef.current || !onMidTurn || (words === "" && staged.length === 0)) {
         // The running turn can't take this (a reminder's turn, the coder, answers alone): it
@@ -411,7 +396,7 @@ export function Omnibox({
       });
       return;
     }
-    // The ref, not the state: a spoken send runs in the same tick as the phrases it sends.
+    // The ref, not the state: a phrase can land in the same tick as the tap.
     const body = textRef.current.trim();
     if (conversing) {
       // Research / Full Brain hand off to the conversation surface, staged files
@@ -445,6 +430,32 @@ export function Omnibox({
   }
 
   sendRef.current = send;
+
+  // A tap on Send while the mic is on waits for the words still being said or written, then
+  // sends them all; before, the last phrase landed in the emptied box as the next turn's start.
+  // One wait at a time: a second tap during it would send the same staged files or answers
+  // again, since nothing re-renders between the two. It belongs to the chat it was tapped in.
+  const settling = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  function tapSend() {
+    if (dictation.state === "off" && dictation.writing === 0) {
+      send();
+      return;
+    }
+    if (settling.current) return;
+    settling.current = true;
+    const chat = chatRef.current;
+    void dictation.settle().then(() => {
+      settling.current = false;
+      if (mountedRef.current && chatRef.current === chat) sendRef.current();
+    });
+  }
 
   function stageFiles(list: FileList | null) {
     if (!list) return;
@@ -688,17 +699,6 @@ export function Omnibox({
               onDismiss={() => setQueued(false)}
             />
           )}
-          {cleared !== null && (
-            <DictatePill
-              text="Cleared"
-              action="Undo"
-              onAction={() => {
-                const back = cleared;
-                setCleared(null);
-                setText((cur) => (cur === "" ? back : `${back} ${cur}`));
-              }}
-            />
-          )}
           <DictationStrip dictation={dictation} />
           {composerRefs && onDropRef && <ComposerRefRows refs={composerRefs} onDrop={onDropRef} />}
 
@@ -750,18 +750,42 @@ export function Omnibox({
                 const kind = attachmentKind(file.type);
                 const FileGlyph = kind === "img" ? ImageIcon : FileIcon;
                 return (
-                  <button
-                    key={`${file.name}-${index}`}
-                    type="button"
-                    className={`chip chip-staged att-${kind}`}
-                    onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
-                    aria-label={`Remove ${file.name}`}
-                  >
-                    <FileGlyph size={12} /> {file.name} ×
-                  </button>
+                  <Fragment key={`${file.name}-${index}`}>
+                    <button
+                      type="button"
+                      className={`chip chip-staged att-${kind}`}
+                      onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      <FileGlyph size={12} /> {file.name} ×
+                    </button>
+                    {kind === "img" && (
+                      <button
+                        type="button"
+                        className="chip-markup"
+                        onClick={() => setMarking(file)}
+                        aria-label={`Mark up ${file.name}`}
+                      >
+                        <span className="chip chip-staged">
+                          <PencilIcon size={12} /> Mark up
+                        </span>
+                      </button>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>
+          )}
+
+          {marking && (
+            <MarkupSheet
+              file={marking}
+              onCancel={() => setMarking(null)}
+              onDone={(marked) => {
+                setFiles((prev) => prev.map((f) => (f === marking ? marked : f)));
+                setMarking(null);
+              }}
+            />
           )}
 
           {/* Vision off on a conversation mode just hides the paperclip — no stand-in
@@ -833,40 +857,55 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
+              {dictation.state === "off" && micAlways && dictation.supported && (
+                <button
+                  key="mic"
+                  type="button"
+                  // Plain, like the paperclip: the filled mic is for listening only.
+                  className="icon-btn"
+                  aria-label="Start listening"
+                  aria-pressed={false}
+                  onClick={() => dictation.start()}
+                >
+                  <MicIcon size={22} />
+                </button>
+              )}
+              {dictation.state !== "off" && (
+                // Once a hold has turned listening on, the mic sits beside Send as its
+                // switch: a tap pauses (the words so far stay put) and another resumes. Send
+                // keeps its spot, so a turn goes with one tap whether or not the mic is on.
+                <button
+                  key="mic"
+                  type="button"
+                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
+                  aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
+                  aria-pressed={dictation.state === "listening"}
+                  onClick={() => {
+                    if (dictation.state === "paused") dictation.resume();
+                    else dictation.pause();
+                  }}
+                >
+                  <MicIcon size={22} />
+                </button>
+              )}
               {showStop && (
                 // While a turn streams an empty box's send button becomes Stop — one tap
                 // aborts the run (the partial answer above stays put, settled as "Stopped").
-                // Held, it starts dictating instead, so the next turn can be spoken
-                // while this one is still being written.
+                // Held, it turns dictating on (or off) instead, so the next turn can be
+                // spoken while this one is still being written.
                 <button
                   key="stop"
                   type="button"
                   className={`icon-btn stop-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Stop generating"
                   disabled={stopSettling}
-                  {...(dictation.state === "off"
-                    ? hold.props(onStop)
-                    : { onClick: () => hold.swallow() || onStop() })}
+                  {...hold.props(onStop)}
                 >
                   <StopIcon size={24} />
                 </button>
               )}
-              {dictation.state !== "off" ? (
-                <button
-                  key="mic"
-                  type="button"
-                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
-                  aria-label={dictation.state === "paused" ? "Resume listening" : "Stop listening"}
-                  onClick={() => {
-                    if (hold.swallow()) return;
-                    if (dictation.state === "paused") dictation.resume();
-                    else dictation.stop();
-                  }}
-                >
-                  <MicIcon size={22} />
-                </button>
-              ) : showStop ? null : (
-                // Held half a second, send latches dictation on, so it stays live on an
+              {!showStop && (
+                // Held half a second, send latches dictation on, or off again, so it stays live on an
                 // empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
                 <button
@@ -878,7 +917,7 @@ export function Omnibox({
                   }
                   aria-disabled={nothingToSend || undefined}
                   disabled={(busy && nothingToSend) || (nothingToSend && !dictation.supported)}
-                  {...hold.props(send)}
+                  {...hold.props(tapSend)}
                 >
                   <SendIcon size={24} />
                 </button>

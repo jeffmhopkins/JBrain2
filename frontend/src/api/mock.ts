@@ -2064,7 +2064,7 @@ function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string
   if (hit) m.load_gb = hit.load_gb;
 }
 
-// Settings → Access's debug tokens: a long list of same-named ones, as the owner's box had
+// Server settings → Access's debug tokens: a long list of same-named ones, as the owner's box had
 // when the page was redesigned, plus one suspended and one with a long life.
 const DEBUG_TOKENS: DebugToken[] = (
   [
@@ -6352,7 +6352,7 @@ interface MockDevice {
   app?: DeviceAppReport | null;
 }
 
-// Owner phones (Settings → Devices): one confirmed, one revoked. Arming adds a waiting phone
+// Owner phones (Device settings → Phones & watch): one confirmed, one revoked. Arming adds a waiting phone
 // a few seconds later, as if it had scanned the box's QR, so the confirm flow is clickable.
 const MOCK_OWNER_DEVICES: OwnerDevice[] = [
   {
@@ -6583,7 +6583,7 @@ let mockSharing: { state: "on" | "paused" | "off"; until: string | null; changed
   changed_at: new Date().toISOString(),
 };
 
-// External-LLM endpoints the owner has minted (dev:mock), so Settings → Access and the
+// External-LLM endpoints the owner has minted (dev:mock), so Server settings → Access and the
 // endpoint screen have something to list, toggle, and revoke.
 const externalLlm: {
   id: string;
@@ -10627,7 +10627,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return new Response(null, { status: 204 });
   }
 
-  // --- Owner phones (Settings → Devices) ---
+  // --- Owner phones (Device settings → Phones & watch) ---
   if (path === "/api/owner-devices" && method === "GET") return json(MOCK_OWNER_DEVICES);
   if (path === "/api/owner-devices/app")
     return json({ version: 212, size: 14_998_000, held: false });

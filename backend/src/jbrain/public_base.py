@@ -1,7 +1,7 @@
 """The box's public base URL: what links that leave the box start with
 (docs/plans/OWNER_TUNNEL_PLAN.md §3.6, wave A5).
 
-The owner sets it in Settings → Devices, so it needs no host step; `JBRAIN_PUBLIC_BASE_URL`
+The owner sets it in Server settings → Network, so it needs no host step; `JBRAIN_PUBLIC_BASE_URL`
 stays the fallback for a box that set it before. It is changed only from the home network:
 the debug-token payload and the share links point people at it, so a stolen session that
 could repoint it would send a handed-off token to a host of its choosing.

@@ -122,7 +122,7 @@ that opens `http://localhost:8800/` is moved there by the wall page itself. A ki
 `http://<host>.local:8800/` is not, and needs its start URL changed once, at the box's own
 browser (a gap: nothing in the repo owns that URL). That page
 is the same neural wall (it frames `:8800` from the box's loopback), and when the owner taps
-**Show the code** in Settings → Devices it covers the wall with a one-time QR for the JBrain owner app
+**Show the code** in Device settings → Phones & watch it covers the wall with a one-time QR for the JBrain owner app
 (docs/plans/OWNER_TUNNEL_PLAN.md §3.5). Once the phone enrolls, it shows six words to compare
 with the phone's: **R** removes the phone if they differ. **Esc** closes a window no phone has
 used; the words of a phone just added stay until R or the window lapses, so nothing that
@@ -219,7 +219,7 @@ is truncated/rotated.
 
 ### LLM prompt / answer tendrils (opt-in — carries owner text)
 
-When the owner turns on **Settings → Stream LLM to wall display** (the
+When the owner sets **Server settings → Voice & wall display → Show chats on the wall** to Show (the
 `brain_llm_stream` app setting, **off by default**), each jerv chat turn POSTs its real
 text to `POST /event`: `{"kind": "llm_input", "text": …}` when the turn starts and
 `{"kind": "llm_output", "text": …}` when the answer settles (the whole reply, bounded at 4000 chars).
@@ -260,8 +260,8 @@ device's native voice.
 
 **The PWA reads aloud too.** The in-chat read-aloud (per-turn play button) renders through this
 same Kokoro server, reached from the PWA over the authenticated api proxy `GET /api/brain/tts` /
-`GET /api/brain/voices` (the api → this on-box service, internal network only). **Settings → Read-aloud
-voice** picks the engine (`brain_read_aloud_engine`): **Kokoro** (the voice — any `kokoro-<voice>` id
+`GET /api/brain/voices` (the api → this on-box service, internal network only). **Server settings → Voice &
+wall display → Voice engine** picks the engine (`brain_read_aloud_engine`): **Kokoro** (the voice — any `kokoro-<voice>` id
 above, chosen via `brain_answer_voice`, which is also the wall's answer voice; a *play sample* button
 auditions it) with an automatic fall back to the **device's native (Web Speech) voice** when this box
 is unreachable, has no Kokoro weights, **or a clip fails to render**, or **Native** to always use the
@@ -295,9 +295,9 @@ does not re-bake** — restarting reuses the existing image, so use `jbrain upda
 `docker compose build tts-stt && docker compose up -d tts-stt`) for a voice bump, not the Ops
 "restart all".
 
-**One switch — the toggle.** The voice panel shows only when the owner turns on **Settings → Read
-wall display aloud** (the `brain_read_aloud` app setting, **off by default** — the runtime companion
-to *Stream LLM to wall display*). The app pushes the setting to this service as a held flag
+**One switch — the toggle.** The voice panel shows only when the owner turns on **Server settings → Voice &
+wall display → Read answers aloud** (the `brain_read_aloud` app setting, **off by default**; the same
+flag is the play button on chat answers, so it speaks on the wall only while *Show chats on the wall* is Show). The app pushes the setting to this service as a held flag
 (`{"kind": "read_aloud", "on": …}` to `POST /event`, surfaced in `/stats.read_aloud`) on the toggle
 and again each chat turn, so flipping it shows/hides the panel live with no redeploy; the display is
 ephemeral, so it stays off until the next push after a restart. Like *Stream LLM*, it only speaks the
@@ -315,7 +315,7 @@ optional): `BRAIN_TTS_PORT` (default 8801), `BRAIN_KOKORO_DIR` (baked weights, d
 path-traversal surface.
 
 **Verbose TTS tracing follows a debug session — no env flag.** While an owner-authorized
-debug-console token is live (minted in **Settings → Debug tokens**), the api pushes a
+debug-console token is live (minted in **Server settings → Access → Debug access for Claude**), the api pushes a
 `tts_debug` flag to the display each turn (latched like `read_aloud`), switching on a
 per-clip trace: each render logs the voice AS RECEIVED, the resolved Kokoro voice,
 byte count and elapsed ms — so you can confirm the box rendered the requested voice rather

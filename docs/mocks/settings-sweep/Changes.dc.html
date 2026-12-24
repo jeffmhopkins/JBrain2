@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings sweep: what changes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.cw h2{margin:0 0 10px;font-size:20px}.cw ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px}.cw li{font-size:15px;line-height:1.45;color:#c4c6ca}.cw li b{color:#e6e7e9}
+</style>
+</helmet>
+<div class="cw" style="width: 900px; box-sizing: border-box; padding: 48px; background: #0e0f11; color: #e6e7e9; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column; gap: 32px">
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <h1 style="margin: 0; font-size: 34px">Settings sweep</h1>
+    <p style="margin: 0; font-size: 16px; line-height: 1.5; color: #9a9da3">Two tiles on the launcher, Server settings and Device settings, each opening one screen of one-line rows like a chat’s Settings tab. Tap a category and its settings open in place; tap a setting and its controls open under it. Sorted by where a setting takes effect. Privacy warnings stay on the closed line while the risky choice is on.</p>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid #26282c; border-radius: 16px">
+      <h2>Server settings</h2>
+      <ul><li><b>Updates</b>: the Auto switches from Ops, plus Weekly security refresh</li><li><b>Engine &amp; models</b>: engine, thinking, free memory, auto-restore (Ops, Models), compaction (from a chat’s Context sheet)</li><li><b>Background work</b>: GrowBot priority</li><li><b>Daily limits</b>: new</li><li><b>The assistant</b>: Voice &amp; wall display, Assistant, Web search, Connections (JControl permissions, Gmail, calendar feed)</li><li><b>Network</b> (+ ad blocking from Home network), <b>Access</b></li></ul>
+    </section>
+    <section style="display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid #26282c; border-radius: 16px">
+      <h2>Device settings</h2>
+      <ul><li><b>This phone</b>: look, launcher tiles, map style, read-aloud autoplay, location tag, time zone, storage, notifications, sign-in</li><li><b>Phones &amp; watch</b>: list and pairing</li><li><b>Cameras</b>: setup and alert basics</li><li><b>Desk panels</b>: shared audio and screen, plus each panel’s clock, chime, replies, alarms</li><li><b>Radios</b>, <b>GrowBots</b>, <b>PCs</b> (pairing, from JControl), <b>Location trackers</b></li></ul>
+    </section>
+  </div>
+  <section style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1px solid #cf8a8f; border-radius: 16px">
+    <h2 style="color: #cf8a8f">For you to decide</h2>
+    <ul>
+      <li><b>Remove the Browser agent choice</b> (Fast / Classic). Classic is only the earlier loop, kept as a fallback.</li>
+      <li><b>Remove the Gmail refresh-token field.</b> Connect Gmail does the same job now.</li>
+      <li><b>Image analysis: drop “Text only”?</b> Full analysis is what the fact pipeline mines.</li>
+      <li><b>Build the New rows?</b> Daily limits (wiki build and check budgets, coder sessions) and Which model does what exist on the box today with no control anywhere. Shown in the mock tagged New.</li>
+    </ul>
+  </section>
+  <section style="display: flex; flex-direction: column; gap: 10px">
+    <h2>What stays where it is</h2>
+    <ul>
+      <li><b>No Service settings screen.</b> Settings for one service live on its own launcher screen: Minecraft (server, allowlist, gamertag), jmolt (autonomy, night drip), Location (sharing), Images &amp; music (keep loaded).</li><li>The everyday screens stay on the launcher for using things: Radio, Cameras, jpanel, GrowBot, Location, Minecraft. Setting up and pairing moves here; deep per-item detail (camera zones, GrowBot personas, Minecraft worlds, per-site block rules, each chat’s Settings tab) stays where it is used.</li>
+      <li>Ops keeps Update now, vitals and restarts. Models keeps installing models and the per-model sizes (context, KV cache, cache RAM).</li>
+      <li>Two wall-display switches become one: Off / Show / Show and speak.</li>
+    </ul>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":900,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

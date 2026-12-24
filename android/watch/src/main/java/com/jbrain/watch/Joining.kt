@@ -7,7 +7,7 @@ import com.jbrain.boxlink.Enrollment
 
 /** The watch's own pairing, from the code the phone handed over: a new P-384 key in the Keystore
  * (no screen lock needed: owner, 2026-12-24), the enrollment the phone app makes after a scan
- * ([BoxClient.pair], word for word the same), and the six words to compare in Settings → Devices. The box's pairing site is on the home network only, so
+ * ([BoxClient.pair], word for word the same), and the six words to compare in Device settings → Phones & watch. The box's pairing site is on the home network only, so
  * the request goes out over the watch's Wi-Fi, bound to it. */
 object Joining {
     /** Wi-Fi this long in coming is not home Wi-Fi in range. Generous: next to its phone a watch

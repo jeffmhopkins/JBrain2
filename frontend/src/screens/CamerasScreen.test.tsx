@@ -306,7 +306,7 @@ describe("the wall", () => {
     expect(await screen.findByText("No cameras yet")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Add or change a camera in Settings → Devices → Cameras",
+        name: "Add or change a camera in Device settings → Cameras",
       }),
     );
     expect(props.onOpenSettings).toHaveBeenCalled();

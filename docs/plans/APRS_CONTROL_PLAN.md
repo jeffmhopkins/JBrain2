@@ -1,6 +1,6 @@
 # APRS — a heard log, position as a location transport, and authenticated station control
 
-> **Status:** In progress · **Last verified:** 2026-09-08 · **Waves:** P0✅ P1✅(**on air** — the box decoded live traffic on 144.390 and has been logging since: 184 frames in the first 90 minutes) P1a✅ P3✅ P4🟡(built, independent review folded in; on-box run pending) P0b✅(**both halves** — naming, roles and `-d <serial>`; then one session per device, so APRS and the tuner run at once) P2◻️(deferred — geo is not in the first build). Both GUI gates are **closed** — shape A throughout (`../mocks/aprs/a-launcher-shape.html`, `b-trigger-editor.html`, `c-single-dongle.html`), and `c-single-dongle`'s switch placement was **superseded 2026-09-04** by the launcher's own round (`../mocks/sdr-launcher/`): the switch is now a job on a radio. One state, never two switches, unchanged.
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** P0✅ P1✅(**on air** — the box decoded live traffic on 144.390 and has been logging since: 184 frames in the first 90 minutes) P1a✅ P3✅ P4🟡(built, independent review folded in; on-box run pending) P0b✅(**both halves** — naming, roles and `-d <serial>`; then one session per device, so APRS and the tuner run at once) P2◻️(deferred — geo is not in the first build). Both GUI gates are **closed** — shape A throughout (`../mocks/aprs/a-launcher-shape.html`, `b-trigger-editor.html`, `c-single-dongle.html`), and `c-single-dongle`'s switch placement was **superseded 2026-09-04** by the launcher's own round (`../mocks/sdr-launcher/`): the switch is now a job on a radio. One state, never two switches, unchanged.
 
 A second RTL-SDR dongle, permanently parked on a packet frequency, decoding APRS.
 What it produces is three things that get progressively more dangerous, so they ship
@@ -172,7 +172,7 @@ shipped first, alone.
 |---|---|
 | enumerate by USB serial | ✅ `serials_in()`, one place that knows the payload shape |
 | address sessions by device | ✅ `-d <serial>` on both pipelines; the lease reports which radio it holds |
-| PWA-visible | ✅ Settings → Radios: name, description, role |
+| PWA-visible | ✅ Device settings → Radios: name, description, role |
 | 409 semantics **per device** | ✅ `Tuner._sessions` keyed by serial; the refusal names the radio |
 | two dongles **independently tunable** | ✅ APRS on one and the tuner on the other, at once |
 

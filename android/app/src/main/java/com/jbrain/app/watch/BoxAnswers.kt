@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** What the walkthrough reads from the box: the watch build it offers
  * (`GET /api/owner-devices/app/watch`), the pairing code's contents (`POST /enroll/show`'s
- * `qr_text`) and Settings → Devices's list, where the watch shows up once it joins. Pure, so it is
+ * `qr_text`) and Device settings → Phones & watch's list, where the watch shows up once it joins. Pure, so it is
  * JVM-unit-tested; anything that does not read is null, never a guess. */
 object BoxAnswers {
     const val OFFERED = "/api/owner-devices/app/watch"

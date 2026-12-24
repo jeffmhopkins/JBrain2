@@ -1,6 +1,6 @@
 """Enrolling a phone by QR code (docs/plans/OWNER_TUNNEL_PLAN.md §3.5, ANDROID_APP_PLAN.md).
 
-The owner opens a five-minute window from Settings → Devices and its single-use code is shown
+The owner opens a five-minute window from Device settings and its single-use code is shown
 as a QR on a TV or in the PWA; the box's own monitor shows it too. So the code is not a secret
 and proves nothing about who scanned it: enrolling still takes the home network, and the phone
 gets in only once the owner confirms it.
@@ -211,7 +211,7 @@ class EnrollmentWindow:
         # Identity: a close or re-arm since the claim drops this record. The claim already
         # extended the window by a full WINDOW, so only an insert slower than that, with the
         # screen purging the lapsed window meanwhile, loses its words; the phone then shows
-        # in Settings -> Devices, where it can be revoked.
+        # in Device settings, where it can be revoked.
         if self._window is claim.window:
             claim.window.enrolled = enrolled
             # A phone that enrolled in the window's last seconds still gets a full window

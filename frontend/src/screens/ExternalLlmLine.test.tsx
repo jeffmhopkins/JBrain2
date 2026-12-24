@@ -5,7 +5,13 @@ import { api } from "../api/client";
 import { closeTopModalLayer } from "../backLayers";
 import type { ExternalSession } from "../externalLlm";
 import { setPublicOrigin } from "../publicOrigin";
-import { ExternalLlmCard, externalEndpointUrl } from "./ExternalLlmCard";
+import { ExternalLlmLine, externalEndpointUrl } from "./ExternalLlmLine";
+
+// The line opens in place, as the owner taps it, before anything in it can be used.
+function openLine(): void {
+  render(<ExternalLlmLine />);
+  fireEvent.click(screen.getByRole("button", { name: /^External LLM/ }));
+}
 
 const ROW: ExternalSession = {
   id: "ext-1",
@@ -24,12 +30,20 @@ afterEach(() => {
   setPublicOrigin(null);
 });
 
-// The External LLM endpoints lived in jcode's launcher; with jcode retired (C5) Settings →
-// Access is their only way in, so losing this card would strand every live endpoint.
-describe("ExternalLlmCard", () => {
+// The External LLM endpoints lived in jcode's launcher; with jcode retired (C5) Server
+// settings → Access is their only way in, so losing this line would strand every live endpoint.
+describe("ExternalLlmLine", () => {
+  it("counts the endpoints on the closed line", async () => {
+    vi.spyOn(api, "externalSessions").mockResolvedValue([ROW]);
+    render(<ExternalLlmLine />);
+    const line = screen.getByRole("button", { name: /^External LLM/ });
+    await waitFor(() => expect(line).toHaveTextContent("1 endpoint"));
+    expect(screen.queryByLabelText("Endpoint label")).toBeNull();
+  });
+
   it("lists the endpoints and opens one's screen without a secret", async () => {
     vi.spyOn(api, "externalSessions").mockResolvedValue([ROW]);
-    render(<ExternalLlmCard />);
+    openLine();
     const list = await screen.findByRole("list", { name: "External LLM endpoints" });
     const row = within(list).getByRole("button", { name: /Claude on the laptop/ });
     expect(row).toHaveTextContent("off · 7 req · 1,234 tok");
@@ -51,7 +65,7 @@ describe("ExternalLlmCard", () => {
       token: "sk-once",
       url: "ignored",
     });
-    render(<ExternalLlmCard />);
+    openLine();
     await waitFor(() => expect(sessions).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText("Endpoint label"), { target: { value: " phone " } });
     fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
@@ -65,29 +79,35 @@ describe("ExternalLlmCard", () => {
   it("says so when the endpoint can't be created", async () => {
     vi.spyOn(api, "externalSessions").mockResolvedValue([]);
     vi.spyOn(api, "externalMint").mockRejectedValue(new Error("boom"));
-    render(<ExternalLlmCard />);
+    openLine();
     fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
     expect(await screen.findByText("Couldn't create the endpoint.")).toBeInTheDocument();
   });
 
-  it("closes the endpoint screen and back to the card", async () => {
+  it("closes the endpoint screen and back to the line", async () => {
     vi.spyOn(api, "externalSessions").mockResolvedValue([ROW]);
-    render(<ExternalLlmCard />);
+    openLine();
     fireEvent.click(await screen.findByRole("button", { name: /Claude on the laptop/ }));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByRole("switch", { name: "Enabled" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "External LLM" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^External LLM/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("closes the endpoint screen on the phone's back gesture, leaving Settings open", async () => {
     vi.spyOn(api, "externalSessions").mockResolvedValue([ROW]);
-    render(<ExternalLlmCard />);
+    openLine();
     fireEvent.click(await screen.findByRole("button", { name: /Claude on the laptop/ }));
     act(() => {
       expect(closeTopModalLayer()).toBe(true);
     });
     expect(screen.queryByRole("switch", { name: "Enabled" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "External LLM" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^External LLM/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("builds the endpoint URL on the public origin, not the phone's private one", () => {

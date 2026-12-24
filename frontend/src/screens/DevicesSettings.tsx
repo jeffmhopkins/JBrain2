@@ -1,21 +1,13 @@
-// Settings → Devices: the owner's phones (OWNER_TUNNEL_PLAN §3.5, wave A5b; binding mock
-// docs/mocks/owner-devices/b-devices-page.html). A phone that scanned the box's QR is a banner
-// at the top, because confirming it is the security step: the code can be read off a TV or a
-// screen, so only the owner comparing the words proves the phone is theirs. The code is shown
-// from here (binding mock docs/mocks/android-pairing/, owner 2026-12-22).
+// Device settings → Phones & watch: the owner's phones (OWNER_TUNNEL_PLAN §3.5, wave A5b;
+// binding mock docs/mocks/settings-sweep/Main.dc.html). A phone that scanned the box's QR is a
+// banner at the top of the category, because confirming it is the security step: the code can
+// be read off a TV or a screen, so only the owner comparing the words proves the phone is
+// theirs. The code is shown from here (binding mock docs/mocks/android-pairing/, 2026-12-22).
+// Also this phone's Notifications line, which Device settings → This phone shows.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ApiError,
-  type CastTv,
-  type OwnerApp,
-  type OwnerDevice,
-  type PublicUrlSetting,
-  api,
-} from "../api/client";
-import { CERT_URL } from "../growbot";
-import { setPublicOrigin } from "../publicOrigin";
-import { ThisDeviceCard } from "./ThisDeviceCard";
+import { ApiError, type CastTv, type OwnerApp, type OwnerDevice, api } from "../api/client";
+import { SettingLine, SettingsSub } from "../components/SettingsList";
 
 export const APP_URL = "/api/owner-devices/app/jbrain.apk";
 
@@ -39,7 +31,7 @@ declare global {
 
 /** Add a watch (docs/plans/WATCH_APP_PLAN.md W3): the app's step-by-step walkthrough, which also
  *  updates the watch over wireless debugging. Only inside the app, which does the work. */
-function AddWatch() {
+function AddWatchLine() {
   const open =
     typeof window === "undefined"
       ? undefined
@@ -48,15 +40,16 @@ function AddWatch() {
   // The button names the walk it starts: a row titled Add a watch with a button reading Open was
   // missed. Updating an added watch is in Ops → Updates.
   return (
-    <div className="devices-app">
-      <div className="devices-row-main">
-        <span className="devices-name">Pixel Watch</span>
-        <p className="settings-meta">Put jerv on your watch and pair it, step by step.</p>
-      </div>
+    <SettingLine
+      id="addwatch"
+      title="Add a watch"
+      value="Pixel Watch"
+      hint="Put jerv on your watch and pair it, step by step. Updates live in Ops → Updates."
+    >
       <button type="button" className="devices-app-get devices-watch-add" onClick={() => open()}>
         Add a watch
       </button>
-    </div>
+    </SettingLine>
   );
 }
 
@@ -122,13 +115,6 @@ export function seenText(iso: string, now: number): string {
   return new Date(iso).toLocaleString();
 }
 
-// The two home-network-only saves answer the same way, in the box's own words: a 403 is where
-// the owner is and the address it saw, a 422 the value.
-function saveError(e: unknown): string {
-  if (e instanceof ApiError && (e.status === 403 || e.status === 422)) return e.message;
-  return "Could not save.";
-}
-
 /** A phone waiting to be let in. It holds its own error and busy state: with two phones
  *  waiting, one of them may be a stranger's. */
 function WaitingPhone({
@@ -189,9 +175,9 @@ function WaitingPhone({
   );
 }
 
-/** Sends one test notification and says whether a phone was listening for it: what a phone that
- *  shows nothing needs checked first. */
-export function TestNotification() {
+/** Whether a reply notifies, and one test notification that says whether a phone was listening
+ *  for it: what a phone that shows nothing needs checked first. */
+export function NotificationsLine() {
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // null until read: the switch shows no state it doesn't know.
@@ -235,11 +221,15 @@ export function TestNotification() {
     }
   };
   return (
-    <section className="settings-card">
-      <h2 className="settings-label">Notifications</h2>
+    <SettingLine
+      id="notif"
+      title="When jerv answers"
+      value={replies === null ? "…" : replies ? "On" : "Off"}
+      hint="For chats you wrote in. Questions for you always come."
+    >
       <div className="settings-switch-row">
         <span className="settings-meta" style={{ margin: 0 }}>
-          When jerv answers in a chat you wrote in. Questions for you always come.
+          Notify this phone
         </span>
         <button
           type="button"
@@ -256,16 +246,13 @@ export function TestNotification() {
       <button type="button" className="devices-primary" disabled={busy} onClick={() => void send()}>
         Send a test notification
       </button>
-      {msg && (
-        <p className={`settings-meta devices-msg${msg.error ? " settings-error" : ""}`}>
-          {msg.text}
-        </p>
-      )}
-    </section>
+      {msg && <p className={`settings-meta${msg.error ? " settings-error" : ""}`}>{msg.text}</p>}
+    </SettingLine>
   );
 }
 
-export function DevicesSettings() {
+/** The category's body: phones waiting to be let in, the owner's phones, and adding one. */
+export function PhonesAndWatch() {
   const [devices, setDevices] = useState<OwnerDevice[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [armedUntil, setArmedUntil] = useState<number | null>(null);
@@ -280,11 +267,6 @@ export function DevicesSettings() {
   const [now, setNow] = useState(() => Date.now());
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
-  const [publicUrl, setPublicUrl] = useState<PublicUrlSetting | null>(null);
-  const [urlDraft, setUrlDraft] = useState("");
-  const [urlMsg, setUrlMsg] = useState<{ text: string; error: boolean } | null>(null);
-  const [subnetDraft, setSubnetDraft] = useState("");
-  const [subnetMsg, setSubnetMsg] = useState<{ text: string; error: boolean } | null>(null);
   // Pending phones already there when the window opened, so only a new one ends the countdown.
   const pendingAtArm = useRef<Set<string>>(new Set());
   // The code on the card was up before this page opened, so only the box knows when it ends.
@@ -331,20 +313,6 @@ export function DevicesSettings() {
       .castTvs()
       .then((r) => {
         if (mounted.current) setTvs(r.tvs);
-      })
-      .catch(() => {});
-    void api
-      .publicUrl()
-      .then((s) => {
-        if (!mounted.current) return;
-        setPublicUrl(s);
-        setUrlDraft(s.url);
-      })
-      .catch(() => {});
-    void api
-      .ownerEnrollSubnet()
-      .then((s) => {
-        if (mounted.current) setSubnetDraft(s.subnet);
       })
       .catch(() => {});
     return () => {
@@ -442,277 +410,191 @@ export function DevicesSettings() {
     setRenaming(null);
   }
 
-  function saveUrl() {
-    setUrlMsg(null);
-    void api
-      .setPublicUrl(urlDraft.trim())
-      .then((s) => {
-        setPublicUrl(s);
-        setUrlDraft(s.url);
-        setPublicOrigin(s.url || s.env_url || null);
-        setUrlMsg({ text: "Saved.", error: false });
-      })
-      .catch((e) => setUrlMsg({ text: saveError(e), error: true }));
-  }
-
-  function saveSubnet() {
-    setSubnetMsg(null);
-    void api
-      .setOwnerEnrollSubnet(subnetDraft.trim())
-      .then((s) => {
-        setSubnetDraft(s.subnet);
-        setSubnetMsg({ text: "Saved.", error: false });
-      })
-      .catch((e) => setSubnetMsg({ text: saveError(e), error: true }));
-  }
-
   const secondsLeft = armedUntil === null ? 0 : Math.max(0, Math.round((armedUntil - now) / 1000));
   const renameValid =
     renaming !== null &&
     renaming.value.trim().length > 0 &&
     renaming.value.trim().length <= LABEL_MAX;
 
+  const addPhone = armed ? (
+    <div className="devices-armed">
+      {qr ? (
+        <img
+          className="devices-qr"
+          alt="Pairing code"
+          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`}
+        />
+      ) : null}
+      <p className="devices-armed-title">
+        {qr
+          ? "Scan it with the new app"
+          : shownOn
+            ? `The code is on ${tvs.find((t) => t.id === shownOn)?.name ?? "the TV"}`
+            : "A code is up"}
+      </p>
+      <p className="settings-meta">
+        On your home Wi-Fi.{" "}
+        <span aria-label={`${secondsLeft} seconds left`}>
+          {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")} left
+        </span>
+      </p>
+      <button type="button" className="devices-msg" onClick={stop}>
+        Stop showing it
+      </button>
+    </div>
+  ) : (
+    <>
+      {/* First, because the app has to be there before it can scan. */}
+      <AppLink />
+      <fieldset className="devices-places" disabled={showing}>
+        <legend className="settings-meta">Show it on</legend>
+        {tvs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={place === t.id}
+            disabled={!t.castable}
+            onClick={() => setPicked(t.id)}
+          >
+            {t.name}
+            {!t.castable && <span className="settings-meta"> · {t.why || "in use"}</span>}
+          </button>
+        ))}
+        <button type="button" aria-pressed={place === null} onClick={() => setPicked(null)}>
+          This screen
+        </button>
+      </fieldset>
+      <button type="button" className="devices-primary" disabled={showing} onClick={show}>
+        {showing ? "Showing it…" : "Show the code for 5 minutes"}
+      </button>
+    </>
+  );
+
   return (
     <>
-      <ThisDeviceCard />
       {pending.map((d) => (
-        <WaitingPhone
-          key={d.id}
-          device={d}
-          onConfirmed={load}
-          onReject={() => act(api.revokeOwnerDevice(d.id))}
-        />
+        <div key={d.id} className="sl-nest-block">
+          <WaitingPhone
+            device={d}
+            onConfirmed={load}
+            onReject={() => act(api.revokeOwnerDevice(d.id))}
+          />
+        </div>
       ))}
-      {actionError && <p className="settings-meta settings-error">{actionError}</p>}
+      {actionError && (
+        <div className="sl-nest-block">
+          <p className="settings-meta settings-error">{actionError}</p>
+        </div>
+      )}
 
-      <section className="settings-card">
-        {armed ? (
-          <div className="devices-armed">
-            {qr ? (
-              <img
-                className="devices-qr"
-                alt="Pairing code"
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`}
+      <SettingsSub title={`Your phones · ${active.length}`} />
+      {active.length === 0 && (
+        <div className="sl-nest-block">
+          <p className="settings-meta">None yet.</p>
+        </div>
+      )}
+      {active.map((d) => (
+        <SettingLine
+          key={d.id}
+          id={`phone:${d.id}`}
+          title={d.label}
+          value={d.last_seen_at ? `seen ${seenText(d.last_seen_at, Date.now())}` : "never seen"}
+        >
+          {renaming?.id === d.id ? (
+            <div className="devices-rename">
+              <input
+                value={renaming.value}
+                maxLength={LABEL_MAX}
+                aria-label="Phone name"
+                onChange={(e) => setRenaming({ id: d.id, value: e.currentTarget.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveRename();
+                  if (e.key === "Escape") setRenaming(null);
+                }}
               />
-            ) : null}
-            <p className="devices-armed-title">
-              {qr
-                ? "Scan it with the new app"
-                : shownOn
-                  ? `The code is on ${tvs.find((t) => t.id === shownOn)?.name ?? "the TV"}`
-                  : "A code is up"}
-            </p>
-            <p className="settings-meta">
-              On your home Wi-Fi.{" "}
-              <span aria-label={`${secondsLeft} seconds left`}>
-                {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")} left
-              </span>
-            </p>
-            <button type="button" className="devices-msg" onClick={stop}>
-              Stop showing it
+              <div className="devices-actions">
+                <button type="button" disabled={!renameValid} onClick={saveRename}>
+                  Save
+                </button>
+                <button type="button" onClick={() => setRenaming(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="settings-meta">
+                <span className="devices-pill">connected</span>{" "}
+                {d.last_seen_at
+                  ? `last seen ${seenText(d.last_seen_at, Date.now())}${
+                      d.last_ingress ? ` · via ${d.last_ingress}` : ""
+                    }`
+                  : "never seen"}
+              </p>
+              <div className="devices-row-actions">
+                <button type="button" onClick={() => setRenaming({ id: d.id, value: d.label })}>
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="btn-destructive"
+                  onClick={() => {
+                    if (revoking === d.id) {
+                      setRevoking(null);
+                      act(api.revokeOwnerDevice(d.id));
+                    } else setRevoking(d.id);
+                  }}
+                  onBlur={() => setRevoking(null)}
+                >
+                  {revoking === d.id ? "Tap to confirm" : "Revoke"}
+                </button>
+              </div>
+            </>
+          )}
+        </SettingLine>
+      ))}
+      {lapsed.map((d) => (
+        <SettingLine
+          key={d.id}
+          id={`phone:${d.id}`}
+          title={d.label}
+          value="not confirmed"
+          hint="Not confirmed in time. Scan again to add it."
+        >
+          <div className="devices-row-actions">
+            <button type="button" onClick={() => act(api.revokeOwnerDevice(d.id))}>
+              Remove
             </button>
           </div>
-        ) : (
-          <>
-            <h2 className="settings-label">Add a phone</h2>
-            {/* First, because the app has to be there before it can scan. */}
-            <AppLink />
-            <AddWatch />
-            <p className="settings-meta">
-              Show a code, then scan it with the JBrain app on your home Wi-Fi.
-            </p>
-            <fieldset className="devices-places" disabled={showing}>
-              <legend className="settings-meta">Show it on</legend>
-              {tvs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={place === t.id}
-                  disabled={!t.castable}
-                  onClick={() => setPicked(t.id)}
-                >
-                  {t.name}
-                  {!t.castable && <span className="settings-meta"> · {t.why || "in use"}</span>}
-                </button>
-              ))}
-              <button type="button" aria-pressed={place === null} onClick={() => setPicked(null)}>
-                This screen
-              </button>
-            </fieldset>
-            <button type="button" className="devices-primary" disabled={showing} onClick={show}>
-              {showing ? "Showing it…" : "Show the code for 5 minutes"}
-            </button>
-          </>
-        )}
-        {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}
-      </section>
-
-      <section className="settings-card">
-        <h2 className="settings-label">Your phones · {active.length}</h2>
-        {active.length === 0 ? (
-          <p className="settings-meta">None yet.</p>
-        ) : (
-          <ul className="devices-list" aria-label="Your phones">
-            {active.map((d) => (
-              <li key={d.id} className="devices-row">
-                {renaming?.id === d.id ? (
-                  <div className="devices-rename">
-                    <input
-                      value={renaming.value}
-                      maxLength={LABEL_MAX}
-                      aria-label="Phone name"
-                      onChange={(e) => setRenaming({ id: d.id, value: e.currentTarget.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") saveRename();
-                        if (e.key === "Escape") setRenaming(null);
-                      }}
-                    />
-                    <div className="devices-actions">
-                      <button type="button" disabled={!renameValid} onClick={saveRename}>
-                        Save
-                      </button>
-                      <button type="button" onClick={() => setRenaming(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="devices-row-main">
-                      <div className="devices-name">
-                        {d.label} <span className="devices-pill">connected</span>
-                      </div>
-                      <p className="settings-meta">
-                        {d.last_seen_at
-                          ? `last seen ${seenText(d.last_seen_at, Date.now())}${
-                              d.last_ingress ? ` · via ${d.last_ingress}` : ""
-                            }`
-                          : "never seen"}
-                      </p>
-                    </div>
-                    <div className="devices-row-actions">
-                      <button
-                        type="button"
-                        onClick={() => setRenaming({ id: d.id, value: d.label })}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-destructive"
-                        onClick={() => {
-                          if (revoking === d.id) {
-                            setRevoking(null);
-                            act(api.revokeOwnerDevice(d.id));
-                          } else setRevoking(d.id);
-                        }}
-                        onBlur={() => setRevoking(null)}
-                      >
-                        {revoking === d.id ? "Tap to confirm" : "Revoke"}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {lapsed.length > 0 && (
-          <ul className="devices-list" aria-label="Not confirmed in time">
-            {lapsed.map((d) => (
-              <li key={d.id} className="devices-row">
-                <div className="devices-row-main">
-                  <div className="devices-name">{d.label}</div>
-                  <p className="settings-meta">Not confirmed in time. Scan again to add it.</p>
-                </div>
-                <div className="devices-row-actions">
-                  <button type="button" onClick={() => act(api.revokeOwnerDevice(d.id))}>
-                    Remove
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {revoked.length > 0 && (
+        </SettingLine>
+      ))}
+      {revoked.length > 0 && (
+        <div className="sl-nest-block">
           <p className="settings-meta devices-revoked">
             Revoked: {revoked.map((d) => d.label).join(", ")}
           </p>
-        )}
-      </section>
-
-      <TestNotification />
-
-      <section className="settings-card">
-        <h2 className="settings-label">Links you share</h2>
-        <div className="devices-field">
-          <input
-            value={urlDraft}
-            placeholder={publicUrl?.env_url || "https://brain.example.com"}
-            aria-label="Public address"
-            inputMode="url"
-            onChange={(e) => setUrlDraft(e.currentTarget.value)}
-          />
-          <button type="button" onClick={saveUrl}>
-            Save
-          </button>
         </div>
-        {urlMsg && (
-          <p className={`settings-meta devices-msg${urlMsg.error ? " settings-error" : ""}`}>
-            {urlMsg.text}
-          </p>
-        )}
-        <p className="settings-meta devices-msg">
-          Share links, chat shares and map shares start with this address, never the phone's private
-          one.
-        </p>
-        {publicUrl && !publicUrl.url && (
-          <p className="settings-meta">
-            {publicUrl.env_url
-              ? `Using ${publicUrl.env_url} from the box's setup.`
-              : "Not set: links use the address you opened this app at."}
-          </p>
-        )}
-      </section>
+      )}
 
-      <section className="settings-card">
-        <h2 className="settings-label">Home network</h2>
-        <div className="devices-field">
-          <input
-            value={subnetDraft}
-            placeholder="192.168.1.0/24"
-            aria-label="Home subnet"
-            onChange={(e) => setSubnetDraft(e.currentTarget.value)}
-          />
-          <button type="button" onClick={saveSubnet}>
-            Save
-          </button>
-        </div>
-        {subnetMsg && (
-          <p className={`settings-meta devices-msg${subnetMsg.error ? " settings-error" : ""}`}>
-            {subnetMsg.text}
-          </p>
-        )}
-        <p className="settings-meta devices-msg">
-          Phones can be added only from this network. You can change it only from home.
-        </p>
-      </section>
-
-      <section className="settings-card">
-        <h2 className="settings-label">Box certificate</h2>
-        <p className="settings-meta">
-          Install it once on a phone and the box's own address (jbrain.local and GrowBot) opens with
-          no warning. On Android, Settings → search "CA certificate" → Install a certificate → CA
-          certificate. On iPhone, Settings → Profile Downloaded → Install, then General → About →
-          Certificate Trust Settings. Newer Android also needs Chrome → Permissions → Nearby devices
-          (or Local network) → Allow, or Chrome says ERR_TOO_MANY_RETRIES.
-        </p>
-        {/* A same-origin link: the api refuses it opened from another site (mail, chat) as
-            cross-site, so this is the dependable way to the file. */}
-        <a className="devices-primary devices-msg" href={CERT_URL} download="jbrain-box-root.crt">
-          Download the box's certificate
-        </a>
-      </section>
+      <SettingsSub title="Add one" />
+      <SettingLine
+        id="addphone"
+        title="Add a phone"
+        value={
+          armed
+            ? `code up · ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`
+            : ""
+        }
+        hint={
+          armed
+            ? undefined
+            : "Install the app first, then show a code and scan it on your home Wi-Fi."
+        }
+      >
+        {addPhone}
+        {armError && <p className="settings-meta settings-error">{armError}</p>}
+      </SettingLine>
+      <AddWatchLine />
     </>
   );
 }

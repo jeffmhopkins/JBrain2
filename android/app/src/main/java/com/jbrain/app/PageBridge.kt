@@ -4,6 +4,7 @@ import com.jbrain.boxlink.HomePath
 import com.jbrain.boxlink.Tunnel
 import com.jbrain.boxlink.OWNER_HOST
 import android.net.Uri
+import com.jbrain.app.notify.Tapped
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
@@ -31,6 +32,15 @@ class PageBridge(
 
         /** The page's picture at [url] was held; [done] hears what to do with it, if anything. */
         fun pictureMenu(url: String, done: (Keep) -> Unit)
+
+        /** The assist sheet's "Open in JBrain": the app proper, on [target]. Only the sheet acts. */
+        fun assistOpen(target: String) = Unit
+
+        /** The assist sheet is done with. */
+        fun assistClose() = Unit
+
+        /** Android's assistant settings, where the switch that shares the screen is. */
+        fun assistSettings() = Unit
     }
 
     /** Where a file being saved goes. */
@@ -104,6 +114,9 @@ class PageBridge(
                     web.evaluateJavascript("window.__jbrainPicture?.(${JSONObject.quote(url)}, \"$to\")", null)
                 }
             }
+            "assist_open" -> assistTarget(o.optString("chat"))?.let(host::assistOpen)
+            "assist_close" -> host.assistClose()
+            "assist_settings" -> host.assistSettings()
             "location" -> trackLocation()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
@@ -126,6 +139,9 @@ class PageBridge(
     companion object {
         private const val NAME = "jbrainApp"
 
+        /** Only a chat, in the tap-target grammar: the page can steer the app nowhere a notification couldn't. */
+        internal fun assistTarget(chat: String) = "chat:$chat".takeIf(Tapped::allowed)
+
         // The WebView has no share sheet of its own, and its downloads would go to a system service
         // that can't reach the box. One file at a time, since the pieces carry no name.
         private val SCRIPT = """
@@ -142,6 +158,12 @@ class PageBridge(
               };
               // GrowBot can't run in a frame here, which gets no camera; the app opens it instead.
               window.__jbrainCreature = (url) => tell({ do: "creature", url: String(url) });
+              // The power button's sheet: on to the chat in the app, or closed. Inert in the app itself.
+              window.__jbrainAssist = {
+                open: (chat) => tell({ do: "assist_open", chat: String(chat) }),
+                close: () => tell({ do: "assist_close" }),
+                settings: () => tell({ do: "assist_settings" }),
+              };
               const answer = () => new Promise((done, stop) => {
                 app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));
               });

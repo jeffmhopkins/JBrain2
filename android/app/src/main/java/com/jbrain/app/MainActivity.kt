@@ -12,7 +12,9 @@ import android.app.PendingIntent
 import android.app.Notification
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.app.KeyguardManager
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,13 +45,18 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.assist.AssistShot
 import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.Tapped
 import kotlin.concurrent.thread
 
 /** The whole app: the camera until this phone is paired, its words until the owner confirms it, and
- * the box's web app from then on. */
-class MainActivity : ComponentActivity(), BoxWebView.Host {
+ * the box's web app from then on. Open for [com.jbrain.app.assist.AssistActivity], the same sign-in
+ * and page showing only the assist sheet. */
+open class MainActivity : ComponentActivity(), BoxWebView.Host {
+    /** The power button's sheet over another app, rather than the app itself. */
+    protected open val assistant = false
+
     private val app get() = application as App
     private val pairing get() = app.pairing
     private val main = Handler(Looper.getMainLooper())
@@ -97,23 +104,31 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime(),
             )
-            if (fullscreen == null) view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // The sheet's scrim reaches up under the status bar, over the app it was opened on.
+            if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bars.bottom)
             else view.setPadding(0, 0, 0, 0)
             WindowInsetsCompat.CONSUMED
         }
-        updater.start()
+        if (!assistant) updater.start()
         screens = Screens(this)
         camera = PreviewView(this)
         scanner = QrScanner(this, camera, ::scanned)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
-        tapped = Tapped.take()
-        open()
+        // A tap waiting for the app is the app's, not the sheet's.
+        if (!assistant) tapped = Tapped.take()
+        shotOf = AssistShot.generation
+        if (assistant) AssistShot.sheets++
+        // Until the page draws the sheet the window is see-through yet takes every touch: a tap
+        // then closes it rather than leave the phone looking frozen while the box answers.
+        if (assistant) root.setOnClickListener { if (box?.web?.parent !== root) finish() }
+        if (assistant && locked()) unlockThen(::open) else open()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (assistant) return
         val target = Tapped.take() ?: return
         val page = box
         if (page != null && page.web.parent === root) page.open(target) else tapped = target
@@ -121,25 +136,39 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun onResume() {
         super.onResume()
-        updater.shown(true)
+        if (!assistant) updater.shown(true)
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
     }
 
     override fun onPause() {
-        updater.shown(false)
+        if (!assistant) updater.shown(false)
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Each hold of the power button starts afresh, on whatever screen is under it then; but not
+        // while Android's own unlock or a file picker is over the sheet.
+        if (assistant && !unlocking && picked == null) finish()
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         scanner.close()
-        updater.stop()
+        if (assistant) {
+            AssistShot.sheets--
+            AssistShot.clear(shotOf)
+            stopWatchingScreen()
+        } else {
+            updater.stop()
+        }
         box?.close()
         super.onDestroy()
     }
 
     private fun open() {
+        if (assistant && !(app.webViewReady() && pairing.confirmed && pairing.certificate != null)) return handOff(null)
         when {
             !app.webViewReady() -> show(
                 screens.message(R.string.webview_title, R.string.webview_body, Screens.Action(R.string.webview_open) {
@@ -302,12 +331,18 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun signIn() {
         main.removeCallbacks(signInAgain)
         lastSignIn = SystemClock.elapsedRealtime()
-        show(screens.message(R.string.opening_title, R.string.opening_body))
+        // The sheet stays see-through until the page draws it.
+        if (!assistant) show(screens.message(R.string.opening_title, R.string.opening_body))
         localNetwork { page().start() }
     }
 
-    private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also { box = it }
+    private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this, assistant).also {
+        if (assistant) it.web.setBackgroundColor(Color.TRANSPARENT)
+        box = it
+    }
 
+    // The sheet's touch guard calls performClick itself; lint can't see that through the lambda.
+    @SuppressLint("ClickableViewAccessibility")
     override fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?) {
         if (homeAddress != null && homeAddress != pairing.homeAddress) {
             pairing.homeAddress = homeAddress
@@ -317,7 +352,21 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
         if (awayUrl != null) pairing.awayUrl = awayUrl
         when (answer) {
-            StartPage.Answer.IN -> {
+            StartPage.Answer.IN -> if (assistant) {
+                val page = page()
+                // Until /assist draws, the see-through page would take every touch with nothing
+                // to show for it: a tap then closes the sheet, as the window's own tap does.
+                page.web.setOnTouchListener { view, e ->
+                    if (sheetDrawn) return@setOnTouchListener false
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        view.performClick()
+                        finish()
+                    }
+                    true
+                }
+                show(page.web)
+                page.web.doOnLayout { if (box === page) page.openAssist() }
+            } else {
                 pairing.confirmed = true
                 notifications().cancel(WORDS_NOTE)
                 // Notifications first: two system prompts at once and one is lost.
@@ -332,6 +381,14 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
                     }
                 }
             }
+            // The app itself says what is wrong, and does something about it.
+            StartPage.Answer.WAITING, StartPage.Answer.REMOVED -> if (assistant) handOff(null) else waitingOrRemoved(answer)
+            StartPage.Answer.LOST -> lost()
+        }
+    }
+
+    private fun waitingOrRemoved(answer: StartPage.Answer) {
+        when (answer) {
             StartPage.Answer.WAITING -> {
                 pairing.confirmed = false
                 NotifyService.stop(this)
@@ -343,15 +400,18 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
                     askAgainSoon()
                 }
             }
-            StartPage.Answer.REMOVED -> {
+            else -> {
                 forget()
                 scan(R.string.removed_title, R.string.removed_body)
             }
-            StartPage.Answer.LOST -> lost()
         }
     }
 
     override fun lost() {
+        if (assistant) {
+            toast(R.string.assist_lost)
+            return finish()
+        }
         // While the words are up they matter more, and the box is asked again on its own.
         if (!pairing.confirmed) {
             askAgainSoon()
@@ -418,6 +478,7 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         val wait = lastSignIn + SIGN_IN_AGAIN_MS - SystemClock.elapsedRealtime()
         main.removeCallbacks(signInAgain)
         if (wait <= 0) return signIn()
+        if (assistant) return handOff(null)
         show(screens.message(R.string.opening_title, R.string.opening_body))
         main.postDelayed(signInAgain, wait)
     }
@@ -429,7 +490,84 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun back() {
         val page = box
         if (fullscreen != null) page?.leaveFullscreen()
-        else if (page != null && page.web.parent === root) page.back()
+        else if (page != null && page.web.parent === root) page.back { if (assistant) finish() }
+        else if (assistant) finish()
+    }
+
+    // --- The assist sheet ---
+
+    private var unlocking = false
+    private var sheetDrawn = false
+
+    override fun drawn(path: String) {
+        if (path == BoxWebView.ASSIST) sheetDrawn = true
+    }
+    private var shotOf = 0L
+
+    // The screen going off during Android's unlock may never call back, which would leave the
+    // sheet allowed over the lock screen.
+    private var screenOff: android.content.BroadcastReceiver? = null
+
+    private fun stopWatchingScreen() {
+        screenOff?.let(::unregisterReceiver)
+        screenOff = null
+    }
+
+    private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /** The sheet never shows the box over the lock screen: Android's own unlock comes first, and
+     * giving up on it closes the sheet. Shown over the lock screen only for as long as that asks. */
+    private fun unlockThen(then: () -> Unit) {
+        unlocking = true
+        setShowWhenLocked(true)
+        screenOff = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) = finish()
+        }.also { registerReceiver(it, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED) }
+        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
+            this,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    unlocking = false
+                    stopWatchingScreen()
+                    setShowWhenLocked(false)
+                    if (!isFinishing) then()
+                }
+
+                override fun onDismissCancelled() = finish()
+                override fun onDismissError() = finish()
+            },
+        )
+    }
+
+    /** The app proper, on [target] if given, in place of the sheet. */
+    private fun handOff(target: String?) {
+        Tapped.hold(target)
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
+        finish()
+    }
+
+    override fun assistOpen(target: String) {
+        if (assistant) handOff(target)
+    }
+
+    override fun assistClose() {
+        if (assistant) finish()
+    }
+
+    override fun assistSettings() {
+        if (!assistant) return
+        val tries = listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        for (action in tries) {
+            try {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return finish()
+            } catch (_: ActivityNotFoundException) {
+                // The next one, then nothing: the sheet's own words still say where it is.
+            }
+        }
     }
 
     override fun openOutside(uri: Uri) {

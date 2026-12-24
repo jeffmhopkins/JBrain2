@@ -1,6 +1,6 @@
 # Jerv's desktop: a real browser Jerv runs and types on, that the owner watches
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** D1🟡 D2🟡 D3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** D1🟡 D2🟡 D3◻️
 
 The owner asked (2026-12-19) to give Jerv "a coder style desktop browser he can run and type
 on". The case behind it: sites behind a login, such as x.com, which neither `web_fetch` nor
@@ -68,7 +68,7 @@ screenshot while the owner watches.
   Desktop pane over the chat, and hands the owner control the moment the viewer connects
   (`DesktopPane` `startInControl`). A stopped, starting or missing desktop says so instead.
   Not offered on a shared chat.
-- ◻️ Settings → Connections → Jerv's desktop: pick the session (or "Make one": a desktop
+- ◻️ Server settings → Connections → Jerv's desktop: pick the session (or "Make one": a desktop
   session in Web mode with no repo), and a Watch link to the session's Desktop tab.
 
 ### D3 — a lighter sandbox ◻️

@@ -27,7 +27,7 @@ HELD BY THE OWNER-DEVICE GUARD. Like the phone app's own routes (`api/location_a
 answers only on the owner site, where `OwnerDeviceGuard` matched the request's client
 certificate to an enrolled, confirmed, unrevoked device and left it in the scope; no session is
 involved. The guard holds the check for as long as the stream runs, so revoking the watch in
-Settings -> Devices ends its stream at once. Each turn then runs as the owner, through the PWA's
+Device settings ends its stream at once. Each turn then runs as the owner, through the PWA's
 own `/chat` (the desk panel's way in, `panel_agent.chat_turn`), as jerv light: its own router
 task (`agent.voice_turn`), voice role and level (`VOICE_TURN_EFFORT`), chosen in `chat` by the
 persona. The owner's words are the message, so the hand-off records them as his

@@ -2015,7 +2015,7 @@ export interface TavilyTestResult {
   detail: string;
 }
 
-/** A LAN camera as Settings → Cameras shows it (GET /api/settings/cameras). Its password is
+/** A LAN camera as Device settings → Cameras shows it (GET /api/settings/cameras). Its password is
  * stored server-side and NEVER returned — only whether one is set. */
 export interface CameraSetting {
   id: string;
@@ -2702,7 +2702,7 @@ export interface DebugTokenMint {
   payload: string;
 }
 
-// ----- Owner phones (Settings → Devices) -----
+// ----- Owner phones (Device settings → Phones & watch) -----
 
 /** One owner phone. A new one is pending (`confirmed: false`) until the owner checks `words`
  *  against the phone and confirms it; until then it cannot reach the box. */
@@ -8680,7 +8680,7 @@ export const api = {
   // Which radio does what (docs/mocks/sdr-dongles/a-named-roles.html). Keyed by serial
   // because everything else about a dongle moves — one of this box's went from
   // /dev/bus/usb/001/005 to 001/011 across a single re-plug.
-  // Settings → Connections → JControl (api/jcontrol.py): pairing the box with the owner's
+  // JControl (api/jcontrol.py; Device settings → PCs, Server settings → Connections): pairing the box with the owner's
   // PCs. Looking at a screen is Jerv's tool alone; nothing here does.
   async getJControl(): Promise<JControlState> {
     const response = await request("/api/jcontrol");

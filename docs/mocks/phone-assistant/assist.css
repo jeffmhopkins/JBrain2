@@ -1,0 +1,89 @@
+/* Mock chrome shared by the three power-button assistant mocks. Tokens come from tokens.css
+   (the app's, verbatim); read at Text size 100% so they can be judged on the phone itself. */
+:root { --font-scale: 1; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050506; color: #e6e7e9; padding: 24px 20px 40px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.dir { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+.dirsub { color: #9a9da3; font-size: 15px; line-height: 1.5; margin: 0 0 22px; max-width: 1300px; }
+.frames { display: flex; flex-wrap: wrap; gap: 28px 24px; align-items: flex-start; }
+.cap { font-size: 14px; color: #9a9da3; margin: 0 0 8px; width: 412px; line-height: 1.4; min-height: 40px; }
+.cap b { color: #e6e7e9; font-weight: 600; }
+
+/* The phone: a Pixel 10 Pro viewport, 412 x 915 CSS px. */
+.phone { width: 412px; height: 915px; background: var(--bg); color: var(--text); border: 1px solid #33363c; border-radius: 36px; overflow: hidden; position: relative; font-size: var(--fs-body); line-height: 1.4; }
+.sbar { position: absolute; top: 0; left: 0; right: 0; height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font-size: 14px; font-weight: 500; z-index: 5; }
+.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ibtn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--text-2); border: 0; background: none; flex: none; }
+.row { display: flex; align-items: center; gap: 10px; }
+.grow { flex: 1; min-width: 0; }
+.dim { color: var(--text-2); } .dim3 { color: var(--text-3); }
+.sm { font-size: var(--fs-secondary); } .xs { font-size: var(--fs-micro); }
+.lab { font-size: var(--fs-micro); letter-spacing: .08em; text-transform: uppercase; font-weight: 600; color: var(--text-3); }
+.chip { display: inline-flex; align-items: center; gap: 5px; border-radius: var(--r-pill); padding: 4px 10px; font-size: var(--fs-micro); font-weight: 500; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.chip.steel { background: var(--steel-tint); color: var(--steel-text); }
+.chip .ic { width: 14px; height: 14px; }
+
+/* The other app underneath: a plain mail app, its own look, not JBrain's. */
+.mail { position: absolute; inset: 0; background: #fbfbfd; color: #1f1f23; padding: 44px 0 0; font-size: 15px; }
+.mail .mh { display: flex; align-items: center; gap: 14px; padding: 6px 16px 10px; color: #444; }
+.mail .subj { font-size: 21px; font-weight: 500; padding: 4px 20px 12px; line-height: 1.3; }
+.mail .from { display: flex; gap: 12px; align-items: center; padding: 0 20px 16px; }
+.mail .av { width: 38px; height: 38px; border-radius: 50%; background: #5b7db8; color: #fff; display: grid; place-items: center; font-weight: 600; }
+.mail .txt { padding: 0 20px; line-height: 1.55; color: #333; }
+.mail .txt p { margin: 0 0 12px; }
+.poster { margin: 4px 20px 16px; border-radius: 12px; background: #1d3557; color: #f1faee; padding: 22px 18px; text-align: center; }
+.poster .t { font-size: 26px; font-weight: 800; letter-spacing: .04em; }
+.poster .d { font-size: 17px; margin-top: 6px; color: #a8dadc; font-weight: 600; }
+.poster .p { font-size: 13px; margin-top: 8px; opacity: .8; }
+.mail .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; border-top: 1px solid #e5e5ea; display: flex; justify-content: space-around; align-items: center; color: #555; background: #fbfbfd; }
+
+/* A small copy of a screen, used as the screenshot thumbnail. */
+.shot { position: relative; overflow: hidden; border-radius: 10px; border: 1px solid var(--border); background: #fbfbfd; flex: none; }
+.shot > .mail { width: 412px; height: 915px; transform-origin: 0 0; inset: auto; top: 0; left: 0; }
+.crop > .mail { /* the cropped poster region */ }
+
+.scrimdim { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+.handle { width: 36px; height: 4px; border-radius: 2px; background: var(--text-3); margin: 8px auto 4px; }
+
+/* The composer, as the app draws it. */
+.comp { background: var(--surface-composer); border: 1px solid var(--border); border-radius: 22px; padding: 10px 10px 8px 14px; }
+.comp.listen { border-color: var(--steel); box-shadow: 0 0 0 3px var(--steel-tint); }
+.comp .ph { color: var(--text-3); }
+.comp .said { color: var(--text); }
+.comp .tools { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.lstrip { display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--steel-text); margin-bottom: 6px; }
+.meter { display: flex; gap: 2px; align-items: center; height: 14px; }
+.meter i { width: 3px; border-radius: 2px; background: var(--steel); display: block; }
+.mic { width: 44px; height: 44px; border-radius: 50%; background: var(--steel); color: var(--bg); display: grid; place-items: center; border: 0; }
+.send { width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; border: 0; }
+
+/* Chat turns. */
+.you { align-self: flex-end; max-width: 82%; background: var(--surface-2); border-radius: 18px 18px 6px 18px; padding: 10px 14px; }
+.jerv { max-width: 100%; line-height: 1.5; }
+.who { font-size: var(--fs-micro); color: var(--text-3); margin-bottom: 4px; font-weight: 600; letter-spacing: .04em; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
+.rem { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin-top: 10px; }
+.rem .ico { width: 36px; height: 36px; border-radius: 10px; background: var(--steel-tint); color: var(--steel-text); display: grid; place-items: center; flex: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--fs-secondary); font-weight: 500; }
+.btn.pri { background: var(--steel); color: var(--bg); border-color: var(--steel); }
+
+/* The marker ring drawn on a screenshot. */
+.ring { position: absolute; border: 3px solid var(--steel); border-radius: 50%; box-shadow: 0 0 0 4px rgba(127,167,201,.25); }
+.cropbox { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 2000px rgba(0,0,0,.55); }
+.cropbox i { position: absolute; width: 18px; height: 18px; border: 4px solid #fff; }
+.cropbox i:nth-child(1) { left: -4px; top: -4px; border-right: 0; border-bottom: 0; }
+.cropbox i:nth-child(2) { right: -4px; top: -4px; border-left: 0; border-bottom: 0; }
+.cropbox i:nth-child(3) { left: -4px; bottom: -4px; border-right: 0; border-top: 0; }
+.cropbox i:nth-child(4) { right: -4px; bottom: -4px; border-left: 0; border-top: 0; }
+.seg { display: inline-flex; background: rgba(23,24,27,.92); border: 1px solid #26282c; border-radius: var(--r-pill); padding: 3px; gap: 2px; }
+.seg span { min-height: 38px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--r-pill); color: #9a9da3; font-size: 13px; font-weight: 500; }
+.seg span.on { background: var(--steel-tint); color: var(--steel); }
+.seg .ic { width: 16px; height: 16px; }
+
+/* JBrain's own chat screen. */
+.app { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: 36px; }
+.app .top { height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 8px; flex: none; }
+.app .top .ttl { flex: 1; font-size: var(--fs-title); font-weight: 500; }
+.app .msgs { flex: 1; overflow: hidden; padding: 8px 16px; display: flex; flex-direction: column; gap: 14px; }
+.app .foot { padding: 8px 12px 18px; flex: none; }
+.from-screen { display: flex; gap: 10px; align-items: center; padding: 8px; }

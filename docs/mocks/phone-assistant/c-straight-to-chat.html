@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>C · Straight into a JBrain chat</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="assist.css">
+<style>
+.prev { position: relative; display: flex; gap: 12px; padding: 10px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+.prev .acts { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.prev .acts .btn { min-height: 40px; justify-content: flex-start; }
+.prev .x { position: absolute; top: 6px; right: 6px; }
+.backpill { align-self: center; }
+.empty { flex: 1; display: grid; place-items: center; color: var(--text-3); text-align: center; }
+</style></head><body>
+<p class="dir">C · Straight into a JBrain chat</p>
+<p class="dirsub">No overlay at all. Holding the power button opens the JBrain app itself on a new chat, the same chat screen you already use, with the snapshot waiting in the composer and the mic on. Circle and Crop sit right next to the snapshot. It is the simplest to build and there is nothing new to learn, but you leave the app you were in. A <i>Back to Mail</i> pill (or the back gesture) returns you to it. Locked, it opens a small locked panel like A’s.</p>
+<div class="frames"></div>
+<script src="assist.js"></script>
+<script>
+const head = (t) => `<div class="top"><span class="ibtn">${P.icon('back')}</span><span class="ttl">${t}</span><span class="ibtn">${P.icon('menu')}</span></div>`;
+P.boot([
+  { cap: '<b>1 · Hold power: JBrain opens on a new chat.</b> The snapshot is in the composer, ready to mark up.', html: P.sbar() + `<div class="app">${head('New chat')}
+      <div class="msgs"><span class="chip backpill">${P.icon('back')}Back to Mail</span><div class="empty">Ask about your screen,<br>or anything else.</div></div>
+      <div class="foot"><div class="comp listen">
+        <div class="prev">${P.shot(84)}<div class="acts grow"><span class="lab">Your screen · Mail</span><button class="btn">${P.icon('circle')}Circle</button><button class="btn">${P.icon('crop')}Crop</button></div><span class="ibtn x">${P.icon('x')}</span></div>
+        <div class="lstrip">${P.meter()}<span>Listening</span><span class="dim3">· say “send”</span></div>
+        <div class="said">Remind me about this</div>
+        <div class="tools"><span class="ibtn">${P.icon('plus')}</span><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div></div></div></div>` },
+  { cap: '<b>2 · Circle opens the picture full screen.</b> The same mark-up screen as A, then back to the chat.', html: `<div style="position:absolute;inset:0;background:#000">${P.sbar()}
+      <div style="position:absolute;left:0;right:0;top:40px;display:flex;justify-content:space-between;padding:0 10px;color:#e6e7e9;align-items:center"><span class="ibtn" style="color:#e6e7e9">${P.icon('x')}</span><span style="font-weight:500">Mark up</span><span class="ibtn" style="color:#e6e7e9">${P.icon('undo')}</span></div>
+      <div style="position:absolute;left:56px;top:100px">${P.shot(300, { ring: true })}</div>
+      <div style="position:absolute;left:0;right:0;bottom:22px;display:flex;flex-direction:column;align-items:center;gap:12px"><div class="seg"><span class="on">${P.icon('circle')}Circle</span><span>${P.icon('crop')}Crop</span><span>${P.icon('pen')}Draw</span></div><button class="btn pri" style="min-width:160px">Done</button></div></div>` },
+  { cap: '<b>3 · Sent. A normal chat from the first word.</b> Back to Mail is still there until you leave.', html: P.sbar() + `<div class="app">${head('Winter concert')}
+      <div class="msgs"><span class="chip backpill">${P.icon('back')}Back to Mail</span>
+        <div class="you" style="padding:6px;display:flex;flex-direction:column;gap:8px">${P.shot(250, { crop: true })}<span style="padding:0 8px 4px">Remind me about this</span></div>
+        <div class="jerv"><div class="who">JERV</div>Quorra’s winter concert is <b>Thu Jan 8 at 6:30</b> in the school gym. She needs to be there by 6:00 in a white top and black bottoms. I set a reminder for the night before.
+          <div class="card rem"><span class="ico">${P.icon('bell')}</span><div class="grow"><div style="font-weight:500">Wed Jan 7 · 7:00 PM</div><div class="dim sm">White top, black pants · arrive 6:00 · cash for cocoa</div></div></div></div>
+      </div>
+      <div class="foot"><div class="comp"><div class="ph">Message jerv</div><div class="tools"><span class="ibtn">${P.icon('plus')}</span><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div></div></div></div>` },
+]);
+</script></body></html>

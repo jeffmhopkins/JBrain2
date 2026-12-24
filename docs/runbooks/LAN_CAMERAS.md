@@ -1,6 +1,6 @@
 # LAN cameras — letting jerv look through the house's pan/tilt cameras
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 
 jerv can take a still from, and turn, a pan/tilt camera on the house network: a Wyze Cam Pan
 v3 flashed with Thingino, which talks to nothing outside the house. Plan:
@@ -10,7 +10,7 @@ v3 flashed with Thingino, which talks to nothing outside the house. Plan:
 
 1. Flash the camera with Thingino and join it to the house Wi-Fi (the camera's own setup).
    Give it a fixed address in the router, so it keeps the same IP.
-2. In the PWA, open **Settings → Devices → Cameras** and tap **Add a camera**.
+2. In the PWA, open **Device settings → Cameras** and open **Add a camera**.
 3. Fill in a **name** jerv will call it by ("Porch"), its **address** (the IP, like
    `192.168.1.40`; a hostname is refused), and the **user** and **password** of its web page.
 4. Tap **Test**. A still and *Got a still and the position* means it works; otherwise the

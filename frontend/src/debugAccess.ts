@@ -1,4 +1,5 @@
-// Plain-words times for Settings → Access's debug tokens (DESIGN.md "Settings → Access").
+// Plain-words times for Server settings → Access's debug tokens (DESIGN.md "Server settings
+// and Device settings").
 // A full locale timestamp with seconds on every row was the page's loudest noise; the
 // owner reads these to decide what to revoke, so "expires in 19h · used 41 min ago" is
 // all a row needs.

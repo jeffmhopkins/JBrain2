@@ -1,7 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CameraSetting } from "../api/client";
-import { CameraSettings } from "./CameraSettings";
+import { CameraLines, camerasSummary, useCameras } from "./CameraSettings";
+
+function Cameras() {
+  const c = useCameras();
+  return (
+    <>
+      <p>{camerasSummary(c.cameras)}</p>
+      <CameraLines c={c} />
+    </>
+  );
+}
+
+const line = (name: RegExp) => screen.getByRole("button", { name });
 
 // What has to hold: the list never shows a password, an edit that leaves the password blank
 // sends none (so the box keeps it), a 422 from the box is shown in its words, Remove takes two
@@ -77,21 +89,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("CameraSettings", () => {
+describe("Device settings → Cameras", () => {
   it("lists the saved cameras without a password", async () => {
     fakeBox();
-    render(<CameraSettings />);
-    const row = await screen.findByLabelText("Porch");
-    expect(within(row).getByText(/192\.168\.1\.40/)).toBeInTheDocument();
+    render(<Cameras />);
+    const row = await screen.findByRole("button", { name: /^Porch/ });
+    expect(row).toHaveTextContent("192.168.1.40");
     expect(screen.getByText("1 set up")).toBeInTheDocument();
     expect(screen.queryByText(/no password/)).toBeNull();
+    // The password field opens with the line, and is never filled in.
+    fireEvent.click(row);
+    expect(screen.getByLabelText("Password")).toHaveValue("");
   });
 
   it("says none are set up and adds one with its password", async () => {
     const { calls } = fakeBox({ cameras: [] });
-    render(<CameraSettings />);
+    render(<Cameras />);
     expect(await screen.findByText("None")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add a camera" }));
+    fireEvent.click(line(/^Add a camera/));
     const save = screen.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Garage " } });
@@ -105,15 +120,15 @@ describe("CameraSettings", () => {
         body: { cameras: [{ name: "Garage", host: "10.0.0.9", user: "root", password: "pw" }] },
       }),
     );
-    expect(await screen.findByLabelText("Garage")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(await screen.findByRole("button", { name: /^Garage/ })).toBeInTheDocument();
+    // The Add form starts over blank for the next one.
+    expect(screen.getByLabelText("Name")).toHaveValue("");
   });
 
   it("an edit with a blank password sends none, so the saved one is kept", async () => {
     const { calls } = fakeBox();
-    render(<CameraSettings />);
-    const row = await screen.findByLabelText("Porch");
-    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    render(<Cameras />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Porch/ }));
     expect(screen.getByLabelText("Password")).toHaveAttribute("placeholder", "•••••• (saved)");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Front porch" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -130,8 +145,9 @@ describe("CameraSettings", () => {
 
   it("shows the box's words when a save is refused", async () => {
     fakeBox({ cameras: [], putStatus: 422 });
-    render(<CameraSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add a camera" }));
+    render(<Cameras />);
+    await screen.findByText("None");
+    fireEvent.click(line(/^Add a camera/));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Out" } });
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "8.8.8.8" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -140,20 +156,20 @@ describe("CameraSettings", () => {
 
   it("says a save failed for any other reason", async () => {
     fakeBox({ putStatus: 500 });
-    render(<CameraSettings />);
-    const row = await screen.findByLabelText("Porch");
-    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-    fireEvent.click(within(row).getByRole("button", { name: "Remove Porch?" }));
+    render(<Cameras />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Porch/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Porch?" }));
     expect(await screen.findByText("Could not save.")).toBeInTheDocument();
   });
 
   it("removes a camera on the second tap", async () => {
     const { calls } = fakeBox();
-    render(<CameraSettings />);
-    const row = await screen.findByLabelText("Porch");
-    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    render(<Cameras />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Porch/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
-    fireEvent.click(within(row).getByRole("button", { name: "Remove Porch?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Porch?" }));
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: "PUT",
@@ -166,9 +182,8 @@ describe("CameraSettings", () => {
 
   it("Test shows what the camera sees", async () => {
     const { calls } = fakeBox();
-    render(<CameraSettings />);
-    const row = await screen.findByLabelText("Porch");
-    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    render(<Cameras />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Porch/ }));
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     const still = await screen.findByRole("img", { name: "What the camera sees" });
     expect(still).toHaveAttribute("src", "data:image/jpeg;base64,AAAA");
@@ -190,14 +205,16 @@ describe("CameraSettings", () => {
         tilt_pct: null,
       },
     });
-    render(<CameraSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add a camera" }));
+    render(<Cameras />);
+    await screen.findByText("1 set up");
+    fireEvent.click(line(/^Add a camera/));
     fireEvent.change(screen.getByLabelText("Address"), { target: { value: "192.168.1.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     const error = await screen.findByText(/refused the user name or password/);
     expect(error).toHaveClass("settings-error");
     expect(screen.queryByRole("img")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Add a camera" })).toBeInTheDocument();
+    // Folding the line away is how an add is abandoned.
+    fireEvent.click(line(/^Add a camera/));
+    expect(screen.queryByLabelText("Address")).toBeNull();
   });
 });

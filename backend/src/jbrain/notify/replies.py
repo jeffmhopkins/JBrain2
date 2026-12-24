@@ -198,7 +198,7 @@ class ReplyNotifier:
         self._notify = notify
         self._owner_id = owner_id
         self._retry_s = retry_s
-        # The owner's switch (Settings → Devices). A turn waiting on him still goes to Needs you
+        # The owner's switch (Device settings). A turn waiting on him still goes to Needs you
         # with it off: that is a question, not news of an answer.
         self._enabled = enabled
         # The newest answer already notified, per chat, so a second "ended" for the same

@@ -230,7 +230,7 @@ async def test_the_model_can_never_pair_or_forget(
 ) -> None:
     # A pair the model could start is one a web page or window title could talk it into.
     out = await _handler(secrets)({"action": action, "pc": "Evil PC"}, _ctx())
-    assert "Only the owner" in out and "Settings" in out
+    assert "Only the owner" in out and "Device settings → PCs" in out
     assert not fake.seen
 
 
@@ -266,6 +266,8 @@ async def test_nothing_is_asked_of_a_pc_before_it_is_paired(
     handler = _handler(secrets)
     out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
     assert "isn't paired with any PC" in out
+    # The pairing half lives in Device settings; Server settings keeps only the access line.
+    assert "Device settings → PCs" in out
     fake.pcs = [_paired(pairing="waiting")]
     out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
     assert "isn't paired yet" in out
@@ -527,7 +529,7 @@ async def test_a_body_past_the_cap_is_refused(
     assert "more than a screenshot" in out
 
 
-# ---- Settings → Connections → JControl (api/jcontrol.py) ----
+# ---- Server settings → Connections → JControl (api/jcontrol.py) ----
 
 
 def _request(secrets: FsInternalSecrets) -> Any:
@@ -663,7 +665,7 @@ async def test_off_refuses_every_action_without_asking_the_sidecar(
     handler = _handler(secrets, enabled=off)
     for action in ("status", "find", "pair", "look"):
         out = await handler({"action": action, "pc": "Desk PC", "tool": "screenshot"}, _ctx())
-        assert "turned off for Jerv in Settings" in out
+        assert "turned off for Jerv in Server settings → Connections" in out
     assert fake.seen == []
 
 
@@ -878,6 +880,7 @@ async def test_read_only_refuses_every_act(
         {"action": "act", "tool": "mouse_click", "shot": shot, "x": 500, "y": 500}, _ctx()
     )
     assert "read-only" in out and len(fake.calls()) == before
+    assert "Server settings → Connections → JControl" in out
 
 
 async def test_an_act_needs_a_screenshot_it_has_seen(

@@ -84,6 +84,9 @@ class SessionCreate(BaseModel):
     # Whether later chats may search this one. Only a jerv chat within `general` can be
     # (`search_eligible`); for any other it is stored off.
     searchable: bool = True
+    # Started from the phone's power-button sheet (docs/plans/PHONE_ASSISTANT_PLAN.md): the
+    # Chats list marks it with a pill.
+    from_assistant: bool = False
 
 
 class SessionOut(BaseModel):
@@ -146,6 +149,7 @@ class SessionOut(BaseModel):
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
+    from_assistant: bool = False
 
 
 def retention_due_at(info: AgentSessionInfo) -> datetime | None:
@@ -188,6 +192,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
         origin=info.origin,
+        from_assistant=info.from_assistant,
     )
 
 
@@ -209,6 +214,7 @@ async def create_session(
         # The panel's Recent list (`api.panel_convo`) shows the chats started here.
         origin="pwa",
         searchable=body.searchable,
+        from_assistant=body.from_assistant,
     )
     # The owner's default for new chats, set in Settings; 90 days then archive unless he chose.
     store = getattr(request.app.state, "settings_store", None)

@@ -540,7 +540,7 @@ class TestTheAllLinksList:
 
 
 def test_the_owners_public_url_names_the_link(blobs: FsBlobStore, table: _Table) -> None:
-    # Set in Settings → Devices (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
+    # Set in Server settings → Network (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
     app = _app(blobs, public_base_url="https://old.example.com")
     app.state.settings_store = FakeSettingsStore(
         values={"public_base_url": "https://brain.example.net"}

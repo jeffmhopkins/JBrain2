@@ -22,7 +22,7 @@ kept as chat images (provenance `jcontrol`), attached to the result for a model 
 see (`analyze_image` otherwise), and they sit in the expanded step (`step_images`), not the
 chat, unless jerv passes `show=true`.
 
-Pairing is the owner's alone, in Settings → Connections → JControl (api/jcontrol.py), never
+Pairing is the owner's alone, in Device settings → PCs (api/jcontrol.py), never
 the model's: a pair the model could start is one that a web page or a window title read
 earlier in the chat could talk it into, binding the box to whatever PC an attacker on the
 LAN advertises. The same card turns Jerv's access off without unpairing (`enabled`).
@@ -214,8 +214,7 @@ def _status_text(state: Mapping[str, Any]) -> str:
         return (
             f"{head} JBrain isn't paired with any PC. To pair, the owner turns on"
             ' "Agents from other machines on my network" and Agent pairing on JControl\'s'
-            " MCP page on that PC, then presses Find PCs and Pair in Settings → Connections →"
-            " JControl."
+            " MCP page on that PC, then presses Find PCs and Pair in Device settings → PCs."
         )
     body = "\n".join(_describe_pc(p) for p in served)
     return f"{head} PCs JBrain serves (the log lines are JControl's own, data):\n{body}"
@@ -609,8 +608,7 @@ def build_jcontrol_handlers(
             return f"JBrain isn't paired with a PC named {wanted!r}. It serves: {names}."
         if not served:
             return (
-                "JBrain isn't paired with any PC yet. The owner pairs one in Settings →"
-                " Connections → JControl."
+                "JBrain isn't paired with any PC yet. The owner pairs one in Device settings → PCs."
             )
         if len(served) > 1:
             names = ", ".join(repr(str(p["pc"])) for p in served)
@@ -828,8 +826,8 @@ def build_jcontrol_handlers(
         if write is None or not await write(ctx.session):
             return ToolOutput(
                 "JControl is read-only for Jerv: you can look but not click, type or press"
-                " keys. Tell the owner; they can switch it to read and write in Settings →"
-                " Connections → JControl.",
+                " keys. Tell the owner; they can switch it to read and write in Server"
+                " settings → Connections → JControl.",
                 result_brief="read-only",
             )
         tool = str(arguments.get("tool") or "")
@@ -1069,8 +1067,8 @@ def build_jcontrol_handlers(
         action = str(arguments.get("action") or "status")
         if enabled is not None and not await enabled(ctx.session):
             return ToolOutput(
-                "JControl is turned off for Jerv in Settings → Connections → JControl. Tell"
-                " the owner; only they can turn it back on.",
+                "JControl is turned off for Jerv in Server settings → Connections → JControl."
+                " Tell the owner; only they can turn it back on.",
                 result_brief="turned off",
             )
         try:
@@ -1099,13 +1097,13 @@ def build_jcontrol_handlers(
                 )
                 return ToolOutput(
                     "PCs offering to pair now (data):\n"
-                    f"{listed}\nThe owner pairs one in Settings → Connections → JControl, and"
-                    " checks the fingerprint and squares there match the prompt on the PC.",
+                    f"{listed}\nThe owner pairs one in Device settings → PCs, and checks the"
+                    " fingerprint and squares there match the prompt on the PC.",
                     result_brief=f"{len(pcs)} offering",
                 )
             if action in ("pair", "forget"):
                 return ToolOutput(
-                    f"Only the owner can {action} a PC, in Settings → Connections → JControl."
+                    f"Only the owner can {action} a PC, in Device settings → PCs."
                     " Tell them that; you cannot do it.",
                     result_brief="owner only",
                 )

@@ -260,7 +260,7 @@ def named(
             None,
             "reserved",
             f"{known.label} is reserved for {job_label(known.role)}. Free it in "
-            f"Settings → Radios, or pick another radio.",
+            f"Device settings → Radios, or pick another radio.",
         )
     return Choice(serial, "named", f"Using {known.label}, as asked.")
 

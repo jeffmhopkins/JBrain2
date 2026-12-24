@@ -3,7 +3,7 @@
 // Binding spec: docs/mocks/sdr-launcher/shapes.html **shape A**, chosen 2026-09-04 —
 // the RADIO is the object. A roster of cards; tapping one opens its control layer,
 // where its job is chosen. Naming a radio and saying what it is plugged into stays in
-// Settings → Radios; this screen is what each one is *doing*.
+// Device settings → Radios; this screen is what each one is *doing*.
 //
 // **This supersedes round 3's APRS-switch placement** (docs/mocks/aprs/c-single-dongle),
 // which put the switch in the APRS tab and rejected a radio-wide job selector. That was
@@ -123,8 +123,8 @@ export function SdrRadiosTab({
         ))
       )}
       <p className="radio-hint">
-        Naming a radio and saying what it is plugged into lives in Settings → Radios. This screen is
-        what each one is <b>doing right now</b>.
+        Naming a radio and saying what it is plugged into lives in Device settings → Radios. This
+        screen is what each one is <b>doing right now</b>.
       </p>
     </>
   );

@@ -42,7 +42,7 @@ Dual theme, dark-first. Implementation:
 
 - All colors are CSS custom properties on `:root`, overridden by
   `[data-theme="light"]`. Components reference tokens only.
-- Default follows `prefers-color-scheme`; a Settings option overrides it
+- Default follows `prefers-color-scheme`; Device settings → This phone → Theme overrides it
   (`system | dark | dark-bright | light`), persisted locally and (later) as a
   user setting.
 - `dark-bright` ("Dark+") is a dark variant that inherits every dark neutral
@@ -51,7 +51,7 @@ Dual theme, dark-first. Implementation:
   viewer has no saved theme; it is not persisted, and a saved pick still wins.
 - The PWA `theme-color` meta updates with the active theme.
 - **Text size**: every type token is `calc(px × var(--font-scale))`; a
-  Settings "Text size" control (65 / 75 / 90 / 100%) sets the scale,
+  Device settings "Text size" control (65 / 75 / 90 / 100%) sets the scale,
   persisted locally. **Default is 75%** of the drawn px values (settled in
   Phase 1 polish — the doc's sizes read large on real devices).
 - **The setting scales the interface, not only its type.** A size token gets
@@ -229,7 +229,7 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
   bubble carried a raw `15px` while turn 0 took `--fs-secondary`, so the
   agent's restatement rendered 43% larger than the owner's own words — the
   inverse of "notes are the sole sources of truth". A size token, not a raw
-  px, is also the only way the chat answers Settings → Text size.
+  px, is also the only way the chat answers Device settings → This phone → Text size.
 - Weights: 400 body, 500 titles/buttons, 700 wordmark only.
 - Section headers (e.g. KNOWLEDGE, AUTHORING): 12px, uppercase, letter-spacing
   0.08em, `--text-3`.
@@ -1175,7 +1175,7 @@ tab rather than one long scroll of buttons (A) and for not leaning on a
 2026-10-10 against the clickable mock `docs/mocks/ops-launcher/ops-launcher.html`; it
 replaces the 2026-era stack of collapsible cards, mock
 `docs/mocks/ops-redesign/ops-redesign-b3-system-open.html`, which had grown past a phone's
-worth of scrolling). The same pattern as the Settings grid:
+worth of scrolling). The pattern the old Settings grid used:
 
 - **Always open, in this order**: the **vitals** card (CPU, GPU, disk, power, memory —
   current value plus meter; memory, the one that matters most, always spans the last row, and
@@ -1199,7 +1199,7 @@ worth of scrolling). The same pattern as the Settings grid:
   Each tile carries a one-line state; a tile that needs a look gets an amber or rose dot and
   colors its line. A tile's accessible name is *"Title: state"*, plus the longer line where
   the tile has room for one word (Minecraft's who's-on).
-- **A tile pushes its page** (`components/PageLayer.tsx`, shared with Settings): its own back
+- **A tile pushes its page** (`components/PageLayer.tsx`, once shared with the old Settings grid): its own back
   bar, climbed by back or the platform back gesture.
 - **Services** are grouped by what they are **for** — Core (the app and the way in: api,
   worker, supervisor, db, proxy, cloudflared), Models, Assistant tools, Devices, Apps,
@@ -1317,7 +1317,7 @@ hidden tray** and **no swipe-right gesture**. Hide/unhide are dedicated
 endpoints (`POST /notes/{id}/hide|unhide`), never a PATCH, so visibility
 toggles never re-ingest. Tapping a bubble opens the note sheet.
 
-**Capture location** (settled in the Phase 2 review): a Settings toggle,
+**Capture location** (settled in the Phase 2 review): a Device settings → This phone toggle (*Tag notes with where you are*),
 **on by default** (browser permission prompt on first launch; denial just
 means location-less notes). While on, the app keeps a warm geolocation fix
 and attaches lat/lng/accuracy to a note at send **only if the fix is under
@@ -1325,7 +1325,7 @@ and attaches lat/lng/accuracy to a note at send **only if the fix is under
 Note-location is owner-eyes metadata: Phase 7 scoped tokens never receive
 location fields, regardless of the note's domain.
 
-**Image analysis** (Settings): a segmented control, **ocr only | full
+**Image analysis** (Server settings → Assistant → *Reading pictures*): a `PickOne`, **Text only | Full
 analysis**, default **full**. Full = verbatim transcription plus a salient
 description (objects, people, context, relationships visible — the text the
 fact pipeline mines); ocr only skips the description call. This is the
@@ -2099,7 +2099,7 @@ local append with an amber "pending sync" chip until the outbox clears.
   third state): every new turn then speaks itself *as it streams in*, fed
   sentence-by-sentence so it starts talking without waiting for the whole answer;
   long-press again to disarm. Auto-play is a device-local, persisted preference. The
-  **engine** is chosen in **Settings → Read-aloud voice** (`brain_read_aloud_engine`):
+  **engine** is chosen in **Server settings → Voice & wall display** (`brain_read_aloud_engine`):
   **Kokoro** renders each sentence on the box in the chosen voice (`brain_answer_voice`,
   streamed back over the api's `/api/brain/tts` proxy and played back-to-back) and
   falls back to the device's native voice when the box is unreachable, has no Kokoro weights,
@@ -2120,34 +2120,74 @@ local append with an amber "pending sync" chip until the outbox clears.
 ## Hold-to-dictate (owner 2026-12-19 — binding mock: `docs/mocks/hold-to-dictate/mock.html`)
 
 The one omnibox can be spoken into. *"If I hold down the send button, listen and transcribe
-turns on … 3s blank audio, 'send', 3s blank audio submitted my turn."*
+turns on."* The mock predates the 2026-12-24 change below: where its spoken commands, command
+hint and mic-in-the-send-slot disagree with this section, this section wins.
 
 - **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
   steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go. Send therefore stays live on an empty box wherever the browser can record
+  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
+  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold starts dictating the next turn.
+  a tap still stops, a hold turns dictating on or off.
 - **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box), and the
-  commands in `--text-3` micro. The send slot becomes a filled steel mic: a tap ends listening
-  and keeps the text. With a turn streaming too, Stop sits to its left.
+  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
+  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
+  in the original spot"*), so a tap still sends and listening carries on (the send waits for
+  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
+  appears just to its left (to the left of Stop while a turn streams) as listening's switch.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
   caret strictly inside a word is replaced (tap into a misheard word and say it again), a
   caret between words inserts with a space either side, and the caret moves after the phrase.
   Typing works throughout.
-- **Commands are a word alone between silences.** *send*, *pause*, *clear* and *stop* count
-  only as a whole phrase after ~3 s of quiet; *Send me a picture of a giraffe* is text.
-  *send* and *clear* then wait out ~3 s more, shown as a steel bar draining under the strip
-  (*Heard "send", sending…* · Cancel); speaking again or Cancel calls it off. *pause* turns the
-  box and mic amber (*Paused · not writing anything down*, *say "resume"*, Stop), and only
-  *resume* or *stop* is heard until then (a phrase over 2 s is not even sent). *stop* ends
-  listening at once. *clear* leaves a *Cleared · Undo* pill for 10 s.
-- **A spoken send mid-turn queues.** A steel pill *Queued · sends when jerv finishes* with
-  *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words dim to `--text-3`.
-- Listening turns itself off after two minutes with nothing said, and when the composer
-  unmounts.
+- **No spoken commands** (owner, 2026-12-24: *"delete the automatic commands … just
+  transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
+  are written down like any other word.
+- **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
+  included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
+  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
+  going when resume is tapped. Another tap resumes.
+- **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
+  finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
+  dim to `--text-3`.
+- Listening turns itself off after two minutes with nothing said (or two minutes paused), and
+  when the composer unmounts.
+
+## The phone's assistant sheet and Mark up (owner's pick A, 2026-12-24 — binding mock: `docs/mocks/phone-assistant/a-peek-sheet.html`; rivals B "circle first" and C "straight to chat" retained in `docs/mocks/phone-assistant/README.md`; plan `docs/plans/PHONE_ASSISTANT_PLAN.md`)
+
+*"I'm assuming this will be an overlay of a screenshot … once the conversation has started maybe
+it goes to a normal assistant conversation."* A hold of the phone's power button opens a sheet over
+whatever is on screen, not the app.
+
+- **The sheet** (`/assist`, `assist/AssistApp.tsx`). The app underneath stays visible behind a
+  `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
+  hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
+  has one) with an expand button to *Open in JBrain* once a chat exists.
+- **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
+  Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
+  row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
+  staged in it as `screen.jpg`, with the box's own ✕ and *Mark up* chips. The mic sits beside
+  Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
+  steel mic only while it listens); holding Send dictates as it does everywhere.
+- **No snapshot says why,** in a `--text-3` line over the box: Android's settings don't share the
+  screen (with a steel *Settings* link to them), the app on screen doesn't allow one, or it came
+  too late. Nothing shows when the sheet was opened without a hold.
+- **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
+  bubble (`--surface-2`, with the picture small), the reply as Markdown, *Thinking…* until the
+  first word. Tool cards are left to the full chat. Under the answer, *Open in JBrain* (steel).
+  A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
+  picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
+  notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
+- **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
+  *scheduled* and *debug*, though the owner began them.
+- **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
+  top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
+  first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
+  clean steel ring a little outside it; Crop dims what is outside the box and edges it white;
+  Draw is freehand steel. Done with nothing marked hands back the picture untouched.
+- **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
+  area; Done swaps the marked copy in for it.
 
 ## Navigation: the card launcher (no bottom nav)
 
@@ -2236,32 +2276,63 @@ arrange the grid themselves):
   Home and the app switcher leave the app, as in the browser. Same layer logic, one
   source of truth — the native side only routes the button.
 - Tiles for phases not yet built render disabled with their phase label.
-- **Settings is a launcher of its own.** The Settings card opens on the same 3-column
-  tile grid (Appearance, Voice, Capture, Radio, Assistant, Web, Connections, Access, Devices,
-  Updates; Assistant holds how jerv runs plans) instead of one
-  long scroll; a tile pushes that category's cards as a stacked layer with its own back
-  bar. Back and the platform back gesture each climb one
-  level to the grid (the page registers in the shared back-layer stack, like a sheet).
-  A new setting joins the category it belongs to rather than adding a tile; **Updates** is a
-  tile because none fits: its switches change what Ops → Update does on the box (the
-  weekly base-image refresh), and
-  until it existed they lived only in `.env`, which the owner cannot reach; the grid
-  drops to two columns only if titles stop fitting. **Ops** is built the same way, under
-  its always-open vitals, Update and graphs (see "Ops screen"); both push their pages with
-  `components/PageLayer.tsx`.
+- **Settings is two launcher tiles.** **Server settings** and **Device settings** each open one
+  screen of rows that expand in place; there is no tile grid and no pushed category page (see
+  "Server settings and Device settings"). A launcher that had saved its order or hid the old
+  *Settings* tile keeps both new tiles in that place. **Ops** still pushes its pages with
+  `components/PageLayer.tsx` under its always-open vitals, Update and graphs (see "Ops screen").
 
-### Settings → Devices — the owner's phones (owner, 2026-10-19 — binding mock: `docs/mocks/owner-devices/b-devices-page.html`, variant B; rivals A "access card" and C "guided sheet" retained in `docs/mocks/owner-devices/README.md`; plan `docs/plans/OWNER_TUNNEL_PLAN.md` §3.5, wave A5)
+### Server settings and Device settings (owner, 2026-12-24 — binding mock: `docs/mocks/settings-sweep/Main.dc.html`; plan `docs/plans/SETTINGS_SWEEP_PLAN.md`)
 
-The one exception to "a new setting joins its category": the owner's phones get their own
-**Devices** tile, because a phone waiting for the owner is a security step and a banner at the
-top of its own page is the hardest place to miss it (`screens/DevicesSettings.tsx`).
+Two launcher screens, built like a chat's Settings tab (`components/SettingsList.tsx`). A
+setting goes where it takes effect: the box itself is **Server settings**
+(`screens/ServerSettingsScreen.tsx`), a physical thing the owner holds, plugs in or pairs is
+**Device settings** (`screens/DeviceSettingsScreen.tsx`). Using a thing (tuning a radio,
+watching a camera) stays on its own launcher screen; setting it up and pairing it is here.
+There is no Service settings screen: a service's own settings stay on its launcher screen.
+
+- **Category row.** Grouped under small uppercase section headings (`.sl-sec`, with an optional
+  muted sub-line), a row is the title, its current value muted on the right, and a chevron that
+  turns when open. It opens **in place** — never a new page — and only one category is open at
+  a time; opening another closes it. A deep link opens the screen on its category (Cameras'
+  *Add or change a camera* → Device settings → Cameras; Gmail's OAuth return → Server settings
+  → Connections).
+- **Setting line.** Inside a category, small headings (`.sl-nsec`) group one-line settings:
+  title, value (steel when changed from the default), chevron. A line opens in place to its
+  controls and at most one short hint (`.sl-hint`); one line is open at a time, and closing
+  the category forgets it. A closed row's count re-reads as its category folds, and a return
+  from an outside flow (Gmail's Connect) opens the line that shows its outcome. Long card
+  paragraphs became that one hint: what it does and what to watch for stay, how it works goes.
+- **Warnings** are one amber line (`--warn-text`) under the title. A risky choice warns on its
+  line while it is on, and on the closed category row (the first warning in force), so it can't
+  hide behind a collapsed row: the wall display showing chats, auto-approve plans on, the
+  calendar feed on, JControl *Always allow*, a live debug key, a phone waiting to be let in. An opened line may add the
+  longer warning box (`.sl-warnbox`).
+- **Server settings.** *Running the box*: Updates (weekly security refresh), Background work
+  (GrowBot goes first). *The assistant*: Voice & wall display (the voice, speed and pitch,
+  effects, pronunciations; *Read answers aloud* On / Off is `brain_read_aloud`, which is both
+  the play button on chat answers and the wall's speaking, and *Show chats on the wall*
+  Off / Show is `brain_llm_stream` alone; neither pick moves the other flag), Assistant (keep new chats, shared pads, auto-approve
+  plans, reading pictures, browser agent), Web search (SearXNG, Brave, Tavily, in the order
+  tried), Connections (JControl access, Gmail, calendar feed). *Who can reach it*: Network
+  (links you share, home network, the box certificate), Access (debug tokens, External LLM).
+- **Device settings.** *This phone*: theme and text size, the location tag and time zone, storage,
+  notifications, signed in and the app build. *Your other devices*: Phones & watch, Cameras,
+  Radios (each radio's role, and the owner's callsign), PCs (JControl pairing).
+- Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows are `<button>`s with
+  `aria-expanded`.
+
+#### Device settings → Phones & watch (owner, 2026-10-19 — binding mock: `docs/mocks/owner-devices/b-devices-page.html`, variant B; rivals A "access card" and C "guided sheet" retained in `docs/mocks/owner-devices/README.md`; plan `docs/plans/OWNER_TUNNEL_PLAN.md` §3.5, wave A5)
+
+A phone waiting for the owner is a security step, so its banner sits at the top of the opened
+category, and the closed row warns *A phone is waiting to be let in.* (`screens/DevicesSettings.tsx`).
 
 - **A waiting phone is an amber banner** above everything else: "*label* wants in", the
   phone's key as word chips (`--font-mono`, `--ok-text`), **Confirm** (green tint) and
   **Not mine** (`btn-destructive`, revokes it). It can't reach the box until confirmed.
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
-- **Add a phone** opens, in a browser, with the **Android app** row (its version and size, **Get**; inside the app the
+- **Add a phone** is a line that opens, in a browser, with the **Android app** row (its version and size, **Get**; inside the app the
   row is gone, since its updates live in Ops → Updates; owner 2026-12-24: "remove it then from the other screen") and, inside
   the app, the **Pixel Watch** row (a steel **Add a watch** button; updating an added watch is in Ops → Updates; owner,
   2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
@@ -2278,27 +2349,32 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   A step that fails shows its plain fix in a rose tint and the button becomes **Try again**; coming back
   mid-way shows a green *Welcome back. Steps 1–N are still done.* The words step shows the box's six words
   in mono on `--surface-2`. When done it offers **Update the watch** (the same screen, three steps). The screen keeps clear of the status and gesture bars. Add a watch always opens the add walk (where it stopped, or from the top after an update); an update whose watch this phone never paired with the box ends on *The app is on the watch* with *It isn't paired with your box yet* and **Pair the watch**, which goes on to the pairing-code step.
-- **Your phones · N** lists confirmed phones with a *connected* pill and "last seen … · via
-  …", inline **Rename** and a two-tap **Revoke** (the debug tokens' *Tap to confirm*);
-  revoked ones are one meta line, not rows.
-- **Links you share** and **Home network** are a card each, an input and Save. Both change
-  only from the home network; a 403 says so in those words, a 422 shows the box's detail.
-  The saved address is what every link that leaves the app starts with (`publicOrigin.ts`).
-- **Box certificate** is a card under them: how to install it on Android and iPhone, then
-  *Download the box's certificate* (a same-origin link, since the api refuses one opened from another site).
+- **Your phones · N** is a line per confirmed phone (value *seen 2 min ago*), opening to a
+  *connected* pill and "last seen … · via …", inline **Rename** and a two-tap **Revoke** (the
+  debug tokens' *Tap to confirm*); a phone not confirmed in time is a line valued *not
+  confirmed* with **Remove**; revoked ones are one meta line, not rows.
+- **Links you share**, **Home network** and **Box certificate** moved to Server settings →
+  Network (`screens/NetworkSettings.tsx`), since they are the box's: an input and Save each,
+  changeable only from the home network (a 403 says so in those words, a 422 shows the box's
+  detail); the saved address is what every link that leaves the app starts with
+  (`publicOrigin.ts`). The certificate line has *Download the box's certificate* (a same-origin
+  link, since the api refuses one opened from another site) and the install steps for
+  Android or iPhone.
 
-### Settings → Access — debug tokens for Claude (owner's pick C, 2026-12-23 — binding mock: `docs/mocks/access-page/C-switch-rows.dc.html`; rivals A "tidied in place" and B "tokens first, mint in a sheet" retained in `docs/mocks/access-page/README.md`)
+#### Server settings → Access — debug tokens for Claude (owner's pick C, 2026-12-23 — binding mock: `docs/mocks/access-page/C-switch-rows.dc.html`; rivals A "tidied in place" and B "tokens first, mint in a sheet" retained in `docs/mocks/access-page/README.md`)
 
 The card had drifted into loose parts: a label input, the lifetime picker and a bare
 *Mint token* squeezed onto one row, a boxed pill for each token's name, full timestamps
-with seconds, and a text-only Suspend beside a large Revoke (`screens/DebugAccessCard.tsx`).
+with seconds, and a text-only Suspend beside a large Revoke. It is now the *Debug access for
+Claude* line (`screens/DebugAccessLine.tsx`, its value the live count); the parts below open
+inside it.
 
-- **Mint card.** *Debug access for Claude*, one line on what the key does, then the
+- **Mint.** One line on what the key does, then the
   warning as one amber line with the lock icon (*Reads health, finance and location data.
   Treat it like a password.*). Under a hairline: the name input, then the lifetime as a
   `PickOne` bar (1h · 24h · 7d · 30d) with a steel-tint **Mint** beside it. A blank name
   mints as *Claude · Dec 22, 9:31 PM*, so a list of tokens reads apart.
-- **Token card.** Head *On · N  Off · M* with a two-tap *Revoke all* (*Tap to revoke all*).
+- **Tokens.** Head *On · N  Off · M* with a two-tap *Revoke all* (*Tap to revoke all*).
   Rows follow the Devices list: a `settings-switch` (on = working, off = suspended), the
   name over one meta line in plain words (*expires in 19h · used 41 min ago*, *off ·
   expires in 12h*), and an ✕ that arms to a danger-tint *Revoke?* on the first tap. Newest
@@ -2307,11 +2383,11 @@ with seconds, and a text-only Suspend beside a large Revoke (`screens/DebugAcces
   green wash: *New. Copy it now; it's shown once and can't be recovered.*, the payload,
   then **Copy** · **Open console** · **Hide**.
 - **External LLM** (moved from jcode's launcher in CODER_SESSIONS_PLAN C5, no mock round: it
-  reuses this page's parts) is a third card under the tokens: a name field and **Create
+  reuses this page's parts) is its own line under it (`screens/ExternalLlmLine.tsx`): a name field and **Create
   endpoint**, then one row per endpoint (name over *on · N req · N tok*, a chevron). A new
   endpoint, or a tapped row, opens the full-screen endpoint screen (`ExternalSessionScreen`):
   the on/off switch, the one-time secret right after creation, the URL and its wire-up
-  recipes, usage, and Delete. Back, or the phone's back gesture, returns to Settings.
+  recipes, usage, and Delete. Back, or the phone's back gesture, returns to Server settings.
 
 ### Full Brain lateral shortcuts (Sessions ← chat → Artifacts · Settings · Sub agents)
 
@@ -2349,7 +2425,7 @@ it* · *Delete it*, the delete choice rose when on, and when it acts next under 
 whose rows all have nothing to show hides with its heading. Then **Archive now** and **Delete chat**,
 which asks for a second tap. The choices are `PickOne` bars ("Pick-one control"), *Delete it* tinted
 rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a clear edge, and a
-switch row in a card or sheet has one title colour and even padding. Settings → Assistant → *Keep new chats* is the same
+switch row in a card or sheet has one title colour and even padding. Server settings → Assistant → *Keep new chats* is the same
 choice, in the same `PickOne` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
 *Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
@@ -4117,7 +4193,7 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
   Edit; a pad made later starts Off. On, a row per pad gives its initial, size and an
   **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
-- **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*,
+- **All pads sheet.** It opens from that row, from Server settings → Assistant → *Shared pads*,
   from a receipt, and from the Artifacts tab. The list shows *N of 12*, then a row per pad:
   name, size, chats, *loads its top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
   deleted*, which has *Bring back*.
@@ -4602,7 +4678,7 @@ through. `LocationScreen` is now one screen, top to bottom:
   location leave and starts the tracker; flipping the switch back to *Sharing* calls it
   too, because a phone that was told Off has stopped listening.
 
-The phone pairs in Settings → Devices, so the screen mints no pairing codes.
+The phone pairs in Device settings → Phones & watch, so the screen mints no pairing codes.
 
 - **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
   position' notification when I login, the location setting is enough"*). The L7b corner
@@ -4615,15 +4691,15 @@ The phone pairs in Settings → Devices, so the screen mints no pairing codes.
 ### Phones tab (retired 2026-12-22)
 
 The swipe-rail Phones tab and its re-pair codes (reference mocks
-`docs/mocks/phone-management/`) are gone with the JBrain app, which pairs in Settings →
-Devices. Older trackers are managed from the sharing sheet above.
+`docs/mocks/phone-management/`) are gone with the JBrain app, which pairs in Device settings →
+Phones & watch. Older trackers are managed from the sharing sheet above.
 
 ## jcode — code mode (retired 2026-12-23)
 
 jcode's launcher and terminal-first session (build plans `docs/archive/JCODE_PLAN.md` and
 `docs/archive/JCODE_2TAB_PLAN.md`, mocks kept under `docs/mocks/jcode-*`) were removed in
 `docs/plans/CODER_SESSIONS_PLAN.md` C5; Coder below replaces them. Its External LLM endpoints
-moved to Settings → Access, and the endpoint screen keeps jcode's full-screen chrome
+moved to Server settings → Access, and the endpoint screen keeps jcode's full-screen chrome
 (the `jcode-*` classes).
 
 ## Coder — sessions in a sandbox (binding mock `docs/mocks/coder-session/a-own-screen.html`; build plan `docs/plans/CODER_SESSIONS_PLAN.md` C4)
@@ -6503,8 +6579,8 @@ cameras so that probably works best"*), so every camera is on screen at once. St
   buttons: **Look again**, **Aim**, **Cast**. A camera that doesn't answer has a gray dot, says
   *Not answering · why* in amber, and keeps its last still dimmed. Stills refresh every 15 s
   while the wall is what's on screen, never under the Aim sheet, on Activity or in the
-  background. Under the cards a quiet link: *Add or change a camera in Settings → Devices →
-  Cameras*, which opens Settings on Devices. With no cameras the wall is that link in a card,
+  background. Under the cards a quiet link: *Add or change a camera in Device settings →
+  Cameras*, which opens Device settings on Cameras. With no cameras the wall is that link in a card,
   *No cameras yet*.
 - **Aim is a bottom sheet** (the shared Sheet) over the wall: *still every 3 s while open*, the
   still (*moving…* top right while a move runs), Pan and Tilt bars with the steel knob where the

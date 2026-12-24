@@ -55,7 +55,7 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Add a watch (docs/plans/WATCH_APP_PLAN.md W3), from Settings → Devices and the icon's
+        <!-- Add a watch (docs/plans/WATCH_APP_PLAN.md W3), from Device settings → Phones & watch and the icon's
              long-press menu. Exported only because a launcher shortcut must be; it does nothing on the
              watch until the owner types the watch's own pairing code. -->
         <activity
@@ -118,6 +118,44 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- The phone's digital assistant: the power button's hold or the corner swipe opens the
+             assist sheet (assist/AssistSession.kt). Bound only by the system. -->
+        <service
+            android:name=".assist.AssistService"
+            android:exported="true"
+            android:label="@string/assist_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/assist_service" />
+        </service>
+
+        <service
+            android:name=".assist.AssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Named by the assistant's XML because Android requires one; no intent filter, so it is
+             never offered as the phone's speech recognizer. -->
+        <service
+            android:name=".assist.AssistRecognizer"
+            android:exported="false"
+            android:permission="android.permission.BIND_RECOGNITION_SERVICE" />
+
+        <!-- The sheet itself, over whatever app was showing: started only by the assist session, gone
+             when it leaves the screen. -->
+        <activity
+            android:name=".assist.AssistActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="com.jbrain.app.assist"
+            android:theme="@style/Theme.JBrain.Assist"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider

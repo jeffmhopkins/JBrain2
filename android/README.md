@@ -9,7 +9,7 @@ list) and the Keystore key (`DeviceKey`).
 
 ## How it works
 
-- **Pairing.** The app opens on the camera. It reads the code that Settings → Devices shows, makes a key in the Android
+- **Pairing.** The app opens on the camera. It reads the code that Device settings → Phones & watch shows, makes a key in the Android
   Keystore, and enrolls over the home network (`Enrollment`, `BoxClient`). It then shows six words to compare in Settings.
   The code and the reply are both checked against the owner CA built into the app, so a fake box can't pair with it.
   For a watch, which has no camera, `POST /api/owner-devices/enroll/show` also returns what the QR holds (`qr_text`, the
@@ -36,6 +36,24 @@ list) and the Keystore key (`DeviceKey`).
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
   wait in the queue.
 
+- **The assistant.** The app can be the phone's digital assistant (Settings → Apps → Default apps → Digital
+  assistant app), so holding the power button or the corner swipe opens a sheet over whatever app is showing
+  (`assist/`). `AssistService` only makes the app eligible; Android also insists on a recognition service, so
+  `AssistRecognizer` is a stub that refuses (the page's own dictation goes through the box). Each hold starts an
+  `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when its screen-sharing switch is on ("Use screen and app data" on a Pixel), keeps it in
+  memory only (`AssistShot`: a JPEG at most 1600 px on its long side, gone after 5 minutes or when the sheet closes),
+  and starts `AssistActivity`. That is `MainActivity` with `assistant` set: the same sign-in and WebView on a
+  see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
+  unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
+  answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes
+  that fetch on from its own side, so a `ServiceWorkerClientCompat` answers it too, only while a sheet is open. The
+  page calls `window.__jbrainAssist.open(chatId)` to carry on in the app (only a chat id, checked against the
+  notification tap grammar), `.close()`, or `.settings()` for Android's assistant settings. Each hold leaves
+  `assist.show` / `assist.shot` lines in the Trail. On the lock screen the sheet first asks
+  Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
+  when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
+  replaces it. No wake word: Android keeps always-on listening for its
+  preinstalled assistant.
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.
   It goes to `POST /api/app/logs` with the phone's key alone, so it still gets through when signing in is what fails,
@@ -61,7 +79,7 @@ box's side changes, so the two can't drift apart. Not covered by any test: a rea
 CI leaves both builds unsigned on the `android-latest` release, `jbrain-unsigned.apk` and `jbrain-watch-unsigned.apk`,
 each with a `.json` (its version, the run that built it; its SHA-256; and a hash of its own source, so a change to one app,
 or to tests, docs or CI, never republishes the other). The box signs both on every Ops → Update with the one app key
-(`owner_tunnel/app_release.py`), offers the phone's for download in Settings → Devices and, inside the app, under Ops → Updates, where `Updater` passes a newer one to Android's
+(`owner_tunnel/app_release.py`), offers the phone's for download in Device settings → Phones & watch and, inside the app, under Ops → Updates, where `Updater` passes a newer one to Android's
 installer, and hands the watch's only to an enrolled device over the owner site (`GET /api/owner-devices/app/watch`,
 `/app/jbrain-watch.apk`). To sign one by hand the way the box does, with a throwaway key: `scripts/check-apk-signer.py`.
 
@@ -75,7 +93,7 @@ What each did is in the trail (`update.auto*`).
 ## Add a watch
 
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
-mock D): Settings → Devices → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
+mock D): Device settings → Phones & watch → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
 the walk, `AddWatchActivity` does it), each checked where the phone can see it, with a plain fix when it fails and kept
 so it resumes where it stopped:
 
@@ -91,7 +109,7 @@ so it resumes where it stopped:
 5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), wipes the watch app
    (`pm clear`, so a watch added again does not keep its old pairing), hands the code to it (`WatchHandOver`, on
    standard input into its `HandoverDrop`); the owner taps Join on the watch, and the phone waits for it in
-   Settings → Devices's list.
+   Device settings → Phones & watch's list.
 6. Check the words: the box's six words beside the watch's own; They match confirms it, and the phone says to tap it
    only if the watch shows those exact words. This is the gate (see Pairing below).
 7. Say hello: passes once the box has heard from the watch since it was confirmed (`last_seen_at` past `confirmed_at`).

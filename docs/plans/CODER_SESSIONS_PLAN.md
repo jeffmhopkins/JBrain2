@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5✅ (built; its on-box sign-off is the next update)
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5✅ (built; its on-box sign-off is the next update)
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1650,7 +1650,7 @@ allowlist is unchanged.
 - **Built 2026-12-23, ahead of the soak at the owner's ask** ("the new one is working well").
   What landed differs from the list above in five places:
   - **External LLM moved in C5, not C4:** C4 never moved it, so it lived only on the jcode
-    screen. It is now Settings → Access → External LLM (`ExternalLlmCard`), over the same
+    screen. It is now Server settings → Access → External LLM (`ExternalLlmCard`), over the same
     `/api/jcode/external` routes, which kept their name rather than gaining a redirect. Its
     pinned model stays `settings.jcode_model`; the code-mode model card (executor and planner)
     went with jcode.

@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-12-22
+> **Status:** Living · **Last verified:** 2026-12-24
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the
@@ -90,7 +90,7 @@ the connection is still HTTPS, so login works immediately. To remove the warning
 install Caddy's root certificate on your devices once.
 
 **From the PWA (no terminal).** Signed in as the owner, open
-`https://<your box>/api/lan/root.crt` (Settings → Devices → *Box certificate*, and the GrowBot screen, link to it; a link to it opened from another site, such as mail or chat, is refused as cross-site, so tap it in the app or type the URL): it downloads
+`https://<your box>/api/lan/root.crt` (Server settings → Network → *Box certificate*, and the GrowBot screen, link to it; a link to it opened from another site, such as mail or chat, is refused as cross-site, so tap it in the app or type the URL): it downloads
 `jbrain-box-root.crt`, the public root only. On iOS open the downloaded profile, install it
 in Settings → General → VPN & Device Management, then turn on full trust in Settings →
 General → About → Certificate Trust Settings. On Android install it under Settings →
@@ -126,7 +126,7 @@ one-time step per device.
 Newer Android asks before an app may reach the home network, and Chrome without that
 permission fails every LAN address (even `http://<box-ip>`) with this misleading error, while
 panels and robots reach the box fine. Settings → Apps → Chrome → Permissions → **Nearby
-devices** (or **Local network**) → Allow. JBrain's GrowBot sheets and Settings → Devices say
+devices** (or **Local network**) → Allow. JBrain's GrowBot sheets and Server settings → Network say
 so, since a page on the box cannot load to say it.
 
 ## Notes

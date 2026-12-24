@@ -134,7 +134,7 @@ describe("what the tuner is left with", () => {
 
 describe("reading the wire defensively", () => {
   it("survives a response that is not a payload at all", () => {
-    // The failure that found this: SettingsScreen's own tests stub the api without
+    // The failure that found this: the settings screens' own tests stub the api without
     // this method, so the card received `undefined` and took the whole screen down
     // with it. This card must never cost the owner the screen they actually opened.
     expect(asRadios(undefined)).toBeNull();

@@ -602,12 +602,12 @@ fun Message(title: String, body: String, button: String? = null, problem: Boolea
     }
 }
 
-/** The six words to compare with Settings → Devices, as a phone shows them after its scan. */
+/** The six words to compare with Device settings → Phones & watch, as a phone shows them after its scan. */
 @Composable
 fun Words(words: List<String>, onDone: () -> Unit) {
     Message(
         title = "Check the words",
-        body = "Settings → Devices on the box shows six words. They should be these:\n\n" +
+        body = "Device settings → Phones & watch shows six words. They should be these:\n\n" +
             words.chunked(3).joinToString("\n") { it.joinToString(" · ") },
         button = "They match",
         onButton = onDone,

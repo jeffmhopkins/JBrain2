@@ -1,0 +1,82 @@
+# JBrain as the phone's assistant: hold the power button for jerv
+
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ B◻️ C◻️ D◻️
+
+The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
+screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
+sheet**, picked from three (`../mocks/phone-assistant/`; B "circle first" and C "straight to
+chat" kept as the rivals). "Let's build it out. We can iterate if we need to after build."
+
+## How it works
+
+- **Android's assistant slot.** The phone app (`com.jbrain.app`) declares a voice interaction
+  service (`assist/AssistService`, `AssistSessionService`, `AssistSession`, a do-nothing
+  `AssistRecognizer` that Android insists on), so it shows up in Settings → Apps → Default apps →
+  Digital assistant app. Picked there, a hold of the power button (with that gesture set to
+  "Digital assistant") or the corner swipe opens a session. Switching back to Gemini is the same
+  setting. Nothing listens for a wake word: Android keeps that for Google's own apps.
+- **The screen.** With the switch that shares the screen on in the same settings ("Use screen and
+  app data" on a Pixel, "Use screenshot" elsewhere), Android hands the session a picture of the
+  screen. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
+  minutes, gone when the sheet closes) and the app serves it to its own WebView at
+  `/__assist/shot.jpg`, a path the box never sees. Apps that block screenshots come through
+  blank, and without the setting the sheet opens with no picture. The web app's service worker
+  passes the page's fetch on from its own side, which a WebView's page client never sees, so the
+  app answers the path from its service worker client too, and only while a sheet is open. With
+  no picture the 404 carries `X-Assist-Shot` (`off`, `none` or `late`) and the sheet says why, an
+  `off` with a button to Android's assistant settings (`__jbrainAssist.settings`). The session
+  leaves `assist.show` and `assist.shot` lines in the app's Trail (flags and whether one came,
+  never the picture) for the debug API's phone logs.
+- **The sheet.** `AssistActivity` is the app's `MainActivity` in assistant mode: a see-through
+  window over the app underneath, signed in with the phone's own key as the app always is,
+  showing the web app's `/assist` page (`frontend/src/assist/AssistApp.tsx`). The page draws the
+  scrim and the sheet over the app's own `Omnibox` (Entry, Research and Brain), the snapshot
+  staged in it with the box's ✕ and Mark up chips, and the mic beside Send but off until tapped.
+- **The chat.** A Research send starts a new jerv chat and a Brain send a Curator one, each with
+  the scopes a new chat of that tab gets in the app, marked `from_assistant` (migration 0383) so
+  the Chats list pills it *assistant*. The staged files go as that turn's attachments and the
+  reply streams into the sheet. Follow-ups stay in the same chat. An Entry is sent straight to the box;
+  one the box can't be reached for goes in the app's own outbox (the sheet never flushes it, as
+  the app underneath may be), and the app sends it the next time it is open. That is the one way
+  a screenshot outlives the sheet: in the outbox on the phone, until it is sent. Stop also cancels the run at the box (found by the chat's live run if its id has not come
+  back yet); a turn stopped before it went out is taken back, words and picture kept to resend. *Open in JBrain* (the expand button, or the
+  button under the answer) hands `chat:<id>` to the app through the bridge
+  (`window.__jbrainAssist.open`), which holds it the way a notification's tap does
+  (`notify/Tapped`) and opens the app on that chat. Tool cards show there, not in the sheet.
+- **Mark up** (`frontend/src/markup/`): Circle (a loop drawn becomes a clean ring a little
+  outside it), Crop (a dragged box), Draw (freehand), Undo, Done. It works in the picture's own
+  pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
+  any picture staged in the app's own composer (`Omnibox`).
+- **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
+  nothing until it has; cancelled, or the screen going off meanwhile, it closes. Android gives no
+  screenshot on the lock screen.
+- **One sheet at a time.** A second hold replaces the sheet (`CLEAR_TASK`), and a sheet closing
+  late clears only its own hold's screenshot (`AssistShot.generation`). Only the sheet's WebView
+  answers `/__assist/shot.jpg`; the app's own answers 404, so the path never reaches the box.
+  Until the page has drawn, a tap anywhere closes the see-through window.
+
+## Waves
+
+- **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A2 ✅ After the first try on the phone:** the mic starts off, the app's own omnibox, the
+  screenshot through the service worker, why none came, and the *assistant* pill.
+- **B ◻️ Questions while locked.** Mock A frame 6: ask without unlocking, with no snapshot and no
+  notes, chats or owner data. Needs a box-side jerv mode that reads nothing of the owner's (a
+  locked phone is anyone's hands) and a native panel, since the owner's page must not load over
+  the lock screen. Not started; the owner decides whether it is wanted.
+- **C ◻️ Seen on the phone.** Still to try on the owner's Pixel: the power-button hold and corner
+  swipe reaching JBrain, the screenshot arriving within the session's 1.2 s wait, the camera picker from the sheet (the sheet stays open while a picker is
+  up), and *Open in JBrain* landing in the app's existing task. Fix what that shows.
+- **D ◻️ Camera from the sheet.** The owner, 2026-12-24: one button on the sheet to go to the
+  camera, point it at something and ask what it is by voice. Stills, not video. To be mocked first.
+
+## Security
+
+- The page loads only after the phone is unlocked, in the app's own WebView, under the same
+  owner-CA pin, client certificate and bridge origin checks as the app itself.
+- The screenshot never leaves the phone unless the owner sends it, and then only to the box as an
+  ordinary chat attachment. It is never written to disk.
+- `assist_open` takes only an id that matches the notification tap grammar (`Tapped.allowed`),
+  so a page can't steer the app anywhere a notification couldn't.
+- The assistant activity is not exported; the voice interaction service is bound only by the
+  system (`BIND_VOICE_INTERACTION`).

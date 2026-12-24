@@ -121,6 +121,8 @@ class AgentSessionInfo:
     plan_status: str | None = None
     # Where the chat was started (AgentSession.origin; the set is migration 0375's CHECK).
     origin: str | None = None
+    # Started from the phone's power-button sheet (AgentSession.from_assistant).
+    from_assistant: bool = False
     # A live public share link points at this chat (the Chats row's link glyph). Populated
     # by `list` only.
     shared: bool = False
@@ -214,6 +216,7 @@ def _info(
         context_slots=dict(row.context_slots or {}),
         plan_status=plan_status,
         origin=row.origin,
+        from_assistant=row.from_assistant,
         shared=shared,
         past_chats_allowed=past_chats_allowed,
         searchable=row.searchable,
@@ -293,6 +296,7 @@ class AgentSessionRepo:
         no_memory: bool = False,
         origin: str | None = None,
         searchable: bool = False,
+        from_assistant: bool = False,
     ) -> AgentSessionInfo:
         async with scoped_session(self._maker, ctx) as session:
             return await self.create_on(
@@ -307,6 +311,7 @@ class AgentSessionRepo:
                 no_memory=no_memory,
                 origin=origin,
                 searchable=searchable,
+                from_assistant=from_assistant,
             )
 
     async def create_on(
@@ -323,6 +328,7 @@ class AgentSessionRepo:
         no_memory: bool = False,
         origin: str | None = None,
         searchable: bool = False,
+        from_assistant: bool = False,
     ) -> AgentSessionInfo:
         """`create`, on the caller's already-RLS-scoped transaction.
 
@@ -340,6 +346,7 @@ class AgentSessionRepo:
             depth=depth,
             no_memory=no_memory,
             origin=origin,
+            from_assistant=from_assistant,
             searchable=searchable
             and search_eligible(
                 agent=agent,

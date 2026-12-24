@@ -1,11 +1,13 @@
-// Settings → Access → Debug access for Claude (DESIGN.md "Settings → Access", owner's pick C
-// of docs/mocks/access-page/): owner-minted, revocable, time-boxed capability tokens. Each
-// row is a switch (on = working, off = suspended) and a two-tap ✕; a new token lands at the
-// top of the list with its one-time payload, since that row is the one to copy from.
+// Server settings → Access → Debug access for Claude (DESIGN.md "Server settings and Device
+// settings"; the token rows are owner's pick C of docs/mocks/access-page/): owner-minted,
+// revocable, time-boxed capability tokens. Each row is a switch (on = working, off =
+// suspended) and a two-tap ✕; a new token lands at the top of the list with its one-time
+// payload, since that row is the one to copy from.
 
 import { type ReactNode, useEffect, useState } from "react";
 import { ApiError, type DebugToken, api } from "../api/client";
 import { PickOne } from "../components/PickOne";
+import { SettingLine } from "../components/SettingsList";
 import { LockIcon } from "../components/icons";
 import { defaultTokenLabel, isLiveToken, tokenWhen } from "../debugAccess";
 
@@ -17,7 +19,10 @@ const TTL_OPTIONS: { key: Ttl; label: string }[] = [
   { key: "720", label: "30d" },
 ];
 
-export function DebugAccessCard(): ReactNode {
+export const DEBUG_WARNING =
+  "A live key can run prompts, read-only SQL and read logs until it ends.";
+
+export function DebugAccessLine(): ReactNode {
   const [tokens, setTokens] = useState<DebugToken[] | null>(null);
   const [label, setLabel] = useState("");
   const [ttl, setTtl] = useState<Ttl>("24");
@@ -125,36 +130,39 @@ export function DebugAccessCard(): ReactNode {
   // A token the list hasn't caught up with yet still shows its payload, at the top.
   const orphan = minted != null && !live.some((t) => t.id === minted.id);
 
+  const onCount = live.length - offCount;
   return (
-    <>
-      <section className="settings-card">
-        <h2 className="settings-label">Debug access for Claude</h2>
-        <p className="settings-meta">
-          A time-boxed key for an assistant: prompts on your model, read-only SQL, logs, model
-          routing.
-        </p>
-        <p className="settings-meta debug-warn">
-          <LockIcon size={16} />
-          <span>Reads health, finance and location data. Treat it like a password.</span>
-        </p>
-        <div className="debug-mint" aria-label="New debug token">
-          <input
-            value={label}
-            placeholder={`Name (${defaultTokenLabel()})`}
-            aria-label="Debug token label"
-            onChange={(e) => setLabel(e.currentTarget.value)}
-          />
-          <div className="debug-mint-row">
-            <PickOne label="Token lifetime" options={TTL_OPTIONS} value={ttl} onPick={setTtl} />
-            <button type="button" className="debug-mint-go" aria-label="Mint token" onClick={mint}>
-              Mint
-            </button>
-          </div>
+    <SettingLine
+      id="debug"
+      title="Debug access for Claude"
+      value={tokens === null ? "…" : `${onCount} live`}
+      warn={onCount > 0 && DEBUG_WARNING}
+    >
+      <p className="settings-meta">
+        A time-boxed key for an assistant: prompts on your model, read-only SQL, logs, model
+        routing.
+      </p>
+      <p className="settings-meta debug-warn">
+        <LockIcon size={16} />
+        <span>Reads health, finance and location data. Treat it like a password.</span>
+      </p>
+      <div className="debug-mint" aria-label="New debug token">
+        <input
+          value={label}
+          placeholder={`Name (${defaultTokenLabel()})`}
+          aria-label="Debug token label"
+          onChange={(e) => setLabel(e.currentTarget.value)}
+        />
+        <div className="debug-mint-row">
+          <PickOne label="Token lifetime" options={TTL_OPTIONS} value={ttl} onPick={setTtl} />
+          <button type="button" className="debug-mint-go" aria-label="Mint token" onClick={mint}>
+            Mint
+          </button>
         </div>
-        {error && <p className="settings-meta settings-error debug-error">{error}</p>}
-      </section>
+      </div>
+      {error && <p className="settings-meta settings-error debug-error">{error}</p>}
 
-      <section className="settings-card debug-tokens">
+      <div className="debug-tokens">
         <div className="debug-tokens-head">
           <h2 className="settings-label">
             On · {live.length - offCount}
@@ -220,7 +228,7 @@ export function DebugAccessCard(): ReactNode {
             })}
           </ul>
         )}
-      </section>
-    </>
+      </div>
+    </SettingLine>
   );
 }
