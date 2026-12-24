@@ -212,9 +212,9 @@ change made on one phone is invisible everywhere else.
 - **The leg calibration landed first, and simpler** (owner, 2026-11-12: *"we also need to be
   able to trim the legs … anything they could do in the original application"*). Upstream
   reads `gb_walk_cal` at every move, so it needs no queue, report or reload: the box is the
-  only writer (`app.growbot_robots.cal`, migration 0261, set from the Body tab's Legs pane,
+  only writer (`app.growbot_robots.cal`, migration 0261, set from Device settings → GrowBots,
   `api/growbot_body.py`) and `growbot-box.js` copies it into each page, the box winning key by
-  key. The pane's check moves go chip-direct (`POST /internal/robots/act`). See
+  key. Its check moves go chip-direct (`POST /internal/robots/act`). See
   growbot/README.md "Leg calibration".
 - **The rest of the creature's keys followed, per persona** (owner, 2026-11-12: *"the cell
   phone should just be a display, not a data storage device"*). Rather than the report-and-queue

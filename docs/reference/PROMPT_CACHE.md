@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-22 are logged in `../archive/changelogs/PROMPT_CACHE.md`; later ones are in git.
 
@@ -588,14 +588,15 @@ trims to keep from any size above it (Jerv chats only). The PWA's meter turns am
 `scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the
 evidence for moving these levels.
 
-*The owner's own levels* (owner, 2026-12-09). The Context sheet's compaction card sets
-**suggest** and **force** directly (settings `llm_compact_suggest_tokens` /
+*The owner's own levels* (owner, 2026-12-09). Server settings → Engine & models → *Compact long
+chats* sets **suggest** and **force** directly (the Context sheet's compaction card set them until
+the settings sweep W2 moved them, since they apply to every chat; the card still shows them) (settings `llm_compact_suggest_tokens` /
 `llm_compact_force_tokens`, 128k..4M tokens, 0 back to the default; `CompactOverride`). Every
 jerv turn and the sheet read them through `compact_levels(window, override)`: force is held under
 95% of the window, a lowered force trims to at most half of itself (so a compaction always lands
 well under the next one, though never under the fixed prompt overhead), and suggest
 sits between keep and force. The composer meter tints at the same levels
-(`compaction.ts` mirrors the clamps; it re-reads the settings each time the sheet closes). The card's fill is live: the larger of the stream's own interactive-slot
+(`compaction.ts` mirrors the clamps; it reads the settings as a chat opens and each time the sheet closes). The card's fill is live: the larger of the stream's own interactive-slot
 count and the engine's fill of this chat's conversation slot, the server's settled figure only
 when neither has one (a first turn read 0 until it settled).
 

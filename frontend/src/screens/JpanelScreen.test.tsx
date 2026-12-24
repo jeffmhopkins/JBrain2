@@ -518,11 +518,14 @@ describe("JpanelScreen messages", () => {
   it("never lets a poll that left before a send remove the bubble it sent", async () => {
     /* C11, E3.7. A poll is in flight when the message goes; it answers afterwards with the
        thread as it was before the send. Painting it would take the bubble away again. */
-    vi.spyOn(window, "prompt").mockReturnValue("Nora");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     let release: (r: Response) => void = () => {};
     let gets = 0;
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
+      if (path.startsWith("/api/jpanel/messages") && init?.method === "DELETE") {
+        return json({ deleted: 0, kept: 0 });
+      }
       if (path.startsWith("/api/jpanel/messages") && !init?.method && ++gets === 2) {
         return new Promise<Response>((resolve) => {
           release = resolve;
@@ -532,8 +535,8 @@ describe("JpanelScreen messages", () => {
     });
     render(<JpanelScreen onClose={vi.fn()} />);
 
-    // A rename refetches the lists: that is the poll left hanging.
-    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    // A clear refetches the lists: that is the poll left hanging.
+    fireEvent.click(await screen.findByRole("button", { name: "Clear messages" }));
     await waitFor(() => expect(gets).toBe(2));
 
     fireEvent.change(screen.getByLabelText("Message Quorra"), {
@@ -548,45 +551,12 @@ describe("JpanelScreen messages", () => {
     expect(screen.getByText("Five more minutes then teeth.")).toBeTruthy();
   });
 
-  it("names a panel from here, and says how many device keys moved", async () => {
-    /* THE CABLE THIS REMOVES. A panel's name lives on the box — `/flash` writes it onto the
-       device key it mints — so a unit enrolled without one calls itself "the other one" to its
-       sibling until somebody re-flashes it over USB (CLAUDE.md #10).
-
-       The key count is said out loud because it is routinely not one: every flash mints a
-       fresh key and nothing retires the old one, and they all have to move together or the
-       roster grows a second panel still called "the other one" that nothing can reach. */
-    vi.spyOn(window, "prompt").mockReturnValue("Nora");
-    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (/^\/api\/jpanel\/panels\/[^/]+\/name$/.test(path) && method === "POST") {
-        return json({ device_id: "panel-quorra", name: "Nora", keys: 3 });
-      }
-      return box()(input, init);
-    });
-    render(<JpanelScreen onClose={vi.fn()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
-    expect(await screen.findByText(/3 device keys moved/)).toBeTruthy();
-    const call = fetchMock.mock.calls.find((c) => String(c[0]).includes("/panels/"));
-    expect(String(call?.[0])).toBe("/api/jpanel/panels/panel-quorra/name");
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ name: "Nora" });
-  });
-
-  it("does not rename when the prompt is dismissed or the name is unchanged", async () => {
-    /* `window.prompt` returns null for cancel and the current name when someone opens it and
-       thinks better of it. Neither is a request to rename anything. */
+  it("leaves naming a panel to Device settings", async () => {
+    // Moved to Device settings → Desk panels (DeskPanels.test.tsx carries the key count).
     fetchMock.mockImplementation(box());
     render(<JpanelScreen onClose={vi.fn()} />);
-    const button = await screen.findByRole("button", { name: "Rename" });
-
-    vi.spyOn(window, "prompt").mockReturnValue(null);
-    fireEvent.click(button);
-    vi.spyOn(window, "prompt").mockReturnValue("  Quorra  ");
-    fireEvent.click(button);
-
-    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/panels/"))).toBe(false);
+    await screen.findByRole("button", { name: "Clear messages" });
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
   });
 
   it("does not clear when the confirm is declined", async () => {
@@ -912,108 +882,23 @@ describe("the Panels tab", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
   }
 
-  it("names a panel that has never had one, with no cable", async () => {
-    /* THE ROUTE HAD NO UI AT ALL. A unit enrolled without a name answers to "the other one"
-       forever — in the PWA thread and in its sibling's pop-up — and until this the only way to
-       correct it was to re-flash over USB, which is a terminal by another name (CLAUDE.md #10). */
-    const sent: string[] = [];
-    fetchMock.mockImplementation(
-      box({
-        rename: (init) => {
-          sent.push(JSON.parse(String(init?.body)).name);
-          return json({ device_id: "panel-quorra", name: "Quorra", keys: 4 });
-        },
-      }),
-    );
-    openPanels();
-    expect(await screen.findByText("the other one")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0] as HTMLElement);
-    const input = screen.getByLabelText(/Call it/);
-    fireEvent.change(input, { target: { value: "Quorra" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(sent).toEqual(["Quorra"]));
-  });
-
-  it("refuses a name the panel's font cannot draw, before asking the box", async () => {
-    /* `font.c` has 5x7 cells for A-Z, the digits, space, hyphen and full stop, and a character
-       it does not have draws as NOTHING — so "O'Brien" would reach a four-year-old as a pop-up
-       from someone missing a letter. The box refuses it too; this is so the owner finds out
-       while still typing rather than after a round trip. */
+  it("leaves a panel's setup to Device settings, and points there", async () => {
+    /* Moved to Device settings → Desk panels (owner 2026-12-24): naming, the pet, revoking, the
+       shared knobs, alarms and each panel's settings. DeskPanels.test.tsx carries their cases. */
     fetchMock.mockImplementation(box());
-    openPanels();
-    await screen.findByText("the other one");
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0] as HTMLElement);
-    fireEvent.change(screen.getByLabelText(/Call it/), { target: { value: "O'Brien" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-
-    fireEvent.change(screen.getByLabelText(/Call it/), { target: { value: "Quorra" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
-
-    // Nothing was asked of the box while the name was unusable.
-    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/name"))).toBe(false);
-  });
-
-  it("revokes only on the second tap", async () => {
-    /* One tap must not retire a panel on a child's wall. The same two-step the phone rail uses,
-       because the consequence is the same and the owner should not learn two idioms for it. */
-    let revoked = 0;
-    fetchMock.mockImplementation(
-      box({
-        revoke: () => {
-          revoked += 1;
-          return json({ name: "the other one", keys: 2 });
-        },
-      }),
-    );
-    openPanels();
-    await screen.findByText("the other one");
-
-    const [revoke] = screen.getAllByRole("button", { name: "Revoke" });
-    fireEvent.click(revoke as HTMLElement);
-    expect(screen.getByRole("button", { name: "Tap again to revoke" })).toBeInTheDocument();
-    expect(revoked).toBe(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Tap again to revoke" }));
-    await waitFor(() => expect(revoked).toBe(1));
-  });
-
-  it("disarms a revoke that is walked away from", async () => {
-    /* IT NEVER DISARMED. An owner who tapped "Revoke", thought better of it and put the phone
-       down left a panel one stray tap from retirement — and that tap, minutes later, would not
-       have looked like the confirmation of anything. Walking away should mean canceling. */
-    vi.useFakeTimers();
-    try {
-      let revoked = 0;
-      fetchMock.mockImplementation(
-        box({
-          revoke: () => {
-            revoked += 1;
-            return json({ name: "Quorra", keys: 13 });
-          },
-        }),
-      );
-      openPanels();
-      await vi.waitFor(() => screen.getByText("the other one"));
-
-      fireEvent.click(screen.getAllByRole("button", { name: "Revoke" })[0] as HTMLElement);
-      expect(screen.getByRole("button", { name: "Tap again to revoke" })).toBeInTheDocument();
-
-      await act(async () => {
-        vi.advanceTimersByTime(3_000);
-      });
-
-      // Back to the resting label, and the next tap arms rather than revoking.
-      expect(screen.queryByRole("button", { name: "Tap again to revoke" })).toBeNull();
-      fireEvent.click(screen.getAllByRole("button", { name: "Revoke" })[0] as HTMLElement);
-      expect(revoked).toBe(0);
-    } finally {
-      vi.useRealTimers();
+    const onOpenSettings = vi.fn();
+    render(<JpanelScreen onClose={vi.fn()} onOpenSettings={onOpenSettings} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
+    expect(await screen.findByText("the other one")).toBeInTheDocument();
+    for (const name of ["Rename", "Its pet", "Revoke"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
+    expect(screen.queryByLabelText(/Speaker volume/)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Automatic microphone gain/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Talks to the full Jerv and Dave" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Panel settings" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Desk panels settings" }));
+    expect(onOpenSettings).toHaveBeenCalledWith();
   });
 
   it("keeps the age honest while the tab is left open", async () => {
@@ -1056,280 +941,6 @@ describe("the Panels tab", () => {
     expect(await screen.findByText("Jeff")).toBeInTheDocument();
     expect(screen.getByText("display")).toBeInTheDocument();
     expect(screen.getByText("never reported")).toBeInTheDocument();
-  });
-});
-
-describe("the pet on a panel", () => {
-  const fetchMock = vi.fn<typeof fetch>();
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  async function openPet(): Promise<void> {
-    render(<JpanelScreen onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-    await screen.findByText("the other one");
-    fireEvent.click(screen.getAllByRole("button", { name: "Its pet" })[0] as HTMLElement);
-  }
-
-  it("renames the pet and picks its body in one save", async () => {
-    /* THE NAME IS THE WAKE WORD. `vocab.c` builds its listen phrase as `hey <name>` and the
-       label above the pet's head is the last word of it, so this changes what a four-year-old
-       SAYS to the thing on her wall — which is why the file asked for it and why a rebuild,
-       being a cable, was never an answer. Both fields go in one PUT because they are one
-       question; two saves would let the owner walk away half-changed. */
-    const sent: unknown[] = [];
-    fetchMock.mockImplementation(
-      box({
-        appearance: { pet_name: "", form: "ostrich" },
-        appearancePut: (init) => {
-          sent.push(JSON.parse(String(init?.body)));
-          return json({ pet_name: "Pip", form: "robot" });
-        },
-      }),
-    );
-    await openPet();
-
-    const name = await screen.findByLabelText(/Its name/);
-    fireEvent.change(name, { target: { value: "Pip" } });
-    fireEvent.click(screen.getByRole("radio", { name: "Robot" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(sent).toEqual([{ pet_name: "Pip", form: "robot" }]));
-  });
-
-  it("shows what they will have to say, as they type it", async () => {
-    /* The owner is choosing a word two four-year-olds must be able to say and a speech model
-       must be able to hear. Showing the phrase makes that concrete while there is still time to
-       pick a different one. */
-    fetchMock.mockImplementation(box({ appearance: { pet_name: "", form: "ostrich" } }));
-    await openPet();
-    fireEvent.change(await screen.findByLabelText(/Its name/), { target: { value: "Pip" } });
-    expect(screen.getByText(/hey pip/i)).toBeInTheDocument();
-  });
-
-  it("refuses a name the font cannot draw and the model cannot hear", async () => {
-    /* Two unrelated systems constrain this and the stricter wins: the 5x7 font has no glyph for
-       an apostrophe and draws it as NOTHING, and MultiNet matches phonemes, so digits are not
-       sayable at all. Caught while typing rather than after a round trip. */
-    fetchMock.mockImplementation(box({ appearance: { pet_name: "", form: "ostrich" } }));
-    await openPet();
-    const name = await screen.findByLabelText(/Its name/);
-
-    fireEvent.change(name, { target: { value: "R2D2" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-
-    fireEvent.change(name, { target: { value: "Pip" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
-  });
-
-  it("allows an empty name, which keeps the one the firmware shipped with", async () => {
-    /* Empty must not mean "no name": a blank would leave a child saying something the panel
-       cannot hear at all. It means "leave it alone", and the box reads it the same way. */
-    fetchMock.mockImplementation(box({ appearance: { pet_name: "Pip", form: "robot" } }));
-    await openPet();
-    fireEvent.change(await screen.findByLabelText(/Its name/), { target: { value: "" } });
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
-  });
-
-  it("opens on what the panel actually has, not on a default", async () => {
-    /* Opening on a default would overwrite a real setting the moment the owner pressed save,
-       without ever showing him what he was replacing. */
-    fetchMock.mockImplementation(box({ appearance: { pet_name: "Nim", form: "robot" } }));
-    await openPet();
-    expect(((await screen.findByLabelText(/Its name/)) as HTMLInputElement).value).toBe("Nim");
-    expect((screen.getByRole("radio", { name: "Robot" }) as HTMLInputElement).checked).toBe(true);
-  });
-});
-
-describe("the shared panel knobs", () => {
-  const fetchMock = vi.fn<typeof fetch>();
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  async function openPanels(): Promise<void> {
-    render(<JpanelScreen onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-    await screen.findByText("the other one");
-  }
-
-  it("takes the save note back down, so it cannot be read as confirming the next knob", async () => {
-    /* "Saved." went up on the first save and stayed up for the life of the screen. Turn the
-       brightness minutes later and a note about the volume is still sitting under it, which is
-       the one thing a confirmation must never do — confirm something it did not witness. */
-    vi.useFakeTimers();
-    try {
-      fetchMock.mockImplementation(box());
-      render(<JpanelScreen onClose={vi.fn()} />);
-      fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-      await vi.waitFor(() => screen.getByText("the other one"));
-
-      const vol = screen.getByLabelText(/Speaker volume/);
-      fireEvent.change(vol, { target: { value: "40" } });
-      fireEvent.pointerUp(vol);
-      await vi.waitFor(() => screen.getByText(/^Saved\./));
-
-      await act(async () => {
-        vi.advanceTimersByTime(4_000);
-      });
-      expect(screen.queryByText(/^Saved\./)).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds the card's place while the settings are still in flight", async () => {
-    /* It rendered `null` until the settings landed, so the knobs popped into existence a beat
-       after the panel list had already painted — and shoved every row down the screen, under a
-       thumb that was by then already moving towards one of them. */
-    // Typed up front rather than inferred: TypeScript narrows an assignment made inside a
-    // Promise executor to the initializer, and `release?.()` below then reads as `never`.
-    let release: () => void = () => {};
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === "/api/endpoint/settings") {
-        await held;
-      }
-      return box()(input, init);
-    });
-    render(<JpanelScreen onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-
-    // The heading is on screen before the numbers are, so the list below it does not move.
-    expect(await screen.findByRole("heading", { name: "Every panel" })).toBeInTheDocument();
-    expect(screen.getByText("Reading the settings…")).toBeInTheDocument();
-
-    release();
-    expect(await screen.findByLabelText(/Speaker volume/)).toBeInTheDocument();
-    expect(screen.queryByText("Reading the settings…")).toBeNull();
-  });
-
-  it("turns the microphone AGC on, which nothing outside the debug console could do", async () => {
-    /* The owner: "we need the auto gain control from panel mic too, it was way too quiet."
-       Both panels run the same gain and their last readings were a clipping 32767 and a
-       near-silent 814 — one constant cannot serve both. Reachable from the PWA because the
-       owner has no terminal, and a setting he cannot reach is a setting he does not have. */
-    const sent: Record<string, unknown>[] = [];
-    fetchMock.mockImplementation(
-      box({
-        settingsPut: (body) => {
-          sent.push(body);
-          return json(body);
-        },
-      }),
-    );
-    await openPanels();
-
-    const agc = (await screen.findByRole("checkbox", {
-      name: /Automatic microphone gain/,
-    })) as HTMLInputElement;
-    expect(agc.checked).toBe(false);
-    fireEvent.click(agc);
-
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.mic_agc).toBe(true);
-    // The other knobs ride along unchanged rather than being reset to defaults by a partial PUT.
-    expect(sent[0]?.volume).toBe(70);
-    expect(sent[0]?.mic_gain_db).toBe(30);
-  });
-
-  it("shows what the box CLAMPED, not what was asked for", async () => {
-    /* The box clamps rather than rejects. Echoing the typed number back would let a value that
-       was silently capped read as a control that ignored you. */
-    fetchMock.mockImplementation(
-      box({
-        settings: {
-          volume: 70,
-          mic_gain_db: 30,
-          brightness: 255,
-          debug_overlay: false,
-          mic_agc: false,
-          dim_percent: 25,
-        },
-        settingsPut: () =>
-          json({
-            volume: 70,
-            mic_gain_db: 42,
-            brightness: 255,
-            debug_overlay: false,
-            mic_agc: false,
-            dim_percent: 25,
-          }),
-      }),
-    );
-    await openPanels();
-
-    const gain = (await screen.findByLabelText(/Microphone gain/)) as HTMLInputElement;
-    fireEvent.change(gain, { target: { value: "99" } });
-    fireEvent.pointerUp(gain);
-
-    await waitFor(() => expect(screen.getByText("42 dB")).toBeInTheDocument());
-  });
-});
-
-describe("how dim dim is", () => {
-  const fetchMock = vi.fn<typeof fetch>();
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("shows the resulting brightness, not just the percentage", async () => {
-    /* THE WHOLE REASON THIS CONTROL EXISTS. The owner: "the bird was sleeping when I saw it this
-       morning I think, but the screen wasn't dimmed." It WAS — a quarter of 255 is 63, and 63
-       does not read as dim in a bedroom. A percentage alone would hide exactly the number that
-       misled us, so the control shows what the panel will actually be set to. */
-    const sent: Record<string, unknown>[] = [];
-    fetchMock.mockImplementation(
-      box({
-        settings: {
-          volume: 70,
-          mic_gain_db: 30,
-          brightness: 255,
-          debug_overlay: false,
-          mic_agc: false,
-          dim_percent: 25,
-        },
-        settingsPut: (body) => {
-          sent.push(body);
-          return json(body);
-        },
-      }),
-    );
-    render(<JpanelScreen onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-    await screen.findByText("the other one");
-
-    // 25% of 255 is 63 — the number that looked like "not dimmed" on a bedroom wall.
-    expect(await screen.findByText(/\(63 of 255\)/)).toBeInTheDocument();
-
-    const dim = screen.getByLabelText(/Dimmed to/);
-    fireEvent.change(dim, { target: { value: "10" } });
-    fireEvent.pointerUp(dim);
-
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.dim_percent).toBe(10);
   });
 });
 
@@ -1452,75 +1063,6 @@ describe("the pet's half of the conversation", () => {
   });
 });
 
-describe("the desk panel's reach into the real agents", () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  async function openPanels(): Promise<void> {
-    render(<JpanelScreen onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
-    await screen.findByText("the other one");
-  }
-
-  it("offers the switch on the display only, reads it, and saves a flip", async () => {
-    /* A pet panel never gets the agents — the box refuses it too — so the switch is drawn once,
-       on the owner's own display, and opens on the box's answer rather than a default. */
-    const asked: string[] = [];
-    const sent: unknown[] = [];
-    fetchMock.mockImplementation(
-      box({
-        agent: (path) => {
-          asked.push(path);
-          return json({ agent_access: false });
-        },
-        agentPut: (path, init) => {
-          sent.push([path, JSON.parse(String(init?.body))]);
-          return json({ agent_access: true });
-        },
-      }),
-    );
-    await openPanels();
-    const toggle = await screen.findByRole("checkbox", { name: "Talks to the full Jerv and Dave" });
-    expect(
-      screen.getAllByRole("checkbox", { name: "Talks to the full Jerv and Dave" }),
-    ).toHaveLength(1);
-    await waitFor(() => expect(toggle).not.toBeDisabled());
-    expect(asked).toEqual(["/api/endpoint/panels/panel-desk/agent"]);
-    expect(toggle).not.toBeChecked();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toBeChecked());
-    expect(sent).toEqual([["/api/endpoint/panels/panel-desk/agent", { agent_access: true }]]);
-  });
-
-  it("says so when the box cannot be read or refuses the change", async () => {
-    fetchMock.mockImplementation(box({ agent: () => json({ detail: "nope" }, 500) }));
-    await openPanels();
-    expect(
-      await screen.findByText("Could not read whether this panel reaches Jerv."),
-    ).toBeInTheDocument();
-  });
-
-  it("keeps the switch where it was when a save fails", async () => {
-    fetchMock.mockImplementation(
-      box({ agentPut: () => json({ detail: "only a display panel can reach the agents" }, 409) }),
-    );
-    await openPanels();
-    const toggle = await screen.findByRole("checkbox", { name: "Talks to the full Jerv and Dave" });
-    await waitFor(() => expect(toggle).not.toBeDisabled());
-    fireEvent.click(toggle);
-    expect(await screen.findByText(/only a display panel|Could not change it/)).toBeInTheDocument();
-    expect(toggle).not.toBeChecked();
-  });
-});
-
 /** One notice as the box lists it; the composer's tests vary the state. */
 function NOTICE(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -1565,8 +1107,11 @@ describe("send to panel", () => {
     return within(screen.getByRole("contentinfo"));
   }
 
+  const openSettings = vi.fn();
+
   async function openComposer(): Promise<void> {
-    render(<JpanelScreen onClose={vi.fn()} />);
+    openSettings.mockReset();
+    render(<JpanelScreen onClose={vi.fn()} onOpenSettings={openSettings} />);
     fireEvent.click(screen.getByRole("tab", { name: "Panels" }));
     await screen.findByText("the other one");
     const buttons = await screen.findAllByRole("button", { name: "Send to panel" });
@@ -1676,8 +1221,10 @@ describe("send to panel", () => {
       await screen.findByText("Not sent — it’s night hours on the panel until 06:30"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    // The remedy is a switch on this card: the composer closes onto it, the draft kept.
-    fireEvent.click(screen.getByRole("button", { name: "Panel settings → Notices" }));
+    // The remedy is a switch in Device settings: the composer closes, the owner is sent to the
+    // display's Notices, and the draft is kept for coming back.
+    fireEvent.click(screen.getByRole("button", { name: "Device settings → Notices" }));
+    expect(openSettings).toHaveBeenCalledWith("panel-desk");
     expect(screen.queryByRole("heading", { name: "Review" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send to panel" }));
     fireEvent.click(await screen.findByRole("tab", { name: /^Question/ }));

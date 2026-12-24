@@ -1,6 +1,6 @@
-/** The Body tab's one controls card per robot: the remote (the driving pad, passed in as
- *  `move`, which lists Legs among its rows and opens it as a sheet; without it the card is Legs
- *  alone). Legs is
+/** The Body tab's one controls card per robot (the remote, the driving pad passed in as
+ *  `move`), and Legs, which Device settings → GrowBots shows in the robot's line (moved there
+ *  2026-12-24: calibration is a robot's setting, driving it is using it). Legs is
  *  upstream's tester leg check (tester/motor.html) rebuilt here so nothing needs the original
  *  app: which leg is which and the swap, the by-eye trims, each leg's sweep and sign, the IMU
  *  signs and the walk gain. Each setting changed here is saved on the box for this robot and
@@ -9,7 +9,6 @@
  *  `onStop` for a creature walking it; the pad wears it in its middle, Legs under. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type GrowbotCal, type GrowbotRobot, type GrowbotStep, api } from "../api/client";
-import { Sheet } from "./Sheet";
 import { useArm } from "./growbotArm";
 import { StopIcon } from "./icons";
 
@@ -407,45 +406,28 @@ function Legs({ robot }: { robot: GrowbotRobot }) {
 
 export type GrowbotStopSaid = { text: string; bad: boolean };
 
-export function GrowbotBodyControls({
-  robot,
-  move,
-  onStop,
-}: {
-  robot: GrowbotRobot;
-  /** The remote, handed the card's Stop to wear on its pad and the Legs row to list with its
-   *  own; without it the card is Legs alone. */
-  move?: (stop: () => Promise<GrowbotStopSaid>, legsRow: ReactNode) => ReactNode;
-  /** Also called by Stop, alongside the chip-direct stop: a creature's walk keeps streaming
-   *  poses, so it must be told too. */
-  onStop?: () => void;
-}) {
-  const [legsOpen, setLegsOpen] = useState(false);
+/** The chip-direct stop: the legs go limp whatever is driving them. */
+function stopRobot(robot: GrowbotRobot, onStop?: () => void): Promise<GrowbotStopSaid> {
+  onStop?.();
+  return api.growbotAct(robot.code, { kind: "stop" }).then(
+    () => ({ text: "Stopped. The legs are limp.", bad: false }),
+    (e: unknown) => ({ text: message(e), bad: true }),
+  );
+}
+
+/** Legs, with the Stop under it: Device settings → GrowBots shows it in the robot's line. */
+export function GrowbotLegs({ robot, onStop }: { robot: GrowbotRobot; onStop?: () => void }) {
   const [stopNote, setStopNote] = useState<GrowbotStopSaid | null>(null);
-  const name = robot.name || robot.code;
   const live = robot.connected && !robot.revoked_at;
-  const state = !live
-    ? { dot: "", word: "Off" }
-    : robot.creature
-      ? { dot: "ok", word: "Ready" }
-      : { dot: "warn", word: "No creature" };
-
-  function stop(): Promise<GrowbotStopSaid> {
-    onStop?.();
-    return api.growbotAct(robot.code, { kind: "stop" }).then(
-      () => ({ text: "Stopped. The legs are limp.", bad: false }),
-      (e: unknown) => ({ text: message(e), bad: true }),
-    );
-  }
-
-  const legs = (
-    <>
+  if (robot.revoked_at) return null;
+  return (
+    <div className="gb-ctl">
       <Legs robot={robot} />
       <button
         type="button"
         className="gb-btn danger block gb-stop"
         disabled={!live}
-        onClick={() => void stop().then(setStopNote)}
+        onClick={() => void stopRobot(robot, onStop).then(setStopNote)}
       >
         <StopIcon size={16} />
         Stop
@@ -455,24 +437,29 @@ export function GrowbotBodyControls({
           {stopNote.text}
         </p>
       )}
-    </>
+    </div>
   );
-  const legsRow = (
-    <button
-      type="button"
-      className="gb-li"
-      aria-haspopup="dialog"
-      onClick={() => setLegsOpen(true)}
-    >
-      <span className="gb-tx">
-        <span className="gb-t1">Legs</span>
-        <span className="gb-t2">Which leg, trim, direction and calibration</span>
-      </span>
-      <span className="gb-chev" aria-hidden="true">
-        ›
-      </span>
-    </button>
-  );
+}
+
+/** The Body tab's controls card: the remote, handed the card's Stop to wear on its pad. */
+export function GrowbotBodyControls({
+  robot,
+  move,
+  onStop,
+}: {
+  robot: GrowbotRobot;
+  move: (stop: () => Promise<GrowbotStopSaid>) => ReactNode;
+  /** Also called by Stop, alongside the chip-direct stop: a creature's walk keeps streaming
+   *  poses, so it must be told too. */
+  onStop?: () => void;
+}) {
+  const name = robot.name || robot.code;
+  const live = robot.connected && !robot.revoked_at;
+  const state = !live
+    ? { dot: "", word: "Off" }
+    : robot.creature
+      ? { dot: "ok", word: "Ready" }
+      : { dot: "warn", word: "No creature" };
 
   if (robot.revoked_at) return null;
   return (
@@ -484,12 +471,7 @@ export function GrowbotBodyControls({
           {state.word}
         </span>
       </div>
-      {move ? move(stop, legsRow) : legs}
-      {move && legsOpen && (
-        <Sheet title={`Legs — ${name}`} onClose={() => setLegsOpen(false)}>
-          {legs}
-        </Sheet>
-      )}
+      {move(() => stopRobot(robot, onStop))}
     </section>
   );
 }

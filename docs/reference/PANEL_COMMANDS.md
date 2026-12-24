@@ -1,6 +1,6 @@
 # What the panel answers to
 
-> **Status:** Living · **Last verified:** 2026-10-17
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > **Brightness has never worked**, on any panel, since August, and after 0.3.16 it still does not — on purpose. The cause was real: the QSPI command framing was missing from the two runtime writes (`0x51` went out as instruction `0x00`, was discarded, and the call returned `ESP_OK`). Framing them in 0.3.16 made brightness work for the first time and took **both panels' render tasks down within minutes** — black screen, no audio cue, no response to touch, recovered only by a power cycle. 0.3.18 backs the framing out, so the writes are inert again and the panel is always at full. **The mechanism is NOT established, and two guesses have already been refuted from ESP-IDF's own source**: `panel_io_spi_tx_param` acquires the bus and drains every in-flight transfer before it transmits, so it is not mid-frame corruption; and `display_set_brightness` only raises a flag for the render task, so it is not a cross-task call. One panel also ran 956 s healthy on 0.3.16 first, so the 30-second re-assert is not sufficient on its own. What IS measured: framed hangs both panels, unframed does not.
 >
@@ -57,7 +57,8 @@ measurement, and `tell dad` still fires 9/9.
   clipped samples internally but the count never leaves the panel. Distortion hurts longer
   phrases more than short ones, which fits this table better than any hypothesis below:
   everything confirmed working is short, and `tell sister` is the longest command in the table.
-  Testable from the PWA with no flash — lower `mic_gain_db`, or turn `mic_agc` on.
+  Testable from the PWA with no flash — lower `mic_gain_db`, or turn `mic_agc` on (Device
+  settings → Desk panels → Microphone).
 - **`raw_string` is empty on this model.** The field 0.3.10 added to tell *"the microphone never
   carried it"* from *"it was heard as something else"* comes back blank on every decode, hit and
   near-miss alike. The firmware reads it correctly (`get_results` straight after `DETECTED`); the

@@ -46,36 +46,41 @@ interface LineSlot {
 // A category hands its lines one shared "which is open", so opening a second closes the first.
 const LineContext = createContext<LineSlot | null>(null);
 
-/** A heading over one card of rows. */
+/** A heading over one card of rows. With no title the card stands alone: a heading that only
+ *  repeated its single category's name read twice (owner, 2026-12-24). */
 export function SettingsSection({
   title,
   sub,
   children,
 }: {
-  title: string;
+  title?: string;
   sub?: string;
   children: ReactNode;
 }): ReactNode {
   return (
     <>
-      <h2 className="sl-sec">
-        {title}
-        {sub && <span className="sl-sec-sub">{sub}</span>}
-      </h2>
+      {title && (
+        <h2 className="sl-sec">
+          {title}
+          {sub && <span className="sl-sec-sub">{sub}</span>}
+        </h2>
+      )}
       <div className="sl-group">{children}</div>
     </>
   );
 }
 
-/** The amber line under a row's name: the first warning that is in force. */
+/** The amber line under a row's name: the first problem that is in force. */
 function firstWarning(warnings: readonly (string | null | undefined | false)[]): string | null {
   for (const w of warnings) if (w) return w;
   return null;
 }
 
 /** A category: its name and a summary value, opening in place to its settings. Closed, it
- *  carries the first privacy warning in force among them, so a risky choice is never hidden
- *  behind a folded row. */
+ *  carries the first problem in force among them (a panel not reporting, a phone waiting to
+ *  be let in), so something wrong now is never hidden behind a folded row. Amber is for that
+ *  alone: a standing caution about a chosen setting is plain hint text inside its line, or
+ *  the closed rows cry wolf and a real problem stops reading as one (owner, 2026-12-24). */
 export function SettingsCategory({
   title,
   value,
@@ -144,8 +149,9 @@ export function SettingsSub({ title, sub }: { title: string; sub?: string }): Re
 }
 
 /** One setting: its name and value, opening in place to its controls and a one-line hint.
- *  `warn` shows on the line while the risky choice is on, open or closed. Outside a category
- *  (a card rendered alone) a line keeps its own open state. */
+ *  `warn` is a problem in force (a key revoked, two radios claiming one job), shown open or
+ *  closed; never a caution about a choice, which goes in the body as a hint. Outside a
+ *  category (a card rendered alone) a line keeps its own open state. */
 export function SettingLine({
   id,
   title,
@@ -197,9 +203,4 @@ export function SettingLine({
       )}
     </div>
   );
-}
-
-/** The boxed amber warning inside an opened setting. */
-export function SettingWarn({ children }: { children: ReactNode }): ReactNode {
-  return <p className="sl-warnbox">{children}</p>;
 }

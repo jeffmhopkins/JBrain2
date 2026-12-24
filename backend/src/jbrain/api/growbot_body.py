@@ -1,5 +1,5 @@
-"""A GrowBot body's calibration and the PWA's direct leg moves (the Body tab's Legs pane), so
-nothing upstream's own tester page did needs the original app.
+"""A GrowBot body's calibration and the PWA's direct leg moves (Device settings → GrowBots →
+Legs), so nothing upstream's own tester page did needs the original app.
 
 - `router` — the owner: `GET`/`PUT /growbot/robots/{code}/cal` read and save the robot's
   calibration (trims, left/right swap, leg and IMU signs, walk gain; a `PUT` saves the keys it

@@ -2299,7 +2299,12 @@ a.gb-btn {
   border: none;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 18px;
+  /* A glyph sits on its font's baseline, off the circle's middle (Jeff, 2026-12-24); an
+     icon placed in a grid cell is centred on every phone. */
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
 }
 .gb-vo-here {
   list-style: none;

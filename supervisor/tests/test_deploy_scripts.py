@@ -563,6 +563,22 @@ def test_update_persists_the_build_stamp_into_env() -> None:
     assert 'grep -q "^${_key}=" .env' in text
 
 
+def test_the_proxy_image_build_carries_the_revision_to_the_pwa() -> None:
+    """The proxy image builds the PWA from frontend/ alone, with no .git and no git,
+    so the bundle's App build stamp read "unknown" on every deployed phone. The
+    revision has to come in as a build arg vite.config.ts reads."""
+    dockerfile = (DEPLOY / "Dockerfile.proxy").read_text()
+    stage = dockerfile[: dockerfile.index("npm run build")]
+    assert "ARG JBRAIN_GIT_SHA" in stage, "the arg must be in scope before the build"
+
+    compose = (DEPLOY / "docker-compose.yml").read_text()
+    proxy = compose[compose.index("  proxy:") : compose.index("\n  api:")]
+    assert "JBRAIN_GIT_SHA: ${JBRAIN_GIT_SHA:-unknown}" in proxy
+
+    root = Path(__file__).resolve().parents[2]
+    assert "JBRAIN_GIT_SHA" in (root / "frontend/vite.config.ts").read_text()
+
+
 # --- one update, two callers -------------------------------------------------
 
 

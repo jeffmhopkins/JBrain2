@@ -356,8 +356,7 @@ describe("compaction card", () => {
     expect(card).toHaveTextContent("230k / 1M");
   });
 
-  it("lets the owner move both levels, and picking the default stores 0", async () => {
-    const setLevel = vi.fn(async () => ({}));
+  it("shows the levels but leaves setting them to Server settings", async () => {
     const own = {
       ...LEVELS,
       suggest_default: LEVELS.suggest,
@@ -374,52 +373,14 @@ describe("compaction card", () => {
           compaction: { ...own, prompt: 100_000 },
         })}
         onCompactRequest={vi.fn()}
-        setCompactLevel={setLevel}
       />,
     );
-    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
-    expect(auto.value).toBe(String(LEVELS.force));
-    expect(within(auto).getByRole("option", { name: "512k (default)" })).toBeTruthy();
-    // Suggest offers nothing past the auto level.
-    const suggest = screen.getByLabelText("Suggest compacting at") as HTMLSelectElement;
-    const offered = [...suggest.options].map((o) => Number(o.value));
-    expect(Math.max(...offered)).toBe(LEVELS.force);
-    // Nor anything under the trim level, which would leave a compaction nothing to trim.
-    expect(Math.min(...offered)).toBe(LEVELS.keep);
-    fireEvent.change(auto, { target: { value: String(768 * 1024) } });
-    expect(setLevel).toHaveBeenCalledWith("force", 768 * 1024);
-    // The pick shows at once, before the next read agrees.
-    expect(auto.value).toBe(String(768 * 1024));
-    expect(screen.getByRole("region", { name: "Compaction" })).toHaveTextContent("auto 768k");
-    fireEvent.change(auto, { target: { value: String(LEVELS.force) } });
-    expect(setLevel).toHaveBeenLastCalledWith("force", 0);
-  });
-
-  it("puts a level back and says so when the box refuses it", async () => {
-    const setLevel = vi.fn(() => Promise.reject(new Error("422")));
-    const own = {
-      ...LEVELS,
-      suggest_default: LEVELS.suggest,
-      force_default: LEVELS.force,
-      max_level: 996_147,
-    };
-    render(
-      <ContextSheet
-        sessionId="c10"
-        usage={USAGE}
-        onClose={vi.fn()}
-        load={async () => ({
-          ...at(0),
-          compaction: { ...own, prompt: 100_000 },
-        })}
-        onCompactRequest={vi.fn()}
-        setCompactLevel={setLevel}
-      />,
-    );
-    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
-    fireEvent.change(auto, { target: { value: String(768 * 1024) } });
-    await waitFor(() => expect(screen.getByText(/didn't take that/)).toBeInTheDocument());
-    expect(auto.value).toBe(String(LEVELS.force));
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("auto 512k");
+    // The two levels are for every chat, so they moved to Server settings → Engine & models.
+    expect(screen.queryByLabelText("Suggest compacting at")).toBeNull();
+    expect(screen.queryByLabelText("Compact by itself at")).toBeNull();
+    expect(card).toHaveTextContent("Server settings → Engine & models");
   });
 
   it("is absent on a route without levels, and for a chat on a picked model", async () => {

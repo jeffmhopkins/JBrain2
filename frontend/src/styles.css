@@ -1638,32 +1638,11 @@ button.chip-ask {
   color: var(--text-2);
 }
 
-/* The owner's own levels, under the sentence that names them: one row each, like the idle
-   timeout's, so a phone-width sheet never squeezes the label. */
-.ctxs-compact-levels {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.ctxs-compact-level {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-}
-
-.ctxs-compact-level select {
-  width: auto;
-  padding: 4px 6px;
-  font-size: var(--fs-secondary);
-  font-variant-numeric: tabular-nums;
+/* Where the two levels are set: they are for every chat, so Server settings holds them. */
+.ctxs-compact-where {
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
 }
 
 .ctxs-compact-actions {
@@ -2411,21 +2390,23 @@ fieldset.settings-field > legend {
   line-height: 1.45;
   color: var(--text-2);
 }
-.sl-warnbox {
-  margin: 0;
-  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
-  border-radius: var(--r-seg);
-  background: var(--amber-tint);
-  color: var(--warn-text);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
-}
 /* A form inside an opened setting keeps the body's rhythm. */
 .sl-body-fields {
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
 }
+/* From and to, side by side (a camera's quiet hours). */
+.sl-times {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+}
+.sl-times input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* A row of a list inside an opened setting (a pronunciation, a paired PC). */
 .sl-item {
   display: flex;
@@ -3120,13 +3101,14 @@ fieldset.settings-field > legend {
 .settings-error {
   color: var(--danger);
 }
-.debug-warn {
+/* A standing caution, so the hint colour: amber is for something wrong now. */
+.debug-caution {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--warn-text);
+  color: var(--text-2);
 }
-.debug-warn svg {
+.debug-caution svg {
   flex: none;
   margin-top: 2px;
 }
@@ -35148,16 +35130,6 @@ button.wf-sigpill {
   --llm-accent-tint: var(--steel-tint);
 }
 
-.llm-fx-notice {
-  margin: 0 16px 12px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  line-height: 1.45;
-}
 /* The engine's "Keep earlier thinking" switch, above the tier rows. */
 .llm-fx-replay {
   display: flex;
@@ -35182,10 +35154,6 @@ button.wf-sigpill {
   max-width: 156px;
   padding: 7px 8px;
   font-size: var(--fs-micro);
-}
-.llm-fx-select.llm-fx-set {
-  border-color: var(--steel);
-  background: var(--steel-tint);
 }
 .llm-fx-error {
   margin: 0;
@@ -44007,16 +43975,6 @@ span.cm-link {
   font-size: var(--fs-title);
   font-weight: 500;
 }
-.llm-card-sub {
-  margin: 6px 0 0;
-  padding: 10px 16px 8px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  color: var(--text-3);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
 /* The Ops engine section, inside this card: no card of its own, padded like the rows. */
 .llm-card .engine-compact {
   padding: 0 16px 12px;
@@ -44082,9 +44040,14 @@ span.cm-link {
   padding-right: 0;
 }
 .llm-card > .llm-fx-replay,
-.llm-card > .llm-fx-notice {
+.llm-card > .llm-card-pointer {
   padding-left: 16px;
   padding-right: 16px;
+}
+/* Where the card's owner-wide choices went (Server settings → Engine & models). */
+.llm-card-pointer {
+  margin: 0;
+  padding-bottom: 12px;
 }
 /* In a model row the run's button sits in the control column; its idle note is the confirm's
    job, and a live or failed line wraps under the button instead of widening the column. */
@@ -44199,17 +44162,6 @@ span.cm-link {
 .ops-updates-versions {
   color: var(--text-3);
   font-size: var(--fs-micro);
-}
-.ops-updates-auto {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  flex: none;
-}
-.ops-updates-auto small {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
 }
 .ops-update-now {
   display: block;

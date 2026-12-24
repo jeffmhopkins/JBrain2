@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GrowbotCal, GrowbotRobot } from "../api/client";
-import { GB_CAL_DEFAULTS, GrowbotBodyControls } from "./GrowbotBodyControls";
+import { GB_CAL_DEFAULTS, GrowbotBodyControls, GrowbotLegs } from "./GrowbotBodyControls";
 
-// The Body tab's Legs pane is upstream's tester leg check, saved on the box per robot: every
-// change saves, and each move goes to the chip so it can be judged by eye.
+// Legs is upstream's tester leg check, saved on the box per robot: every change saves, and each
+// move goes to the chip so it can be judged by eye. It lives in Device settings → GrowBots; the
+// Body tab's controls card is the remote alone.
 
 const QUORRA: GrowbotRobot = {
   code: "gb-3fa91c",
@@ -56,18 +57,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("GrowbotBodyControls", () => {
-  it("shows Legs alone without a Move pane, and says when nothing was saved yet", async () => {
+describe("GrowbotLegs", () => {
+  it("says when nothing was saved yet", async () => {
     serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     expect(await screen.findByText(/Not set from here yet/)).toBeTruthy();
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Controls for Quorra" })).toBeTruthy();
   });
 
   it("checks which leg is which with upstream's moves", async () => {
     const calls = serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByRole("button", { name: "Move left leg" }));
     await screen.findByText("Moved the left leg.");
     fireEvent.click(screen.getByRole("button", { name: "Move right leg" }));
@@ -92,7 +91,7 @@ describe("GrowbotBodyControls", () => {
 
   it("saves a trim once the hand stops and stands the legs at it", async () => {
     const calls = serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     const slider = await screen.findByLabelText("Left trim");
     vi.useFakeTimers();
     fireEvent.change(slider, { target: { value: "3" } });
@@ -112,14 +111,14 @@ describe("GrowbotBodyControls", () => {
 
   it("keeps a trim inside upstream's ±30°", async () => {
     serve({ ...GB_CAL_DEFAULTS, L_OFF: 30 }, true);
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByRole("button", { name: "Left trim up one degree" }));
     expect((screen.getByLabelText("Left trim") as HTMLInputElement).value).toBe("30");
   });
 
   it("saves the swap and the signs at once, and sweeps by the leg's sign", async () => {
     const calls = serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByLabelText(/Swap left and right/));
     await screen.findByText("Left/right swap on. Test each leg again.");
     fireEvent.click(screen.getByText(/Advanced/));
@@ -141,7 +140,7 @@ describe("GrowbotBodyControls", () => {
 
   it("moves a leg only after the swap tapped before it is saved", async () => {
     const calls = serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByLabelText(/Swap left and right/));
     fireEvent.click(screen.getByRole("button", { name: "Move left leg" }));
     await screen.findByText("Moved the left leg.");
@@ -150,7 +149,7 @@ describe("GrowbotBodyControls", () => {
 
   it("saves a drag that never settled when the card goes away", async () => {
     const calls = serve();
-    const view = render(<GrowbotBodyControls robot={QUORRA} />);
+    const view = render(<GrowbotLegs robot={QUORRA} />);
     const slider = await screen.findByRole("slider", { name: "Left trim" });
     fireEvent.change(slider, { target: { value: "-4" } });
     view.unmount();
@@ -160,7 +159,7 @@ describe("GrowbotBodyControls", () => {
 
   it("keeps a slider's unsaved trim when another setting is changed first", async () => {
     const calls = serve();
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.change(await screen.findByRole("slider", { name: "Right trim" }), {
       target: { value: "3" },
     });
@@ -171,7 +170,7 @@ describe("GrowbotBodyControls", () => {
 
   it("resets to the stock body only on a second tap", async () => {
     const calls = serve({ ...GB_CAL_DEFAULTS, L_OFF: 7, SWAP: 1 }, true);
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByRole("button", { name: "Reset calibration" }));
     expect(puts(calls)).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Tap again to reset" }));
@@ -182,7 +181,7 @@ describe("GrowbotBodyControls", () => {
 
   it("lets a robot that is off be calibrated but not moved", async () => {
     serve();
-    render(<GrowbotBodyControls robot={{ ...QUORRA, connected: false }} />);
+    render(<GrowbotLegs robot={{ ...QUORRA, connected: false }} />);
     expect(await screen.findByText("Turn the robot on to move it.")).toBeTruthy();
     for (const name of ["Move left leg", "Sweep right forward", "Stop"]) {
       expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
@@ -192,54 +191,71 @@ describe("GrowbotBodyControls", () => {
 
   it("says why a move did not go", async () => {
     serve(GB_CAL_DEFAULTS, false, 409);
-    render(<GrowbotBodyControls robot={QUORRA} />);
+    render(<GrowbotLegs robot={QUORRA} />);
     fireEvent.click(await screen.findByRole("button", { name: "Move left leg" }));
     await waitFor(() => expect(document.querySelector(".gb-bad-t")).toBeTruthy());
   });
 
-  it("stops the chip and tells the remote too, and opens Legs from its row", async () => {
+  it("stops the chip from under Legs, and tells a walking creature too", async () => {
+    const calls = serve();
+    const onStop = vi.fn();
+    render(<GrowbotLegs robot={QUORRA} onStop={onStop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await screen.findByText("Stopped. The legs are limp.");
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(acts(calls)).toEqual([{ kind: "stop" }]);
+  });
+
+  it("shows nothing for a revoked robot", () => {
+    serve();
+    const { container } = render(
+      <GrowbotLegs robot={{ ...QUORRA, revoked_at: "2026-11-11T00:00:00Z" }} />,
+    );
+    expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("GrowbotBodyControls", () => {
+  it("is the remote alone: its Stop on the pad, and no Legs of its own", async () => {
     const calls = serve();
     const onStop = vi.fn();
     let said = "";
     render(
       <GrowbotBodyControls
         robot={QUORRA}
-        move={(stop, legsRow) => (
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                void stop().then((s) => {
-                  said = s.text;
-                })
-              }
-            >
-              pad stop
-            </button>
-            {legsRow}
-          </>
+        move={(stop) => (
+          <button
+            type="button"
+            onClick={() =>
+              void stop().then((s) => {
+                said = s.text;
+              })
+            }
+          >
+            pad stop
+          </button>
         )}
         onStop={onStop}
       />,
     );
-    // The remote wears the one Stop on its pad, so the card adds none of its own there.
+    expect(screen.getByRole("heading", { name: "Controls for Quorra" })).toBeTruthy();
+    // Calibration moved to Device settings → GrowBots.
+    expect(screen.queryByRole("button", { name: "Move left leg" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Legs/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "pad stop" }));
     expect(onStop).toHaveBeenCalledOnce();
     await waitFor(() => expect(said).toBe("Stopped. The legs are limp."));
     expect(acts(calls)).toEqual([{ kind: "stop" }]);
-    fireEvent.click(screen.getByRole("button", { name: /^Legs/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Legs — Quorra" });
-    expect(within(sheet).getByRole("button", { name: "Move left leg" })).toBeTruthy();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Stop" }));
-    await within(sheet).findByText("Stopped. The legs are limp.");
-    expect(onStop).toHaveBeenCalledTimes(2);
   });
 
   it("shows nothing for a revoked robot", () => {
     serve();
     const { container } = render(
-      <GrowbotBodyControls robot={{ ...QUORRA, revoked_at: "2026-11-11T00:00:00Z" }} />,
+      <GrowbotBodyControls
+        robot={{ ...QUORRA, revoked_at: "2026-11-11T00:00:00Z" }}
+        move={() => null}
+      />,
     );
     expect(container.innerHTML).toBe("");
   });

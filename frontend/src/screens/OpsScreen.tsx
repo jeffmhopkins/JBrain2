@@ -54,6 +54,7 @@ import { watchBridge } from "../watchWalk";
 import { APP_URL, GETTING_MS } from "./DevicesSettings";
 import { PanelLook } from "./PanelLook";
 import { RunsScreen } from "./RunsScreen";
+import { ON_MEANS_BY_ITSELF } from "./UpdateSettings";
 import "./growbot.css";
 
 function fmtBytes(n: number): string {
@@ -316,28 +317,10 @@ function appVersion(): number | null {
   return found ? Number(found[1]) : null;
 }
 
-const TARGETS: { id: UpdateTarget; name: string; short: string; icon: string; auto: string }[] = [
-  {
-    id: "server",
-    name: "Server",
-    short: "server",
-    icon: "server",
-    auto: "Include the server in Update now",
-  },
-  {
-    id: "phone",
-    name: "Android app",
-    short: "phone",
-    icon: "phone",
-    auto: "Include the Android app in Update now",
-  },
-  {
-    id: "watch",
-    name: "Pixel Watch",
-    short: "watch",
-    icon: "watch",
-    auto: "Include the watch in Update now",
-  },
+const TARGETS: { id: UpdateTarget; name: string; short: string; icon: string }[] = [
+  { id: "server", name: "Server", short: "server", icon: "server" },
+  { id: "phone", name: "Android app", short: "phone", icon: "phone" },
+  { id: "watch", name: "Pixel Watch", short: "watch", icon: "watch" },
 ];
 
 function TargetIcon({ kind }: { kind: string }) {
@@ -411,10 +394,6 @@ function targetLines(
 }
 
 type Known = BoxUpdates | null | "failed";
-
-/** Whether a switch on also means "updates by itself" (backend `box_updates.ON_MEANS_BY_ITSELF`).
- *  Off: a switch only picks what Update now does (owner 2026-12-24: "Only when I tap Update now"). */
-const ON_MEANS_BY_ITSELF = false;
 
 /** The targets whose switch is on; all three before the box has said. */
 function switchedOn(u: Known): UpdateTarget[] {
@@ -502,8 +481,6 @@ function PhoneInstall() {
   );
 }
 
-/** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): each with its Auto
- *  switch, read from and saved to the box. A row whose save fails flips back. */
 /** The watch's own pointer for a build it may not install itself (moved here from the old
  *  Settings → Devices, owner 2026-12-24): walked on this page where the app's bridge can, else on
  *  the app's own screen. */
@@ -527,32 +504,20 @@ function UpdateWatch() {
   );
 }
 
-function UpdateTargets({
-  u,
-  setU,
-  running,
-}: {
-  u: Known;
-  setU: (f: (p: Known) => Known) => void;
-  running: boolean;
-}) {
+/** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): what is new for each.
+ *  Which of them Update now takes in is a standing choice, so its switches are Server settings →
+ *  Updates (settings sweep W2). */
+function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
   if (u === "failed") {
     return <p className="ops-updates-note">The box didn't say what's new. Open Ops again.</p>;
   }
   if (u === null) return null;
-  const flip = async (id: UpdateTarget) => {
-    const on = !u[id].auto;
-    setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: on } } : p));
-    try {
-      await api.setAutoUpdate(id, on);
-    } catch {
-      setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: !on } } : p));
-    }
-  };
   return (
     <div className="ops-updates">
       {TARGETS.map((t) => {
-        const line = targetLines(t.id, u, running);
+        const lines = targetLines(t.id, u, running);
+        // Switched off, the row says so rather than offering what Update now won't install.
+        const line = u[t.id].auto ? lines : { ...lines, text: "Left out of Update now", tone: "" };
         return (
           <div key={t.id} className="ops-updates-row">
             <span className="ops-updates-ico">
@@ -564,21 +529,10 @@ function UpdateTargets({
                 {line.text}
               </span>
               <span className="ops-updates-versions">{line.versions}</span>
-              {t.id === "phone" && line.tone === "new" && appVersion() !== null && <PhoneInstall />}
+              {t.id === "phone" && lines.tone === "new" && appVersion() !== null && (
+                <PhoneInstall />
+              )}
               {t.id === "watch" && <UpdateWatch />}
-            </span>
-            <span className="ops-updates-auto">
-              <button
-                type="button"
-                role="switch"
-                aria-label={t.auto}
-                aria-checked={u[t.id].auto}
-                className={`settings-switch${u[t.id].auto ? " on" : ""}`}
-                onClick={() => void flip(t.id)}
-              >
-                <span className="knob" />
-              </button>
-              <small>{ON_MEANS_BY_ITSELF ? "Auto" : "Include"}</small>
             </span>
           </div>
         );
@@ -801,7 +755,7 @@ function UpdateControl() {
   return (
     <div className="ops-update-row">
       {head}
-      <UpdateTargets u={u} setU={setU} running={phase.step === "running"} />
+      <UpdateTargets u={u} running={phase.step === "running"} />
       {phase.step === "idle" && (
         <button
           type="button"
@@ -846,7 +800,8 @@ function UpdateControl() {
           Update now updates what is switched on and skips what is up to date. Off is off: nothing
           updates that one.
           {ON_MEANS_BY_ITSELF &&
-            " On, it also updates by itself: the server at 5 AM when main has changed, the phone when you leave the app, the watch on its charger."}
+            " On, it also updates by itself: the server at 5 AM when main has changed, the phone when you leave the app, the watch on its charger."}{" "}
+          The switches: Server settings → Updates.
         </p>
       )}
       {phase.step !== "idle" && phase.step !== "confirm" && (

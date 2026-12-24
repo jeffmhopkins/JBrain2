@@ -61,40 +61,9 @@
 .hn-dot.warn {
   background: var(--amber);
 }
-.hn-switch {
-  appearance: none;
-  width: 52px;
-  height: 32px;
-  border-radius: 16px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  position: relative;
-  flex: none;
-  cursor: pointer;
-}
-/* 44px tap target around a 32px track. */
-.hn-switch::before {
-  content: "";
-  position: absolute;
-  inset: -6px -2px;
-}
-.hn-switch i {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--text-3);
-  transition: left 0.15s;
-}
-.hn-switch[aria-checked="true"] {
-  background: var(--green-tint);
-  border-color: transparent;
-}
-.hn-switch[aria-checked="true"] i {
-  left: 23px;
-  background: var(--green);
+/* Where the blocking switch went (Server settings → Network → Protection). */
+.hn-where {
+  margin: 0;
 }
 .hn-stats {
   display: grid;

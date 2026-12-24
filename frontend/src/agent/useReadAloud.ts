@@ -27,6 +27,28 @@ import { chunkStream, engineForVoice, readingProfile, speakable } from "./speaka
 type ReadAloudEngine = "piper" | "native";
 
 const AUTOPLAY_KEY = "readAloudAutoPlay";
+// The chat's auto-play control and Device settings → This phone → Read answers out loud are one
+// switch on this phone: a change from either is announced so the other, if mounted, follows it.
+const AUTOPLAY_EVENT = "jb-readaloud-autoplay";
+
+/** Whether answers start reading themselves on this phone. */
+export function readAutoPlay(): boolean {
+  try {
+    return localStorage.getItem(AUTOPLAY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeAutoPlay(on: boolean): void {
+  try {
+    localStorage.setItem(AUTOPLAY_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode — the mode just won't persist */
+  }
+  // The value rides on the event: with storage blocked, reading it back would say "off".
+  window.dispatchEvent(new CustomEvent<boolean>(AUTOPLAY_EVENT, { detail: on }));
+}
 
 // Automatic audiobook pacing (no user mode): a prose/story turn reads a touch slower with a beat
 // between sentences; a markup answer sends no override, so the box's env default (snappy) applies.
@@ -123,13 +145,12 @@ export function useReadAloud(): ReadAloud {
   const [engine, setEngine] = useState<ReadAloudEngine>("piper");
   const [playing, setPlaying] = useState<string | null>(null);
   const [progress, setProgress] = useState<ReadAloudProgress | null>(null);
-  const [autoPlay, setAutoPlay] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(AUTOPLAY_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [autoPlay, setAutoPlay] = useState<boolean>(readAutoPlay);
+  useEffect(() => {
+    const follow = (e: Event) => setAutoPlay((e as CustomEvent<boolean>).detail === true);
+    window.addEventListener(AUTOPLAY_EVENT, follow);
+    return () => window.removeEventListener(AUTOPLAY_EVENT, follow);
+  }, []);
 
   // Live copies read by the callbacks (which close over these without re-creating).
   const engineRef = useRef<ReadAloudEngine>("piper");
@@ -714,16 +735,10 @@ export function useReadAloud(): ReadAloud {
     [beginQueue, speakChunk, stop, setPlay, canVoice],
   );
 
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
   const toggleAutoPlay = useCallback(() => {
-    setAutoPlay((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(AUTOPLAY_KEY, next ? "1" : "0");
-      } catch {
-        /* private mode — the mode just won't persist */
-      }
-      return next;
-    });
+    writeAutoPlay(!autoPlayRef.current);
   }, []);
 
   // Native covers any device that can speak; piper covers a device that can play audio

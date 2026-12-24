@@ -19,7 +19,7 @@ const TTL_OPTIONS: { key: Ttl; label: string }[] = [
   { key: "720", label: "30d" },
 ];
 
-export const DEBUG_WARNING =
+export const DEBUG_CAUTION =
   "A live key can run prompts, read-only SQL and read logs until it ends.";
 
 export function DebugAccessLine(): ReactNode {
@@ -136,16 +136,16 @@ export function DebugAccessLine(): ReactNode {
       id="debug"
       title="Debug access for Claude"
       value={tokens === null ? "…" : `${onCount} live`}
-      warn={onCount > 0 && DEBUG_WARNING}
     >
       <p className="settings-meta">
         A time-boxed key for an assistant: prompts on your model, read-only SQL, logs, model
         routing.
       </p>
-      <p className="settings-meta debug-warn">
+      <p className="settings-meta debug-caution">
         <LockIcon size={16} />
         <span>Reads health, finance and location data. Treat it like a password.</span>
       </p>
+      {onCount > 0 && <p className="sl-hint">{DEBUG_CAUTION}</p>}
       <div className="debug-mint" aria-label="New debug token">
         <input
           value={label}
