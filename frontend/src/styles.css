@@ -11942,6 +11942,12 @@ button.small {
   color: var(--text-3);
   font-style: italic;
 }
+/* The foot's pull-up snugs a rule to prose ending in a paragraph's trailing space; under one
+   quiet line it left the words 2px over the rule against 11px of padding above, so they read
+   as sunk to the bottom (owner, 2026-12-24). Open the gap to match the bubble's padding. */
+.fb-shell .fb-answer-pending + .fb-act-foot {
+  margin-top: calc(3px * var(--font-scale));
+}
 /* Stands where the answer will land while a turn has only reasoning or steps so far: three
    soft bars, a slow sweep crossing them one after another (docs/mocks/thinking-placeholder/,
    pick C). Sized in em so the bars track the chat font scale. */
