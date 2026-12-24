@@ -489,7 +489,7 @@ export function Omnibox({
   }
 
   // Long-press only on conversation tabs (Research / Full Brain) — capture tabs keep
-  // their native tap/right-click. Fires after the hold, and marks `longFired`
+  // their plain tap. Fires after the hold, and marks `longFired`
   // so the release tap doesn't also flip the tab.
   const longPressable = (mode: Mode) => onLongPressTab !== undefined && MODES[mode].domain === null;
 

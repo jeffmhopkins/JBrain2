@@ -253,7 +253,7 @@ interface Props {
     | undefined;
   /** The active plan's between-steps countdown, when one is armed: while jerv's approved
    * plan is working and the next auto-step is pending (not mid-turn), the status line above
-   * the composer shows this instead of the settled "Answered" — an interruptible countdown to
+   * the composer shows this where a settled turn shows nothing — an interruptible countdown to
    * the next step (JERV_PLANNING_TOOL_PLAN.md). `countdown` is the live "m:ss" remaining;
    * `onStop` holds the continuation. Absent when no continuation is armed. */
   planWaiting?:
@@ -440,8 +440,8 @@ export function AgentTranscript({
   }, [fb.messages]);
 
   // The status line below the chat (AgentStatusLine) appears, swaps, and hides on
-  // its own timers — a held tool label, the thinking→answering flip, the clean
-  // finish that fades after a beat — none of which are `messages` changes. It
+  // its own timers — a held tool label, the thinking→answering flip, a Stopped
+  // that fades after a beat — none of which are `messages` changes. It
   // lives outside this scroll box, so each height change silently shrinks or grows
   // the viewport; without re-pinning, the newest turn slips behind it (the status
   // sits over the last bubble instead of nudging it up). Observe the box's size and
@@ -549,7 +549,7 @@ export function AgentTranscript({
   // The status line's content: a live turn phase (thinking / a tool / answering) always
   // wins, so a streaming continuation step reads normally. Only once the turn has settled does
   // an armed plan continuation take the line over with its interruptible countdown; absent
-  // that, the settled turn's own "Answered/Stopped" status shows as before.
+  // that, a settled turn shows only a stop, an error or a wait; a clean finish shows nothing.
   const turnStatus = agentStatus(fb.messages, fb.active?.id);
   // The note this thread is about, by domain, for turn 0's rule (§3b I3). Read off the
   // session's own read scopes, which a note conversation sets from its note and nothing
@@ -1143,7 +1143,7 @@ export function PlanContinueDivider({
 
 // The B-direction status line (docs/mocks/assistant-ai-status-*.html): a quiet
 // pulsing dot and a label that shimmers steel while the agent is live, then
-// settles; a clean finish auto-hides after a beat, errors stay put. A tool's
+// settles; a Stopped auto-hides after a beat, errors stay put. A tool's
 // label is held for TOOL_HOLD_MS so a fast call doesn't flash past unread.
 export function AgentStatusLine({
   status,
