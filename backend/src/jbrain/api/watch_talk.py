@@ -469,6 +469,7 @@ async def talk_turn(
         steps=steps,
         cap_s=TURN_CAP_S,
         still_working=STILL_WORKING,
+        fillers=True,
     )
     resumed = current.turns > 0
     current.turns += 1

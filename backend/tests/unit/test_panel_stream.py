@@ -323,6 +323,7 @@ def _turn(
     synth_log: list[str] | None = None,
     cap_s: float = 5.0,
     steps: bool = False,
+    fillers: bool = False,
 ) -> panel_stream.Turn:
     async def transcribe() -> str:
         if stt_fails:
@@ -354,6 +355,7 @@ def _turn(
         voice=voice,
         cap_s=cap_s,
         steps=steps,
+        fillers=fillers,
     )
 
 
@@ -395,6 +397,50 @@ def test_a_tool_run_streams_status_then_the_whole_answer_and_its_speech() -> Non
     assert said[0] == "High tide is at 4:12 pm." and " ".join(said).count("More detail.") == 120
     assert kinds[-1] == panel_stream.END and recs[-1][1] == bytes([panel_stream.END_OK])
     assert panel_stream.PCM in kinds
+
+
+def _slow_search() -> list[bytes]:
+    return [
+        _frame({"type": "tool_call", "id": "1", "name": "web_search", "arguments": {"query": "x"}}),
+        _frame({"type": "tool_result", "tool_call_id": "1"}),
+        _frame({"type": "text_delta", "text": "Here"}),
+    ]
+
+
+def test_a_long_look_up_says_it_is_still_at_it_before_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(panel_stream, "FILLER_AFTER_S", 0.05)
+    monkeypatch.setattr(panel_stream, "FILLER_EVERY_S", 10.0)
+    said: list[str] = []
+    recs = _run(
+        _turn(_Live(_slow_search(), _acc("Here it is."), gap=0.4), synth_log=said, fillers=True)
+    )
+    kinds = [k for k, _ in recs]
+    assert said[0] == "Still searching for that, one moment."
+    assert said[1:] == ["Here it is."], "one filler, then only the answer's own voice"
+    assert panel_stream.PCM in kinds[: kinds.index(panel_stream.ANSWER)]
+
+
+def test_a_quick_answer_and_the_desk_panel_say_no_filler(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(panel_stream, "FILLER_AFTER_S", 0.05)
+    quick: list[str] = []
+    _run(_turn(_Live(_slow_search(), _acc("Here it is."), gap=0.0), synth_log=quick, fillers=True))
+    assert quick == ["Here it is."]
+    panel: list[str] = []
+    _run(_turn(_Live(_slow_search(), _acc("Here it is."), gap=0.4), synth_log=panel))
+    assert panel == ["Here it is."]
+
+
+def test_filler_lines_fit_the_look_up_and_vary() -> None:
+    assert (
+        panel_stream.filler_line("web_fetch", "apnews.com", 0)
+        == "Still reading apnews.com, one moment."
+    )
+    assert panel_stream.filler_line("web_fetch", "", 0) == "Still reading it, one moment."
+    assert panel_stream.filler_line("news_search", "SpaceX", 1) == "Still looking that up, hang on."
+    lines = {panel_stream.filler_line("weather", "", n) for n in range(3)}
+    assert len(lines) == 3
 
 
 def test_voice_off_sends_the_words_and_no_speech() -> None:
