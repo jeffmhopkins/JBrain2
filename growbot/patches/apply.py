@@ -2488,6 +2488,25 @@ SCRUB_PATCHES += [
         1,
     ),
 ]
+# Upstream's two "this browser may forget him" lines (owner, 2026-12-24: "it kept on having it
+# pop up. A thing about saving the soul which I had to say okay for"). Both are true only where
+# the phone's storage is the soul's one copy; on the box it is a box persona with box
+# checkpoints, so the lines are false. The backup nudge asks again every 20 turns, and inside
+# the Android app (a WebView, which it counts as risky) after the first 5 with no day's wait.
+SCRUB_PATCHES += [
+    (
+        "v3/next.html",
+        "function _bkTurn(){ var o=_bkRead(); o.t++;",
+        "function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead(); o.t++;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged) return false;",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;",
+        1,
+    ),
+]
 PATCHES += SCRUB_PATCHES
 
 # The creature's chrome, fitted to a box-run creature (owner, 2026-11-12).
@@ -5997,7 +6016,35 @@ PATCHES += EARLY_PATCHES
 # its shape ({grid, n}: the box picked it as the stage would). The landing finishes it as the
 # stage's _paint does (rasterize at this page's PW x PH, the 8-colour quantize) and keeps it as
 # _dsKeep does, half size if too big, so My thoughts shows it in the stage's own look.
-_GB_LAND_PIC_JS = r"""function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
+# It is also shown as he tells it (owner, 2026-12-24: no picture seen anywhere): the stage runs
+# for that dream as for a live one, and its one paint request is answered here with the box's
+# painting, never painted again, when the request is the shape the box painted (a grid of the same
+# beats, or one picture, which the stage pans across however many lines); any other shape asks the
+# box as a live dream does. The art is armed only for the length of that one _dsStart, which makes
+# its request synchronously. A canned dream mostly lands on a fresh open, behind the wake screen,
+# where a dream is never told; so it is kept (_gbPendStage) and told with its picture once the
+# greeting is out and nothing else is going on, for ten minutes and while it is still his last.
+# Only one that landed there: one told plainly at landing (paused, a person's words waiting, the
+# stage not loaded yet) is never told a second time.
+_GB_LAND_PIC_JS = r"""var _gbPendStage=null;
+function gbBoxStageGo(o,dr,wk,wl,sc,lang){ var p=_gbPendStage, r=false; _gbPendStage=null;
+  var ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(p&&ld&&ld.t===p.ldt) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
+  try{ r=_dsStart(o,dr,wk,wl,sc,lang); }finally{ window.__gbBoxArt=null; } return r; }
+function gbBoxPendStage(now){ var p=_gbPendStage, ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(!p) return false;
+  if(!p.gate||now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
+  if(typeof _dsL==="undefined"||!_dsL||inFlight||dreaming||paused||_ds||pendingUser||MUTED) return false;
+  if((typeof _motion!=="undefined"&&_motion)||(typeof seekGoal!=="undefined"&&seekGoal)||(typeof actOn!=="undefined"&&actOn)||(typeof _speechBusy==="function"&&_speechBusy())) return false;
+  try{ logEv("dream_pic_late",{s:Math.round((now-p.t)/1000)}); }catch(e){}
+  return gbBoxStageGo(p.o,p.dr,p.wk,p.wl,p.sc,p.lang)===true; }
+function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
+  try{ b=JSON.parse(o&&o.body||"null"); }catch(e){ b=null; }
+  if(a&&b&&Date.now()-a.t<5000&&a.shape&&(b.layout==="grid")===(a.shape.grid===true)&&(a.shape.grid!==true||(Array.isArray(b.beats)&&b.beats.length===a.shape.n))){
+    try{ logEv("dream_pic_box",{n:a.shape.n,g:a.shape.grid?1:0}); }catch(e){}
+    return Promise.resolve(new Response(JSON.stringify({dataUrl:a.pic,model:"box",usage:{cost:0}}),{status:200,headers:{"content-type":"application/json"}})); }
+  return window.fetch(u,o); }
+function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
   if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
   var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
   import(u).then(function(m){ return (g?m.rasterizeGridStrip(c.pic,PW,PH,m.DREAM_GRID,n):m.rasterizeStrip(c.pic,PW,PH,m.DREAM_GRID)).then(function(st){
@@ -6078,12 +6125,13 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         " window.gbBoxDreamWarm(); }catch(_gbw){}",
         1,
     ),
-    # A canned dream (one the box dreamt while the phone was away) has its picture from the box
-    # (U3), so the stage does not paint it again: the landing finishes the box's painting below.
+    # A canned dream (one the box dreamt while the phone was away) comes with the box's painting
+    # (U3): the stage shows it (gbBoxArtFetch answers its request) and never paints it again. One
+    # the box could not paint lands as the storybook, as it did: nothing is painted at landing.
     (
         "v3/next.html",
         "if(!(typeof _dsL!==\"undefined\"&&_dsL&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
-        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
+        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!(_gbBoxLand&&!_gbBoxLand.pic)&&gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang))){",
         1,
     ),
     # The kept picture is the box's, with the persona (the phone is only a display), and My
@@ -6115,13 +6163,38 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     # U3: the stage's module, by the very URL its loader imports, so the landing of a canned
     # dream uses the same copy (unset when the stage never loaded: then no picture either).
     ("v3/next.html", 'import("/v3/dream-stage.js?v=', 'import(window._dsMod="/v3/dream-stage.js?v=', 1),
+    # The kept dream's scene words are worked out after the landing keeps it: they ride along
+    # for the storybook, which carries the dream if the box's picture does not fit the stage.
+    (
+        "v3/next.html",
+        "dreamMotifs=_sc; dreamSceneT0=0;",
+        "dreamMotifs=_sc; dreamSceneT0=0; if(_gbPendStage&&_gbPendStage.sc===undefined)"
+        " _gbPendStage.sc=_sc;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;',
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;'
+        ' if(typeof gbBoxPendStage==="function"&&gbBoxPendStage(now)) return;',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'm.attachDreamHooks():null;',
+        'm.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"'
+        '?window.gbBoxArtFetch(u,o):window.fetch(u,o); }}):null;',
+        1,
+    ),
     ("v3/next.html", "function _dsKeep(d){", _GB_LAND_PIC_JS + "function _dsKeep(d){", 1),
     (
         "v3/next.html",
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }',
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }'
-        " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
-        " }catch(_gbl){}",
+        " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
+        " _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,"
+        "shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now(),"
+        "gate:typeof woke!==\"undefined\"&&!woke&&!pendingUser}; } }catch(_gbl){}",
         1,
     ),
 ]
@@ -6286,6 +6359,83 @@ READ_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += READ_PATCHES
+
+# The ear is shut while he sleeps or is paused (owner, 2026-12-24: "while it's sleeping that
+# it's not listening ... turn off all audio transcription ... that goes for when it's paused").
+# SLEEP_EAR_PATCHES dropped the words after the transcriber had them, and only from goodnight
+# to the dream's first 30 s; a dream itself still opened clips, uploaded them and let what it
+# heard wake him. Now nothing the open mic hears is opened as an utterance or sent to the
+# transcriber while he dreams, holds the leave to sleep, is paused or sits behind the wake
+# screen: vadTick drops an open clip instead of sending it, and transcribe() refuses every lane
+# that reached it anyway (the ear's rescue and hum lanes call it directly). The talk button is a
+# deliberate press, so it still reaches him, and so do typing, a tap and ▶. While his body is
+# still moving inside the leave to sleep (a walk, a follow) the ear stays open, so the spoken stop
+# word can still stop it; what else it hears is dropped as SLEEP_EAR_PATCHES drops it.
+EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function gbSleepDeaf(){",
+        "function gbAsleep(){ return !!((typeof dreaming!==\"undefined\"&&dreaming)||gbSleepAllowed()); }\n"
+        "function gbBodyBusy(){ return !!((typeof _motion!==\"undefined\"&&_motion)"
+        "||(window.gbFollow&&window.gbFollow.active())); }\n"
+        "function gbEarShut(){ return !!((typeof paused!==\"undefined\"&&paused)||window._wakeGateUp"
+        "||(typeof dreaming!==\"undefined\"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }\n"
+        "function gbSleepDeaf(){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording"
+        ' || (typeof gbEarShut==="function"&&gbEarShut());',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(suppressed){ if(!paused && !document.hidden && !recording && vadVoiceT-vadStartT>350) vadStop();",
+        "if(suppressed){ if(!paused && !document.hidden && !recording"
+        ' && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT-vadStartT>350) vadStop();',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _clipIn=_sttClip; _sttClip=null;",
+        "var _clipIn=_sttClip; _sttClip=null;"
+        ' if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){'
+        ' try{ logEv("stt_skip",{why:paused?"paused":window._wakeGateUp?"gate":"asleep"}); }catch(e){}'
+        " if(_gbP) _gbPiece(_gbP,\"\"); return; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
+        'if(typeof gbEarShut==="function"&&gbEarShut()) return 0;',
+        1,
+    ),
+    # Words already on their way when the ear shut are dropped where they land, after the stop
+    # word has had them (gbEStop runs first), and a clip the judge refused is not named either.
+    (
+        "v3/next.html",
+        'typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(',
+        'typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(',
+        3,
+    ),
+    (
+        "v3/next.html",
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");',
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");'
+        ' if(typeof gbEarShut==="function"&&gbEarShut()) return;',
+        1,
+    ),
+    # The face knows he is asleep (dreaming, or let go to sleep and drifting off) so it can dim.
+    (
+        "v3/next.html",
+        "paused:paused,dreaming:dreaming,think:_think,",
+        'paused:paused,dreaming:dreaming,asleep:typeof gbAsleep==="function"&&gbAsleep(),think:_think,',
+        1,
+    ),
+]
+PATCHES += EAR_SHUT_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (

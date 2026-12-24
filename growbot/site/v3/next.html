@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=2c3086034daa"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><script src="/growbot-read.js?v=621cb1e9e854"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=b959c58f5b91"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=2c3086034daa"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><script src="/growbot-read.js?v=621cb1e9e854"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -2425,7 +2425,7 @@ function _sgScreenFree(){ try{
   if(document.getElementById("gbNewHere")) return false;   // 1008: the new-here line is up (45 s at most); the storage line waits its turn, so the two never stack
   if(document.getElementById("fwCode")) return false;   // 12-09 F2 (Fable review): the free warning's code line is up (45 s at most); the storage line, the backup ask, the finish moving step and the new-here line wait for it, as it waits for them
   return !!document.getElementById("err"); }catch(e){ return false; } }
-function _sgNudgeShow(why,tries){ if(_sgNudged) return false;
+function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;
   var line=SG_LINES[why]; if(!line) return false;
   if(!_sgScreenFree()||!!document.getElementById("fmStep")){ if(tries>0) setTimeout(function(){ _sgNudgeShow(why,tries-1); },4000); return false; }   // bounded: 45 x 4 s, then it stays pending for the next boot. 1106 review users-11: never stacked under the finish moving step (#fmStep, REC-07), which waits for this one the same way
   _sgNudged=true;
@@ -2652,7 +2652,7 @@ function _bkRiskThen(c,cb){ var done=false, fin=function(r){ if(done) return; do
     setTimeout(function(){ fin(""); },1500);
     p.then(function(){ fin(""); },function(e){ var m=""; try{ m=String((e&&e.message)||e||""); }catch(_m){ m=""; } fin(/unknown transient reason/i.test(m)?"private":""); });
   }catch(e){ fin(""); } }
-function _bkTurn(){ var o=_bkRead(); o.t++;
+function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead(); o.t++;
   if(!_bkWrite(o)) return;   // storage that cannot keep a count cannot keep him either; silent rather than asking every turn
   if(_bkAsked||_bkPend||o.t<BK_PRIVATE) return;
   if(_bkRiskSeen!==null&&!_bkDue(o,_bkRiskSeen,Date.now())) return;   // risk known this page and not due: no storage read
@@ -2769,7 +2769,7 @@ function _bkWakeOnly(){ try{ var a=document.getElementById("wgAdopt"); if(!a||!w
    dream showed a painted frame (12-02), is a house dream asked what to paint (_dsPic). */
 var _dsDa=-1;   // the latest fresh /api/config answer's da: 1, 0, or -1 (none stored, or no answer yet)
 (function(){ var q=null; try{ q=new URLSearchParams(location.search).get("dreamtest"); if(q==="1") localStorage.gb_dreamtest="1"; else if(q==="0") localStorage.removeItem("gb_dreamtest"); if(q!=="1"&&localStorage.gb_dreamtest!=="1"&&localStorage.gb_dafleet!=="1") return; }catch(e){ if(q!=="1") return; }
-  import(window._dsMod="/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks():null;
+  import(window._dsMod="/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"?window.gbBoxArtFetch(u,o):window.fetch(u,o); }}):null;
     if(h&&["onDreamPrepare","onDreamLineStart","onDreamEnd","draw"].every(function(k){ return typeof h[k]==="function"; })){ _dsL=h; window.DREAM_DRIFT_ON=1; } }).catch(function(){}); })();   // DREAM_DRIFT_ON: prompts.js asks the dream for drift_say (W5) only while a stage is attached
 function _dsCfgSee(j){ if(!j||typeof j!=="object"||j.fellBack||!j.updatedAt) return;   // no answer (the fallback lineup, or a failed server read: updatedAt 0) changes nothing
   _dsDa=(j.da===0||j.da===1)?j.da:-1;
@@ -2824,6 +2824,24 @@ function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;   // cleared first: a 
    last dream card shows it (dreamPicHTML) only beside that same dream. One dream_pic row: its size in KB and whether it was
    halved (hf), numbers only. */
 var DREAM_PIC_MAX=60000;
+var _gbPendStage=null;
+function gbBoxStageGo(o,dr,wk,wl,sc,lang){ var p=_gbPendStage, r=false; _gbPendStage=null;
+  var ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(p&&ld&&ld.t===p.ldt) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
+  try{ r=_dsStart(o,dr,wk,wl,sc,lang); }finally{ window.__gbBoxArt=null; } return r; }
+function gbBoxPendStage(now){ var p=_gbPendStage, ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(!p) return false;
+  if(!p.gate||now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
+  if(typeof _dsL==="undefined"||!_dsL||inFlight||dreaming||paused||_ds||pendingUser||MUTED) return false;
+  if((typeof _motion!=="undefined"&&_motion)||(typeof seekGoal!=="undefined"&&seekGoal)||(typeof actOn!=="undefined"&&actOn)||(typeof _speechBusy==="function"&&_speechBusy())) return false;
+  try{ logEv("dream_pic_late",{s:Math.round((now-p.t)/1000)}); }catch(e){}
+  return gbBoxStageGo(p.o,p.dr,p.wk,p.wl,p.sc,p.lang)===true; }
+function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
+  try{ b=JSON.parse(o&&o.body||"null"); }catch(e){ b=null; }
+  if(a&&b&&Date.now()-a.t<5000&&a.shape&&(b.layout==="grid")===(a.shape.grid===true)&&(a.shape.grid!==true||(Array.isArray(b.beats)&&b.beats.length===a.shape.n))){
+    try{ logEv("dream_pic_box",{n:a.shape.n,g:a.shape.grid?1:0}); }catch(e){}
+    return Promise.resolve(new Response(JSON.stringify({dataUrl:a.pic,model:"box",usage:{cost:0}}),{status:200,headers:{"content-type":"application/json"}})); }
+  return window.fetch(u,o); }
 function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
   if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
   var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
@@ -3154,7 +3172,7 @@ function talkAbort(){ if(!recording) return; var r=recorder; recorder=null; reco
   if(recStopT){ clearTimeout(recStopT); recStopT=null; }
   var b=$("talkBtn"); if(b){ b.style.background=""; b.style.color=""; b.textContent="🎤 talk"; }
   try{ r.stop(); }catch(e){} _pcmFenceT=Date.now(); if(_talkHeldListen){ _talkHeldListen=false; listenMode=true; reflectListen(); } }   // same pre-roll fence as talkStop (K3 0805 #3)
-function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null;   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
+function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null; if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){ try{ logEv("stt_skip",{why:paused?"paused":window._wakeGateUp?"gate":"asleep"}); }catch(e){} if(_gbP) _gbPiece(_gbP,""); return; }   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
   if(energyState==="asleep"){ var _asn=Date.now(); if(_asn-_asleepSttT<60000){ try{ logEv("stt_skip",{}); }catch(e){}
       if(_asn-_asleepProbeT>=60000){ _asleepProbeT=_asn; _sttProbe=true;
         try{ think("your person spoke to you while you were out of energy and you could not hear the words. you are awake again now. tell them so, and ask them to say it once more.","event"); }catch(e){ _sttProbe=false; } }   // K3 402 finding + retro #2: the transcript-free probe wakes a JUST-PAID user fast, but it is throttled to 1/min and its own 402 stays SILENT (_sttProbe consumed in the handler) — otherwise a walled creature near a TV probed on every ambient clip and nagged on each one. The prompt is only ever seen by a funded brain.
@@ -3385,7 +3403,7 @@ function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.p
   txt=gbUnloop(txt);
   var nh=normSay(txt);                                                                              // ANTI-ECHO: if it closely matches what IT just said, it's hearing itself — drop it
   if(nh&&lastSaid&&Date.now()-lastSaidT<9000&&(nh===lastSaid||(nh.length>8&&(lastSaid.indexOf(nh)>=0||nh.indexOf(lastSaid)>=0)))){ _heardDrop("echo",meta); toast("…(that was my own voice)"); return; }
-  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;
+  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(meta)) return;
   if(meta&&meta.soft&&!_bodyVet(txt,meta)) meta.soft=null;   // 0925 body sounds, signal 3 and the command veto (_bodyVet): every guard above has already run; a candidate that fails either is the person's turn below, exactly as before
   if(meta&&meta.soft){ _bodySound(txt,meta); sendTxtFrom(txt,meta); return; }   // 0925 body sounds (round 2): delivered as a sound THROUGH the one funnel, so a busy, paused or cooling creature queues it like any turn and every local command runs; only the "you:" line and the language evidence are skipped, as round 1 did
   _convLangSaw(detectedLang,txt,meta);
@@ -6376,7 +6394,7 @@ function drawFace(t){ scheduleFace(); var _gbF=window.gbFace&&window.gbFace.on()
   if(dreaming) { pg.fillStyle="rgba(96,64,176,.30)"; pg.fillRect(0,0,PW,PH); }   /* [0726 item 4] violet sleep veil over the whole frame: the 0710 hue-265 sky write (dream():_skyHue=265) lands on a 6%-lightness fill and was unreadable; this dims + washes so the dream visibly reads as sleep. zzz pixels + eyes stay visible through it; #dreamCap carries the words. */
   if(typeof _mouthFrame==="function") _mouthFrame(t,col);   // 12-14 MOUTH: his mouth, in the colour his eyes were just drawn in (see _mouthFrame)
   /*DREAM-STAGE{*/}/*}DREAM-STAGE*/
-  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
+  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,asleep:typeof gbAsleep==="function"&&gbAsleep(),think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
 var _msCtx=null, _voiceToasted=false;                                                    // meSpeak's private-ctx handle + once-per-return "tap to wake my voice" latch
 function _speakCtx(){ try{ if(!_msCtx&&typeof meSpeak!=="undefined"&&meSpeak.getAudioAnalyser){ var a=meSpeak.getAudioAnalyser(); _msCtx=a&&a.context||null; if(_msCtx) _msCtx.__gbAn=a; } }catch(e){} return _msCtx; }   // the analyser is the ONLY exposed handle to meSpeak's internal AudioContext — unlockAudio() throws arg-less and is once-latched, useless after boot
 /* 12-14 MOUTH (Brit 12-14, "option A", relayed by the UX review chat): a mouth of short vertical bars in his eye colour,
@@ -9259,7 +9277,7 @@ function _earWords(wav,m,ms,t){ if(!(m>=EAR_WORDS_THR)||!(ms<EAR_WORDS_MS)) retu
 var EAR_REACT_MS=60000,_earReactT=0;
 
 function _earReact(label,own){ try{ var n=Date.now(); label=String(label||"").replace(/[.!]+$/,"").trim(); if(!label) return 0;
-  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;
+  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbEarShut==="function"&&gbEarShut()) return 0;
   var _hold=n<vadHoldUntil&&!(own>0&&vadHoldUntil<=own);   // _personTalking() minus this clip's own hold, plus _sttBusy
   if(typeof think!=="function"||vadOn||_pcmLive||recording||_hold||window._sttBusy||(_humanT>0&&n-_humanT>=0&&n-_humanT<5000)||(typeof _speechBusy==="function"&&_speechBusy())||(typeof pendingUser!=="undefined"&&pendingUser)) return 0;
   var c0=callsSinceBoot; think("you just heard "+label+". respond in your own voice.","event"); if(callsSinceBoot===c0) return 0;
@@ -9329,7 +9347,7 @@ function _listenGated(f32,wav,why,clipStats/*EAR-RESCUE{*/,miss/*}EAR-RESCUE*/){
       return; }
     /*EAR-RESCUE{*/if(miss){ miss(); return; }/*}EAR-RESCUE*/_listenMaybe(wav,why); });                                                      // sub-threshold OR instrument fail-open: name it — naming was always this clip's default (fail-open here means "no verdict", and no-verdict clips were named before the judge existed)
 }
-function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum"); if(!LISTEN_ON&&!_fleet) return;               /* flag off: silent for the ambient-listen triggers — but "route" (a judge REFUSAL on the primary speech path) is FLEET-wide, because a refused clip is NEVER silent (MGR's ship bar): it gets named, and a SPEECH: name rescues it to Whisper. The ambient feature stays tester-scoped; the refusal lane is the product now. 1105: "hum" (a pitched clip) is fleet-wide too, under the same fences as route. */
+function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum"); if(typeof gbEarShut==="function"&&gbEarShut()) return; if(!LISTEN_ON&&!_fleet) return;               /* flag off: silent for the ambient-listen triggers — but "route" (a judge REFUSAL on the primary speech path) is FLEET-wide, because a refused clip is NEVER silent (MGR's ship bar): it gets named, and a SPEECH: name rescues it to Whisper. The ambient feature stays tester-scoped; the refusal lane is the product now. 1105: "hum" (a pitched clip) is fleet-wide too, under the same fences as route. */
   var _cms=_wavMs(wav);                                                             // 0901 F-22: measured on the bytes we hand over, BEFORE the skip fences so skipped rows carry it too (MGR: cms on every listen row)
   var _stamp=wav._earTime, _clip={t:_stamp?_stamp.t:Date.now(),src:_stamp?_stamp.src:"naming-started"};   // snapshot the WAV's capture timing; absent timing is explicitly only the earliest known processing time
   var _cont=_fleet&&_earRunNote(_clip.t,_cms), _run=_earRun.id;                    // 1105: every fleet clip extends or starts a run, skipped ones too (the music keeps going while the throttle holds)
@@ -9604,7 +9622,7 @@ function _gbSend(p,buf,n){
     _sttLane="pcm"; _gbPieceNext=p; transcribe(new Blob([w],{type:"audio/wav"}),"audio/wav",Math.round(n/_pcmRate*1000)); }
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
-  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
   if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
@@ -9619,7 +9637,7 @@ function _gbFlush(id,force){ var g=_gbUtts[id]; if(!g||(!g.fin&&!force)) return;
     return; }
   try{ logEv("stt_join",{n:g.n,ms:Date.now()-g.t0,force:force?1:0}); }catch(e){}
   try{ _convLangSaw(g.lang,txt,g.meta); }catch(e){}
-  if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
+  if(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
 function _gbFinal(u,send,tailMs){ var id=u.gbId, g=_gbUtts[id];
   if(!send){ delete _gbUtts[id]; _gbDead[id]=1; try{ var el=document.getElementById("youSaid"); if(el) el.style.display="none"; }catch(e){} return; }
   var p={id:id,seq:g.n++,fin:true}, cut=Math.round(Math.max(0,(+tailMs||0))/1000*_pcmRate), n=Math.max(0,u.n-cut);
@@ -10252,7 +10270,7 @@ function _nonstopSkip(now){
   if(_capRun===NONSTOP_KEEP+1){ try{ logEv("nonstop",{on:1,n:_capRun,sh:NONSTOP_ON?0:1}); }catch(e){} }
   _nonstopSkipN++; return NONSTOP_ON; }
 /*}NONSTOP*/function vadTick(){ var now=Date.now(); gbEarlyTick(now);
-  var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;   // never capture its OWN voice / a manual recording
+  var suppressed = now<speakingUntil+350 || paused || document.hidden || recording || (typeof gbEarShut==="function"&&gbEarShut());   // never capture its OWN voice / a manual recording
   var voice = micRms > earFloor() + 0.05;   // 0827: the ONE door into hearing — see earFloor (tester-scoped until the flip)
   if(!vadOn){ if(voice && !suppressed){ vadStart(); _nearMx=0; }
     else if(listenMode && !suppressed && _nearN<120){ var _df=earFloor();
@@ -10262,7 +10280,7 @@ function _nonstopSkip(now){
         _nearMx=0; } }
     return; }
   if(voice) vadVoiceT=now;
-  if(suppressed){ if(!paused && !document.hidden && !recording && vadVoiceT-vadStartT>350) vadStop(); else vadCancel(); return; }   // its OWN voice landing mid-utterance must not EAT the person's words (0710 field: goal-switch died while listening) — a real utterance (≥350ms voiced) transcribes; pause/hidden/manual-talk still drop
+  if(suppressed){ if(!paused && !document.hidden && !recording && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT-vadStartT>350) vadStop(); else vadCancel(); return; }   // its OWN voice landing mid-utterance must not EAT the person's words (0710 field: goal-switch died while listening) — a real utterance (≥350ms voiced) transcribes; pause/hidden/manual-talk still drop
   if(voice&&now-vadStartT>=GB_WARM_VOICE_MS) gbWarmUp();
   if(now-vadVoiceT > (_pcmUtt&&_pcmUtt.gbId?Math.max(_vadHold,GB_LONG_HOLD_MS):_vadHold)) vadStop();                                             // silence >= the ADAPTIVE hold = end of utterance (0730: fixed 900 cut people off; 0810: fixed 1500 still chopped the long-pause thinkers, see _vadHold above)
   else /*NONSTOP{*/if(now-vadStartT > 12000&&typeof _nonstopSkip==="function"&&_nonstopSkip(now)){ vadCancel(); _vadEndT=0; _vadCapT=now; } else /*}NONSTOP*/if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop(); _vadEndT=0; _vadCapT=now; } }   /* 1114 F1 r2: _vadCapT = when a clip last ran to this cap (a TV, music, a long monologue): see fireReflex */                          // hard cap on one utterance. _vadEndT cleared on purpose (K3 0810 #3): a capped monologue restarts within ms, and without this three long monologues walk the adaptive hold to 3600 though the person never paused once — only real SILENCE endpoints may teach it
@@ -15198,6 +15216,9 @@ var _dreamPt0=0, _dreamRetry=false;   // 1021: the person's turns when this drea
 var _typedT=0;   // 1021: the last keystroke in #txt or the design bar's #gbkTxt (one capture listener on the document); maybeDream holds a dream while someone is typing
 var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message the person TYPED and sent (sendTxt); the owner write compares this turn's request to it
 var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
+function gbAsleep(){ return !!((typeof dreaming!=="undefined"&&dreaming)||gbSleepAllowed()); }
+function gbBodyBusy(){ return !!((typeof _motion!=="undefined"&&_motion)||(window.gbFollow&&window.gbFollow.active())); }
+function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||window._wakeGateUp||(typeof dreaming!=="undefined"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }
 function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
 function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
   try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
@@ -15500,14 +15521,14 @@ function dream(force){
       if(!/[.!?…]["»]?\s*$/.test(_dr)){ var _c1=lastSentenceEnd(_dr); _dr=_c1>0?_dr.slice(0,_c1).trim():""; }
       if(!/[.!?…]["»]?\s*$/.test(_wk)){ var _c2=lastSentenceEnd(_wk); _wk=_c2>0?_wk.slice(0,_c2).trim():""; } } }catch(_te){}
     var wl=(_dr&&_wk)?(_dr+" … "+_wk):(_wk||_dr||"…I feel a little more me.");
-    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
+    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now(),gate:typeof woke!=="undefined"&&!woke&&!pendingUser}; } }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
     callsSinceDream=0; lastDreamT=Date.now(); dreamFails=0; lastActT=Date.now(); _live.scratch.csd=0; _live.scratch.pt=Math.max(0,(+_live.scratch.pt||0)-_dreamPt0); _live.scratch.dreamAt=Date.now(); _live.scratch.dp=0; try{ var _dL=(_live.log||[]), _dLast=_dL.length?_dL[_dL.length-1]:null; _live.scratch.dreamLogT=_dLast?_dLast.t:0; _live.scratch.dreamLogH=_dLast?h8(String(_dLast.txt||"")):""; try{ delete _live.scratch.dreamLogN; }catch(_dn){} _dreamSkipLogged=false; }catch(e){} saveSoul(_live); renderLive(); renderIdentity(); doBurst("dream");   // [P5] dream landed → reset cooldown + failure count; second bloom marks the wake
     try{ flushLog(false,"dream"); }catch(_e){}   // ARCHIVE (0721): reason:"dream" → /api/journal writes an immutable sessions-archive/ copy (post-dream identity peek included) — v3 dreams finally reach the sweep-exempt lane like v2's
     try{ soulSnap3("dream"); }catch(_e){}   // SOUL HISTORY (0721): the dream just rewrote identity — snapshot the new self (deduped)
     var _sc=(o&&(typeof o.scene==="string"||Array.isArray(o.scene)))?String(Array.isArray(o.scene)?o.scene.filter(function(x){return typeof x==="string";}).join(" "):o.scene).toLowerCase().split(/[^a-z]+/).filter(function(w){return ["stars","moon","sun","cloud","trees","hills","water","rain","path","flowers","bird","heart","home","friend"].indexOf(w)>=0;}).slice(0,4):[];   // STORYBOOK: the dream's own picture-words. 12-06: a string or a list (models, gemini-3.8-flash included, often send ["moon","path"], and a string-only read drew nothing but the violet wash); list entries that are strings are joined with a space, anything else is ignored, then the same 14-word filter and 4-word cap
     /*DREAM-STAGE{*/try{ if(typeof _dPic!=="undefined"&&_dPic&&o&&(typeof o.picture==="string"||Array.isArray(o.pictures))) _sc=(window.__gbBox?_sc:[]).concat(String(Array.isArray(o.pictures)?o.pictures.join(" "):o.picture).toLowerCase().split(/[^a-z]+/).filter(function(w){return ["stars","moon","sun","cloud","trees","hills","water","rain","path","flowers","bird","heart","home","friend"].indexOf(w)>=0;})).filter(function(w,i,a){return a.indexOf(w)===i;}).slice(0,4); }catch(_sce){}   /* 12-01: a painted dream says what to paint, not 2-4 fixed words: its storybook (no picture yet, or none) draws the fixed words the same filter finds in the picture text; none = today's violet wash. A reply with no picture field keeps its scene words. 12-02 DREAM BEATS: its "pictures" (one per sentence), all of them, the same way *//*}DREAM-STAGE*/
-    dreamMotifs=_sc; dreamSceneT0=0; if(_sc.length) dreamScene=true;   // set BEFORE the wake line speaks so the scene draws during the narration; empty scene → today's violet wash
-    if(pendingUser){ _voiceNote("dream_yielded_to_user"); } else if(typeof woke!=="undefined"&&!woke){ $("say").textContent=wl; } else if(!paused){ /*DREAM-STAGE{*/if(!(typeof _dsL!=="undefined"&&_dsL&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){ /*}DREAM-STAGE*/$("say").textContent=wl; speak(wl,"calm",_dreamLang);/*DREAM-STAGE{*/ }/*}DREAM-STAGE*/ } else _pendDreamWake={t:wl,lang:_dreamLang}; drainUser();   // paused (e.g. brain panel open mid-dream) → the wake line is PARKED and the unpause delivers it (K3 0727 F7); never silently dropped
+    dreamMotifs=_sc; dreamSceneT0=0; if(_gbPendStage&&_gbPendStage.sc===undefined) _gbPendStage.sc=_sc; if(_sc.length) dreamScene=true;   // set BEFORE the wake line speaks so the scene draws during the narration; empty scene → today's violet wash
+    if(pendingUser){ _voiceNote("dream_yielded_to_user"); } else if(typeof woke!=="undefined"&&!woke){ $("say").textContent=wl; } else if(!paused){ /*DREAM-STAGE{*/if(!(typeof _dsL!=="undefined"&&_dsL&&!(_gbBoxLand&&!_gbBoxLand.pic)&&gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang))){ /*}DREAM-STAGE*/$("say").textContent=wl; speak(wl,"calm",_dreamLang);/*DREAM-STAGE{*/ }/*}DREAM-STAGE*/ } else _pendDreamWake={t:wl,lang:_dreamLang}; drainUser();   // paused (e.g. brain panel open mid-dream) → the wake line is PARKED and the unpause delivers it (K3 0727 F7); never silently dropped
   }).catch(function(e){ if(_dgen!==_flightGen) return; if(e&&e.gbPacked){ gbPackUnwind(_preSky); return; }
     inFlight=false; dreaming=false; _flightT=0; dreamScene=false; _skyHue=_preSky; $("say").classList.remove("thinking"); $("brainTxt").textContent="awake";   // dreamScene cleared too — a failed dream never leaves the storybook frozen
     try{ $("dreamCap").style.display="none"; }catch(_e){}   // [0726 item 4] failed dream → caption off (the plain-retry below re-shows it)
@@ -17776,7 +17797,7 @@ function bootOwned(){
     if(gbCannedDream()) return;
     if((actOn||seekGoal)&&typeof _dreamOverdue==="function"&&_dreamOverdue(now)&&_dreamDue(now)){ maybeDream(); if(inFlight||dreaming) return; }   // 1026: an OVERDUE dream (DREAM_OVERDUE_MS) may start during an activity, ahead of its next turn, once nobody is talking or moving (maybeDream decides). A dream that starts owns this tick; the activity's turn, and any due wake, go out on the first tick after it lands
     if(typeof window!=="undefined"&&window._wakeGateUp){ if(_dreamDue(now)) maybeDream(); return; }   // 1109: BEHIND THE WAKE SCREEN only a due dream may start (the same door as below; maybeDream keeps every hold). No beat, watch or quiet turn, and nothing here is spent: lastBeatT, lastWatchT, a goal or activity beat and a due timer wake all wait untouched, so after the Wake tap (its greeting first) they go out on the normal cadence (the tap stamps lastBeatT: the greeting is that visit's quiet-company beat). think() refuses behind the screen too
-    if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;   // 1109 (review): the Wake tap dropped the screen but its greeting has not gone out yet (an embedded page's 3 s dwell, a body.json still loading, a greeting held by a flight or refused by a cool-off). No beat, watch or quiet turn goes ahead of it; the paths that already retry tryWake send it (the dwell timer, the cfg and body landings, _wakeHeld above, the unpause, the return to the page), and the cadence resumes once woke is set. Person turns are above this line and are never held. A newborn (_ret false) is untouched
+    if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return; if(typeof gbBoxPendStage==="function"&&gbBoxPendStage(now)) return;   // 1109 (review): the Wake tap dropped the screen but its greeting has not gone out yet (an embedded page's 3 s dwell, a body.json still loading, a greeting held by a flight or refused by a cool-off). No beat, watch or quiet turn goes ahead of it; the paths that already retry tryWake send it (the dwell timer, the cfg and body landings, _wakeHeld above, the unpause, the return to the page), and the cadence resumes once woke is set. Person turns are above this line and are never held. A newborn (_ret false) is untouched
     
     /* ACTIVITY GATE (0908). Deliberately INSIDE the one cadence machine, so an activity can never
        schedule a turn of its own alongside this loop's — there is exactly one place a beat is born.

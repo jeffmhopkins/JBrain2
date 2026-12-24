@@ -522,6 +522,17 @@ class AgentSessionRepo:
             )
             return {str(r) for (r,) in rows.all()}
 
+    async def helpers(self, ctx: SessionContext, session_id: str) -> Sequence[AgentSessionInfo]:
+        """The sub-agents a chat started directly, oldest first, on the caller's RLS scope: the
+        helpers of its earlier turns jerv may restart (`reopen`)."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.scalars(
+                select(AgentSession)
+                .where(AgentSession.parent_session_id == uuid.UUID(session_id))
+                .order_by(AgentSession.created_at, AgentSession.id)
+            )
+            return [_info(r) for r in rows.all()]
+
     async def touch(self, ctx: SessionContext, session_id: str) -> None:
         """Mark a session active now — drives the Sessions-page ordering."""
         async with scoped_session(self._maker, ctx) as session:

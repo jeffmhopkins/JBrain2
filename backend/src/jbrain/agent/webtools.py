@@ -34,6 +34,7 @@ from jbrain.web.fetch import (
     POST_CONTENT_TYPES,
     THIN_PAGE_CHARS,
     FetchResult,
+    RateLimitedError,
     SearchFormError,
     WebFetcher,
     WebFetchError,
@@ -103,8 +104,13 @@ def _block_reason(exc: WebFetchError) -> str | None:
     message) → 'paywalled'; a bot-wall (a challenge page, or status 403/429) → 'bot_blocked'.
     A transient glitch (timeout/DNS/5xx), a definitive 404/410 (the page is gone, not the
     site), and a SearchFormError (the query never ran — not the site's fault) all return None,
-    so a passing failure never blocklists a domain."""
-    if isinstance(exc, SearchFormError) or exc.transient or exc.status in _GONE_STATUSES:
+    so a passing failure never blocklists a domain. A RateLimitedError (Wikimedia's timed
+    cooldown, held box-wide by `web/wikimedia_gate.py`) ends on its own and is not recorded."""
+    if (
+        isinstance(exc, (SearchFormError, RateLimitedError))
+        or exc.transient
+        or exc.status in _GONE_STATUSES
+    ):
         return None
     msg = str(exc).lower()
     if exc.status in {401, 402} or "paywall" in msg or "subscriber" in msg:

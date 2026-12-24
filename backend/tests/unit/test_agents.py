@@ -871,9 +871,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v123: a recheck after a fix reopens the same reviewer (`reopen`).
         # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         # v125: a child can be handed a `plan` it works with `work_step`.
+        # v126: helpers of an earlier turn, a Stop's cut-off ones too, restart by `reopen`.
+        # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         "jerv": (
-            "agent-jerv-v126",
-            "42d5d6bae3043753b91ba1bdcdd300bb8465a0422dc12eb0deaf67fe38680e12",
+            "agent-jerv-v127",
+            "7bf70c11e7fae250d3414974c0fed01c7eb5a94a54891b2f3b80e1cb58839f7b",
         ),
         "archivist": (
             "agent-archivist-v16",

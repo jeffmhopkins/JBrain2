@@ -163,6 +163,15 @@ def test_the_wake_gate_shows_no_store_card_on_the_box() -> None:
     assert "window.__gbBox = true;" in shim
 
 
+def test_the_box_never_nags_to_back_up_his_soul() -> None:
+    """The soul is a box persona, so upstream's "this browser may forget him" lines are false."""
+    creature = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead();" in creature
+    assert "function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;" in (
+        creature
+    )
+
+
 def test_the_pixel_eyes_give_way_only_while_the_new_face_is_on() -> None:
     """Upstream's eyes are skipped, not deleted: ?face=pixel or a throw brings them back."""
     creature = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
@@ -757,7 +766,7 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;") < page.index(
         "gbDreamCall(", page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;")
     )
-    assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
+    assert "&&!(_gbBoxLand&&!_gbBoxLand.pic)&&gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang)" in page
     assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
     # The box's picture still passes upstream's own whole-URL check before it becomes HTML.
     guard = page.index("p=window.__gbBox?(window.__gbDreamPic||null)")
@@ -802,6 +811,98 @@ def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
         assert f"export async function {name}(" in stage or f"export function {name}(" in stage
     for name in ("DREAM_GRID", "DREAM_BEAT_PAL"):
         assert f"export const {name} = " in stage
+
+
+def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
+    """Owner, 2026-12-24: a dream had no picture anywhere. One the box dreamt and painted runs
+    the stage as a live one does, and the stage's one paint request is answered with the box's
+    painting when it is the shape the box painted; otherwise it asks the box, as a live dream."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert (
+        'm.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"'
+        in page
+    )
+    landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);")
+    kept = page.index("_gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,", landed)
+    assert kept < page.index("gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang)", kept)
+    words = page.index("_gbPendStage.sc=_sc;", kept)
+    assert page.rindex("var _sc=", kept, words) and words < page.index("gbBoxStageGo(", kept)
+    # Behind the wake screen (a fresh open) the dream is not told: the cadence tells it, with
+    # its picture, once the greeting is out.
+    held = page.index(
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;'
+    )
+    assert page.index("gbBoxPendStage(now)) return;", held) - held < 120
+    start = page.index("var _gbPendStage=null;")
+    go = page[start : page.index("function gbBoxArtFetch(u,o){", start)]
+    start = page.index("function gbBoxArtFetch(u,o){")
+    fn = page[start : page.index("function gbBoxLandPic(c,ldt){", start)]
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    setup = (
+        "var logs=[], live=[]; function logEv(k,v){ logs.push(k); }"
+        "global.window={fetch:function(u,o){ live.push(u); return Promise.resolve('live'); }};"
+        "function ask(b){ return {method:'POST',body:JSON.stringify(b)}; }"
+        "var grid={layout:'grid',beats:['a','b','c']}, one={script:{panels:[{},{}]}};"
+        "function arm(g,n,t){ window.__gbBoxArt={pic:'data:image/png;base64,AA',"
+        "shape:{grid:g,n:n},t:t===undefined?Date.now():t}; }"
+    )
+    run = (
+        "(async function(){ var out=[];"
+        "arm(true,3); out.push(await (await gbBoxArtFetch('/api/dream-art',ask(grid))).json());"
+        "out.push(window.__gbBoxArt);"
+        "arm(false,1); var r1=await gbBoxArtFetch('/api/dream-art',ask(one));"
+        "out.push((await r1.json()).dataUrl);"
+        "arm(true,4); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "arm(false,1); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "arm(true,3,Date.now()-6000); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "out.push(logs.length, live.length);"
+        "console.log(JSON.stringify(out)); })();"
+    )
+    script = f"{fn}\n{setup}\n{run}"
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    box, cleared, single, *rest = json.loads(out.stdout)
+    assert box == {"dataUrl": "data:image/png;base64,AA", "model": "box", "usage": {"cost": 0}}
+    assert cleared is None and single == "data:image/png;base64,AA"
+    # Another grid size, a grid asked of one picture, a stale arm, nothing armed: a live paint.
+    assert rest == ["live", "live", "live", "live", 2, 4]
+    stage = (
+        "var logs=[], starts=[], seen=[]; function logEv(k,v){ logs.push(k); }"
+        "global.window={}; var _dsL={}, inFlight=false, dreaming=false, paused=false, _ds=null,"
+        " pendingUser=null, MUTED=false, _live={scratch:{lastDream:{t:5}}};"
+        "function _dsStart(o){ seen.push(window.__gbBoxArt&&window.__gbBoxArt.pic); starts.push(o);"
+        " return true; }"
+        "function park(t,ldt,gate){ _gbPendStage={o:'o',dr:1,wk:2,wl:'w',sc:[],lang:'en',pic:'P',"
+        "shape:{grid:false,n:1},ldt:ldt===undefined?5:ldt,t:t,gate:gate!==false}; }"
+    )
+    run = (
+        "var now=Date.now(), out=[];"
+        "out.push(gbBoxPendStage(now));"
+        "park(now); paused=true; out.push(gbBoxPendStage(now), _gbPendStage!==null); paused=false;"
+        "out.push(gbBoxPendStage(now), _gbPendStage, window.__gbBoxArt, seen[0]);"
+        "park(now-700000); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now,4); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now); out.push(gbBoxStageGo('live'), _gbPendStage, seen[1]);"
+        "out.push(gbBoxStageGo('next'), seen[2]==null, starts.length, logs);"
+        "park(now,5,false); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now,4); out.push(gbBoxStageGo('other'), seen[3]==null, _gbPendStage);"
+        "console.log(JSON.stringify(out));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{go}\n{stage}\n{run}"], capture_output=True, text=True, check=True
+    )
+    got = json.loads(out.stdout)
+    # Nothing kept; kept but paused (held, still kept); told with the box's art, then disarmed.
+    assert got[:7] == [False, False, True, True, None, None, "P"]
+    # Too old, or no longer his last dream: dropped, never told.
+    assert got[7:11] == [False, None, False, None]
+    # A dream told at landing takes what was kept, and the next one is armed with nothing.
+    assert got[11:18] == [True, None, "P", True, True, 3, ["dream_pic_late"]]
+    # One already told plainly at landing is never told again; another dream's kept picture
+    # never paints the one being told.
+    assert got[18:] == [False, None, True, True, None]
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:
@@ -8107,14 +8208,149 @@ def test_after_goodnight_the_ear_is_off_until_the_dream_starts() -> None:
     assert got["dreamStart"] is True and got["after"] is False and got["lapsed"] is False
     assert ["heard_drop", {"why": "asleep"}] in got["logs"]
     # Wired where heard words become a turn, and where the dream waits on the mic.
-    assert "_gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf" in page
+    assert "_gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbEarShut" in page
     assert "gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta);" in page
-    assert "if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf" in page
+    assert "if(txt&&!_gbDead[p.id]&&!(typeof gbEarShut" in page
     assert "vadOn&&!(typeof gbSleepAllowed" in page
     assert "if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)" in page
     # A sound he would name and answer is not a turn either while he goes to sleep.
     react = page.index("function _earReact(")
-    assert page.index("gbSleepDeaf()) return 0;", react) < page.index("think(", react)
+    assert page.index("gbEarShut()) return 0;", react) < page.index("think(", react)
     # The stop word still reaches the body first: gbEStop runs at heardText's top.
     top = page.index("function heardText(")
-    assert page.index("window.gbEStop(txt)", top) < page.index("if(typeof gbSleepDeaf", top)
+    assert page.index("window.gbEStop(txt)", top) < page.index("if(typeof gbEarShut", top)
+
+
+def test_asleep_or_paused_the_ear_is_shut() -> None:
+    """Owner, 2026-12-24: while he sleeps he is not listening, and the same while paused: no
+    audio transcribed. Dreaming, the leave to sleep, a pause and the wake screen all shut the
+    ear; awake it is open again with nothing to undo."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("var _gbDeafT=0") : page.index("var _humanT=0;")]
+    script = (
+        "var window={},paused=false,dreaming=false,r={awake:gbEarShut()};"
+        "dreaming=true;r.dream=[gbEarShut(),gbAsleep()];dreaming=false;"
+        "paused=true;r.paused=[gbEarShut(),gbAsleep()];paused=false;"
+        "window._wakeGateUp=true;r.gate=gbEarShut();window._wakeGateUp=false;"
+        "gbSleepGrant();r.leave=[gbEarShut(),gbAsleep()];var _motion={};r.moving=gbEarShut();"
+        "_motion=null;window.gbFollow={active:function(){return true;}};r.following=gbEarShut();"
+        "window.gbFollow=null;_gbSleepOK=false;"
+        "r.after=[gbEarShut(),gbAsleep()];console.log(JSON.stringify(r));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{_SLEEP_HARNESS}\n{code}\n{script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    got = json.loads(out.stdout)
+    assert got["awake"] is False and got["gate"] is True
+    assert got["dream"] == [True, True] and got["leave"] == [True, True]
+    assert got["paused"] == [True, False]  # paused is deaf, but not asleep: the face only naps
+    assert got["after"] == [False, False]
+    # A body still moving inside the leave keeps the ear open, so "stop" can still stop it.
+    assert got["moving"] is False and got["following"] is False
+
+
+def _transcribe_in_node(setup: str) -> dict[str, Any]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("function transcribe(") : page.index("/* ---- 0827 STT PRIMARY RAMP")]
+    harness = (
+        "var window={},logs=[],sent=[],pieces=[],energyState='ok',_sttJm=null,_gbPieceNext=null,"
+        "_sttClip=null,_sttLane='pcm',_sttOvl=0,_sttSnap=null,_clipMax=0,_clipSum=0,_clipN=0,"
+        "_clipHot=0,_sttPitch=null,STT_GROQ=true,shut=false;"
+        "function logEv(k,d){ logs.push([k,d]); } function gbEarShut(){ return shut; }"
+        "function _gbPiece(p,t){ pieces.push(t); } function _languageRequest(){ return {}; }"
+        "function _sttPhase(){} function groqTranscribe(){ sent.push('groq'); }"
+        "function diTranscribe(){ sent.push('di'); }"
+    )
+    script = (
+        f"{setup}transcribe({{size:5000}},'audio/wav',1200);"
+        "console.log(JSON.stringify({sent:sent,logs:logs,pieces:pieces}));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{harness}\n{code}\n{script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result: dict[str, Any] = json.loads(out.stdout)
+    return result
+
+
+def test_a_shut_ear_sends_nothing_to_the_transcriber() -> None:
+    """Every lane that reaches transcribe() while the ear is shut stops there, before any
+    upload (the rescue and hum lanes call it without a VAD clip); a live clip's piece is
+    finished empty, and the talk button, a deliberate press, still goes through."""
+    assert _transcribe_in_node("")["sent"] == ["groq"]
+    shut = _transcribe_in_node("shut=true;var paused=true;_gbPieceNext={id:1};")
+    assert shut["sent"] == [] and shut["pieces"] == [""]
+    assert ["stt_skip", {"why": "paused"}] in shut["logs"]
+    asleep = _transcribe_in_node("shut=true;var paused=false;")
+    assert asleep["sent"] == [] and ["stt_skip", {"why": "asleep"}] in asleep["logs"]
+    assert _transcribe_in_node("shut=true;var paused=true;_sttLane='talk';")["sent"] == ["groq"]
+    gate = _transcribe_in_node("shut=true;var paused=false;window._wakeGateUp=true;")
+    assert ["stt_skip", {"why": "gate"}] in gate["logs"]
+    # The open mic opens no clip while shut, and one already open is dropped, never sent.
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    tick = page[page.index("function vadTick(") : page.index("function vadStart(")]
+    assert '|| recording || (typeof gbEarShut==="function"&&gbEarShut());' in tick
+    assert '!recording && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT' in tick
+    # Words already in flight are dropped where they land, and a refused clip is not named.
+    assert (
+        page.count('typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(') == 3
+    )
+    listen = page.index("function _listenMaybe(")
+    assert page.index("gbEarShut()) return;", listen) < page.index("_wavMs(wav)", listen)
+
+
+def _sleep_frames(states: list[bool], face: str = "lantern") -> list[str]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    js = (_SITE / "growbot-face.js").read_text(encoding="utf-8")
+    shim = f"var window={{addEventListener:function(){{}}}},location={{search:'?face={face}'}};"
+    run = f"""
+    var frames=[];
+    {json.dumps(states)}.forEach(function(asleep,i){{ log=[];
+      window.gbFace.draw(ctx(),360,740,{{t:1000+i*66,emotion:"calm",eye:1,smile:0.3,
+        energy:0.4,blink:false,paused:false,dreaming:false,asleep:asleep,think:false,orbit:0,
+        looking:false,gx:0,gy:0,touchT:0,shake:0,talking:false,glow:"#fff"}});
+      frames.push(log.join(";")); }});
+    console.log(JSON.stringify(frames));
+    """
+    out = subprocess.run(
+        [node, "-e", f"{_FAKE_CANVAS}{shim}\n{js}\n{run}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    frames: list[str] = json.loads(out.stdout)
+    return frames
+
+
+def _wash(frame: str) -> float:
+    m = re.search(r"fillStyle=rgba\(2,3,10,([0-9.]+)\)", frame)
+    return float(m.group(1)) if m else 0.0
+
+
+@pytest.mark.parametrize("face", ["lantern", "ostrich", "robot", "ember"])
+def test_a_sleeping_face_dims_and_its_zs_stay_bright(face: str) -> None:
+    """Owner, 2026-12-24: dreaming, the custom faces should dim out and make it way more
+    obvious that he is sleeping. Asleep, a dark wash eases in over the whole face and the z's
+    are drawn after it, so they stay bright; awake again, the wash eases back out."""
+    frames = _sleep_frames([False] * 3 + [True] * 60 + [False] * 60, face)
+    assert [_wash(f) for f in frames[:3]] == [0.0, 0.0, 0.0]
+    falling = [_wash(f) for f in frames[3:63]]
+    assert falling == sorted(falling) and 0 < falling[0] < 0.2 and falling[-1] > 0.65
+    deep = frames[62]
+    assert deep.index("fillRect(0.00,0.00,360.00,740.00)") < deep.index("fillText(string")
+    assert "fillText(string" not in frames[0]
+    waking = [_wash(f) for f in frames[63:]]
+    assert waking == sorted(waking, reverse=True) and waking[-1] == 0.0
