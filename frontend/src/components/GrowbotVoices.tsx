@@ -204,31 +204,37 @@ function PersonSheet({
   const [photoBusy, setPhotoBusy] = useState(false);
   const picker = useRef<HTMLInputElement | null>(null);
   const armed = isArmed("del");
-  // An older box sends photo_at without ids: its one photo is shown as the newest.
+  // An older box sends photo_at without ids; it keeps one photo, counted here though it can't
+  // be listed until the box is updated.
   const ids = v.photo_ids ?? [];
+  const count = ids.length || (v.photo_at ? 1 : 0);
   const room = GROWBOT_MAX_PHOTOS - ids.length;
 
   async function addPhotos(files: File[]) {
     setPhotoBusy(true);
     setPhotoError("");
     let added = 0;
-    try {
-      // One at a time, so a photo with no face stops only itself being kept, not the rest.
-      for (const f of files.slice(0, room)) {
+    const why: string[] = [];
+    // One at a time, so a photo with no face stops only itself being kept, not the rest.
+    for (const [n, f] of files.slice(0, room).entries()) {
+      try {
         await api.addGrowbotVoicePhoto(v.id, await shrink(f));
         added += 1;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          why.push("This box can't keep photos yet — run Ops → Update.");
+          break;
+        }
+        why.push(files.length > 1 ? `Photo ${n + 1}: ${message(e)}` : message(e));
       }
-      if (files.length > room) {
-        setPhotoError(
-          `A person keeps ${GROWBOT_MAX_PHOTOS} photos, so only the first ${room} ${room === 1 ? "was" : "were"} kept.`,
-        );
-      }
-    } catch (e) {
-      const old = e instanceof ApiError && e.status === 404;
-      setPhotoError(old ? "This box can't keep photos yet — run Ops → Update." : message(e));
-    } finally {
-      setPhotoBusy(false);
     }
+    if (files.length > room) {
+      why.push(
+        `A person keeps ${GROWBOT_MAX_PHOTOS} photos, so only the first ${room} ${room === 1 ? "was" : "were"} tried.`,
+      );
+    }
+    setPhotoBusy(false);
+    setPhotoError(why.join(" "));
     if (added) {
       await reload();
       say(
@@ -270,14 +276,12 @@ function PersonSheet({
       <div className="gb-vo-face">
         <span className="gb-tx">
           <span className="gb-t1">
-            {ids.length
-              ? `Their face · ${ids.length} of ${GROWBOT_MAX_PHOTOS} photos`
-              : "No photo yet"}
+            {count ? `Their face · ${count} of ${GROWBOT_MAX_PHOTOS} photos` : "No photo yet"}
           </span>
           <span className="gb-t2">
-            {ids.length >= 3
+            {count >= 3
               ? "Every persona knows this face when it sees it."
-              : ids.length
+              : count
                 ? "Every persona knows this face. A few more, from other angles, make it surer."
                 : "Photos of their face, close up, let every persona know them on sight. Three or more, from a few angles, work best."}
           </span>

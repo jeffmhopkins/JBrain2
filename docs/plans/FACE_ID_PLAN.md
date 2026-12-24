@@ -37,7 +37,7 @@ across a room are F2's field checks.
    to 512 px (`frontend/src/voicePhoto.ts`) and `POST`s the JPEG to
    `/api/growbot/voices/{id}/photos`, one at a time so a photo with no face stops only itself.
    The api asks the sidecar's `/faces/prints` for its faces, refuses a photo with none in words
-   (422) and a sixth (409, before the sidecar is woken), and keeps the JPEG with its largest
+   (422), a sixth (409, before the sidecar is woken) and a print the sidecar got wrong (502), and keeps the JPEG with its largest
    face's print as a row of `app.growbot_voice_photos` (migration 0381, which moved 0380's one
    photo a person across). `GET …/photo` serves the newest (the person's disc), `GET` and
    `DELETE …/photos/{photo_id}` one by its id (`Cache-Control: private, no-store`).

@@ -5,6 +5,8 @@ more surely against the mean of a few photos (on LFW, three photos instead of on
 person's own fifth-percentile score from 0.50 to 0.60), so photos move to a table of their own,
 up to five a person. Any photo 0380 kept moves across as that person's first.
 
+The downgrade can keep only each person's newest photo, so it drops the rest.
+
 Owner-only under RLS like 0379's tables: a photo names a person as closely as a voiceprint.
 
 Revision ID: 0381

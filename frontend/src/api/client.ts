@@ -5980,7 +5980,7 @@ export function growbotVoicePhotoIdUrl(id: string, photoId: number): string {
   return `/api/growbot/voices/${encodeURIComponent(id)}/photos/${photoId}`;
 }
 
-/** One face in a camera frame: its box in the frame's pixels, the person it is (null: none),
+/** One face in a camera frame: its box's corners `[x1, y1, x2, y2]` in the frame's pixels, the person it is (null: none),
  *  the person it may be when it isn't certain, and every person's score, best first. */
 export interface GrowbotFaceSeen {
   box: number[];

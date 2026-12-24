@@ -46,6 +46,8 @@ export const FRAME_GAP_MS = 500;
 export const FACE_HOLD_MS = 1500;
 /** A voice stays marked this long after its answer: talk comes in clips, with gaps. */
 export const VOICE_HOLD_MS = 4000;
+/** Frames in a row the box can fail before the camera goes off with its words. */
+const MISSES = 3;
 const BARS = 28;
 const RECENT = 6;
 const VOICED = 0.15;
@@ -182,6 +184,8 @@ export function GrowbotVoiceTest({
   const camSession = useRef(0);
   const camTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const preview = useRef<HTMLVideoElement | null>(null);
+  const lastSize = useRef<{ width: number; height: number } | null>(null);
+  const misses = useRef(0);
   const starting = useRef<object | null>(null);
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -240,22 +244,22 @@ export function GrowbotVoiceTest({
       const began = Date.now();
       try {
         const frame = await cam.current.grab();
+        if (camSession.current !== mine) return;
         if (frame) {
           const faces = await api.identifyGrowbotFaces(frame.jpeg);
           if (camSession.current !== mine || !mounted.current) return;
+          misses.current = 0;
           setCamError("");
-          setSeen({
-            faces,
-            width: frame.width,
-            height: frame.height,
-            at: Date.now(),
-          });
+          setSeen({ faces, width: frame.width, height: frame.height, at: Date.now() });
         }
       } catch (e) {
         if (camSession.current !== mine) return;
         const old = e instanceof ApiError && e.status === 404;
-        stopCam(old ? "This box can't test faces yet — run Ops → Update." : message(e));
-        return;
+        // A blurred frame or a blip passes; an older box, or a few failures in a row, stops it.
+        if (old || ++misses.current >= MISSES) {
+          stopCam(old ? "This box can't test faces yet — run Ops → Update." : message(e));
+          return;
+        }
       }
       await sleep(Math.max(0, frameGapMs - (Date.now() - began)));
     }
@@ -267,6 +271,7 @@ export function GrowbotVoiceTest({
     const token = {};
     camStarting.current = token;
     const mine = ++camSession.current;
+    misses.current = 0;
     camera(side, () => stopCam("The camera stopped — tap it to look again."))
       .then((c) => {
         if (camStarting.current !== token || !mounted.current) {
@@ -295,7 +300,7 @@ export function GrowbotVoiceTest({
   function flip() {
     const side: Facing = facing === "user" ? "environment" : "user";
     setFacing(side);
-    if (!cam.current) return;
+    if (!cam.current && !camStarting.current) return;
     stopCam();
     openCam(side);
   }
@@ -391,6 +396,9 @@ export function GrowbotVoiceTest({
 
   const here = camOn ? whosHere(voices, seen, now) : null;
   const fresh = seen && Date.now() - seen.at <= FACE_HOLD_MS ? seen : null;
+  // The last frame's shape holds while no new answer comes, so the preview doesn't jump.
+  const size = fresh ?? lastSize.current;
+  if (fresh) lastSize.current = { width: fresh.width, height: fresh.height };
   const mirror = facing === "user";
 
   return (
@@ -418,7 +426,7 @@ export function GrowbotVoiceTest({
         <div
           className="gb-vo-cam"
           style={{
-            aspectRatio: fresh ? `${fresh.width} / ${fresh.height}` : "3 / 4",
+            aspectRatio: size ? `${size.width} / ${size.height}` : "3 / 4",
           }}
         >
           <video
@@ -430,8 +438,11 @@ export function GrowbotVoiceTest({
             aria-label="Camera"
           />
           {fresh?.faces.map((f, i) => {
-            const [x = 0, y = 0, w = 0, h = 0] = f.box;
-            const left = mirror ? fresh.width - x - w : x;
+            // The box's corners, x1 y1 x2 y2, in the frame's pixels (rapidocr /faces/prints).
+            const [x = 0, y = 0, x2 = 0, y2 = 0] = f.box;
+            const w = x2 - x;
+            const h = y2 - y;
+            const left = mirror ? fresh.width - x2 : x;
             const kind = f.name ? " known" : f.maybe ? " maybe" : "";
             return (
               <span

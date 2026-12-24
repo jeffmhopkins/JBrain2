@@ -67,6 +67,10 @@ class VoiceRefused(ValueError):
     """A name or print the box will not keep, said in words the PWA shows."""
 
 
+class PhotosFull(VoiceRefused):
+    """A person already has MAX_PHOTOS photos."""
+
+
 @dataclass(frozen=True)
 class Voice:
     id: str
@@ -406,7 +410,7 @@ class SqlVoices:
                 )
             ).scalar_one()
             if count >= MAX_PHOTOS:
-                raise VoiceRefused(f"A person keeps {MAX_PHOTOS} photos; remove one first.")
+                raise PhotosFull(f"A person keeps {MAX_PHOTOS} photos; remove one first.")
             await session.execute(
                 text(
                     "INSERT INTO app.growbot_voice_photos (voice_id, photo, face_print)"

@@ -629,7 +629,7 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
     const sway = (n % 4) * 6;
     const faces: GrowbotFaceSeen[] = [
       {
-        box: [250 + sway, 120, 150, 170],
+        box: [250 + sway, 120, 400 + sway, 290],
         name: "Jeff",
         maybe: null,
         scores: [
@@ -640,7 +640,7 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
     ];
     if (n % 3 !== 2) {
       faces.push({
-        box: [470, 170, 110, 125],
+        box: [470, 170, 580, 295],
         name: null,
         maybe: n % 3 === 0 ? "Quorra" : null,
         scores: [

@@ -2324,7 +2324,6 @@ a.gb-btn {
   position: relative;
   overflow: hidden;
   margin: 0 0 10px;
-  max-height: 52vh;
   border-radius: var(--r-card);
   border: 1px solid var(--border);
   background: #1b2230;

@@ -51,7 +51,14 @@ export const startCamera: StartCamera = async (facing, onLost) => {
   video.muted = true;
   video.playsInline = true;
   video.srcObject = stream;
-  await video.play();
+  try {
+    await video.play();
+  } catch (e) {
+    // The caller never gets the stream to stop, so the camera light would stay on.
+    for (const t of stream.getTracks()) t.stop();
+    video.srcObject = null;
+    throw e;
+  }
   for (const t of stream.getVideoTracks()) t.addEventListener("ended", onLost);
   const canvas = document.createElement("canvas");
   return {

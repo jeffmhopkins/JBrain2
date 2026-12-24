@@ -26,6 +26,7 @@ from jbrain.growbot.voices import (
     FACE_NEAR,
     MAX_PHOTOS,
     Match,
+    PhotosFull,
     Voice,
     VoiceRefused,
     best_face,
@@ -216,8 +217,9 @@ class _Store:
     ) -> Voice | None:
         if voice_id != _ID:
             return None
+        unit(face, FACE_DIM)
         if len(self.photos) >= MAX_PHOTOS:
-            raise VoiceRefused("full")
+            raise PhotosFull("full")
         self.set.append((voice_id, jpeg, list(face)))
         self.photos[max(self.photos, default=0) + 1] = jpeg
         return self._voice()
@@ -322,6 +324,15 @@ def test_a_person_keeps_up_to_five_photos_each_with_its_largest_faces_print() ->
     assert client.post(photos, content=big).status_code == 413
     assert client.post("/api/growbot/voices/nope/photos", content=_JPEG).status_code == 404
     assert client.get("/api/growbot/voices/nope/photo").status_code == 404
+    # An id past a bigint is refused at the door, never a database error.
+    assert client.get(f"{photos}/{2**63}").status_code == 422
+    assert client.delete(f"{photos}/0").status_code == 422
+
+
+def test_a_print_the_sidecar_got_wrong_is_the_boxs_fault_not_the_photos() -> None:
+    bad = {"box": [0, 0, 5, 5], "score": 0.9, "print": [0.0] * FACE_DIM}
+    got = _app(_Store(), _sidecar([bad])).post(f"/api/growbot/voices/{_ID}/photos", content=_JPEG)
+    assert got.status_code == 502
 
 
 def test_a_photo_with_no_face_or_no_sidecar_is_refused_in_words() -> None:

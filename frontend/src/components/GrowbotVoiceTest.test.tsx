@@ -208,7 +208,7 @@ const tamsin = { ...jeff, id: "v-tamsin", name: "Tamsin" };
 
 function face(over: Partial<GrowbotFaceSeen> = {}): GrowbotFaceSeen {
   return {
-    box: [100, 50, 200, 200],
+    box: [100, 50, 300, 250],
     name: "Jeff",
     maybe: null,
     scores: [
@@ -293,7 +293,7 @@ describe("the camera", () => {
   it("sends frames on its own, boxes each face and lists who's here", async () => {
     const box = serveFaces(() => [
       200,
-      { faces: [face(), face({ box: [400, 60, 100, 100], name: null, maybe: "Quorra" })] },
+      { faces: [face(), face({ box: [400, 60, 500, 160], name: null, maybe: "Quorra" })] },
     ]);
     const { c, camera } = fakeCamera();
     const { unmount } = render(
@@ -323,9 +323,12 @@ describe("the camera", () => {
       ["gb-vo-fbox known", "Jeff"],
       ["gb-vo-fbox maybe", "Quorra?"],
     ]);
-    // The front camera is a mirror, so its boxes are too: 100 px from the left is 340 from it.
+    // The box is its corners; the front camera is a mirror, so its boxes are too: a face from
+    // 100 to 300 px is drawn from 340.
     const first = document.querySelector<HTMLElement>(".gb-vo-fbox");
     expect(first?.style.left).toBe(`${(100 * 340) / 640}%`);
+    expect(first?.style.width).toBe(`${(100 * 200) / 640}%`);
+    expect(first?.style.height).toBe(`${(100 * 200) / 480}%`);
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Use the back camera" })),
     );
@@ -336,6 +339,37 @@ describe("the camera", () => {
     const sent = box.posts();
     await new Promise((r) => setTimeout(r, 60));
     expect(box.posts()).toBe(sent);
+  });
+
+  it("lets a failed frame pass, and stops after a few in a row", async () => {
+    let n = 0;
+    const box = serveFaces(() =>
+      n++ === 0
+        ? [503, { detail: "The box can't read faces right now." }]
+        : [200, { faces: [face()] }],
+    );
+    const { camera } = fakeCamera();
+    const { unmount } = render(
+      <GrowbotVoiceTest
+        camera={camera}
+        voices={[jeff]}
+        frameGapMs={10}
+        onClose={() => undefined}
+      />,
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    await waitFor(() => expect(box.posts()).toBeGreaterThanOrEqual(3));
+    expect(screen.getByRole("list", { name: "Who's here" })).toHaveTextContent("seen");
+    unmount();
+    serveFaces(() => [503, { detail: "The box can't read faces right now." }]);
+    render(<GrowbotVoiceTest camera={camera} frameGapMs={10} onClose={() => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't read faces right now");
+    expect(screen.getByRole("button", { name: "Turn on the camera" })).toBeTruthy();
   });
 
   it("turns off with the box's words on an older box, and when the camera is lost", async () => {

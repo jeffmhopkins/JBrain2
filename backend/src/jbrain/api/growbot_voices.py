@@ -27,7 +27,7 @@ import asyncio
 from datetime import datetime
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
@@ -42,6 +42,7 @@ from jbrain.growbot.voices import (
     NAME_MAX,
     PHOTO_MAX_BYTES,
     Match,
+    PhotosFull,
     Voice,
     VoiceRefused,
     Voices,
@@ -286,6 +287,9 @@ async def identify(request: Request, owner: OwnerDep) -> IdentifyOut:
     return await _identify(request, _owner(owner), await _clip(request))
 
 
+# A photo's id is a bigint: anything past it is no photo (404), not a database error.
+PhotoId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
 # A phone photo before the PWA shrinks it would be a few MB; the PWA sends 512 px.
 PHOTO_IN_MAX_BYTES = 4 * 1024 * 1024
 
@@ -351,8 +355,11 @@ async def add_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOu
         )
     try:
         voice = await store.add_photo(ctx, voice_id, pic, faces[0].vector)
-    except VoiceRefused as exc:
+    except PhotosFull as exc:
         raise HTTPException(409, str(exc)) from None
+    except VoiceRefused as exc:
+        # The sidecar sent a print that isn't one: the box's fault, not the photo's.
+        raise HTTPException(502, str(exc)) from None
     if voice is None:
         raise HTTPException(404, "no such voice")
     return _out(voice)
@@ -371,12 +378,16 @@ async def newest_photo(request: Request, owner: OwnerDep, voice_id: str) -> Resp
 
 
 @router.get("/voices/{voice_id}/photos/{photo_id}")
-async def get_photo(request: Request, owner: OwnerDep, voice_id: str, photo_id: int) -> Response:
+async def get_photo(
+    request: Request, owner: OwnerDep, voice_id: str, photo_id: PhotoId
+) -> Response:
     return _jpeg(await _store(request).photo(_owner(owner), voice_id, photo_id))
 
 
 @router.delete("/voices/{voice_id}/photos/{photo_id}")
-async def delete_photo(request: Request, owner: OwnerDep, voice_id: str, photo_id: int) -> VoiceOut:
+async def delete_photo(
+    request: Request, owner: OwnerDep, voice_id: str, photo_id: PhotoId
+) -> VoiceOut:
     voice = await _store(request).delete_photo(_owner(owner), voice_id, photo_id)
     if voice is None:
         raise HTTPException(404, "no such photo")

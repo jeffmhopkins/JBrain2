@@ -333,7 +333,7 @@ describe("GrowbotVoices", () => {
       target: { files },
     });
     expect(await within(sheet).findByRole("alert")).toHaveTextContent(
-      "A person keeps 5 photos, so only the first 1 was kept.",
+      "A person keeps 5 photos, so only the first 1 was tried.",
     );
     expect(box.calls.filter((c) => c.method === "POST")).toHaveLength(1);
     await waitFor(() => expect(sheet).toHaveTextContent("Their face · 5 of 5 photos"));
@@ -342,7 +342,7 @@ describe("GrowbotVoices", () => {
 
   it("shows the box's words for a photo with no face, keeping the others", async () => {
     serve([voice({ photo_at: null, photo_ids: [] })], {
-      [-2]: [422, "There's no face in that photo."],
+      [-1]: [422, "There's no face in that photo."],
     });
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
@@ -351,7 +351,10 @@ describe("GrowbotVoices", () => {
     fireEvent.change(within(sheet).getByLabelText("Photos of Jeff"), {
       target: { files },
     });
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent("no face in that photo");
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "Photo 1: There's no face in that photo.",
+    );
+    // The first had no face; the second was still sent and kept.
     await waitFor(() => expect(sheet).toHaveTextContent("Their face · 1 of 5 photos"));
   });
 
