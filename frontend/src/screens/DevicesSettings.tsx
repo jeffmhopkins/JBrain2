@@ -7,7 +7,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type CastTv, type OwnerApp, type OwnerDevice, api } from "../api/client";
+import { AddWatchSheet } from "../components/AddWatchSheet";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
+import { watchBridge } from "../watchWalk";
 
 export const APP_URL = "/api/owner-devices/app/jbrain.apk";
 
@@ -29,13 +31,18 @@ declare global {
   }
 }
 
-/** Add a watch (docs/plans/WATCH_APP_PLAN.md W3): the app's step-by-step walkthrough, which also
- *  updates the watch over wireless debugging. Only inside the app, which does the work. */
+/** Add a watch (docs/plans/WATCH_APP_PLAN.md W3): the step-by-step walkthrough, which also
+ *  updates the watch over wireless debugging. Only inside the app, which does the work: on this
+ *  page through its bridge where the app has one (ANDROID_APP_PLAN design change 11), otherwise
+ *  on the app's own screen. */
 function AddWatchLine() {
-  const open =
+  const [walking, setWalking] = useState(false);
+  const bridge = watchBridge();
+  const native =
     typeof window === "undefined"
       ? undefined
       : (window.__jbrainAddWatch ?? window.__jbrainWatchTest);
+  const open = bridge ? () => setWalking(true) : native;
   if (typeof open !== "function") return null;
   // The button names the walk it starts: a row titled Add a watch with a button reading Open was
   // missed. Updating an added watch is in Ops → Updates.
@@ -49,6 +56,9 @@ function AddWatchLine() {
       <button type="button" className="devices-app-get devices-watch-add" onClick={() => open()}>
         Add a watch
       </button>
+      {walking && bridge && (
+        <AddWatchSheet bridge={bridge} update={false} onClose={() => setWalking(false)} />
+      )}
     </SettingLine>
   );
 }
