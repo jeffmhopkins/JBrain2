@@ -508,6 +508,9 @@ export function Omnibox({
     pressTimer.current = setTimeout(() => {
       pressTimer.current = null;
       longFired.current = true;
+      // A browser that started selecting under the hold before the CSS could say no (an
+      // older WebView) would carry that selection into the settings that open.
+      window.getSelection()?.removeAllRanges();
       onLongPressTab?.(mode);
     }, LONG_PRESS_MS);
   }
@@ -609,9 +612,10 @@ export function Omnibox({
                   onPointerCancel={clearPress}
                   onContextMenu={(e) => {
                     // Desktop long-press analog: right-click a conversation tab opens the
-                    // chat's settings instead of the browser menu.
-                    if (!longPressable(mode)) return;
+                    // chat's settings instead of the browser menu. A tab has no use for that
+                    // menu either way, and on Android the same hold raises it on Entry too.
                     e.preventDefault();
+                    if (!longPressable(mode)) return;
                     onLongPressTab?.(mode);
                   }}
                 >

@@ -3416,10 +3416,8 @@ describe("FullBrainSurface", () => {
     releaseTool();
     // The tool label is pinned for a beat (TOOL_HOLD_MS); give the finish room to
     // land once the hold elapses.
-    await waitFor(
-      () => expect(screen.getByRole("status").textContent).toContain("Answered · 1 tool used"),
-      { timeout: 2000 },
-    );
+    // A clean finish shows no line at all once the hold elapses.
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull(), { timeout: 2000 });
   });
 
   it("lets a model load take the line over from the turn's own phase", async () => {

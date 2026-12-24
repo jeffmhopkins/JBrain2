@@ -1014,6 +1014,12 @@ button.chip-ask {
   border: none;
   border-radius: 0;
   transition: background-color 150ms ease-out;
+  /* A tab is pressed, never read: a long press on Research or Brain (it opens the chat's
+     settings) selected the label, and the selection's handles sat over the settings that
+     opened (owner, 2026-12-24). The callout is the iOS menu the same hold raises. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .seg + .seg {
