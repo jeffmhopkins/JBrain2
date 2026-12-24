@@ -5070,6 +5070,31 @@ describe("resolveSelectionClamp", () => {
     });
   });
 
+  it("clamps a whole-page Select all whose ends both fall outside the chat", () => {
+    const f = fixture();
+    // Select all from a long-press runs from the page header to the composer: neither end
+    // is in the chat, but the selection still covers the bubble the long-press began in.
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, true)).toEqual({
+      kind: "clamp",
+      bubble: f.aiBubble,
+    });
+  });
+
+  it("leaves an outside selection alone once it no longer covers the origin bubble", () => {
+    const f = fixture();
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, false)).toEqual({
+      kind: "reset",
+    });
+  });
+
+  it("resets an outside selection whose origin bubble has left the chat", () => {
+    const f = fixture();
+    f.aiBubble.remove();
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, true)).toEqual({
+      kind: "reset",
+    });
+  });
+
   it("leaves a selection outside the conversation alone, dropping any stale origin", () => {
     const f = fixture();
     // A selection wholly in the side panel must not be hijacked back into a chat bubble.
