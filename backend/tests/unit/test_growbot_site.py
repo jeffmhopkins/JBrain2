@@ -825,6 +825,8 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
     landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);")
     kept = page.index("_gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,", landed)
     assert kept < page.index("gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang)", kept)
+    words = page.index("_gbPendStage.sc=_sc;", kept)
+    assert page.rindex("var _sc=", kept, words) and words < page.index("gbBoxStageGo(", kept)
     # Behind the wake screen (a fresh open) the dream is not told: the cadence tells it, with
     # its picture, once the greeting is out.
     held = page.index(

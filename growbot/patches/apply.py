@@ -6163,6 +6163,15 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     # U3: the stage's module, by the very URL its loader imports, so the landing of a canned
     # dream uses the same copy (unset when the stage never loaded: then no picture either).
     ("v3/next.html", 'import("/v3/dream-stage.js?v=', 'import(window._dsMod="/v3/dream-stage.js?v=', 1),
+    # The kept dream's scene words are worked out after the landing keeps it: they ride along
+    # for the storybook, which carries the dream if the box's picture does not fit the stage.
+    (
+        "v3/next.html",
+        "dreamMotifs=_sc; dreamSceneT0=0;",
+        "dreamMotifs=_sc; dreamSceneT0=0; if(_gbPendStage&&_gbPendStage.sc===undefined)"
+        " _gbPendStage.sc=_sc;",
+        1,
+    ),
     (
         "v3/next.html",
         'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;',
