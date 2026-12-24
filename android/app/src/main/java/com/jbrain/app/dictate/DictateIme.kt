@@ -70,7 +70,7 @@ class DictateIme : InputMethodService() {
     // The main thread's own view of the same, so showing again doesn't listen past a failure.
     private var stalledShown = false
 
-    // Main thread only: phrases sent and not yet answered.
+    // Main thread only: phrases handed to the sender and not yet through it.
     private var inFlight = 0
 
     /** The keyboard key was tapped while phrases were still out: go once they land. */
@@ -81,7 +81,11 @@ class DictateIme : InputMethodService() {
     private class Field(val pkg: String?, val id: Int)
     private class Heard(val phrase: Ear.Phrase, val field: Field)
 
-    private var field = Field(null, -1)
+    // No field to type into (a kept-out one): never matches, unlike -1, a view with no id.
+    private val none = Field(null, -1)
+    private var field = none
+
+    private val goBack = Runnable { if (leaving) switchBack() }
 
     /** The last phrase this typed, so ⌫ takes it back whole while it is still just behind the cursor. */
     private var lastTyped: String? = null
@@ -160,17 +164,18 @@ class DictateIme : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        leaving = false
+        stay()
         // HeliBoard may leave a half-typed word composing; the first phrase would replace it.
         currentInputConnection?.finishComposingText()
         if (Ear.keepsOut(info.inputType)) {
-            field = Field(null, -1)
+            field = none
             forget()
             trail.note("dictate.kept_out", "class" to (info.inputType and android.text.InputType.TYPE_MASK_CLASS))
             backToKeyboard()
             return
         }
-        val same = restarting && field.pkg == info.packageName && field.id == info.fieldId
+        // The same field again (back from the typing keyboard, say) keeps what waits for it.
+        val same = field !== none && field.pkg == info.packageName && field.id == info.fieldId
         if (!same) {
             field = Field(info.packageName, info.fieldId)
             lastTyped = null
@@ -189,10 +194,15 @@ class DictateIme : InputMethodService() {
 
     /** A new field: phrases waiting for an old one would land nowhere, so they go. */
     private fun forget() {
-        if (!stalledShown) return
         stalledShown = false
         if (state == State.FAILED) state = State.PAUSED
         runCatching { sender.execute { waiting.clear(); stalled = false } }
+    }
+
+    /** Talking again (or a new field) calls off a pending switch back to the typing keyboard. */
+    private fun stay() {
+        leaving = false
+        main.removeCallbacks(goBack)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -202,12 +212,14 @@ class DictateIme : InputMethodService() {
 
     override fun onDestroy() {
         stopMic()
+        main.removeCallbacks(goBack)
         sender.shutdown()
         asker.shutdown()
         super.onDestroy()
     }
 
     private fun listen() {
+        stay()
         when {
             (application as App).identity() == null -> show(State.UNPAIRED)
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> show(State.NO_MIC)
@@ -364,6 +376,7 @@ class DictateIme : InputMethodService() {
             }
         }
         why = getString(R.string.dictate_retrying)
+        noted = null
         status.text = why
     }
 
@@ -496,17 +509,18 @@ class DictateIme : InputMethodService() {
      * finishes is the usual way out. */
     private fun backToKeyboard() {
         stopMic()
-        if (inFlight > 0 && field.id != -1) {
+        if (inFlight > 0 && field !== none) {
             leaving = true
             note(R.string.dictate_finishing)
-            main.postDelayed({ if (leaving) switchBack() }, TIMEOUT_MS.toLong())
+            main.removeCallbacks(goBack)
+            main.postDelayed(goBack, TIMEOUT_MS.toLong())
             return
         }
         switchBack()
     }
 
     private fun switchBack() {
-        leaving = false
+        stay()
         if (!switchToPreviousInputMethod()) getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
