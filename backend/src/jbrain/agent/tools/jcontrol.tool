@@ -91,7 +91,7 @@ Use the owner's own Windows PCs through his JControl app: list PCs, monitors and
 take screenshots and, when JControl is set to read and write, click, type and press keys.
 You have this tool only because the owner asked about JControl; use it for nothing else.
 
-Only the owner pairs or forgets a PC (Settings → Connections → JControl). If status shows
+Only the owner pairs or forgets a PC (Device settings → PCs). If status shows
 nothing paired, tell them to open JControl's MCP page on the PC, turn on "Allow agents to
 control this PC", "Screenshots", "Agents from other machines on my network" and Agent
 pairing, then press Find PCs and Pair on that card and Approve on the PC.

@@ -49,4 +49,4 @@ first. Pass look_after=true to see the new view, or follow with camera_look.
 
 Every answer says where the camera now points, as pan and tilt percent, and the saved
 view it is at, if any. Every look and move is kept in the owner's camera log. If no cameras
-are set up, say the owner adds them in Settings → Devices → Cameras.
+are set up, say the owner adds them in Device settings → Cameras.

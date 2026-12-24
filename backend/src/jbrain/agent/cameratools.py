@@ -2,7 +2,7 @@
 (docs/plans/LAN_CAMERAS_PLAN.md).
 
 The cameras are read from owner-only app.settings on every call, so one the owner adds
-in Settings → Cameras is usable in the next turn with no restart, and with none set up
+in Device settings → Cameras is usable in the next turn with no restart, and with none set up
 both tools say where to add one rather than vanishing.
 
 Moving is run directly, without an approval card, under the `web` permission jerv's

@@ -180,7 +180,7 @@ class BoxWebView(
      * second on a page of its own, and only once the first is given. */
     private var sentToSettings = false
 
-    // Settings → Devices opens it too: some launchers never show the icon's shortcut.
+    // Device settings → Phones & watch opens it too: some launchers never show the icon's shortcut.
     private fun openAddWatch(update: Boolean) = com.jbrain.app.watch.AddWatchActivity.open(web.context, update)
 
     private fun askToTrack() {

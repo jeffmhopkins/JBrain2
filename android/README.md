@@ -9,7 +9,7 @@ list) and the Keystore key (`DeviceKey`).
 
 ## How it works
 
-- **Pairing.** The app opens on the camera. It reads the code that Settings → Devices shows, makes a key in the Android
+- **Pairing.** The app opens on the camera. It reads the code that Device settings → Phones & watch shows, makes a key in the Android
   Keystore, and enrolls over the home network (`Enrollment`, `BoxClient`). It then shows six words to compare in Settings.
   The code and the reply are both checked against the owner CA built into the app, so a fake box can't pair with it.
   For a watch, which has no camera, `POST /api/owner-devices/enroll/show` also returns what the QR holds (`qr_text`, the
@@ -76,7 +76,7 @@ box's side changes, so the two can't drift apart. Not covered by any test: a rea
 CI leaves both builds unsigned on the `android-latest` release, `jbrain-unsigned.apk` and `jbrain-watch-unsigned.apk`,
 each with a `.json` (its version, the run that built it; its SHA-256; and a hash of its own source, so a change to one app,
 or to tests, docs or CI, never republishes the other). The box signs both on every Ops → Update with the one app key
-(`owner_tunnel/app_release.py`), offers the phone's for download in Settings → Devices and, inside the app, under Ops → Updates, where `Updater` passes a newer one to Android's
+(`owner_tunnel/app_release.py`), offers the phone's for download in Device settings → Phones & watch and, inside the app, under Ops → Updates, where `Updater` passes a newer one to Android's
 installer, and hands the watch's only to an enrolled device over the owner site (`GET /api/owner-devices/app/watch`,
 `/app/jbrain-watch.apk`). To sign one by hand the way the box does, with a throwaway key: `scripts/check-apk-signer.py`.
 
@@ -90,7 +90,7 @@ What each did is in the trail (`update.auto*`).
 ## Add a watch
 
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
-mock D): Settings → Devices → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
+mock D): Device settings → Phones & watch → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
 the walk, `AddWatchActivity` does it), each checked where the phone can see it, with a plain fix when it fails and kept
 so it resumes where it stopped:
 
@@ -106,7 +106,7 @@ so it resumes where it stopped:
 5. Join: the phone asks the box for a pairing code as the owner (`/enroll/show`'s `qr_text`), wipes the watch app
    (`pm clear`, so a watch added again does not keep its old pairing), hands the code to it (`WatchHandOver`, on
    standard input into its `HandoverDrop`); the owner taps Join on the watch, and the phone waits for it in
-   Settings → Devices's list.
+   Device settings → Phones & watch's list.
 6. Check the words: the box's six words beside the watch's own; They match confirms it, and the phone says to tap it
    only if the watch shows those exact words. This is the gate (see Pairing below).
 7. Say hello: passes once the box has heard from the watch since it was confirmed (`last_seen_at` past `confirmed_at`).

@@ -132,7 +132,7 @@ def test_suspend_resume_require_owner() -> None:
 
 
 def test_the_owners_public_url_is_in_the_payload() -> None:
-    # Set in Settings → Devices (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
+    # Set in Server settings → Network (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
     app = create_app(
         _settings(debug_access_enabled=True, public_base_url="https://old.example.com")
     )

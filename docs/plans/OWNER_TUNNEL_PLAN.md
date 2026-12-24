@@ -1,6 +1,6 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** S0✅ A✅ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** S0✅ A✅ E◻️ F◻️
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
 flavor of the old, pairing codes may be shown on a TV, and `:8443` is published on the LAN for
@@ -96,7 +96,7 @@ and remote are one code path, and owner access keeps working when the internet i
   December 2026 PQC advisory left 256-bit curves off its approved list). Both CAs, the site
   leaf and every phone key are ECDSA P-384; `ensure` treats a key on any other curve as
   unusable, so the first update after the change replaces the P-256 set A1 made and any
-  enrolled phone re-enrolls once (its old row in Settings → Devices can no longer pass mTLS;
+  enrolled phone re-enrolls once (its old row in Device settings → Phones & watch can no longer pass mTLS;
   revoke it there). The owner site accepts only the hybrid post-quantum key
   exchange `x25519mlkem768` (§3.2), so recorded owner traffic does not rest on a 256-bit curve.
   ML-DSA replaces P-384 once Go, Caddy and Android Keystore support it.
@@ -183,14 +183,14 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
 - **Every owner-site `/api/*` request checks the device**, authenticated or not. Caddy accepts
   any CA-signed cert and serves the static SPA to it, which is harmless; the api refuses a
   revoked device everywhere.
-- Settings → Devices lists enrolled phones (label, last seen, ingress) with rename and revoke.
+- Device settings → Phones & watch lists enrolled phones (label, last seen, ingress) with rename and revoke.
 
 ### 3.5 Enrollment by QR code on the box's own screen
 
 As first built, the box's own monitor, driven by the wall kiosk (`deploy/wall/`), was the only
 place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (below).
 
-1. The owner taps **Show the code** (Settings → Devices in the PWA or app), which *arms*
+1. The owner taps **Show the code** (Device settings → Phones & watch in the PWA or app), which *arms*
    enrollment for five minutes. Nothing
    at the box arms it (owner decision, 2026-10-18): the box's loopback screen is also reachable
    from the host-network containers (cast, minecraft), so arming stays behind the owner's
@@ -222,7 +222,7 @@ place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (b
    them before they are compared, and the box refuses to close them either (only R, which
    rejects the phone, or the window lapsing clears them).
 
-**The window is opened from Settings → Devices** (`POST /api/owner-devices/enroll/show`, owner,
+**The window is opened from Device settings → Phones & watch** (`POST /api/owner-devices/enroll/show`, owner,
 2026-12-22): five minutes, the QR on a chosen TV (`owner_tunnel/pairing_tv.py`) or in the PWA, and
 on the monitor as before. In the PWA the response carries the QR's contents too (`qr_text`, beside
 `qr_svg`, 2026-12-23), so the phone app can hand them to a watch, which has no camera
@@ -237,7 +237,7 @@ phone. The owner's session is enough (owner, 2026-12-22; `ANDROID_APP_PLAN.md`).
 The `login` context enrollment runs under may write the table, so a trigger (migration
 0253) holds it to the seen-stamp columns, lets only an owner session set `confirmed_at`, once
 and never at insert, and lets no one un-revoke a phone.
-Settings → Devices (A5b) shows the words beside a Confirm button. The box's screen is reachable by everything
+Device settings → Phones & watch (A5b) shows the words beside a Confirm button. The box's screen is reachable by everything
 in the host network namespace (cast, minecraft, any host process), which can read a QR while a
 window is open and win the race to it, so the screen alone is not proof of presence; an owner
 confirmation is. The box also refuses to close over a phone just

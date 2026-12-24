@@ -1,4 +1,4 @@
-"""Settings → Cameras: the owner's LAN pan/tilt cameras (docs/plans/LAN_CAMERAS_PLAN.md).
+"""Device settings → Cameras: the owner's LAN pan/tilt cameras (docs/plans/LAN_CAMERAS_PLAN.md).
 
 Add, edit and remove cameras from the PWA, and Test one, with no terminal (non-negotiable
 #10). The list lives in one secret settings row (`cameras.config`); a camera's password is

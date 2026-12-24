@@ -19,5 +19,5 @@ When you can see pictures the still comes back attached; otherwise hand its imag
 analyze_image. The owner sees the still as a card. To point the camera somewhere else
 first, use camera_move (with look_after to get a still in the same call).
 
-If no cameras are set up, say the owner adds them in Settings → Devices → Cameras. An
+If no cameras are set up, say the owner adds them in Device settings → Cameras. An
 unknown or missing name lists the cameras that are set up.

@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e✅(built; the first real visit is the test) W3f✅(built; tuning waits for the cameras) W3g✅(built; thresholds wait for the cameras) W3h✅(built; the motor pace waits for the cameras)
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e✅(built; the first real visit is the test) W3f✅(built; tuning waits for the cameras) W3g✅(built; thresholds wait for the cameras) W3h✅(built; the motor pace waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -10,7 +10,7 @@ through them and turn them, built before they arrive. Runbook:
 
 ## Shape
 
-- **Settings → Devices → Cameras (PWA).** Add, edit and remove cameras (name, LAN
+- **Device settings → Cameras (PWA).** Add, edit and remove cameras (name, LAN
   address, user, password) and Test one, which logs in, takes a still and reads the
   motor position, showing the still or the camera's error. No terminal step anywhere.
 - **One secret settings row** (`settings_store.CAMERAS_KEY`, a list), so adding a camera
@@ -194,7 +194,7 @@ two cameras, always). Built against W3a's API and a fake one in `npm run dev:moc
   the name with an online dot, the newest thing done with it, and **Look again**, **Aim**
   and **Cast**. Stills refresh every 15 s while the wall is on screen (not under the Aim
   sheet, not on Activity, not backgrounded). An empty or unreadable list says so and links
-  to Settings → Devices → Cameras, which the link opens on Devices.
+  to Device settings → Cameras, which the link opens on Cameras.
 - **Aim** is a bottom sheet: the still every 3 s while open, Pan and Tilt bars with an amber
   tick where the last move started, a nudge pad with Home in the middle, a 3 / 10 / 25 %
   step, Look again, Cast still, and saved views: tap to go, *+ Save here*, and Edit for

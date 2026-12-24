@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drive a RUNNING JBrain box's owner debug console from a Claude session using a
-# capability token the owner minted in the PWA (Settings → Debug access).
+# capability token the owner minted in the PWA (Server settings → Access → Debug access for Claude).
 # Decodes the host+key payload and calls /api/debug/* so you don't hand-build
 # curl. See docs/runbooks/DEBUG_ACCESS_SESSION_GUIDE.md for the full workflow.
 #
