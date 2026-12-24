@@ -74,7 +74,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   1600 px) under the same box; Send takes the still at that moment and sends it with the words
   (an Entry too), the shutter stages it in the box instead, and the still stays behind the sheet
   while the answer comes. Nothing is recorded, and the camera stops when the viewfinder closes.
-  The app's existing camera permission path (`onPermissionRequest`) asks for it the first time.
+  The app's existing camera permission path (`onPermissionRequest`) asks for it the first time,
+  and the sheet stays open under that question. Turning to the camera takes the hold's
+  screenshot out of the box: the owner is asking about what the camera sees now.
 
 ## Security
 

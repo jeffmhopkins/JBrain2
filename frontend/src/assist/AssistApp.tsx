@@ -141,6 +141,9 @@ export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
   const [shot, setShot] = useState<File[] | undefined>(undefined);
+  // The hold's screenshot as staged, so turning to the camera can take it back out of the box.
+  const screenFile = useRef<File | null>(null);
+  const [withdrawn, setWithdrawn] = useState<File | null>(null);
   // The words of a turn the box took and then dropped, handed back to the box for a retry.
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
@@ -181,7 +184,9 @@ export function AssistApp(): ReactNode {
       .then((blob) => {
         // A box answering the path with its own page would otherwise be attached as a picture.
         if (live && blob && blob.size > 0 && blob.type.startsWith("image/")) {
-          setShot([new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" })]);
+          const file = new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" });
+          screenFile.current = file;
+          setShot([file]);
         }
       })
       .catch(() => undefined);
@@ -198,6 +203,7 @@ export function AssistApp(): ReactNode {
   useBackGesture(useModalLayerCount(), closeTopModalLayer);
 
   const startFresh = () => {
+    setBackdrop(null);
     setSession(null);
     setTitle("");
     setTurns([]);
@@ -336,19 +342,43 @@ export function AssistApp(): ReactNode {
     setCamera(false);
     return still;
   };
+  const openCamera = () => {
+    // The camera is what the owner is asking about now, not the app under the sheet.
+    setWithdrawn(screenFile.current);
+    setCamera(true);
+  };
+  const notScreen = (files: File[]) => files.filter((f) => f !== screenFile.current);
+  // One still per tap: a second Send while the first is still being taken goes nowhere.
+  const taking = useRef(false);
   const snap = async () => {
+    if (taking.current) return;
+    taking.current = true;
     const still = await takeStill();
+    taking.current = false;
     if (still) setShot([still]);
   };
-  // In the viewfinder a send takes the picture at that moment and goes with it.
-  const sendTurn = (words: string, files: File[]): Promise<boolean> =>
-    camera
-      ? takeStill().then((still) => (still ? converse(words, [...files, still]) : false))
-      : converse(words, files);
+  // In the viewfinder a send takes the picture at that moment and goes with it; a send that
+  // never reached the box hands the still back to the box with the words.
+  const sendTurn = (words: string, files: File[]): Promise<boolean> => {
+    if (!camera) return converse(words, files);
+    if (taking.current) return Promise.resolve(false);
+    taking.current = true;
+    return takeStill().then((still) => {
+      taking.current = false;
+      if (!still) return false;
+      return converse(words, [...notScreen(files), still]).then((ok) => {
+        if (!ok) setShot([still]);
+        return ok;
+      });
+    });
+  };
   const sendEntry = (input: SendInput) => {
     if (!camera) return capture(input);
+    if (taking.current) return;
+    taking.current = true;
     void takeStill().then((still) => {
-      if (still) capture({ ...input, files: [...input.files, still] });
+      taking.current = false;
+      if (still) capture({ ...input, files: [...notScreen(input.files), still] });
       else {
         setRetry(input.body);
         if (input.files.length) setShot(input.files);
@@ -489,7 +519,9 @@ export function AssistApp(): ReactNode {
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
             micAlways
-            onCamera={camera ? undefined : () => setCamera(true)}
+            // Not while an answer comes: a send then waits for it, and would take its still later.
+            onCamera={camera || busy ? undefined : openCamera}
+            withdraw={withdrawn}
           />
         </div>
       </section>

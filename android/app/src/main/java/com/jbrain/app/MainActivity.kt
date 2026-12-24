@@ -149,8 +149,9 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun onStop() {
         super.onStop()
         // Each hold of the power button starts afresh, on whatever screen is under it then; but not
-        // while Android's own unlock or a file picker is over the sheet.
-        if (assistant && !unlocking && picked == null) finish()
+        // while Android's own unlock, a file picker or a permission question (the camera's, the
+        // first time) is over the sheet.
+        if (assistant && !unlocking && picked == null && asked == null) finish()
     }
 
     override fun onDestroy() {

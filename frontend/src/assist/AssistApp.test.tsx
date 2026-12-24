@@ -232,6 +232,36 @@ describe("AssistApp", () => {
     expect(cam.stop).toHaveBeenCalled();
   });
 
+  it("takes the screenshot out of the box once the owner turns to the camera", async () => {
+    serveShot(true);
+    render(<AssistApp />);
+    await staged();
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument(),
+    );
+    type("And this?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const sent = vi.mocked(api.uploadChatAttachment).mock.calls.map((c) => (c[1] as File).name);
+    expect(sent).toEqual(["camera.jpg"]);
+  });
+
+  it("hands the still back with the words when the send never reached the box", async () => {
+    serveShot(false);
+    vi.mocked(api.createSession).mockRejectedValueOnce(new Error("down"));
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await act(async () => undefined);
+    type("What is this?");
+    await send();
+    await screen.findByText(/Couldn’t reach the box/);
+    expect(await screen.findByRole("button", { name: "Remove camera.jpg" })).toBeInTheDocument();
+    await waitFor(() => expect(composer()).toHaveValue("What is this?"));
+  });
+
   it("stages the shutter's still in the box, to ask about after", async () => {
     serveShot(false);
     render(<AssistApp />);

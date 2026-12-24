@@ -190,6 +190,8 @@ interface OmniboxProps {
   micAlways?: boolean;
   /** A camera button beside the paperclip: the phone assistant's live viewfinder. Absent: none. */
   onCamera?: (() => void) | undefined;
+  /** A staged file to take back out of the box: the screenshot, once the owner turns to the camera. */
+  withdraw?: File | null | undefined;
 }
 
 export function Omnibox({
@@ -228,6 +230,7 @@ export function Omnibox({
   onShelve,
   micAlways = false,
   onCamera,
+  withdraw,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -346,6 +349,10 @@ export function Omnibox({
   // was overwritten the moment the window closed, silently, by the owner's own older
   // words. Neither half is this seam's to throw away: a handoff goes ABOVE what is already
   // there (it is the older text in both cases, and the owner can see both and edit).
+  useEffect(() => {
+    if (withdraw) setFiles((cur) => cur.filter((f) => f !== withdraw));
+  }, [withdraw]);
+
   useEffect(() => {
     const back = draftFiles ?? [];
     if (draft || back.length) {
