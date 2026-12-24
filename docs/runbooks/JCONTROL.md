@@ -1,6 +1,6 @@
 # JControl — Jerv using the owner's PCs
 
-> **Status:** Living · **Last verified:** 2026-12-16
+> **Status:** Living · **Last verified:** 2026-12-24
 
 JControl (the owner's separate project, `jeffmhopkins/JControl`) lets an AI agent use his
 PCs over MCP. Since its ADR-0024 that agent may run on another machine on the LAN, which is
@@ -10,7 +10,8 @@ sets **Read and write**, **acts**: moves, clicks, drags and scrolls the mouse, p
 types, and puts text on the clipboard. It never sends files. Pairing, **Jerv's access** (an
 On/Off switch: Off keeps every pairing, but Jerv is neither offered the tool nor able to run
 it until it is back On) and **What Jerv may do** (Read only, the default, or Read and write)
-live in **Settings → Connections → JControl**. Only
+live in **Server settings → Connections → JControl** (access) and **Device settings → PCs**
+(pairing). Only
 the owner pairs or forgets a PC: Jerv can't, so nothing it reads can talk it into pairing
 the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.md`.
 
@@ -20,7 +21,7 @@ the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.m
    **Screenshots**, and under "Where agents may connect from", **Agents from other machines
    on my network**. Then turn on **Agent pairing** (it turns itself off after two minutes or
    once an agent pairs).
-2. In the PWA, open **Settings → Connections → JControl** and press **Find PCs**. It lists
+2. In the PWA, open **Device settings → PCs → Pair a PC** and press **Find PCs**. It lists
    the PCs offering to pair, each with its short fingerprint and color squares. Press
    **Pair** on yours.
 3. The PC shows the prompt with the box's name and address ("Another machine on your
@@ -130,7 +131,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 - **"No PC is offering to pair"**: on the PC, "Agents from other machines on my network" or
   Agent pairing is off (Agent pairing turns itself off after two minutes).
 - **Stuck at "waiting for the owner to press Approve"**: the prompt is on the PC. If it timed
-  out, turn Agent pairing on again and press Pair again in Settings → Connections → JControl.
+  out, turn Agent pairing on again and press Pair again in Device settings → PCs.
 - **A protocol mismatch**: the agent's log names both versions and which side to update.
   Update JControl on the PC with its own updater; the box follows the newest release.
 - **Jerv says JControl is turned off**: Jerv's access is Off on the card.

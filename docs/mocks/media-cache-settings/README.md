@@ -1,6 +1,6 @@
 # Phone storage settings: GUI gate
 
-> **Status:** Living · **Last verified:** 2026-12-23 — the owner picked A (2026-12-23); built as `frontend/src/screens/ThisDeviceCard.tsx`
+> **Status:** Living · **Last verified:** 2026-12-24 — the owner picked A (2026-12-23); built as `frontend/src/screens/ThisDeviceCard.tsx`, since 2026-12-24 the Storage line of Device settings → This phone (`frontend/src/screens/StorageLine.tsx`)
 
 The mocks for `docs/archive/MEDIA_CACHE_PLAN.md` C4: how Settings shows what this phone keeps of
 what was opened, the limit, and Clear.

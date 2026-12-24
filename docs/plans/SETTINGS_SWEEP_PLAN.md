@@ -1,6 +1,6 @@
 # Settings sweep — Server settings and Device settings
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** W1◻️ W2◻️ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** W1✅ W2◻️ W3◻️
 
 The owner's 2026-12-24 redesign (binding mock `../mocks/settings-sweep/Main.dc.html`,
 DESIGN.md "Server settings and Device settings"). The ten-tile Settings screen and its
@@ -31,7 +31,7 @@ be").
 
 ## §2 Waves
 
-- **W1 — the two screens, from what Settings has today.** The list components; the two
+- **W1 ✅ — the two screens, from what Settings has today.** The list components; the two
   launcher tiles replacing *Settings*, with every deep link (`devices` from a
   notification, the Access page) pointed at its new home; Server settings (Updates →
   Weekly security refresh, Background work → GrowBot priority, the assistant: Voice &

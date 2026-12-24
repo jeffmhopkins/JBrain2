@@ -1,6 +1,6 @@
 # Radio settings — gain and upconverter
 
-> **Status:** Living · **Last verified:** 2026-09-12
+> **Status:** Living · **Last verified:** 2026-12-24
 
 The owner asked for two things, per radio, in settings: control over gain (an
 inline amp was driving the front end too high) and a tuning offset for a Nooelec
@@ -71,8 +71,8 @@ had passed the 98.
 ## Built, and what shipped instead of a switch
 
 **Shipped 2026-09-12.** Both fields live on the existing `sdr_radios` settings entry
-beside name/description/role — no new table and no migration — and the card is
-`frontend/src/components/SdrRadiosCard.tsx`.
+beside name/description/role — no new table and no migration. The card became the radio
+lines of Device settings → Radios (`frontend/src/components/SdrRadioLines.tsx`, 2026-12-24).
 
 Two departures from the mock's markup, neither of them a departure from its design.
 The converter's toggle is a two-state **segmented control** (`Off · Inline`) rather

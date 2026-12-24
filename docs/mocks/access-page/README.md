@@ -11,6 +11,6 @@ its artboards, kept here as the record.
   open on tap for their buttons, *New token* opens a bottom sheet.
 - **C · On/off rows, new token on top** (`C-switch-rows.dc.html`) — **picked by the owner
   2026-12-23.** A switch and an ✕ per row; a new token appears at the top of the list with
-  its Copy button. Binding for `screens/DebugAccessCard.tsx` (DESIGN.md "Settings → Access").
+  its Copy button. Binding for what is now `screens/DebugAccessLine.tsx` (DESIGN.md "Server settings → Access").
 
 `built/` holds the shipped card in dev:mock: dark, light, just minted, and an armed revoke.
