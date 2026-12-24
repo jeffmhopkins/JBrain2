@@ -1,7 +1,8 @@
 """RapidOCR sidecar — deterministic CPU OCR (PP-OCR via ONNX Runtime).
 
-Four routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, POST
-/detect/faces -> {faces: [{box, score}]} via YuNet, POST /detect/objects -> {objects: [{cls,
+Five routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, POST
+/detect/faces -> {faces: [{box, score}]} via YuNet, POST /faces/prints -> {faces: [{box, score,
+print}]}, each face's 128-number SFace print (who it is, for the GrowBot's family faces), POST /detect/objects -> {objects: [{cls,
 score, box}]} via YOLOX-nano (objects.py), and POST /depth -> a grayscale PNG depth map
 (nearer is brighter) via Depth Anything V2 Small.
 The engine LAZY-loads on the first call and UNLOADS after RAPIDOCR_IDLE_TTL_SECONDS of no
@@ -15,6 +16,11 @@ ships YuNet — a ~340 KB ONNX face detector — so the capability costs no new 
 no new container. It is worth having because the alternative is a vision model guessing,
 and VLM grounding UNDERCOUNTS faces silently: six boxes returned for fourteen people looks
 exactly like a complete answer (docs/plans/AGENT_CANVAS_PLAN.md §6.5).
+
+**Why face prints live here.** OpenCV's `FaceRecognizerSF` takes YuNet's landmarks to align
+the face and SFace (opencv_zoo, Apache-2.0, ~37 MB ONNX) to make its print: no new dependency,
+one baked file, ~22 ms a face on two CPU threads. From one photo per person it named 300 of 300
+held-out LFW faces among 60 people (docs/plans/FACE_ID_PLAN.md).
 
 **Why depth lives here.** The video helpers' 2.5D parallax needs one depth map per
 picture, made once at build time. onnxruntime and OpenCV are already pinned in this image,
@@ -33,6 +39,7 @@ import asyncio
 import contextlib
 import json
 import os
+import threading
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -138,6 +145,109 @@ class _LazyFaceDetector:
 
 
 _YUNET_PATH = os.environ.get("YUNET_MODEL_PATH", "/app/models/face_detection_yunet.onnx")
+_SFACE_PATH = os.environ.get("SFACE_MODEL_PATH", "/app/models/face_recognition_sface.onnx")
+# A family photo, or a robot's look at a room: past this many faces the rest are left out,
+# largest first, so a crowd can't make one call slow.
+_PRINTS_MAX_FACES = 6
+# YuNet's bar for a face worth a print: a blurred or half-turned face makes a print that
+# matches no one well, which reads as a stranger.
+_PRINTS_MIN_SCORE = 0.7
+_PRINTS_MAX_SIDE = 1280
+
+
+class _LazyFacePrints:
+    """YuNet to find and align each face, then SFace for its print; both loaded on first use
+    and freed after the idle TTL, like the rest of this sidecar."""
+
+    def __init__(self) -> None:
+        self._det: Any = None
+        self._rec: Any = None
+        self._last_used = 0.0
+        self._lock = asyncio.Lock()
+        # Held by the worker thread itself: a cancelled request frees the asyncio lock while
+        # its thread still runs, and the nets are not safe to share mid-pass.
+        self._nets = threading.Lock()
+
+    async def run(self, data: bytes) -> dict[str, Any]:
+        async with self._lock:
+            self._last_used = time.monotonic()
+            result = await asyncio.to_thread(self._infer, data)
+            self._last_used = time.monotonic()
+            return result
+
+    def _infer(self, data: bytes) -> dict[str, Any]:
+        with self._nets:
+            return self._infer_locked(data)
+
+    def _infer_locked(self, data: bytes) -> dict[str, Any]:
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("not a decodable image")
+        full_h, full_w = image.shape[:2]
+        # A face SFace can read is far bigger than 112 px at this size, and a full-size photo
+        # would hold the lock for seconds; boxes are scaled back to the picture sent.
+        scale = min(1.0, _PRINTS_MAX_SIDE / max(full_w, full_h))
+        if scale < 1.0:
+            image = cv2.resize(
+                image,
+                (max(1, round(full_w * scale)), max(1, round(full_h * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
+        height, width = image.shape[:2]
+        if self._rec is None:
+            self._rec = cv2.FaceRecognizerSF.create(_sface_path(), "")
+        if self._det is None:
+            self._det = cv2.FaceDetectorYN.create(
+                _yunet_path(), "", (width, height), _PRINTS_MIN_SCORE, 0.3, 5000
+            )
+        else:
+            self._det.setInputSize((width, height))
+        _count, raw = self._det.detect(image)
+        rows = sorted(raw if raw is not None else [], key=lambda r: -float(r[2] * r[3]))
+        faces = []
+        for row in rows[:_PRINTS_MAX_FACES]:
+            vec = np.asarray(self._rec.feature(self._rec.alignCrop(image, row)), np.float64)
+            vec = vec.flatten()
+            norm = float(np.linalg.norm(vec))
+            if not np.isfinite(norm) or norm == 0.0:
+                continue
+            x, y, w, h = (float(v) / scale for v in row[:4])
+            box = [
+                int(max(0.0, x)),
+                int(max(0.0, y)),
+                int(min(float(full_w), x + w)),
+                int(min(float(full_h), y + h)),
+            ]
+            faces.append(
+                {
+                    "box": box,
+                    "score": round(float(row[14]), 4),
+                    "print": [round(float(v) / norm, 5) for v in vec],
+                }
+            )
+        return {"faces": faces, "width": full_w, "height": full_h}
+
+    async def reap(self, ttl: float) -> None:
+        async with self._lock:
+            if self._rec is None or time.monotonic() - self._last_used <= ttl:
+                return
+            # A pass still running (its request cancelled) keeps the nets until the next reap.
+            if self._nets.acquire(blocking=False):
+                try:
+                    self._det = None
+                    self._rec = None
+                finally:
+                    self._nets.release()
+
+
+def _sface_path() -> str:
+    """The SFace ONNX, fetched at image build time like YuNet; a missing file is a 400 the
+    api reads as "no face prints on this box"."""
+    import pathlib
+
+    if pathlib.Path(_SFACE_PATH).is_file():
+        return _SFACE_PATH
+    raise ValueError(f"face prints are unavailable on this box: no SFace model at {_SFACE_PATH}")
 
 
 def _yunet_path() -> str:
@@ -294,6 +404,7 @@ class _LazyObjects:
 
 engine = _LazyEngine()
 faces_engine = _LazyFaceDetector()
+prints_engine = _LazyFacePrints()
 depth_engine = _LazyDepth()
 objects_engine = _LazyObjects()
 
@@ -307,6 +418,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             # The face net idles out on the same schedule; an image the owner never
             # asked about again must not hold a loaded net resident.
             await faces_engine.reap(_IDLE_TTL)
+            await prints_engine.reap(_IDLE_TTL)
             # The depth net is the heaviest of the three (~99 MB of weights), so it is
             # the one that most needs to leave once a video build is done with it.
             await depth_engine.reap(_IDLE_TTL)
@@ -387,6 +499,19 @@ async def detect_faces(request: Request) -> Response:
         min_score = 0.6
     try:
         result = await faces_engine.run(data, min_score)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    return Response(content=json.dumps(result), media_type="application/json")
+
+
+@app.post("/faces/prints")
+async def face_prints(request: Request) -> Response:
+    """Each face's print, largest face first; [] is a real "no face here"."""
+    data = await _body(request, _IMAGE_MAX_BODY)
+    if isinstance(data, Response):
+        return data
+    try:
+        result = await prints_engine.run(data)
     except ValueError as exc:
         return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")

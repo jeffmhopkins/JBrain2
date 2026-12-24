@@ -5956,6 +5956,15 @@ export interface GrowbotVoice {
   seconds: number;
   created_at: string;
   last_heard_at: string | null;
+  /** When its profile photo was set; null (or missing, on an older box) with none. */
+  photo_at?: string | null;
+}
+
+/** A person's profile photo, as the box serves it. `at` (the voice's `photo_at`) is in the URL
+ *  so a changed photo is fetched afresh. */
+export function growbotVoicePhotoUrl(id: string, at: string): string {
+  if (MOCK_MODE) return mockMemoryView(`${id}${at}`, 0);
+  return `/api/growbot/voices/${encodeURIComponent(id)}/photo?at=${encodeURIComponent(at)}`;
 }
 
 /** *Test recognition*'s answer for one clip: the voice it is (name null: none), whether any
@@ -13845,6 +13854,24 @@ export const api = {
       body: wav,
     });
     return (await response.json()) as GrowbotVoiceHeard;
+  },
+
+  /** A person's profile photo, a JPEG. ApiError 422: no face the box can read in it; 503: the
+   *  box can't read faces now; 404: a box from before photos. */
+  async setGrowbotVoicePhoto(id: string, jpeg: Blob): Promise<GrowbotVoice> {
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/photo`, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: jpeg,
+    });
+    return (await response.json()) as GrowbotVoice;
+  },
+
+  async clearGrowbotVoicePhoto(id: string): Promise<GrowbotVoice> {
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/photo`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as GrowbotVoice;
   },
 
   /** Drops a voice's prints but its newest `keepNewest`, which a re-record has just kept. */

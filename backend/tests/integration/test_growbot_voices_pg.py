@@ -1,5 +1,6 @@
-"""Migration 0379 against real Postgres: the family voices the GrowBot knows are owner-only, are
-matched by their prints, keep at most their fill of prints, and go with their voice.
+"""Migrations 0379 and 0380 against real Postgres: the family voices the GrowBot knows are
+owner-only, are matched by their prints, keep at most their fill of prints, and go with their
+voice; a person's profile photo and its face print ride the same owner-only row.
 
 The mandatory RLS isolation test for `growbot_voices` and `growbot_voice_samples` (CLAUDE.md
 rule 3), then the store's rules (docs/plans/VOICE_ID_PLAN.md), then the routes end to end.
@@ -23,7 +24,7 @@ from jbrain.api.deps import owner_only
 from jbrain.api.internal_auth import require_growbot
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, device_context, jshare_context, scoped_session
-from jbrain.growbot.voices import DIM, MAX_SAMPLES, SqlVoices, VoiceRefused
+from jbrain.growbot.voices import DIM, FACE_DIM, MAX_SAMPLES, SqlVoices, VoiceRefused
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
 
@@ -109,6 +110,46 @@ async def test_a_non_owner_can_neither_read_match_nor_change_a_voice(
             )
     (voice,) = await voices.list(OWNER)
     assert (voice.name, voice.samples, voice.last_heard_at) == ("Quorra", 2, None)
+    # The profile photo and its face print ride the same owner-only row.
+    face = [1.0] + [0.0] * (FACE_DIM - 1)
+    assert await voices.set_photo(ctx, vid, b"\xff\xd8jpeg", face) is None
+    assert await voices.photo(ctx, vid) is None
+    assert await voices.rank_faces(ctx, face) == []
+    assert await voices.clear_photo(ctx, vid) is None
+
+
+async def test_a_photo_is_kept_whole_matched_by_its_face_and_taken_away(
+    maker: async_sessionmaker,
+) -> None:
+    voices, vid = await _taught(maker)
+    tamsin = await voices.create(OWNER, "Tamsin")
+    face = [1.0] + [0.0] * (FACE_DIM - 1)
+    other = [0.0, 1.0] + [0.0] * (FACE_DIM - 2)
+    assert await voices.rank_faces(SYSTEM_OWNER, face) == []
+    got = await voices.set_photo(OWNER, vid, b"\xff\xd8quorra", [2.0 * x for x in face])
+    assert got is not None and got.photo_at is not None
+    await voices.set_photo(OWNER, tamsin.id, b"\xff\xd8tamsin", other)
+    ranked = await voices.rank_faces(SYSTEM_OWNER, face)
+    assert [(m.name, m.score) for m in ranked] == [("Quorra", 1.0), ("Tamsin", 0.0)]
+    assert await voices.photo(SYSTEM_OWNER, vid) == b"\xff\xd8quorra"
+    cleared = await voices.clear_photo(OWNER, vid)
+    assert cleared is not None and cleared.photo_at is None
+    assert await voices.photo(OWNER, vid) is None
+    assert [m.name for m in await voices.rank_faces(SYSTEM_OWNER, face)] == ["Tamsin"]
+    with pytest.raises(VoiceRefused):
+        await voices.set_photo(OWNER, vid, b"", face)
+    # A photo without its print, or a print of the wrong size, is refused by the table itself.
+    for sql, args in (
+        ("UPDATE app.growbot_voices SET photo = :j WHERE id = CAST(:id AS uuid)", {"j": b"x"}),
+        (
+            "UPDATE app.growbot_voices SET photo = :j, face_print = CAST(:p AS real[]),"
+            " photo_at = now() WHERE id = CAST(:id AS uuid)",
+            {"j": b"x", "p": [0.5] * 3},
+        ),
+    ):
+        with pytest.raises(DBAPIError):
+            async with scoped_session(maker, OWNER) as session:
+                await session.execute(text(sql), {**args, "id": vid})
 
 
 # -- the store ------------------------------------------------------------------------------

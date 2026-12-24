@@ -602,6 +602,7 @@ const mockGbVoices: GrowbotVoice[] = [
     seconds: 52.4,
     created_at: new Date(Date.now() - 21 * 86_400_000).toISOString(),
     last_heard_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    photo_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
   },
   {
     id: "v-quorra",
@@ -659,6 +660,19 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
       seconds: 2.8,
       scores,
     });
+  }
+  const ph = /^\/api\/growbot\/voices\/([^/?]+)\/photo$/.exec(path);
+  if (ph) {
+    const who = mockGbVoices.find((x) => x.id === decodeURIComponent(ph[1] ?? ""));
+    if (!who) return json({ detail: "no such voice" }, 404);
+    if (method === "DELETE") {
+      who.photo_at = null;
+      return json(who);
+    }
+    if (method === "PUT") {
+      who.photo_at = new Date().toISOString();
+      return json(who);
+    }
   }
   const m = /^\/api\/growbot\/voices\/([^/?]+)(\/samples)?(?:\?keep_newest=(\d+))?$/.exec(path);
   const v = m && mockGbVoices.find((x) => x.id === decodeURIComponent(m[1] ?? ""));

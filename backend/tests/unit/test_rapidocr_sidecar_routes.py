@@ -21,7 +21,7 @@ from jbrain.cameras.detect import DetectorUnavailable
 from jbrain.cameras.objects import ObjectDetectClient
 
 _DIR = Path(__file__).resolve().parents[3] / "deploy" / "rapidocr"
-ROUTES = ["/ocr", "/detect/faces", "/depth", "/detect/objects"]
+ROUTES = ["/ocr", "/detect/faces", "/faces/prints", "/depth", "/detect/objects"]
 CAPS = ["_IMAGE_MAX_BODY", "_DEPTH_MAX_BODY", "_OBJECTS_MAX_BODY"]
 
 
@@ -117,3 +117,63 @@ async def test_an_unreadable_frame_does_not_take_the_detector_down(
     with pytest.raises(DetectorUnavailable, match="could not read"):
         await client.detect(b"jpeg")
     assert client.available is None
+
+
+async def test_face_prints_are_unit_length_largest_face_first(
+    server: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import numpy as np
+
+    for name in ("_YUNET_PATH", "_SFACE_PATH"):
+        path = tmp_path / f"{name}.onnx"
+        path.write_bytes(b"onnx")
+        monkeypatch.setattr(server, name, str(path))
+    monkeypatch.setattr(server, "_IMAGE_MAX_BODY", 1024)
+
+    def face(x: float, w: float) -> list[float]:
+        return [x, 10.0, w, w, *([0.0] * 10), 0.9]
+
+    class Det:
+        def setInputSize(self, _size: object) -> None: ...  # noqa: N802 - OpenCV's name
+
+        def detect(self, _img: object) -> tuple[int, object]:
+            return 2, np.array([face(5.0, 20.0), face(-4.0, 60.0)])
+
+    class Rec:
+        def alignCrop(self, _img: object, row: object) -> object:  # noqa: N802
+            return row
+
+        def feature(self, row: object) -> object:
+            # A face's print here is 3 along one axis per face size, so each is told apart.
+            v = np.zeros((1, 128))
+            v[0, int(np.asarray(row)[2]) % 128] = 3.0
+            return v
+
+    fake = types.SimpleNamespace(
+        imdecode=lambda *_a, **_k: np.zeros((100, 200, 3), np.uint8),
+        IMREAD_COLOR=1,
+        FaceDetectorYN=types.SimpleNamespace(create=lambda *_a: Det()),
+        FaceRecognizerSF=types.SimpleNamespace(create=lambda *_a: Rec()),
+    )
+    monkeypatch.setattr(server, "cv2", fake)
+    async with _http(server) as http:
+        resp = await http.post("/faces/prints", content=b"jpeg")
+    body = resp.json()
+    assert resp.status_code == 200 and (body["width"], body["height"]) == (200, 100)
+    # The bigger face first, its box clamped into the frame, and every print unit length.
+    assert [f["box"] for f in body["faces"]] == [[0, 10, 56, 70], [5, 10, 25, 30]]
+    for f in body["faces"]:
+        assert len(f["print"]) == 128 and abs(sum(x * x for x in f["print"]) - 1.0) < 1e-6
+    # A big photo is shrunk before the nets see it, and its boxes come back at full size.
+    fake.imdecode = lambda *_a, **_k: np.zeros((1280, 2560, 3), np.uint8)
+    fake.resize = lambda img, size, **_k: np.zeros((size[1], size[0], 3), np.uint8)
+    fake.INTER_AREA = 3
+    async with _http(server) as http:
+        body = (await http.post("/faces/prints", content=b"jpeg")).json()
+    assert (body["width"], body["height"]) == (2560, 1280)
+    assert body["faces"][1]["box"] == [10, 20, 50, 60]
+    monkeypatch.setattr(server, "_SFACE_PATH", str(tmp_path / "missing.onnx"))
+    monkeypatch.setattr(server.prints_engine, "_rec", None)
+    async with _http(server) as http:
+        resp = await http.post("/faces/prints", content=b"jpeg")
+    assert resp.status_code == 400 and "unavailable" in resp.json()["error"]

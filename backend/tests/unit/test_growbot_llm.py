@@ -640,3 +640,23 @@ def test_the_size_is_read_as_the_engines_decoder_reads_it() -> None:
     # A frame header buried past the decoded start is charged flat, not decoded whole.
     padded = soi + b"\xff\xe1" + (65_000).to_bytes(2, "big") + bytes(64_998) + _sof(0xC0, 32, 32)
     assert tokens(_url(padded), 16) == 4096
+
+
+def test_a_face_line_that_would_overflow_the_slot_is_dropped_not_the_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.growbot.faces import Seen
+
+    app, auth, gw = _app(tmp_path, models=(_FLASH,), residency=_Residency())
+
+    async def faces(_request: object, messages: list[Any]) -> tuple[list[Any], Seen]:
+        # A maybe's photo past what the slot holds: the turn must still go, as it came.
+        heavy = [{**messages[-1], "content": [_IMAGE] * 40}]
+        return heavy, Seen(faces=1, maybe=["Quorra"])
+
+    monkeypatch.setattr(growbot_llm, "_faces", faces)
+    body = _chat(_FLASH, content=[_IMAGE])
+    r = TestClient(app).post(_COMPLETIONS, json=body, headers=auth)
+    assert r.status_code == 200
+    sent = gw.sent[0]["json"]["messages"]
+    assert len(sent[-1]["content"]) == 1

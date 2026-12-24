@@ -5056,13 +5056,18 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   `docs/plans/VOICE_ID_PLAN.md` V2). The household's voices, shared by every persona, so the
   words say *every persona* and never one persona's name. *Who's talking: when a voice here
   speaks, every persona knows who it is. A voice it doesn't know, it guesses — a man, a woman or
-  a child.* Then one row per person: the initial in a disc with a green dot (amber until known
-  well), the name, five pips (two samples each) with *14 samples · knows well* (10 or more) or
+  a child.* Then one row per person: their profile photo (or the initial) in a disc with a
+  green dot (amber until known well), the name, five pips (two samples each) with *14 samples · knows well* (10 or more) or
   *4 samples · getting there*, and *Last heard 2 h ago* or *Not heard yet*. Under the list the
   lock footnote: *No recording is kept — only the voiceprint, a row of numbers made from it.
   Voiceprints name people, so they stay on the box and every persona shares them.* The foot is
   *Test recognition* (secondary) and *Add a person* (primary).
-  - *A person's sheet* (tapping the row): the pips and count, *Known since*, *Last heard* and
+  - *A person's sheet* (tapping the row; plan `docs/plans/FACE_ID_PLAN.md` for the photo):
+    first their face, a 72 px disc with *Their face · Every persona knows this face when it sees
+    it.* and *Change photo* / *Remove* (rose, armed: *Tap again to remove*), or *No photo yet ·
+    A photo of their face, close up, lets every persona know them on sight.* and *Add a photo*
+    (the camera or the library; *Saving…* while it goes up). A photo the box finds no face in
+    shows its words in rose. Then the pips and count, *Known since*, *Last heard* and
     *Learned from N s of speech*, an amber note under 10 samples (*4 samples is a start, so
     Quorra may be mixed up with someone. Three more lines help.*), then *Record three more
     lines* (primary), *Start over* and *Rename* side by side, and *Delete Quorra's voice*
