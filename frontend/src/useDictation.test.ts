@@ -68,119 +68,74 @@ afterEach(() => {
 
 async function listen() {
   const onText = vi.fn();
-  const onCommand = vi.fn();
-  const hook = renderHook(() => useDictation({ onText, onCommand }));
+  const hook = renderHook(() => useDictation({ onText }));
   expect(hook.result.current.supported).toBe(true);
   await act(async () => {
     hook.result.current.start();
     await Promise.resolve();
   });
   expect(hook.result.current.state).toBe("listening");
-  return { hook, onText, onCommand };
+  return { hook, onText };
 }
 
 describe("useDictation", () => {
   it("writes a phrase down once the box has heard it", async () => {
     dictate.mockResolvedValue("Plant ferns.");
-    const { onText, onCommand } = await listen();
+    const { onText } = await listen();
     play("voice", 600);
     play("quiet", 900);
     await settle();
     expect(onText).toHaveBeenCalledWith("Plant ferns.");
-    expect(onCommand).not.toHaveBeenCalled();
   });
 
-  it("sends on 'send' alone between two 3 s silences", async () => {
-    dictate.mockResolvedValue("Send.");
-    const { hook, onCommand, onText } = await listen();
-    play("quiet", 3_300);
-    play("voice", 400);
-    play("quiet", 800);
-    await settle();
-    expect(hook.result.current.pending?.command).toBe("send");
-    expect(onCommand).not.toHaveBeenCalled();
-    play("quiet", 2_500);
-    expect(onCommand).toHaveBeenCalledWith("send");
-    expect(onText).not.toHaveBeenCalled();
-    expect(hook.result.current.pending).toBeNull();
-  });
-
-  it("does not send when talking resumes inside the trailing quiet", async () => {
-    dictate.mockResolvedValueOnce("Send.").mockResolvedValueOnce("actually wait");
-    const { onCommand, onText } = await listen();
-    play("quiet", 3_300);
-    play("voice", 400);
-    play("quiet", 1_000);
-    await settle();
-    play("voice", 600);
-    play("quiet", 3_500);
-    await settle();
-    expect(onCommand).not.toHaveBeenCalled();
-    expect(onText).toHaveBeenCalledWith("actually wait");
-  });
-
-  it("writes 'Send me a picture of a giraffe' down and sends nothing", async () => {
-    dictate.mockResolvedValue("Send me a picture of a giraffe.");
-    const { onCommand, onText } = await listen();
-    play("quiet", 3_300);
-    play("voice", 1_500);
-    play("quiet", 4_000);
-    await settle();
-    expect(onText).toHaveBeenCalledWith("Send me a picture of a giraffe.");
-    expect(onCommand).not.toHaveBeenCalled();
-  });
-
-  it("pauses on 'pause' and writes nothing until 'resume'", async () => {
-    dictate
-      .mockResolvedValueOnce("Pause.")
-      .mockResolvedValueOnce("talking to the room")
-      .mockResolvedValueOnce("Resume.")
-      .mockResolvedValueOnce("back again");
+  it("writes command words down like any others", async () => {
+    dictate.mockResolvedValueOnce("Send.").mockResolvedValueOnce("Stop.");
     const { hook, onText } = await listen();
     play("quiet", 3_300);
     play("voice", 400);
-    play("quiet", 800);
+    play("quiet", 3_500);
+    play("voice", 400);
+    play("quiet", 3_500);
     await settle();
+    expect(onText.mock.calls).toEqual([["Send."], ["Stop."]]);
+    expect(hook.result.current.state).toBe("listening");
+  });
+
+  it("sends nothing to the box while paused, and writes again on resume", async () => {
+    dictate.mockResolvedValue("back again");
+    const { hook, onText } = await listen();
+    act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
     play("voice", 800);
-    play("quiet", 800);
+    play("quiet", 900);
     await settle();
-    play("voice", 400);
-    play("quiet", 800);
-    await settle();
+    expect(dictate).not.toHaveBeenCalled();
+    act(() => hook.result.current.resume());
     expect(hook.result.current.state).toBe("listening");
     play("voice", 600);
-    play("quiet", 800);
+    play("quiet", 900);
     await settle();
     expect(onText.mock.calls).toEqual([["back again"]]);
   });
 
-  it("ends listening at once on a spoken 'stop'", async () => {
-    dictate.mockResolvedValue("Stop.");
-    stopTrack.mockClear();
-    const { hook, onText, onCommand } = await listen();
-    play("quiet", 3_300);
+  it("keeps the words said just before a pause", async () => {
+    dictate.mockResolvedValue("last words");
+    const { hook, onText } = await listen();
     play("voice", 400);
-    play("quiet", 800);
+    act(() => hook.result.current.pause());
     await settle();
-    expect(hook.result.current.state).toBe("off");
-    expect(stopTrack).toHaveBeenCalled();
-    expect(onText).not.toHaveBeenCalled();
-    expect(onCommand).not.toHaveBeenCalled();
+    expect(onText).toHaveBeenCalledWith("last words");
+    expect(hook.result.current.state).toBe("paused");
   });
 
-  it("never sends a long phrase to the box while paused", async () => {
-    dictate.mockResolvedValueOnce("Pause.");
+  it("drops what was said while paused when Stop ends it", async () => {
     const { hook } = await listen();
-    play("quiet", 3_300);
+    act(() => hook.result.current.pause());
     play("voice", 400);
-    play("quiet", 800);
+    act(() => hook.result.current.stop());
     await settle();
-    expect(hook.result.current.state).toBe("paused");
-    play("voice", 4_000);
-    play("quiet", 800);
-    await settle();
-    expect(dictate).toHaveBeenCalledTimes(1);
+    expect(dictate).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("off");
   });
 
   it("delivers phrases in the order they were said, whatever order the box answers", async () => {
@@ -238,7 +193,7 @@ describe("useDictation", () => {
       value: { getUserMedia: gum },
       configurable: true,
     });
-    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
     act(() => hook.result.current.start());
     act(() => hook.result.current.start());
     expect(gum).toHaveBeenCalledTimes(1);
@@ -258,7 +213,7 @@ describe("useDictation", () => {
       },
       configurable: true,
     });
-    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
     act(() => hook.result.current.start());
     hook.unmount();
     await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
@@ -274,7 +229,7 @@ describe("useDictation", () => {
       }
     }
     Object.defineProperty(window, "AudioContext", { value: Broken, configurable: true });
-    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
     await act(async () => {
       hook.result.current.start();
       await Promise.resolve();
@@ -294,46 +249,6 @@ describe("useDictation", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("does not count a spoken send down when there is nothing to send", async () => {
-    dictate.mockResolvedValue("Send.");
-    const onCommand = vi.fn();
-    const hook = renderHook(() =>
-      useDictation({ onText: vi.fn(), onCommand, canSend: () => false }),
-    );
-    await act(async () => {
-      hook.result.current.start();
-      await Promise.resolve();
-    });
-    play("quiet", 3_300);
-    play("voice", 400);
-    play("quiet", 800);
-    await settle();
-    expect(hook.result.current.pending).toBeNull();
-  });
-
-  it("lets no command from an earlier session act on a new one", async () => {
-    let late: (t: string) => void = () => {};
-    dictate.mockImplementationOnce(
-      () =>
-        new Promise((r) => {
-          late = r;
-        }),
-    );
-    const { hook, onCommand } = await listen();
-    play("quiet", 3_300);
-    play("voice", 400);
-    play("quiet", 800);
-    act(() => hook.result.current.stop());
-    await act(async () => {
-      hook.result.current.start();
-      await Promise.resolve();
-    });
-    await act(async () => late("Pause."));
-    await settle();
-    expect(hook.result.current.state).toBe("listening");
-    expect(onCommand).not.toHaveBeenCalled();
   });
 
   it("turns the mic off when the composer goes away", async () => {

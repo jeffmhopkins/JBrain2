@@ -251,8 +251,6 @@ export function Omnibox({
   const textRef = useRef(text);
   textRef.current = text;
   const caretAfter = useRef<number | null>(null);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   // A send while busy goes to the running turn: only words, so staged files wait for it.
   const midTurnRef = useRef(false);
   const sendRef = useRef<() => void>(() => {});
@@ -261,7 +259,7 @@ export function Omnibox({
   // held until it commits so the two do not write over each other.
   const composing = useRef(false);
   const heldPhrases = useRef<string[]>([]);
-  // A spoken "send" while a turn still streams waits for it to end (a turn can't start mid-turn).
+  // A send while a turn still streams that the turn can't take waits for it to end.
   const [queued, setQueued] = useState(false);
   // The chat a send was queued in: only that chat's turn ending sends it.
   const queuedChat = useRef<string | null | undefined>(undefined);
@@ -271,10 +269,8 @@ export function Omnibox({
     queuedChat.current = chatRef.current;
     setQueued(true);
   }
-  // What a spoken "clear" took, for its Undo.
-  const [cleared, setCleared] = useState<string | null>(null);
-  function flushHeld(ended = true) {
-    if (ended) composing.current = false;
+  function flushHeld() {
+    composing.current = false;
     for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
   }
 
@@ -298,21 +294,6 @@ export function Omnibox({
         return;
       }
       placeAtCaret(phrase);
-    },
-    canSend: () => !nothingToSendRef.current,
-    onCommand: (command) => {
-      // A send or clear acts on everything said, held-back phrases included; the keyboard
-      // may still be mid-word, so holding carries on for what follows.
-      flushHeld(false);
-      if (command === "send") {
-        if (busyRef.current && !midTurnRef.current) queue();
-        else sendRef.current();
-      } else if (command === "clear" && textRef.current !== "") {
-        setCleared(textRef.current);
-        textRef.current = "";
-        setText("");
-        setQueued(false);
-      }
     },
   });
   const hold = useHoldToDictate(dictation);
@@ -340,13 +321,6 @@ export function Omnibox({
       sendRef.current();
     }
   }, [queued, busy, contextSessionId]);
-
-  // Undo stays offered for ten seconds after a spoken "clear".
-  useEffect(() => {
-    if (cleared === null) return;
-    const t = setTimeout(() => setCleared(null), 10_000);
-    return () => clearTimeout(t);
-  }, [cleared]);
 
   // A handoff (e.g. the calendar's "reschedule") seeds the composer once, then
   // clears so a re-render can't re-seed; the owner reviews and sends themselves.
@@ -403,7 +377,7 @@ export function Omnibox({
       });
       return;
     }
-    // The ref, not the state: a spoken send runs in the same tick as the phrases it sends.
+    // The ref, not the state: a phrase can land in the same tick as the tap.
     const body = textRef.current.trim();
     if (conversing) {
       // Research / Full Brain hand off to the conversation surface, staged files
@@ -676,17 +650,6 @@ export function Omnibox({
               onDismiss={() => setQueued(false)}
             />
           )}
-          {cleared !== null && (
-            <DictatePill
-              text="Cleared"
-              action="Undo"
-              onAction={() => {
-                const back = cleared;
-                setCleared(null);
-                setText((cur) => (cur === "" ? back : `${back} ${cur}`));
-              }}
-            />
-          )}
           <DictationStrip dictation={dictation} />
 
           <textarea
@@ -814,6 +777,24 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
+              {dictation.state !== "off" && (
+                // Once a hold has turned listening on, the mic sits beside Send as its
+                // switch: a tap pauses (the words so far stay put) and another resumes. Send
+                // keeps its spot, so a turn goes with one tap whether or not the mic is on.
+                <button
+                  key="mic"
+                  type="button"
+                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
+                  aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
+                  aria-pressed={dictation.state === "listening"}
+                  onClick={() => {
+                    if (dictation.state === "paused") dictation.resume();
+                    else dictation.pause();
+                  }}
+                >
+                  <MicIcon size={22} />
+                </button>
+              )}
               {showStop && (
                 // While a turn streams an empty box's send button becomes Stop — one tap
                 // aborts the run (the partial answer above stays put, settled as "Stopped").
@@ -832,21 +813,7 @@ export function Omnibox({
                   <StopIcon size={24} />
                 </button>
               )}
-              {dictation.state !== "off" ? (
-                <button
-                  key="mic"
-                  type="button"
-                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
-                  aria-label={dictation.state === "paused" ? "Resume listening" : "Stop listening"}
-                  onClick={() => {
-                    if (hold.swallow()) return;
-                    if (dictation.state === "paused") dictation.resume();
-                    else dictation.stop();
-                  }}
-                >
-                  <MicIcon size={22} />
-                </button>
-              ) : showStop ? null : (
+              {!showStop && (
                 // Held half a second, send latches dictation on, so it stays live on an
                 // empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.

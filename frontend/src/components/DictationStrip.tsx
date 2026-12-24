@@ -1,6 +1,6 @@
 // The composer's dictation chrome (docs/mocks/hold-to-dictate/): the strip at the head of the
-// box that says the mic is on (and what it heard), the queued-send and cleared pills, and the
-// hold gesture that starts it all from the send or Stop button.
+// box that says the mic is on (and what it heard), and the hold gesture that starts it all
+// from the send or Stop button.
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Dictation } from "../useDictation";
@@ -11,10 +11,9 @@ export const HOLD_MS = 500;
 
 export interface Hold {
   holding: boolean;
-  /** True (once) for the click that ends a hold. Every button that can sit under the finger
-   *  when listening latches on checks it: React reuses the send button's node for the mic,
-   *  and Stop keeps its node, so the release lands on a button whose tap would undo the hold
-   *  (stop listening, or abort the turn). */
+  /** True (once) for the click that ends a hold. Send and Stop keep their nodes when
+   *  listening latches on, so the release lands on the held button, whose tap would undo the
+   *  hold (send a half-said turn, or abort the turn). */
   swallow: () => boolean;
   /** Spread onto the button; `onTap` is what a short press still does. */
   props: (onTap: () => void) => {
@@ -67,8 +66,8 @@ export function useHoldToDictate(dictation: Dictation): Hold {
           timer.current = null;
           fired.current = true;
           // The swallow lasts until just after the finger lifts, however long it stays down.
-          // Listened for on the window: the send button's node is gone by then (the mic
-          // replaced it), so its own pointerup never runs. The click follows the pointerup
+          // Listened for on the window, so a finger that slid off the button still ends it
+          // (the button's own pointerleave already ran). The click follows the pointerup
           // within a frame or two. No fallback timer: a release that never arrives leaves
           // only `fired`, which the next press resets, and the hold token stops this hold's
           // timer clearing a later hold's flag.
@@ -103,7 +102,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
 const BARS = [0.35, 0.7, 1, 0.6, 0.85, 0.4, 0.25];
 
 export function DictationStrip({ dictation }: { dictation: Dictation }) {
-  const { state, pending, level, writing, error } = dictation;
+  const { state, level, writing, error } = dictation;
   // aria-live off: the meter and "writing…" change many times a second, and a screen reader
   // re-reading the strip on each would drown everything else out.
   if (state === "off") {
@@ -124,9 +123,7 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
         {error ? (
           <span className="dictate-hint dictate-error-t">{error}</span>
         ) : (
-          <span className="dictate-hint">
-            say <q>resume</q>
-          </span>
+          <span className="dictate-hint">tap the mic to resume</span>
         )}
         <button type="button" className="dictate-link" onClick={dictation.stop}>
           Stop
@@ -145,34 +142,14 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
       ))}
     </span>
   );
-  if (pending) {
-    const word = pending.command;
-    return (
-      <>
-        <output aria-live="off" className="dictate-strip">
-          {bars}
-          <span className="dictate-sp">
-            Heard <q>{word}</q>, {word === "send" ? "sending" : "clearing"}…
-          </span>
-          <button type="button" className="dictate-link" onClick={dictation.cancelPending}>
-            Cancel
-          </button>
-        </output>
-        <span className="dictate-countdown" aria-hidden="true">
-          <i key={pending.id} style={{ animationDuration: `${pending.ms}ms` }} />
-        </span>
-      </>
-    );
-  }
   return (
     <output aria-live="off" className="dictate-strip">
       {bars}
       <span className="dictate-sp">Listening{writing > 0 ? " · writing…" : ""}</span>
-      {error ? (
-        <span className="dictate-hint dictate-error-t">{error}</span>
-      ) : (
-        <span className="dictate-hint">send · pause · clear · stop</span>
-      )}
+      {error && <span className="dictate-hint dictate-error-t">{error}</span>}
+      <button type="button" className="dictate-link" onClick={dictation.stop}>
+        Stop
+      </button>
     </output>
   );
 }

@@ -1408,33 +1408,6 @@ button.chip-ask {
   font-weight: 500;
 }
 
-/* The trailing quiet of a spoken send or clear, draining: speak or tap Cancel before it
-   empties and nothing happens. */
-.dictate-countdown {
-  display: block;
-  height: 3px;
-  margin: 0 2px;
-  border-radius: 2px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.dictate-countdown i {
-  display: block;
-  height: 100%;
-  background: var(--steel);
-  animation: dictate-drain linear forwards;
-}
-
-@keyframes dictate-drain {
-  from {
-    width: 100%;
-  }
-  to {
-    width: 0;
-  }
-}
-
 .dictate-pill {
   display: flex;
   align-items: center;

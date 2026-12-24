@@ -1,20 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Command, DictationState } from "../dictation";
-import type { Dictation, PendingCommand } from "../useDictation";
+import type { DictationState } from "../dictation";
+import type { Dictation } from "../useDictation";
 
 // The microphone is `useDictation`'s (tested on its own); here it is a puppet, so these tests
 // drive what it hears and check what the composer does with it.
 const fake = {
   state: "off" as DictationState,
-  pending: null as PendingCommand | null,
-  handlers: null as null | {
-    onText: (t: string) => void;
-    onCommand: (c: Command) => void;
-    canSend?: () => boolean;
-  },
+  handlers: null as null | { onText: (t: string) => void },
   start: vi.fn(),
   stop: vi.fn(),
+  pause: vi.fn(),
   resume: vi.fn(),
 };
 vi.mock("../useDictation", () => ({
@@ -25,12 +21,11 @@ vi.mock("../useDictation", () => ({
       state: fake.state,
       level: 0.5,
       writing: 0,
-      pending: fake.pending,
       error: "",
       start: fake.start,
       stop: fake.stop,
+      pause: fake.pause,
       resume: fake.resume,
-      cancelPending: vi.fn(),
       dismissError: vi.fn(),
     };
   },
@@ -57,14 +52,14 @@ function box(
 
 const composer = () => screen.getByLabelText("Composer") as HTMLTextAreaElement;
 const hear = (t: string) => act(() => fake.handlers?.onText(t));
-const say = (c: Command) => act(() => fake.handlers?.onCommand(c));
 
 beforeEach(() => {
   vi.useFakeTimers();
   fake.state = "off";
-  fake.pending = null;
   fake.start.mockReset();
   fake.stop.mockReset();
+  fake.pause.mockReset();
+  fake.resume.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -84,21 +79,28 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onConversation).not.toHaveBeenCalled();
   });
 
-  it("keeps listening when the release lands on the mic that replaced send", () => {
-    const view = render(box());
+  it("keeps Send where it was once listening latches, the mic beside it", () => {
+    const onConversation = vi.fn();
+    const view = render(box({ onConversation }));
     fake.start.mockImplementation(() => {
       fake.state = "listening";
-      view.rerender(box());
+      view.rerender(box({ onConversation }));
     });
     const send = screen.getByRole("button", { name: "Send" });
     fireEvent.pointerDown(send);
     act(() => vi.advanceTimersByTime(HOLD_MS));
-    const mic = screen.getByRole("button", { name: "Stop listening" });
-    fireEvent.pointerUp(mic);
-    fireEvent.click(mic);
+    expect(screen.getByRole("button", { name: "Send" })).toBe(send);
+    fireEvent.pointerUp(send);
+    fireEvent.click(send);
     expect(fake.stop).not.toHaveBeenCalled();
-    fireEvent.click(mic);
-    expect(fake.stop).toHaveBeenCalledTimes(1);
+    expect(fake.pause).not.toHaveBeenCalled();
+    const mic = screen.getByRole("button", { name: "Pause listening" });
+    expect(mic.nextElementSibling).toBe(send);
+    hear("What about lungwort?");
+    act(() => vi.advanceTimersByTime(500));
+    fireEvent.click(send);
+    expect(onConversation).toHaveBeenCalledWith("What about lungwort?", []);
+    expect(fake.stop).not.toHaveBeenCalled();
   });
 
   it("does not abort jerv's turn when a held Stop is released after listening latches", () => {
@@ -170,23 +172,6 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  it("sends a phrase held back by the keyboard along with a spoken send", () => {
-    fake.state = "listening";
-    const onConversation = vi.fn();
-    render(box({ onConversation }));
-    fireEvent.compositionUpdate(composer());
-    hear("held words");
-    say("send");
-    expect(onConversation).toHaveBeenCalledWith("held words", []);
-  });
-
-  it("does not count down a spoken send with nothing to send", () => {
-    render(box());
-    expect(fake.handlers?.canSend?.()).toBe(false);
-    hear("something");
-    expect(fake.handlers?.canSend?.()).toBe(true);
-  });
-
   it("still sends on a tap", () => {
     const onConversation = vi.fn();
     render(box({ onConversation }));
@@ -225,32 +210,44 @@ describe("Omnibox hold-to-dictate", () => {
     expect(composer().selectionStart).toBe(11);
   });
 
-  it("shows the mic in the send slot and Stop beside it while both run", () => {
+  it("pauses on a mic tap, with Stop in the send slot while both run", () => {
     fake.state = "listening";
     const onStop = vi.fn();
     render(box({ busy: true, onStop }));
-    expect(screen.getByRole("button", { name: "Stop generating" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop listening" }));
-    expect(fake.stop).toHaveBeenCalled();
+    const stop = screen.getByRole("button", { name: "Stop generating" });
+    const mic = screen.getByRole("button", { name: "Pause listening" });
+    expect(mic.nextElementSibling).toBe(stop);
+    fireEvent.click(mic);
+    expect(fake.pause).toHaveBeenCalled();
+    expect(fake.stop).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
     expect(screen.getByText(/Listening/)).toBeInTheDocument();
   });
 
-  it("sends on a spoken 'send'", () => {
+  it("writes spoken command words down and offers no command hint", () => {
     fake.state = "listening";
     const onConversation = vi.fn();
     render(box({ onConversation }));
-    hear("What about lungwort?");
-    say("send");
-    expect(onConversation).toHaveBeenCalledWith("What about lungwort?", []);
+    hear("send");
+    expect(composer().value).toBe("send");
+    expect(onConversation).not.toHaveBeenCalled();
+    expect(screen.queryByText(/send · pause/)).not.toBeInTheDocument();
   });
 
-  it("queues a spoken 'send' while jerv answers, and sends when the turn ends", () => {
+  it("ends listening from the strip's Stop", () => {
+    fake.state = "listening";
+    render(box());
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(fake.stop).toHaveBeenCalled();
+  });
+
+  it("queues a tapped send while jerv answers, and sends when the turn ends", () => {
     fake.state = "listening";
     const onConversation = vi.fn();
     const onStop = vi.fn();
     const { rerender } = render(box({ busy: true, onStop, onConversation }));
     hear("Does it spread?");
-    say("send");
+    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
     expect(onConversation).not.toHaveBeenCalled();
     expect(screen.getByText(/Queued · sends when jerv finishes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
@@ -265,39 +262,18 @@ describe("Omnibox hold-to-dictate", () => {
     const onConversation = vi.fn();
     const { rerender } = render(box({ busy: true, onStop: vi.fn(), onConversation }));
     hear("Does it spread?");
-    say("send");
+    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
     fireEvent.click(screen.getByRole("button", { name: "Unqueue" }));
     rerender(box({ busy: false, onStop: vi.fn(), onConversation }));
     expect(onConversation).not.toHaveBeenCalled();
     expect(composer().value).toBe("Does it spread?");
   });
 
-  it("clears on a spoken 'clear', with Undo for ten seconds", () => {
-    fake.state = "listening";
-    render(box());
-    hear("wrong thing");
-    say("clear");
-    expect(composer().value).toBe("");
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(composer().value).toBe("wrong thing");
-    say("clear");
-    act(() => vi.advanceTimersByTime(10_000));
-    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-  });
-
-  it("reads paused in amber with resume on the mic", () => {
+  it("reads paused, with resume on the mic", () => {
     fake.state = "paused";
     render(box());
     expect(screen.getByText(/Paused · not writing anything down/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Resume listening" }));
     expect(fake.resume).toHaveBeenCalled();
-  });
-
-  it("shows the countdown when a command is waiting out its quiet", () => {
-    fake.state = "listening";
-    fake.pending = { command: "send", id: 1, ms: 2_500 };
-    render(box());
-    expect(screen.getByText(/sending…/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 });

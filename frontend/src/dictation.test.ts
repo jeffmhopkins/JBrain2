@@ -1,15 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMMAND_QUIET_MS,
   Downsampler,
   MAX_PHRASE_MS,
   type Phrase,
   PhraseCutter,
   RATE,
-  interpret,
-  parseCommand,
   placePhrase,
-  worthHearing,
 } from "./dictation";
 
 const ms = (n: number) => (RATE * n) / 1000;
@@ -22,86 +18,6 @@ function voice(n: number, amp = 0.2): Float32Array {
 function feed(c: PhraseCutter, ...parts: Float32Array[]): Phrase[] {
   return parts.flatMap((p) => c.push(p));
 }
-const phrase = (quietBeforeMs: number, lenMs = 400): Phrase => ({
-  pcm: new Int16Array(0),
-  startMs: 10_000,
-  endMs: 10_000 + lenMs,
-  quietBeforeMs,
-});
-
-describe("parseCommand", () => {
-  it("hears a command word however the engine dresses it", () => {
-    expect(parseCommand("Send.")).toBe("send");
-    expect(parseCommand(" pause ")).toBe("pause");
-    expect(parseCommand("Resume!")).toBe("resume");
-    expect(parseCommand("CLEAR")).toBe("clear");
-    expect(parseCommand("Stop.")).toBe("stop");
-  });
-
-  it("never hears one inside a sentence", () => {
-    expect(parseCommand("Send me a picture of a giraffe")).toBeNull();
-    expect(parseCommand("send it")).toBeNull();
-    expect(parseCommand("")).toBeNull();
-  });
-});
-
-describe("interpret", () => {
-  it("takes 'send' alone after the quiet as the command", () => {
-    expect(interpret("Send.", phrase(COMMAND_QUIET_MS), "listening")).toEqual({
-      kind: "command",
-      command: "send",
-    });
-  });
-
-  it("writes 'Send me a picture of a giraffe' down, quiet or not", () => {
-    for (const q of [0, COMMAND_QUIET_MS * 2]) {
-      expect(interpret("Send me a picture of a giraffe.", phrase(q), "listening")).toEqual({
-        kind: "text",
-        text: "Send me a picture of a giraffe.",
-      });
-    }
-  });
-
-  it("hears 'stop' alone after the quiet, and writes 'stop at the store' down", () => {
-    expect(interpret("Stop.", phrase(COMMAND_QUIET_MS), "listening")).toEqual({
-      kind: "command",
-      command: "stop",
-    });
-    expect(interpret("Stop at the store.", phrase(COMMAND_QUIET_MS), "listening").kind).toBe(
-      "text",
-    );
-  });
-
-  it("writes a lone 'send' down when there was no gap before it", () => {
-    expect(interpret("Send.", phrase(COMMAND_QUIET_MS - 1), "listening")).toEqual({
-      kind: "text",
-      text: "Send.",
-    });
-  });
-
-  it("hears only 'resume' while paused, and with no quiet needed", () => {
-    expect(interpret("Resume.", phrase(0), "paused")).toEqual({
-      kind: "command",
-      command: "resume",
-    });
-    expect(interpret("Send.", phrase(COMMAND_QUIET_MS), "paused")).toEqual({ kind: "ignore" });
-    expect(interpret("Hi there", phrase(0), "paused")).toEqual({ kind: "ignore" });
-    expect(interpret("Stop.", phrase(0), "paused")).toEqual({ kind: "command", command: "stop" });
-  });
-
-  it("ignores a phrase the engine heard nothing in", () => {
-    expect(interpret("  ", phrase(0), "listening")).toEqual({ kind: "ignore" });
-  });
-});
-
-describe("worthHearing", () => {
-  it("skips a long phrase while paused: the room's talk is not 'resume'", () => {
-    expect(worthHearing(phrase(0, 5_000), "paused")).toBe(false);
-    expect(worthHearing(phrase(0, 600), "paused")).toBe(true);
-    expect(worthHearing(phrase(0, 5_000), "listening")).toBe(true);
-  });
-});
-
 describe("PhraseCutter", () => {
   it("cuts a phrase at a pause and counts the quiet before it", () => {
     const c = new PhraseCutter();
