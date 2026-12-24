@@ -30,4 +30,16 @@ class TalkUiTest {
         )
         assertEquals(TalkUi.Phase.LISTENING, Talks.ui.value.phase)
     }
+
+    @Test
+    fun `a tap that carries the last talk on adds no line, and the screen still sees a new line at the cap`() {
+        Talks.set { TalkUi(lines = List(TalkUi.MAX_LINES) { TalkUi.Line(TalkUi.Kind.JERV, "$it") }) }
+        Talks.begin("Thu 10:07 AM", divider = false)
+        assertEquals(TalkUi.MAX_LINES, Talks.ui.value.lines.size)
+        assertEquals(TalkUi.Kind.JERV, Talks.ui.value.lines.last().kind)
+        val before = Talks.ui.value.added
+        Talks.add(TalkUi.Kind.YOU, "and tomorrow?")
+        assertEquals(TalkUi.MAX_LINES, Talks.ui.value.lines.size)
+        assertEquals(before + 1, Talks.ui.value.added)
+    }
 }

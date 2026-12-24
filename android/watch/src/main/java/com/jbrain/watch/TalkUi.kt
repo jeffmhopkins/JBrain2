@@ -17,6 +17,8 @@ data class TalkUi(
     val addNetwork: Boolean = false,
     /** The box would not have this watch: its words are to be checked in Settings → Devices. */
     val notLetIn: Boolean = false,
+    /** Counts every line added, so the screen follows a new one even once [lines] is at its cap. */
+    val added: Int = 0,
 ) {
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING, OFFLINE }
 
@@ -76,18 +78,23 @@ object Talks {
     fun set(change: (TalkUi) -> TalkUi) = state.update(change)
 
     fun add(kind: TalkUi.Kind, text: String) = set {
-        it.copy(lines = (it.lines + TalkUi.Line(kind, text)).takeLast(TalkUi.MAX_LINES))
+        it.copy(lines = (it.lines + TalkUi.Line(kind, text)).takeLast(TalkUi.MAX_LINES), added = it.added + 1)
     }
 
     /** A new talk goes on under the ones before, past a line with the time it began, so the owner
      * can scroll back through them. */
-    fun begin(time: String) = state.update { ui ->
+    fun begin(time: String, divider: Boolean = true) = state.update { ui ->
+        if (!divider) return@update TalkUi(phase = TalkUi.Phase.LISTENING, lines = ui.lines, added = ui.added)
         val lines = if (ui.lines.isEmpty() || ui.lines.last().kind == TalkUi.Kind.DIVIDER) {
             ui.lines.dropLastWhile { it.kind == TalkUi.Kind.DIVIDER }
         } else {
             ui.lines
         }
-        TalkUi(phase = TalkUi.Phase.LISTENING, lines = (lines + TalkUi.Line(TalkUi.Kind.DIVIDER, time)).takeLast(TalkUi.MAX_LINES))
+        TalkUi(
+            phase = TalkUi.Phase.LISTENING,
+            lines = (lines + TalkUi.Line(TalkUi.Kind.DIVIDER, time)).takeLast(TalkUi.MAX_LINES),
+            added = ui.added + 1,
+        )
     }
 
     fun file(context: android.content.Context) = java.io.File(context.filesDir, "talks.txt")

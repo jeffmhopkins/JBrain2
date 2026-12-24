@@ -24,6 +24,7 @@ class Talk(
     private val ended: (why: String, reply: String?) -> Unit,
 ) {
     @Volatile private var mode = mode
+    @Volatile private var switched = false
     @Volatile private var running = false
     private val over = AtomicBoolean(false)
     /** Each turn's own line, so a turn that ends closes only its own; [stop] cuts them all. */
@@ -44,10 +45,14 @@ class Talk(
             return finish("locked")
         }
         running = true
-        Talks.begin(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a")))
-        // A tap soon after the last answer carries that talk on, so the box still has what was said.
+        // A tap soon after the last answer carries that talk on, so the box still has what was said,
+        // and it reads on under the same line.
         talkId = carried?.takeIf { SystemClock.elapsedRealtime() - it.second < CARRY_MS }?.first
         carried = null
+        Talks.begin(
+            java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a")),
+            divider = talkId == null,
+        )
         box.net.ask()
         lastHeard = SystemClock.elapsedRealtime()
         startedAt = SystemClock.elapsedRealtime()
@@ -63,7 +68,8 @@ class Talk(
      * the talk kept on the box for the next tap; mid-turn, once that answer is over. */
     fun switchTo(next: WatchSettings.Mode) {
         mode = next
-        if (next == WatchSettings.Mode.TAP && running && !ear.muted) stop("answered")
+        switched = true
+        if (next == WatchSettings.Mode.TAP && running && !ear.muted && !ear.hearing) stop("answered")
     }
 
     /** A tap: the voice is cut and the talk ends. */
@@ -109,7 +115,13 @@ class Talk(
                     lastHeard = now
                     // Muted until the turn is over, unless it is over already (no road at all).
                     if (!out.short) sent++
-                    if (ear.ended(out.short)) Talks.set { it.copy(phase = TalkUi.Phase.THINKING, doing = null) }
+                    if (ear.ended(out.short)) {
+                        Talks.set { it.copy(phase = TalkUi.Phase.THINKING, doing = null) }
+                    } else if (mode == WatchSettings.Mode.TAP && switched) {
+                        // Switched to tap mid-speech, and it was only a cough: nothing to wait for.
+                        stop("answered")
+                        break
+                    }
                 }
             }
             // The meter only when it moves visibly: the screen redraws for each change.
@@ -334,8 +346,9 @@ class Talk(
     private companion object {
         const val TRIES = 2
 
-        /** Under the 30 s the box keeps a talk after its last turn. */
-        const val CARRY_MS = 25_000L
+        /** Well under the 30 s the box keeps a talk after its stream ends: the watch counts from the
+         * end of the voice, which plays on past it. */
+        const val CARRY_MS = 18_000L
 
         @Volatile private var carried: Pair<String, Long>? = null
 

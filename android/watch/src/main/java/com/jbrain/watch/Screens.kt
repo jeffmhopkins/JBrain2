@@ -69,7 +69,7 @@ fun TalkScreen(
     val crown = remember { FocusRequester() }
     LaunchedEffect(Unit) { crown.requestFocus() }
     // A new line follows the talk down, unless the owner has scrolled back to read an older one.
-    LaunchedEffect(ui.lines.size) {
+    LaunchedEffect(ui.added) {
         val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
         if (ui.lines.isNotEmpty() && last >= ui.lines.size - 3) list.animateScrollToItem(ui.lines.size - 1)
     }

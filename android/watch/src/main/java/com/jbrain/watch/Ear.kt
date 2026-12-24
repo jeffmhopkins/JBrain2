@@ -16,6 +16,10 @@ class Ear(private val utterance: () -> Utterance = ::Utterance) {
     val muted: Boolean
         @Synchronized get() = mutedBy != null
 
+    /** The owner is speaking now: an utterance begun and not yet ended. */
+    val hearing: Boolean
+        @Synchronized get() = heard != null
+
     /** Once, after the muting turn is over: the endpointer starts again from nothing, since the tail
      * of jerv's own voice is not the owner starting again. Speech half-held then is dropped with it. */
     @Synchronized

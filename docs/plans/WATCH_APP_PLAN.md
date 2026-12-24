@@ -63,7 +63,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   to scroll back through by touch or the crown (150 lines, kept in the app's files), each under a line
   with its time. The watch's own **Settings** (from the idle screen): spoken replies on or off
   (`voice=0`), and **Keep listening** on (listening after each reply, as before) or off (**tap to
-  talk**: one question per tap, the talk left open on the box for 25 s so the next tap carries it
+  talk**: one question per tap, the talk left open on the box for 18 s so the next tap carries it
   on). A switch under the status line pauses auto listening for tap to talk, or back. The tile shows
   the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
   cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
