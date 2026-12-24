@@ -12,11 +12,16 @@ Each call writes a new immutable row (by default the chat's current manifest plu
 given), so a video's `manifest_id` always names the exact assets it was made from. Everything is
 resolved and checked before the slow parts (beat analysis, speech) run, and nothing is saved
 unless all of it succeeds. Every failure is a sentence for the model, not a stack trace.
+
+Narration past `BACKGROUND_SPEECH_S` of predicted speech is spoken beside the turn
+(`agent/narrationjobs.py`): the call returns at once, the manifest is saved when the last line
+lands, and the next call hands it over.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import statistics
 import uuid
@@ -41,6 +46,7 @@ from jbrain.agent.chat_images import (
 )
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.narrationjobs import NarrationJob, NarrationJobs, where
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
@@ -52,6 +58,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
+    from jbrain.api.panel_agent import Voice
     from jbrain.models.images import GeneratedImageRepo
     from jbrain.models.music import GeneratedMusicRepo
     from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
@@ -75,6 +82,14 @@ _BARS_SHOWN = 16
 # Without a track, narration spreads over its own length plus this much air before, between
 # and after the lines, so a story video is not wall-to-wall speech.
 _NARRATION_AIR_S = 1.0
+# Measured 2026-12-24 with kokoro-v1.0 (af_heart, speed 1): 15.9 and 16.3 characters per second
+# of speech on a short and a long line. Close enough to predict a script's length unspoken.
+_CHARS_PER_SPEECH_S = 16.0
+# Past this much predicted speech the lines are spoken in the background. A minute of speech
+# took about 15 s of CPU on one Kokoro session in the same measurement (a quarter of real
+# time), a few seconds across the box's three; a 13-minute news script held the turn for
+# minutes (owner, 2026-12-24).
+BACKGROUND_SPEECH_S = 60.0
 
 _PICTURE_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 # What Chromium in the sidecar plays; the other uploadable containers (mkv, mpeg) it does not.
@@ -101,6 +116,9 @@ _NEXT = (
 )
 
 
+_WITHOUT_NARRATION = "The video can still be made without narration."
+
+
 class _Refused(ValueError):
     """Why this call cannot build a manifest; its message is the sentence the model gets."""
 
@@ -120,14 +138,17 @@ def build_video_asset_handlers(
     probe_clip: ProbeClip | None = None,
     drafts: VideoDraftRepo | None = None,
     videos: GeneratedVideoRepo | None = None,
+    narrations: NarrationJobs | None = None,
 ) -> dict[str, ToolHandler]:
     """`{"video_assets": handler}`. `tts_url` is `settings.brain_tts_url` (blank: narration is
-    refused with a sentence); `tts_fetch` replaces the HTTP call to it. Two seams for tests and
-    for a box without ffmpeg: `analyze` replaces `audio_data.analyze_async` (same signature) and
-    `probe_clip` replaces the ffprobe of a clip's file (returns duration_s, width, height, any
-    of them None when unreadable)."""
+    refused with a sentence); `tts_fetch` replaces the HTTP call to it. `narrations` holds the
+    long narrations speaking in the background (main.py shares it with the chat's `wait`).
+    Two seams for tests and for a box without ffmpeg: `analyze` replaces
+    `audio_data.analyze_async` (same signature) and `probe_clip` replaces the ffprobe of a
+    clip's file (returns duration_s, width, height, any of them None when unreadable)."""
     run_analysis: Analyze = analyze or audio_data.analyze_async
     run_probe: ProbeClip = probe_clip or _probe_clip
+    jobs = narrations if narrations is not None else NarrationJobs()
 
     async def attachment_of(raw: str, ctx: ToolContext) -> AttachmentInfo | None:
         """The chat's own attachment by full id or prefix, or None. A full id is looked up
@@ -322,10 +343,45 @@ def build_video_asset_handlers(
             audio_id = str(arguments.get("audio") or "").strip()
             lines = _lines(arguments)
             keep = _keep(arguments)
+            stop = _flag(arguments, "stop_narration")
         except _Refused as exc:
             return str(exc)
 
         asked = bool(picture_ids or clip_ids or audio_id or lines)
+        if stop:
+            stopped = await jobs.stop(chat)
+            if stopped is None:
+                return "No narration is being spoken in this chat, so there was nothing to stop."
+            if isinstance(stopped.result, ToolOutput):
+                made = stopped.result
+                return ToolOutput(
+                    f"The narration had already been spoken and saved. {made}",
+                    result_brief=made.result_brief,
+                    view=made.view,
+                )
+            return (
+                "Stopped the narration; nothing from that call was saved. Call video_assets"
+                " again with what to gather."
+            )
+        if (running := jobs.speaking(chat)) is not None:
+            status = where(running, jobs.seconds(running))
+            if not asked:
+                return f"{status} `wait` ends when it lands."
+            return (
+                f"Nothing was gathered: {status} This call would build on the manifest that"
+                " narration is about to replace. `wait` ends when it lands; video_assets with"
+                " stop_narration: true drops it instead."
+            )
+        earlier = jobs.take_finished(chat)
+        if earlier is not None and not asked:
+            return earlier.result
+        # Taken either way, so it is not handed over later on top of this newer call. A
+        # finished one's lines are in the manifest this call keeps; a failure is said once.
+        failed = (
+            f"An earlier narration did not finish: {earlier.result}"
+            if earlier is not None and earlier.state != "done"
+            else ""
+        )
         base: dict[str, Any] = _empty()
         latest, work = None, []
         if keep or not asked:
@@ -352,25 +408,86 @@ def build_video_asset_handlers(
             _check_counts(manifest, new_lines=len(lines), new_track=source is not None)
             if source is not None:
                 manifest["track"] = await _track(source, ctx)
-            spoken: list[dict[str, Any]] = manifest["narration"]
-            said = len(spoken)
+            voice = await _voice(ctx) if lines else None
+            predicted = predicted_speech_s(lines, voice)
+            # A builder already runs beside jerv, and its chat is one nobody reads after it
+            # hands back, so its lines are spoken inside the call as before.
+            if predicted > BACKGROUND_SPEECH_S and ctx.depth == 0:
+                _speakable(lines, tts_url, tts_fetch)
+                if (running := jobs.speaking(chat)) is not None:
+                    # Another turn in this chat started one while this call was gathering.
+                    status = where(running, jobs.seconds(running))
+                    return _with_failed(failed, f"Nothing was gathered: {status}")
+                return _with_failed(
+                    failed, _in_background(chat, manifest, lines, voice, predicted, ctx)
+                )
             if lines:
-                for entry in await _speak(lines, ctx):
-                    spoken.append({"name": f"n{_next_index(spoken, 'n')}.wav", **entry})
+                if ctx.emit_progress is not None:
+                    ctx.emit_progress(0, 0, None, f"Speaking {len(lines)} narration line(s)")
+                said = _add_lines(manifest, await _speak(lines, voice))
+            else:
+                said = len(manifest["narration"])
         except _Refused as exc:
-            return str(exc)
-        _place_narration(manifest)
+            return _with_failed(failed, str(exc))
+        return _with_failed(failed, await _save(chat, manifest, said, bool(lines), ctx))
 
+    async def _save(
+        chat: uuid.UUID, manifest: dict[str, Any], said: int, narrated: bool, ctx: ToolContext
+    ) -> ToolOutput:
+        _place_narration(manifest)
         async with scoped_session(maker, ctx.session) as session:
             row = await assets.save(session, chat, manifest)
         summary = _summary(str(row.id), manifest, saved=True)
-        if not lines:
+        if not narrated:
             return summary
         return ToolOutput(
             str(summary),
             result_brief=summary.result_brief,
-            view=narration_view(str(row.id), spoken[said:]),
+            view=narration_view(str(row.id), manifest["narration"][said:]),
         )
+
+    def _in_background(
+        chat: uuid.UUID,
+        manifest: dict[str, Any],
+        lines: list[str],
+        voice: Voice | None,
+        predicted: float,
+        ctx: ToolContext,
+    ) -> ToolOutput:
+        async def run(job: NarrationJob) -> ToolOutput | str:
+            def landed() -> None:
+                job.spoken += 1
+
+            try:
+                clips = await _speak(lines, voice, on_line=landed)
+            except _Refused as exc:
+                return str(exc)
+            said = _add_lines(manifest, clips)
+            # Once the lines are spoken the save finishes even if a stop lands now, so a row
+            # that was written is never reported as dropped.
+            saving = asyncio.ensure_future(_save(chat, manifest, said, True, ctx))
+            while True:
+                # Each cancel (a second stop, shutdown) lands on the shield, never the save.
+                with contextlib.suppress(asyncio.CancelledError):
+                    return await asyncio.shield(saving)
+
+        jobs.start(chat, run, lines=len(lines), predicted_s=predicted)
+        n, minutes = len(lines), max(1, round(predicted / 60))
+        return ToolOutput(
+            f"Speaking {n} narration lines in the background: about {minutes} min of speech,"
+            " too long to hold the turn for. Everything else this call gathered is saved"
+            " with them once the last line lands, so nothing is saved yet. `wait` ends when"
+            " they land; then call video_assets with nothing for the manifest_id and each"
+            " line's length, which the page's timing needs. Until then you can talk to the"
+            " owner or plan the page, but do not check_video or make_video with narration.",
+            result_brief=f"Speaking {n} lines in the background",
+        )
+
+    async def _voice(ctx: ToolContext) -> Voice:
+        # Imported here: the api package imports the agent tools at startup.
+        from jbrain.api.panel_agent import owner_voice  # noqa: PLC0415
+
+        return await owner_voice(settings_store, ctx.session)
 
     async def _track(source: _Source, ctx: ToolContext) -> dict:
         path, sha, media_type, hint, sung = source
@@ -404,17 +521,15 @@ def build_video_asset_handlers(
             entry["silences"] = [[s.start_s, s.end_s] for s in heard.silences]
         return entry
 
-    async def _speak(lines: list[str], ctx: ToolContext) -> list[dict[str, Any]]:
-        # Imported here: the api package imports the agent tools at startup.
-        from jbrain.api.panel_agent import owner_voice  # noqa: PLC0415
-
-        if ctx.emit_progress is not None:
-            ctx.emit_progress(0, 0, None, f"Speaking {len(lines)} narration line(s)")
-        voice = await owner_voice(settings_store, ctx.session)
+    async def _speak(
+        lines: list[str], voice: Voice | None, *, on_line: Callable[[], None] | None = None
+    ) -> list[dict[str, Any]]:
         try:
-            clips = await narration.synthesize(lines, voice=voice, tts_url=tts_url, fetch=tts_fetch)
+            clips = await narration.synthesize(
+                lines, voice=voice, tts_url=tts_url, fetch=tts_fetch, on_line=on_line
+            )
         except narration.NarrationError as exc:
-            raise _Refused(f"{exc} The video can still be made without narration.") from None
+            raise _Refused(f"{exc} {_WITHOUT_NARRATION}") from None
         return [
             {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
             for c in clips
@@ -504,14 +619,63 @@ def _lines(arguments: dict) -> list[str]:
 
 
 def _keep(arguments: dict) -> bool:
-    raw = arguments.get("keep")
+    return _flag(arguments, "keep", default=True)
+
+
+def _flag(arguments: dict, name: str, *, default: bool = False) -> bool:
+    raw = arguments.get(name)
     if raw is None or raw == "":
-        return True
+        return default
     if isinstance(raw, bool):
         return raw
     if isinstance(raw, str) and raw.strip().lower() in ("true", "false"):
         return raw.strip().lower() == "true"
-    raise _Refused("`keep` must be true or false.")
+    raise _Refused(f"`{name}` must be true or false.")
+
+
+def predicted_speech_s(lines: list[str], voice: Voice | None) -> float:
+    """How long `lines` will take to say, from their length and the owner's speed: enough to
+    tell a few lines from a news script before any of it is spoken."""
+    if not lines:
+        return 0.0
+    try:
+        speed = float((voice.params if voice else {}).get("speed", 1.0))
+    except ValueError:
+        speed = 1.0
+    chars = sum(len(line.strip()) for line in lines)
+    return chars / (_CHARS_PER_SPEECH_S * max(speed, 0.1))
+
+
+def _speakable(lines: list[str], tts_url: str, fetch: object) -> None:
+    """Refuse now what `narration.synthesize` would refuse, so a background narration is never
+    started only to fail on its first line."""
+    if len(lines) > narration.MAX_LINES:
+        raise _Refused(
+            f"A video takes at most {narration.MAX_LINES} narration lines. {_WITHOUT_NARRATION}"
+        )
+    if any(len(line.strip()) > narration.LINE_CHARS for line in lines):
+        raise _Refused(
+            f"A narration line is over {narration.LINE_CHARS} characters. {_WITHOUT_NARRATION}"
+        )
+    if not tts_url and fetch is None:
+        raise _Refused(f"This box has no speech service configured. {_WITHOUT_NARRATION}")
+
+
+def _add_lines(manifest: dict[str, Any], clips: list[dict[str, Any]]) -> int:
+    """Append spoken lines under the next names; returns how many were there before."""
+    spoken: list[dict[str, Any]] = manifest["narration"]
+    said = len(spoken)
+    for entry in clips:
+        spoken.append({"name": f"n{_next_index(spoken, 'n')}.wav", **entry})
+    return said
+
+
+def _with_failed(failed: str, out: str) -> str:
+    if not failed:
+        return out
+    if isinstance(out, ToolOutput):
+        return ToolOutput(f"{failed}\n{out}", result_brief=out.result_brief, view=out.view)
+    return f"{failed}\n{out}"
 
 
 def _empty() -> dict[str, Any]:

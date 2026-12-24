@@ -101,10 +101,13 @@ async def synthesize(
     voice: Voice | None,
     tts_url: str = "",
     fetch: TtsFetch | None = None,
+    on_line: Callable[[], None] | None = None,
 ) -> list[NarrationClip]:
     """Speak each line in `voice` (`panel_agent.owner_voice`; None is Kokoro's default),
     through `tts_url` (`settings.brain_tts_url`) or `fetch`, CONCURRENT_LINES at a time, the
-    clips returned in the lines' order. The first failure cancels the lines still speaking."""
+    clips returned in the lines' order. The first failure cancels the lines still speaking.
+    `on_line` is called as each line lands, so a narration spoken in the background can say
+    how far it has got."""
     from jbrain.api import panel_agent  # noqa: PLC0415 - the api imports this module
 
     words = [line.strip() for line in lines]
@@ -126,6 +129,8 @@ async def synthesize(
     async def one(w: str) -> NarrationClip:
         async with gate:
             wav = await speak(panel_agent.tts_params(voice, w))
+        if on_line is not None:
+            on_line()
         return NarrationClip(text=w, wav=wav, duration_s=round(wav_duration_s(wav), 3))
 
     started = time.monotonic()

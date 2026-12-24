@@ -25,6 +25,7 @@ from PIL import Image
 from jbrain.agent import videomaketools
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.narrationjobs import NarrationJob, NarrationJobs
 from jbrain.agent.padtools import with_pad_refs
 from jbrain.agent.videomaketools import _NO_DRAFT as NO_DRAFT
 from jbrain.agent.videomaketools import (
@@ -203,7 +204,7 @@ class Rig:
         return started, status
 
 
-def _rig(*, url: str = "http://videorender") -> Rig:
+def _rig(*, url: str = "http://videorender", narrations: NarrationJobs | None = None) -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
     videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
@@ -227,6 +228,7 @@ def _rig(*, url: str = "http://videorender") -> Rig:
         drafts=drafts,  # type: ignore[arg-type]
         videos=videos,  # type: ignore[arg-type]
         pad=pad,  # type: ignore[arg-type]
+        narrations=narrations,
     )
     return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
@@ -449,6 +451,26 @@ async def test_make_video_returns_as_soon_as_the_render_starts(recipe_calls: lis
     (row,) = rig.videos.rows.values()
     live = rig.service.live(row.id)
     assert live is not None and live["notify"] is True
+    await rig.service.close()
+
+
+async def test_make_video_waits_for_a_narration_still_being_spoken(recipe_calls: list) -> None:
+    jobs = NarrationJobs()
+    rig = _rig(narrations=jobs)
+    go = asyncio.Event()
+
+    async def speak(_job: NarrationJob) -> ToolOutput:
+        await go.wait()
+        return ToolOutput("saved")
+
+    job = jobs.start(CHAT, speak, lines=40, predicted_s=780)
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert out.startswith("Nothing was started: The narration of 40 lines is still being spoken")
+    assert rig.videos.rows == {}
+    go.set()
+    await asyncio.wait_for(job.ended.wait(), timeout=5)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    assert isinstance(await rig.call("make_video", {"recipe": "slideshow"}), ToolOutput)
     await rig.service.close()
 
 

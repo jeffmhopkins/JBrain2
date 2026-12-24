@@ -1373,10 +1373,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "1139d8705fe31c1738afc01d13487a27626339de11b370cbafea4a446f35e02c",
         ),
+        # v4: a background narration ends the wait too.
         "wait.tool": (
             "wait",
-            3,
-            "a656f2f97492c0bfb35dbfaed6771e99d7b51b8abe7908772d7962462c58322c",
+            4,
+            "9687f5a3d43d4a5dd7d5bacac84b7dff0ab9a9977dc00e7a881a3fb280165fa7",
         ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
@@ -1700,11 +1701,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
         # the chat's pages, videos and narration words, for a turn that cannot see their ids.
-        # v3: up to 200 pictures, was 40. v4: pages are listed without revisions left.
+        # v3: up to 200 pictures, was 40. v4: pages are listed without revisions left. v5: a
+        # narration over a minute speaks in the background, and stop_narration drops it.
         "video_assets.tool": (
             "video_assets",
-            4,
-            "f65013f24e816d017dbbe7a0455c4a9543a9ebe6133fa28096ad89cdcd21b342",
+            5,
+            "f2ab348b6b2b85ae7f233c22594d4763012c15e9f0426b024fffdda3f249d563",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render

@@ -48,6 +48,7 @@ from jbrain.agent.clock import (
     until_ended,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.narrationjobs import NarrationJobs, where
 from jbrain.agent.padtools import (
     PAD_SOURCE,
     EditError,
@@ -654,6 +655,7 @@ def build_video_make_handlers(
     drafts: VideoDraftRepo,
     videos: GeneratedVideoRepo,
     pad: PadRepo | None = None,
+    narrations: NarrationJobs | None = None,
 ) -> dict[str, ToolHandler]:
     """main.py builds these only when the videorender sidecar is configured, so a box without
     it drops them all from the registry."""
@@ -808,6 +810,13 @@ def build_video_make_handlers(
             return (
                 "Nothing was started: the crew renders one video at a time and one is still"
                 " rendering. Check it with video_status, and start this one when it is done."
+            )
+        if narrations is not None and (speaking := narrations.speaking(chat)) is not None:
+            # Rendered now, the video would be minutes of work without the narration it is for.
+            return (
+                f"Nothing was started: {where(speaking, narrations.seconds(speaking))} Its lines"
+                " are not in the manifest yet. `wait` ends when they land; then call"
+                " video_assets with nothing for their lengths and render after."
             )
         if refused := admit_render(ctx, "make_video"):
             return refused
