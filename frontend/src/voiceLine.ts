@@ -212,7 +212,13 @@ export class ClipCutter {
     for (const p of this.cutter.push(samples)) {
       const ms = p.endMs - p.startMs;
       if (!this.sentInPhrase && ms >= CLIP_EVERY_S * 1000) {
-        out.push(this.clip(Math.min(CLIP_S, ms / 1000 + 0.2), ms / 1000));
+        // The phrase's own samples up to its last word: by the time the cutter closes it, the
+        // ring's tail (and the phrase's) is the pause that ended it.
+        const end = Math.min(p.pcm.length, Math.round((ms * RATE) / 1000));
+        const keep = p.pcm.subarray(Math.max(0, end - CLIP_S * RATE), end);
+        const f = new Float32Array(keep.length);
+        for (let i = 0; i < keep.length; i++) f[i] = (keep[i] ?? 0) / 32768;
+        out.push({ wav: takeToWav([f]), speech: Math.min(CLIP_S, ms / 1000) });
       }
       this.sentAt = 0;
       this.sentInPhrase = false;

@@ -161,6 +161,20 @@ describe("GrowbotVoiceTest", () => {
     expect(m.stopped).toBe(3);
   });
 
+  it("drops an answer that comes back after the listen it was for has stopped", async () => {
+    const box = serve();
+    const { m, listen } = fakeMic();
+    render(<GrowbotVoiceTest listen={listen} onClose={() => undefined} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start listening" })));
+    box.answers.push([503, { detail: "down" }]);
+    await say(m);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop listening" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start listening" })));
+    await box.release();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop listening" })).toBeTruthy();
+  });
+
   it("says so when the mic is refused", async () => {
     serve();
     const listen: StartListen = () => Promise.reject(new Error("denied"));

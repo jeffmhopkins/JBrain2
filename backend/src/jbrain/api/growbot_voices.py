@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.internal_auth import require_growbot
-from jbrain.audio.tagger import SoundTagger, Tag, TaggerUnavailable
+from jbrain.audio.tagger import SoundTagger, Tag
 from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, VoiceprintUnavailable
 from jbrain.db.session import SessionContext
 from jbrain.growbot.voices import (
@@ -236,7 +236,7 @@ async def _guess(request: Request, wav: bytes) -> str:
         return ""
     try:
         tags: list[Tag] = await cast(SoundTagger, tagger).tag(wav)
-    except TaggerUnavailable:
+    except Exception:  # noqa: BLE001 — the guess is a nicety; it never fails the voice
         return ""
     return speaker_guess([(t.label, t.score) for t in tags])
 

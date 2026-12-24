@@ -63,6 +63,8 @@ export function GrowbotVoiceTest({ listen = startListen, onClose }: Props) {
   const sending = useRef(false);
   const waiting = useRef<HeardClip | null>(null);
   const seq = useRef(0);
+  // Bumped on every start and stop, so an answer for an earlier listen is dropped.
+  const session = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -76,6 +78,8 @@ export function GrowbotVoiceTest({ listen = startListen, onClose }: Props) {
   }, []);
 
   function stop(why = "") {
+    session.current++;
+    starting.current = null;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     rec.current?.stop();
@@ -94,15 +98,16 @@ export function GrowbotVoiceTest({ listen = startListen, onClose }: Props) {
       return;
     }
     sending.current = true;
+    const mine = session.current;
     try {
       const got = await api.identifyGrowbotVoice(clip.wav);
-      if (mounted.current && rec.current) {
+      if (mounted.current && rec.current && session.current === mine) {
         setError("");
         setHeard((h) => [{ ...got, at: Date.now(), n: ++seq.current }, ...h].slice(0, RECENT));
       }
     } catch (e) {
       // Too little voice in a clip is a cough or a word cut short: the next one will do.
-      if (!(e instanceof ApiError && e.status === 422)) {
+      if (session.current === mine && !(e instanceof ApiError && e.status === 422)) {
         const old = e instanceof ApiError && e.status === 404;
         stop(old ? "This box can't test voices yet — run Ops → Update." : message(e));
       }
@@ -123,6 +128,7 @@ export function GrowbotVoiceTest({ listen = startListen, onClose }: Props) {
     setError("");
     const token = {};
     starting.current = token;
+    session.current++;
     listen(
       (level, now) => {
         if (!mounted.current) return;

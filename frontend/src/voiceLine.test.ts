@@ -79,7 +79,7 @@ describe("ClipCutter", () => {
     expect(c.talking).toBe(false);
   });
 
-  it("sends a short phrase once it ends, and a cough not at all", () => {
+  it("sends a short phrase once it ends, and a cough not at all", async () => {
     const c = new ClipCutter();
     feed(c, tone(1, 0.0005));
     expect(feed(c, tone(0.3, 0.3))).toEqual([]);
@@ -88,5 +88,15 @@ describe("ClipCutter", () => {
     const ended = feed(c, tone(1, 0.0005));
     expect(ended.length).toBe(1);
     expect(ended[0]?.speech).toBeGreaterThan(1.2);
+    // The phrase itself, not the pause that closed it: most of the clip is the tone.
+    const v = new DataView(await read(ended[0]?.wav as Blob));
+    let peak = 0;
+    for (let i = 44; i < v.byteLength; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
+    let loud = 0;
+    let n = 0;
+    for (let i = 44; i < v.byteLength; i += 2, n++) {
+      if (Math.abs(v.getInt16(i, true)) > peak * 0.3) loud++;
+    }
+    expect(loud / n).toBeGreaterThan(0.55);
   });
 });
