@@ -1,5 +1,6 @@
 #include "rim.h"
 
+#include <assert.h>
 #include <math.h>
 #include <string.h>
 
@@ -44,6 +45,8 @@ static void ready(void)
     if (s_ready) return;
     for (int i = 0; i < RIM_BANDS; i++) {
         const rim_spec_t *p = &SPEC[i];
+        /* The one scratch serves every band: a band grown past it would overrun it silently. */
+        assert(p->sw * p->sh <= SCRATCH_MAX);
         const float a = (float)p->at_deg * (float)M_PI / 180.0f;
         s_geom[i] = (rim_geom_t){
             .sx = p->sx, .sy = p->sy, .sw = p->sw, .sh = p->sh,

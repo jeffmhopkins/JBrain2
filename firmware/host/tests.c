@@ -6205,6 +6205,42 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
+#if JP_ROUND
+/* On its side the game's field starts lower in the frame, and the score's band moves down with
+   it: drawn at the field's top through a band left at the frame's top, it fell below the band and
+   was clipped to nothing. Two scores must draw two different pictures. */
+static void test_round_score_survives_the_panel_on_its_side(void)
+{
+    face_set_fit((float)ORIENT_SQ / (float)FACE_H, ORIENT_SQ_Y0 + (int)(ORIENT_SQ * 0.545f));
+    float hw, hh;
+    face_game_field(&hw, &hh);
+    game_t g;
+    game_reset(&g);
+    game_start_as(&g, GAME_JET, 0, 21u, 0.0f, 20.0f);
+    uint32_t t = 0;
+    for (; t <= GAME_WALK_MS + 40; t += 40) game_step(&g, t, 40, 0, 0, hw, hh);
+    g.phase = GAME_PLAY;
+    face_state_t st;
+    face_rest(&st);
+    st.game = &g;
+    st.game_ms = t;
+    uint16_t *a = malloc((size_t)FACE_W * FACE_H * sizeof(uint16_t));
+    CHECK(a != NULL, "second framebuffer allocated");
+    g.score = 1;
+    memset(fb, 0, (size_t)FACE_W * FACE_H * sizeof(uint16_t));
+    face_draw(fb, 0, &st);
+    memcpy(a, fb, (size_t)FACE_W * FACE_H * sizeof(uint16_t));
+    g.score = 888;
+    memset(fb, 0, (size_t)FACE_W * FACE_H * sizeof(uint16_t));
+    face_draw(fb, 0, &st);
+    int differ = 0;
+    for (int i = 0; i < FACE_W * FACE_H; i++) differ += a[i] != fb[i];
+    CHECK(differ > 50, "on its side the round glass still shows the score");
+    free(a);
+    face_set_fit(1.0f, -1);
+}
+#endif
+
 /* The other band, the one with two lines, lies the other way along the other side. */
 static void test_rim_bands_mirror_each_other(void)
 {
@@ -6419,6 +6455,9 @@ int main(void)
     test_the_font_glyphs_are_distinct();
     test_rim_bands_sit_inside_the_circle();
     test_rim_text_moves_the_corner_and_keeps_the_pet();
+#if JP_ROUND
+    test_round_score_survives_the_panel_on_its_side();
+#endif
     test_rim_bands_mirror_each_other();
 
     free(fb);

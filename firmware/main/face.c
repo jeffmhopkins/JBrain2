@@ -1957,14 +1957,17 @@ static void draw_jet_back(uint16_t *fb, const game_t *g, uint32_t now, int ox, i
 
 /* A game's corner text: as drawn on the 1.8, through the rim band on the round glass (`rim.h`),
    whose top corners are past the rim. Each line goes through the band on its own, so two lines
-   in one corner are two turned lines in the same place, as the mock has them. */
-static void corner_text(uint16_t *fb, rim_band_t band, int x, int y, int scale, const char *s,
-                        uint16_t colour)
+   in one corner are two turned lines in the same place, as the mock has them. The band moves
+   down with the field (`field_top`), as the name label's does with the overlay, so a panel on
+   its side keeps its score instead of drawing it below the band and clipping it away. */
+static void corner_text(uint16_t *fb, rim_band_t band, int field_top, int x, int y, int scale,
+                        const char *s, uint16_t colour)
 {
 #if JP_ROUND
-    rim_text(fb, band, 0, x, y, scale, s, colour);
+    rim_text(fb, band, field_top, x, y - field_top, scale, s, colour);
 #else
     (void)band;
+    (void)field_top;
     font_draw(fb, FACE_W, FACE_H, x, y, scale, s, colour);
 #endif
 }
@@ -1977,14 +1980,14 @@ static void draw_jet_front(uint16_t *fb, const game_t *g)
     field(&cy, &hw, &hh);
     const jet_t *j = &g->jet;
     const uint16_t gold = rgb(0xFF, 0xE1, 0x4D), white = rgb(0xF4, 0xF6, 0xF8);
-    const int top = (int)lrintf(cy - hh) + 10;
+    const int ftop = (int)lrintf(cy - hh), top = ftop + 10;
     char buf[32];
     snprintf(buf, sizeof(buf), "%d", g->score);
-    corner_text(fb, RIM_TOP_LEFT, 14, top, 4, buf, gold);
+    corner_text(fb, RIM_TOP_LEFT, ftop, 14, top, 4, buf, gold);
     snprintf(buf, sizeof(buf), "%d %s", j->world + 1, jet_world_name(j->world));
-    corner_text(fb, RIM_TOP_RIGHT, FACE_W - 14 - font_text_w(buf, 2), top, 2, buf, white);
+    corner_text(fb, RIM_TOP_RIGHT, ftop, FACE_W - 14 - font_text_w(buf, 2), top, 2, buf, white);
     snprintf(buf, sizeof(buf), "BEST %d", g->best);
-    corner_text(fb, RIM_TOP_RIGHT, FACE_W - 14 - font_text_w(buf, 2), top + 20, 2, buf, white);
+    corner_text(fb, RIM_TOP_RIGHT, ftop, FACE_W - 14 - font_text_w(buf, 2), top + 20, 2, buf, white);
     /* The gates run along the top edge on the round glass: their corner is past the rim. */
     const int gx = JP_ROUND ? FACE_W / 2 - (JET_GATES - 1) * 13 / 2 : 18;
     for (int i = 0; i < JET_GATES; i++) {
@@ -2029,14 +2032,14 @@ static void draw_game(uint16_t *fb, const game_t *g, uint32_t now)
     if (g->phase != GAME_PLAY && g->phase != GAME_OVER) return;
     const uint16_t gold = rgb(0xFF, 0xE1, 0x4D), dim = rgb(0x9A, 0xA5, 0xB8);
     const uint16_t white = rgb(0xE9, 0xED, 0xF3);
-    const int top = (int)lrintf(cy - hh) + 10;
+    const int ftop = (int)lrintf(cy - hh), top = ftop + 10;
     char buf[24];
     snprintf(buf, sizeof(buf), "%d", g->score);
-    corner_text(fb, RIM_TOP_LEFT, 14, top, 4, buf, gold);
+    corner_text(fb, RIM_TOP_LEFT, ftop, 14, top, 4, buf, gold);
     snprintf(buf, sizeof(buf), "BEST %d", g->best);
-    corner_text(fb, RIM_TOP_RIGHT, FACE_W - 14 - font_text_w(buf, 2), top, 2, buf, dim);
+    corner_text(fb, RIM_TOP_RIGHT, ftop, FACE_W - 14 - font_text_w(buf, 2), top, 2, buf, dim);
     snprintf(buf, sizeof(buf), "LEVEL %d", game_level(g, now));
-    corner_text(fb, RIM_TOP_RIGHT, FACE_W - 14 - font_text_w(buf, 2), top + 20, 2, buf, dim);
+    corner_text(fb, RIM_TOP_RIGHT, ftop, FACE_W - 14 - font_text_w(buf, 2), top + 20, 2, buf, dim);
     const int by = (int)lrintf(cy - hh * 0.5f);
     if (g->phase == GAME_PLAY && now - g->since < GAME_READY_MS) {
         draw_text_c(fb, OX, by - 14, 5, now - g->since < GAME_READY_MS / 2 ? "READY" : "GO!", gold);

@@ -239,16 +239,18 @@ static bool s_panel_reset;
 #if JP_ROUND
 /* Black over the whole 466 square, once, in frame-wide tiles: the frame never writes the margins
    around it, and the controller's RAM holds whatever it powered up with. Two tiles a row, the
-   second overlapping the first, because the stripe is frame-wide and the square is wider. */
+   second overlapping the first, because the stripe is frame-wide and the square is wider. From
+   `stripe_b`, because `paint()` refills `stripe` straight after while the last tile may still
+   be in flight (see `stripe_b`). */
 static bool clear_glass(void)
 {
-    memset(stripe, 0, sizeof(stripe));
+    memset(stripe_b, 0, sizeof(stripe_b));
     for (int y = 0; y < GLASS_ROUND_SIDE; y += STRIPE_ROWS) {
         const int y1 = y + STRIPE_ROWS > GLASS_ROUND_SIDE ? GLASS_ROUND_SIDE : y + STRIPE_ROWS;
         static const int XS[2] = {0, GLASS_ROUND_SIDE - LCD_H_RES};
         for (int i = 0; i < 2; i++) {
             const esp_err_t err =
-                esp_lcd_panel_draw_bitmap(s_panel, XS[i], y, XS[i] + LCD_H_RES, y1, stripe);
+                esp_lcd_panel_draw_bitmap(s_panel, XS[i], y, XS[i] + LCD_H_RES, y1, stripe_b);
             if (err != ESP_OK) {
                 ESP_LOGE(TAG, "clear at y=%d: %s", y, esp_err_to_name(err));
                 return false;

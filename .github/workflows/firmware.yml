@@ -114,12 +114,14 @@ jobs:
           path: firmware
           command: idf.py size --format json2 --output-file build/size.json
       - name: Static DIRAM must stay inside its budget
+        env:
+          SIZE_JSON: firmware/build/size.json
         run: |
           python3 - <<'EOF'
           import json, sys
           BASELINE = 97144  # 0.3.39: .data 76,856 + .bss 20,288
           BUDGET = 1024
-          layout = json.load(open("firmware/build/size.json"))["layout"]
+          layout = json.load(open(__import__("os").environ["SIZE_JSON"]))["layout"]
           diram = next(m for m in layout if m["name"] == "DIRAM")
           parts = {k: v["size"] for k, v in diram["parts"].items()}
           static = parts.get(".data", 0) + parts.get(".bss", 0)
@@ -128,7 +130,7 @@ jobs:
           print(f"static DIRAM (.data + .bss) {static} B; baseline {BASELINE} B; "
                 f"limit {BASELINE + BUDGET} B ({static - BASELINE:+d} B against 0.3.39)")
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as s:
-              s.write(f"static DIRAM {static} B (limit {BASELINE + BUDGET} B)\n")
+              s.write(f"{__import__('os').environ['SIZE_JSON']}: static DIRAM {static} B (limit {BASELINE + BUDGET} B)\n")
           if static > BASELINE + BUDGET:
               sys.exit(f"static DIRAM {static} B exceeds {BASELINE} + {BUDGET} B: move new "
                        "statics to PSRAM (EXT_RAM_BSS_ATTR) or raise the budget deliberately")
@@ -218,6 +220,37 @@ jobs:
           target: esp32s3
           path: firmware
           command: 'idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" build'
+      # The same internal RAM, so the same budget: the round build's own statics (its init table,
+      # the rim bands' geometry) are measured, not assumed small.
+      - name: Measure the round image (idf.py size)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          path: firmware
+          command: 'idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" size --format json2 --output-file build-round/size.json'
+      - name: The round image's static DIRAM must stay inside the same budget
+        env:
+          SIZE_JSON: firmware/build-round/size.json
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          BASELINE = 97144  # 0.3.39: .data 76,856 + .bss 20,288
+          BUDGET = 1024
+          layout = json.load(open(__import__("os").environ["SIZE_JSON"]))["layout"]
+          diram = next(m for m in layout if m["name"] == "DIRAM")
+          parts = {k: v["size"] for k, v in diram["parts"].items()}
+          static = parts.get(".data", 0) + parts.get(".bss", 0)
+          print(f"DIRAM used {diram['used']} of {diram['total']} B: "
+                + ", ".join(f"{k} {v}" for k, v in parts.items()))
+          print(f"static DIRAM (.data + .bss) {static} B; baseline {BASELINE} B; "
+                f"limit {BASELINE + BUDGET} B ({static - BASELINE:+d} B against 0.3.39)")
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as s:
+              s.write(f"{__import__('os').environ['SIZE_JSON']}: static DIRAM {static} B (limit {BASELINE + BUDGET} B)\n")
+          if static > BASELINE + BUDGET:
+              sys.exit(f"static DIRAM {static} B exceeds {BASELINE} + {BUDGET} B: move new "
+                       "statics to PSRAM (EXT_RAM_BSS_ATTR) or raise the budget deliberately")
+          EOF
       - name: The committed round images must match this source
         run: |
           set -eu
