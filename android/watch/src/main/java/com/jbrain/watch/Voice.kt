@@ -108,13 +108,27 @@ class Voice(private val audio: AudioManager) {
         cut()
     }
 
-    /** Stops the voice where it is. */
+    /** Stops the voice where it is. A voice still sounding is faded out first: stopped mid-wave,
+     * the speaker clicks (owner, 2026-12-24). Synchronized: a tap's cut and the turn's own can meet. */
+    @Synchronized
     fun cut() {
         runCatching { playedFrames += speaker.playbackHeadPosition.toLong().coerceAtMost(written / 2) }
+        // Apart from the stop, so a fade that fails still leaves the voice stopped.
+        runCatching {
+            if (speaker.playState == AudioTrack.PLAYSTATE_PLAYING && speaker.playbackHeadPosition.toLong() < written / 2) {
+                for (gain in fade()) {
+                    speaker.setVolume(gain)
+                    Thread.sleep(FADE_MS / FADE_STEPS)
+                }
+                // The mixer takes a gain at its next cycle: silence reaches it before the stop does.
+                Thread.sleep(MIXER_MS)
+            }
+        }
         runCatching {
             speaker.pause()
             speaker.flush()
         }
+        runCatching { speaker.setVolume(1f) }
         written = 0
     }
 
@@ -123,5 +137,15 @@ class Voice(private val audio: AudioManager) {
         mic.release()
         cut()
         speaker.release()
+    }
+
+    companion object {
+        /** Long enough to round off the wave, short enough that a cut still feels at once. */
+        const val FADE_MS = 30L
+        const val FADE_STEPS = 6
+        const val MIXER_MS = 20L
+
+        /** The speaker's gains on the way down, ending silent. */
+        fun fade(steps: Int = FADE_STEPS): List<Float> = (steps - 1 downTo 0).map { it.toFloat() / steps }
     }
 }

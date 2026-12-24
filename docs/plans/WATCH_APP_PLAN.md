@@ -149,6 +149,11 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   which Play services hands to the watch now or when it is next in reach; a newer build than the
   watch's books a one-off job that asks the box and installs by itself off the screen and out of a
   talk, or offers it on the screen.
+
+  **A cut voice fades, not clicks (owner, 2026-12-24).** Stopping the speaker mid-wave clicked when
+  the owner cut a reply short. Every cut of a voice still sounding (a tap, the talk's end, a lost
+  line) now fades it out over 30 ms first, and a tap closes the line before the fade so no more
+  voice starts it up again; a voice that played to its end is stopped as before.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
