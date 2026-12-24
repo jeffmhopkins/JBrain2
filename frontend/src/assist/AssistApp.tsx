@@ -443,7 +443,7 @@ export function AssistApp(): ReactNode {
                 ),
               )}
             </div>
-            {session && !busy && (
+            {session && (
               <div className="assist-actions">
                 <button
                   type="button"
@@ -483,7 +483,7 @@ export function AssistApp(): ReactNode {
             draft={retry}
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
-            placeholder={missed && !answered && !camera ? MISSED[missed] : undefined}
+            placeholder={missed && conversing && !answered && !camera ? MISSED[missed] : undefined}
             micAlways
             // Not while an answer comes: a send then waits for it, and would take its still later.
             onCamera={camera || busy ? undefined : openCamera}

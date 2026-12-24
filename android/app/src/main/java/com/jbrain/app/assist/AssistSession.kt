@@ -14,6 +14,9 @@ import android.service.voice.VoiceInteractionSession
 class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private val main = Handler(Looper.getMainLooper())
     private var waiting = false
+    // This hold asked Android for the screen again, and was hidden before the answer came.
+    private var askedAgain = false
+    private var hiddenSince = false
     private val giveUp = Runnable {
         AssistShot.miss("late")
         open()
@@ -23,22 +26,25 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         val again = args?.getBoolean(AGAIN) == true
+        // Closed while it asked: the answer to the ask doesn't bring back what the owner dismissed.
+        if (again && hiddenSince) return hide()
         if (!again) AssistShot.clear()
+        askedAgain = again
+        hiddenSince = false
         waiting = true
         val offered = showFlags and SHOW_WITH_SCREENSHOT != 0
         trail.note("assist.show", "screenshot" to offered, "flags" to showFlags, "again" to again)
         if (!offered) {
             // The Pixel's power button opens the session with only its source flag, so Android never
-            // takes the screen, though "Use screen and app data" is on. A show the service asks for
+            // takes the screen, though "Use screen and app data" is on. A show the session asks for
             // itself carries what it asks: once per hold, ask again for the screen. The owner's
             // switch still decides; with it off the screen stays the phone's.
-            val service = AssistService.current
-            if (!again && service != null) {
+            if (!again) {
                 val more = Bundle(args ?: Bundle()).apply { putBoolean(AGAIN, true) }
                 // Should the second show never come, the sheet still opens.
                 main.removeCallbacks(giveUp)
                 main.postDelayed(giveUp, WAIT_MS * 2)
-                return service.showSession(more, showFlags or SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+                return show(more, showFlags or SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
             }
             // The switch is off, or this is the lock screen: none is coming.
             AssistShot.miss("off")
@@ -52,12 +58,14 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         // Only that one came, never what it shows.
         trail.note("assist.shot", "got" to (screenshot != null), "late" to !waiting)
         if (!waiting) return
-        if (screenshot != null) AssistShot.hold(screenshot) else AssistShot.miss("none")
+        // Asked again, Android answers an off switch with no picture rather than no flag.
+        if (screenshot != null) AssistShot.hold(screenshot) else AssistShot.miss(if (askedAgain) "off" else "none")
         open()
     }
 
     override fun onHide() {
         main.removeCallbacks(giveUp)
+        if (waiting) hiddenSince = true
         waiting = false
         super.onHide()
     }

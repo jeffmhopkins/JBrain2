@@ -19,10 +19,10 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   app data" on a Pixel, "Use screenshot" elsewhere), Android hands the session a picture of the
   screen. The Pixel 10 Pro's power button opens the session with only its source flag
   (`SHOW_SOURCE_ASSIST_GESTURE`, 4: `assist.show` in the Trail, 2026-12-24), so Android never takes
-  the screen there although the switch is on. The session then asks once more itself, through the
-  running `AssistService.showSession(…, SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT)`; a show the
-  service asks for carries the flags it asks for, and the owner's switch still decides whether the
-  screen comes. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
+  the screen there although the switch is on. The session then asks once more itself
+  (`VoiceInteractionSession.show(…, SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT)`); a show the
+  session asks for carries the flags it asks for, and the owner's switch still decides: off,
+  Android answers with no picture. A hold dismissed while it asks stays dismissed. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
   minutes, gone when the sheet closes) and the app serves it to its own WebView at
   `/__assist/shot.jpg`, a path the box never sees. Apps that block screenshots come through
   blank, and without the setting the sheet opens with no picture. The web app's service worker
