@@ -48,7 +48,8 @@ and one red-teaming. Their findings are folded in below. The largest changes the
   (`videoassettools.BACKGROUND_SPEECH_S`, from about 16 characters a second, measured on
   kokoro-v1.0) is spoken in the background (`agent/narrationjobs.py`). The call returns at
   once, the manifest is saved when the last line lands, the chat's `wait` ends then, and the
-  next `video_assets` call hands it over. While it speaks, a gathering call is refused and
+  next `video_assets` call hands it over. While it speaks, a gathering call and `make_video`
+  are refused (a video rendered then would lack the narration it is for), and
   `stop_narration` drops it.
 - **The owner's attachments are the raw material.** One message can carry photos, audio files
   (MP3, M4A, WAV, FLAC, Ogg, up to 100 MB each) and short video clips. A turn takes up to 10

@@ -1683,6 +1683,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 assets=video_assets_repo,
                 drafts=VideoDraftRepo(),
                 videos=app.state.generated_video_repo,
+                narrations=app.state.narration_jobs,
             )
         # jerv's own watch of a render or an attached video (agent/videowatchtools.py): needs
         # ffmpeg to cut the span; renders only where the sidecar makes them.
