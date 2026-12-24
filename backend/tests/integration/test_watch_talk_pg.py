@@ -102,6 +102,23 @@ async def test_a_new_day_starts_a_new_watch_chat(
     assert await watch_talk.watch_chat(request, owner) == today
 
 
+async def test_today_s_chat_from_before_the_day_names_takes_the_day_s_name(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    owner = SessionContext(principal_id=await _owner_principal(maker), principal_kind="owner")
+    request = _request(maker)
+    repo = AgentSessionRepo(maker)
+    sid = await watch_talk.watch_chat(request, owner)
+    await repo.rename(owner, sid, watch_talk.WATCH_CHAT_TITLE)
+    assert await watch_talk.watch_chat(request, owner) == sid
+    got = await repo.get(owner, sid)
+    assert got is not None and got.title.startswith("Watch - ")
+    await repo.rename(owner, sid, "Walk to school")
+    await watch_talk.watch_chat(request, owner)
+    got = await repo.get(owner, sid)
+    assert got is not None and got.title == "Walk to school", "a name the owner gave is kept"
+
+
 async def test_a_talk_s_first_turn_keeps_where_it_began(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:

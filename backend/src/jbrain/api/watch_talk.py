@@ -278,6 +278,10 @@ async def watch_chat(request: Request, owner: SessionContext) -> str:
         ):
             # A key rotation since files it under the principal his logins use now.
             await panel_agent.rehome(_maker(request), owner, saved)
+            # Begun before chats were named by their day, it still has the bare name: give it the
+            # day's. A name the owner gave it is kept.
+            if found.title == WATCH_CHAT_TITLE:
+                await _retitle(request, owner, saved, watch_chat_title(today))
             return saved
     made = await sessions.create(
         owner,
@@ -289,6 +293,19 @@ async def watch_chat(request: Request, owner: SessionContext) -> str:
     await store.upsert(owner, WATCH_CHAT_KEY, made.id)
     log.info("watch.chat_started", session=made.id)
     return made.id
+
+
+async def _retitle(request: Request, owner: SessionContext, sid: str, title: str) -> None:
+    """Only while it still has the bare name, in one statement: a name the owner gives it in
+    between is kept."""
+    async with scoped_session(_maker(request), owner) as s:
+        await s.execute(
+            text(
+                "UPDATE app.agent_sessions SET title = :title"
+                " WHERE id = CAST(:sid AS uuid) AND title = :bare"
+            ),
+            {"title": title, "sid": sid, "bare": WATCH_CHAT_TITLE},
+        )
 
 
 async def _newest_seq(request: Request, owner: SessionContext, session_id: str) -> int:
