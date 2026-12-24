@@ -22,6 +22,10 @@ object PairTalk {
     /** Phone to watch: why it could not, in a sentence for the screen. */
     const val CANT = "/jbrain/pair/cant"
 
+    /** Phone to watch: the phone has a new build, so the watch asks the box for its own now rather
+     * than at its next daily look (under the pair prefix, which the watch's listener already takes). */
+    const val UPDATE = "/jbrain/pair/update"
+
     /** A QR is a few hundred bytes; anything much larger is not one. */
     private const val MAX = 8 * 1024
 

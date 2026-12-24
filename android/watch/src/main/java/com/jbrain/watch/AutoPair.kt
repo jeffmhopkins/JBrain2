@@ -59,6 +59,11 @@ object AutoPair {
     internal fun received(context: Context, phone: String, event: MessageEvent) {
         when (event.path) {
             PairTalk.CODE -> join(context.applicationContext, phone, event.data)
+            PairTalk.UPDATE -> {
+                val app = context.applicationContext
+                // Installs by itself only off the screen and out of a talk; else the offer waits there.
+                if (WatchBox.of(app).pairing.paired) thread(name = "update-nudged") { WatchUpdater.checkQuietly(app) }
+            }
             PairTalk.DONE -> if (state.value == State.Waiting) state.value = State.Done
             // Never over a join under way: a late refusal of an earlier ask is not this one's.
             PairTalk.CANT -> if (state.value == State.Asking || state.value == State.Waiting) {

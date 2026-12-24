@@ -24,4 +24,11 @@ class PairTalkTest {
         assertEquals(six, PairTalk.readWords(PairTalk.words(six)))
         assertNull(PairTalk.readWords("only three words".toByteArray()))
     }
+
+    @Test
+    fun `every path is under the prefix the watch's listener takes`() {
+        for (path in listOf(PairTalk.ASK, PairTalk.CODE, PairTalk.JOINED, PairTalk.DONE, PairTalk.CANT, PairTalk.UPDATE)) {
+            assertEquals(path, true, path.startsWith("/jbrain/pair/"))
+        }
+    }
 }
