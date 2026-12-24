@@ -53,7 +53,7 @@ import {
   dayWindow,
   fromApi,
   isDrive,
-  placeAt,
+  placeContaining,
   positionAt,
   stayName,
   summarize,
@@ -480,7 +480,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             onSaveStay={(stay) => {
               // A stop already inside a saved place opens that place; any other starts a
               // new one with the pin on the stop.
-              const known = places.find((p) => p.name === placeAt(stay.lat, stay.lon, places));
+              const known = placeContaining(stay.lat, stay.lon, places);
               setEditing(known ?? { stop: { lat: stay.lat, lon: stay.lon } });
             }}
           />
@@ -795,8 +795,9 @@ function VisitRow({
       aria-pressed={on}
       title="Press and hold to save it as a place"
       {...press.handlers}
-      onClick={() => {
-        if (!press.consumed()) onPick();
+      onClick={(e) => {
+        // A keyboard press (detail 0) always picks; a click right after a hold doesn't.
+        if (e.detail === 0 || !press.consumed()) onPick();
       }}
     >
       <span className="lr-rail" aria-hidden="true">
@@ -815,12 +816,27 @@ function VisitRow({
   );
 }
 
+/** The finger is still down while a held stop's sheet opens; the click its lift makes would
+ * land on the sheet's backdrop (iOS hit-tests at the lift) and close it again. So the one
+ * click after a hold is dropped, and a stray listener can't outlive a moment. */
+function swallowNextClick(): void {
+  const swallow = (e: MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    document.removeEventListener("click", swallow, true);
+  };
+  document.addEventListener("click", swallow, true);
+  setTimeout(() => document.removeEventListener("click", swallow, true), 600);
+}
+
 /** How long a press is held before it counts as a long press. */
 const LONG_PRESS_MS = 500;
 
 /** A press held still for LONG_PRESS_MS (or a right-click / the system's long-press menu)
  * runs `onLong`, and the click that follows it is swallowed. */
 function useLongPress(onLong: () => void) {
+  const cb = useRef(onLong);
+  cb.current = onLong;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
   const fired = useRef(false);
@@ -835,10 +851,11 @@ function useLongPress(onLong: () => void) {
     },
     [],
   );
-  const fire = () => {
+  const fire = (fromHold: boolean) => {
     cancel();
     fired.current = true;
-    onLong();
+    if (fromHold) swallowNextClick();
+    cb.current();
   };
   return {
     consumed: () => {
@@ -851,7 +868,7 @@ function useLongPress(onLong: () => void) {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         fired.current = false;
         start.current = { x: e.clientX, y: e.clientY };
-        timer.current = setTimeout(fire, LONG_PRESS_MS);
+        timer.current = setTimeout(() => fire(true), LONG_PRESS_MS);
       },
       onPointerMove: (e: React.PointerEvent) => {
         const s = start.current;
@@ -863,7 +880,7 @@ function useLongPress(onLong: () => void) {
       onPointerLeave: cancel,
       onContextMenu: (e: React.MouseEvent) => {
         e.preventDefault();
-        if (!fired.current) fire();
+        if (!fired.current) fire(false);
       },
     },
   };

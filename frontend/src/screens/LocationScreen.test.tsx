@@ -884,11 +884,13 @@ describe("LocationScreen, map options and places", () => {
       enabled: true,
       center: null,
       radius_m: null,
+      // As the box sends it: a closed ring, its first corner repeated at the end.
       polygon: [
         { lat: 40.1, lon: -74.1 },
         { lat: 40.1, lon: -74.2 },
         { lat: 40.2, lon: -74.2 },
         { lat: 40.2, lon: -74.1 },
+        { lat: 40.1, lon: -74.1 },
       ],
     };
     render(<LocationScreen deps={deps({ listPlaces: vi.fn(async () => [area]) })} />);

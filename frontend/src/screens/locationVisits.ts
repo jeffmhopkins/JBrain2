@@ -64,12 +64,21 @@ function insidePolygon(lat: number, lon: number, ring: { lat: number; lon: numbe
 
 /** The enabled saved place a point falls inside, if any. */
 export function placeAt(lat: number, lon: number, places: PlaceGeofence[]): string | null {
+  return placeContaining(lat, lon, places)?.name ?? null;
+}
+
+/** The first enabled saved place a point falls inside. */
+export function placeContaining(
+  lat: number,
+  lon: number,
+  places: PlaceGeofence[],
+): PlaceGeofence | null {
   for (const p of places) {
     if (!p.enabled) continue;
     if (p.center && p.radius_m !== null) {
-      if (distanceM(lat, lon, p.center.lat, p.center.lon) <= p.radius_m) return p.name;
+      if (distanceM(lat, lon, p.center.lat, p.center.lon) <= p.radius_m) return p;
     } else if (p.polygon && p.polygon.length > 2 && insidePolygon(lat, lon, p.polygon)) {
-      return p.name;
+      return p;
     }
   }
   return null;

@@ -22578,6 +22578,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   flex-direction: column;
 }
 .lr-visit {
+  /* A hold saves the stop as a place: no text selection or iOS callout on the way. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   gap: 12px;
   width: 100%;

@@ -99,7 +99,14 @@ function sizeKey(radiusM: number | null): string {
 }
 
 /** Where to put the pin for a place drawn as an area: the middle of its corners. */
-function middleOf(points: LatLon[]): LatLon | null {
+function middleOf(ring: LatLon[]): LatLon | null {
+  // A GeoJSON ring repeats its first corner at the end; counted twice it would pull the pin.
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  const points =
+    ring.length > 1 && first && last && first.lat === last.lat && first.lon === last.lon
+      ? ring.slice(0, -1)
+      : ring;
   if (points.length === 0) return null;
   const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
   const lon = points.reduce((a, p) => a + p.lon, 0) / points.length;
