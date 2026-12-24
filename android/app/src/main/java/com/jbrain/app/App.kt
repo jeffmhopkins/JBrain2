@@ -4,6 +4,7 @@ import com.jbrain.boxlink.BoxPath
 import com.jbrain.boxlink.BoxProver
 import com.jbrain.boxlink.HomePath
 import com.jbrain.boxlink.Tunnel
+import com.jbrain.boxlink.TuningStore
 import com.jbrain.boxlink.Enrollment
 import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.OwnerSite
@@ -133,6 +134,9 @@ class App : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
     }
+
+    /** The numbers the box tunes this app by (LocationTuning), asked on [box]. */
+    val tuning by lazy { TuningStore(this, "/api/owner-devices/tuning/phone") }
 
     /** The app's own signed-in line to the box, for its notifications. */
     val box: BoxSession by lazy {

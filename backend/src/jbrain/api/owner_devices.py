@@ -17,7 +17,7 @@ from cryptography import x509
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain import box_updates, public_base
+from jbrain import box_updates, device_tuning, public_base
 from jbrain.api import client_ip, growbot_flash
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
@@ -186,6 +186,23 @@ async def app_offered(
         return None
     held = await box_updates.held(_store(request), "phone")
     return AppOut(version=release.version, size=release.size, held=held)
+
+
+class TuningOut(BaseModel):
+    values: dict[str, int | float | list[str]]
+
+
+@router.get("/tuning/phone")
+async def phone_tuning(_owner: OwnerDep) -> TuningOut:
+    """What the phone app is tuned by (`jbrain.device_tuning`), asked on its background line."""
+    return TuningOut(values=dict(device_tuning.PHONE))
+
+
+@router.get("/tuning/watch")
+async def watch_tuning(request: Request) -> TuningOut:
+    """What the watch app is tuned by, asked over the owner site as its update check is."""
+    _device_only(request)
+    return TuningOut(values=dict(device_tuning.WATCH))
 
 
 class HomeAddressOut(BaseModel):

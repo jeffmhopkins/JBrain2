@@ -9,5 +9,5 @@ object FixGate {
 
     /** Keep a fix whose accuracy radius is within the gate; a null/unknown accuracy
      * is kept rather than assumed bad. */
-    fun accept(accuracyM: Int?): Boolean = accuracyM == null || accuracyM <= MAX_ACCURACY_M
+    fun accept(accuracyM: Int?, maxM: Int = MAX_ACCURACY_M): Boolean = accuracyM == null || accuracyM <= maxM
 }

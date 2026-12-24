@@ -8,8 +8,10 @@ import contextlib
 import dataclasses
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,7 +21,7 @@ from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from jbrain import box_updates
+from jbrain import box_updates, device_tuning
 from jbrain.api import client_ip
 from jbrain.api import owner_devices as owner_devices_api
 from jbrain.auth import service as auth_service
@@ -878,3 +880,36 @@ def test_the_app_learns_where_to_dial_the_box_at_home(
 
     monkeypatch.setattr(owner_devices_api.growbot_flash, "_adguard_host", stuck)
     assert client.get(path).json() == {"address": None, "public_url": "https://other.example"}
+
+
+def test_the_apps_tuning_goes_to_each_app_alone(
+    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
+) -> None:
+    phones.add(PHONE)
+    phones.add(OTHER, confirmed=False)
+    # The phone's comes on its owner session, as its update check does.
+    assert client.get("/api/owner-devices/tuning/phone").status_code == 401
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    got = client.get("/api/owner-devices/tuning/phone").json()["values"]
+    assert got["location.max_accuracy_m"] == 50
+    # The watch's only to an enrolled, confirmed device over the owner site.
+    assert client.get("/api/owner-devices/tuning/watch").status_code == 403
+    client.cookies.clear()
+    assert client.get("/api/owner-devices/tuning/watch", headers=_site(OTHER)).status_code == 403
+    got = client.get("/api/owner-devices/tuning/watch", headers=_site(PHONE)).json()["values"]
+    assert got["talk.quiet_ms"] == 20_000
+    assert "thanks" in got["talk.thanks"]
+
+
+def test_every_tuned_name_is_one_an_app_reads() -> None:
+    # The apps read each name with their own value built in; a name here no app reads tunes nothing,
+    # and one an app reads with another value built in would change it on the first answer.
+    root = Path(__file__).resolve().parents[3] / "android"
+    for app, values in (("app", device_tuning.PHONE), ("watch", device_tuning.WATCH)):
+        source = "\n".join(p.read_text() for p in (root / app / "src" / "main").rglob("*.kt"))
+        read = set(re.findall(r'\.(?:long|int|double|words)\("([a-z]+\.[a-z_]+)"', source))
+        if app == "watch":
+            # Each Mic setting's bars are read by one loop over the settings (TalkTuning).
+            bars = ("begin", "keep", "min_begin", "min_keep", "gain")
+            read |= {f"mic.{m}.{b}" for m in ("low", "medium", "high") for b in bars}
+        assert set(values) == read, app

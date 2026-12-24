@@ -41,6 +41,7 @@ class SamplingPolicy(
     private val enterMovingM: Double = 30.0,
     private val stillRadiusM: Double = 20.0,
     private val stillAfterMs: Long = 5 * 60_000L,
+    private val maxAccuracyM: Double = FixGate.MAX_ACCURACY_M.toDouble(),
 ) {
     var motion: Motion = Motion.MOVING
         private set
@@ -65,8 +66,8 @@ class SamplingPolicy(
         }
         val dist = haversineM(anchorLat, anchorLon, lat, lon)
         // A coarse network fix (hundreds of metres) must not make a slow walk look still: each
-        // side counts for at most the gate's 50 m, and the anchor sharpens as better fixes come.
-        val fixAccM = accuracyM.coerceAtMost(FixGate.MAX_ACCURACY_M.toDouble())
+        // side counts for at most the gate's radius, and the anchor sharpens as better fixes come.
+        val fixAccM = accuracyM.coerceAtMost(maxAccuracyM)
         val error = anchorAccM + fixAccM
         when {
             // Clearly left the anchor area — moving; re-anchor here.
@@ -109,7 +110,7 @@ class SamplingPolicy(
     fun params(): RequestParams = if (motion == Motion.MOVING) movingParams else stationaryParams
 
     private fun resetAnchor(lat: Double, lon: Double, atMs: Long, accuracyM: Double) {
-        anchorAccM = accuracyM.coerceAtMost(FixGate.MAX_ACCURACY_M.toDouble())
+        anchorAccM = accuracyM.coerceAtMost(maxAccuracyM)
         anchorLat = lat
         anchorLon = lon
         anchorSinceMs = atMs

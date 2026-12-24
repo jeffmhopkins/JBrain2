@@ -63,6 +63,7 @@ class TalkService : Service(), SensorEventListener {
             settings.voice,
             settings.mic,
             keyguard::isDeviceLocked,
+            TalkTuning.current(this),
         ) { why, _, heardAny, endMode ->
             talk = null
             idleInARow = if (heardAny) 0 else idleInARow + 1
