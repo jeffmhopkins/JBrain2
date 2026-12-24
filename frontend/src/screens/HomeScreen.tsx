@@ -736,6 +736,7 @@ export function HomeScreen({
         draft={[conversational ? fb.restoredText : "", pendingDraft]
           .filter((t) => t !== "")
           .join("\n\n")}
+        draftFiles={conversational ? fb.restoredFiles : undefined}
         onConsumeDraft={consumeDraft}
         apptRef={pendingAppt}
         onClearApptRef={clearAppt}

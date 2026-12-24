@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { CheckIcon, ClockIcon } from "../components/icons";
+import { AttachmentChip } from "./AttachmentChip";
 import { RelayReadNote } from "./ChatMessage";
 import type { MidTurnNote } from "./transcript";
 
@@ -21,6 +22,13 @@ export function MidTurnNotes({ notes }: { notes: readonly MidTurnNote[] }): Reac
         className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
         data-note={n.id}
       >
+        {n.files && n.files.length > 0 && (
+          <div className="att-chips">
+            {n.files.map((att) => (
+              <AttachmentChip key={att.id} att={att} />
+            ))}
+          </div>
+        )}
         {n.text}
         <output className="midturn-state">
           {n.readAt === undefined ? (
