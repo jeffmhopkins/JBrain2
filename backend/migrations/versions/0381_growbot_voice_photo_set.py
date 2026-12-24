@@ -9,15 +9,15 @@ The downgrade can keep only each person's newest photo, so it drops the rest.
 
 Owner-only under RLS like 0379's tables: a photo names a person as closely as a voiceprint.
 
-Revision ID: 0381
-Revises: 0380
+Revision ID: 0382
+Revises: 0381
 Create Date: 2026-12-24
 """
 
 from alembic import op
 
-revision = "0381"
-down_revision = "0380"
+revision = "0382"
+down_revision = "0381"
 branch_labels = None
 depends_on = None
 

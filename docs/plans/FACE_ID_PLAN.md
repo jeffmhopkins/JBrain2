@@ -38,7 +38,7 @@ across a room are F2's field checks.
    `/api/growbot/voices/{id}/photos`, one at a time so a photo with no face stops only itself.
    The api asks the sidecar's `/faces/prints` for its faces, refuses a photo with none in words
    (422), a sixth (409, before the sidecar is woken) and a print the sidecar got wrong (502), and keeps the JPEG with its largest
-   face's print as a row of `app.growbot_voice_photos` (migration 0381, which moved 0380's one
+   face's print as a row of `app.growbot_voice_photos` (migration 0382, which moved 0380's one
    photo a person across). `GET …/photo` serves the newest (the person's disc), `GET` and
    `DELETE …/photos/{photo_id}` one by its id (`Cache-Control: private, no-store`).
 2. **The turn.** When a creature's turn carries a picture, the model lane
@@ -88,7 +88,7 @@ itself after five minutes, as the mic does; nothing is kept.
   line and the maybe's photo; the person sheet's *Add a photo* / *Change photo* / *Remove*
   (two taps), and each person's photo in their disc on the list.
 - **F1b ✅ — more photos and the live test.** Up to five photos a person, matched by their
-  mean (migration 0381's `growbot_voice_photos`), the person sheet's photo strip, the owner
+  mean (migration 0382's `growbot_voice_photos`), the person sheet's photo strip, the owner
   `faces/identify` route, and Test recognition's camera with *who's here*.
 - **F2 ◻️ — the field checks.** The children's faces, the two sisters against each other, and
   the robot's phone at a few metres, scored with the debug identify; then tune the floor, the

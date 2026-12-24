@@ -1,4 +1,4 @@
-"""Migrations 0379-0381 against real Postgres: the family voices the GrowBot knows are
+"""Migrations 0379, 0380 and 0382 against real Postgres: the family voices the GrowBot knows are
 owner-only, are matched by their prints, keep at most their fill of prints, and go with their
 voice; a person's photos (up to five, each with its face print) are owner-only the same way.
 
