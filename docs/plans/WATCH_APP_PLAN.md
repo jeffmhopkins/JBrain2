@@ -135,11 +135,11 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   words: nothing is let in until the owner confirms that the watch shows the box's words for the device
   that joined (a four-character check of the code was tried and dropped: anyone holding the code can show
   it). Say hello keeps asking the box for about 90 s, since the box stamps a device's last word at most
-  once a minute. **Update the watch** (Settings → Devices, and Done) runs over wireless debugging
+  once a minute. **Update the watch** (Ops → Updates, and Done) runs over wireless debugging
   (wireless debugging, pairing only if the watch forgot the phone, install). **The watch** asks the box
   for a newer build when its screen opens, at most daily once the box has answered that nothing is new;
   with the install right it streams the build into Android's installer for the owner's tap, and without
-  it says to update from the phone (Settings → Devices → Update the watch).
+  it says to update from the phone (Ops → Updates → Update the watch).
 
 ## Owner decisions (2026-12-23)
 

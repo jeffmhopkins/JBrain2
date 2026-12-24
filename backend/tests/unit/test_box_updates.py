@@ -262,6 +262,87 @@ def test_update_now_starts_the_box_and_wants_the_apps(
     assert c.post("/api/ops/updates/now").status_code == 502
 
 
+def test_update_now_leaves_a_box_on_the_latest_main_alone(
+    client: tuple[TestClient, FakeSettingsStore, _Supervisor],
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, _, sup = client
+    settings = c.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    asked: list[bool] = []
+    count: list[int | None] = [0]
+
+    async def behind(_gh: Any, _sha: str, *, now: float, fresh: bool = False) -> int | None:
+        asked.append(fresh)
+        return count[0]
+
+    waiting: list[bool] = [False]
+
+    async def app_build_waiting(_gh: Any, _files: Any, _build: Any) -> bool:
+        return waiting[0]
+
+    monkeypatch.setattr(box_updates, "behind", behind)
+    monkeypatch.setattr(box_updates, "app_build_waiting", app_build_waiting)
+    got = c.post("/api/ops/updates/now")
+    # Asked afresh at the tap, nothing started, and the apps still told to look.
+    assert (got.status_code, got.json()) == (202, {"server": "current"})
+    assert (asked, sup.calls) == ([True], [])
+    assert c.get("/api/ops/updates").json()["wanted"] is True
+    # An app build the box hasn't signed yet: only its update signs one, so it runs.
+    waiting[0] = True
+    assert c.post("/api/ops/updates/now").json() == {"server": "started"}
+    waiting[0] = False
+    # Main has moved, or GitHub can't say: the box updates.
+    for n in (3, None):
+        count[0] = n
+        assert c.post("/api/ops/updates/now").json() == {"server": "started"}
+    assert sup.calls == ["POST /update"] * 3
+
+
+def test_an_app_build_waits_on_the_release_until_the_box_signs_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.owner_tunnel import app_release
+
+    kept: list[Any] = [None]
+    monkeypatch.setattr(app_release, "signed_apk", lambda _f, _b=None: kept[0])
+    answer: list[httpx.Response] = []
+
+    async def run() -> bool:
+        transport = httpx.MockTransport(lambda _r: answer[0])
+        async with httpx.AsyncClient(transport=transport) as gh:
+            files: Any = None
+            return await box_updates.app_build_waiting(gh, files, app_release.PHONE)
+
+    answer[:] = [httpx.Response(200, json={"version": 9, "sha256": "new"})]
+    assert asyncio.run(run()) is True
+    kept[0] = (type("R", (), {"unsigned": "new"})(), b"apk")
+    assert asyncio.run(run()) is False
+    # No such build on the release: nothing to sign. GitHub unsure or garbage: update.
+    answer[:] = [httpx.Response(404)]
+    assert asyncio.run(run()) is False
+    for bad in (
+        httpx.Response(503),
+        httpx.Response(200, text="<html>"),
+        httpx.Response(200, json=[1]),
+    ):
+        answer[:] = [bad]
+        assert asyncio.run(run()) is True
+
+
+def test_a_fresh_ask_skips_the_cached_count() -> None:
+    async def run() -> tuple[int | None, int | None]:
+        async with _github(6) as gh:
+            await box_updates.behind(gh, "abc", now=1000.0)
+        async with _github(0) as gh:
+            cached = await box_updates.behind(gh, "abc", now=1001.0)
+            fresh = await box_updates.behind(gh, "abc", now=1002.0, fresh=True)
+        return cached, fresh
+
+    assert asyncio.run(run()) == (6, 0)
+
+
 def test_a_refused_update_now_says_why_and_wants_no_app(
     client: tuple[TestClient, FakeSettingsStore, _Supervisor], tmp_path: Any
 ) -> None:

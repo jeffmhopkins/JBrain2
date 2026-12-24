@@ -9699,9 +9699,10 @@ export const api = {
   },
 
   /** The one Update: the box's own update, and the apps told to install what they find. */
-  async updateNow(): Promise<{ server: "started" | "running" }> {
+  /** "current": the box already runs the latest main, so only the apps were told to look. */
+  async updateNow(): Promise<{ server: "started" | "running" | "current" }> {
     const response = await request("/api/ops/updates/now", { method: "POST" });
-    return (await response.json()) as { server: "started" | "running" };
+    return (await response.json()) as { server: "started" | "running" | "current" };
   },
 
   async opsUpdateStart(): Promise<{ updater: string }> {

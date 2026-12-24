@@ -3284,16 +3284,6 @@ a.devices-primary {
   color: var(--steel-text);
   font-weight: 600;
 }
-.devices-watch-update {
-  margin-top: 6px;
-  padding: 6px 0;
-  background: none;
-  border: none;
-  color: var(--steel-text);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  text-align: left;
-}
 /* Settings → Devices → This device (MEDIA_CACHE_PLAN C4): what this browser keeps. */
 .this-device-row {
   display: flex;
@@ -44151,6 +44141,42 @@ span.cm-link {
   background: var(--danger-tint);
   border-color: var(--danger);
   color: var(--danger-text);
+}
+/* The phone's and the watch's tap for a build they didn't install by themselves. */
+.ops-updates-fallback {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 4px 0;
+  background: none;
+  border: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  text-decoration: none;
+}
+/* Closed, the card is this one line: its title, what is waiting, a caret. */
+.ops-updates-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.ops-updates-head-name {
+  font-weight: 500;
+}
+.ops-updates-head .ops-updates-line {
+  flex: 1;
+  text-align: right;
+}
+.ops-updates-head.open .ops-scaret {
+  transform: rotate(90deg);
 }
 .ops-updates-note {
   margin: 0;

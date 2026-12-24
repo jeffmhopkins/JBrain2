@@ -60,7 +60,7 @@ box's side changes, so the two can't drift apart. Not covered by any test: a rea
 CI leaves both builds unsigned on the `android-latest` release, `jbrain-unsigned.apk` and `jbrain-watch-unsigned.apk`,
 each with a `.json` (its version, the run that built it; its SHA-256; and a hash of its own source, so a change to one app,
 or to tests, docs or CI, never republishes the other). The box signs both on every Ops → Update with the one app key
-(`owner_tunnel/app_release.py`), offers the phone's in Settings → Devices, where `Updater` passes a newer one to Android's
+(`owner_tunnel/app_release.py`), offers the phone's for download in Settings → Devices and, inside the app, under Ops → Updates, where `Updater` passes a newer one to Android's
 installer, and hands the watch's only to an enrolled device over the owner site (`GET /api/owner-devices/app/watch`,
 `/app/jbrain-watch.apk`). To sign one by hand the way the box does, with a throwaway key: `scripts/check-apk-signer.py`.
 
@@ -96,7 +96,7 @@ so it resumes where it stopped:
    It keeps asking for about 90 s (`AddWatch.waitForHello`): the box stamps `last_seen_at` at most once a minute, so
    a watch heard just before the confirm shows only at the next stamp.
 
-**Update the watch** (Settings → Devices, and the walk's Done screen): wireless debugging on again, then the newest
+**Update the watch** (Ops → Updates, and the walk's Done screen): wireless debugging on again, then the newest
 build installed over the old one. That is how a watch that will not install its own builds is updated after each Ops →
 Update. Only this app opens it so: the activity is exported for the launcher's shortcut, so update mode needs a
 per-process token, and touches through an overlay are dropped.
@@ -150,7 +150,7 @@ earlier talks above it under a line with their time (`TalkUi`, kept in `talks.tx
 - **Updates.** When its screen opens the watch asks the box for a newer build (`SelfUpdate`, `WatchUpdater`), at most
   daily once the box has answered that nothing is new. With the install right Add a watch granted, the talk screen offers *Update ready*, and a
   tap streams the build into Android's installer, which asks the owner; Android takes it only signed by the same key.
-  Without the right it says to update from the phone (Settings → Devices → Update the watch). A tap on a failed update
+  Without the right it says to update from the phone (Ops → Updates → Update the watch). A tap on a failed update
   after the app restarted asks the box again.
 
 Not covered by any test: the real mic, speaker, Wi-Fi request, Keystore and TLS on a watch, whether Wear OS lets the

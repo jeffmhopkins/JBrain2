@@ -465,6 +465,11 @@ describe("OpsScreen", () => {
     });
   }
 
+  /** The Updates card opens from its one line. */
+  async function openUpdates() {
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+  }
+
   function serveContainers(
     containers: (ReturnType<typeof container> & { health_log?: string | null })[],
   ) {
@@ -484,6 +489,9 @@ describe("OpsScreen", () => {
     expect(vitals).toHaveTextContent("load 0.55 · 0.64 · 0.62 · up 5h 40m");
     // An older supervisor sends no CPU reading: no CPU tile, rather than a 0%.
     expect(vitals).not.toHaveTextContent(/CPU/);
+    // Closed, Updates is one line; open, one Update now.
+    expect(screen.queryByRole("button", { name: /^Update now/ })).toBeNull();
+    await openUpdates();
     expect(screen.getAllByRole("button", { name: /^Update now/ })).toHaveLength(1);
     // Gufo is the only engine: the retired llama.cpp rebuild switches are gone from the PWA.
     expect(screen.queryByRole("switch", { name: /Track newest llama.cpp/ })).toBeNull();
@@ -832,6 +840,7 @@ describe("OpsScreen", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<OpsScreen />);
+      await openUpdates();
       fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
       fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
 
@@ -870,6 +879,7 @@ describe("OpsScreen", () => {
     });
     render(<OpsScreen />);
     const card = await screen.findByRole("region", { name: "Updates" });
+    await openUpdates();
     expect(await within(card).findByText("6 new on main")).toBeInTheDocument();
     expect(within(card).getByText(/^Running v0\.4-120-gabc1234 · built /)).toBeInTheDocument();
     // In the phone app the page's own version wins over the box's last report.
@@ -882,6 +892,79 @@ describe("OpsScreen", () => {
     fireEvent.click(server);
     await waitFor(() => expect(server).toHaveAttribute("aria-checked", "true"));
     expect(puts).toEqual([{ target: "server", on: true }]);
+  });
+
+  it("closed, says in one line what has an update waiting", async () => {
+    const updates = (behind: number, phone: number) => ({
+      server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind, auto: false },
+      phone: { version: 152, running: phone, auto: true },
+      watch: { version: 163, running: 163, auto: true },
+      wanted: false,
+    });
+    let u = updates(6, 149);
+    serve((path) => (path === "/api/ops/updates" ? json(u) : null));
+    const { unmount } = render(<OpsScreen />);
+    const head = await screen.findByRole("button", { name: /^Updates/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByText("New for the server and phone")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+    unmount();
+    u = updates(0, 152);
+    render(<OpsScreen />);
+    expect(await screen.findByText("All up to date")).toBeInTheDocument();
+  });
+
+  it("Update now leaves a server already on the latest main alone", async () => {
+    let posted = 0;
+    serve((path, init) => {
+      if (path === "/api/ops/updates/now" && init?.method === "POST") {
+        posted += 1;
+        return json({ server: "current" }, 202);
+      }
+      return null;
+    });
+    render(<OpsScreen />);
+    await openUpdates();
+    fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
+    expect(await screen.findByText(/already on the latest main/)).toBeInTheDocument();
+    expect(posted).toBe(1);
+    expect(screen.queryByText("Updating…")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Update now/ })).toBeInTheDocument();
+  });
+
+  it("offers the phone's install tap and the watch's update in their rows", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome/155 JBrainOwner/150");
+    const update = vi.fn();
+    window.__jbrainUpdateWatch = update;
+    serve((path) =>
+      path === "/api/ops/updates"
+        ? json({
+            server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: false },
+            phone: { version: 152, running: 150, auto: true },
+            watch: { version: 163, running: 163, auto: true },
+            wanted: false,
+          })
+        : null,
+    );
+    try {
+      render(<OpsScreen />);
+      await openUpdates();
+      const link = await screen.findByRole("link", { name: "Install it now" });
+      expect(link).toHaveAttribute("href", "/api/owner-devices/app/jbrain.apk");
+      const seen = (e: Event) => e.preventDefault();
+      document.addEventListener("click", seen);
+      try {
+        fireEvent.click(link);
+        expect(link).toHaveTextContent("Downloading…");
+      } finally {
+        document.removeEventListener("click", seen);
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Update the watch" }));
+      expect(update).toHaveBeenCalledOnce();
+    } finally {
+      window.__jbrainUpdateWatch = undefined;
+    }
   });
 
   it("a switch the box would not save flips back", async () => {
@@ -898,6 +981,7 @@ describe("OpsScreen", () => {
     });
     render(<OpsScreen />);
     const card = await screen.findByRole("region", { name: "Updates" });
+    await openUpdates();
     expect(await within(card).findByText("Up to date")).toBeInTheDocument();
     expect(within(card).getAllByText("The box has none yet")).toHaveLength(2);
     expect(within(card).getByText("Version not known")).toBeInTheDocument();
@@ -914,6 +998,7 @@ describe("OpsScreen", () => {
         : null,
     );
     render(<OpsScreen />);
+    await openUpdates();
     fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
     expect(
@@ -929,7 +1014,10 @@ describe("OpsScreen", () => {
         : null,
     );
     render(<OpsScreen />);
-    expect(await screen.findByText("Updating…")).toBeInTheDocument();
+    // Closed, its one line says so; open, the log.
+    expect(await screen.findByText("Update running")).toBeInTheDocument();
+    await openUpdates();
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
     expect(screen.getByText("[update] building images")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Update now/ })).toBeNull();
   });
@@ -947,7 +1035,8 @@ describe("OpsScreen", () => {
     try {
       render(<OpsScreen />);
       await act(() => vi.advanceTimersByTimeAsync(3000));
-      expect(await screen.findByText("Updating…")).toBeInTheDocument();
+      expect(await screen.findByText("Update running")).toBeInTheDocument();
+      await openUpdates();
       expect(screen.getByText("[update] restarting stack")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -968,12 +1057,18 @@ describe("OpsScreen", () => {
         : null,
     );
     const { unmount } = render(<OpsScreen />);
+    // A failure opens the card: its log says why.
     expect(await screen.findByText("Update failed — see log.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Updates/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     unmount();
 
     render(<OpsScreen />);
+    await openUpdates();
     expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     expect(screen.queryByText("Update failed — see log.")).toBeNull();
   });
@@ -990,6 +1085,7 @@ describe("OpsScreen", () => {
         : null,
     );
     render(<OpsScreen />);
+    await openUpdates();
     expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     expect(screen.queryByText("Update complete.")).toBeNull();
   });

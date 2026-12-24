@@ -45,19 +45,13 @@ function AddWatch() {
       ? undefined
       : (window.__jbrainAddWatch ?? window.__jbrainWatchTest);
   if (typeof open !== "function") return null;
-  const update = window.__jbrainUpdateWatch;
   // The button names the walk it starts: a row titled Add a watch with a button reading Open was
-  // missed, and an Update the watch beside it at the same weight took the tap meant for adding.
+  // missed. Updating an added watch is in Ops → Updates.
   return (
     <div className="devices-app">
       <div className="devices-row-main">
         <span className="devices-name">Pixel Watch</span>
         <p className="settings-meta">Put jerv on your watch and pair it, step by step.</p>
-        {typeof update === "function" && (
-          <button type="button" className="devices-watch-update" onClick={() => update()}>
-            Already added? Update the watch
-          </button>
-        )}
       </div>
       <button type="button" className="devices-app-get devices-watch-add" onClick={() => open()}>
         Add a watch
@@ -69,23 +63,14 @@ function AddWatch() {
 /** How long an update reads as downloading: a 30 MB file from away, with room to spare. */
 export const GETTING_MS = 60_000;
 
-/** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
- *  file to Android's installer (android Updater.kt); it also installs a newer one by itself once off
- *  the screen (android AutoUpdate.kt), as the watch does on its charger, unless Ops → Updates
- *  holds them (OpsScreen.tsx). */
+/** Where a phone without the app gets it. Inside the app this row is gone: its updates, and the
+ *  tap for one it didn't install by itself, are in Ops → Updates (owner 2026-12-24: "remove it
+ *  then from the other screen"). */
 function AppLink() {
   const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
-  // The file takes a while to come over before Android's installer shows (owner 2026-12-23:
-  // "like 10s until anything happens"), and nothing tells the page when it has.
-  const [getting, setGetting] = useState(false);
-  // The page never hears how it ended: a failed download or a cancelled installer leaves
-  // the app open on this, so after a while the tap is offered again.
+  const inApp = appVersion() !== null;
   useEffect(() => {
-    if (!getting) return;
-    const t = setTimeout(() => setGetting(false), GETTING_MS);
-    return () => clearTimeout(t);
-  }, [getting]);
-  useEffect(() => {
+    if (inApp) return;
     let live = true;
     api
       .ownerApp()
@@ -94,61 +79,33 @@ function AppLink() {
     return () => {
       live = false;
     };
-  }, []);
-  const mine = appVersion();
+  }, [inApp]);
+  if (inApp) return null;
   // Drawn before the answer, so that nothing below moves under a finger when it comes.
   const offer = app !== null && typeof app === "object" ? app : null;
-  const current = offer !== null && mine !== null && mine >= offer.version;
   return (
-    <>
-      <div className="devices-app">
-        <div className="devices-row-main">
-          <span className="devices-name">Android app</span>
-          <p className="settings-meta">
-            {app === "asking" && "Checking…"}
-            {app === "failed" && "The box didn't say. Open this page again."}
-            {app === null && "The box has none yet. Ops → Update makes one."}
-            {offer &&
-              (current
-                ? `Up to date · version ${mine}`
-                : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
-            {offer &&
-              !current &&
-              mine !== null &&
-              (getting
-                ? ". Downloading… the installer opens when it's done."
-                : ". It closes when it's done; open it again.")}
-          </p>
-        </div>
-        {offer && !current && (
-          <a
-            className="devices-app-get"
-            href={APP_URL}
-            download="jbrain.apk"
-            aria-label={
-              mine === null
-                ? "Get the Android app"
-                : getting
-                  ? "Downloading the update"
-                  : "Update this app"
-            }
-            aria-disabled={getting || undefined}
-            onClick={(e) => {
-              // A second tap would fetch the whole file again behind the first.
-              if (getting) e.preventDefault();
-              else if (mine !== null) setGetting(true);
-            }}
-          >
-            {mine === null ? "Get" : getting ? "Downloading…" : "Update"}
-          </a>
-        )}
+    <div className="devices-app">
+      <div className="devices-row-main">
+        <span className="devices-name">Android app</span>
+        <p className="settings-meta">
+          {app === "asking" && "Checking…"}
+          {app === "failed" && "The box didn't say. Open this page again."}
+          {app === null && "The box has none yet. Ops → Update makes one."}
+          {offer &&
+            `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`}
+        </p>
       </div>
       {offer && (
-        <p className="settings-meta">
-          Whether it and the watch update by themselves: Ops → Updates.
-        </p>
+        <a
+          className="devices-app-get"
+          href={APP_URL}
+          download="jbrain.apk"
+          aria-label="Get the Android app"
+        >
+          Get
+        </a>
       )}
-    </>
+    </div>
   );
 }
 
