@@ -74,9 +74,18 @@ def test_search_spreads_across_several_engines() -> None:
     # sources are enabled so one engine's 429 (suspended_time) can't blank a query.
     settings = _settings()
     engines = {e["name"]: e for e in settings.get("engines", [])}
-    for name in ("brave", "mojeek", "qwant", "startpage"):
+    for name in ("brave", "qwant", "wikipedia"):
         assert name in engines, f"{name} must be enabled to spread search load"
         assert engines[name].get("disabled") is not True, f"{name} must not be disabled"
+
+
+def test_engines_behind_a_bot_puzzle_stay_off() -> None:
+    # Upstream marks both inactive (a proof-of-work CAPTCHA for automated clients), so
+    # `disabled: false` never loaded them; turning them on would mean solving it.
+    engines = {e["name"]: e for e in _settings().get("engines", [])}
+    for name in ("mojeek", "startpage"):
+        assert engines[name].get("disabled") is True
+        assert engines[name].get("inactive") is not False
 
 
 def test_a_broken_engine_is_disabled_explicitly_not_merely_omitted() -> None:
@@ -183,3 +192,19 @@ def test_configured_engine_names_are_real_searxng_ids() -> None:
             f"{engine['name']!r} is not a known SearXNG engine id — a typo/unknown name "
             "fails to load and crash-loops searxng, killing all of jerv's web search"
         )
+
+
+def test_wikimedia_engines_have_a_contact_to_identify_with() -> None:
+    # Since 2026.12 SearXNG's wikipedia and wikidata engines refuse to load without a
+    # contact URL (Wikimedia's User-Agent policy); losing them loses the knowledge panel.
+    contact = (_settings().get("general") or {}).get("contact_url")
+    assert isinstance(contact, str) and contact.startswith("https://")
+    engines = {e["name"]: e for e in _settings().get("engines", [])}
+    assert engines["wikipedia"].get("disabled") is False
+
+
+def test_searxng_is_pinned_to_a_build_with_the_wikimedia_user_agent() -> None:
+    image = _spec()["services"]["searxng"]["image"]
+    tag = image.rsplit(":", 1)[-1].rstrip("}")
+    built = tuple(int(part) for part in tag.split("-")[0].split("."))
+    assert built >= (2026, 12, 23), f"{image} predates the identified Wikimedia engines"
