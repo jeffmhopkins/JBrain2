@@ -9,8 +9,9 @@ keep are one implementation. The frame is drawn when the tool is called and kept
 image, so the card shows the owner exactly what the TV will get.
 
 Each cast waits on an approval card in the chat unless the owner already answered one for that
-TV with "This chat" (`SqlSettingsStore.cast_granted`, per chat AND per TV, so a grant for one
-set never reaches another). `web`-classed like `panel_notify`: opt-in and jerv-only; the card is
+TV with "This chat", or switched that TV (or every TV) on in the chat's Settings
+(`SqlSettingsStore.cast_granted`, per chat AND per TV, so a grant for one set never reaches
+another). `web`-classed like `panel_notify`: opt-in and jerv-only; the card is
 the gate, not the policy, because what it guards is a screen in a room others share.
 
 A YouTube link (`youtube`) is cast differently: the TV's own YouTube app plays it, live streams
@@ -577,7 +578,8 @@ def build_cast_handlers(
     live_streams: LiveLister = list_channel_streams,
     live_search: LiveLister = search_live,
 ) -> dict[str, ToolHandler]:
-    """`granted` is the owner's "This chat" on an earlier card for that TV, read per call;
+    """`granted` is the owner's "This chat" on an earlier card for that TV, or the chat's
+    Settings switch for it, read per call;
     `meta` is the frame's top line ("Jerv · via jbrain · 13:05"); `proposals` stages the card;
     `fetch` reads a chat artifact (a track or video to play), `speak` says `say` aloud, and
     `youtube` titles a YouTube link's card, `cameras` names the cameras a live picture
@@ -764,9 +766,9 @@ def build_cast_handlers(
             )
         except (UndecodableImage, ImageTooLarge):
             return "Not cast: the frame couldn't be kept."
-        # Always on a card, whatever "This chat" allowed for the TV: that grant was given
-        # for pictures and words, and a live camera (an indoor one, say) is more than that,
-        # while the model naming it may have been steered by a page it read.
+        # Always on a card, whatever "This chat" or the chat's Settings allowed for the TV:
+        # that grant was given for pictures and words, and a live camera (an indoor one, say)
+        # is more than that, while the model naming it may have been steered by a page it read.
         mins = round(seconds / 60)
         label = f"Update what's on {tv_name}" if replace else f"Cast {found.name} live to {tv_name}"
         return await stage_card(

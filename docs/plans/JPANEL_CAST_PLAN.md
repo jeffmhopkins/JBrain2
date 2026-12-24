@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -97,6 +97,14 @@ TV, that it will wake and stay on. The card's foot is **Just once** or **This ch
 (`POST /api/cast/grant`) lets that chat cast to that one TV without a card for a week,
 per chat and per TV (`cast_tv_grants` in the settings store). Approving casts the kept frame,
 and a TV that turned busy since holds the card instead of reporting it cast.
+
+Then the owner asked for *"an option to allow it to cast to a given TV always or all TVs always
+without a card notification"* (2026-12-24). A Jerv chat's Settings tab has a **Cast to TVs** row
+(`agent/ChatTvs.tsx`) whose sheet holds an **All TVs** switch (sets added later included) and one
+switch per TV. They have no end, unlike a card's week, and live per chat in `cast_tv_always`
+(`GET /api/cast/chat/{chat}`, `PUT …/all`, `PUT …/tv/{tv}`); `cast_granted` reads them before the
+timed grants. A TV a card allowed shows there too, and switching a TV off takes that back. A
+camera's live picture still goes on a card whatever the switches say.
 
 Then the owner asked for *"a TV cast status and ability to take it down"* and *"a way to just
 update it"* (2026-12-20). `cast_to_tv` v4 takes an `action`. `status` lists the TVs and the box's

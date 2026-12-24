@@ -1,8 +1,8 @@
 // The left-swipe panel of a chat, tabbed (owner 2026-12-21; mock docs/mocks/chat-panel-tabs/):
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
 // rail and the composer (name, read scope, public link, reasoning, past-chat search,
-// archive, delete) as one line per setting whose sheet holds its choices (owner's pick A of
-// docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
+// cameras, the TVs jerv casts to without asking, archive, delete) as one line per setting
+// whose sheet holds its choices (owner's pick A of docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
 // chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
 // (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls
 // the Chats rail makes, so the two never disagree.
@@ -15,6 +15,7 @@ import { Settle } from "../components/Settle";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { ChatTvsSection } from "./ChatTvs";
 import { ConversationModel } from "./ConversationModel";
 import { FutureTasksSection } from "./FutureTasks";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
@@ -321,6 +322,9 @@ function ChatSettings({
         )}
         {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
           <ChatCamerasSection chatId={chat.id} />
+        )}
+        {chat.agent === "jerv" && !chat.parent_session_id && !archived && (
+          <ChatTvsSection chatId={chat.id} />
         )}
         {agent.readsKb && (
           <SettingRow

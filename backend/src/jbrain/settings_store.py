@@ -425,6 +425,11 @@ JCONTROL_CHAT_GRANT_S = 7 * 24 * 3600
 # one TV in that chat without asking again (owner, 2026-12-20). Per TV, so a grant for the
 # parents' TV never reaches the twins'.
 CAST_GRANTS_KEY = "cast_tv_grants"
+# {chat id: {"all": bool, "tvs": [TV id]}}, from a chat's Settings tab: Jerv may always cast
+# to these TVs in that chat, or to every TV with "all" (owner, 2026-12-24: "allow it to cast
+# to a given TV always or all TVs always without a card"). No expiry: the owner set it where
+# they can see it, unlike a card's "This chat", and takes it back there.
+CAST_ALWAYS_KEY = "cast_tv_always"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1353,13 +1358,69 @@ class SqlSettingsStore:
         await self.upsert(ctx, JCONTROL_GRANTS_KEY, kept)
 
     async def cast_granted(self, ctx: SessionContext, chat_id: str | None, tv_id: str) -> bool:
-        """Whether the owner let Jerv cast to `tv_id` in this chat without a card."""
+        """Whether the owner let Jerv cast to `tv_id` in this chat without a card: always,
+        from the chat's Settings, or for a while, from a card or a task run."""
         if not chat_id:
             return False
+        every, tvs = await self.cast_always(ctx, chat_id)
+        if every or tv_id in tvs:
+            return True
+        return tv_id in await self.cast_windows(ctx, chat_id)
+
+    async def cast_always(self, ctx: SessionContext, chat_id: str) -> tuple[bool, list[str]]:
+        """This chat's Settings: (every TV, the TVs switched on one by one). The list is kept
+        while "all" is on, so turning "all" off goes back to the owner's earlier picks."""
+        raw = await self.get(ctx, CAST_ALWAYS_KEY, {})
+        chat = raw.get(chat_id) if isinstance(raw, dict) else None
+        if not isinstance(chat, dict):
+            return False, []
+        tvs = chat.get("tvs")
+        picked = [t for t in tvs if isinstance(t, str) and t] if isinstance(tvs, list) else []
+        return chat.get("all") is True, picked
+
+    async def set_cast_always(
+        self, ctx: SessionContext, chat_id: str, *, every: bool, tvs: Sequence[str]
+    ) -> None:
+        raw = await self.get(ctx, CAST_ALWAYS_KEY, {})
+        kept = dict(raw) if isinstance(raw, dict) else {}
+        picked = list(dict.fromkeys(tvs))
+        if every or picked:
+            kept[chat_id] = {"all": every, "tvs": picked}
+        else:
+            # Nothing on is the default, so the map holds only chats that skip the card.
+            kept.pop(chat_id, None)
+        await self.upsert(ctx, CAST_ALWAYS_KEY, kept)
+
+    async def cast_windows(self, ctx: SessionContext, chat_id: str) -> dict[str, float]:
+        """This chat's live timed grants (a card's "This chat", a task run): TV id → expiry."""
         grants = await self.get(ctx, CAST_GRANTS_KEY, {})
         chat = grants.get(chat_id) if isinstance(grants, dict) else None
-        until = chat.get(tv_id) if isinstance(chat, dict) else None
-        return isinstance(until, int | float) and _is_time(until) and until > time.time()
+        now = time.time()
+        return {
+            str(t): float(v)
+            for t, v in (chat.items() if isinstance(chat, dict) else [])
+            if _is_time(v) and v > now
+        }
+
+    async def revoke_casts(
+        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str] | None = None
+    ) -> None:
+        """Take back this chat's timed grants, for `tv_ids` or (None) every TV: a TV switched
+        off in a chat's Settings asks again, whatever a card allowed before."""
+        grants = await self.get(ctx, CAST_GRANTS_KEY, {})
+        if not isinstance(grants, dict) or not isinstance(grants.get(chat_id), dict):
+            return
+        kept = dict(grants)
+        left = (
+            {}
+            if tv_ids is None
+            else {t: v for t, v in kept[chat_id].items() if t not in set(tv_ids)}
+        )
+        if left:
+            kept[chat_id] = left
+        else:
+            kept.pop(chat_id)
+        await self.upsert(ctx, CAST_GRANTS_KEY, kept)
 
     async def grant_cast(
         self, ctx: SessionContext, chat_id: str, tv_id: str, seconds: int | None = None

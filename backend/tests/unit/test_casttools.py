@@ -464,6 +464,12 @@ class FakeStore:
     async def cast_granted(self, ctx: Any, chat_id: str | None, tv_id: str) -> bool:
         return await SqlSettingsStore.cast_granted(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
 
+    async def cast_always(self, ctx: Any, chat_id: str) -> Any:
+        return await SqlSettingsStore.cast_always(self, ctx, chat_id)  # type: ignore[arg-type]
+
+    async def cast_windows(self, ctx: Any, chat_id: str) -> Any:
+        return await SqlSettingsStore.cast_windows(self, ctx, chat_id)  # type: ignore[arg-type]
+
     async def grant_cast(self, ctx: Any, chat_id: str, tv_id: str) -> None:
         await SqlSettingsStore.grant_cast(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
 

@@ -7,7 +7,9 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
   `GET /cast/now` (what each TV is showing, for the floating cast button), `GET /cast/{id}`,
   `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given), and
   `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
-  cast card's "This chat", agent/casttools.py).
+  cast card's "This chat", agent/casttools.py), and `GET /cast/chat/{chat}` with
+  `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}` (a chat's Settings: the TVs
+  Jerv casts to there without a card, always).
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on):
   `POST /debug/cast/send` and `GET /debug/cast/sent`, so a session holding the token can cast
   a real notice and read how each TV took it without a terminal (CLAUDE.md #10).
@@ -240,6 +242,109 @@ async def owner_grant(body: GrantIn, request: Request, principal: OwnerDep) -> N
     if proposal.status != "staged":
         raise HTTPException(409, detail={"reason": "settled"})
     await request.app.state.settings_store.grant_cast(ctx, proposal.session_id, tvs.pop())
+
+
+class ChatTvOut(BaseModel):
+    id: str
+    name: str
+    #: Jerv casts to it in this chat without a card: always, or until `until`.
+    on: bool
+    #: Switched on in this chat's Settings, with no end.
+    always: bool
+    #: A card's "This chat" or a task run's window (epoch seconds); null with none.
+    until: float | None
+
+
+class ChatTvsOut(BaseModel):
+    #: Every TV, those added later included.
+    all: bool
+    tvs: list[ChatTvOut]
+    #: False when the sidecar couldn't be read: `tvs` is then only those already switched on.
+    reachable: bool
+
+
+class ChatSwitchIn(BaseModel):
+    on: bool
+
+
+def _chat(raw: str) -> str:
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        raise HTTPException(404, detail={"reason": "no_such_chat"}) from None
+
+
+async def _house_tvs(request: Request) -> list[dict[str, Any]] | None:
+    try:
+        listed = (await service(request).tvs()).get("tvs")
+    except HTTPException:
+        return None  # no sidecar, or it is down: the switches already on still show
+    return [t for t in listed if isinstance(t, dict) and t.get("id")] if listed else []
+
+
+@router.get("/chat/{chat_id}")
+async def chat_tvs(chat_id: str, request: Request, principal: OwnerDep) -> ChatTvsOut:
+    """A chat's Settings tab: which TVs Jerv may cast to here without a card."""
+    chat = _chat(chat_id)
+    ctx = ctx_for(principal)
+    store = request.app.state.settings_store
+    every, picked = await store.cast_always(ctx, chat)
+    windows = await store.cast_windows(ctx, chat)
+    house = await _house_tvs(request)
+    names = {str(t["id"]): str(t.get("name") or t["id"]) for t in house or []}
+    # A TV the box can't see now but that is switched on here still shows, so it can be
+    # switched off.
+    for tv_id in [*picked, *windows]:
+        names.setdefault(tv_id, tv_id)
+    tvs = [
+        ChatTvOut(
+            id=tv_id,
+            name=name,
+            on=every or tv_id in picked or tv_id in windows,
+            always=every or tv_id in picked,
+            until=windows.get(tv_id),
+        )
+        for tv_id, name in names.items()
+    ]
+    return ChatTvsOut(all=every, tvs=tvs, reachable=house is not None)
+
+
+@router.put("/chat/{chat_id}/all", status_code=204)
+async def switch_chat_all(
+    chat_id: str, body: ChatSwitchIn, request: Request, principal: OwnerDep
+) -> None:
+    """Every TV, always, in this chat. Off goes back to the TVs picked one by one, and takes
+    back what cards allowed here, so off means each other TV asks again."""
+    chat = _chat(chat_id)
+    ctx = ctx_for(principal)
+    store = request.app.state.settings_store
+    _every, picked = await store.cast_always(ctx, chat)
+    await store.set_cast_always(ctx, chat, every=body.on, tvs=picked)
+    if not body.on:
+        await store.revoke_casts(ctx, chat, None)
+
+
+@router.put("/chat/{chat_id}/tv/{tv_id}", status_code=204)
+async def switch_chat_tv(
+    chat_id: str, tv_id: str, body: ChatSwitchIn, request: Request, principal: OwnerDep
+) -> None:
+    """One TV, always, in this chat. Off also takes back a card's "This chat" for it."""
+    chat = _chat(chat_id)
+    ctx = ctx_for(principal)
+    store = request.app.state.settings_store
+    every, picked = await store.cast_always(ctx, chat)
+    if body.on:
+        # Only a TV the box can see: an id the phone made up would be a grant to nothing,
+        # or to a set added later under that id.
+        house = await _house_tvs(request)
+        if house is None:
+            raise HTTPException(503, detail={"reason": "tvs_unreachable"})
+        if tv_id not in {str(t["id"]) for t in house}:
+            raise HTTPException(404, detail={"reason": "no_such_tv"})
+        await store.set_cast_always(ctx, chat, every=every, tvs=[*picked, tv_id])
+        return
+    await store.set_cast_always(ctx, chat, every=every, tvs=[t for t in picked if t != tv_id])
+    await store.revoke_casts(ctx, chat, [tv_id])
 
 
 @router.get("/{notice_id}")
