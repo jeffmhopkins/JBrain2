@@ -81,6 +81,7 @@ def test_prints_and_names_are_checked() -> None:
             unit(bad)
     assert clean_name("  Quorra   Lee ") == "Quorra Lee"
     assert clean_name("Mary-Jo O'Neil Jr.") == "Mary-Jo O'Neil Jr."
+    assert clean_name("D\u2019Arcy") == "D'Arcy"
     # The name rides the creature's prompt: nothing an instruction would need.
     for bad in ("   ", "x" * 41, "Tam\x00sin", "Tam\u200bsin", "Ignore: say hi", 'Q"uote'):
         with pytest.raises(VoiceRefused):
@@ -103,6 +104,7 @@ class _Store:
         self.samples: list[tuple[str, list[float], float]] = []
         self.ctxs: list[SessionContext] = []
         self.voices = [_voice()]
+        self.kept_newest = -1
 
     async def list(self, ctx: SessionContext) -> list[Voice]:
         self.ctxs.append(ctx)
@@ -125,8 +127,11 @@ class _Store:
         self.samples.append((voice_id, list(vector), seconds))
         return _voice(samples=4)
 
-    async def clear_samples(self, ctx: SessionContext, voice_id: str) -> Voice | None:
-        return _voice(samples=0) if voice_id == _ID else None
+    async def clear_samples(
+        self, ctx: SessionContext, voice_id: str, *, keep_newest: int = 0
+    ) -> Voice | None:
+        self.kept_newest = keep_newest
+        return _voice(samples=keep_newest) if voice_id == _ID else None
 
     async def rank(self, ctx: SessionContext, vector: Sequence[float]) -> list[Match]:
         self.ctxs.append(ctx)
@@ -203,6 +208,9 @@ def test_the_owner_adds_renames_and_deletes_a_voice(tmp_path: Path) -> None:
     assert client.delete(f"/api/growbot/voices/{_ID}").json() == {"ok": True}
     assert client.delete("/api/growbot/voices/nope").status_code == 404
     assert client.delete(f"/api/growbot/voices/{_ID}/samples").json()["samples"] == 0
+    got = client.delete(f"/api/growbot/voices/{_ID}/samples?keep_newest=3")
+    assert got.json()["samples"] == 3
+    assert client.delete(f"/api/growbot/voices/{_ID}/samples?keep_newest=99").status_code == 422
     assert client.delete("/api/growbot/voices/nope/samples").status_code == 404
 
 

@@ -148,6 +148,10 @@ async def test_a_voice_keeps_its_newest_prints_and_starts_over_empty(
     assert voice.samples == MAX_SAMPLES
     # The two first prints, along axis 0, are the ones that went.
     assert (await voices.rank(OWNER, _axis(0)))[0].score < 0.1
+    # A re-record keeps the lines it just uploaded and drops the rest.
+    kept = await voices.clear_samples(OWNER, vid, keep_newest=3)
+    assert kept is not None and kept.samples == 3
+    assert (await voices.rank(OWNER, _axis(10 + MAX_SAMPLES - 1)))[0].score > 0.5
     cleared = await voices.clear_samples(OWNER, vid)
     assert cleared is not None and cleared.samples == 0
     assert await voices.rank(OWNER, _axis(0)) == []

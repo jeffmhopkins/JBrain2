@@ -1,11 +1,13 @@
 // GrowBot — the desk robot's screen (DESIGN.md "GrowBot — the desk robot's screen"; binding
 // mock docs/mocks/growbot-personas/b-three-tabs.html, the owner's pick "B, three tabs"). One
 // body, several personas: a persona is a creature's soul, and it lives on a phone alone or
-// wears the body. Three tabs, one per job — Personas, Body, Phones — and a page per persona.
+// wears the body. A tab per job — Personas, Body, Phones, and Voices (the household's voices,
+// docs/mocks/voice-id/a-record-sheet.html) — and a page per persona.
 // Every move says what happened: a move is a violet banner until OK, an outcome a toast.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  ApiError,
   type GrowbotFlashJob,
   type GrowbotFlashRequest,
   type GrowbotOverview,
@@ -13,6 +15,7 @@ import {
   type GrowbotRobot,
   type GrowbotStatus,
   type GrowbotTicketFor,
+  type GrowbotVoice,
   api,
 } from "../api/client";
 import { GrowbotAddSheet } from "../components/GrowbotAddSheet";
@@ -34,6 +37,7 @@ import {
 } from "../components/GrowbotPersonaSheets";
 import { GrowbotPhoneSheet } from "../components/GrowbotPhoneSheet";
 import { GrowbotUpstreamCard } from "../components/GrowbotUpstreamCard";
+import { GrowbotVoices, type VoiceSheet } from "../components/GrowbotVoices";
 import { Sheet } from "../components/Sheet";
 import { useArm } from "../components/growbotArm";
 import {
@@ -66,7 +70,7 @@ const JOB_POLL_MS = 1_000;
 // catches the hand-over on a screen that never went to the background.
 const AFTER_LAUNCH_MS = 8_000;
 
-type Tab = "personas" | "body" | "phones";
+type Tab = "personas" | "body" | "phones" | "voices";
 
 type SheetState =
   | { kind: "add"; target: string }
@@ -109,6 +113,9 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
   const [toast, setToast] = useState<Toast | null>(null);
   const [banner, setBanner] = useState<{ text: string; k: number } | null>(null);
   const [tab, setTab] = useState<Tab>("personas");
+  const [voices, setVoices] = useState<GrowbotVoice[] | null>(null);
+  const [voicesError, setVoicesError] = useState("");
+  const [voiceSheet, setVoiceSheet] = useState<VoiceSheet>(null);
   const [page, setPage] = useState<string | null>(null);
   const [rekeyError, setRekeyError] = useState("");
   const [rekeyLogOpen, setRekeyLogOpen] = useState(false);
@@ -184,6 +191,27 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
     [tell],
   );
 
+  // Read with the status so the tab's count is right before it is opened; a box before voice
+  // ID answers 404, and one without the speech service says why.
+  const voicesAsked = useRef(0);
+  const loadVoices = useCallback(async () => {
+    // A poll that left before a save must not land after the save's own reload.
+    const n = ++voicesAsked.current;
+    try {
+      const v = await api.growbotVoices();
+      if (!mounted.current || n !== voicesAsked.current) return;
+      setVoices(v);
+      setVoicesError("");
+    } catch (e) {
+      if (!mounted.current || n !== voicesAsked.current) return;
+      setVoicesError(
+        e instanceof ApiError && e.status === 404
+          ? "This box can't learn voices yet — run Ops → Update."
+          : message(e),
+      );
+    }
+  }, []);
+
   const loadStatus = useCallback(
     async (quiet = false) => {
       const at = ++asked.current;
@@ -194,6 +222,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
           api
             .growbotPersonas()
             .catch(() => null),
+          loadVoices(),
         ]);
         if (!mounted.current) return;
         robotsRef.current = s.robots;
@@ -204,7 +233,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
         if (mounted.current) setError(message(e));
       }
     },
-    [take],
+    [take, loadVoices],
   );
 
   const loadJob = useCallback(async () => {
@@ -919,6 +948,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
               },
               { id: "body", label: "Body" },
               { id: "phones", label: "Phones" },
+              { id: "voices", label: "Voices", ...(voices ? { count: voices.length } : {}) },
             ]}
           />
           <main
@@ -937,7 +967,28 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
             {status !== null && tab === "personas" && personasTab()}
             {tab === "body" && bodyTab()}
             {status !== null && tab === "phones" && phonesTab()}
+            {tab === "voices" && (
+              <GrowbotVoices
+                voices={voices}
+                error={voicesError}
+                sheet={voiceSheet}
+                onSheet={setVoiceSheet}
+                reload={loadVoices}
+                say={say}
+              />
+            )}
           </main>
+          {tab === "voices" && !voicesError && voices !== null && (
+            <div className="gb-foot">
+              <button
+                type="button"
+                className="gb-btn primary"
+                onClick={() => setVoiceSheet({ kind: "record", mode: "add" })}
+              >
+                Add a person
+              </button>
+            </div>
+          )}
           {tab === "personas" && overview && (
             <div className="gb-foot">
               <button
@@ -1133,7 +1184,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
 
       {toast && (
         // Over an open sheet the toast moves to the top, so it never covers the sheet's buttons.
-        <output key={toast.k} className={`gb-toast${sheet ? " top" : ""}`}>
+        <output key={toast.k} className={`gb-toast${sheet || voiceSheet ? " top" : ""}`}>
           {toast.href ? (
             <a href={toast.href} target="_blank" rel="noreferrer" onClick={toast.onTap}>
               {toast.text}

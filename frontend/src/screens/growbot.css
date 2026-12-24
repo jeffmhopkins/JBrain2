@@ -1929,3 +1929,225 @@ a.gb-btn {
   color: var(--text-2);
   font-size: var(--fs-secondary);
 }
+
+/* ===== Voices: the household's voices (GrowbotVoices.tsx, GrowbotVoiceRecord.tsx; binding
+   mock docs/mocks/voice-id/a-record-sheet.html) ===== */
+
+/* Four tabs outgrow a phone at 100% text: each is sized by its words, as a persona's are. */
+.gb-tabs:not(.inner) .seg {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+}
+/* A voice's row is a button; inside the list it keeps the list's square seams. */
+.gb-list > button.gb-li {
+  border-radius: 0;
+}
+.gb-vo-sub {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* How well a voice is known: five pips, two samples each, amber until it is known well. */
+.gb-vo-pips {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.gb-vo-pips i {
+  width: 10px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.gb-vo-pips i.on {
+  background: var(--green);
+  border-color: transparent;
+}
+.gb-vo-pips.low i.on {
+  background: var(--amber);
+}
+.gb-vo-av {
+  position: relative;
+}
+.gb-vo-av::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--green);
+  border: 2px solid var(--surface);
+}
+.gb-vo-av.low::after {
+  background: var(--amber);
+}
+.gb-vo-well {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.gb-vo-keep {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.gb-vo-keep svg {
+  flex: none;
+  margin-top: 1px;
+}
+.sheet .gb-vo-keep {
+  margin: 4px 0 0;
+}
+.gb-vo-lab {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  margin: 0 0 8px;
+}
+
+/* A line to read: its number, a tick once caught; steel while it is the one to read. */
+.gb-vo-line {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 12px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+  background: var(--bg);
+}
+.gb-vo-line.cur {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.gb-vo-line.done {
+  background: transparent;
+}
+.gb-vo-n {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.gb-vo-line.cur .gb-vo-n {
+  background: var(--steel);
+  color: var(--bg);
+}
+.gb-vo-line.done .gb-vo-n {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.gb-vo-line.done .gb-vo-n svg {
+  stroke-width: 2.4;
+}
+.gb-vo-tx {
+  flex: 1;
+  min-width: 0;
+}
+.gb-vo-s,
+.gb-vo-m {
+  display: block;
+}
+.gb-vo-s {
+  font-size: var(--fs-body);
+  line-height: 1.4;
+}
+.gb-vo-line.done .gb-vo-s {
+  color: var(--text-2);
+}
+.gb-vo-m {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-top: 4px;
+}
+.gb-vo-m.bad {
+  color: var(--danger-text);
+}
+.gb-vo-again {
+  margin-left: auto;
+  min-height: 44px;
+}
+
+/* The mic and its live level meter: bars that follow the voice, steel while it hears speech. */
+.gb-vo-rec {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+}
+.gb-vo-rec .gb-tx {
+  gap: 4px;
+}
+.gb-vo-mic {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--accent-tint);
+  display: grid;
+  place-items: center;
+  color: var(--steel-text);
+  cursor: pointer;
+}
+.gb-vo-mic.on {
+  background: var(--rose);
+  border-color: var(--rose);
+  color: var(--bg);
+  animation: gb-vo-pulse 1.2s ease-in-out infinite;
+}
+.gb-vo-mic:disabled {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+  animation: none;
+  cursor: default;
+}
+@keyframes gb-vo-pulse {
+  50% {
+    box-shadow: 0 0 0 8px var(--rose-tint);
+  }
+}
+.gb-vo-meter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
+}
+.gb-vo-meter i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  transition: height 70ms linear;
+}
+.gb-vo-meter.live i {
+  background: var(--steel);
+}
+.gb-vo-meter.quiet i {
+  background: var(--text-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-vo-mic.on {
+    animation: none;
+  }
+  .gb-vo-meter i {
+    transition: none;
+  }
+}
