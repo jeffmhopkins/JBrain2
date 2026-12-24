@@ -153,7 +153,7 @@ async def test_with_no_cameras_both_tools_say_where_to_add_one(
     rig = Rig(monkeypatch, names=())
     assert await rig.look({}, _ctx()) == NO_CAMERAS
     assert await rig.move({"action": "where"}, _ctx()) == NO_CAMERAS
-    assert "Settings" in NO_CAMERAS
+    assert "Device settings → Cameras" in NO_CAMERAS
 
 
 async def test_one_camera_is_used_unnamed_and_several_are_listed(

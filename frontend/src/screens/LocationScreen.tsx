@@ -4,7 +4,7 @@
 // slider across the day's place band that moves a dot along the trail, and the day's stops
 // and trips. Week and Month swap the trail for the heat map and where the time went.
 //
-// The phone is the JBrain Android app. It pairs in Settings -> Devices, so this screen no
+// The phone is the JBrain Android app. It pairs in Device settings -> Phones & watch, so this screen no
 // longer mints pairing codes; older trackers fold into one row of the sharing sheet.
 // Owner-eyes only, and the location domain stays on --steel.
 

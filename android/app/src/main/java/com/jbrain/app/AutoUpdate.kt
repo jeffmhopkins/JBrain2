@@ -20,7 +20,7 @@ import org.json.JSONObject
  * screen, ask the box; a newer build goes to Android's installer marked as needing no one's say,
  * which Android allows an app updating itself (UPDATE_PACKAGES_WITHOUT_USER_ACTION). Never while
  * the app is on screen: the install ends the process. Where Android still wants a tap, the build is
- * let go and that version is left to Settings → Devices's Update. The box's Hold app updates stops
+ * let go and that version is left to Ops → Updates. The box's Hold app updates stops
  * it all. Pure but for [check], [soon] and [Answer], so it is JVM-unit-tested. */
 object AutoUpdate {
     const val OFFERED = "/api/owner-devices/app"
@@ -212,7 +212,7 @@ object AutoUpdate {
                 prefs.edit { putLong(FAILED, System.currentTimeMillis()) }
             }
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                // Nobody is there to answer it: the owner's Update in Settings → Devices asks instead.
+                // Nobody is there to answer it: the owner's install in Ops → Updates asks instead.
                 prefs.edit { putInt(ASKED, version) }
                 val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                 runCatching { context.packageManager.packageInstaller.abandonSession(session) }

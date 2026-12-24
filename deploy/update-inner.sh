@@ -599,8 +599,8 @@ sed -i -E '/^WHISPER_(URL|ENABLED|MODEL|GPU|IMAGE)=/d' .env
 # never reached the images, and nothing short of a host shell could change that — which
 # the owner does not have (CLAUDE.md #10). So the update itself rebuilds on fresh bases
 # once a week, not every run: a full re-pull is slow, and a registry outage should cost
-# one skipped refresh, not a deploy. The off switch is the owner's PWA setting (Settings →
-# Updates), read through the api image.
+# one skipped refresh, not a deploy. The off switch is the owner's PWA setting (Server
+# settings → Updates → Weekly security refresh), read through the api image.
 #
 # Only OUR images are rebuilt; image-only services (db, cloudflared, the embedder, …) are
 # not pulled here — a floating tag moving under them has no smoke test and no rollback, so
@@ -907,7 +907,7 @@ echo "[update] building images (rev $JBRAIN_GIT_DESCRIBE)"
 if [ "$BASE_REFRESH" = no ]; then
   :
 elif [ "$BASE_REFRESH" = off ]; then
-  echo "[update] base-image refresh is OFF (Settings → Updates) — building on the cached bases"
+  echo "[update] base-image refresh is OFF (Server settings → Updates) — building on the cached bases"
 else
   echo "[update] base-image refresh due (every ${BASE_REFRESH_DAYS}d) — rebuilding on fresh bases"
   _now="$(date +%s)"

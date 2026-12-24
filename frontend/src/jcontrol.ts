@@ -1,5 +1,5 @@
-// Settings → Connections → JControl: the shapes the api passes on from the jcontrol
-// sidecar (deploy/jcontrol/server.py), and how each is said on the card.
+// JControl (Server settings → Connections, Device settings → PCs): the shapes the api passes
+// on from the jcontrol sidecar (deploy/jcontrol/server.py), and how each is said there.
 
 export type Pairing = "paired" | "waiting" | "declined" | "failed" | "unknown";
 

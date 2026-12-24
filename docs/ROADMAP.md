@@ -281,13 +281,13 @@ The location + family + intake slices shipped; build records are under
 - **JControl** — In progress, J1 and J2 built (`plans/JCONTROL_PLAN.md`) — Jerv uses the owner's
   PCs through JControl's network agent, run by a host-networked `jcontrol` sidecar that follows
   JControl's newest release: monitors, windows and screenshots, and with Read and write on,
-  clicks, typing and keys, on request only, set up in Settings → Connections → JControl. A
+  clicks, typing and keys, on request only, paired in Device settings → PCs. A
   desktop sub-agent (J3) is next; J0, the headless release in JControl, is the box's last
   missing piece.
 
 - **LAN cameras** — In progress, W1 built against a fake camera (`plans/LAN_CAMERAS_PLAN.md`) —
   jerv looks through and turns the house's Wyze Cam Pan v3 cameras flashed with Thingino, which
-  talk only to the house network: `camera_look` and `camera_move`, set up in Settings → Devices →
+  talk only to the house network: `camera_look` and `camera_move`, set up in Device settings →
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
@@ -720,7 +720,7 @@ between its runs, and use shared pads for 30 minutes from each run's start. Mock
 `docs/archive/MEDIA_CACHE_PLAN.md`) — sha ETags with 304s on the blob routes, small versions made on
 the box for every picture a chat or list shows with the full file only on open, a 2 GB per-device
 cache in the PWA's service worker (which covers the Android app) that clears the least recently
-opened first and keeps small versions last, Settings → Devices → *This device* to see it, change the
+opened first and keeps small versions last, Device settings → This phone → *Storage* to see it, change the
 limit and clear it, and long chats that open at once from a saved copy.
 
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —

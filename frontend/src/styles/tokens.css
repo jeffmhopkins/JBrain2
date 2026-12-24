@@ -94,7 +94,7 @@
 
   /* Type scale */
   /* Type scale = DESIGN.md px values × the user's font-scale setting
-     (Settings → Text size, default 0.75). fontScale.ts sets --font-scale. */
+     (Device settings → This phone → Text size, default 0.75). fontScale.ts sets --font-scale. */
   --font-scale: 0.75;
   --fs-micro: calc(12px * var(--font-scale));
   /* Graph node labels float free on a busy canvas, so they keep a 12px floor

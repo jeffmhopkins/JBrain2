@@ -19,7 +19,7 @@ WARNING_HEADER = "X-Debug-Token-Warning"
 # owner may be asleep for a third of it.
 WARN_WITHIN = timedelta(hours=24)
 
-_RENEW = "ask the owner to mint a new one in Settings → Debug access (Claude)"
+_RENEW = "ask the owner to mint a new one in Server settings → Access → Debug access"
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,6 @@
 # Browser fast loop — a generic browse that a local model finishes in seconds
 
-> **Status:** In progress · **Last verified:** 2026-10-05 · **Waves:** L0✅ L1🟡(built; on-box benchmark pending) L2◻️ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** L0✅ L1🟡(built; on-box benchmark pending) L2◻️ L3◻️
 
 The B1 `browse` sub-agent (`BROWSER_AGENT_PLAN.md`) works and is fenced, but on Flash-Next a
 simple fact behind a location picker still takes about two minutes, and jerv has called it
@@ -141,7 +141,7 @@ Per phase on a 3-step task: navigation ~15–23 s, `finish` decision ~9–20 s, 
 - **jerv:** a second browse of the same registrable domain in a turn is refused once one came
   back (`ToolContext.browsed`; the start site only, and never after an `error`); the prompt (`agent-jerv-v58`) says search for the place's or
   item's own page first, then `web_fetch` it.
-- **Fallback:** Settings → Browser agent → Fast / Classic (`browse_loop`, read per run), and the
+- **Fallback:** Server settings → Assistant → Browser agent → Fast / Classic (`browse_loop`, read per run), and the
   debug route's `loop`.
 - **Next:** run `scripts/browse-bench.sh L1` on the box against the targets above; flip to ✅ or
   tune (settle time, view cap) from the per-phase numbers.

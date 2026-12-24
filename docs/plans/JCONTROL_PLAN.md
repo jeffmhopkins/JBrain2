@@ -1,6 +1,6 @@
 # JControl: Jerv on the owner's PCs
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** J0🟡 J1✅ J2✅ J3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** J0🟡 J1✅ J2✅ J3◻️
 
 JControl (the owner's separate project, `jeffmhopkins/JControl`) shares one mouse, keyboard
 and clipboard across his Windows and Ubuntu PCs, and has a built-in MCP server through which
@@ -65,7 +65,7 @@ JControl release carries `jcontrol-headless-<version>-x86_64-linux` and its `.sh
 - Pairing is the owner's alone: Jerv's tool has `status`, `find` and `look` only, so text it
   reads (a web page, a window title) can't steer it into pairing the box with a PC an
   attacker advertises on the LAN (the PR's security review).
-- Pairing in **Settings → Connections → JControl** (the owner asked, 2026-12-08): Find,
+- Pairing in **Device settings → PCs**, Jerv's access in **Server settings → Connections → JControl** (the owner asked, 2026-12-08; split 2026-12-24): Find,
   Pair, Forget and a release check, through owner-only `/api/jcontrol` routes that pass to
   the sidecar and never look at a screen. A debug token reads the state but cannot pair.
   An On/Off switch for Jerv's access (the owner: "keep it paired but disable tool access"):

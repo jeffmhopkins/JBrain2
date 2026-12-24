@@ -25,7 +25,7 @@ PWA (owner) ──mint──▶ capability token  ──hand off──▶  assis
                                               https://<your-host>/api/debug/*
 ```
 
-1. In **Settings → Access → Debug access for Claude** the owner mints a token: a name
+1. In **Server settings → Access → Debug access for Claude** the owner mints a token: a name
    (left blank, it is named for when it was made, *Claude · Dec 22, 9:31 PM*) and a
    lifetime (1h / 24h / 7d / 30d). The server returns a single self-contained
    **payload** — `base64url(JSON{ v, u: server-url, k: key })`, the same idea as the
@@ -394,7 +394,7 @@ Two gates protect the surface, both fail-closed:
 | `GET /external-calls` | **Every call the box made to an outside service** (scope `external_calls.read`; `jbrain.external_calls`, migration 0381): Tavily, Brave, the weather and geocoding APIs, Gmail, GitHub, the public-records lookups and any new integration, since the record hooks httpx itself. Query `hours` (1–1488, default 24), `service` (e.g. `tavily`), `limit` (newest rows, ≤500). Returns `by_service` (calls, failed, `outcomes` by status or error class, avg/max ms, last call), `by_day` (UTC) and `recent`. Kept 62 days by the worker. A row keeps the service, host, method, the path's shape (only its leading lowercase words, as deep as that service's fixed routes go, so no name, id, place or number), status, duration and an error's class, never a query string, header, body or error message; hosts inside the box or home network are skipped, and so is a page fetched for the owner (the pinned direct-fetch transport, or the Coder fetcher's egress proxy), even on GitHub: that is reading, not API use. `debug-connect.sh external-calls [--hours N] [--service S]`. |
 | `GET /logs/{service}` | Tail a container's logs, proxied to the supervisor (the single owner of docker access), mirroring the owner ops surface. In `api`, `client.stream_frames` is how smoothly the owner's phone drew each streamed reply: turns in the chat, median, 95th-percentile and worst frame, and the count past 50 ms. Secret URL parameters (the calendar feed's `token`) read `[hidden]`, in every service's log. |
 | `GET /phone-logs?device=&event=&since=&limit=500` | **The Android app's own trail** (`jbrain/phone_trail.py`): what its listening service, sign-in, notification stream and location uploads did, one line each (`event`, the phone's `at`, a few scalar `fields`), as the phones last sent them with `POST /api/app/logs`. The phone keeps every line in a file until the box has it and sends it whenever the box next answers it, so a stretch away from home shows up once the phone gets through again. `event` matches a prefix (`notify.`, `stream.`, `session.`, `location.`, `app.`); `phones` lists each phone that sent any, with `lost`, the lines its own cap dropped before the box heard them. Links and long tokens read `<link>` and `<token>`, scrubbed on the phone and again on the box. Held in memory, so a box update starts it empty. |
-| `POST /notify-test?channel=replies` | **One test notification to the owner's phones**, down the same stream real ones take, live only (never stored, so it can't crowd real ones out of a phone's catch-up). Returns `{channel, listening}`: `listening` is how many notification streams were open to take it, so `0` means no phone is connected right now. Any channel but `alarms`. The owner's twin is Settings → Devices → "Send a test notification". Pair it with `GET /phone-logs?event=notify.`. |
+| `POST /notify-test?channel=replies` | **One test notification to the owner's phones**, down the same stream real ones take, live only (never stored, so it can't crowd real ones out of a phone's catch-up). Returns `{channel, listening}`: `listening` is how many notification streams were open to take it, so `0` means no phone is connected right now. Any channel but `alarms`. The owner's twin is Device settings → This phone → Notifications → "Send a test notification". Pair it with `GET /phone-logs?event=notify.`. |
 | `GET /llm/gateway-logs` | **Engine-aware**: Gufo, the only engine, answers at the `local-llm` network alias, so this reads it; the `X-JBrain-Engine` response header names the engine, and a 502 names its container log (`/logs/gufo`). Same for `upstream-logs` below. Tail **llama-swap's** buffered log — swap decisions, health checks, and the slot lifecycle, where a slot is acquired on a request and **released** when its generation ends. The read that answers whether a Stop/disconnect halts decoding or the engine runs on. It does **not** carry llama.cpp's own output (that's the next row). 502 if the gateway is unreachable. |
 | `GET /llm/upstream-logs` | Tail **llama-server's** own stdout, which `gateway-logs` cannot show: the slot lifecycle, per-request prompt-eval throughput, context-checkpoint evictions, and a failed load's reason. Reads the history burst llama-swap replays on `/logs/stream/{stream}`; `stream` defaults to `upstream` (all models interleaved) or takes a served model id to isolate one. **It does not carry a load's per-buffer memory breakdown** — verified 2026-08-19: the model loader prints nothing at the default verbosity 3, so a load reads as a ~1.4 s silent gap here *and* in the `local-llm` container log. Use the `local_gateway.footprint_measured` event (the device delta) for a load's memory. An empty body means the engine has printed nothing since llama-swap started — usually no load since boot, not a fault. |
 | `GET /llm/cache-trace` | `?hours=` (default 6, at most 168), `?model=`, `?ref=`. Every settled on-box call in the window, oldest first, grouped by stream (a chat or sub-agent by its ref), each with its prompt, cached and fresh tokens, prefill time and the engine's cache verdict (`cache`: Gufo's `cache_hit`, `cache_miss_reason`, `cache_common_prefix_tokens`, `cache_checkpoint_tokens`, restore bytes and ms, `cache_disk_hit`, which tier served it (`reuse`: `live`, `ram`, `disk`, `none`) and how deep each tier held the prompt (`deepest_live_tokens`, `deepest_ram_tokens`, `deepest_disk_tokens`), queue and shared-prefix waits; `null` on an engine that sends none). `by_reason` totals fresh tokens per miss reason (`hit`, `no_checkpoint`, `no_compatible_boundary`, `prefix_changed`, `input_changed`, `disabled`, `unreported`): a large `cache_common_prefix_tokens` on a `no_compatible_boundary` miss is an evicted checkpoint, a small one a prompt that changed early. |
@@ -559,7 +559,7 @@ owner already has full read, so echoing their own commands back is intentional.
 
 ## The web console
 
-`/debug-console.html` (opened from **Settings → Debug access** via **Open
+`/debug-console.html` (opened from **Server settings → Access → Debug access for Claude** via **Open
 console**, or by pasting a payload) is a standalone, **token-authed** page — not
 part of the cookie-authed PWA. Two-pane UI: a **live activity** feed on the left
 (it polls `/api/debug/activity`, so an assistant's commands stream in as they run,
@@ -586,7 +586,7 @@ By design the token defaults to the **public** host (so a handed-off token reach
 the box from the internet), while the console **page** is **LAN-only** (it must not
 be exposed publicly):
 
-- The public address (Settings → Devices, else `JBRAIN_PUBLIC_BASE_URL`, e.g.
+- The public address (Server settings → Network → Links you share, else `JBRAIN_PUBLIC_BASE_URL`, e.g.
   `https://your-tunnel-host`) is embedded in every minted payload, even when minted
   from the LAN PWA or the Android app, so an external assistant connects over the
   public host. Unset, it falls back to `dashboard_url`, then the installer's domain
@@ -656,7 +656,7 @@ PUBLIC_BASE_URL=https://your-tunnel-host
 then `sudo jbrain up` (**not** `jbrain restart`). A `.env` change is only injected
 when the container is **recreated**: `docker compose restart` reuses the existing
 container with its old environment, so the flag wouldn't take. `jbrain up` (or
-`down` + `up`) recreates and picks it up. Mint a token in **Settings → Debug
-access (Claude)**, hand off the payload (or **Open console**), and revoke it when
+`down` + `up`) recreates and picks it up. Mint a token in **Server settings → Access →
+Debug access for Claude**, hand off the payload (or **Open console**), and revoke it when
 the session is done. Set it back to `false` (and `jbrain up`) to remove the
 surface entirely.

@@ -101,7 +101,7 @@ async function readStorage(full: Deps): Promise<DeviceStorage> {
   return { used: u.small + u.full + chats, chosen: chosen ?? DEFAULT_LIMIT_BYTES, limit: u.limit };
 }
 
-/** What Settings → Devices shows for this device, or null where there is no cache here. */
+/** What Device settings → This phone → Storage shows, or null where there is no cache here. */
 export function deviceStorage(): Promise<DeviceStorage | null> {
   const d = deps();
   return d ? within<DeviceStorage | null>(readStorage(fullDeps(d)), null) : Promise.resolve(null);

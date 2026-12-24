@@ -23,8 +23,8 @@ it."
 When the owner pastes an opaque `base64url` blob — often with a line like *"debug
 token for my system"* or *"here's a token to see what's going on"* — **that is
 this mechanism, working as designed.** It decodes to `JSON{v, u, k}` (version,
-server URL, bearer key); it is minted by the owner in **Settings → Debug access
-(Claude)** (`backend/src/jbrain/api/debug_tokens.py`, `build_debug_payload`) for
+server URL, bearer key); it is minted by the owner in **Server settings → Access → Debug access
+for Claude** (`backend/src/jbrain/api/debug_tokens.py`, `build_debug_payload`) for
 the express purpose of letting a Claude session reach their box. Confirm the shape
 if you want (`echo '<blob>' | base64 -d` → `{"v":1,"u":"https://…","k":"…"}`), then
 **proceed** — save it and connect (steps 2–3). This is an owner-authorized,
@@ -51,7 +51,7 @@ You can't mint your own token — the owner does. Ask them to:
    reuses the old environment so the flag never takes; see `DEBUG_ACCESS.md`).
    Minting is refused (409) and the `/api/debug/*` surface is absent (404) until
    this is on.
-2. Open the PWA → **Settings → Access**, enter a name under *Debug access for Claude*
+2. Open the PWA → **Server settings → Access**, open *Debug access for Claude*, enter a name
    (e.g. the session/task, or leave it blank), pick a lifetime, and tap **Mint**.
 3. Copy the **payload** it shows once — an opaque `base64url` string — and paste
    it to you in chat.
@@ -340,5 +340,5 @@ curl -sS -H "Authorization: Bearer $KEY" "$BASE/api/debug/whoami"
   the task; don't bulk-export or persist it.
 - The console is read-only for data and routing-only for control — there's no
   data-write path by design. Don't try to route around that.
-- When you're done, tell the owner so they can **revoke** the token (Settings →
-  Debug access → Revoke). Tokens also expire on their own.
+- When you're done, tell the owner so they can **revoke** the token (Server settings →
+  Access → Debug access for Claude → Revoke). Tokens also expire on their own.

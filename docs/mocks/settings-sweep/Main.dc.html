@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings, collapsible rows</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.ph{--bg:#0e0f11;--sf:#17181b;--sf2:#1e2024;--bd:#26282c;--tx:#e6e7e9;--t2:#9a9da3;--t3:#7a7e86;--st:#7fa7c9;--am:#c9a36a;--amt:rgba(201,163,106,.13);--ro:#cf8a8f;--rot:rgba(207,138,143,.13);--gr:#8fbc9a;--vi:#a493c9;width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.ph.light{--bg:#f7f7f5;--sf:#fff;--sf2:#f0f0ee;--bd:#e2e2df;--tx:#1a1b1e;--t2:#5c5f66;--t3:#6e7178;--st:#3f6585;--am:#7d5c26;--amt:rgba(201,163,106,.18);--ro:#9c4a50;--gr:#3f6e4b;--vi:#5f4f8a}
+.top{display:flex;align-items:center;gap:6px;padding:12px 10px 10px 6px;border-bottom:1px solid var(--bd)}
+.ib{min-width:44px;min-height:44px;background:none;border:0;color:var(--tx);font:inherit;font-size:22px;cursor:pointer}
+.ttl{flex:1;font-size:20px;font-weight:600}
+.cbtn{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--bd);background:var(--sf);color:var(--t2);font:inherit;font-size:13px;cursor:pointer}.cbtn.on{color:var(--tx);border-color:var(--st)}
+.scr{flex:1;overflow-y:auto;padding:0 14px 32px}
+.sec{margin:18px 4px 6px;font-size:14px;color:var(--t2)}.ssub{display:block;font-size:12.5px;color:var(--t3);margin-top:2px}
+.grp{background:var(--sf);border:1px solid var(--bd);border-radius:16px;overflow:hidden}.grp>*+*{border-top:1px solid var(--bd)}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;box-sizing:border-box;padding:10px 14px;background:none;border:0;color:var(--tx);text-align:left;font:inherit;cursor:pointer}
+.rt{flex:1;min-width:0;font-size:16px}.rv{flex:none;max-width:52%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;color:var(--t2)}.rv.ch{color:var(--st);font-weight:600}
+.gone .rtn{text-decoration:line-through;color:var(--t3)}.chev{color:var(--t3);font-size:18px;transition:transform .15s}.chev.open{transform:rotate(90deg)}
+.rw{display:block;font-size:12.5px;line-height:1.35;color:var(--am);margin-top:3px}.why{display:block;font-size:12.5px;line-height:1.35;color:var(--t2);margin-top:3px}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:2px;border:1px solid currentColor}.tag.keep{color:var(--t2)}.tag.short{color:var(--gr)}.tag.merge{color:var(--vi)}.tag.move{color:var(--st)}.tag.remove{color:var(--ro)}.tag.new{color:var(--am)}
+.bd{display:flex;flex-direction:column;gap:10px;padding:0 14px 14px}
+.seg{display:flex;border:1px solid var(--bd);border-radius:14px;overflow:hidden}.seg button{flex:1;min-height:44px;padding:0 4px;background:none;border:0;color:var(--t2);font:inherit;font-size:14px;cursor:pointer}.seg button+button{border-left:1px solid var(--bd)}.seg button.on{background:var(--sf2);color:var(--tx);font-weight:600}
+.hint{margin:0;font-size:13.5px;line-height:1.45;color:var(--t2)}.warn{margin:0;font-size:13.5px;line-height:1.45;color:var(--am);background:var(--amt);border-radius:12px;padding:8px 10px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--t2)}.fld input,.fld select{min-height:44px;box-sizing:border-box;border:1px solid var(--bd);border-radius:12px;background:var(--bg);color:var(--tx);padding:0 12px;font:inherit;font-size:15px}.fld input[type=range]{padding:0;border:0;background:none;accent-color:var(--st)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}.btn{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);font:inherit;font-size:14px;cursor:pointer}.btn.d{color:var(--ro);background:var(--rot)}
+.li{display:flex;align-items:center;gap:10px;padding:6px 0}.li+.li{border-top:1px solid var(--bd)}.lit{flex:1;min-width:0;font-size:15px}.lis{display:block;font-size:12.5px;color:var(--t2);margin-top:2px}.lib{min-height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--bd);background:none;color:var(--t2);font:inherit;font-size:13px}
+.nest{background:var(--sf2);border-top:1px solid var(--bd);padding-bottom:4px}.nest .row{padding-left:24px;min-height:48px}.nest .rt{font-size:15px}.nest .bd{padding-left:24px}.nest .seg button.on{background:var(--sf)}.nest .fld input,.nest .fld select{background:var(--sf)}.nsec{margin:12px 24px 2px;font-size:12.5px;font-weight:600;color:var(--t2)}.nsec .ssub{font-weight:400}.ni{border-top:1px solid var(--bd)}.nsec+.ni{border-top:0}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:132px;padding:14px 6px;border-radius:16px;border:1px solid var(--bd);background:var(--sf);color:var(--tx);font:inherit;text-align:center;cursor:pointer}.tlt{font-size:14.5px;font-weight:600;line-height:1.2}.tls{font-size:11.5px;line-height:1.3;color:var(--t2)}
+.bar{height:4px;border-radius:999px;background:var(--bd);overflow:hidden}.bar span{display:block;height:100%;background:var(--st)}.kv{display:flex;justify-content:space-between;font-size:13.5px;color:var(--t2)}
+</style>
+</helmet>
+<div class="{{phCls}}">
+  <div class="top">
+    <sc-if value="{{onLauncher}}" hint-placeholder-val="{{ true }}"><span style="width: 8px"></span></sc-if>
+    <sc-if value="{{inScreen}}" hint-placeholder-val="{{ false }}"><button type="button" class="ib" aria-label="Back" onClick="{{goBack}}">‹</button></sc-if>
+    <span class="ttl">{{title}}</span>
+    <button type="button" class="{{notesCls}}" aria-pressed="{{notes}}" onClick="{{toggleNotes}}">Changes</button>
+  </div>
+  <div class="scr">
+    <sc-if value="{{onLauncher}}" hint-placeholder-val="{{ true }}">
+      <p class="sec">The launcher’s settings tiles<span class="ssub">Your other tiles sit around these as they do today.</span></p>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+        <sc-for list="{{tiles}}" as="tl" hint-placeholder-count="3">
+          <button type="button" class="tile" onClick="{{tl.go}}">
+            <sc-if value="{{tl.isServer}}" hint-placeholder-val="{{ true }}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"></rect><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg></sc-if>
+            <sc-if value="{{tl.isServices}}" hint-placeholder-val="{{ false }}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"></path><path d="M3 13l9 5 9-5"></path></svg></sc-if>
+            <sc-if value="{{tl.isDevice}}" hint-placeholder-val="{{ false }}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect><path d="M11 18.5h2"></path></svg></sc-if>
+            <span class="tlt">{{tl.t}}</span>
+            <span class="tls">{{tl.s}}</span>
+          </button>
+        </sc-for>
+      </div>
+      <p class="hint" style="margin: 16px 4px 0">Each opens one screen. Settings for Minecraft, jmolt, Location sharing and Images &amp; music live on their own launcher screens. Tap a category and its settings open in place; tap a setting and its controls open under it.</p>
+    </sc-if>
+    <sc-for list="{{sections}}" as="sec" hint-placeholder-count="3">
+      <p class="sec">{{sec.t}}<sc-if value="{{sec.hasSub}}" hint-placeholder-val="{{ true }}"><span class="ssub">{{sec.sub}}</span></sc-if></p>
+      <div class="grp">
+        <sc-for list="{{sec.rows}}" as="cat" hint-placeholder-count="3">
+          <div class="{{cat.cls}}">
+            <button type="button" class="row" aria-expanded="{{cat.open}}" onClick="{{cat.toggle}}">
+              <span class="rt"><span class="rtn">{{cat.t}}</span><sc-if value="{{cat.showTag}}" hint-placeholder-val="{{ false }}"><span class="{{cat.tagCls}}">{{cat.tagLabel}}</span></sc-if><sc-if value="{{cat.hasWarn}}" hint-placeholder-val="{{ false }}"><span class="rw">{{cat.warn}}</span></sc-if><sc-if value="{{cat.showWhy}}" hint-placeholder-val="{{ false }}"><span class="why">{{cat.why}}</span></sc-if></span>
+              <span class="rv">{{cat.v}}</span>
+              <span class="{{cat.chevCls}}" aria-hidden="true">›</span>
+            </button>
+            <sc-if value="{{cat.open}}" hint-placeholder-val="{{ false }}">
+              <div class="nest">
+                <sc-for list="{{cat.subs}}" as="sub" hint-placeholder-count="1">
+                  <p class="nsec">{{sub.t}}<sc-if value="{{sub.hasSub}}" hint-placeholder-val="{{ false }}"><span class="ssub">{{sub.sub}}</span></sc-if></p>
+                  <sc-for list="{{sub.rows}}" as="r" hint-placeholder-count="2">
+      <div class="{{r.niCls}}">
+                  <button type="button" class="row" aria-expanded="{{r.open}}" onClick="{{r.toggle}}">
+                    <span class="rt"><span class="rtn">{{r.t}}</span><sc-if value="{{r.showTag}}" hint-placeholder-val="{{ false }}"><span class="{{r.tagCls}}">{{r.tagLabel}}</span></sc-if><sc-if value="{{r.hasWarn}}" hint-placeholder-val="{{ false }}"><span class="rw">{{r.warn}}</span></sc-if><sc-if value="{{r.showWhy}}" hint-placeholder-val="{{ false }}"><span class="why">{{r.why}}</span></sc-if></span>
+                    <span class="{{r.vCls}}">{{r.v}}</span>
+                    <span class="{{r.chevCls}}" aria-hidden="true">›</span>
+                  </button>
+                  <sc-if value="{{r.open}}" hint-placeholder-val="{{ false }}">
+                    <div class="bd">
+                      <sc-for list="{{r.body}}" as="c" hint-placeholder-count="2">
+                        <sc-if value="{{c.isLabel}}" hint-placeholder-val="{{ false }}"><p class="hint" style="color: var(--tx); font-weight: 600; margin-top: 4px">{{c.s}}</p></sc-if>
+                        <sc-if value="{{c.isSeg}}" hint-placeholder-val="{{ true }}">
+                          <div class="seg" role="group" aria-label="{{c.l}}">
+                            <sc-for list="{{c.opts}}" as="o" hint-placeholder-count="2"><button type="button" class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.l}}</button></sc-for>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{c.isHint}}" hint-placeholder-val="{{ true }}"><p class="hint">{{c.s}}</p></sc-if>
+                        <sc-if value="{{c.isWarn}}" hint-placeholder-val="{{ false }}"><p class="warn">{{c.s}}</p></sc-if>
+                        <sc-if value="{{c.isField}}" hint-placeholder-val="{{ false }}"><label class="fld">{{c.l}}<input value="{{c.v}}" placeholder="{{c.ph}}" onChange="{{c.change}}"></label></sc-if>
+                        <sc-if value="{{c.isSelect}}" hint-placeholder-val="{{ false }}"><label class="fld">{{c.l}}<select value="{{c.v}}" onChange="{{c.change}}"><sc-for list="{{c.opts}}" as="o" hint-placeholder-count="2"><option value="{{o.l}}">{{o.l}}</option></sc-for></select></label></sc-if>
+                        <sc-if value="{{c.isSlider}}" hint-placeholder-val="{{ false }}"><label class="fld">{{c.shown}}<input type="range" min="{{c.min}}" max="{{c.max}}" step="{{c.step}}" value="{{c.v}}" onChange="{{c.change}}"></label></sc-if>
+                        <sc-if value="{{c.isBtns}}" hint-placeholder-val="{{ false }}"><div class="btns"><sc-for list="{{c.b}}" as="b" hint-placeholder-count="2"><button type="button" class="{{b.cls}}">{{b.l}}</button></sc-for></div></sc-if>
+                        <sc-if value="{{c.isList}}" hint-placeholder-val="{{ false }}"><div><sc-for list="{{c.items}}" as="it" hint-placeholder-count="2"><div class="li"><span class="lit">{{it.t}}<span class="lis">{{it.s}}</span></span><sc-if value="{{it.hasB}}" hint-placeholder-val="{{ true }}"><button type="button" class="lib">{{it.b}}</button></sc-if></div></sc-for></div></sc-if>
+                        <sc-if value="{{c.isBar}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px"><div class="kv"><span>{{c.l}}</span><span>{{c.r}}</span></div><div class="bar"><span style="width: {{c.pct}}"></span></div></div></sc-if>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </div>
+                  </sc-for>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+    <sc-if value="{{showFoot}}" hint-placeholder-val="{{ false }}"><p class="hint" style="margin: 18px 4px 0; font-size: 12.5px; color: var(--t3)">{{foot}}</p></sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startTheme":{"editor":"enum","options":["Dark","Light"],"default":"Dark"},"startWithChanges":{"editor":"boolean","default":false},"startScreen":{"editor":"enum","options":["","server","device"],"default":""},"startCategory":{"editor":"enum","options":["","appearance","phone","voice","assistant","web","connections","cameras","radio","phones","network","access","boxwork"],"default":""},"startOpen":{"editor":"text","default":""},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { screen: props.startScreen || null, cat: props.startCategory || null, open: props.startOpen || null, notes: null, vals: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const notes = s.notes === null ? !!this.props.startWithChanges : s.notes;
+    const D = { theme: this.props.startTheme ?? 'Dark', text: '100%', loc: 'On', store: '2 GB', notif: 'On', engine: 'Kokoro', voice: 'Lewis · British M', speed: '1', pitch: '0', fx: 'None', wall: 'Off', keep: '90 days', after: 'Archive it', plans: 'Off', image: 'Full analysis', browse: 'Fast', brave: 'On', tavily: 'On', jc: 'On', jcwhat: 'Read and write', jcask: 'Ask me first', cal: 'Off', gb: 'On', refresh: 'On', callsign: '', url: 'https://brain.example.com', subnet: '192.168.1.0/24', adblock: 'On', share: 'On', pvol: '60', pdebug: 'Off', wreck: 'On', molt: 'Off', drip: 'On', warm: '5 min', mapstyle: 'Auto', autoplay: 'Off', auBox: 'On', auPhone: 'On', auWatch: 'Off', think: 'Medium', replay: 'Replay on', ram: '15%', restore: 'On', wiki: 'On', lint: 'On', coderN: '2', eng: 'Gufo', pagc: 'Auto gain', rider: 'No rider', c1alert: 'People', c2alert: 'People + cars', p1night: 'On', p1chime: 'On', p1read: 'Off', p2chime: 'On', p2read: 'Off', p3night: 'On', p3notice: 'Off' };
+    const v = Object.assign({}, D, s.vals);
+    const set = (k, x) => this.setState({ vals: Object.assign({}, this.state.vals, { [k]: x }) });
+    const seg = (key, l, opts) => ({ k: 'seg', key, l, opts });
+    const hint = (x) => ({ k: 'hint', s: x });
+    const warn = (x) => ({ k: 'warn', s: x });
+    const label = (x) => ({ k: 'label', s: x });
+    const field = (key, l, ph) => ({ k: 'field', key, l, ph: ph || '' });
+    const btns = (...b) => ({ k: 'btns', b: b.map((x) => (typeof x === 'string' ? { l: x } : x)) });
+    const list = (items) => ({ k: 'list', items });
+    const bar = (l, r, pct) => ({ k: 'bar', l, r, pct });
+    const on = ['On', 'Off'];
+    const voiceShort = v.voice.split(' · ')[0];
+    const P = {
+      root_server: { title: 'Server settings', sections: [
+        { t: 'Running the box', rows: [
+          { id: 'updates', nav: 'updates', t: 'Updates', v: v.auWatch === 'On' ? 'All automatic' : 'Box and phone auto', tag: 'move', why: 'The three Auto switches from Ops, plus Weekly security refresh from the old Updates page.' },
+          { id: 'engine', nav: 'engine', t: 'Engine & models', v: 'Gufo', tag: 'move', why: 'The owner-wide engine choices from Ops → Engine, Models and the chat Context sheet.' },
+          { id: 'boxwork', nav: 'boxwork', t: 'Background work', v: v.gb === 'On' ? 'GrowBot goes first' : 'Always on', tag: 'move', why: 'GrowBot priority, from Devices.' },
+          { id: 'limits', nav: 'limits', t: 'Daily limits', v: 'Wiki · coder', tag: 'new', why: 'These exist on the box today with no control anywhere.' },
+        ] },
+        { t: 'The assistant', sub: 'How jerv talks, searches and reaches your accounts. It all runs on the box.', rows: [
+          { id: 'voice', nav: 'voice', t: 'Voice & wall display', v: v.engine === 'Kokoro' ? 'Kokoro · ' + voiceShort : 'Native', tag: 'keep' },
+          { id: 'assistant', nav: 'assistant', t: 'Assistant', v: v.keep + ' · plans ' + (v.plans === 'On' ? 'auto' : 'ask'), tag: 'keep' },
+          { id: 'web', nav: 'web', t: 'Web search', v: 'SearXNG · Brave · Tavily', tag: 'keep' },
+          { id: 'connections', nav: 'connections', t: 'Connections', v: 'JControl · Gmail · Calendar', tag: 'keep' },
+        ] },
+        { t: 'Who can reach it', rows: [
+          { id: 'network', nav: 'network', t: 'Network', v: v.adblock === 'On' ? 'Ad blocking on' : 'Ad blocking off', tag: 'move', why: 'Links you share, home network, certificate, plus ad blocking from Home network.' },
+          { id: 'access', nav: 'access', t: 'Access', v: '1 debug key live', tag: 'keep' },
+        ] },
+      ] },
+      root_device: { title: 'Device settings', sections: [
+        { t: 'This phone', rows: [
+          { id: 'phone', nav: 'phone', t: 'This phone', v: v.theme + ' · 56 MB', tag: 'merge', why: 'Look, launcher, map style, reading aloud, notes, storage, notifications and sign-in, all stored on this phone.' },
+        ] },
+        { t: 'Your other devices', sub: 'Everything you plug in or carry, each with its own settings.', rows: [
+          { id: 'phones', nav: 'phones', t: 'Phones & watch', v: '3 phones · 1 watch', tag: 'move', why: 'The phone list, adding a phone or watch. Was Devices.' },
+          { id: 'cameras', nav: 'cameras', t: 'Cameras', v: '2 set up', tag: 'move', why: 'Setup from Devices, plus each camera’s alert basics from its motion page.' },
+          { id: 'panels', nav: 'panels', t: 'Desk panels', v: '3 panels · 1 not reporting', tag: 'move', why: 'Shared audio and screen, plus each panel’s clock, chime and replies, from jpanel.' },
+          { id: 'radio', nav: 'radio', t: 'Radios', v: '2 radios', tag: 'move', why: 'From Settings → Radio and the radio’s APRS pick.' },
+          { id: 'growbots', nav: 'growbots', t: 'GrowBots', v: '1 robot', tag: 'move', why: 'Rider and calibration, from the GrowBot screen.' },
+          { id: 'pcs', nav: 'pcs', t: 'PCs', v: '2 paired', tag: 'move', why: 'Pairing PCs, from the JControl card. What jerv may do on them is in Server settings → Connections.' },
+          { id: 'trackers', nav: 'trackers', t: 'Location trackers', v: '2 trackers', tag: 'move', why: 'Renaming and removing trackers, from the Location screen.' },
+        ] },
+      ] },
+      appearance: { title: 'Appearance', sections: [
+        { t: 'Look', rows: [
+          { id: 'theme', t: 'Theme', v: v.theme, tag: 'keep', body: [seg('theme', 'Theme', ['System', 'Dark', 'Dark+', 'Light']), hint('Dark+ raises contrast for bright rooms. Try Light: this mock follows it.')] },
+          { id: 'text', t: 'Text size', v: v.text, tag: 'keep', body: [seg('text', 'Text size', ['65%', '75%', '90%', '100%'])] },
+        ] },
+      ] },
+      launcher: { title: 'Launcher', sections: [
+        { t: 'Launcher', rows: [
+          { id: 'tiles', t: 'Hidden tiles', v: '3 hidden', tag: 'move', body: [list([{ t: 'Coder', s: 'hidden', b: 'Show' }, { t: 'RPG', s: 'hidden', b: 'Show' }, { t: 'Review', s: 'hidden', b: 'Show' }]), btns('Edit tile order'), hint('Long-pressing a tile on the launcher still works too.')] },
+        ] },
+      ] },
+      map: { title: 'Map style', sections: [
+        { t: 'Map style', rows: [
+          { id: 'mapstyle', t: 'Map style', v: v.mapstyle, tag: 'move', body: [seg('mapstyle', 'Map style', ['Auto', 'Light', 'Dark', 'Satellite'])] },
+        ] },
+      ] },
+      readaloud: { title: 'Reading aloud', sections: [
+        { t: 'Reading aloud', rows: [
+          { id: 'autoplay', t: 'Read answers out loud', v: v.autoplay, tag: 'move', body: [seg('autoplay', 'Read answers', on), hint('On this phone only. The voice itself is in Server settings → Voice.')] },
+        ] },
+      ] },
+      notes: { title: 'Notes you write here', sections: [
+        { t: 'Notes you write here', rows: [
+          { id: 'loc', t: 'Tag notes with where you are', v: v.loc, tag: 'move', why: 'Was Capture location. It is stored on this phone, not the box.', body: [seg('loc', 'Location tag', on), hint('Only when the phone already has a fresh fix. Writing a note never waits for GPS.')] },
+          { id: 'tz', t: 'Time zone', v: 'America/New_York', tag: 'short', why: 'Was a whole card with nothing to set.', body: [hint('Taken from this phone each time the app opens, so the assistant’s times match the cards. Nothing to set.')] },
+        ] },
+      ] },
+      storage: { title: 'Storage', sections: [
+        { t: 'Storage', rows: [
+          { id: 'store', t: 'Keep up to', v: v.store, tag: 'move', body: [bar('Photos, artifacts, music, long chats', '56 MB of ' + v.store, '3%'), seg('store', 'Keep up to', ['500 MB', '1 GB', '2 GB', '5 GB', '10 GB']), hint('The oldest go first when it fills. Clearing loses nothing: it all comes back from the box.'), btns({ l: 'Clear this phone', d: true })] },
+        ] },
+      ] },
+      notifs: { title: 'Notifications', sections: [
+        { t: 'Notifications', rows: [
+          { id: 'notif', t: 'When jerv answers', v: v.notif, tag: 'move', body: [seg('notif', 'Answer notifications', on), hint('For chats you wrote in. Questions for you always come.'), btns('Send a test')] },
+        ] },
+      ] },
+      signin: { title: 'Signed in', sections: [
+        { t: 'Signed in', rows: [
+          { id: 'session', t: 'Signed in as', v: 'Pixel 9', tag: 'move', body: [hint('Log out signs out this phone only.'), btns({ l: 'Log out', d: true })] },
+          { id: 'build', t: 'App build', v: 'a1b2c3d', tag: 'move', body: [hint('Built Dec 24, 2:05 PM. Shows which version this phone is really running.')] },
+        ] },
+      ] },
+      voice: { title: 'Voice & wall display', sections: [
+        { t: 'Reading answers aloud', rows: [
+          { id: 'engine', t: 'Voice engine', v: v.engine, tag: 'keep', body: [seg('engine', 'Voice engine', ['Kokoro', 'Native']), hint(v.engine === 'Kokoro' ? 'Kokoro makes natural voices on the box. If the box can’t be reached, the phone’s own voice reads instead.' : 'This phone’s built-in voice. Works with no box, sounds flatter.')] },
+          { id: 'voicepick', t: 'Voice', v: v.engine === 'Kokoro' ? v.voice : 'Phone voice', tag: 'keep', body: [{ k: 'select', key: 'voice', l: 'Kokoro voice', opts: ['Heart · American F', 'Bella · American F', 'Michael · American M', 'Emma · British F', 'Lewis · British M'] }, btns('Play sample', 'Read custom text')] },
+          { id: 'speed', t: 'Speed and pitch', v: Number(v.speed).toFixed(2) + '× · ' + (Number(v.pitch) > 0 ? '+' : '') + Number(v.pitch).toFixed(2), tag: 'keep', body: [{ k: 'slider', key: 'speed', min: 0.5, max: 2, step: 0.05, shown: 'Speed ' + Number(v.speed).toFixed(2) + '×' }, { k: 'slider', key: 'pitch', min: -12, max: 12, step: 0.25, shown: 'Pitch ' + Number(v.pitch).toFixed(2) + ' semitones' }, hint('Both engines. Applies to chat read-aloud and the wall display.')] },
+          { id: 'fx', t: 'Voice effects', v: v.engine === 'Kokoro' ? v.fx : 'Kokoro only', tag: 'keep', body: [seg('fx', 'Voice effects', ['None', 'Chorus', 'Robot']), hint('Kokoro only.')] },
+          { id: 'pron', t: 'How to say a word', v: '3 words', tag: 'short', why: 'The engine status line moves in here.', body: [list([{ t: 'Titusville', s: 'Tight us ville', b: 'Test' }, { t: 'GIF', s: 'jiff', b: 'Test' }, { t: 'Quorra', s: 'Kwor uh', b: 'Test' }]), btns('Add a word'), hint('Spell it how it sounds, with spaces between chunks. Voice engine: misaki ✓')] },
+        ] },
+        { t: 'Wall display', sub: 'The neural-brain screen on the box (:8800).', rows: [
+          { id: 'wall', t: 'Show chats on the wall', v: v.wall, tag: 'merge', why: 'Stream and Read aloud were two switches; reading only ever worked with streaming on.', warn: v.wall === 'Off' ? '' : 'Puts your real prompts and answers on a screen with no login.', body: [seg('wall', 'Wall display', ['Off', 'Show', 'Show and speak']), warn('That screen has no login. Use it only on the box’s own monitor, never a screen others on the network can open.'), hint('Show and speak reads each turn aloud on the box with the voice above.')] },
+        ] },
+      ] },
+      assistant: { title: 'Assistant', sections: [
+        { t: 'Chats', rows: [
+          { id: 'keep', t: 'Keep new chats', v: v.keep + (v.keep === 'Forever' ? '' : ' · ' + (v.after === 'Archive it' ? 'archive' : 'delete')), tag: 'keep', body: [seg('keep', 'Keep new chats', ['7 days', '30 days', '90 days', '1 year', 'Forever']), seg('after', 'Then', ['Archive it', 'Delete it']), hint('Counted from a chat’s last message. Each chat can change its own; chats you have now keep theirs.')] },
+          { id: 'pads', t: 'Shared pads', v: '4 pads', tag: 'keep', body: [hint('Notes several chats share. A chat uses none until you turn them on in its Settings.'), btns('Open all pads')] },
+        ] },
+        { t: 'Working on its own', rows: [
+          { id: 'plans', t: 'Auto-approve plans', v: v.plans, tag: 'keep', warn: v.plans === 'On' ? 'A web page could talk it into new work with no tap from you.' : '', body: [seg('plans', 'Auto-approve plans', on), hint('Off: each plan waits for your Approve tap. That tap is what stops a web page from starting new work.')] },
+          { id: 'image', t: 'Reading pictures', v: v.image, tag: 'move', why: 'Was Image analysis on Capture. The box does this, not the phone.', body: [seg('image', 'Reading pictures', ['Text only', 'Full analysis']), hint('Text only copies the words in a picture. Full analysis also describes it, which facts are drawn from. Runs after sync either way.')] },
+          { id: 'browse', t: 'Browser agent', v: v.browse, gone: true, why: 'Classic is the old loop kept as a fallback. Proposal: always Fast, drop the choice.', body: [seg('browse', 'Browser agent', ['Fast', 'Classic'])] },
+        ] },
+      ] },
+      web: { title: 'Web search', sections: [
+        { t: 'Searched in this order', sub: 'The box’s own SearXNG, then Brave, then Tavily.', rows: [
+          { id: 'searx', t: 'SearXNG', v: 'On the box', tag: 'short', why: 'New line: shows the first engine, which was only named in a hint.', body: [hint('Always on. Runs on the box, costs nothing.')] },
+          { id: 'brave', t: 'Brave Search', v: v.brave === 'On' ? '212 of 2,000' : 'Off', tag: 'short', body: [seg('brave', 'Brave', on), bar('Used this month', '212 of 2,000', '11%'), field('budget', 'Monthly budget', '2000'), field('bkey', 'API key', '•••••• (saved)'), btns('Save & test', { l: 'Clear key', d: true }), hint('Stops at the budget. Resets on the 1st. A test spends one query.')] },
+          { id: 'tavily', t: 'Tavily', v: v.tavily === 'On' ? 'Active' : 'Off', tag: 'short', body: [seg('tavily', 'Tavily', on), field('tkey', 'API key', '•••••• (saved)'), btns('Save & test', { l: 'Clear key', d: true }), hint('Last resort for search, and reads pages the box can’t: bot walls, paywalls, script-only sites.')] },
+        ] },
+      ] },
+      connections: { title: 'Connections', sections: [
+        { t: 'Your PCs', rows: [
+          { id: 'jc', t: 'JControl', v: v.jc === 'Off' ? 'Off' : (v.jcwhat === 'Read only' ? 'Read only' : v.jcask), tag: 'short', warn: v.jc === 'On' && v.jcwhat === 'Read and write' && v.jcask === 'Always allow' ? 'Anything on a screen it reads could get it to run a command.' : '', body: [seg('jc', 'JControl', on), seg('jcwhat', 'What jerv may do', ['Read only', 'Read and write']), seg('jcask', 'Clicks and typing', ['Ask me first', 'Always allow']), hint('Only in a chat where you name JControl. Moving your mouse takes control back. Pairing PCs is in Device settings.')] },
+        ] },
+        { t: 'Accounts and feeds', rows: [
+          { id: 'gmail', t: 'Gmail (Archivist)', v: 'Connected', tag: 'short', body: [hint('Reads, labels and archives your mail. Never deletes.'), field('gid', 'OAuth client ID', '•••••• (saved)'), field('gsec', 'Client secret', '•••••• (saved)'), btns('Save', 'Reconnect Gmail')] },
+          { id: 'gtoken', t: 'Paste a refresh token', v: '', gone: true, why: 'The old bootstrap-script path. Connect Gmail does this now.' },
+          { id: 'cal', t: 'Calendar feed', v: v.cal === 'On' ? 'Link on' : 'Off', tag: 'keep', warn: v.cal === 'On' ? 'Carries appointment titles from every area, health and finance too.' : '', body: [seg('cal', 'Calendar feed', on), warn('Anyone with the link sees appointment titles from every area, health and finance included. Keep it private; Off cuts it at once.'), btns('Copy link', 'Regenerate')] },
+        ] },
+      ] },
+      cameras: { title: 'Cameras', sections: [
+        { t: 'Cameras jerv can look through', rows: [
+          { id: 'cam1', t: 'Porch', v: '192.168.1.40', tag: 'short', body: [field('c1n', 'Name', 'Porch'), field('c1h', 'Address', '192.168.1.40'), field('c1u', 'User', 'admin'), field('c1p', 'Password', '•••••• (saved)'), label('Alerts'), seg('c1alert', 'Alert on', ['People', 'People + cars', 'Any motion']), field('c1quiet', 'Quiet hours', '11 PM – 6 AM'), btns('Zones', 'Test', 'Save', { l: 'Remove', d: true }), hint('Zones and the rest of motion stay on the camera’s own page.')] },
+          { id: 'cam2', t: 'Living room', v: '192.168.1.41', tag: 'short', body: [field('c2n', 'Name', 'Living room'), field('c2h', 'Address', '192.168.1.41'), label('Alerts'), seg('c2alert', 'Alert on', ['People', 'People + cars', 'Any motion']), btns('Zones', 'Test', 'Save', { l: 'Remove', d: true })] },
+          { id: 'camadd', t: 'Add a camera', v: '', tag: 'keep', body: [hint('A pan/tilt camera on the home network: its address and web-page login. The password stays on the box.'), field('cnn', 'Name', 'Porch'), field('cnh', 'Address', '192.168.1.40'), btns('Test', 'Save')] },
+        ] },
+      ] },
+      radio: { title: 'Radio', sections: [
+        { t: 'Radios', sub: 'Remembered by serial, so a different USB port is fine.', rows: [
+          { id: 'r1', t: 'Long wire', v: 'General use', tag: 'short', body: [hint('RTL-SDR · serial 00000001 · attached'), field('r1n', 'Name', 'Long wire'), field('r1p', 'Plugged into', 'what is it plugged into?'), seg('r1r', 'For', ['General use', 'APRS logging']), field('r1g', 'Tuner gain', 'auto'), btns('Save')] },
+          { id: 'r2', t: 'Roof whip', v: 'APRS logging', tag: 'short', body: [hint('RTL-SDR · serial 00000002 · not attached'), seg('r2r', 'For', ['General use', 'APRS logging']), btns('Save')] },
+        ] },
+        { t: 'You', rows: [
+          { id: 'call', t: 'Amateur callsign', v: v.callsign || 'Not set', tag: 'short', body: [field('callsign', 'Callsign', 'not set'), hint('Tells your own packet traffic from everyone else’s. A bare callsign covers every SSID.'), btns('Save callsign')] },
+        ] },
+      ] },
+      phones: { title: 'Phones & watch', sections: [
+        { t: 'Your phones', rows: [
+          { id: 'p1', t: 'Pixel 9', v: 'this phone', tag: 'short', body: [hint('Last seen now · via home Wi-Fi'), btns('Rename', { l: 'Revoke', d: true })] },
+          { id: 'p2', t: 'Quorra’s phone', v: 'seen 2 h ago', tag: 'short', body: [hint('Last seen 2 hours ago · via tunnel'), btns('Rename', { l: 'Revoke', d: true })] },
+          { id: 'p3', t: 'Tamsin’s tablet', v: 'seen yesterday', tag: 'short', body: [hint('Last seen yesterday · via home Wi-Fi'), btns('Rename', { l: 'Revoke', d: true })] },
+        ] },
+        { t: 'Add one', rows: [
+          { id: 'addphone', t: 'Add a phone', v: 'Android app 181', tag: 'keep', body: [hint('Install the app first, then show a code and scan it on your home Wi-Fi.'), seg('showon', 'Show the code on', ['This screen', 'Living room TV']), btns('Show the code for 5 minutes')] },
+          { id: 'addwatch', t: 'Add a watch', v: 'Pixel Watch', tag: 'keep', body: [hint('Put jerv on your watch and pair it, step by step. Updates live in Ops → Updates.'), btns('Add a watch')] },
+        ] },
+      ] },
+      network: { title: 'Network', sections: [
+        { t: 'Addresses', rows: [
+          { id: 'url', t: 'Links you share', v: 'brain.example.com', tag: 'keep', body: [field('url', 'Public address', 'https://brain.example.com'), btns('Save'), hint('Share links, chat shares and map shares start with this, never the phone’s private address.')] },
+          { id: 'subnet', t: 'Home network', v: v.subnet, tag: 'keep', body: [field('subnet', 'Subnet', '192.168.1.0/24'), btns('Save'), hint('Phones can be added only from here, and it can be changed only from home.')] },
+        ] },
+        { t: 'Protection', rows: [
+          { id: 'adblock', t: 'Block ads and trackers', v: v.adblock, tag: 'move', why: 'From the Home network screen. Per-site rules stay there.', body: [seg('adblock', 'Ad blocking', ['On', 'Pause 30 min', 'Off']), hint('For every device on the home network.')] },
+        ] },
+        { t: 'Trust', rows: [
+          { id: 'cert', t: 'Box certificate', v: 'Download', tag: 'short', why: 'The install steps fold under the platform.', body: [btns('Download certificate'), hint('Install once per phone so jbrain.local and GrowBot open with no warning.'), seg('certos', 'Steps for', ['Android', 'iPhone']), hint('Settings → search “CA certificate” → Install a certificate → CA certificate.')] },
+        ] },
+      ] },
+      access: { title: 'Access', sections: [
+        { t: 'Keys you have handed out', rows: [
+          { id: 'debug', t: 'Debug access for Claude', v: '1 live', tag: 'short', warn: 'A live key can run prompts, read-only SQL and read logs until it ends.', body: [list([{ t: 'Settings sweep', s: 'ends Dec 31 · used 4 min ago', b: 'Turn off' }]), btns('Make a key')] },
+          { id: 'ext', t: 'External LLM', v: '1 endpoint', tag: 'short', body: [hint('A public, token-gated endpoint for a coding client on your coder model. Revoke any time.'), list([{ t: 'laptop-cli', s: 'on · 1,204 req · 3.1M tok', b: 'Revoke' }]), btns('New endpoint')] },
+        ] },
+      ] },
+      updates: { title: 'Updates', sections: [
+        { t: 'Update by themselves', rows: [
+          { id: 'auBox', t: 'The box', v: v.auBox, tag: 'move', why: 'From Ops → Updates. Update now stays in Ops.', body: [seg('auBox', 'Box auto-update', on), hint('Installs new versions of the box when they land.')] },
+          { id: 'auPhone', t: 'Phone app', v: v.auPhone, tag: 'move', body: [seg('auPhone', 'Phone auto-update', on)] },
+          { id: 'auWatch', t: 'Watch app', v: v.auWatch, tag: 'move', body: [seg('auWatch', 'Watch auto-update', on)] },
+          { id: 'refresh', t: 'Weekly security refresh', v: v.refresh, tag: 'move', why: 'Was the only thing on the Updates page.', body: [seg('refresh', 'Weekly security refresh', on), hint('About once a week, rebuild on fresh base images so system security fixes land. That update takes longer.')] },
+        ] },
+      ] },
+      engine: { title: 'Engine & models', sections: [
+        { t: 'The chat engine', sub: 'Per-model sizes (context, KV cache, cache RAM) stay on the Models screen.', rows: [
+          { id: 'eng', t: 'Engine', v: 'Gufo', tag: 'move', why: 'From Ops → Engine.', body: [seg('eng', 'Engine', ['Gufo', 'llama.cpp']), hint('Switching unloads the current model first.')] },
+          { id: 'think', t: 'Thinking', v: v.think, tag: 'move', why: 'From Models.', body: [seg('think', 'Thinking', ['Off', 'Low', 'Medium', 'High']), seg('replay', 'Replay thinking', ['Replay on', 'Replay off']), hint('Each chat can still change its own.')] },
+          { id: 'ram', t: 'Free memory to keep', v: v.ram, tag: 'move', why: 'From Models.', body: [seg('ram', 'Free memory', ['10%', '15%', '20%', '30%'])] },
+          { id: 'restore', t: 'Bring a moved-aside model back', v: v.restore, tag: 'move', why: 'Auto-restore, from Models.', body: [seg('restore', 'Auto-restore', on), hint('Off: a model moved aside loads again only when a turn needs it.')] },
+          { id: 'compact', t: 'Compact long chats', v: '300k · 450k', tag: 'move', why: 'Was inside a chat’s Context sheet, but it applies to every chat.', body: [field('csug', 'Suggest compacting at', '300,000 tokens'), field('cforce', 'Compact by itself at', '450,000 tokens')] },
+          { id: 'routing', t: 'Which model does what', v: 'Defaults', tag: 'new', why: 'Model routing exists on the box (task overrides) with no screen.', body: [list([{ t: 'Note analysis', s: 'default model', b: 'Change' }, { t: 'Wiki writing', s: 'default model', b: 'Change' }]), hint('Proposal only: worth building if you want to pin tasks to models.')] },
+        ] },
+      ] },
+      limits: { title: 'Daily limits', sections: [
+        { t: 'Spending on its own', sub: 'Set on the box today, with no control in the app.', rows: [
+          { id: 'wiki', t: 'Wiki building', v: v.wiki === 'On' ? '2M tokens a day' : 'Stopped', tag: 'new', body: [seg('wiki', 'Wiki building', on), field('wikib', 'Daily budget', '2,000,000 tokens'), hint('Off is the kill switch.')] },
+          { id: 'lint', t: 'Wiki checking', v: '500k tokens a day', tag: 'new', body: [seg('lint', 'Wiki checking', on), field('lintb', 'Daily budget', '500,000 tokens')] },
+          { id: 'coder', t: 'Coder sessions at once', v: '2', tag: 'new', body: [seg('coderN', 'At once', ['1', '2', '3', '4'])] },
+        ] },
+      ] },
+      location: { title: 'Location sharing', sections: [
+        { t: 'Your phone’s location', rows: [
+          { id: 'share', t: 'Share where I am', v: v.share, tag: 'move', body: [seg('share', 'Location sharing', ['On', 'Pause 1 h', 'Off']), hint('Feeds the Location map and where-you-are answers. Trackers are managed on the Location screen.')] },
+        ] },
+      ] },
+      panels: { title: 'Desk panels', sections: [
+        { t: 'Shared by every panel', rows: [
+          { id: 'pvol', t: 'Volume', v: v.pvol + '%', tag: 'move', body: [{ k: 'slider', key: 'pvol', min: 0, max: 100, step: 5, shown: 'Volume ' + v.pvol + '%' }] },
+          { id: 'pmic', t: 'Microphone', v: 'Auto gain', tag: 'move', body: [seg('pagc', 'Mic gain', ['Auto gain', 'Fixed']), hint('Fixed uses the gain below.'), field('pgain', 'Gain (dB)', '0')] },
+          { id: 'pscreen', t: 'Screen', v: 'Bright 80% · dim 20%', tag: 'move', body: [field('pbright', 'Brightness', '80%'), field('pdim', 'Dimmed', '20%')] },
+          { id: 'pdebug', t: 'Debug overlay', v: v.pdebug, tag: 'move', body: [seg('pdebug', 'Debug overlay', on)] },
+        ] },
+        { t: 'Each panel', rows: [
+          { id: 'pan1', t: 'Office', v: 'Night clock · chime', tag: 'move', body: [hint('Reporting · seen 3 s ago'), seg('p1night', 'Night clock', ['On', 'Off']), field('p1hours', 'Night clock hours', '10 PM – 6 AM'), seg('p1chime', 'Chime', ['On', 'Off']), seg('p1read', 'Read replies aloud', ['On', 'Off']), btns('Alarms · 2', 'Rename')] },
+          { id: 'pan2', t: 'Kitchen', v: 'Offline', tag: 'move', warn: 'Not reporting since 9:12 AM. Changes wait until it is back.', body: [seg('p2chime', 'Chime', ['On', 'Off']), seg('p2read', 'Read replies aloud', ['On', 'Off']), btns('Alarms · 0', 'Rename')] },
+          { id: 'pan3', t: 'Quorra’s room', v: 'Night clock', tag: 'move', body: [seg('p3night', 'Night clock', ['On', 'Off']), seg('p3notice', 'Accept notices', ['On', 'Off']), btns('Alarms · 1', 'Rename')] },
+        ] },
+      ] },
+      minecraft: { title: 'Minecraft', sections: [
+        { t: 'Server', sub: 'Worlds and Dave stay on the Minecraft screen.', rows: [
+          { id: 'mcname', t: 'Server name', v: 'Bleepbloop City', tag: 'move', body: [field('mcn', 'Name', 'Bleepbloop City'), field('mcmax', 'Max players', '8'), field('mcview', 'View distance', '10 chunks'), btns('Save')] },
+          { id: 'mcwreck', t: 'New worlds start at the crash site', v: v.wreck, tag: 'move', body: [seg('wreck', 'Crash site', on)] },
+          { id: 'mcallow', t: 'Allowlist', v: '4 players', tag: 'move', body: [list([{ t: 'Quorra', s: 'on the list', b: 'Remove' }, { t: 'Tamsin', s: 'on the list', b: 'Remove' }]), btns('Add a player')] },
+          { id: 'mctag', t: 'Your gamertag', v: 'set', tag: 'move', why: 'Was on Dave’s page.', body: [field('mctag', 'Gamertag', 'your gamertag')] },
+        ] },
+      ] },
+      jmolt: { title: 'jmolt', sections: [
+        { t: 'Posting', rows: [
+          { id: 'molt', t: 'Post on its own', v: v.molt, tag: 'move', warn: v.molt === 'On' ? 'Posts publicly without asking you first.' : '', body: [seg('molt', 'Autonomy', on), hint('Off is the kill switch: nothing posts until you turn it back on.')] },
+          { id: 'drip', t: 'Night drip', v: v.drip === 'On' ? 'at 2 AM' : 'Off', tag: 'move', body: [seg('drip', 'Night drip', on), field('driph', 'Hour', '2 AM')] },
+          { id: 'advice', t: 'Note to jmolt', v: 'set', tag: 'move', body: [field('advice', 'Advisory note', 'what to keep in mind')] },
+        ] },
+      ] },
+      growbots: { title: 'GrowBots', sections: [
+        { t: 'Robots', sub: 'Personas and walks stay on the GrowBot screen.', rows: [
+          { id: 'gb1', t: 'Sprout', v: v.rider, tag: 'move', body: [seg('rider', 'Rider', ['No rider', 'Pet face', 'Panel']), btns('Calibrate legs')] },
+        ] },
+      ] },
+      pcs: { title: 'PCs', sections: [
+        { t: 'Paired through JControl', rows: [
+          { id: 'pc1', t: 'DESKTOP-OFFICE', v: 'seen 3 min ago', tag: 'move', body: [hint('Paired · fingerprint 4F:9A:…'), btns('Rename', { l: 'Unpair', d: true })] },
+          { id: 'pc2', t: 'LAPTOP', v: 'seen yesterday', tag: 'move', body: [btns('Rename', { l: 'Unpair', d: true })] },
+          { id: 'pcadd', t: 'Pair a PC', v: '', tag: 'move', body: [hint('Turn on Agent pairing on the PC (it turns itself off after two minutes), then Find.'), btns('Find a PC')] },
+        ] },
+      ] },
+      trackers: { title: 'Location trackers', sections: [
+        { t: 'Trackers', sub: 'The map and history stay on the Location screen.', rows: [
+          { id: 'tr1', t: 'Pixel 9', v: 'reporting', tag: 'move', body: [btns('Rename', { l: 'Remove', d: true })] },
+          { id: 'tr2', t: 'Car', v: 'seen 1 h ago', tag: 'move', body: [btns('Rename', { l: 'Remove', d: true })] },
+        ] },
+      ] },
+      gen: { title: 'Images & music', sections: [
+        { t: 'Image model', sub: 'Which models are installed stays on Models.', rows: [
+          { id: 'warm', t: 'Keep it loaded after a render', v: v.warm, tag: 'move', body: [seg('warm', 'Keep loaded', ['Unload', '5 min', '30 min', '2 h'])] },
+        ] },
+      ] },
+      boxwork: { title: 'Background work', sections: [
+        { t: 'While GrowBot talks', rows: [
+          { id: 'gb', t: 'GrowBot goes first', v: v.gb, tag: 'move', why: 'Was GrowBot priority on Devices.', body: [seg('gb', 'GrowBot priority', on), hint('Pauses note analysis, ingest and scheduled jobs so a creature answers faster. At most 20 minutes, then a 10-minute catch-up.')] },
+        ] },
+      ] },
+    };
+    P.phone = { title: 'This phone', sections: [].concat(...['appearance', 'launcher', 'map', 'readaloud', 'notes', 'storage', 'notifs', 'signin'].map((k) => P[k].sections)) };
+    const TAG = { new: 'New', keep: 'Kept', short: 'Shortened', merge: 'Merged', move: 'Moved', remove: 'Remove?' };
+    const deco = (r) => {
+      const open = s.open === r.id && !!r.body;
+      const tag = r.gone ? 'remove' : r.tag;
+      const body = (r.body || []).map((c) => {
+        const o = { k: c.k, s: c.s, l: c.l, ph: c.ph, isSeg: c.k === 'seg', isHint: c.k === 'hint', isWarn: c.k === 'warn', isLabel: c.k === 'label', isField: c.k === 'field', isSelect: c.k === 'select', isSlider: c.k === 'slider', isBtns: c.k === 'btns', isList: c.k === 'list', isBar: c.k === 'bar' };
+        if (c.k === 'seg') o.opts = c.opts.map((x) => ({ l: x, on: v[c.key] === x, cls: v[c.key] === x ? 'on' : '', pick: () => set(c.key, x) }));
+        if (c.k === 'select') { o.v = v[c.key]; o.opts = c.opts.map((x) => ({ l: x })); o.change = (e) => set(c.key, e.target.value); }
+        if (c.k === 'field') { o.v = v[c.key] !== undefined ? v[c.key] : ''; o.change = (e) => set(c.key, e.target.value); }
+        if (c.k === 'slider') { o.v = v[c.key]; o.min = c.min; o.max = c.max; o.step = c.step; o.shown = c.shown; o.change = (e) => set(c.key, e.target.value); }
+        if (c.k === 'btns') o.b = c.b.map((b) => ({ l: b.l, cls: b.d ? 'btn d' : 'btn' }));
+        if (c.k === 'list') o.items = c.items.map((it) => ({ t: it.t, s: it.s, b: it.b, hasB: !!it.b }));
+        if (c.k === 'bar') { o.r = c.r; o.pct = c.pct; }
+        return o;
+      });
+      return {
+        t: r.t, v: r.v, open, body,
+        cls: r.gone ? 'gone' : '', niCls: r.gone ? 'ni gone' : 'ni',
+        vCls: v.wall !== 'Off' && r.id === 'wall' || r.ch ? 'rv ch' : 'rv',
+        chevCls: open ? 'chev open' : 'chev',
+        showTag: notes && !!tag, tagCls: 'tag ' + tag, tagLabel: TAG[tag] || '',
+        showWhy: notes && !!r.why, why: r.why || '',
+        hasWarn: !!r.warn, warn: r.warn || '',
+        toggle: () => { if (r.body) this.setState({ open: open ? null : r.id }); },
+      };
+    };
+    const subsOf = (key) => P[key].sections.map((sec) => ({ t: sec.t, sub: sec.sub || '', hasSub: !!sec.sub, rows: sec.rows.filter((r) => notes || !r.gone).map(deco) })).filter((x) => x.rows.length > 0);
+    const catWarn = (key) => { if (!key) return ''; for (const sec of P[key].sections) for (const r of sec.rows) if (r.warn && !(key === 'access')) return r.warn; return ''; };
+    const root = s.screen ? P['root_' + s.screen] : null;
+    const sections = (root ? root.sections : []).map((sec) => ({ t: sec.t, sub: sec.sub || '', hasSub: !!sec.sub, rows: sec.rows.filter((r) => notes || !r.gone).map((r) => {
+      const open = !!r.nav && s.cat === r.nav;
+      const tag = r.gone ? 'remove' : r.tag;
+      return {
+        t: r.t, v: r.v, open, cls: r.gone ? 'gone' : '',
+        chevCls: open ? 'chev open' : 'chev',
+        showTag: notes && !!tag, tagCls: 'tag ' + tag, tagLabel: TAG[tag] || '',
+        showWhy: notes && !!r.why, why: r.why || '',
+        subs: open ? subsOf(r.nav) : [],
+        hasWarn: !open && !!catWarn(r.nav), warn: catWarn(r.nav),
+        toggle: () => { if (r.nav) this.setState({ cat: open ? null : r.nav, open: null }); },
+      };
+    }) }));
+    return {
+      phCls: v.theme === 'Light' ? 'ph light' : 'ph',
+      title: root ? root.title : 'Home', notes, inScreen: !!root, onLauncher: !root,
+      goBack: () => this.setState({ screen: null, cat: null, open: null }),
+      tiles: [
+        { t: 'Server settings', s: 'Updates, engine, the assistant, network', isServer: true, isServices: false, isDevice: false, go: () => this.setState({ screen: 'server', cat: null, open: null }) },
+        { t: 'Device settings', s: 'This phone, panels, cameras, radios, PCs', isServer: false, isServices: false, isDevice: true, go: () => this.setState({ screen: 'device', cat: null, open: null }) },
+      ],
+      notesCls: notes ? 'cbtn on' : 'cbtn',
+      toggleNotes: () => this.setState({ notes: !notes }),
+      sections,
+      showFoot: notes && !!root, foot: 'Changes on: each line says whether it was kept, shortened, merged, moved, or is proposed for removal (struck through). Nothing is removed until you say so.',
+    };
+  }
+}
+</script>
+</body>
+</html>

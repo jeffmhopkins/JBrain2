@@ -1,9 +1,11 @@
-// Settings → Devices → "This device" (docs/archive/MEDIA_CACHE_PLAN.md C4; the owner's pick of
-// three mocks, docs/mocks/media-cache-settings/): how much this phone keeps of what was opened,
-// the limit, and Clear. Per device on purpose: the cache lives in this browser, not on the box.
+// Device settings → This phone → Storage (docs/archive/MEDIA_CACHE_PLAN.md C4; the owner's pick
+// of three mocks, docs/mocks/media-cache-settings/): how much this phone keeps of what was
+// opened, the limit, and Clear. Per device on purpose: the cache lives in this browser, not on
+// the box.
 
 import { useCallback, useEffect, useState } from "react";
 import { PickOne } from "../components/PickOne";
+import { SettingLine } from "../components/SettingsList";
 import { Sheet } from "../components/Sheet";
 import {
   type DeviceStorage,
@@ -36,7 +38,7 @@ export interface ThisDeviceDeps {
 
 const LIVE: ThisDeviceDeps = { read: deviceStorage, setLimit: setDeviceLimit, clear: clearDevice };
 
-export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
+export function StorageLine({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
   const [info, setInfo] = useState<DeviceStorage | null | undefined>(undefined);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,7 +48,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
   }, [deps]);
   useEffect(() => refresh(), [refresh]);
 
-  // Nothing is cached in this browser (private mode, site data blocked): no card to show.
+  // Nothing is cached in this browser (private mode, site data blocked): no line to show.
   if (info === null) return null;
 
   async function pick(bytes: number) {
@@ -84,8 +86,12 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
   const used = info?.used ?? 0;
   const limit = info?.limit ?? 2 * GB;
   return (
-    <section className="settings-card this-device">
-      <h2 className="settings-label">This device</h2>
+    <SettingLine
+      id="storage"
+      title="Keep up to"
+      value={info ? bytesText(info.chosen) : "…"}
+      hint="The oldest go first when it fills. Clearing loses nothing: it all comes back from the box."
+    >
       <div className="this-device-row">
         <span className="this-device-used">{info ? bytesText(used) : "…"}</span>
         <span className="settings-meta this-device-of">of {bytesText(limit)}</span>
@@ -101,14 +107,10 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
       >
         <i style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} />
       </div>
-      <p className="settings-meta">
-        Photos, artifacts, music and long chats you've opened, kept here so they open at once. The
-        oldest go first when it fills.
-      </p>
+      <p className="settings-meta">Photos, artifacts, music and long chats you've opened.</p>
       {info && info.limit < info.chosen && (
         <p className="settings-meta">This browser allows less than you picked, so it keeps less.</p>
       )}
-      <h2 className="settings-label">Keep up to</h2>
       <PickOne
         label="Keep up to"
         className="this-device-pick"
@@ -127,7 +129,7 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
           disabled={busy || !info || used === 0}
           onClick={() => setConfirming(true)}
         >
-          Clear this device
+          Clear this phone
         </button>
       </div>
       <output className="settings-meta this-device-said">{said}</output>
@@ -147,6 +149,6 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
           </div>
         </Sheet>
       )}
-    </section>
+    </SettingLine>
   );
 }

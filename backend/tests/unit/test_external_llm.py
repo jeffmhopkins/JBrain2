@@ -374,7 +374,7 @@ def test_openai_models_lists_pinned_coder_and_is_gated(
 
 
 def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeAuthRepo]) -> None:
-    # Set in Settings → Devices (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
+    # Set in Server settings → Network (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
     app, repo = app_repo
     app.state.settings_store = FakeSettingsStore(
         values={"public_base_url": "https://brain.example.net"}

@@ -434,7 +434,7 @@ function RestorePanel({
             </>
           )}
           {refused.seen_as &&
-            ` It sees you as ${refused.seen_as}. If you are at home, this browser may have connected over IPv6, which hides that, or the home subnet in Settings → Devices may be wrong.`}
+            ` It sees you as ${refused.seen_as}. If you are at home, this browser may have connected over IPv6, which hides that, or the home subnet in Server settings → Network may be wrong.`}
         </p>
       )}
       {phase.step === "idle" && refused === null && (

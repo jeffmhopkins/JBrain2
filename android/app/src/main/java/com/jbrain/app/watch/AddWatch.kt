@@ -34,7 +34,7 @@ object AddWatch {
         val busy: Boolean = false,
         /** Opened again part of the way through. */
         val welcomeBack: Boolean = false,
-        /** The watch that joined, from Settings → Devices's list. */
+        /** The watch that joined, from Device settings → Phones & watch's list. */
         val watchId: String? = null,
         /** Whether the watch holds the right to install its own builds, once it has been tried. */
         val selfUpdate: Boolean? = null,
@@ -141,7 +141,7 @@ object AddWatch {
         return walk.checked()
     }
 
-    /** What Settings → Devices's buttons open. Update the watch always updates. Add a watch picks up
+    /** What the PWA's watch buttons open (Add a watch in Device settings, Update the watch in Ops). Update the watch always updates. Add a watch picks up
      * an add walk where it stopped, but never an update's or a finished one's, and keeps the watch it
      * last joined, so a later update does not take an enrolled watch for an unpaired one: reopening the last update's done screen
      * left a watch with the app and no pairing, and no way on but Add another (owner, 2026-12-24). */

@@ -49,9 +49,9 @@ import okio.Path.Companion.toPath
  * watch's own menu and the item to tap outlined, Back and one button, and a plain fix in rose when a
  * step fails, the button then Try again. [AddWatch] is the walk; this does each step's work over
  * wireless debugging (Kadb, the watch found on the Wi-Fi by mDNS) and the box (the watch build, the
- * pairing code, Settings → Devices's list), and keeps where it stopped. Every step also goes to the
- * app's trail, so whoever is debugging sees it on the box. Opened by [open] with `update` (Settings →
- * Devices's Update the watch, or Done's button) it is "Update the watch": wireless debugging, and the
+ * pairing code, Device settings → Phones & watch's list), and keeps where it stopped. Every step also goes to the
+ * app's trail, so whoever is debugging sees it on the box. Opened by [open] with `update` (Ops →
+ * Updates' Update the watch, or Done's button) it is "Update the watch": wireless debugging, and the
  * newest build from the box installed over the old one. */
 class AddWatchActivity : Activity() {
     private val work = Executors.newSingleThreadExecutor { Thread(it, "watch").apply { isDaemon = true } }
@@ -92,7 +92,7 @@ class AddWatchActivity : Activity() {
         KadbCert.configure(OkioFilePrivateKeyStore(File(noBackupFilesDir, "watch-adb-key.pem").absolutePath.toPath()))
         val saved = AddWatch.restore(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
         // Exported for the launcher's shortcut, so any app may open this; only this app's own
-        // Settings → Devices knows the token that opens it on Update the watch.
+        // The PWA knows the token that opens it on Update the watch.
         walk = AddWatch.opened(saved, update = intent.getStringExtra(UPDATE) == opener)
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -333,7 +333,7 @@ class AddWatchActivity : Activity() {
     @Volatile private var failure = ""
 
     /** A fresh pairing code from the box, handed to the watch app (wiped first, so a watch added again
-     * joins rather than keeping its old pairing), then Settings → Devices watched for the watch that
+     * joins rather than keeping its old pairing), then Device settings → Phones & watch watched for the watch that
      * joins with it. */
     private fun join(asOf: Int) {
         val at = connect() ?: return settle(asOf) { it.failed(notFound()) }

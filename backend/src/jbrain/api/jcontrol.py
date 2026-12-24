@@ -1,4 +1,4 @@
-"""`/api/jcontrol/*`: Settings → Connections → JControl, pairing the box with the owner's PCs.
+"""`/api/jcontrol/*`: Device settings → PCs, pairing the box with the owner's PCs.
 
 docs/plans/JCONTROL_PLAN.md. Pairing is here and only here: it is the owner's setup, and a
 pair the model could start is one a web page could talk it into. Two routers over the

@@ -1,4 +1,4 @@
-// Settings → Radios, and the two fields the owner asked for: tuner gain, and an
+// Device settings → Radios, and the two fields the owner asked for: tuner gain, and an
 // upconverter's offset. Binding spec: docs/mocks/radio-settings/a-two-more-fields.html.
 //
 // What is worth testing here is not that a control renders. It is that the card cannot
@@ -12,7 +12,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { SdrRadio } from "../sdrRadios";
-import { SdrRadiosCard } from "./SdrRadiosCard";
+import { SdrRadioLines } from "./SdrRadioLines";
 
 const WIRE = "77192819";
 
@@ -44,10 +44,31 @@ afterEach(() => {
 async function shown(over: Partial<SdrRadio> = {}) {
   vi.spyOn(api, "getSdrRadios").mockResolvedValue(served(over) as never);
   const describe_ = vi.spyOn(api, "describeSdrRadio").mockResolvedValue(served(over) as never);
-  render(<SdrRadiosCard />);
+  render(<SdrRadioLines />);
+  // Each radio is a line that opens in place to its fields.
+  fireEvent.click(await screen.findByRole("button", { name: /^Long wire/ }));
   await screen.findByRole("group", { name: /gain/i });
   return describe_;
 }
+
+describe("the radio's line", () => {
+  it("names the radio and what it is for while closed", async () => {
+    render(<SdrRadioLines />);
+    const line = await screen.findByRole("button", { name: /^Long wire/ });
+    expect(line).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: /gain/i })).toBeNull();
+  });
+
+  it("says so when the box has no radio", async () => {
+    vi.spyOn(api, "getSdrRadios").mockResolvedValue({
+      radios: [],
+      conflicts: {},
+      scan_ok: true,
+    } as never);
+    render(<SdrRadioLines />);
+    expect(await screen.findByText(/No radio has been plugged into the box yet/)).toBeTruthy();
+  });
+});
 
 describe("gain", () => {
   it("offers the measured rungs and auto, and nothing between them", async () => {

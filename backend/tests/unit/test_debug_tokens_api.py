@@ -132,7 +132,7 @@ def test_suspend_resume_require_owner() -> None:
 
 
 def test_the_owners_public_url_is_in_the_payload() -> None:
-    # Set in Settings → Devices (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
+    # Set in Server settings → Network (OWNER_TUNNEL_PLAN wave A5c), it wins over the env's.
     app = create_app(
         _settings(debug_access_enabled=True, public_base_url="https://old.example.com")
     )
@@ -208,7 +208,7 @@ def test_a_private_origin_is_refused_rather_than_handed_off(origin: str) -> None
     # an assistant off the network, so none is made.
     status, body, repo = _mint_with(_settings(debug_access_enabled=True), origin)
     assert status == 422
-    assert "Settings → Devices" in body["detail"]
+    assert "Server settings → Network" in body["detail"]
     assert asyncio.run(repo.list_capabilities()) == []
 
 

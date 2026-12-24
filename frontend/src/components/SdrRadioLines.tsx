@@ -1,12 +1,13 @@
-// Settings → Radios. Name each dongle, say what it is plugged into, set what it is for.
-// Binding spec: docs/mocks/sdr-dongles/a-named-roles.html.
+// Device settings → Radios. Name each dongle, say what it is plugged into, set what it is for,
+// one line per radio (docs/mocks/settings-sweep/Main.dc.html; the fields' spec is still
+// docs/mocks/sdr-dongles/a-named-roles.html).
 //
 // The problem it solves, measured 2026-09-03: two NESDR SMArt v5s attached, and both
 // `rtl_fm` and `rtl_power` invoked with no `-d`, so they opened whichever librtlsdr
 // enumerated first. One radio on a desk whip and one on a long wire, and APRS could
 // change antenna on a re-plug with no symptom but worse reception.
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import {
@@ -26,6 +27,7 @@ import {
   outcomeFor,
   roleLabel,
 } from "../sdrRadios";
+import { SettingLine, SettingsSub } from "./SettingsList";
 
 /** One radio's editable fields, held as typed so a half-written name is legal.
  *
@@ -62,7 +64,7 @@ function offsetHzOf(draft: Draft): number {
   return Number.isFinite(mhz) && mhz > 0 ? Math.round(mhz * 1_000_000) : 0;
 }
 
-export function SdrRadiosCard() {
+export function SdrRadioLines(): ReactNode {
   const [state, setState] = useState<SdrRadios | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export function SdrRadiosCard() {
       } catch {
         // A box with no radio answers this the same way as one whose api is briefly
         // unreachable, and neither is worth an error on a settings screen the owner
-        // opened for something else. The card simply does not appear.
+        // opened for something else: the category just lists no radio.
       } finally {
         if (live) setLoaded(true);
       }
@@ -147,8 +149,14 @@ export function SdrRadiosCard() {
   }
 
   // Nothing to configure on a box with no radio, and nothing to say while we are still
-  // asking. Rendering an empty "Radios" heading on every other box would be noise.
-  if (!loaded || state === null || state.radios.length === 0) return null;
+  // asking: the category says so in one line rather than an empty heading.
+  if (!loaded) return null;
+  if (state === null || state.radios.length === 0)
+    return (
+      <div className="sl-nest-block">
+        <p className="settings-meta">No radio has been plugged into the box yet.</p>
+      </div>
+    );
 
   const dirty = (radio: SdrRadio): boolean => {
     const draft = drafts[radio.serial];
@@ -163,34 +171,31 @@ export function SdrRadiosCard() {
   };
 
   return (
-    <section className="settings-card">
-      <h2 className="settings-label">Radios</h2>
-      <p className="settings-meta">
-        name each radio, say what it is plugged into, set what it is for, and how it is wired —
-        tuner gain and any upconverter in front of it. All of it is remembered against the radio's
-        serial, so it survives unplugging it or moving it to another USB port. A radio dedicated to
-        a service is not one the tuner may borrow.
-      </p>
-
+    <>
+      <SettingsSub title="Radios" sub="Remembered by serial, so a different USB port is fine." />
       {!state.scan_ok && (
-        <output className="settings-meta">
-          the USB scan could not be reached, so whether each radio is attached is unknown rather
-          than no.
-        </output>
+        <div className="sl-nest-block">
+          <output className="settings-meta">
+            the USB scan could not be reached, so whether each radio is attached is unknown rather
+            than no.
+          </output>
+        </div>
       )}
 
       {state.radios.map((radio) => {
         const draft = drafts[radio.serial] ?? draftOf(radio);
         const conflicting = (state.conflicts[radio.role] ?? []).includes(radio.serial);
         return (
-          <div key={radio.serial} className="settings-subcard">
-            <h3 className="settings-label">
-              {labelFor(radio)}{" "}
-              <span className="settings-meta">
-                {radio.serial} · {radio.attached ? "attached" : "not attached"}
-              </span>
-            </h3>
-
+          <SettingLine
+            key={radio.serial}
+            id={`radio:${radio.serial}`}
+            title={labelFor(radio)}
+            value={roleLabel(radio.role)}
+            warn={conflicting && `More than one radio is dedicated to ${roleLabel(radio.role)}.`}
+          >
+            <p className="settings-meta">
+              {radio.serial} · {radio.attached ? "attached" : "not attached"}
+            </p>
             <label className="settings-field">
               Name
               <input
@@ -368,30 +373,33 @@ export function SdrRadiosCard() {
                 </button>
               )}
             </div>
-          </div>
+          </SettingLine>
         );
       })}
 
-      <h3 className="settings-label">What will actually happen</h3>
-      <ul className="settings-meta">
-        {SERVICES.map((service) => {
-          const outcome = outcomeFor(state, service.id);
-          return (
-            <li key={service.id}>
-              <strong>{service.label}:</strong> {outcome.text}
-            </li>
-          );
-        })}
-        <li>
-          <strong>Tuner &amp; band sweeps:</strong> {generalOutcome(state).text}
-        </li>
-      </ul>
+      <SettingLine id="radio:outcome" title="What will actually happen">
+        <ul className="settings-meta">
+          {SERVICES.map((service) => {
+            const outcome = outcomeFor(state, service.id);
+            return (
+              <li key={service.id}>
+                <strong>{service.label}:</strong> {outcome.text}
+              </li>
+            );
+          })}
+          <li>
+            <strong>Tuner &amp; band sweeps:</strong> {generalOutcome(state).text}
+          </li>
+        </ul>
+      </SettingLine>
 
       {error !== null && (
-        <p className="settings-meta" role="alert" style={{ color: "var(--danger)" }}>
-          {error}
-        </p>
+        <div className="sl-nest-block">
+          <p className="settings-meta" role="alert" style={{ color: "var(--danger)" }}>
+            {error}
+          </p>
+        </div>
       )}
-    </section>
+    </>
   );
 }

@@ -179,7 +179,7 @@ describe("the jpanel stylesheet", () => {
     expect(rule.slice(0, rule.indexOf("}"))).toMatch(/color:\s*var\(--danger\)/);
   });
 
-  it("sizes its type from the scale, so Settings → Text size reaches this tab", () => {
+  it("sizes its type from the scale, so Device settings → Text size reaches this tab", () => {
     /* Every font-size in the Panels half was a bare rem — 0.72, 0.74, 0.76, 0.78, 0.82, 0.88 —
        so the one tab the owner reads standing in front of a panel ignored the text-size setting
        entirely, and did so at sizes below every token in the scale. */
