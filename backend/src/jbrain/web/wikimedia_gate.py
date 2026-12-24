@@ -56,7 +56,7 @@ WAIT_OUT_S = 5.0
 # Longest a request queues for a slot before it is refused as busy.
 QUEUE_TIMEOUT_S = 30.0
 # A slot is held until its response is closed; this frees one whose caller never closed it.
-SLOT_BACKSTOP_S = 180.0
+SLOT_BACKSTOP_S = 330.0  # past fetch_file's 300 s deadline, so a live download keeps it
 
 USER_AGENT = (
     f"JBrain2/{__version__} (https://github.com/jeffmhopkins/JBrain2) httpx/{httpx.__version__}"

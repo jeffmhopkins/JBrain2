@@ -231,7 +231,8 @@ class WebFetchError(RuntimeError):
 
 
 class RateLimitedError(WebFetchError):
-    """Wikimedia answered (or the box-wide gate already knows it would answer) 429. Final: the
+    """Wikimedia answered (or the box-wide gate already knows it would answer) 429, or the
+    gate's slots stayed full (status None, transient). Final either way: the
     fetch ladder's recovery tiers re-fetch the same host from the box in a browser costume,
     which is what its bot filter refuses, and each try cost 25 to 70 s live (2026-12-24)."""
 
@@ -2012,7 +2013,7 @@ class WebFetcher:
             log.info("web.wikimedia_gate_refused", url=url, throttled=busy.throttled)
             if busy.throttled:
                 raise RateLimitedError(str(busy), status=_RATE_LIMITED) from None
-            raise WebFetchError(str(busy), transient=True) from None
+            raise RateLimitedError(str(busy), transient=True) from None
         backstop = asyncio.get_running_loop().call_later(wikimedia_gate.SLOT_BACKSTOP_S, release)
         try:
             resp = await client.send(

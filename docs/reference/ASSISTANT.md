@@ -1146,7 +1146,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   its Retry-After (30 s without one, clamped 5 to 900 s). A Wikimedia 429, sent or refused
   from the bench, is a `RateLimitedError`: final, so the ladder does not re-fetch it in a
   browser costume, and never put on the 24 h skip list, since the bench ends on its own. A
-  bench under 5 s is waited out, and a queue that stays full for 30 s is a transient miss.
+  bench under 5 s is waited out, and a queue that stays full for 30 s is a transient
+  `RateLimitedError`, final too.
   The gate lives in the one `WebFetcher` of the api process.
 
   **`web_fetch` results are remembered across turns.** A jerv chat carries only text
