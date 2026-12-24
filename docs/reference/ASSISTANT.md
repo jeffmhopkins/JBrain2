@@ -1133,8 +1133,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Flickr, Unsplash, Commons; Bing and DuckDuckGo images are off for the same reasons as their
   web engines) returns each picture's direct `image:` address and its `page:`, folded to one row
   per image and spread round-robin across sites before the limit, so one prolific index can't
-  fill the list; `exclude_sites` drops a host by page or file. Before it, jerv's only road to an
-  image file was a page that names its own files, in practice Commons alone, and on 2026-12-19 a
+  fill the list; `exclude_sites` drops a host by page or file. Research helpers and reviewers
+  hold it too (`RESEARCH_TOOLS`): on 2026-12-24 image helpers had only `web_fetch` and read
+  Commons pages one by one. They report the addresses; fetching or keeping a picture stays a
+  builder's. Before `image_search`, jerv's only road to an image file was a page that names its own files, in practice Commons alone, and on 2026-12-19 a
   sheepshead photo hunt went from one `upload.wikimedia.org` 429 to the next (owner: "it was
   only searching one website"). The other half of that fix is `agent/host_throttle.py`: the
   first 429 a host gives `fetch_image` or `save_file` in a turn puts it in

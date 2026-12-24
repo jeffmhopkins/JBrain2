@@ -605,8 +605,11 @@ SUBAGENT_PERSONAS = frozenset({"research", "builder", "reviewer"})
 # `news`/`science_search` ride the research children too: an angle on current events or
 # scholarship wants the categorized search, not just the general web. All ⊆ jerv, so the
 # clamp keeps them.
+# `image_search` too (2026-12-24): jerv sends helpers to find pictures, and without it they read
+# Commons pages one by one with web_fetch, the one road to an image address they had. It only
+# returns addresses; fetching or keeping a picture stays a builder's.
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
-    {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
+    {*MATH_TOOLS, "news", "science_search", "image_search", "current_time", "portal_search"}
 )
 
 # What a builder adds to a helper's tools (docs/archive/BUILDER_AGENTS_PLAN.md §4.4): it makes
