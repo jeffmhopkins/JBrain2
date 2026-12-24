@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -334,7 +334,14 @@ helper none, and a refusal names the `role` that would take them; a document or 
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
-and what jerv says changed, so a recheck after a fix keeps what the first pass found. jerv can also give a child a
+and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
+an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
+own kept transcript; that reaches only the chat's own children (`AgentSessionRepo.helpers`). A
+helper cut off when its turn ends (a Stop, a shutdown, the turn clock) keeps its brief and what it
+had (its answer so far or the end of its thinking, and its last tool calls) on its transcript
+before the cancel propagates, so jerv can restart it from there instead of spawning a fresh one
+that redoes the work (owner 2026-12-24). An earlier turn's plan and handover are cut from the kept
+brief: jerv gives them again with the restart. jerv can also give a child a
 `plan` (step titles) that it works with its own `work_step` tool, with no approval: statuses,
 one-line results, comments and its own sub-steps; jerv hears of each finished step in the helper
 news, and the child's summary comes back with the plan filled in. It lives only in the turn's
@@ -1131,7 +1138,24 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `ToolContext.throttled_hosts`, the result names another site (or `image_search` with that
   site excluded), and later fetches on that host this turn are skipped without a request
   ("skipped · host rate-limiting"). A reminder's turn starts with an empty set. `wait` and
-  `reminder` no longer use a Wikimedia retry as their example.
+  `reminder` no longer use a Wikimedia retry as their example. That memo is per turn, and a
+  helper's turn is its own. On 2026-12-24 three image helpers on one page read Commons and
+  Wikipedia pages with `web_fetch`, and every one came back `429 We suspect this request is
+  automated: please respect our robot policy`: Wikimedia's bot filter refusing the browser
+  User-Agent the fetcher wears, not a volume limit (about ten requests in seven minutes). Each
+  refusal then climbed the recovery ladder (reader, the on-box solver, Tavily), 25 to 70 s a
+  page, which is what ran the helpers out of time. So every direct fetch to a Wikimedia host
+  now goes through one process-wide gate in the fetcher (`web/wikimedia_gate.py`, per hop in
+  `WebFetcher._send_one`): an identifying `JBrain2/<version> (<repo URL>)` User-Agent with no
+  browser headers, at most 2 concurrent `upload.wikimedia.org` downloads and 3 page reads
+  (the robot policy's ceilings, a slot held until the response is closed), request starts
+  spaced 0.35 s apart per lane, and the first 429 benching that lane for every caller until
+  its Retry-After (30 s without one, clamped 5 to 900 s). A Wikimedia 429, sent or refused
+  from the bench, is a `RateLimitedError`: final, so the ladder does not re-fetch it in a
+  browser costume, and never put on the 24 h skip list, since the bench ends on its own. A
+  bench under 5 s is waited out, and a queue that stays full for 30 s is a transient
+  `RateLimitedError`, final too.
+  The gate lives in the one `WebFetcher` of the api process.
 
   **`web_fetch` results are remembered across turns.** A jerv chat carries only text
   between turns (a tool result normally dies with its turn-loop), so a follow-up "keep going"

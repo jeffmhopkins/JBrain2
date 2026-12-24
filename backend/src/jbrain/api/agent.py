@@ -2849,8 +2849,8 @@ class LiveRunOut(BaseModel):
     # What the owner sent mid-turn that jerv has not read yet, so an attaching client shows
     # those bubbles as waiting (`{id, text, sent_at}`).
     waiting_notes: list[dict[str, Any]] = Field(default_factory=list)
-    # Whether the turn takes mid-turn messages at all (a plan step or reminder turn does not),
-    # so the composer offers Send only where it can land.
+    # Whether the turn takes mid-turn messages at all (a reminder's turn does not),
+    # so the composer hands a typed message to the turn only where it can land (else it waits).
     takes_notes: bool = False
     # The turn's context meter so far (`used`, `base`, `window`, `slot`, `slots`), so an
     # attaching client's meter shows the live fill rather than 0 until the next step ends.

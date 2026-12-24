@@ -1728,3 +1728,17 @@ async def test_the_idle_unload_runs_without_the_render_s_card(
         await svc.render_generate(prompt="x", aspect="square", resolution="tiny")
     idle = svc._idle_task  # noqa: SLF001
     assert idle is not None and stage._sink not in idle.get_context()  # noqa: SLF001
+
+
+async def test_a_new_picture_fits_where_the_box_had_room_beside_gufo(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Owner, 2026-12-24: with 18.3 GB above the floor beside Gufo every dream picture was
+    refused against the edit's 22 GB. A new picture books its own measured figure; an edit,
+    which was never measured cold, keeps the larger one."""
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path), read_memory=_free(24.3))
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert fake.last_gen is not None
+    edit = catalog.get("flux2-klein-4b-edit")
+    assert edit is not None and edit.coload_gb > 24.3 - 6.0 >= _COLOAD_GB

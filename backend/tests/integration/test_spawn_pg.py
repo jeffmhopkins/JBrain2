@@ -287,3 +287,63 @@ async def test_only_the_root_may_spawn_children_are_leaves(maker: async_sessionm
         ctx1, {"tasks": [{"persona": "research", "brief": "x", "label": "L"}]}
     )
     assert "refused" in refused.lower()
+
+
+class _RecordingRouter(_FakeRouter):
+    """Keeps every brief a child was started on, so a restart's brief is observable."""
+
+    def __init__(self) -> None:
+        self.briefs: list[str] = []
+
+    async def converse_stream(self, task: str, *, messages, **kw):  # noqa: ANN001, ANN003
+        self.briefs.append(messages[-1].text)
+        async for part in super().converse_stream(task, messages=messages, **kw):
+            yield part
+
+
+async def test_a_helper_of_an_earlier_turn_restarts_from_its_kept_transcript(
+    maker: async_sessionmaker,
+) -> None:
+    """A later turn reopens a helper by label: the chat's own children are listed oldest
+    first, and the new child is briefed from the kept brief and answer. Another chat of the
+    same owner cannot reach it."""
+    owner = await _owner(maker)
+    sessions = AgentSessionRepo(maker)
+    runlog = AgentRunLog(maker)
+    router = _RecordingRouter()
+    svc = SpawnService(
+        router=router,  # type: ignore[arg-type]
+        registry=ToolRegistry([]),
+        sessions=sessions,
+        runlog=runlog,
+        transcript=AgentTranscript(maker),
+    )
+
+    async def _turn(chat: str) -> ToolContext:
+        run = await runlog.start(owner, session_id=chat, prompt_version="jerv-v")
+        return ToolContext(
+            session=owner,
+            scopes=(),
+            agent_session_id=chat,
+            depth=0,
+            agent_tools=JERV_TOOLS,
+            tree=TreeState(),
+            run_id=run,
+        )
+
+    chat = await sessions.create(owner, domain_scopes=[], title="root", agent="jerv")
+    other = await sessions.create(owner, domain_scopes=[], title="other", agent="jerv")
+    task = {"persona": "research", "brief": "find lighthouse photos", "label": "Photos"}
+    await svc.spawn_fan(await _turn(chat.id), {"tasks": [task]})
+
+    again = {"reopen": "photos", "brief": "carry on"}
+    out = await svc.spawn_fan(await _turn(chat.id), {"tasks": [again]})
+    assert "refused" not in out.lower()
+    assert router.briefs[-1].startswith("find lighthouse photos\n\nYou worked this brief before")
+    assert "<<<\nchild summary\n>>>" in router.briefs[-1]
+    kids = await sessions.helpers(owner, chat.id)
+    assert [k.title for k in kids] == ["Photos", "Photos restart 1"]
+
+    refused = await svc.spawn_fan(await _turn(other.id), {"tasks": [again]})
+    assert "Earlier turns' of this chat: none" in refused
+    assert await sessions.helpers(owner, other.id) == []

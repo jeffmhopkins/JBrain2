@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 17
+version: 18
 permission: web
 cost_class: expensive
 params:
@@ -41,15 +41,20 @@ params:
             type: string
             description: >-
               A short display name for this child (e.g. "HNSW tuning"). Optional with
-              `reopen`, which names it "<earlier label> again".
+              `reopen`, which names it "<earlier label> recheck N" (this turn) or
+              "<earlier label> restart N" (an earlier turn).
           reopen:
             type: string
             description: >-
-              Optional. The id or label of a helper, builder or reviewer of this turn that has
-              finished, to start it again in the same role: it gets its earlier brief and
-              what it handed back, and `brief` here says what changed and what to check (a
-              recheck after you fixed what a reviewer found). Hand it the new render in
-              `handover`.
+              Optional. The id or label of a helper, builder or reviewer to start again in the
+              same role: one of this turn that has finished, or any of an earlier turn of
+              this chat, including one cut off when that turn was stopped. It gets its
+              earlier brief and what it handed back (for one cut off, what it had written
+              and the searches and reads it had done), and `brief` here says what changed
+              and what to check, or to carry on. Use it to recheck after you fixed what a
+              reviewer found, and to restart helpers a Stop cut off instead of starting
+              fresh ones. Hand it any pictures again in `handover`, and its `plan` again if
+              it still needs one.
           handover:
             type: array
             items: {type: string}

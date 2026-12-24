@@ -46,6 +46,7 @@ from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import HistoryCompactedEvent
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
+from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.plantools import (
     AWAITING_APPROVAL,
     PLAN_RECORD_MAX_CHARS,
@@ -549,6 +550,11 @@ class PlanContinuationRunner:
             )
             # On the broker before the next await: the turn is already discoverable by session.
             live.continuation = continuation
+            # The step is the owner's own work and they may be watching it: what they type
+            # meanwhile goes in on its next tool step, as on their chat turn. Without an inbox
+            # the composer had only Stop to offer, and a tap meant as Send ended the step and
+            # its helpers (2026-12-24).
+            live.owner_notes = OwnerInbox()
             # Count the fire now — a real turn is about to run. A claim that was skipped/
             # aborted above never reaches here, so a collision never burns a continuation.
             # Stamp the step's start in the same breath so `complete_step` can record how long
@@ -628,6 +634,7 @@ class PlanContinuationRunner:
                         owners_work=True,
                         root_tree=True,
                         seen_sites=transcript_sites(turns) if turns is not None else None,
+                        owner_notes=live.owner_notes,
                     )
                 )
             live.task = turn_task

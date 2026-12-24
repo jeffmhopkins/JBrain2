@@ -132,6 +132,12 @@ _KLEIN_RESIDENT_GB = 16.5
 # and none was measured cold, so it keeps about 7 GB for them, for reference pictures and for
 # the larger sizes.
 _KLEIN_COLOAD_GB = 22.0
+# A new picture alone, from that same measurement (15.1 GB at 1024) with 2.4 GB over it: the 512
+# to 1280 spread was 1.2 GB when it was measured beside Flash-Next. Edits keep the figure above.
+# At 22 a picture never fit beside Gufo once the box had 18.3 GB above the floor, so every dream
+# picture was refused (owner, 2026-12-24: "I didn't see anywhere where the visual dreams were
+# actually shown"). The watchdog still stops a render at the floor.
+_KLEIN_GEN_COLOAD_GB = 17.5
 _KLEIN_STEPS = 4
 
 # FLUX.2 [klein] 9B (Black Forest Labs, FLUX Non-Commercial License: fine for the owner's own
@@ -289,7 +295,7 @@ CATALOG: tuple[ImageModel, ...] = (
         files=_KLEIN_FILES,
         size_gb=_KLEIN_SIZE_GB,
         vram_gb=_KLEIN_RESIDENT_GB,
-        coload_gb=_KLEIN_COLOAD_GB,
+        coload_gb=_KLEIN_GEN_COLOAD_GB,
         steps=_KLEIN_STEPS,
         recommended=True,
         note="Small and fast: ~16 GB of bf16 weights, 4 distilled steps, renders beside the "
