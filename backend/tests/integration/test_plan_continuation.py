@@ -611,6 +611,10 @@ class _StreamingFakeExecutor:
             "sessions": [getattr(v, "session_id", None) for _, v in turns],
             "frames": [list(getattr(v, "frames", [])) for _, v in turns],
             "has_acc": [getattr(v, "acc", None) is not None for _, v in turns],
+            "inbox_passed": [
+                getattr(v, "owner_notes", None) is kwargs.get("owner_notes") for _, v in turns
+            ],
+            "note": [v.owner_notes.put("check on the helpers") for _, v in turns],
         }
         return _FakeExecuted()
 
@@ -648,6 +652,11 @@ async def test_continuation_streams_via_a_live_turn(maker: async_sessionmaker) -
     assert len(frames) == 2
     assert frames[0].startswith(b"data: ") and frames[0].endswith(b"\n\n")
     assert b'"text": "on it"' in frames[0]
+
+    # The step takes what the owner types meanwhile, on the inbox the loop reads: without it
+    # the composer offered only Stop over typed words, and a tap meant as Send ended the step.
+    assert d["inbox_passed"] == [True]
+    assert [getattr(n, "text", None) for n in d["note"]] == ["check on the helpers"]
 
     # AFTER the run: the registry is drained (turn finished, buffer freed) — no leak.
     assert live_turns == {}
