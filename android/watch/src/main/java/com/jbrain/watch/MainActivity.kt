@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
 
     private val settings by lazy { WatchSettings(this) }
     private var voiceOn by mutableStateOf(true)
+    private var mic by mutableStateOf(WatchSettings.Mic.MEDIUM)
 
     /** The setting, and a pause of it that lasts as long as this screen does. */
     private var choice by mutableStateOf(ListenChoice(WatchSettings.Mode.LISTEN))
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Talks.load(Talks.file(this))
         voiceOn = settings.voice
+        mic = settings.mic
         choice = ListenChoice(settings.mode)
         seen = Talks.ui.value.added
         setContent {
@@ -87,6 +89,8 @@ class MainActivity : ComponentActivity() {
                         choice,
                         seen,
                         onTap = ::tapped,
+                        onHold = ::held,
+                        onRelease = ::released,
                         onModeButton = ::modeButton,
                         onAddNetwork = ::addNetwork,
                         onHistory = { leaveTalk(Shown.History) },
@@ -100,10 +104,13 @@ class MainActivity : ComponentActivity() {
                         choice.setting,
                         volume,
                         audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                        mic,
                         ui.road,
                         onVoice = { voiceOn = it; settings.voice = it },
                         onMode = ::switchMode,
                         onVolume = ::turnVolume,
+                        // Kept for the next talk: the one open behind Settings ends with its answer.
+                        onMic = { up -> mic = mic.step(up); settings.mic = mic },
                         onBack = ::backToTalk,
                     )
                     Shown.Unpaired -> when (val p = pairing) {
@@ -171,6 +178,8 @@ class MainActivity : ComponentActivity() {
                 }
             }, RELISTEN_AFTER_MS)
         }
+        // A talk left to end with its answer ([onStop]) is this screen's again.
+        if (shown == Shown.Talk && TalkService.talking && listenMode == WatchSettings.Mode.LISTEN) TalkService.switchTo(listenMode)
         // Auto listen means the mic is live while the screen is open, not only after a tap.
         if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
         // Off the talk's way: its own request, on a screen being opened, at most daily.
@@ -182,6 +191,21 @@ class MainActivity : ComponentActivity() {
         TalkService.onEnded = null
         WatchUpdater.onScreen = false
         super.onPause()
+    }
+
+    /** No longer showing: the talk does not go on behind the watch face ([Talking.leave]). */
+    override fun onStop() {
+        val screenOn = getSystemService(android.os.PowerManager::class.java).isInteractive
+        if (!isChangingConfigurations) {
+            when (Talking.leave(Talks.ui.value.phase, screenOn)) {
+                Talking.Leave.STOP -> TalkService.stop(this)
+                // Tap to talk ends with its answer, so the mic is not opened again.
+                Talking.Leave.AFTER_ANSWER -> TalkService.switchTo(WatchSettings.Mode.TAP)
+                Talking.Leave.NOTHING -> Unit
+            }
+        }
+        holding = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -230,8 +254,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Tap to talk held down: the talk begins under the finger, and lifting it sends ([released]).
+     * Only from rest and only in tap to talk; auto listen ends what is said by itself. */
+    private fun held() {
+        if (TalkService.talking || listenMode != WatchSettings.Mode.TAP) return
+        holding = true
+        ask(mic = true, then = ::startTalk)
+    }
+
+    private fun released() {
+        if (!holding) return
+        holding = false
+        TalkService.send()
+    }
+
+    private var holding = false
+
     private fun tapped() {
         when {
+            // Tap to talk's second tap: what was said goes to the box.
+            TalkService.send() -> Unit
             TalkService.interrupt() -> Unit
             TalkService.talking -> TalkService.stop(this)
             else -> ask(mic = true, then = ::startTalk)

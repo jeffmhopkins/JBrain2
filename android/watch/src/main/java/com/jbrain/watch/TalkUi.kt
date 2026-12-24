@@ -13,6 +13,14 @@ data class TalkUi(
     val doing: String? = null,
     val lines: List<Line> = emptyList(),
     val level: Float = 0f,
+    /** A voice is at the mic this moment: from its first sound, ahead of the stricter decision that
+     * something is being said, so the screen answers the owner at once. */
+    val hearing: Boolean = false,
+    /** What is being said has gone quiet, and will be sent if it stays so: shown from the first
+     * moment of the pause, well ahead of the pause being long enough to end it. */
+    val wrapping: Boolean = false,
+    /** The words the box made of what was just said, once it has them; null while it transcribes. */
+    val heard: String? = null,
     /** How the last thing said came to nothing, for the screen to say so until the owner speaks again. */
     val miss: Miss? = null,
     /** Wi-Fi never came: the watch's own Add network screen is offered. */

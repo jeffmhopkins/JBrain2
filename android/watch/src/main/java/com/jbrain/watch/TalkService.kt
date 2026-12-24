@@ -61,6 +61,7 @@ class TalkService : Service(), SensorEventListener {
             getSystemService(android.media.AudioManager::class.java),
             mode,
             settings.voice,
+            settings.mic,
             keyguard::isDeviceLocked,
         ) { why, _, heardAny, endMode ->
             talk = null
@@ -163,6 +164,9 @@ class TalkService : Service(), SensorEventListener {
 
         /** A tap while JBrain thinks or speaks: that reply is cut and the mic is the owner's again. */
         fun interrupt(): Boolean = live?.interrupt() ?: false
+
+        /** Tap to talk's second tap or lifted finger: what was recorded goes to the box. */
+        fun send(): Boolean = live?.send() ?: false
 
         fun start(context: Context, mode: WatchSettings.Mode? = null, again: Boolean = false) =
             context.startForegroundService(

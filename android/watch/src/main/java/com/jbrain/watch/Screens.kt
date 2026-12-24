@@ -62,6 +62,15 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SwipeToDismissBox
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import kotlinx.coroutines.delay
 
 /** The colours of the app's own design system (frontend/src/styles/tokens.css, dark). */
@@ -111,6 +120,8 @@ fun TalkScreen(
     choice: ListenChoice,
     seen: Int,
     onTap: () -> Unit,
+    onHold: () -> Unit,
+    onRelease: () -> Unit,
     onModeButton: () -> Unit,
     onAddNetwork: () -> Unit,
     onHistory: () -> Unit,
@@ -130,19 +141,31 @@ fun TalkScreen(
     }
     val paused = choice.paused
     val reply = Face.reply(ui.lines, ui.added - seen)
-    val compact = Face.showsReply(ui.phase, reply, choice.auto, ui.miss)
+    val compact = Face.showsReply(ui.phase, reply, choice.auto, ui.miss, transcribing = ui.heard == null)
     val answer = rememberScrollState()
     // A new answer is read from its top: it comes whole, ahead of the voice.
     LaunchedEffect(reply.firstOrNull()) { answer.scrollTo(0) }
-    // The crown turns the answer while there is more of it to read, and the page otherwise.
-    // Past its end the crown goes on down the page, to History and Settings.
-    val turned = if (compact && page.value == 0 && answer.canScrollForward) answer else page
+    // One thing for the crown to turn, which hands each turn to the answer or the page by its
+    // direction (Face.crownTurnsAnswer). Picking one of the two up front left a read answer stuck at
+    // its end: the crown was the page's by then, and the page was already at its top.
+    val isCompact = rememberUpdatedState(compact)
+    val turned = rememberScrollableState { delta ->
+        val toAnswer = Face.crownTurnsAnswer(
+            down = delta > 0,
+            compact = isCompact.value,
+            pageAtTop = page.value == 0,
+            answerHasMore = answer.canScrollForward,
+            answerAtTop = answer.value == 0,
+        )
+        (if (toAnswer) answer else page).dispatchRawDelta(delta)
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val side = minOf(maxWidth, maxHeight)
         val face = maxHeight
         Column(
             Modifier
                 .fillMaxSize()
+                .testTag("talk-page")
                 .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = turned), focusRequester = crown)
                 .verticalScroll(page),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,9 +184,9 @@ fun TalkScreen(
                         Spacer(Modifier.height(side * 0.03f))
                         Clock()
                     }
-                    val label = Face.label(ui.phase, paused, ui.miss)
-                    val look = Face.look(ui.phase, paused, ui.miss)
-                    Brain(look, ui.phase, ui.level, size, label, Face.tapDoes(ui.phase), onTap)
+                    val label = Face.label(ui.phase, paused, ui.miss, ui.hearing, transcribing = ui.heard == null, wrapping = ui.wrapping)
+                    val look = Face.look(ui.phase, paused, ui.miss, ui.hearing, ui.wrapping)
+                    Brain(look, ui.phase, ui.level, size, label, Face.tapDoes(ui.phase, auto), onTap, onHold, onRelease)
                     Text(
                         label,
                         color = look.label,
@@ -231,6 +254,8 @@ fun TalkScreen(
 private val Face.Look.label: Color
     get() = when (this) {
         Face.Look.IDLE, Face.Look.LISTENING -> LogoMotion.STEEL
+        Face.Look.HEARING -> LogoMotion.GREEN
+        Face.Look.WRAPPING -> LogoMotion.AMBER
         Face.Look.THINKING -> LogoMotion.AMBER
         Face.Look.SPEAKING -> LogoMotion.GREEN
         Face.Look.PAUSED -> Tokens.TEXT
@@ -238,29 +263,47 @@ private val Face.Look.label: Color
     }
 
 /** The brain, the button a talk is started and stopped with. Listening it is a solid disc inside a
- * ring that grows with the voice; paused it is grey under a pause badge; offline its ring is broken. */
+ * ring that grows with the voice, steel while it waits and green the moment a voice is at the mic;
+ * paused it is grey under a pause badge; offline its ring is broken. A tap and a hold are told apart
+ * here: the hold is felt as it begins, and [onRelease] is the finger lifted after one. */
 @Composable
-private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, label: String, tapDoes: String, onTap: () -> Unit) {
+private fun Brain(
+    look: Face.Look,
+    phase: TalkUi.Phase,
+    level: Float,
+    size: Dp,
+    label: String,
+    tapDoes: String,
+    onTap: () -> Unit,
+    onHold: () -> Unit,
+    onRelease: () -> Unit,
+) {
     val line = look.label.takeUnless { look == Face.Look.PAUSED } ?: Tokens.TEXT_3
+    val open = look == Face.Look.LISTENING || look == Face.Look.HEARING || look == Face.Look.WRAPPING
+    val disc by animateColorAsState(if (open) look.label else LogoMotion.STEEL, tween(HEARD_MS), label = "disc")
+    val tap = rememberUpdatedState(onTap)
+    val hold = rememberUpdatedState(onHold)
+    val release = rememberUpdatedState(onRelease)
+    val haptics = LocalHapticFeedback.current
     val fill = when (look) {
-        Face.Look.LISTENING -> LogoMotion.STEEL
+        Face.Look.LISTENING, Face.Look.HEARING, Face.Look.WRAPPING -> disc
         Face.Look.PAUSED -> Tokens.SURFACE
         else -> line.copy(alpha = 0.14f)
     }
     val tint = when (look) {
-        Face.Look.LISTENING -> Tokens.INK
+        Face.Look.LISTENING, Face.Look.HEARING, Face.Look.WRAPPING -> Tokens.INK
         Face.Look.PAUSED -> Tokens.TEXT_2
         Face.Look.FAILED -> LogoMotion.ROSE
         else -> null
     }
-    val voice by animateFloatAsState(if (look == Face.Look.LISTENING) level.coerceIn(0f, 1f) else 0f, label = "voice")
+    val voice by animateFloatAsState(if (open) level.coerceIn(0f, 1f) else 0f, label = "voice")
     Box(Modifier.size(size)) {
         Box(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    if (look == Face.Look.LISTENING) {
-                        drawCircle(LogoMotion.STEEL.copy(alpha = 0.3f), radius = this.size.minDimension / 2f * (1.06f + 0.2f * voice))
+                    if (open) {
+                        drawCircle(disc.copy(alpha = 0.3f), radius = this.size.minDimension / 2f * (1.06f + 0.2f * voice))
                     }
                 }
                 .clip(CircleShape)
@@ -269,10 +312,32 @@ private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, 
                     drawContent()
                     val width = 2.dp.toPx()
                     val dashes = if (look == Face.Look.OFFLINE) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null
-                    drawCircle(line, radius = this.size.minDimension / 2f - width / 2f, style = Stroke(width, pathEffect = dashes))
+                    drawCircle(if (open) disc else line, radius = this.size.minDimension / 2f - width / 2f, style = Stroke(width, pathEffect = dashes))
                 }
-                .clickable(onClickLabel = tapDoes, role = Role.Button, onClick = onTap)
-                .semantics { contentDescription = label },
+                .pointerInput(Unit) {
+                    var held = false
+                    detectTapGestures(
+                        onPress = {
+                            held = false
+                            tryAwaitRelease()
+                            if (held) release.value()
+                        },
+                        onLongPress = {
+                            held = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hold.value()
+                        },
+                        onTap = { tap.value() },
+                    )
+                }
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
+                    onClick(tapDoes) {
+                        tap.value()
+                        true
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Logo(phase, Modifier.fillMaxSize(0.72f), tint)
@@ -304,6 +369,9 @@ private fun Clock() {
 }
 
 private const val CLOCK_TICK_MS = 5_000L
+
+/** Quick enough to read as an answer to the first sound, slow enough not to flicker. */
+private const val HEARD_MS = 90
 
 /** The edge button's height with its margin, and the time, label and line under it with theirs. */
 private val EDGE_BUTTON = 60.dp
@@ -402,10 +470,12 @@ fun SettingsScreen(
     mode: WatchSettings.Mode,
     volume: Int,
     volumeMax: Int,
+    mic: WatchSettings.Mic,
     road: Talking.Road?,
     onVoice: (Boolean) -> Unit,
     onMode: (WatchSettings.Mode) -> Unit,
     onVolume: (up: Boolean) -> Unit,
+    onMic: (up: Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -420,6 +490,7 @@ fun SettingsScreen(
             state = list,
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("settings")
                 .background(Color.Black)
                 .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = list), focusRequester = crown)
                 .padding(horizontal = 16.dp),
@@ -458,6 +529,21 @@ fun SettingsScreen(
                         Text("$volume of $volumeMax", color = Tokens.TEXT_2, fontSize = 12.sp)
                     }
                     Step("+", "Louder") { onVolume(true) }
+                }
+            }
+            // How far off the owner is heard, stepped like the volume: his to turn up from the wrist.
+            item {
+                Row(
+                    Modifier.fillMaxWidth().background(Tokens.SURFACE_2, RoundedCornerShape(50)).padding(4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Step("−", "Mic lower") { onMic(false) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Mic", color = Tokens.TEXT, fontSize = 13.sp)
+                        Text(mic.label, color = Tokens.TEXT_2, fontSize = 12.sp)
+                    }
+                    Step("+", "Mic higher") { onMic(true) }
                 }
             }
             if (road != null) {

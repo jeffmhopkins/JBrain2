@@ -30,7 +30,7 @@ class EndpointerTest {
         assertTrue(talk.drop(3).all { it is Endpointer.Out.Speech })
         val after = ep.run(List(60) { hiss() })
         val ended = after.indexOfFirst { it is Endpointer.Out.Ended }
-        assertEquals(39, ended)
+        assertEquals(Endpointer.HOLD_FRAMES, ended)
         assertEquals(Endpointer.Out.Ended(short = false), after[ended])
         assertTrue(after.drop(ended + 1).all { it is Endpointer.Out.Quiet })
     }
@@ -91,8 +91,8 @@ class EndpointerTest {
         ep.run(List(30) { voice() } + List(45) { hiss() })
         assertEquals(2, ep.began)
         assertEquals(1, ep.shorts)
-        assertTrue(ep.peak > 4000 && ep.voicedMean > 4000)
-        assertTrue(ep.roomLevel < 100 && ep.beginBar >= 180)
+        assertTrue(ep.peak > 3000 && ep.voicedMean > 3000)
+        assertTrue(ep.roomLevel < 100 && ep.beginBar >= 150)
     }
 
     @Test
@@ -101,7 +101,106 @@ class EndpointerTest {
         ep.run(List(50) { hiss() })
         ep.run(List(20) { voice() })
         // A fan between the two bars: never silence, never a syllable.
-        val fan = ep.run(List(150) { voice(250.0) })
+        val fan = ep.run(List(150) { voice(180.0) })
         assertEquals(1, fan.count { it is Endpointer.Out.Ended })
+    }
+
+    /** A mic like the watch's own: about [room] RMS with nobody speaking. */
+    private fun room(room: Int = 155) = hiss((room * 1.73).toInt())
+
+    private fun over(room: ShortArray, voice: ShortArray) = ShortArray(Endpointer.FRAME) { (room[it] + voice[it]).toShort() }
+
+    // Version 181 on the owner's wrist, 2026-12-24: the room read 150 to 160, the bar to begin sat at
+    // 500, and his voice at arm's length (200 to 500) never began anything.
+    @Test
+    fun `a voice at arm's length over the watch's own noisy mic is heard`() {
+        val ep = Endpointer()
+        ep.run(List(100) { room() })
+        assertTrue(ep.roomLevel in 100.0..200.0)
+        // About 420 RMS, the mean of what the box logged when it did hear him.
+        val out = ep.run(List(60) { over(room(), voice(600.0)) } + List(60) { room() })
+        assertEquals(1, out.count { it is Endpointer.Out.Began })
+        assertEquals(listOf(Endpointer.Out.Ended(short = false)), out.filterIsInstance<Endpointer.Out.Ended>())
+    }
+
+    @Test
+    fun `the noisy mic alone never begins anything`() {
+        val ep = Endpointer()
+        assertTrue(ep.run(List(1500) { room() }).all { it is Endpointer.Out.Quiet })
+    }
+
+    // What made the bar climb over him: a voice under the bar was learned as the room within a second.
+    @Test
+    fun `a voice too soft to begin does not teach the room to be louder`() {
+        val ep = Endpointer()
+        ep.run(List(100) { room() })
+        val before = ep.beginBar
+        ep.run(List(150) { over(room(), voice(250.0)) })
+        assertTrue(ep.beginBar < before * 1.7)
+        assertTrue(ep.run(List(20) { over(room(), voice(900.0)) }).any { it is Endpointer.Out.Began })
+    }
+
+    @Test
+    fun `the first sound of a voice is known at once, before anything has begun`() {
+        val ep = Endpointer()
+        ep.run(List(50) { room() })
+        assertFalse(ep.voiceNow)
+        assertTrue(ep.feed(over(room(), voice(700.0))) is Endpointer.Out.Quiet)
+        assertTrue(ep.voiceNow)
+        ep.feed(room())
+        assertFalse(ep.voiceNow)
+    }
+
+    // GrowBot's adaptive hold: cut off mid-thought once, the next pause is waited through.
+    @Test
+    fun `speech again right after a pause ended it makes the next pause longer, and a clean turn eases it`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(30) { voice() } + List(Endpointer.HOLD_FRAMES + 1) { hiss() })
+        assertEquals(Endpointer.HOLD_FRAMES, ep.holdFrames)
+        ep.run(List(20) { hiss() } + List(30) { voice() })
+        assertEquals(Endpointer.HOLD_FRAMES + 35, ep.holdFrames)
+        // The same pause that ended the first no longer ends this.
+        assertTrue(ep.run(List(Endpointer.HOLD_FRAMES + 10) { hiss() }).none { it is Endpointer.Out.Ended })
+        assertEquals(1, ep.run(List(40) { hiss() }).count { it is Endpointer.Out.Ended })
+        ep.run(List(300) { hiss() } + List(30) { voice() })
+        assertEquals(Endpointer.HOLD_FRAMES + 18, ep.holdFrames)
+    }
+
+    @Test
+    fun `after jerv has spoken, what is said next is not a quick restart`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(30) { voice() } + List(Endpointer.HOLD_FRAMES + 1) { hiss() })
+        ep.reset()
+        ep.run(List(5) { hiss() } + List(30) { voice() })
+        assertEquals(Endpointer.HOLD_FRAMES, ep.holdFrames)
+    }
+
+    // The owner's Low, Medium and High: Low is the watch up to version 181, which wanted the wrist
+    // at his face; each step up hears him from further off, and none begins on the room alone.
+    @Test
+    fun `each mic setting hears a softer voice than the one below, and none hears the room`() {
+        fun hears(mic: WatchSettings.Mic, amplitude: Double): Boolean {
+            val ep = Endpointer(mic = mic)
+            ep.run(List(100) { room() })
+            return ep.run(List(40) { over(room(), voice(amplitude)) }).any { it is Endpointer.Out.Began }
+        }
+        assertFalse(hears(WatchSettings.Mic.LOW, 600.0))
+        assertTrue(hears(WatchSettings.Mic.MEDIUM, 600.0))
+        assertFalse(hears(WatchSettings.Mic.MEDIUM, 380.0))
+        assertTrue(hears(WatchSettings.Mic.HIGH, 380.0))
+        assertTrue(hears(WatchSettings.Mic.LOW, 1200.0))
+        WatchSettings.Mic.entries.forEach { mic ->
+            assertTrue(Endpointer(mic = mic).run(List(1500) { room() }).all { it is Endpointer.Out.Quiet })
+        }
+    }
+
+    @Test
+    fun `the mic setting steps like the volume and stops at its ends`() {
+        assertEquals(WatchSettings.Mic.MEDIUM, WatchSettings.Mic.of(null))
+        assertEquals(WatchSettings.Mic.HIGH, WatchSettings.Mic.MEDIUM.step(up = true))
+        assertEquals(WatchSettings.Mic.HIGH, WatchSettings.Mic.HIGH.step(up = true))
+        assertEquals(WatchSettings.Mic.LOW, WatchSettings.Mic.LOW.step(up = false))
     }
 }

@@ -8,6 +8,21 @@ object Talking {
     /** Wi-Fi this long in coming means it is not coming: the watch's Add network screen is offered. */
     const val WIFI_WAIT_MS = 15_000L
 
+    /** What becomes of a talk when its screen is no longer showing. */
+    enum class Leave { NOTHING, STOP, AFTER_ANSWER }
+
+    /** The mic is only ever open while the talk's screen is up (the owner, 2026-12-24: it went on
+     * listening and answering from the watch face). Left by hand (the crown, a swipe, another app:
+     * the [screenOn] stays on) the talk stops at once, voice and all. A wrist dropped turns the
+     * screen off: an open mic closes, but an answer on its way is heard out first, since a wrist
+     * drops as naturally as it rises and the answer is what was asked for. */
+    fun leave(phase: TalkUi.Phase, screenOn: Boolean): Leave = when {
+        phase == TalkUi.Phase.IDLE -> Leave.NOTHING
+        screenOn -> Leave.STOP
+        phase == TalkUi.Phase.THINKING || phase == TalkUi.Phase.SPEAKING -> Leave.AFTER_ANSWER
+        else -> Leave.STOP
+    }
+
     fun quietTooLong(lastHeardMs: Long, nowMs: Long) = nowMs - lastHeardMs >= QUIET_MS
 
     fun offerAddNetwork(askedMs: Long, nowMs: Long, wifiUp: Boolean) = !wifiUp && nowMs - askedMs >= WIFI_WAIT_MS

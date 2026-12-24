@@ -68,6 +68,27 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
   cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
   in speech down to 5 dB, and the watch reports each talk's levels and playback to the box log.
+  **Hearing and its stages (owner on version 181, 2026-12-24: it heard him only with the watch at his
+  face, showed nothing until "Thinking" a couple of seconds on, and went on listening from the watch
+  face).** The box's `watch.talk_report` showed why: the watch's mic reads about 155 RMS with nobody
+  speaking and his voice at arm's length 200 to 540, while speech had to pass 3.2 times the room (500)
+  to begin, and a voice under that bar was learned as the room within a second. `Endpointer.kt` now
+  keeps GrowBot's door rules (the room falls at once and rises slowly; an adaptive pause, from the
+  watch's own 0.8 s since he likes the speed), measures past a 100 Hz high-pass, and takes its bars
+  from a **Mic** setting in Settings, Low, Medium and High (`WatchSettings.Mic`: Low is version 181,
+  Medium the default; it also multiplies what is sent, and rides the report as `mic`). What he adds
+  after the pause, before jerv answers, is taken in: the turn is cut and asked again whole
+  (`Ear.more`, `more` in the report). The face says each stage (`Face.kt`): **Listening** (steel
+  disc), **Hearing you** (green, from the first frame of a voice, ahead of the decision that
+  something began), **Got it** (amber, 0.3 s into a pause), **Transcribing**, then **Thinking** with
+  the words the box heard in quotes, then **Speaking**. Tap to talk records by hand: from the tap
+  until a second tap, or a hold on the brain until the finger lifts, with no pause ending it and no
+  loudness asked of it (`Talk.byHand`); two taps in a breath cancel. A talk never goes on behind the
+  watch face (`Talking.leave`): left by the crown, a swipe or another app it stops at once; on a
+  dropped wrist an open mic closes and an answer on its way is heard out, the mic staying shut. The
+  crown turns the answer or the page by the way it is turned (`Face.crownTurnsAnswer`), so a read
+  answer scrolls back up.
+
   **The screens redone (owner, 2026-12-24: "rebuild the whole user interface", around "a large brain
   logo for touch to talk"; mock E in `../mocks/watch-app/`, approved the same day).** The brain is most
   of the talk screen and is the button, with the state in words under it. Each state differs in shape

@@ -64,4 +64,19 @@ class TalkingTest {
         assertEquals(null, Talking.audibleVolume(3, 15))
         assertEquals(null, Talking.audibleVolume(0, 0))
     }
+
+    // The owner, 2026-12-24: back on the watch face "it still shows a little microphone and it still talks".
+    @Test
+    fun `a talk does not go on behind the watch face`() {
+        val phases = TalkUi.Phase.entries
+        // Left by hand, by any way out: everything stops, in every state.
+        phases.filter { it != TalkUi.Phase.IDLE }.forEach { assertEquals(Talking.Leave.STOP, Talking.leave(it, screenOn = true)) }
+        // A wrist dropped: the mic closes, an answer on its way is heard out and the mic stays shut.
+        assertEquals(Talking.Leave.STOP, Talking.leave(TalkUi.Phase.LISTENING, screenOn = false))
+        assertEquals(Talking.Leave.STOP, Talking.leave(TalkUi.Phase.OFFLINE, screenOn = false))
+        assertEquals(Talking.Leave.AFTER_ANSWER, Talking.leave(TalkUi.Phase.THINKING, screenOn = false))
+        assertEquals(Talking.Leave.AFTER_ANSWER, Talking.leave(TalkUi.Phase.SPEAKING, screenOn = false))
+        assertEquals(Talking.Leave.NOTHING, Talking.leave(TalkUi.Phase.IDLE, screenOn = true))
+        assertEquals(Talking.Leave.NOTHING, Talking.leave(TalkUi.Phase.IDLE, screenOn = false))
+    }
 }
