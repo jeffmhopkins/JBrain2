@@ -2337,7 +2337,7 @@ whose rows all have nothing to show hides with its heading. Then **Archive now**
 which asks for a second tap. The choices are `PickOne` bars ("Pick-one control"), *Delete it* tinted
 rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a clear edge, and a
 switch row in a card or sheet has one title colour and even padding. Settings → Assistant → *Keep new chats* is the same
-choice, in Settings' own matching `.theme-picker` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
+choice, in the same `PickOne` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
 *Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
 named with its chat at the foot, opening the card or file with *Kept from <chat> · date* and a

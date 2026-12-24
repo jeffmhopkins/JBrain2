@@ -3,6 +3,7 @@
 // the limit, and Clear. Per device on purpose: the cache lives in this browser, not on the box.
 
 import { useCallback, useEffect, useState } from "react";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   type DeviceStorage,
@@ -108,20 +109,17 @@ export function ThisDeviceCard({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
         <p className="settings-meta">This browser allows less than you picked, so it keeps less.</p>
       )}
       <h2 className="settings-label">Keep up to</h2>
-      <fieldset className="theme-picker" aria-label="Keep up to">
-        {LIMITS.map((l) => (
-          <button
-            key={l.bytes}
-            type="button"
-            aria-pressed={info?.chosen === l.bytes}
-            className={`seg${info?.chosen === l.bytes ? " seg-on" : ""}`}
-            disabled={busy || !info}
-            onClick={() => void pick(l.bytes)}
-          >
-            {l.label}
-          </button>
-        ))}
-      </fieldset>
+      <PickOne
+        label="Keep up to"
+        className="this-device-pick"
+        options={LIMITS.map((l) => ({
+          key: String(l.bytes),
+          label: l.label,
+          disabled: busy || !info,
+        }))}
+        value={info ? String(info.chosen) : null}
+        onPick={(k) => void pick(Number(k))}
+      />
       <div className="settings-actions">
         <button
           type="button"
