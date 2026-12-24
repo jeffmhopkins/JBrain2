@@ -2167,7 +2167,7 @@ whatever is on screen, not the app.
 - **The composer starts full.** The snapshot sits in it as a 56 × 112 thumbnail with a steel pen
   badge (a tap opens Mark up), a ✕ that overhangs its corner (44px to hit, a 24px dot to see) to
   send no picture, and a *Your screen* chip in steel tint. The mic is already on: the composer
-  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and "send" sends. The
+  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and a tap on Send waits for the last phrase. The
   placeholder says what the sheet will do: *Ask about this screen…*, *Ask jerv…* with no
   picture, *Ask a follow-up…* after.
 - **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's

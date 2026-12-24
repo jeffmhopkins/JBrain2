@@ -24,7 +24,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   window over the app underneath, signed in with the phone's own key as the app always is,
   showing the web app's `/assist` page (`frontend/src/assist/AssistApp.tsx`). The page draws the
   scrim and the sheet: the snapshot in the composer, the mic already listening (hold-to-dictate's
-  `useDictation`, so "send" sends), ✕ to send no picture, a tap on the snapshot for Mark up.
+  `useDictation`; Send waits for the last phrase), ✕ to send no picture, a tap on the snapshot for Mark up.
 - **The chat.** The first send starts a new jerv chat (`domain_scopes: []`, `agent: "jerv"`, as
   a new chat in the app does), uploads the snapshot as that turn's attachment, and streams the
   reply into the sheet. Follow-ups stay in the same chat; only the first turn carries the

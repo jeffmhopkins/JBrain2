@@ -70,7 +70,6 @@ export function AssistApp(): ReactNode {
   const [error, setError] = useState("");
   const textRef = useRef(text);
   textRef.current = text;
-  const sendRef = useRef<() => void>(() => undefined);
   const stopRef = useRef<AbortController | null>(null);
   // The turn runs on at the box when the stream is cut, so Stop also ends it there.
   const runRef = useRef<string | null>(null);
@@ -112,14 +111,14 @@ export function AssistApp(): ReactNode {
   }, [shot]);
 
   const dictation = useDictation({
-    onText: (phrase) => setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${phrase}` : phrase)),
-    canSend: () => textRef.current.trim() !== "" || shot !== null,
-    onCommand: (command) => {
-      if (command === "send") sendRef.current();
-      else if (command === "clear") setText("");
+    onText: (phrase) => {
+      const cur = textRef.current;
+      // Kept in the ref at once, so a Send waiting on `settle` reads the last words.
+      textRef.current = cur.trim() ? `${cur.trimEnd()} ${phrase}` : phrase;
+      setText(textRef.current);
     },
   });
-  const { start: listen, stop: stopListening, supported } = dictation;
+  const { start: listen, stop: stopListening, settle, supported } = dictation;
 
   // The hold is the ask to talk: the mic is on before a word is said, as with any assistant.
   const started = useRef(false);
@@ -133,6 +132,8 @@ export function AssistApp(): ReactNode {
   useBackGesture(useModalLayerCount(), closeTopModalLayer);
 
   const send = useCallback(async () => {
+    // A tap while still talking carries the phrase being spoken too.
+    if (dictation.state !== "off") await settle().catch(() => undefined);
     const words = textRef.current.trim();
     const picture = turns.length === 0 ? shot : null;
     if (busy || (!words && !picture)) return;
@@ -206,8 +207,7 @@ export function AssistApp(): ReactNode {
       runRef.current = null;
       setBusy(false);
     }
-  }, [busy, session, shot, stopListening, turns.length]);
-  sendRef.current = () => void send();
+  }, [busy, dictation.state, session, settle, shot, stopListening, turns.length]);
 
   const stop = () => {
     const run = runRef.current;
