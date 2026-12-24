@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ B◻️ C◻️ D◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -17,7 +17,12 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   setting. Nothing listens for a wake word: Android keeps that for Google's own apps.
 - **The screen.** With the switch that shares the screen on in the same settings ("Use screen and
   app data" on a Pixel, "Use screenshot" elsewhere), Android hands the session a picture of the
-  screen. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
+  screen. The Pixel 10 Pro's power button opens the session with only its source flag
+  (`SHOW_SOURCE_ASSIST_GESTURE`, 4: `assist.show` in the Trail, 2026-12-24), so Android never takes
+  the screen there although the switch is on. The session then asks once more itself
+  (`VoiceInteractionSession.show(…, SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT)`); a show the
+  session asks for carries the flags it asks for, and the owner's switch still decides: off,
+  Android answers with no picture. A hold dismissed while it asks stays dismissed. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
   minutes, gone when the sheet closes) and the app serves it to its own WebView at
   `/__assist/shot.jpg`, a path the box never sees. Apps that block screenshots come through
   blank, and without the setting the sheet opens with no picture. The web app's service worker
@@ -29,8 +34,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   never the picture) for the debug API's phone logs.
 - **The sheet.** `AssistActivity` is the app's `MainActivity` in assistant mode: a see-through
   window over the app underneath, signed in with the phone's own key as the app always is,
-  showing the web app's `/assist` page (`frontend/src/assist/AssistApp.tsx`). The page draws the
-  scrim and the sheet over the app's own `Omnibox` (Entry, Research and Brain), the snapshot
+  showing the web app's `/assist` page (`frontend/src/assist/AssistApp.tsx`). The page draws only
+  the app's own `Omnibox`, floating in Home's glass over the app underneath (no tray), and the
+  answer in a glass card above it: the `Omnibox` (Entry, Research and Brain), the snapshot
   staged in it with the box's ✕ and Mark up chips, and the mic beside Send but off until tapped.
 - **The chat.** A Research send starts a new jerv chat and a Brain send a Curator one, each with
   the scopes a new chat of that tab gets in the app, marked `from_assistant` (migration 0383) so
@@ -58,6 +64,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A3 ✅ After the second try:** no tray (the box floats in Home's glass over the app), the
+  screenshot asked for again where the hold brings no screenshot flag, the reason in the box's
+  placeholder, and paused dictation no longer amber anywhere.
 - **A2 ✅ After the first try on the phone:** the mic starts off, the app's own omnibox, the
   screenshot through the service worker, why none came, and the *assistant* pill.
 - **B ◻️ Questions while locked.** Mock A frame 6: ask without unlocking, with no snapshot and no
@@ -67,8 +76,16 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **C ◻️ Seen on the phone.** Still to try on the owner's Pixel: the power-button hold and corner
   swipe reaching JBrain, the screenshot arriving within the session's 1.2 s wait, the camera picker from the sheet (the sheet stays open while a picker is
   up), and *Open in JBrain* landing in the app's existing task. Fix what that shows.
-- **D ◻️ Camera from the sheet.** The owner, 2026-12-24: one button on the sheet to go to the
-  camera, point it at something and ask what it is by voice. Stills, not video. To be mocked first.
+- **D ✅ Camera from the sheet.** The owner, 2026-12-24: one button on the sheet to go to the
+  camera, point it at something and ask what it is by voice. Stills, not video. Mock
+  `../mocks/phone-assistant/d-camera.html`, D1 built (`assist/AssistCamera.tsx`): the box's
+  Camera button turns the sheet into a live viewfinder (`faceCam.startCamera`, stills up to
+  1600 px) under the same box; Send takes the still at that moment and sends it with the words
+  (an Entry too), the shutter stages it in the box instead, and the still stays behind the sheet
+  while the answer comes. Nothing is recorded, and the camera stops when the viewfinder closes.
+  The app's existing camera permission path (`onPermissionRequest`) asks for it the first time,
+  and the sheet stays open under that question. Turning to the camera takes the hold's
+  screenshot out of the box: the owner is asking about what the camera sees now.
 
 ## Security
 

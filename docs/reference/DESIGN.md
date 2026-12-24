@@ -2145,8 +2145,9 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
-  included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
-  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
+  included). Paused is quiet, never amber (owner, 2026-12-24): the box keeps its plain edge, the
+  mic turns a hollow steel ring, and the strip reads *Paused · not writing anything down* in
+  `--text-2` with a gray dot and *tap the mic to resume*; nothing heard while paused is sent anywhere, even a phrase still
   going when resume is tapped. Another tap resumes.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
@@ -2160,25 +2161,31 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 it goes to a normal assistant conversation."* A hold of the phone's power button opens a sheet over
 whatever is on screen, not the app.
 
-- **The sheet** (`/assist`, `assist/AssistApp.tsx`). The app underneath stays visible behind a
-  `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
-  hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
-  has one) with an expand button to *Open in JBrain* once a chat exists.
+- **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
+  background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
+  underneath stays as it is, and the box floats over its foot in Home's glass
+  (`.dock-float .omnibox`'s blur and tint). A tap anywhere else closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
   staged in it as `screen.jpg`, with the box's own ✕ and *Mark up* chips. The mic sits beside
   Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
   steel mic only while it listens); holding Send dictates as it does everywhere.
-- **No snapshot says why,** in a `--text-3` line over the box: Android's settings don't share the
-  screen (with a steel *Settings* link to them), the app on screen doesn't allow one, or it came
-  too late. Nothing shows when the sheet was opened without a hold.
-- **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
-  bubble (`--surface-2`, with the picture small), the reply as Markdown, *Thinking…* until the
-  first word. Tool cards are left to the full chat. Under the answer, *Open in JBrain* (steel).
+- **No snapshot says why** in the box's own placeholder, the only place left for it: *No
+  screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
+  it came too late. Nothing when the page was opened without a hold.
+- **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
+  screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
+  *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
+  *Open in JBrain* (steel). Errors and *Saved to your notes.* are small glass pills.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
+- **The camera** (mock `d-camera.html`, D1): a Camera button beside the paperclip turns the sheet
+  into a full-screen viewfinder, a ✕ and a flip button in dark glass at the top with *Point at it,
+  then ask* between them. The box floats over its foot, frosted, with a white-ringed shutter above
+  it. Send takes the still at that moment; the shutter stages it in the box. The still then stays
+  behind the answer.
 - **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
   *scheduled* and *debug*, though the owner began them.
 - **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the

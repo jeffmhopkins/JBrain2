@@ -33,6 +33,7 @@ import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip"
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
+  CameraIcon,
   ClipIcon,
   FileIcon,
   FinancialIcon,
@@ -187,6 +188,10 @@ interface OmniboxProps {
   /** Keep the mic beside Send while it is off too, a tap to start listening: the phone's
    * assistant sheet, where the owner wanted it in sight but not live (owner 2026-12-24). */
   micAlways?: boolean;
+  /** A camera button beside the paperclip: the phone assistant's live viewfinder. Absent: none. */
+  onCamera?: (() => void) | undefined;
+  /** A staged file to take back out of the box: the screenshot, once the owner turns to the camera. */
+  withdraw?: File | null | undefined;
 }
 
 export function Omnibox({
@@ -224,6 +229,8 @@ export function Omnibox({
   footPill,
   onShelve,
   micAlways = false,
+  onCamera,
+  withdraw,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -342,6 +349,10 @@ export function Omnibox({
   // was overwritten the moment the window closed, silently, by the owner's own older
   // words. Neither half is this seam's to throw away: a handoff goes ABOVE what is already
   // there (it is the older text in both cases, and the owner can see both and edit).
+  useEffect(() => {
+    if (withdraw) setFiles((cur) => cur.filter((f) => f !== withdraw));
+  }, [withdraw]);
+
   useEffect(() => {
     const back = draftFiles ?? [];
     if (draft || back.length) {
@@ -579,9 +590,7 @@ export function Omnibox({
   return (
     <div className={floating ? "dock dock-float" : "dock"} ref={dockRef}>
       <div
-        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}${
-          dictation.state === "paused" ? " dictating-paused" : ""
-        }`}
+        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}`}
         style={boxStyle}
       >
         {modeRow && (
@@ -832,6 +841,11 @@ export function Omnibox({
               {/* The radio icon moved to the top bar, beside the vitals: this row is
                   controls you reach for, and a held lease is a readout of what the box
                   is doing. See TopBar. */}
+              {onCamera && (
+                <button type="button" className="icon-btn" aria-label="Camera" onClick={onCamera}>
+                  <CameraIcon size={24} />
+                </button>
+              )}
               {attachEnabled && (
                 <button
                   type="button"

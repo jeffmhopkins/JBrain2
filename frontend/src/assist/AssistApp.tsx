@@ -10,12 +10,12 @@ import type { AgentSession } from "../agent/types";
 import { ApiError, api } from "../api/client";
 import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import { Omnibox } from "../components/Omnibox";
-import { ExpandIcon } from "../components/icons";
 import { freshCoords, warmFix } from "../location";
-import { MODES, type SegState } from "../notes/modes";
+import type { SegState } from "../notes/modes";
 import { createIdbStore } from "../notes/outbox";
 import type { SendInput } from "../notes/useNotes";
 import { useBackGesture } from "../useBackGesture";
+import { AssistCamera, type Grab } from "./AssistCamera";
 
 export const ASSIST_PATH = "/assist";
 /** Served by the Android app from memory, never by the box: the screen as the hold found it. */
@@ -75,11 +75,13 @@ function newChat(mode: "research" | "fullbrain") {
     : { domain_scopes: [], agent: "jerv", from_assistant: true };
 }
 
+// Said in the box's own placeholder, the one place the owner wanted anything but the box
+// (owner, 2026-12-24: no tray, nothing around it). Gone at the first word typed.
 const MISSED: Record<Missed, string> = {
   // Pixels name the switch "Use screen and app data", others "Use screenshot".
-  off: "No screenshot: Android’s assistant settings don’t share the screen with JBrain.",
-  none: "No screenshot: the app on screen doesn’t allow one.",
-  late: "No screenshot: it didn’t arrive in time. Try the hold again.",
+  off: "No screenshot: Android didn’t share the screen. Ask anyway…",
+  none: "No screenshot: this app blocks them. Ask anyway…",
+  late: "No screenshot: it came too late. Ask anyway…",
 };
 
 type Saved = "sent" | "queued" | "failed";
@@ -140,11 +142,13 @@ export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
   const [shot, setShot] = useState<File[] | undefined>(undefined);
+  // The hold's screenshot as staged, so turning to the camera can take it back out of the box.
+  const screenFile = useRef<File | null>(null);
+  const [withdrawn, setWithdrawn] = useState<File | null>(null);
   // The words of a turn the box took and then dropped, handed back to the box for a retry.
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
   const [session, setSession] = useState<AgentSession | null>(null);
-  const [title, setTitle] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -180,7 +184,9 @@ export function AssistApp(): ReactNode {
       .then((blob) => {
         // A box answering the path with its own page would otherwise be attached as a picture.
         if (live && blob && blob.size > 0 && blob.type.startsWith("image/")) {
-          setShot([new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" })]);
+          const file = new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" });
+          screenFile.current = file;
+          setShot([file]);
         }
       })
       .catch(() => undefined);
@@ -197,8 +203,8 @@ export function AssistApp(): ReactNode {
   useBackGesture(useModalLayerCount(), closeTopModalLayer);
 
   const startFresh = () => {
+    setBackdrop(null);
     setSession(null);
-    setTitle("");
     setTurns([]);
     setError("");
   };
@@ -268,8 +274,6 @@ export function AssistApp(): ReactNode {
               if (!last || last.role !== "assistant") return t;
               return [...t.slice(0, -1), { ...last, text: last.text + event.text }];
             });
-          } else if (event.type === "session_titled") {
-            setTitle(event.title);
           }
         }
       } catch {
@@ -308,6 +312,77 @@ export function AssistApp(): ReactNode {
     return handed;
   };
 
+  // The viewfinder (wave D). Its still becomes the backdrop the answer lands over, as the
+  // screenshot's app does for a hold.
+  const [camera, setCamera] = useState(false);
+  const grab = useRef<Grab | null>(null);
+  const [backdrop, setBackdrop] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (backdrop) URL.revokeObjectURL(backdrop);
+    },
+    [backdrop],
+  );
+  const closeCamera = useCallback(() => setCamera(false), []);
+  const cameraFailed = useCallback((why: string) => {
+    setCamera(false);
+    setError(why);
+  }, []);
+  /** The still the viewfinder holds now, which also closes it; null (said why) with none. */
+  const takeStill = async (): Promise<File | null> => {
+    const still = (await grab.current?.().catch(() => null)) ?? null;
+    if (!still) {
+      setError("The camera has no picture yet. Try again.");
+      return null;
+    }
+    setBackdrop(URL.createObjectURL(still));
+    setCamera(false);
+    return still;
+  };
+  const openCamera = () => {
+    // The camera is what the owner is asking about now, not the app under the sheet.
+    setWithdrawn(screenFile.current);
+    setCamera(true);
+  };
+  const notScreen = (files: File[]) => files.filter((f) => f !== screenFile.current);
+  // One still per tap: a second Send while the first is still being taken goes nowhere.
+  const taking = useRef(false);
+  const snap = async () => {
+    if (taking.current) return;
+    taking.current = true;
+    const still = await takeStill();
+    taking.current = false;
+    if (still) setShot([still]);
+  };
+  // In the viewfinder a send takes the picture at that moment and goes with it; a send that
+  // never reached the box hands the still back to the box with the words.
+  const sendTurn = (words: string, files: File[]): Promise<boolean> => {
+    if (!camera) return converse(words, files);
+    if (taking.current) return Promise.resolve(false);
+    taking.current = true;
+    return takeStill().then((still) => {
+      taking.current = false;
+      if (!still) return false;
+      return converse(words, [...notScreen(files), still]).then((ok) => {
+        if (!ok) setShot([still]);
+        return ok;
+      });
+    });
+  };
+  const sendEntry = (input: SendInput) => {
+    if (!camera) return capture(input);
+    if (taking.current) return;
+    taking.current = true;
+    void takeStill().then((still) => {
+      taking.current = false;
+      if (still) capture({ ...input, files: [...notScreen(input.files), still] });
+      else {
+        setRetry(input.body);
+        if (input.files.length) setShot(input.files);
+      }
+    });
+  };
+
   const capture = (input: SendInput) => {
     setError("");
     setSaved("Saving…");
@@ -339,84 +414,68 @@ export function AssistApp(): ReactNode {
 
   const conversing = seg.mode === "research" || seg.mode === "fullbrain";
   const answered = conversing && turns.length > 0;
-  const name = seg.mode === "fullbrain" ? "Brain" : conversing ? "jerv" : MODES[seg.mode].label;
-  const bridge = typeof window !== "undefined" ? window.__jbrainAssist : undefined;
 
   return (
     <div className="assist">
+      {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
-      <section className={`assist-sheet${answered ? " assist-tall" : ""}`} aria-label="jerv">
-        <div className="assist-handle" aria-hidden="true" />
-        <header className="assist-head">
-          <b>{name}</b>
-          <span className="assist-sub">· {conversing ? title || "new chat" : "a new note"}</span>
-          <span className="assist-grow" />
-          {conversing && session && (
-            <button
-              type="button"
-              className="assist-ibtn"
-              aria-label="Open in JBrain"
-              onClick={() => openChat(session.id)}
-            >
-              <ExpandIcon size={20} />
-            </button>
-          )}
-        </header>
-
-        {answered && (
-          <div className="assist-turns" ref={list}>
-            {turns.map((turn, i) =>
-              turn.role === "user" ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
-                <div key={i} className="assist-you">
-                  {turn.picture && <img src={turn.picture} alt="What you sent" />}
-                  {turn.text && <span>{turn.text}</span>}
-                </div>
-              ) : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
-                <div key={i} className="assist-jerv">
-                  {turn.text ? (
-                    <Markdown text={turn.text} streaming={busy && i === turns.length - 1} />
-                  ) : (
-                    <span className="assist-wait">Thinking…</span>
-                  )}
-                </div>
-              ),
+      {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
+      <section className="assist-sheet" aria-label="jerv">
+        {answered && !camera && (
+          <div className="assist-card">
+            <div className="assist-turns" ref={list}>
+              {turns.map((turn, i) =>
+                turn.role === "user" ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
+                  <div key={i} className="assist-you">
+                    {turn.picture && <img src={turn.picture} alt="What you sent" />}
+                    {turn.text && <span>{turn.text}</span>}
+                  </div>
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
+                  <div key={i} className="assist-jerv">
+                    {turn.text ? (
+                      <Markdown text={turn.text} streaming={busy && i === turns.length - 1} />
+                    ) : (
+                      <span className="assist-wait">Thinking…</span>
+                    )}
+                  </div>
+                ),
+              )}
+            </div>
+            {session && (
+              <div className="assist-actions">
+                <button
+                  type="button"
+                  className="assist-btn assist-pri"
+                  onClick={() => openChat(session.id)}
+                >
+                  Open in JBrain
+                </button>
+              </div>
             )}
           </div>
         )}
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}
 
-        {answered && session && !busy && (
-          <div className="assist-actions">
+        {camera && (
+          <div className="assist-shutter-row">
             <button
               type="button"
-              className="assist-btn assist-pri"
-              onClick={() => openChat(session.id)}
-            >
-              Open in JBrain
-            </button>
+              className="assist-shutter"
+              aria-label="Take the picture"
+              onClick={() => void snap()}
+            />
           </div>
-        )}
-
-        {missed && !answered && (
-          <p className="assist-missed">
-            <span>{MISSED[missed]}</span>
-            {missed === "off" && bridge && (
-              <button type="button" className="assist-link" onClick={() => bridge.settings()}>
-                Settings
-              </button>
-            )}
-          </p>
         )}
 
         <div className="assist-box">
           <Omnibox
             seg={seg}
             onSegChange={changeSeg}
-            onSend={capture}
-            onConversation={converse}
+            onSend={sendEntry}
+            onConversation={sendTurn}
             busy={conversing && busy}
             onStop={conversing ? stop : undefined}
             contextSessionId={conversing ? (session?.id ?? null) : null}
@@ -424,7 +483,11 @@ export function AssistApp(): ReactNode {
             draft={retry}
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
+            placeholder={missed && conversing && !answered && !camera ? MISSED[missed] : undefined}
             micAlways
+            // Not while an answer comes: a send then waits for it, and would take its still later.
+            onCamera={camera || busy ? undefined : openCamera}
+            withdraw={withdrawn}
           />
         </div>
       </section>

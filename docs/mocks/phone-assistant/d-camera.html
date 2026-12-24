@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D · Camera from the sheet</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="assist.css">
+<style>
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 26px 26px 0 0; border-top: 1px solid var(--border); padding: 0 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sheet .hd { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.sheet .hd b { font-weight: 600; }
+/* the app's omnibox, as it is in the sheet now */
+.ob { background: var(--surface-composer); border: 1px solid var(--border); border-radius: 22px; overflow: hidden; }
+.ob .tabs { display: flex; border-bottom: 1px solid var(--border); }
+.ob .tabs span { flex: 1; text-align: center; padding: 10px 0; font-size: var(--fs-secondary); color: var(--text-3); display: flex; gap: 6px; justify-content: center; align-items: center; }
+.ob .tabs span.on { color: var(--amber, #d9a55a); box-shadow: inset 0 -2px 0 var(--amber, #d9a55a); }
+.ob .tabs .ic { width: 16px; height: 16px; }
+.ob .body { padding: 10px 10px 8px 14px; }
+.ob .foot { display: flex; align-items: center; gap: 2px; margin-top: 8px; color: var(--text-2); }
+.ob.listen { border-color: var(--steel); box-shadow: 0 0 0 3px var(--steel-tint); }
+.cam-btn { color: var(--steel-text); background: var(--steel-tint); }
+.new { position: relative; }
+.new::after { content: "new"; position: absolute; top: -6px; right: -10px; font-size: 10px; font-weight: 600; background: var(--steel); color: var(--bg); border-radius: 8px; padding: 1px 5px; }
+/* a live viewfinder: a houseplant on a sill */
+.vf { position: absolute; inset: 0; background: radial-gradient(ellipse at 60% 30%, #6d6a5f 0%, #3c3a34 55%, #1e1d1a 100%); overflow: hidden; }
+.vf .win { position: absolute; left: 40px; right: 40px; top: 90px; height: 300px; background: linear-gradient(#cfe0ea, #9fb9c8); border: 10px solid #e9e4da; border-radius: 4px; opacity: .85; }
+.vf .sill { position: absolute; left: 0; right: 0; top: 390px; height: 40px; background: #d8d1c4; }
+.vf .pot { position: absolute; left: 150px; top: 330px; width: 110px; height: 90px; background: #b8643f; border-radius: 6px 6px 22px 22px; }
+.vf .leaf { position: absolute; width: 70px; height: 150px; background: linear-gradient(#3f7d3a, #2a5a27); border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; transform-origin: 50% 100%; }
+.vf .spot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: #c9b04a; opacity: .9; }
+.vf .reticle { position: absolute; left: 106px; top: 150px; width: 200px; height: 280px; border: 2px solid rgba(255,255,255,.75); border-radius: 18px; }
+.vf.frozen::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+.camtop { position: absolute; top: 40px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 10px; color: #fff; z-index: 3; }
+.camtop .ibtn { color: #fff; background: rgba(0,0,0,.35); }
+.pill { position: absolute; left: 50%; transform: translateX(-50%); top: 98px; background: rgba(0,0,0,.55); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 13px; z-index: 3; white-space: nowrap; }
+.camdock { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 12px 16px; z-index: 3; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.camdock .ob { width: 100%; background: rgba(23,24,27,.82); backdrop-filter: blur(8px); }
+.shutter { width: 68px; height: 68px; border-radius: 50%; border: 4px solid #fff; background: rgba(255,255,255,.2); }
+.flash { position: absolute; inset: 0; background: #fff; opacity: .5; z-index: 2; }
+.thumb { width: 64px; height: 84px; border-radius: 10px; overflow: hidden; position: relative; border: 1px solid var(--border); flex: none; }
+.thumb .vf { transform: scale(.155); transform-origin: 0 0; width: 412px; height: 545px; }
+.alt { position: absolute; inset: 0; background: #000; color: #fff; }
+.alt .g { position: absolute; left: 0; right: 0; top: 60px; bottom: 170px; }
+.alt .bar { position: absolute; left: 0; right: 0; bottom: 40px; display: flex; justify-content: space-around; align-items: center; }
+.alt .modes { position: absolute; left: 0; right: 0; bottom: 130px; display: flex; gap: 18px; justify-content: center; font-size: 13px; color: #aaa; }
+.alt .modes b { color: #ffd04d; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; margin-bottom: 4px; }
+.tag.rec { background: var(--steel-tint); color: var(--steel-text); }
+.tag.rival { background: var(--surface-2); color: var(--text-2); }
+</style></head><body>
+<p class="dir">D · Camera from the sheet</p>
+<p class="dirsub">Hold the power button, tap the camera, point the phone at something, and ask. <b>D1 (recommended)</b> keeps everything inside the sheet: the camera button turns the sheet into a live viewfinder with the same omnibox floating at the bottom. Tap the mic, say “what is this?”, and Send takes the picture at that moment, so it is one tap to the camera and one to send. Stills only, nothing is recorded while you talk. <b>D2</b> is the cheap way: the camera button opens Android’s own camera app, you take the photo there, and it comes back staged in the box. D2 is more taps but reuses the camera you know.</p>
+<div class="frames"></div>
+<script src="assist.js"></script>
+<script>
+P.icons.cam = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/>';
+P.icons.clip = '<path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/>';
+P.icons.send = '<path d="M5 12h14M13 6l6 6-6 6"/>';
+P.icons.flip = '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/>';
+P.icons.search = '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>';
+P.icons.bot = '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>';
+const leaves = [[-38, 140, 210], [-12, 175, 190], [14, 205, 195], [36, 230, 215]]
+  .map(([r, l, t]) => `<div class="leaf" style="left:${l}px;top:${t - 150 + 120}px;transform:rotate(${r}deg)"></div>`).join('');
+const spots = [[182, 250], [196, 262], [230, 238], [244, 252], [212, 284]].map(([l, t]) => `<div class="spot" style="left:${l}px;top:${t}px"></div>`).join('');
+const vf = (cls = '') => `<div class="vf ${cls}"><div class="win"></div><div class="sill"></div>${leaves}${spots}<div class="pot"></div></div>`;
+const tabs = (on = 'research') => `<div class="tabs">
+  <span class="${on === 'entry' ? 'on' : ''}">${P.icon('plus')}Entry</span>
+  <span class="${on === 'research' ? 'on' : ''}">${P.icon('search')}Research</span>
+  <span class="${on === 'brain' ? 'on' : ''}">${P.icon('bot')}Brain</span></div>`;
+const omni = ({ said = '', listen = false, cam = true, thumb = '' } = {}) => `<div class="ob${listen ? ' listen' : ''}">${tabs()}
+  <div class="body">${thumb}
+    ${listen ? `<div class="lstrip">${P.meter()}<span>Listening</span></div>` : ''}
+    <div class="${said ? 'said' : 'ph'}" style="color:${said ? 'var(--text)' : 'var(--text-3)'}">${said || 'Ask the web, or work a problem…'}</div>
+    <div class="foot"><span class="grow"></span>
+      ${cam ? `<span class="ibtn cam-btn new">${P.icon('cam')}</span>` : ''}
+      <span class="ibtn">${P.icon('clip')}</span>
+      ${listen ? `<span class="mic">${P.icon('mic')}</span>` : `<span class="ibtn">${P.icon('mic')}</span>`}
+      <span class="send" style="${said ? '' : 'opacity:.35'}">${P.icon('send')}</span></div></div></div>`;
+const sheet = (inner, top) => `<div class="scrimdim"></div><div class="sheet"${top ? ` style="top:${top}px"` : ''}><div class="handle"></div>${inner}</div>`;
+const head = (t = 'new chat') => `<div class="hd"><b>jerv</b><span class="dim3 sm">· ${t}</span><span class="grow"></span><span class="ibtn">${P.icon('expand')}</span></div>`;
+const camTop = `<div class="camtop"><span class="ibtn">${P.icon('x')}</span><span class="ibtn">${P.icon('flip')}</span></div>`;
+P.boot([
+  { cap: '<tag class="tag rec">D1</tag><br><b>1 · Hold the power button.</b> The sheet has a camera button beside the paperclip.', html: P.sbar(true) + P.mail() + sheet(head() + omni()) },
+  { cap: '<b>2 · Tap the camera.</b> The sheet becomes a live viewfinder. The box floats at the bottom, mic off, as everywhere.', html: vf() + P.sbar() + camTop + `<div class="pill">Point at it, then ask</div>
+    <div class="camdock">${omni({ cam: false })}</div>` },
+  { cap: '<b>3 · Tap the mic and ask.</b> The picture stays live while you talk; nothing is recorded but your words.', html: vf() + P.sbar() + camTop + `<div class="reticle"></div>
+    <div class="camdock">${omni({ cam: false, listen: true, said: 'What is this, and why are the leaves spotty?' })}</div>` },
+  { cap: '<b>4 · Send takes the picture.</b> The frame freezes as it sends. The shutter is there too, to take it first and ask after.', html: vf('frozen') + `<div class="flash"></div>` + P.sbar() + camTop + `
+    <div class="camdock"><span class="shutter"></span>${omni({ cam: false, said: '' })}</div>` },
+  { cap: '<b>5 · The answer comes back in the sheet,</b> over the photo. Keep asking, tap the camera again for another, or open it in JBrain.', html: vf('frozen') + P.sbar() + sheet(head('Pothos leaf spots') + `
+    <div class="you" style="display:flex;gap:10px;align-items:center"><div class="thumb">${vf()}</div><span>What is this, and why are the leaves spotty?</span></div>
+    <div class="jerv">That’s a <b>golden pothos</b>. The yellow spots with brown centres look like <b>bacterial leaf spot</b>, usually from water sitting on the leaves. Water at the soil only, let it dry out between waterings, and snip the worst leaves.</div>
+    <div class="row"><button class="btn pri grow">Open in JBrain</button></div>` + omni({ said: '' }), 300) },
+  { cap: '<tag class="tag rival">D2</tag><br><b>Rival: Android’s camera app.</b> The camera button opens the phone’s own camera; the photo you take comes back staged in the box, then you ask.', html: `<div class="alt"><div class="g">${vf()}</div>
+    <div class="modes"><span>Video</span><b>Photo</b><span>Portrait</span></div>
+    <div class="bar"><span class="ibtn" style="color:#fff">${P.icon('img')}</span><span class="shutter"></span><span class="ibtn" style="color:#fff">${P.icon('flip')}</span></div></div>` + P.sbar() },
+]);
+document.querySelectorAll('tag').forEach((t) => { const s = document.createElement('span'); s.className = t.className; s.textContent = t.textContent; t.replaceWith(s); });
+</script>
+</body></html>

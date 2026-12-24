@@ -25,6 +25,22 @@ vi.mock("../api/client", () => ({
   },
 }));
 
+// The viewfinder's camera: a still on demand, or none when `blank`.
+const cam = { blank: false, stop: vi.fn(), fail: false };
+vi.mock("../faceCam", () => ({
+  startCamera: vi.fn(async () => {
+    if (cam.fail) throw new Error("blocked");
+    return {
+      stream: null,
+      stop: cam.stop,
+      grab: async () =>
+        cam.blank
+          ? null
+          : { jpeg: new Blob(["still"], { type: "image/jpeg" }), width: 4, height: 3 },
+    };
+  }),
+}));
+
 async function* reply(...events: ChatEvent[]): AsyncGenerator<ChatEvent> {
   for (const e of events) yield e;
 }
@@ -103,10 +119,8 @@ describe("AssistApp", () => {
       { session_id: "s1", message: "Remind me about this", attachment_ids: ["a1"] },
       expect.any(AbortSignal),
     );
-    expect(screen.getByText(/Winter concert/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument();
-    for (const b of screen.getAllByRole("button", { name: "Open in JBrain" })) fireEvent.click(b);
-    expect(open).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open in JBrain" }));
     expect(open).toHaveBeenCalledWith("s1");
   });
 
@@ -201,6 +215,93 @@ describe("AssistApp", () => {
     expect(screen.getByRole("tab", { name: "Research" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("asks about what the camera sees: Send takes the still and goes with it", async () => {
+    serveShot(false);
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    expect(await screen.findByRole("region", { name: "Camera" })).toBeInTheDocument();
+    await act(async () => undefined);
+    type("What is this?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const sent = vi.mocked(api.uploadChatAttachment).mock.calls.map((c) => (c[1] as File).name);
+    expect(sent).toEqual(["camera.jpg"]);
+    expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+    expect(cam.stop).toHaveBeenCalled();
+  });
+
+  it("takes the screenshot out of the box once the owner turns to the camera", async () => {
+    serveShot(true);
+    render(<AssistApp />);
+    await staged();
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument(),
+    );
+    type("And this?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const sent = vi.mocked(api.uploadChatAttachment).mock.calls.map((c) => (c[1] as File).name);
+    expect(sent).toEqual(["camera.jpg"]);
+  });
+
+  it("hands the still back with the words when the send never reached the box", async () => {
+    serveShot(false);
+    vi.mocked(api.createSession).mockRejectedValueOnce(new Error("down"));
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await act(async () => undefined);
+    type("What is this?");
+    await send();
+    await screen.findByText(/Couldn’t reach the box/);
+    expect(await screen.findByRole("button", { name: "Remove camera.jpg" })).toBeInTheDocument();
+    await waitFor(() => expect(composer()).toHaveValue("What is this?"));
+  });
+
+  it("stages the shutter's still in the box, to ask about after", async () => {
+    serveShot(false);
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await act(async () => undefined);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Take the picture" })),
+    );
+    expect(await screen.findByRole("button", { name: "Remove camera.jpg" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the words when the camera has no picture yet", async () => {
+    serveShot(false);
+    cam.blank = true;
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    await act(async () => undefined);
+    type("What is this?");
+    await send();
+    await screen.findByText(/no picture yet/);
+    await waitFor(() => expect(composer()).toHaveValue("What is this?"));
+    expect(api.chat).not.toHaveBeenCalled();
+    cam.blank = false;
+  });
+
+  it("says so when the camera won't open, and back closes the viewfinder", async () => {
+    serveShot(false);
+    cam.fail = true;
+    render(<AssistApp />);
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByText("Couldn’t open the camera.");
+    expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+    cam.fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Camera" }));
+    await screen.findByRole("region", { name: "Camera" });
+    fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+    expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+  });
+
   it("closes through the app when the scrim is tapped", async () => {
     serveShot(false);
     const close = vi.fn();
@@ -210,28 +311,25 @@ describe("AssistApp", () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it("says why there is no screenshot, with the way to the switch when it is off", async () => {
+  it("says why there is no screenshot in the box's own placeholder", async () => {
     serveShot(false, "off");
-    const settings = vi.fn();
-    window.__jbrainAssist = { open: vi.fn(), close: vi.fn(), settings };
     render(<AssistApp />);
-    await screen.findByText(/don’t share the screen/);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(settings).toHaveBeenCalled();
+    await waitFor(() => expect(composer().placeholder).toMatch(/Android didn’t share the screen/));
+    // Nothing is drawn around the box for it.
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   });
 
-  it("names an app that blocks the screenshot, with nothing to switch", async () => {
+  it("names an app that blocks the screenshot", async () => {
     serveShot(false, "none");
     render(<AssistApp />);
-    await screen.findByText(/doesn’t allow one/);
-    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    await waitFor(() => expect(composer().placeholder).toMatch(/this app blocks them/));
   });
 
   it("says nothing when there was no hold to take a screenshot from", async () => {
     serveShot(false);
     render(<AssistApp />);
     await act(async () => undefined);
-    expect(screen.queryByText(/No screenshot/)).not.toBeInTheDocument();
+    expect(composer().placeholder).not.toMatch(/No screenshot/);
   });
 
   it("keeps the words and the screen when the upload fails, so a retry sends both", async () => {
