@@ -1,14 +1,11 @@
-/** *Test recognition* on the Voices tab (docs/plans/VOICE_ID_PLAN.md V2b): the phone listens
- *  until stopped, and every second and a half of talk it sends the last three seconds to the box
- *  (`POST /api/growbot/voices/identify`), so as people take turns the sheet shows, live, whose
- *  voice it is, or that it's one the box doesn't know with the man / woman / child guess the
- *  creature would hear. Each voice's score sits under it, against the line a match must clear.
- *
- *  The camera (docs/plans/FACE_ID_PLAN.md F1b; binding mock
- *  docs/mocks/voice-id/d-test-face-and-voice.html, the owner's pick B): turned on, a frame goes
- *  to the box every FRAME_GAP_MS on its own (`POST /api/growbot/faces/identify`, one in flight),
- *  each face is boxed on the live preview, and the sheet becomes *who's here*: every person,
- *  marked seen, heard, or both. Nothing is kept: clips and frames are compared and dropped. */
+/** *Test recognition* on the Voices tab (docs/plans/VOICE_ID_PLAN.md V2b, FACE_ID_PLAN.md F1b;
+ *  binding mock docs/mocks/voice-id/d-test-face-and-voice.html, the owner's pick B, made one
+ *  screen with one button at the owner's ask): *Start testing* opens the camera and the mic
+ *  together. Every second and a half of talk the last three seconds go to the box
+ *  (`POST /api/growbot/voices/identify`), and every FRAME_GAP_MS a frame does
+ *  (`POST /api/growbot/faces/identify`), each one in flight at a time. Each face is boxed on a
+ *  small live preview, and *who's here* marks every person seen, heard, or both, with the face
+ *  and voice scores. Nothing is kept: clips and frames are compared and dropped. */
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -33,10 +30,8 @@ import {
 } from "../voiceLine";
 import { VoiceFace } from "./GrowbotVoiceFace";
 import { Sheet } from "./Sheet";
-import { MicIcon, StopIcon } from "./icons";
+import { StopIcon } from "./icons";
 
-/** The score a voice must clear to be named (`MATCH_FLOOR` in jbrain/growbot/voices.py). */
-export const MATCH_FLOOR = 0.45;
 /** The mic goes off by itself after this, so a sheet left open doesn't listen all evening. */
 export const LISTEN_MAX_MS = 5 * 60_000;
 /** A frame goes to the box this often while the camera is on (owner, 2026-12-24: "half second
@@ -48,6 +43,8 @@ export const FACE_HOLD_MS = 1500;
 export const VOICE_HOLD_MS = 4000;
 /** Frames in a row the box can fail before the camera goes off with its words. */
 const MISSES = 3;
+/** Frames in a row with no picture before the sheet says so (about five seconds). */
+const BLANK_FRAMES = 10;
 const BARS = 28;
 const RECENT = 6;
 const VOICED = 0.15;
@@ -55,15 +52,6 @@ const VOICED = 0.15;
 export interface Heard extends GrowbotVoiceHeard {
   at: number;
   n: number;
-}
-
-/** The headline for one answer: the voice, or a stranger with the guess. */
-export function heardWords(h: GrowbotVoiceHeard): { who: string; sub: string } {
-  if (h.name) return { who: h.name, sub: "a voice it knows" };
-  const guess = h.guess ? `maybe ${h.guess}` : "no guess";
-  return h.known
-    ? { who: "Someone it doesn't know", sub: guess }
-    : { who: "No voices taught yet", sub: guess };
 }
 
 export interface Seen {
@@ -159,6 +147,10 @@ interface Props {
   onClose: () => void;
 }
 
+/** The preview's height on a phone: small enough that it, the live bar and a household of
+ *  six fit on one screen with no scrolling (owner, 2026-12-24). */
+const CAM_H = "min(30vh, 260px)";
+
 export function GrowbotVoiceTest({
   listen = startListen,
   camera = startCamera,
@@ -177,6 +169,8 @@ export function GrowbotVoiceTest({
   const [seen, setSeen] = useState<Seen | null>(null);
   const [camError, setCamError] = useState("");
   const [, setTick] = useState(0);
+  const camSupported = cameraSupported() || camera !== startCamera;
+  const micSupported = lineSupported() || listen !== startListen;
 
   const rec = useRef<Listener | null>(null);
   const cam = useRef<Camera | null>(null);
@@ -186,6 +180,7 @@ export function GrowbotVoiceTest({
   const preview = useRef<HTMLVideoElement | null>(null);
   const lastSize = useRef<{ width: number; height: number } | null>(null);
   const misses = useRef(0);
+  const blank = useRef(0);
   const starting = useRef<object | null>(null);
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -243,8 +238,14 @@ export function GrowbotVoiceTest({
     while (cam.current && camSession.current === mine && mounted.current) {
       const began = Date.now();
       try {
-        const frame = await cam.current.grab();
+        const frame = await cam.current.grab(preview.current);
         if (camSession.current !== mine) return;
+        // Never quiet about a camera that gives no picture: the preview may look live while
+        // nothing reaches the box.
+        blank.current = frame ? 0 : blank.current + 1;
+        if (blank.current === BLANK_FRAMES) {
+          setCamError("The camera isn't giving a picture yet. Turn it off and on, or flip it.");
+        }
         if (frame) {
           const faces = await api.identifyGrowbotFaces(frame.jpeg);
           if (camSession.current !== mine || !mounted.current) return;
@@ -272,7 +273,8 @@ export function GrowbotVoiceTest({
     camStarting.current = token;
     const mine = ++camSession.current;
     misses.current = 0;
-    camera(side, () => stopCam("The camera stopped — tap it to look again."))
+    blank.current = 0;
+    camera(side, () => stopCam("The camera stopped — stop and start to look again."))
       .then((c) => {
         if (camStarting.current !== token || !mounted.current) {
           c.stop();
@@ -292,9 +294,18 @@ export function GrowbotVoiceTest({
       });
   }
 
-  function toggleCam() {
-    if (cam.current) stopCam();
-    else openCam(facing);
+  /** One tap starts both, so face and voice are tested together; either may be refused and
+   *  the other carries on. */
+  function startAll() {
+    setError("");
+    setCamError("");
+    if (camSupported) openCam(facing);
+    if (micSupported) mic();
+  }
+
+  function stopAll() {
+    stopCam();
+    stop();
   }
 
   function flip() {
@@ -364,7 +375,7 @@ export function GrowbotVoiceTest({
         setTalking(now);
       },
       (clip) => void send(clip),
-      () => stop("The microphone stopped — tap it to listen again."),
+      () => stop("The microphone stopped — stop and start to listen again."),
     )
       .then((r) => {
         if (starting.current !== token || !mounted.current) {
@@ -384,50 +395,50 @@ export function GrowbotVoiceTest({
   }
 
   const now = heard[0];
-  const head = now ? heardWords(now) : null;
   const loud = bars[BARS - 1] ?? 0;
+  const running = on || camOn || !!starting.current || !!camStarting.current;
   const status = on
     ? talking
       ? "Hearing someone…"
-      : "Listening — talk, or take turns talking"
-    : heard.length
-      ? "Stopped. Tap the mic to listen again."
-      : "Tap the mic, then talk";
+      : camOn
+        ? "Looking and listening — talk, or take turns"
+        : "Listening — talk, or take turns"
+    : camOn
+      ? "Looking — the mic is off"
+      : "Starting…";
 
-  const here = camOn ? whosHere(voices, seen, now) : null;
+  const here = running ? whosHere(voices, seen, now) : null;
   const fresh = seen && Date.now() - seen.at <= FACE_HOLD_MS ? seen : null;
   // The last frame's shape holds while no new answer comes, so the preview doesn't jump.
   const size = fresh ?? lastSize.current;
   if (fresh) lastSize.current = { width: fresh.width, height: fresh.height };
+  const ratio = size ? size.width / size.height : 3 / 4;
   const mirror = facing === "user";
 
   return (
     <Sheet title="Test recognition" onClose={onClose}>
-      <p className="gb-hint">
-        Talk, or take turns talking. Every second or so it says whose voice it heard, as the
-        creature would. Turn on the camera and it names faces too. Nothing is kept.
-      </p>
-      {(cameraSupported() || camera !== startCamera) && (
-        <button
-          type="button"
-          className={`gb-vo-camtg${camOn ? " on" : ""}`}
-          aria-pressed={camOn}
-          onClick={toggleCam}
-        >
-          {camOn ? "Camera on — tap to turn off" : "Turn on the camera"}
-        </button>
-      )}
-      {camError && (
-        <p className="gb-msg bad" role="alert">
-          {camError}
-        </p>
+      {!running && (
+        <>
+          <p className="gb-hint">
+            The camera and the mic together: everyone in view, and anyone talking, shows up here as
+            the creature would know them. Nothing is kept.
+          </p>
+          {camSupported || micSupported ? (
+            <button type="button" className="gb-btn primary gb-vo-go" onClick={startAll}>
+              Start testing
+            </button>
+          ) : (
+            <p className="gb-msg bad">
+              This browser can't use the camera or the mic. Open the app in Chrome or Safari.
+            </p>
+          )}
+        </>
       )}
       {camOn && (
         <div
           className="gb-vo-cam"
-          style={{
-            aspectRatio: size ? `${size.width} / ${size.height}` : "3 / 4",
-          }}
+          // Sized from the frame's own shape, so a box drawn in its pixels sits on the face.
+          style={{ aspectRatio: `${ratio}`, width: `min(100%, calc(${CAM_H} * ${ratio}))` }}
         >
           <video
             ref={preview}
@@ -440,8 +451,6 @@ export function GrowbotVoiceTest({
           {fresh?.faces.map((f, i) => {
             // The box's corners, x1 y1 x2 y2, in the frame's pixels (rapidocr /faces/prints).
             const [x = 0, y = 0, x2 = 0, y2 = 0] = f.box;
-            const w = x2 - x;
-            const h = y2 - y;
             const left = mirror ? fresh.width - x2 : x;
             const kind = f.name ? " known" : f.maybe ? " maybe" : "";
             return (
@@ -452,8 +461,8 @@ export function GrowbotVoiceTest({
                 style={{
                   left: `${(100 * left) / fresh.width}%`,
                   top: `${(100 * y) / fresh.height}%`,
-                  width: `${(100 * w) / fresh.width}%`,
-                  height: `${(100 * h) / fresh.height}%`,
+                  width: `${(100 * (x2 - x)) / fresh.width}%`,
+                  height: `${(100 * (y2 - y)) / fresh.height}%`,
                 }}
               >
                 <span className="gb-vo-ftag">{f.name ?? (f.maybe ? `${f.maybe}?` : "?")}</span>
@@ -470,23 +479,46 @@ export function GrowbotVoiceTest({
           </button>
         </div>
       )}
+      {running && (
+        <div className="gb-vo-livebar">
+          <span className="gb-tx">
+            <span
+              className={`gb-vo-meter sm${on ? (loud > VOICED ? " live" : " quiet") : ""}`}
+              aria-hidden="true"
+            >
+              {bars.map((v, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the bars are positions, not items
+                <i key={i} style={{ height: `${Math.round(3 + Math.min(1, v) * 15)}px` }} />
+              ))}
+            </span>
+            <span className="gb-t2">{status}</span>
+          </span>
+          <button type="button" className="gb-btn gb-vo-stop" onClick={stopAll}>
+            <StopIcon size={16} /> Stop
+          </button>
+        </div>
+      )}
+      {camError && (
+        <p className="gb-msg bad" role="alert">
+          {camError}
+        </p>
+      )}
+      {error && (
+        <p className="gb-msg bad" role="alert">
+          {error}
+        </p>
+      )}
       {here && (
         <ul className="gb-vo-here" aria-label="Who's here">
           {here.people.map((r) => (
             <li key={r.name} className={r.status === "not here" ? "away" : ""}>
               {r.voice ? <VoiceFace v={r.voice} /> : <span className="gb-av">?</span>}
-              <span className="gb-tx">
-                <span className="gb-t1">{r.name}</span>
-                <span className="gb-vo-chips">
-                  <span className={`gb-vo-chip${r.face ? (r.face.maybe ? " amb" : " on") : ""}`}>
-                    {r.face
-                      ? `face ${r.face.maybe ? "maybe " : ""}${r.face.score.toFixed(2)}`
-                      : "face —"}
-                  </span>
-                  <span className={`gb-vo-chip${r.heard !== null ? " on" : ""}`}>
-                    {r.heard !== null ? `voice ${r.heard.toFixed(2)}` : "voice —"}
-                  </span>
-                </span>
+              <span className="gb-t1 gb-vo-hn">{r.name}</span>
+              <span className={`gb-vo-chip${r.face ? (r.face.maybe ? " amb" : " on") : ""}`}>
+                {r.face ? `face ${r.face.score.toFixed(2)}${r.face.maybe ? "?" : ""}` : "face —"}
+              </span>
+              <span className={`gb-vo-chip${r.heard !== null ? " on" : ""}`}>
+                {r.heard !== null ? `voice ${r.heard.toFixed(2)}` : "voice —"}
               </span>
               <span
                 className={`gb-vo-st ${r.status === "not here" ? "" : r.status === "maybe seen" ? "amb" : "on"}`}
@@ -498,21 +530,17 @@ export function GrowbotVoiceTest({
           {here.stranger && (
             <li>
               <span className="gb-av">?</span>
-              <span className="gb-tx">
-                <span className="gb-t1">Someone it doesn't know</span>
-                <span className="gb-vo-chips">
-                  {here.stranger.faces > 0 && (
-                    <span className="gb-vo-chip">
-                      {here.stranger.faces === 1 ? "1 face" : `${here.stranger.faces} faces`}
-                    </span>
-                  )}
-                  {here.stranger.voice !== null && (
-                    <span className="gb-vo-chip">
-                      {here.stranger.voice ? `voice · maybe ${here.stranger.voice}` : "a voice"}
-                    </span>
-                  )}
+              <span className="gb-t1 gb-vo-hn">Someone new</span>
+              {here.stranger.faces > 0 && (
+                <span className="gb-vo-chip">
+                  {here.stranger.faces === 1 ? "1 face" : `${here.stranger.faces} faces`}
                 </span>
-              </span>
+              )}
+              {here.stranger.voice !== null && (
+                <span className="gb-vo-chip">
+                  {here.stranger.voice ? `maybe ${here.stranger.voice}` : "a voice"}
+                </span>
+              )}
               <span className="gb-vo-st">
                 {here.stranger.faces && here.stranger.voice !== null
                   ? "seen + heard"
@@ -523,86 +551,6 @@ export function GrowbotVoiceTest({
             </li>
           )}
         </ul>
-      )}
-      {!camOn && (
-        <output className={`gb-vo-now${now ? (now.name ? " known" : " stranger") : ""}`}>
-          <span className="gb-av" aria-hidden="true">
-            {now?.name ? now.name.charAt(0).toUpperCase() : "?"}
-          </span>
-          <span className="gb-tx">
-            <span className="gb-vo-who">{head ? head.who : "Nobody yet"}</span>
-            <span className="gb-t2">{head ? head.sub : "Waiting for a voice"}</span>
-          </span>
-        </output>
-      )}
-      {!camOn && now && now.scores.length > 0 && (
-        <ul className="gb-vo-scores" aria-label="How close each voice was">
-          {now.scores.map((s) => (
-            <li key={s.name} className={s.name === now.name ? "best" : ""}>
-              <span className="gb-vo-sn">{s.name}</span>
-              <span className="gb-vo-bar" aria-hidden="true">
-                <i
-                  style={{
-                    width: `${Math.round(Math.max(0, Math.min(1, s.score)) * 100)}%`,
-                  }}
-                />
-                <b style={{ left: `${MATCH_FLOOR * 100}%` }} />
-              </span>
-              <span className="gb-vo-sc">{s.score.toFixed(2)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {lineSupported() || listen !== startListen ? (
-        <div className="gb-vo-rec">
-          <button
-            type="button"
-            className={`gb-vo-mic${on ? " on" : ""}`}
-            aria-label={on ? "Stop listening" : "Start listening"}
-            onClick={mic}
-          >
-            {on ? <StopIcon size={26} /> : <MicIcon size={26} />}
-          </button>
-          <span className="gb-tx">
-            <span
-              className={`gb-vo-meter${on ? (loud > VOICED ? " live" : " quiet") : ""}`}
-              aria-hidden="true"
-            >
-              {bars.map((v, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the bars are positions, not items
-                <i key={i} style={{ height: `${Math.round(4 + Math.min(1, v) * 30)}px` }} />
-              ))}
-            </span>
-            <span className="gb-t2">{status}</span>
-          </span>
-        </div>
-      ) : (
-        <p className="gb-msg bad">
-          This browser can't record a voice. Open the app in Chrome or Safari.
-        </p>
-      )}
-      {error && (
-        <p className="gb-msg bad" role="alert">
-          {error}
-        </p>
-      )}
-      {!camOn && heard.length > 1 && (
-        <>
-          <p className="gb-vo-lab">Just before</p>
-          <ul className="gb-vo-recent">
-            {heard.slice(1).map((h) => {
-              const w = heardWords(h);
-              return (
-                <li key={h.n}>
-                  <span>{w.who}</span>
-                  <span className="gb-t2">
-                    {w.sub} · {Math.max(0, Math.round((Date.now() - h.at) / 1000))} s ago
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
       )}
     </Sheet>
   );

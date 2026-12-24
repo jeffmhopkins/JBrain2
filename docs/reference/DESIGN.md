@@ -5101,26 +5101,24 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     it took read *Saved*. Closing the sheet turns the mic off. The mock's face link is not built
     (the box keeps none).
   - *Test recognition* (owner, 2026-12-24: *"a button that says test recognition … it should
-    kind of live show who it is"*): *Talk, or take turns talking. Every second or so it says
-    whose voice it heard, as the creature would. Nothing is kept.* A card for whose voice it is
-    now: the initial and the name in large type with *a voice it knows* and a green border, or
-    *Someone it doesn't know* with *maybe a man* and an amber border (*No voices taught yet*
-    when none are). Under it a bar per voice, its score beside it and a tick at the 0.45 floor,
-    the named voice's bar green. Then the record sheet's mic and meter (*Listening — talk, or
-    take turns talking*, *Hearing someone…*) and *Just before*: the last five answers with how
-    long ago. It listens until *Stop*, closing, or five minutes.
-    - *The camera* (owner, 2026-12-24, binding mock `docs/mocks/voice-id/d-test-face-and-voice.html`
-      B, *who's here*; plan `docs/plans/FACE_ID_PLAN.md` §2b): *Turn on the camera* (a full-width
-      toggle, steel when on: *Camera on — tap to turn off*) opens the live preview, the front
-      camera mirrored, with a round *⟲* to turn to the back camera. A frame goes to the box every
-      half second by itself; each face gets a box, green with its name (known), amber dashed with
-      *Quorra?* (a maybe), or grey *?* (a stranger). Under it *who's here*: every person with
-      their disc, *face 0.68* / *face maybe 0.31* / *face —* and *voice 0.71* / *voice —* chips,
-      and *seen + heard*, *seen*, *heard*, *maybe seen* (amber) or *not here* (dimmed), those here
-      first; a face holds 1.5 s, a voice 4 s, and *Someone it doesn't know* gets its own row
-      (*1 face*, *voice · maybe a man*). With the camera on, this list stands in for the voice
-      card, bars and *Just before*. It goes off by itself after five minutes; *Camera blocked —
-      allow it in the browser to test faces.* when it can't open.
+    kind of live show who it is"*, then *"This should have fit all on one visible view … camera
+    and mic should go for the testing all at one time"*; binding mock
+    `docs/mocks/voice-id/d-test-face-and-voice.html` B, *who's here*; plan
+    `docs/plans/FACE_ID_PLAN.md` §2b). One screen, one button. Opened, it reads *The camera and
+    the mic together: everyone in view, and anyone talking, shows up here as the creature would
+    know them. Nothing is kept.* over a full-width primary *Start testing*. Running, it is a
+    small live preview (30% of the screen's height at most, its width from the frame's own
+    shape, the front camera mirrored and its boxes with it, a round *⟲* to turn to the back
+    camera), each face boxed green with its name (known), amber dashed with *Quorra?* (a maybe)
+    or grey *?* (a stranger); then the live bar, an 18 px level meter with *Looking and
+    listening — talk, or take turns* / *Hearing someone…* and *Stop* beside it (one tap stops
+    both); then *who's here*, one line a person: their disc, the name, *face 0.68* (*face
+    0.31?* for a maybe, *face —*) and *voice 0.71* / *voice —* chips, and *seen + heard*,
+    *seen*, *heard*, *maybe seen* (amber) or *not here* (dimmed), those here first; *Someone
+    new* gets its own line (*1 face*, *maybe a man*). A face holds 1.5 s, a voice 4 s. A frame
+    goes every half second and a clip every 1.5 s of talk, each one in flight. Either may be
+    refused (*Camera blocked …*, *Microphone blocked …*) and the other carries on; a camera that
+    gives no picture says so in five seconds. Both go off after five minutes or on closing.
 - **Violet is the body** everywhere (the ring, the wearing choice, the tag, the hand-over
   banner), so it never reads as the steel primary. Color is never the only signal.
 - **Every move says what happened.** A launch or rider change that moves anything shows a

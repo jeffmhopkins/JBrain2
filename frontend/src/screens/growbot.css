@@ -2214,116 +2214,36 @@ a.gb-btn {
 .gb-vo-meter.quiet i {
   background: var(--text-3);
 }
-/* Test recognition: whose voice it is now, each voice's score against the floor, and the
-   few answers before it. */
-.gb-vo-now {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  margin: 4px 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface);
-}
-.gb-vo-now.known {
-  border-color: var(--green);
-}
-.gb-vo-now.stranger {
-  border-color: var(--amber);
-}
-.gb-vo-now .gb-av {
-  width: 52px;
-  height: 52px;
-  font-size: 22px;
-}
-.gb-vo-who {
-  display: block;
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--text);
-}
-.gb-vo-scores,
-.gb-vo-recent {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-}
-.gb-vo-scores li {
-  display: grid;
-  grid-template-columns: minmax(0, 7em) 1fr 3em;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 0;
-  font-size: var(--fs-note);
-  color: var(--text-2);
-}
-.gb-vo-scores li.best {
-  color: var(--text);
-  font-weight: 600;
-}
-.gb-vo-sn {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gb-vo-sc {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.gb-vo-bar {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--surface-2);
-}
-.gb-vo-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 4px;
-  background: var(--text-3);
-  transition: width 200ms ease-out;
-}
-.gb-vo-scores li.best .gb-vo-bar i {
-  background: var(--green);
-}
-.gb-vo-bar b {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  background: var(--text-2);
-}
-.gb-vo-recent li {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-note);
-}
-/* Test recognition's camera (FACE_ID_PLAN F1b, mock d-test-face-and-voice.html B): the live
-   preview with each face boxed (green known, amber dashed a maybe, grey a stranger), then
-   who's here, every person marked seen, heard, or both. */
-.gb-vo-camtg {
+/* Test recognition (FACE_ID_PLAN F1b, mock d-test-face-and-voice.html B, one screen): one
+   button starts the camera and mic; a small live preview with each face boxed (green known,
+   amber dashed a maybe, grey a stranger), the live bar, then who's here, one line a person. */
+.gb-vo-go {
   width: 100%;
-  min-height: 44px;
-  margin-bottom: 10px;
-  border-radius: var(--r-input);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 500;
+  min-height: 48px;
 }
-.gb-vo-camtg.on {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-  color: var(--steel-text);
+.gb-vo-livebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 6px;
+}
+.gb-vo-livebar .gb-tx {
+  flex: 1;
+  min-width: 0;
+}
+.gb-vo-stop {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gb-vo-meter.sm {
+  height: 18px;
 }
 .gb-vo-cam {
   position: relative;
   overflow: hidden;
-  margin: 0 0 10px;
+  margin: 0 auto 8px;
   border-radius: var(--r-card);
   border: 1px solid var(--border);
   background: #1b2230;
@@ -2386,25 +2306,29 @@ a.gb-btn {
   margin: 0 0 12px;
   padding: 0;
 }
+/* One line a person, so a household of six fits under the preview. */
 .gb-vo-here li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 0;
+  gap: 8px;
+  padding: 6px 0;
   border-top: 1px solid var(--border);
+}
+.gb-vo-here .gb-av {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+  flex: none;
+}
+.gb-vo-hn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gb-vo-here li.away {
   opacity: 0.5;
-}
-.gb-vo-here .gb-tx {
-  flex: 1;
-  min-width: 0;
-}
-.gb-vo-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
 }
 .gb-vo-chip {
   font-size: 12px;
@@ -2424,15 +2348,16 @@ a.gb-btn {
   border-color: var(--amber);
   color: var(--amber);
 }
-.gb-vo-st {
-  font-size: var(--fs-note);
-  color: var(--text-2);
+.gb-vo-chip {
   white-space: nowrap;
 }
+.gb-vo-st {
+  width: 5.6em;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
+}
 @media (prefers-reduced-motion: reduce) {
-  .gb-vo-bar i {
-    transition: none;
-  }
   .gb-vo-mic.on {
     animation: none;
   }
