@@ -808,7 +808,7 @@ behind `window.__gbBox`, which `growbot-box.js` sets, so the page without the sh
 upstream's panel. What stays: the body, *follow my face*, the eye, the voice, low power and travel mode. The money-code badge, a
 saved credits tab and the full panel's key and credits tabs are closed off the same way, and
 *My thoughts* loses its cloud logs link. Upstream's two "this browser may forget him" lines (the
-*save a backup* nudge every 20 turns, every 5 inside an app's WebView, and the one-time storage
+*save a backup* nudge, first after 5 turns inside an app's WebView and every 20 after, and the one-time storage
 line) are off on the box too, since the phone's storage is never the soul's only copy there.
 
 The rest went the same way (owner, 2026-11-12: *"remove all the stuff that doesn't apply to our
