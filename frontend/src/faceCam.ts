@@ -65,8 +65,10 @@ export const startCamera: StartCamera = async (facing, onLost) => {
   return {
     stream,
     grab: async (from) => {
-      const src = from?.videoWidth ? from : video;
-      if (!src.videoWidth || !src.videoHeight) return null;
+      // Only the preview when there is one: a fallback to the off-page video would send black
+      // frames, and the sheet could never say the camera gives no picture.
+      const src = from ?? video;
+      if (!src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
       const size = frameSize(src.videoWidth, src.videoHeight);
       canvas.width = size.w;
       canvas.height = size.h;

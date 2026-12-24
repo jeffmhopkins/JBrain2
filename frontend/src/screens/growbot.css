@@ -2331,6 +2331,7 @@ a.gb-btn {
   opacity: 0.5;
 }
 .gb-vo-chip {
+  white-space: nowrap;
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
@@ -2347,9 +2348,6 @@ a.gb-btn {
 .gb-vo-st.amb {
   border-color: var(--amber);
   color: var(--amber);
-}
-.gb-vo-chip {
-  white-space: nowrap;
 }
 .gb-vo-st {
   width: 5.6em;

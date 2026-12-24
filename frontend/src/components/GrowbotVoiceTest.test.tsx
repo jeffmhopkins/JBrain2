@@ -292,6 +292,30 @@ describe("the camera", () => {
     expect(screen.getByRole("button", { name: "Start testing" })).toBeTruthy();
   });
 
+  it("shows it has started while the camera and mic are still opening", async () => {
+    const never: StartCamera = () => new Promise(() => undefined);
+    const listen: StartListen = () => new Promise(() => undefined);
+    render(<GrowbotVoiceTest camera={never} listen={listen} onClose={() => undefined} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start testing" })));
+    expect(screen.getByText("Starting…")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop" })));
+    expect(screen.getByRole("button", { name: "Start testing" })).toBeTruthy();
+  });
+
+  it("keeps listening when the camera is refused", async () => {
+    serve();
+    const { m, listen } = fakeMic();
+    const blocked: StartCamera = async () => {
+      throw new Error("NotAllowedError");
+    };
+    render(<GrowbotVoiceTest camera={blocked} listen={listen} onClose={() => undefined} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start testing" })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Camera blocked");
+    expect(screen.getByText("Listening — talk, or take turns")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop" })));
+    expect(m.stopped).toBe(1);
+  });
+
   it("says so when the camera gives no picture, rather than showing nobody", async () => {
     const box = serveFaces(() => [200, { faces: [] }]);
     const camera: StartCamera = async () => ({

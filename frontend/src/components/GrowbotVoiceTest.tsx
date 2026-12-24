@@ -169,6 +169,9 @@ export function GrowbotVoiceTest({
   const [seen, setSeen] = useState<Seen | null>(null);
   const [camError, setCamError] = useState("");
   const [, setTick] = useState(0);
+  // Set while the camera or mic is still opening (a permission prompt may be up), so the
+  // sheet shows it has started.
+  const [pending, setPending] = useState(0);
   const camSupported = cameraSupported() || camera !== startCamera;
   const micSupported = lineSupported() || listen !== startListen;
 
@@ -209,7 +212,11 @@ export function GrowbotVoiceTest({
   }, []);
 
   useEffect(() => {
-    if (preview.current) preview.current.srcObject = camStream;
+    const v = preview.current;
+    if (!v) return;
+    v.srcObject = camStream;
+    // autoPlay alone is ignored by some phones when the stream is set after mount.
+    if (camStream) v.play?.()?.catch(() => undefined);
   }, [camStream]);
 
   // Marks fade on their own (FACE_HOLD_MS, VOICE_HOLD_MS), so redraw while anything is on.
@@ -244,7 +251,7 @@ export function GrowbotVoiceTest({
         // nothing reaches the box.
         blank.current = frame ? 0 : blank.current + 1;
         if (blank.current === BLANK_FRAMES) {
-          setCamError("The camera isn't giving a picture yet. Turn it off and on, or flip it.");
+          setCamError("The camera isn't giving a picture yet. Stop and start again, or flip it.");
         }
         if (frame) {
           const faces = await api.identifyGrowbotFaces(frame.jpeg);
@@ -281,6 +288,8 @@ export function GrowbotVoiceTest({
           return;
         }
         camStarting.current = null;
+        setPending((n) => Math.max(0, n - 1));
+        setFacing(side);
         cam.current = c;
         camTimer.current = setTimeout(() => stopCam(), LISTEN_MAX_MS);
         setCamStream(c.stream);
@@ -290,6 +299,7 @@ export function GrowbotVoiceTest({
       .catch(() => {
         if (camStarting.current !== token) return;
         camStarting.current = null;
+        setPending((n) => Math.max(0, n - 1));
         setCamError("Camera blocked — allow it in the browser to test faces.");
       });
   }
@@ -299,20 +309,23 @@ export function GrowbotVoiceTest({
   function startAll() {
     setError("");
     setCamError("");
+    setPending((camSupported ? 1 : 0) + (micSupported ? 1 : 0));
     if (camSupported) openCam(facing);
     if (micSupported) mic();
   }
 
   function stopAll() {
+    setPending(0);
     stopCam();
     stop();
   }
 
   function flip() {
     const side: Facing = facing === "user" ? "environment" : "user";
-    setFacing(side);
     if (!cam.current) return;
     stopCam();
+    setPending((n) => n + 1);
+    // `facing` turns only once that side opens, so a refused side leaves the working one.
     openCam(side);
   }
 
@@ -383,6 +396,7 @@ export function GrowbotVoiceTest({
           return;
         }
         starting.current = null;
+        setPending((n) => Math.max(0, n - 1));
         rec.current = r;
         timer.current = setTimeout(() => stop(), LISTEN_MAX_MS);
         setOn(true);
@@ -390,13 +404,14 @@ export function GrowbotVoiceTest({
       .catch(() => {
         if (starting.current !== token) return;
         starting.current = null;
+        setPending((n) => Math.max(0, n - 1));
         setError("Microphone blocked — allow it in the browser to test voices.");
       });
   }
 
   const now = heard[0];
   const loud = bars[BARS - 1] ?? 0;
-  const running = on || camOn || !!starting.current || !!camStarting.current;
+  const running = on || camOn || pending > 0;
   const status = on
     ? talking
       ? "Hearing someone…"
