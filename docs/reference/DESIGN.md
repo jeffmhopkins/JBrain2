@@ -1965,7 +1965,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   scrolls down, and the agent's status line floats just over the box on a frosted pill of
   its own, so it reads over a picture. The chat clears room for that pill only while it is
   up, easing open and shut so the last turn is pushed up and pulled back down with it (owner
-  2026-12-24: no empty band above the box once the line has faded). The scrollers pad themselves by the box's measured height
+  2026-12-24: no empty band above the box once the line has faded). A clean finish puts up no line at all
+  (owner 2026-12-24: the green "Answered · N tools used" is gone); only live work, a stop, an
+  error or a wait shows. The scrollers pad themselves by the box's measured height
   (`--dock-h`), so the last line always scrolls clear. The lateral panels still stop at
   the box's top. Coder and the RPG keep their in-flow box.
 - **The top bar floats the same way** (owner 2026-12-23: "the same transparency to the very

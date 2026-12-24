@@ -136,7 +136,7 @@ const STOP_LABELS: Record<string, string> = {
   max_steps: "Stopped — too many steps",
   too_many_errors: "Stopped — tools kept failing",
   // The model's one-step output cap ran out, usually mid-thought on a very long ask. Without a
-  // label the turn read as a clean "Answered" with no answer under it.
+  // label the turn read as a clean finish with no answer under it.
   max_tokens: "Stopped — ran out of room for one reply; ask it to continue",
   // The router stopped a long reply that had started repeating itself word for word.
   repetition: "Stopped — the model was repeating itself",
@@ -161,7 +161,7 @@ export function stopNote(stop: string | undefined): string | null {
 }
 
 /** The status of the live turn's current phase, without its turn identity. */
-function phaseStatus(last: TranscriptMessage): AgentStatus {
+function phaseStatus(last: TranscriptMessage): AgentStatus | null {
   if (last.streaming) {
     const running = last.tools.find((t) => t.ok === undefined);
     // A multi-phase tool streams a live phase label ("Analyzing frame 12/30") — show
@@ -186,16 +186,13 @@ function phaseStatus(last: TranscriptMessage): AgentStatus {
   // `plan` ended the turn on a draft: nothing is worked until the owner approves it.
   if (stop === "awaiting_approval") return { kind: "waiting", label: "Waiting on your approval" };
   if (stop && STOP_LABELS[stop]) return { kind: "error", label: STOP_LABELS[stop] };
-  // Clean finish — a quiet confirmation with how many tools it used.
-  const used = last.tools.filter((t) => t.name !== "queued").length;
-  return {
-    kind: "done",
-    label: used ? `Answered · ${used} tool${used > 1 ? "s" : ""} used` : "Answered",
-  };
+  // A clean finish shows nothing: the answer on screen already says the turn is done, and the
+  // green "Answered · N tools used" came back every time a chat was opened (owner, 2026-12-24).
+  return null;
 }
 
 /** The between-steps status for a working plan: while a continuation is armed but not yet
- * firing, the status line shows this instead of the settled "Answered" — an owner-visible,
+ * firing, the status line shows this where a settled turn shows nothing — an owner-visible,
  * interruptible countdown to the next auto-step (JERV_PLANNING_TOOL_PLAN.md §2 issue). The
  * countdown ("m:ss") rides `emphasis` so the view renders it emphasized, like a tool object.
  * Built here (not by `agentStatus`, which reads only the transcript) and passed in by the
@@ -285,7 +282,9 @@ export function agentStatus(messages: TranscriptMessage[], sessionId?: string): 
   // next turn's user+assistant pair is appended; the session id keeps two conversations'
   // same-index turns from colliding.
   const turnKey = `${sessionId ?? ""}#${messages.length - 1}`;
+  const phase = phaseStatus(last);
+  if (!phase) return null;
   return last.startedAt === undefined
-    ? { ...phaseStatus(last), turnKey }
-    : { ...phaseStatus(last), turnKey, turnStartedAt: last.startedAt };
+    ? { ...phase, turnKey }
+    : { ...phase, turnKey, turnStartedAt: last.startedAt };
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -881,8 +882,42 @@ describe("Omnibox", () => {
         onLongPressTab={onLongPressTab}
       />,
     );
-    fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }));
+    // Still swallowed: the browser's menu on a tab was the long-press selection's sibling.
+    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }))).toBe(false);
     expect(onLongPressTab).not.toHaveBeenCalled();
+  });
+
+  it("clears a selection the hold started when the long press opens the sheet", () => {
+    vi.useFakeTimers();
+    try {
+      const host = document.createElement("p");
+      host.textContent = "Research";
+      document.body.append(host);
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "research" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          onLongPressTab={vi.fn()}
+        />,
+      );
+      window.getSelection()?.selectAllChildren(host);
+      fireEvent.pointerDown(screen.getByRole("tab", { name: "Research" }));
+      act(() => vi.advanceTimersByTime(1000));
+      expect(window.getSelection()?.isCollapsed ?? true).toBe(true);
+      host.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the tabs' labels unselectable", () => {
+    // jsdom lays nothing out, so this reads the rule from the stylesheet.
+    const css = readFileSync("src/styles.css", "utf8");
+    const at = css.indexOf("\n.seg {");
+    expect(css.slice(at, css.indexOf("}", at))).toMatch(/\n\s*user-select: none;/);
   });
 
   it("shows the conversation model chip when a pick is active", () => {
