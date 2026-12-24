@@ -35,6 +35,8 @@
 
 #include "audio.h"
 
+#include "board.h"
+
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,7 +57,15 @@
 static const char *TAG = "audio";
 
 #define I2S_PORT I2S_NUM_0
+/* The round 1.75 takes MCLK on 42; the rest of its speaker link is where the 1.8 has it
+   (waveshare_boards 0.4.1, esp32_s3_touch_amoled_1_75/board_peripherals.yaml). Its microphones
+   are on an ES7210, not this codec's ADC, so on that board the capture below reads a silent
+   line until the ES7210 wave lands (docs/plans/ROUND_PANEL_PLAN.md, wave 2). */
+#if JP_ROUND
+#define PIN_MCLK GPIO_NUM_42
+#else
 #define PIN_MCLK GPIO_NUM_16
+#endif
 #define PIN_BCLK GPIO_NUM_9
 #define PIN_WS GPIO_NUM_45
 #define PIN_DOUT GPIO_NUM_8 /* ESP -> codec: the speaker */

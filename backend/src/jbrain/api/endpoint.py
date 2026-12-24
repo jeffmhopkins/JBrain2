@@ -123,7 +123,7 @@ C6_IMAGES = {
 #: debug console send it with a flash, and a C6 panel sends it on the manifest and settings
 #: polls (`?board=`). A Literal so FastAPI refuses an unknown one at the edge, with the valid
 #: values in the 422, and the OpenAPI schema lists them for the PWA's picker.
-BoardId = Literal["s3-amoled-18", "c6-amoled-216"]
+BoardId = Literal["s3-amoled-18", "s3-amoled-175", "c6-amoled-216"]
 #: THE ABSENT BOARD IS THE S3, everywhere. Every panel on a wall today is one, runs firmware
 #: that has never heard of `board`, and must keep getting exactly the manifest, image and
 #: flash it got before there was a second kind.
@@ -145,6 +145,10 @@ class Board:
     dir_setting: Literal["firmware_dir", "firmware_c6_dir"]
     app_image: str
     images: dict[str, str]
+    #: The images' directory inside that mount. The round 1.75 is the 1.8's own source built a
+    #: second way, so it shares the 1.8's mount and `version.txt` and keeps its own images in
+    #: `dist-round/` (firmware/README.md "The round board").
+    dist: str = "dist"
 
 
 BOARDS: dict[BoardId, Board] = {
@@ -156,6 +160,16 @@ BOARDS: dict[BoardId, Board] = {
         dir_setting="firmware_dir",
         app_image=APP_IMAGE,
         images=S3_IMAGES,
+    ),
+    "s3-amoled-175": Board(
+        id="s3-amoled-175",
+        label="ESP32-S3 Touch AMOLED 1.75 round (jpet)",
+        chip="esp32s3",
+        repo_dir="firmware",
+        dir_setting="firmware_dir",
+        app_image=APP_IMAGE,
+        images=S3_IMAGES,
+        dist="dist-round",
     ),
     "c6-amoled-216": Board(
         id="c6-amoled-216",
@@ -293,7 +307,8 @@ class FirmwareOut(BaseModel):
 
 
 # WHERE THE FIRMWARE COMES FROM: this box's own checkout, at `firmware/dist/` (and, for the C6
-# board, `firmware-c6/dist/`), mounted read-only at /firmware and /firmware-c6. Not from a
+# board, `firmware-c6/dist/`; for the round 1.75, `firmware/dist-round/`), mounted read-only at
+# /firmware and /firmware-c6. Not from a
 # GitHub release.
 #
 # It used to be a release, and the release was the whole problem. api.github.com for the
@@ -321,7 +336,7 @@ def _board_dir(settings: Settings, board: Board) -> Path:
 
 
 def _dist(settings: Settings, board: Board) -> Path:
-    return _board_dir(settings, board) / "dist"
+    return _board_dir(settings, board) / board.dist
 
 
 def _firmware_version(settings: Settings, board: Board = BOARDS[DEFAULT_BOARD]) -> str | None:
@@ -362,8 +377,9 @@ def _image(settings: Settings, name: str, board: Board) -> bytes:
         raise HTTPException(
             status_code=503,
             detail=(
-                f"This box has no firmware to flash — {board.repo_dir}/dist/{name} is missing "
-                "from its checkout. Run Ops -> Update to pull the current main, then try again."
+                f"This box has no firmware to flash — {board.repo_dir}/{board.dist}/{name} is "
+                "missing from its checkout. Run Ops -> Update to pull the current main, then try "
+                "again."
             ),
         ) from exc
     want = _expected_digests(settings, board).get(name)
@@ -371,7 +387,8 @@ def _image(settings: Settings, name: str, board: Board) -> bytes:
         raise HTTPException(
             status_code=500,
             detail=(
-                f"{name} does not match {board.repo_dir}/dist/SHA256SUMS — refusing to flash it"
+                f"{name} does not match {board.repo_dir}/{board.dist}/SHA256SUMS — "
+                "refusing to flash it"
             ),
         )
     return data

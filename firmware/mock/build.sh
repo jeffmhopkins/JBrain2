@@ -10,7 +10,13 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 fw=$(dirname "$here")
 repo=$(dirname "$fw")
-out="${1:-$repo/docs/mocks/jpanel-s3/sim.wasm}"
+# `JP_ROUND=1` builds the round 1.75's drawing instead (`main/board.h`), into the round bench.
+round="${JP_ROUND:-0}"
+if [ "$round" = 1 ]; then
+    out="${1:-$repo/docs/mocks/jpanel-round/sim.wasm}"
+else
+    out="${1:-$repo/docs/mocks/jpanel-s3/sim.wasm}"
+fi
 cache="${JBRAIN_WASM_CACHE:-$HOME/.cache/jbrain-wasm}"
 sdk=https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-24
 mkdir -p "$cache"
@@ -44,13 +50,13 @@ trap 'rm -rf "$gen"' EXIT
 } >"$gen/cue_names.gen.h"
 
 src="$fw/main/jpanel_core.c $fw/main/stream.c $fw/main/panel_sm.c $fw/main/cue.c $fw/main/ring.c
-     $fw/main/reach.c $fw/main/confirm.c $fw/main/face.c $fw/main/font.c $fw/main/emotion.c
+     $fw/main/reach.c $fw/main/rim.c $fw/main/confirm.c $fw/main/face.c $fw/main/font.c $fw/main/emotion.c
      $fw/main/rig.c $fw/main/gesture.c $fw/main/overlay.c $fw/main/caption.c $fw/main/screen.c $fw/main/poop.c $fw/main/tickle.c $fw/main/game.c $fw/main/jet.c
      $fw/main/orient.c"
 # shellcheck disable=SC2086
 "${CLANG:-clang}" --target=wasm32-wasi --sysroot="$cache/wasi-sysroot-24.0" -std=gnu11 -O2 \
     -Wall -Wextra -Werror -Wno-unused-function -I"$fw/main" -I"$fw/host" -I"$gen" \
-    -D_WASI_EMULATED_PTHREAD -mexec-model=reactor -nodefaultlibs \
+    -D_WASI_EMULATED_PTHREAD -DJP_ROUND="$round" -mexec-model=reactor -nodefaultlibs \
     -Wl,--no-entry -Wl,--export=malloc -Wl,--initial-memory=67108864 \
     -o "$gen/sim.wasm" "$here/sim.c" $src \
     -lc "$cache/libclang_rt.builtins-wasm32-wasi-24.0/libclang_rt.builtins-wasm32.a"

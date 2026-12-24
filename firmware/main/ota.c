@@ -1,5 +1,16 @@
 #include "ota.h"
 
+#include "board.h"
+
+/* WHICH FIRMWARE THE BOX SHOULD OFFER. The 1.8 asks with no board, as every panel built before
+   the second kind did; the round board names itself, so the box answers with the round build
+   (`firmware/dist-round/`) and never offers it the 1.8's, which would draw off-centre. */
+#if JP_ROUND
+#define BOARD_QUERY "?board=" BOARD_ROUND_ID
+#else
+#define BOARD_QUERY ""
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,7 +128,7 @@ esp_err_t ota_fetch_settings(const cfg_t *cfg, ota_settings_t *out)
        often in flight when a talk turn or a jpanel poll opened another. */
     char body[MANIFEST_MAX];
     const link_req_t req = {.method = "GET",
-                            .path = "/endpoint/settings",
+                            .path = "/endpoint/settings" BOARD_QUERY,
                             .deadline_ms = link_deadline_in(now_ms(), HTTP_TIMEOUT_MS),
                             .buf = (uint8_t *)body,
                             .cap = sizeof(body) - 1};
@@ -233,7 +244,7 @@ esp_err_t ota_fetch_manifest(const cfg_t *cfg, ota_manifest_t *out)
     (void)cfg;
     char body[MANIFEST_MAX];
     const link_req_t req = {.method = "GET",
-                            .path = "/endpoint/firmware",
+                            .path = "/endpoint/firmware" BOARD_QUERY,
                             .deadline_ms = link_deadline_in(now_ms(), HTTP_TIMEOUT_MS),
                             .buf = (uint8_t *)body,
                             .cap = sizeof(body) - 1};

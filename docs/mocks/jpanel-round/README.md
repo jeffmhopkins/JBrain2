@@ -1,56 +1,39 @@
-# The twins' panel on the round 1.75" screen: three layouts
+# The twins' panel on the round 1.75" screen: the bench
 
-> **Status:** Plan (mock set, awaiting the owner's pick) · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-24
 
-The GUI gate for porting the twins' panel firmware (`../../../firmware/`) to the Waveshare
-**ESP32-S3-Touch-AMOLED-1.75**, a 466 × 466 round AMOLED in an aluminium puck. Like the bench
-(`../jpanel-s3/`), nothing on this page is a drawing of the panel. It loads the bench's own
-`sim.wasm` and `panel.js`, so the pet, the overlays, the cues and the state machine are the
-firmware's. The page only moves the 368 × 448 frame onto the circle, three ways:
+The bench for the round build of the twins' panel firmware (`../../../firmware/`, "The round
+board") on the Waveshare **ESP32-S3-Touch-AMOLED-1.75**, a 466 × 466 round AMOLED. Like the
+1.8's bench (`../jpanel-s3/`), nothing on this page is a drawing of the panel. `sim.wasm` here
+is the firmware's own UI code built with `JP_ROUND=1` (`JP_ROUND=1 firmware/mock/build.sh`), so
+the corner text along the rim is `rim.c` drawing, exactly as the panel draws it. The page places
+the 368 × 448 frame in the 466 square at the same offset the panel's blit uses, and clips it to
+the circle.
 
-- **A · Shrink to fit.** Scaled by 466 / √(368² + 448²) ≈ 0.80, so the frame's corners touch the
-  rim. Nothing is lost. Everything is a fifth smaller, including the 112 px touch buttons.
-- **B · Fill the circle.** Scaled by 466 / 368 ≈ 1.27. The pet is biggest, but the name,
-  LISTENING, the game score and the bottom row of buttons go past the rim.
-  "Show what the circle hides" tints what is lost.
-- **C · Round edition.** Unscaled, so each panel pixel is one glass pixel and the blit stays a
-  straight copy. On a circle, the only things past the rim are the two top corners' text: the
-  name and the game score top-left, LISTENING and BEST/LEVEL top-right. The page lifts those
-  pixels out and turns them to follow the rim at 45°. That move is a preview of the firmware
-  change C would need. The firmware does not draw it that way yet.
+The owner picked this layout on 2026-12-24 from three that were shown here: A (shrink the frame
+to fit the circle), B (fill the circle and lose the top and bottom), and **C, the round edition**
+(the frame unscaled, the corner text turned along the rim). `../../plans/ROUND_PANEL_PLAN.md`
+holds the plan.
 
-The readout under the glass counts the share of lit pixels that fall past the rim right now, by
-sampling the live frame.
-
-## Why the port is small
-
-The 1.75 is the 1.8's own family: the same ESP32-S3R8 with 8 MB PSRAM and 16 MB flash, the same
-AXP2101, QMI8658, PCF85063 and TCA9554, the same I2C pins (15/14), the same QSPI data pins (4-7)
-and CS (12), and an ES8311 speaker on the same I2S pins and PA enable (46), per the vendor's
-`examples/arduino/libraries/board_config/pin_config.h`
-(github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75). What differs:
-
-| | 1.8 (twins' panels today) | 1.75 round |
-| --- | --- | --- |
-| Glass | 368 × 448, CO5300 (V2; V1 is SH8601) | 466 × 466 round, CO5300 |
-| QSPI clock | GPIO 11 | GPIO 38 |
-| Panel reset | none (expander) | GPIO 39 |
-| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40 |
-| Microphone | analogue into the ES8311 | two, on an ES7210 |
-
-So it is a second board in `firmware/`, not a new project. The work is a board switch for the
-pins and the glass size, a CST9217 read in `touch.c`, the ES7210 for capture, the chosen layout,
-and a third entry in `backend/src/jbrain/api/endpoint.py`'s `BOARDS` so the box can flash it over
-USB from the PWA and serve it its own OTA manifest.
+- "Show what the circle hides" tints whatever falls past the rim. The readout under the glass
+  counts the share of lit pixels past it right now.
+- Touches map back to frame pixels the way `touch.c` does on the board. The margins either side
+  of the frame are clamped to its edge there, and ignored here.
+- The microphone controls drive the scripted box. On the board itself, the microphones stay
+  silent until wave R2.
 
 ## Running it
 
-Interactive copy: https://claude.ai/artifact/PkJdghFcXWyCh2tzwQdwxT, republished by hand from
-`index.html` plus the bench's `panel.js` and `sim.wasm`. Locally:
+Interactive copy: https://claude.ai/artifact/PkJdghFcXWyCh2tzwQdwxT. It is republished by hand from
+`index.html`, this `sim.wasm` and the bench's `../jpanel-s3/panel.js`, after any change under
+`firmware/main` that reaches the glass. Locally:
 
 ```sh
+JP_ROUND=1 firmware/mock/build.sh                # after any change under firmware/main
 (cd docs/mocks && python3 -m http.server 8000)   # then open localhost:8000/jpanel-round/
+node firmware/mock/smoke.mjs docs/mocks/jpanel-round/sim.wasm
 ```
 
-The page fetches `./sim.wasm` first and falls back to `../jpanel-s3/sim.wasm`, so a copy
-published on its own carries `sim.wasm` and `panel.js` beside it.
+The page loads `./sim.wasm` and takes `panel.js` from beside it, falling back to
+`../jpanel-s3/panel.js`. CI (`firmware.yml`) rebuilds this `sim.wasm`, fails when the committed
+one is not byte-for-byte what the source builds, and runs the smoke test against it.

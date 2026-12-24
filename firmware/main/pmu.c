@@ -1,5 +1,7 @@
 #include "pmu.h"
 
+#include "board.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -183,6 +185,11 @@ void pmu_power_cause(char on[3], char off[3], char irq[9])
 
 bool pmu_reset_panel(void)
 {
+#if JP_ROUND
+    /* The round board's panel reset is its own GPIO (display.c), and its expander's pins carry
+       other things, PWR among them: nothing here may drive them. */
+    return false;
+#endif
     if (s_exp == NULL) return false;
 
     uint8_t out = 0xff, cfg = 0xff;
