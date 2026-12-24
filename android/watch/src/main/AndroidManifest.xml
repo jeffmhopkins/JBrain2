@@ -51,6 +51,24 @@
             </intent-filter>
         </activity>
 
+        <!-- The watch's digital assistant: an exported ASSIST activity is what puts JBrain in Settings →
+             Apps → Default apps → Digital assistant, and once picked, holding the side button opens it.
+             A press starts a talk only while JBrain holds that role (Assist.kt). -->
+        <activity
+            android:name=".AssistActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <action android:name="android.intent.action.VOICE_ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".TalkService"
             android:exported="false"

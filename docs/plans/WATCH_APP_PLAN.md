@@ -85,6 +85,13 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   The tile is the logo over two buttons, a mic for **Tap to talk** and a loop for **Auto listen**, and
   no longer shows the last reply. Sizes are in dp for a 192 to 228 dp face (`Face.kt` holds the rules,
   `ScreensTest` lays every screen out on Android 17). Not built: an ambient (dimmed) face.
+  **The side button, in place of Gemini (owner, 2026-12-24: "we could actually have that instead of
+  Gemini").** The app is offered as the watch's digital assistant (Settings → Apps → Default apps →
+  Digital assistant) by an exported `ASSIST` activity, `AssistActivity`, a trampoline with no screen.
+  Once JBrain is picked, holding the side button opens the talk screen listening, as the tile and
+  complication do, whichever way Keep listening is set; a locked watch asks to be unlocked first, and
+  the mic closes once the screen goes. It starts a talk only while JBrain holds the assistant role and
+  not from Recents (`Assist.kt`), so another app opening it gets the screen with the mic shut.
   **One app, pairing by itself (owner, 2026-12-24).** The watch app now has the phone app's id
   (`com.jbrain.app`, its code still `com.jbrain.watch`), so the two talk over the watch's Bluetooth
   link (the Wear Data Layer, `play-services-wearable`). A watch with no pairing asks the phone
