@@ -98,6 +98,11 @@ inside its own bounds, so widening those is still a build.
 
 ## Add a watch
 
+An app with the versioned bridge (`NativeBridge`, capability `watch.v1`) walks it on the box's own page instead
+(`frontend/src/components/AddWatchSheet.tsx`, ANDROID_APP_PLAN design change 11): the page owns the steps' words and
+order, and the phone only finds, pairs, installs and hands over (`watch/WatchBridge.kt` over `watch/WatchWork.kt`,
+which the native screen below uses too). The native screen stays for an app without the bridge.
+
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
 mock D): Device settings → Phones & watch → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is
 the walk, `AddWatchActivity` does it), each checked where the phone can see it, with a plain fix when it fails and kept
