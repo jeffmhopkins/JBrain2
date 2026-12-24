@@ -10,8 +10,9 @@ object WatchHandOver {
      * since by name it may go over IPv6, which the box sees only as its container's gateway and so
      * refuses a handed-over code from (owner, 2026-12-24). Not in the QR, which the box signs whole. */
     fun handOver(watch: Kadb, qrText: String, address: String?) {
-        // First, so the watch never opens on a code without it.
-        if (address != null) write(watch, WatchLink.HAND_OVER_ADDRESS, address)
+        // First, so the watch never opens on a code without it; written empty when unknown, so an
+        // older hand-over's address never rides along with this code.
+        write(watch, WatchLink.HAND_OVER_ADDRESS, address.orEmpty())
         write(watch, WatchLink.HAND_OVER, qrText)
         watch.shell(WatchLink.OPEN_WATCH_APP)
     }

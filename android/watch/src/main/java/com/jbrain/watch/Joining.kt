@@ -30,10 +30,10 @@ object Joining {
         val qr = try {
             Handover.read(text, Enrollment.pin(box.ownerCa))
         } catch (e: Enrollment.Refused) {
-            file.delete()
+            Handover.spend(box.appFiles)
             throw e
         } ?: run {
-            file.delete()
+            Handover.spend(box.appFiles)
             throw Enrollment.Refused(Enrollment.Problem.NOT_OUR_BOX)
         }
         val wifi = box.net.awaitWifi(WIFI_MS) ?: run {

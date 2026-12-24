@@ -25,7 +25,7 @@ object Handover {
      * watch look a name up or dial anything but one host. */
     fun address(filesDir: File): String? = addressFile(filesDir).takeIf { it.exists() }
         ?.let { runCatching { it.readText().trim() }.getOrNull() }
-        ?.takeIf(::isIpv4)
+        ?.takeIf { isIpv4(it) && com.jbrain.boxlink.HomePath.isHomeAddress(it) }
 
     fun isIpv4(text: String): Boolean {
         val parts = text.split('.')
@@ -44,7 +44,7 @@ object Handover {
         val file = file(filesDir)
         if (!file.exists()) return null
         if (stale(file.lastModified(), nowMs)) {
-            file.delete()
+            spend(filesDir)
             return null
         }
         return file
