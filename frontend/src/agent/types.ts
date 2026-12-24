@@ -774,8 +774,8 @@ export interface AgentSession {
    * child's settled outcome (error → rose ✕) and the parent's failed roll-up. */
   last_run_status?: string | null;
   /** jerv's plan state for this conversation (not_approved | approved | in_work),
-   * or null when there is no plan — drives the composer-foot plan pill and the
-   * Chats-picker plan badge (docs/archive/JERV_PLANNING_TOOL_PLAN.md). */
+   * or null when there is no plan — drives the composer-foot plan pill
+   * (docs/archive/JERV_PLANNING_TOOL_PLAN.md). */
   plan_status?: string | null;
   /** Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug):
    * the Chats row pills the ones the box began rather than the owner. */

@@ -119,7 +119,7 @@ class AgentSessionInfo:
     # This chat's plan status (not_approved | approved | in_work), for the Chats-card
     # planning badge (JERV_PLANNING_TOOL_PLAN.md). None when the chat has no plan.
     plan_status: str | None = None
-    # Where the chat was started: "panel", "pwa", "task" or None (AgentSession.origin).
+    # Where the chat was started (AgentSession.origin; the set is migration 0375's CHECK).
     origin: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph). Populated
     # by `list` only.
