@@ -62,6 +62,14 @@ function count(n: number | null, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+declare global {
+  interface Window {
+    /** Set only inside the Android app: opens its own Keyboard setup screen (HeliBoard, voice
+     *  typing), which needs the phone's system settings a page can't reach. */
+    __jbrainKeyboard?: { open: () => void } | undefined;
+  }
+}
+
 export function DeviceSettingsScreen({
   deviceLabel,
   onLogout,
@@ -259,6 +267,20 @@ export function DeviceSettingsScreen({
           <StorageLine />
           <SettingsSub title="Notifications" />
           <NotificationsLine />
+          {typeof window.__jbrainKeyboard?.open === "function" && (
+            <>
+              <SettingsSub title="Keyboard" />
+              <SettingLine
+                id="keyboard"
+                title="Phone keyboard"
+                hint="Voice typing and the swipe keyboard are set up on the app's own screen."
+              >
+                <button type="button" onClick={() => window.__jbrainKeyboard?.open()}>
+                  Set up the keyboard
+                </button>
+              </SettingLine>
+            </>
+          )}
           <SettingsSub title="Signed in" />
           <SettingLine
             id="session"

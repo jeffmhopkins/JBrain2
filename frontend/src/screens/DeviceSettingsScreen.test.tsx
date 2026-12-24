@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILD_SHA, BUILD_TIME, buildLabel } from "../buildInfo";
 import { getFontScale } from "../fontScale";
@@ -129,6 +129,26 @@ describe("DeviceSettingsScreen categories", () => {
     expect([...document.querySelectorAll(".sl-name")].some((n) => n.textContent === "Theme")).toBe(
       false,
     );
+  });
+
+  it("offers the phone keyboard only inside the app, and hands it to the app's screen", () => {
+    fakeBox();
+    setup();
+    tap("This phone");
+    expect(screen.queryByText("Phone keyboard")).toBeNull();
+    cleanup();
+    const open = vi.fn();
+    window.__jbrainKeyboard = { open };
+    try {
+      fakeBox();
+      setup();
+      tap("This phone");
+      tap("Phone keyboard");
+      fireEvent.click(screen.getByRole("button", { name: "Set up the keyboard" }));
+      expect(open).toHaveBeenCalledOnce();
+    } finally {
+      window.__jbrainKeyboard = undefined;
+    }
   });
 
   it("opens on the category a link asked for", () => {

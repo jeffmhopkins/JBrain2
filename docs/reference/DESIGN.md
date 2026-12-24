@@ -2353,7 +2353,9 @@ There is no Service settings screen: a service's own settings stay on its launch
   here); *Map style* Dark / Light for the Location map (moved in W2 from the Location map's
   options); *Reading aloud* → *Read answers out loud* On / Off, the same switch on this phone as
   a chat's auto-play control, which stays; the location tag and time zone, storage,
-  notifications, signed in and the app build (the commit the bundle was built from; the box's
+  notifications, *Phone keyboard* (only inside the Android app, which defines
+  `window.__jbrainKeyboard`: its **Set up the keyboard** opens the app's own Keyboard screen),
+  signed in and the app build (the commit the bundle was built from; the box's
   proxy image passes it in as `JBRAIN_GIT_SHA`, since that build has no git, and a build with no
   revision reads its build date, never *unknown*). *Your other devices*, all moved in W2 unless
   noted:
