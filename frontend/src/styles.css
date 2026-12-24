@@ -39834,8 +39834,8 @@ span.mc-map-world {
    The rail's fifth action, the owner's share sheet, and the shell-less public page. Steel is
    links; the firewall warning is the amber warning tone. */
 .fb-shell .session-rail.rail-5 .rail-btn,
-.fb-shell .session-rail.rail-2 .rail-btn,
-.fb-shell .session-rail.rail-3 .rail-btn {
+.fb-shell .session-rail.rail-1 .rail-btn,
+.fb-shell .session-rail.rail-2 .rail-btn {
   width: calc(48px * var(--font-scale));
 }
 .fb-shell .rail-share {

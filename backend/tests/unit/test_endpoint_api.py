@@ -72,6 +72,21 @@ C6_NAMES = (
     "jbrain-jpanel-c6.bin",
 )
 C6_APP_IMAGE = "jbrain-jpanel-c6.bin"
+ROUND = "s3-amoled-175"
+
+
+def _write_round_firmware(firmware: Path) -> Path:
+    """The round 1.75's set: `dist-round/` beside the 1.8's `dist/` in the SAME checkout, under
+    the same `version.txt`, with bytes of its own so a mixed-up set shows."""
+    dist = firmware / "dist-round"
+    dist.mkdir(parents=True)
+    lines = []
+    for i, name in enumerate(ARTIFACT_NAMES):
+        data = bytes([0xA0 + i]) * 64
+        (dist / name).write_bytes(data)
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
+    (dist / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return dist
 
 
 def _write_c6_firmware(root: Path) -> Path:
@@ -824,6 +839,68 @@ class TestMoreThanOneBoard:
         _write_c6_firmware(tmp_path / "firmware-c6")
         c6 = {b["id"]: b for b in c.get("/api/endpoint/boards").json()}[C6]
         assert (c6["version"], c6["ready"], c6["chip"]) == (C6_VERSION, True, "esp32c6")
+
+    def test_a_round_flash_sends_the_round_set_with_the_models(
+        self,
+        client: tuple[TestClient, Path, list[Any]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The round 1.75 is an S3: the S3's chip, offsets and model partition, but its OWN app
+        image, which draws in the middle of the round glass where the 1.8's would not."""
+        c, fw, sent = client
+        dist = _write_round_firmware(fw)
+        _fake_sidecar(monkeypatch, sent)
+        assert self._flash(c, board=ROUND).status_code == 200
+
+        payload = sent[-1]
+        assert payload["chip"] == "esp32s3"
+        by_offset = {i["offset"]: base64.b64decode(i["b64"]) for i in payload["images"]}
+        assert by_offset["0x20000"] == (dist / APP_IMAGE).read_bytes()
+        assert by_offset["0x20000"] != (fw / "dist" / APP_IMAGE).read_bytes()
+        assert by_offset["0xaa0000"] == (dist / MODEL_IMAGE).read_bytes()
+
+    def test_a_box_with_no_round_build_refuses_a_round_flash(
+        self,
+        client: tuple[TestClient, Path, list[Any]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The 1.8's set sitting in `dist/` must never stand in for the round's."""
+        c, _fw, sent = client
+        _fake_sidecar(monkeypatch, sent)
+        resp = self._flash(c, board=ROUND)
+        assert resp.status_code == 503
+        assert "firmware/dist-round/" in resp.json()["detail"]
+        assert not sent
+
+    def test_the_round_manifest_names_the_round_image(
+        self, client: tuple[TestClient, Path, list[Any]]
+    ) -> None:
+        """A round panel asks with `?board=s3-amoled-175` (firmware/main/board.h) and is offered
+        the version both builds share, at a URL that serves the round image."""
+        c, fw, _sent = client
+        dist = _write_round_firmware(fw)
+        key = _provision_panel(c)
+        c.cookies.clear()
+        auth = {"Authorization": f"Bearer {key}"}
+
+        body = c.get(f"/api/endpoint/firmware?board={ROUND}", headers=auth).json()
+        assert body["version"] == VERSION
+        assert body["url"].endswith(f"/endpoint/firmware/bin?board={ROUND}")
+        path = "/api" + body["url"].split("/api", 1)[1]
+        assert c.get(path, headers=auth).content == (dist / APP_IMAGE).read_bytes()
+        # And the 1.8 asking as it always has still gets the 1.8's.
+        plain = c.get("/api/endpoint/firmware/bin", headers=auth).content
+        assert plain == (fw / "dist" / APP_IMAGE).read_bytes()
+
+    def test_the_round_board_is_listed_once_its_build_is_there(
+        self, client: tuple[TestClient, Path, list[Any]]
+    ) -> None:
+        c, fw, _sent = client
+        before = {b["id"]: b for b in c.get("/api/endpoint/boards").json()}[ROUND]
+        assert before["ready"] is False
+        _write_round_firmware(fw)
+        after = {b["id"]: b for b in c.get("/api/endpoint/boards").json()}[ROUND]
+        assert (after["version"], after["ready"], after["chip"]) == (VERSION, True, "esp32s3")
 
     def test_a_partial_set_is_listed_as_not_ready(
         self, client: tuple[TestClient, Path, list[Any]], tmp_path: Path

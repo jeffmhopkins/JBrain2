@@ -67,6 +67,18 @@ object WatchUpdater {
         val app = context.applicationContext
         // The owner's own tap is already fetching one.
         if (SelfUpdate.shown.value == SelfUpdate.Shown.Getting) return
+        // The charger's job and the phone's word can come together: one download, not two.
+        if (!quietBusy.compareAndSet(false, true)) return
+        try {
+            quietly(app)
+        } finally {
+            quietBusy.set(false)
+        }
+    }
+
+    private val quietBusy = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun quietly(app: Context) {
         runCatching {
             val answer = WatchBox.of(app).call("GET", SelfUpdate.offeredPath(BuildConfig.VERSION_CODE))
             val found = SelfUpdate.offered(answer.status, answer.body)

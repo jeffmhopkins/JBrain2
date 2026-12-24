@@ -610,7 +610,7 @@ describe("SessionsPanel", () => {
     expect(onDelete).toHaveBeenCalledWith("s1");
   });
 
-  it("a Watch chat's rail is share and a tap-again clear, with no rename, scope or archive", () => {
+  it("a Watch chat's rail is a tap-again clear alone, with no rename, share, scope or archive", () => {
     const onDelete = vi.fn();
     render(
       <SessionsPanel
@@ -626,8 +626,7 @@ describe("SessionsPanel", () => {
       />,
     );
     swipeOpen();
-    expect(screen.getByRole("button", { name: /share/ })).toBeInTheDocument();
-    for (const gone of [/rename/, /scope/, /archive/, /delete/]) {
+    for (const gone of [/rename/, /share/, /scope/, /archive/, /delete/]) {
       expect(screen.queryByRole("button", { name: gone })).not.toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole("button", { name: /clear/ }));

@@ -51,6 +51,23 @@
             </intent-filter>
         </activity>
 
+        <!-- The watch's digital assistant: an exported ASSIST activity is what puts JBrain in Settings →
+             Apps → Default apps → Digital assistant, and once picked, holding the side button opens it.
+             A press starts a talk only while JBrain holds that role (Assist.kt). ASSIST alone: the voice
+             actions would also take a headset's button, beside the Google app's. -->
+        <activity
+            android:name=".AssistActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".TalkService"
             android:exported="false"
@@ -72,6 +89,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data
                     android:host="*"
                     android:pathPrefix="/jbrain/pair"

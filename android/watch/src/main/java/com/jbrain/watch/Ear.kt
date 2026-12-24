@@ -44,6 +44,28 @@ class Ear(private val utterance: () -> Utterance = ::Utterance) {
         }
     }
 
+    /** The owner went on after the pause that ended what he said, before jerv answered: the mic is
+     * his again and a new utterance begins with all he had said, for a turn that asks the whole of
+     * it. The turn it replaces is returned for the talk to cut; null when no turn holds the mic. */
+    @Synchronized
+    fun more(held: List<ShortArray>): Pair<Utterance, Utterance>? {
+        val was = mutedBy ?: return null
+        if (closed) return null
+        dropHeard()
+        val next = utterance()
+        was.carryInto(next)
+        // After the copy: a turn still dialing for the first part must not send it.
+        was.drop()
+        held.forEach(next::add)
+        mutedBy = null
+        heard = next
+        return was to next
+    }
+
+    /** How much of what is being said has been heard, in frames. */
+    val heardFrames: Int
+        @Synchronized get() = heard?.size ?: 0
+
     @Synchronized
     fun speech(frame: ShortArray) {
         heard?.add(frame)

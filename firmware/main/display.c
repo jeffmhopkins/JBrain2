@@ -34,6 +34,8 @@
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "audio.h"
+#include "board.h"
+#include "rim.h"
 #include "talk.h"
 #include "calib.h"
 #include "caption.h"
@@ -78,7 +80,16 @@ static const char *TAG = "display";
 
 /* Identical on both revisions (examples/arduino/…/pin_config.h and its -v2 twin agree). */
 #define LCD_CS GPIO_NUM_12
+/* The round 1.75 moves the clock to 38 (GPIO 11 is its touch interrupt) and brings the panel's
+   reset out on 39; everything else on the QSPI bus is where the 1.8 has it (Waveshare's
+   waveshare_boards 0.4.1, esp32_s3_touch_amoled_1_75/board_peripherals.yaml). */
+#if JP_ROUND
+#define LCD_PCLK GPIO_NUM_38
+#define LCD_RST GPIO_NUM_39
+#else
 #define LCD_PCLK GPIO_NUM_11
+#define LCD_RST GPIO_NUM_NC
+#endif
 #define LCD_D0 GPIO_NUM_4
 #define LCD_D1 GPIO_NUM_5
 #define LCD_D2 GPIO_NUM_6
@@ -131,6 +142,28 @@ static uint16_t *next_stripe(void)
     return s_stripe_odd ? stripe_b : stripe;
 }
 
+#if JP_ROUND
+/* The vendor's sequence for the 1.75's CO5300 (waveshare_boards 0.4.1, setup_device.c), whose
+   visible columns start at 6: the first three writes are its page-0x20 trim, the windows cover
+   466 x 466, and sleep-out wants 600 ms where the 1.8's takes 100. */
+static const co5300_lcd_init_cmd_t init_cmds[] = {
+    {0xFE, (uint8_t[]){0x20}, 1, 0},
+    {0x19, (uint8_t[]){0x10}, 1, 0},
+    {0x1C, (uint8_t[]){0xA0}, 1, 0},
+    {0xFE, (uint8_t[]){0x00}, 1, 0},
+    {0xC4, (uint8_t[]){0x80}, 1, 0},
+    {0x3A, (uint8_t[]){0x55}, 1, 0},
+    {0x35, (uint8_t[]){0x00}, 1, 0},
+    {0x53, (uint8_t[]){0x20}, 1, 0},
+    {0x51, (uint8_t[]){0xFF}, 1, 0},
+    {0x63, (uint8_t[]){0xFF}, 1, 0},
+    {0x2A, (uint8_t[]){0x00, 0x06, 0x01, 0xD7}, 4, 0},
+    {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xD1}, 4, 600},
+    {0x11, NULL, 0, 600},
+    {0x29, NULL, 0, 0},
+};
+#define ROUND_X_GAP 6
+#else
 static const co5300_lcd_init_cmd_t init_cmds[] = {
     {0xFE, (uint8_t[]){0x00}, 1, 0},
     {0xC4, (uint8_t[]){0x80}, 1, 0},
@@ -145,9 +178,30 @@ static const co5300_lcd_init_cmd_t init_cmds[] = {
     {0x11, NULL, 0, 100}, /* sleep out, then the 100 ms the panel needs before display on */
     {0x29, NULL, 0, 0},
 };
+#endif
+
+/* EVERY FRAME-SPACE BLIT GOES THROUGH HERE, so the round glass can take the 368x448 frame at its
+   offset in the 466 square (`board.h`) without any loop below knowing there is an offset. */
+#if JP_ROUND
+#define PANEL_OX GLASS_ROUND_OX
+#define PANEL_OY GLASS_ROUND_OY
+#else
+#define PANEL_OX 0
+#define PANEL_OY 0
+#endif
+static esp_err_t panel_draw(esp_lcd_panel_handle_t panel, int x0, int y0, int x1, int y1,
+                            const void *px)
+{
+    return esp_lcd_panel_draw_bitmap(panel, x0 + PANEL_OX, y0 + PANEL_OY, x1 + PANEL_OX,
+                                     y1 + PANEL_OY, px);
+}
 
 static bool is_v2_board(void)
 {
+#if JP_ROUND
+    /* The round board has one revision, and 0x15 is not its touch chip. */
+    return false;
+#else
     i2c_master_bus_handle_t bus = i2c_bus_get();
     if (bus == NULL) {
         /* Not fatal and not even unusual to be unable to answer: the gap offset is 16 px,
@@ -157,6 +211,7 @@ static bool is_v2_board(void)
     }
     /* Borrowed, never deleted — touch and the codec are on this same bus. */
     return i2c_master_probe(bus, CST816_ADDR, 50) == ESP_OK;
+#endif
 }
 
 static void fill_stripe(void)
@@ -181,13 +236,41 @@ static esp_lcd_panel_io_handle_t s_io;
    about the black screen. */
 static bool s_panel_reset;
 
+#if JP_ROUND
+/* Black over the whole 466 square, once, in frame-wide tiles: the frame never writes the margins
+   around it, and the controller's RAM holds whatever it powered up with. Two tiles a row, the
+   second overlapping the first, because the stripe is frame-wide and the square is wider. From
+   `stripe_b`, because `paint()` refills `stripe` straight after while the last tile may still
+   be in flight (see `stripe_b`). */
+static bool clear_glass(void)
+{
+    memset(stripe_b, 0, sizeof(stripe_b));
+    for (int y = 0; y < GLASS_ROUND_SIDE; y += STRIPE_ROWS) {
+        const int y1 = y + STRIPE_ROWS > GLASS_ROUND_SIDE ? GLASS_ROUND_SIDE : y + STRIPE_ROWS;
+        static const int XS[2] = {0, GLASS_ROUND_SIDE - LCD_H_RES};
+        for (int i = 0; i < 2; i++) {
+            const esp_err_t err =
+                esp_lcd_panel_draw_bitmap(s_panel, XS[i], y, XS[i] + LCD_H_RES, y1, stripe_b);
+            if (err != ESP_OK) {
+                ESP_LOGE(TAG, "clear at y=%d: %s", y, esp_err_to_name(err));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+#endif
+
 static bool paint(void)
 {
     if (s_panel == NULL) return false;
+#if JP_ROUND
+    if (!clear_glass()) return false;
+#endif
     fill_stripe();
     for (int y = 0; y < LCD_V_RES; y += STRIPE_ROWS) {
         const esp_err_t err =
-            esp_lcd_panel_draw_bitmap(s_panel, 0, y, LCD_H_RES, y + STRIPE_ROWS, stripe);
+            panel_draw(s_panel, 0, y, LCD_H_RES, y + STRIPE_ROWS, stripe);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "draw at y=%d: %s", y, esp_err_to_name(err));
             return false;
@@ -215,7 +298,13 @@ bool display_start(void)
        hardware line can reach it, and it hangs off the expander `pmu.c` already talks to.
        Best-effort: if the expander does not answer, the bring-up below is exactly what it has
        always been. */
+#if JP_ROUND
+    /* The round board's panel reset is its own pin (39), pulsed by `esp_lcd_panel_reset` below;
+       its expander carries other lines, so it is not touched. */
+    s_panel_reset = false;
+#else
     s_panel_reset = pmu_reset_panel();
+#endif
     const bool v2 = is_v2_board();
     ESP_LOGI(TAG, "board revision: %s", v2 ? "V2 (CO5300/CST820)" : "V1 (SH8601/FT3168)");
 
@@ -278,8 +367,9 @@ bool display_start(void)
         .flags.use_qspi_interface = 1,
     };
     const esp_lcd_panel_dev_config_t dev = {
-        /* The panel has no reset line brought out; the init sequence does the work. */
-        .reset_gpio_num = GPIO_NUM_NC,
+        /* The 1.8 has no reset line brought out and the init sequence does the work; the round
+           board's is GPIO 39, active low. */
+        .reset_gpio_num = LCD_RST,
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = LCD_BPP,
         .vendor_config = (void *)&vendor,
@@ -293,7 +383,11 @@ bool display_start(void)
     }
     if ((err = esp_lcd_panel_reset(panel)) != ESP_OK ||
         (err = esp_lcd_panel_init(panel)) != ESP_OK ||
+#if JP_ROUND
+        (err = esp_lcd_panel_set_gap(panel, ROUND_X_GAP, 0)) != ESP_OK ||
+#else
         (err = esp_lcd_panel_set_gap(panel, v2 ? V2_X_GAP : 0, 0)) != ESP_OK ||
+#endif
         (err = esp_lcd_panel_disp_on_off(panel, true)) != ESP_OK) {
         ESP_LOGE(TAG, "panel bring-up: %s", esp_err_to_name(err));
         return false;
@@ -301,6 +395,9 @@ bool display_start(void)
 
     s_panel = panel;
     s_io = io;
+#if JP_ROUND
+    s_panel_reset = true; /* `esp_lcd_panel_reset` above pulsed the real line */
+#endif
     if (!paint()) return false;
     ESP_LOGI(TAG, "colour bars drawn, %dx%d", LCD_H_RES, LCD_V_RES);
     return true;
@@ -1000,10 +1097,15 @@ static bool s_boot_was_down;
 static bool label_hit(int fx, int fy, int over_y0)
 {
     if (fx < 0 || fy < 0) return false;
+#if JP_ROUND
+    /* Where the round glass shows it: along the rim, turned (`rim.h`). */
+    return rim_hit(RIM_TOP_LEFT, over_y0, fx, fy, 14);
+#else
     const int w = font_text_w(s_show_version ? "0.0.00" : s_name_up, LABEL_SCALE);
     const int x0 = LABEL_X - 14, x1 = LABEL_X + w + 14;
     const int y0 = over_y0 + LABEL_Y - 14, y1 = over_y0 + LABEL_Y + FONT_H * LABEL_SCALE + 14;
     return fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1;
+#endif
 }
 
 /* A PRESS, DEBOUNCED — AND THE DEBOUNCE IS WHAT MAKES A TOGGLE POSSIBLE AT ALL.
@@ -1180,7 +1282,7 @@ static esp_err_t clear_rows(int y0, int y1)
         if (rows > STRIPE_ROWS) rows = STRIPE_ROWS;
         uint16_t *dst = next_stripe();
         memset(dst, 0, (size_t)rows * FACE_W * sizeof(uint16_t));
-        const esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, 0, y0, FACE_W, y0 + rows, dst);
+        const esp_err_t err = panel_draw(s_panel, 0, y0, FACE_W, y0 + rows, dst);
         if (err != ESP_OK) return err;
         y0 += rows;
     }
@@ -1202,7 +1304,7 @@ static esp_err_t blit_frame_rotated(const uint16_t *fb, bool clockwise)
             const int step = clockwise ? -1 : 1;
             for (int r = 0; r < SQ; r++) dst[r * COL_STRIPE + c] = src[r * step];
         }
-        const esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x0, wy, x0 + COL_STRIPE,
+        const esp_err_t err = panel_draw(s_panel, x0, wy, x0 + COL_STRIPE,
                                                         wy + SQ, dst);
         if (err != ESP_OK) return err;
     }
@@ -1251,7 +1353,7 @@ static esp_err_t blit_frame(const uint16_t *fb)
             memset(stripe, 0, sizeof(stripe));
             memset(stripe_b, 0, sizeof(stripe_b));
             for (int y = 0; y < FACE_H; y += STRIPE_ROWS) {
-                esp_lcd_panel_draw_bitmap(s_panel, 0, y, FACE_W, y + STRIPE_ROWS,
+                panel_draw(s_panel, 0, y, FACE_W, y + STRIPE_ROWS,
                                           next_stripe());
             }
         }
@@ -1264,7 +1366,7 @@ static esp_err_t blit_frame(const uint16_t *fb)
         /* ALTERNATING, because the previous stripe may still be in flight — see `stripe_b`. */
         uint16_t *dst = next_stripe();
         memcpy(dst, fb + (size_t)y * FACE_W, (size_t)rows * FACE_W * sizeof(uint16_t));
-        const esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, 0, y, FACE_W, y + rows, dst);
+        const esp_err_t err = panel_draw(s_panel, 0, y, FACE_W, y + rows, dst);
         if (err != ESP_OK) return err;
     }
     return ESP_OK;
@@ -1454,7 +1556,7 @@ static void blit_meter(int level)
         x0 = FACE_W - METER_X - METER_W;
         y0 = FACE_H - METER_BOTTOM;
     }
-    if (esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x0 + METER_W, y0 + METER_SPAN, strip) !=
+    if (panel_draw(s_panel, x0, y0, x0 + METER_W, y0 + METER_SPAN, strip) !=
         ESP_OK) {
         s_meter_fail++;
     }
@@ -2679,8 +2781,14 @@ static void face_task(void *arg)
             PHASE(7);
             /* Not over the game's score, which has that corner. */
             if (!game_on(&s_game)) {
-                font_draw(fb, FACE_W, FACE_H, LABEL_X, over_y0 + LABEL_Y, LABEL_SCALE,
-                          s_show_version ? ota_running_version() : s_name_up, LABEL_COLOUR);
+                const char *label = s_show_version ? ota_running_version() : s_name_up;
+#if JP_ROUND
+                rim_text(fb, RIM_TOP_LEFT, over_y0, LABEL_X, LABEL_Y, LABEL_SCALE, label,
+                         LABEL_COLOUR);
+#else
+                font_draw(fb, FACE_W, FACE_H, LABEL_X, over_y0 + LABEL_Y, LABEL_SCALE, label,
+                          LABEL_COLOUR);
+#endif
             }
             if (dozing) {
                 const uint32_t phase = (now / 700u) % 4u; /* 0..3: one Z, two, three, rest */

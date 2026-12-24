@@ -68,4 +68,23 @@ class UtteranceTest {
         u.finish()
         assertEquals(5, all.get(2, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun `speech is sent louder by the mic setting's gain, held at full scale and never wrapped`() {
+        val pcm = Utterance.pcm(shortArrayOf(100, -100, 20_000, -20_000), gain = 2)
+        fun sample(i: Int) = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xff)).toShort()
+        assertEquals(listOf<Short>(200, -200, Short.MAX_VALUE, Short.MIN_VALUE), List(4, ::sample))
+    }
+
+    @Test
+    fun `what is carried on starts with all that was said`() {
+        val first = Utterance().apply { add(ShortArray(1) { 1 }); add(ShortArray(1) { 2 }); finish() }
+        val next = Utterance()
+        first.carryInto(next)
+        next.add(ShortArray(1) { 3 })
+        next.finish()
+        assertEquals(3, next.size)
+        val read = next.reader()
+        assertEquals(listOf<Byte>(1, 2, 3), List(3) { read()!![0] })
+    }
 }

@@ -15,20 +15,28 @@
 #   echo 0.2.37 > firmware/version.txt
 #   . ~/esp-idf/export.sh && (cd firmware && idf.py build)
 #
-# The optional argument picks the project: `firmware` (the default, the twins' S3 panels) or
-# `firmware-c6` (Jeff's C6 jpanel), each with its own version.txt and dist/.
+# The optional argument picks the project: `firmware` (the default, the twins' S3 panels),
+# `firmware-round` (the same source built for the round 1.75, into `firmware/dist-round/`), or
+# `firmware-c6` (Jeff's C6 jpanel), each with its own dist/. The round build shares
+# `firmware/version.txt`, so a firmware release rebuilds and copies both:
+#
+#   (cd firmware && idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig \
+#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" build)
+#   scripts/firmware-dist.sh firmware-round
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project="${1:-firmware}"
+src="$project"; out="build"; distname="dist"
 case "$project" in
   firmware)    app="jbrain-endpoint.bin"; models=1 ;;
+  firmware-round) app="jbrain-endpoint.bin"; models=1; src="firmware"; out="build-round"; distname="dist-round" ;;
   # No srmodels.bin: ESP-SR does not support the C6, so it has no model partition to fill.
   firmware-c6) app="jbrain-jpanel-c6.bin"; models=0 ;;
-  *) echo "unknown project '$project' — expected firmware or firmware-c6" >&2; exit 2 ;;
+  *) echo "unknown project '$project' — expected firmware, firmware-round or firmware-c6" >&2; exit 2 ;;
 esac
-build="$root/$project/build"
-dist="$root/$project/dist"
+build="$root/$src/$out"
+dist="$root/$src/$distname"
 images=("$build/$app" "$build/bootloader/bootloader.bin"
         "$build/partition_table/partition-table.bin" "$build/ota_data_initial.bin")
 [ "$models" = 1 ] && images+=("$build/srmodels/srmodels.bin")
@@ -52,7 +60,7 @@ done
 # string and the ELF hash that covers it — which is a confusing way to be told "you built
 # before you bumped". It has now happened twice (0.2.35 and 0.2.36), both times costing a CI
 # round, so it is a check rather than a thing to remember.
-want="$(cat "$root/$project/version.txt")"
+want="$(cat "$root/$src/version.txt")"
 got="$(python3 - "$build/$app" <<'EOF'
 import sys
 with open(sys.argv[1], 'rb') as f:
@@ -61,8 +69,8 @@ with open(sys.argv[1], 'rb') as f:
 EOF
 )"
 if [ "$want" != "$got" ]; then
-  echo "$project/version.txt says $want but the built image says $got." >&2
-  echo "Bump version.txt FIRST, then rebuild: (cd $project && idf.py build)" >&2
+  echo "$src/version.txt says $want but the built image says $got." >&2
+  echo "Bump version.txt FIRST, then rebuild: (cd $src && idf.py build)" >&2
   exit 1
 fi
 
@@ -73,5 +81,5 @@ cp "${images[@]}" "$dist/"
 # is always a real image difference rather than a formatting one.
 ( cd "$dist" && sha256sum ./*.bin | sed 's| \./| |' > SHA256SUMS )
 
-echo "$project/dist/ now holds $want:"
+echo "$src/$distname/ now holds $want:"
 cat "$dist/SHA256SUMS"

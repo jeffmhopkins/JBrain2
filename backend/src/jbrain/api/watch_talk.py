@@ -469,6 +469,7 @@ async def talk_turn(
         steps=steps,
         cap_s=TURN_CAP_S,
         still_working=STILL_WORKING,
+        fillers=True,
     )
     resumed = current.turns > 0
     current.turns += 1
@@ -523,6 +524,8 @@ REPORT_KEYS: Final = frozenset(
         "began",  # times speech began
         "sent",  # utterances sent to the box
         "short",  # dropped as a cough or a knock
+        "more",  # times the owner went on after a pause and the turn was asked again whole
+        "mic",  # the watch's mic setting: 0 low, 1 medium, 2 high
         "floor",  # the room's level (RMS) when it ended
         "threshold",  # the level speech had to pass to begin
         "peak",  # the loudest frame heard (RMS)

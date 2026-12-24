@@ -11,7 +11,16 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performRotaryScrollInput
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +37,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = "w225dp-h225dp-round-xhdpi")
+@OptIn(ExperimentalTestApi::class)
 class ScreensTest {
     @get:Rule val compose = createComposeRule()
 
@@ -54,8 +64,10 @@ class ScreensTest {
         seen: Int = 0,
         onTap: () -> Unit = {},
         onModeButton: () -> Unit = {},
+        onHold: () -> Unit = {},
+        onRelease: () -> Unit = {},
     ) = WatchTheme {
-        TalkScreen(ui, SelfUpdate.Shown.None, ListenChoice(setting, paused), seen, onTap, onModeButton, {}, {}, {}, {})
+        TalkScreen(ui, SelfUpdate.Shown.None, ListenChoice(setting, paused), seen, onTap, onHold, onRelease, onModeButton, {}, {}, {}, {})
     }
 
     // The talks are one for the whole app: a test leaves them as it found them.
@@ -82,12 +94,136 @@ class ScreensTest {
         shoot("talk-listening")
     }
 
+    // The owner, 2026-12-24: "it needs to change color as soon as it hears me talking".
     @Test
-    fun `thinking shows what was asked`() {
-        compose.setContent { Talk(TalkUi(TalkUi.Phase.THINKING, lines = asked)) }
+    fun `a voice at the open mic is said and shown at once`() {
+        compose.setContent { Talk(TalkUi(TalkUi.Phase.LISTENING, level = 0.6f, hearing = true), WatchSettings.Mode.LISTEN) }
+        compose.onNodeWithText("Hearing you").assertExists()
+        compose.onNodeWithText("Stop when you're done").assertExists()
+        shoot("talk-hearing")
+    }
+
+    @Test
+    fun `in tap to talk the open mic says a second tap sends, and the tap is the brain's`() {
+        var taps = 0
+        compose.setContent { Talk(TalkUi(TalkUi.Phase.LISTENING, hearing = true), onTap = { taps++ }) }
+        compose.onNodeWithText("Tap again to send").assertExists()
+        compose.onNodeWithContentDescription("Hearing you").performClick()
+        assertEquals(1, taps)
+        shoot("talk-hearing-tap")
+    }
+
+    @Test
+    fun `a hold on the brain is told from a tap, and lifting the finger is told too`() {
+        val seen = mutableListOf<String>()
+        compose.setContent {
+            Talk(TalkUi(), onTap = { seen += "tap" }, onHold = { seen += "hold" }, onRelease = { seen += "release" })
+        }
+        compose.onNodeWithContentDescription("Tap to talk").performTouchInput { longClick(durationMillis = 1_500) }
+        compose.waitForIdle()
+        assertEquals(listOf("hold", "release"), seen)
+    }
+
+    @Test
+    fun `what was said is transcribed, then shown as it was heard`() {
+        Talks.set { TalkUi(TalkUi.Phase.THINKING) }
+        compose.setContent {
+            val ui by Talks.ui.collectAsState()
+            Talk(ui)
+        }
+        compose.onNodeWithText("Transcribing").assertExists()
+        compose.onNodeWithText("Sending what you said").assertExists()
+        shoot("talk-transcribing")
+        Talks.set { it.copy(heard = "What should I know about today?", doing = "Searching") }
         compose.onNodeWithText("Thinking").assertExists()
-        compose.onNodeWithText("What should I know about today?").assertExists()
+        compose.onNodeWithText("\u201CWhat should I know about today?\u201D").assertExists()
         shoot("talk-thinking")
+    }
+
+    /** Where a node is on the page, clipped or not. */
+    private fun SemanticsNodeInteraction.y() = fetchSemanticsNode().positionInRoot.y
+
+    private fun SemanticsNodeInteraction.turn(by: Float, times: Int = 1) {
+        repeat(times) { performRotaryScrollInput { rotateToScrollVertically(by) } }
+        compose.waitForIdle()
+    }
+
+    // The owner, 2026-12-24: the crown "sometimes doesn't scroll back up" after a reply.
+    @Test
+    fun `the crown reads a long answer down to its end, on to History, and all the way back up`() {
+        val lines = asked + TalkUi.Line(TalkUi.Kind.JERV, "$long $long $long")
+        compose.setContent { Talk(TalkUi(TalkUi.Phase.IDLE, lines = lines, added = lines.size, heard = "x")) }
+        val answer = compose.onNodeWithText(long, substring = true)
+        val history = compose.onNodeWithText("History")
+        val top = answer.y()
+        val below = history.y()
+        val crown = compose.onNodeWithTag("talk-page").requestFocus()
+        crown.turn(150f, times = 2)
+        // The answer moves first, the page not at all.
+        assertTrue(answer.y() < top)
+        assertEquals(below, history.y())
+        // From the middle of the answer, a turn back goes back.
+        val middle = answer.y()
+        crown.turn(-100f)
+        assertTrue(answer.y() > middle)
+        // Past its end the page goes on, to History.
+        crown.turn(150f, times = 40)
+        assertTrue(history.y() < below)
+        // And back: the page to its top, then the answer to its own.
+        crown.turn(-150f, times = 60)
+        assertEquals(below, history.y())
+        assertEquals(top, answer.y())
+    }
+
+    @Test
+    fun `an answer about a screen long is read to its last line and back`() {
+        val lines = asked + TalkUi.Line(TalkUi.Kind.JERV, long)
+        compose.setContent { Talk(TalkUi(TalkUi.Phase.IDLE, lines = lines, added = lines.size, heard = "x")) }
+        val answer = compose.onNodeWithText(long)
+        val history = compose.onNodeWithText("History")
+        val top = answer.y()
+        val below = history.y()
+        val crown = compose.onNodeWithTag("talk-page").requestFocus()
+        crown.turn(150f, times = 20)
+        assertTrue(answer.y() < top)
+        assertTrue(history.y() < below)
+        crown.turn(-150f, times = 30)
+        assertEquals(below to top, history.y() to answer.y())
+    }
+
+    @Test
+    fun `an answer that fits leaves the crown to the page, there and back`() {
+        val lines = asked + TalkUi.Line(TalkUi.Kind.JERV, "Half past four.")
+        compose.setContent { Talk(TalkUi(TalkUi.Phase.IDLE, lines = lines, added = lines.size, heard = "x")) }
+        val history = compose.onNodeWithText("History")
+        val below = history.y()
+        val crown = compose.onNodeWithTag("talk-page").requestFocus()
+        crown.turn(150f, times = 3)
+        assertTrue(history.y() < below)
+        crown.turn(-150f, times = 6)
+        assertEquals(below, history.y())
+    }
+
+    @Test
+    fun `a new answer arriving while the old one is scrolled down starts at its top`() {
+        val first = asked + TalkUi.Line(TalkUi.Kind.JERV, "$long $long")
+        Talks.set { TalkUi(TalkUi.Phase.IDLE, lines = first, added = first.size, heard = "x") }
+        compose.setContent {
+            val ui by Talks.ui.collectAsState()
+            Talk(ui)
+        }
+        val crown = compose.onNodeWithTag("talk-page").requestFocus()
+        crown.turn(150f, times = 3)
+        Talks.add(TalkUi.Kind.YOU, "And tomorrow?")
+        Talks.add(TalkUi.Kind.JERV, "Tomorrow: $long $long")
+        compose.waitForIdle()
+        val answer = compose.onNodeWithText("Tomorrow:", substring = true)
+        val top = answer.y()
+        // At its top already: a turn back moves nothing, a turn on reads it.
+        crown.turn(-150f)
+        assertEquals(top, answer.y())
+        crown.turn(150f)
+        assertTrue(answer.y() < top)
     }
 
     @Test
@@ -162,10 +298,12 @@ class ScreensTest {
         compose.onNodeWithText("Pause").assertExists()
         shoot("talk-answered-listening")
         // The next thing said clears it for the brain.
-        Talks.add(TalkUi.Kind.YOU, "And tomorrow?")
-        Talks.set { it.copy(phase = TalkUi.Phase.THINKING) }
+        Talks.set { it.copy(phase = TalkUi.Phase.THINKING, heard = null) }
         compose.onNodeWithText(long).assertDoesNotExist()
-        compose.onNodeWithText("And tomorrow?").assertExists()
+        compose.onNodeWithText("Transcribing").assertExists()
+        Talks.add(TalkUi.Kind.YOU, "And tomorrow?")
+        Talks.set { it.copy(heard = "And tomorrow?") }
+        compose.onNodeWithText("\u201CAnd tomorrow?\u201D").assertExists()
     }
 
     @Test
@@ -205,10 +343,12 @@ class ScreensTest {
                     mode = WatchSettings.Mode.TAP,
                     volume = 4,
                     volumeMax = 15,
+                    mic = WatchSettings.Mic.MEDIUM,
                     road = Talking.Road.HOME,
                     onVoice = { got += "voice $it" },
                     onMode = { got += "mode $it" },
                     onVolume = { got += "up $it" },
+                    onMic = { got += "mic $it" },
                     onBack = {},
                 )
             }
@@ -218,7 +358,11 @@ class ScreensTest {
         compose.onNodeWithContentDescription("Louder").performClick()
         compose.onNodeWithContentDescription("Quieter").performClick()
         compose.onNodeWithText("4 of 15").assertExists()
-        assertEquals(listOf("voice false", "mode LISTEN", "up true", "up false"), got)
+        compose.onNodeWithTag("settings").performScrollToNode(hasContentDescription("Mic higher"))
+        compose.onNodeWithText("Medium").assertExists()
+        compose.onNodeWithContentDescription("Mic higher").performClick()
+        compose.onNodeWithContentDescription("Mic lower").performClick()
+        assertEquals(listOf("voice false", "mode LISTEN", "up true", "up false", "mic true", "mic false"), got)
         shoot("settings")
     }
 

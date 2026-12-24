@@ -22,14 +22,16 @@ class FaceTest {
     @Test
     fun `the line under the label says what a tap does, or what jerv is at`() {
         assertEquals("Go ahead", Face.sub(TalkUi(TalkUi.Phase.LISTENING), auto = true, paused = false))
-        assertEquals("Tap to cancel", Face.sub(TalkUi(TalkUi.Phase.LISTENING), auto = false, paused = false))
+        assertEquals("Stop when you're done", Face.sub(TalkUi(TalkUi.Phase.LISTENING, hearing = true), auto = true, paused = false))
+        assertEquals("Tap again to send", Face.sub(TalkUi(TalkUi.Phase.LISTENING), auto = false, paused = false))
         assertEquals("Tap for one question", Face.sub(TalkUi(), auto = false, paused = true))
         assertNull(Face.sub(TalkUi(), auto = false, paused = false))
         val asked = listOf(line(TalkUi.Kind.YOU, "What time is it?"))
-        assertEquals("What time is it?", Face.sub(TalkUi(TalkUi.Phase.THINKING, lines = asked), auto = false, paused = false))
+        // The last thing said is not this one: until the box has heard it, nothing is quoted.
+        assertEquals("Sending what you said", Face.sub(TalkUi(TalkUi.Phase.THINKING, lines = asked), auto = false, paused = false))
         assertEquals(
-            "Searching the web",
-            Face.sub(TalkUi(TalkUi.Phase.THINKING, doing = "Searching the web", lines = asked), auto = false, paused = false),
+            "\u201CWhat time is it?\u201D",
+            Face.sub(TalkUi(TalkUi.Phase.THINKING, doing = "Searching the web", heard = "What time is it?"), auto = false, paused = false),
         )
         assertEquals("No Wi-Fi, phone not near", Face.sub(TalkUi(TalkUi.Phase.OFFLINE), auto = false, paused = false))
     }
@@ -49,6 +51,48 @@ class FaceTest {
         // The talk's own note about it does not take the screen from the brain.
         val note = listOf(line(TalkUi.Kind.NOTE, "I can't reach the box right now."))
         assertFalse(Face.showsReply(TalkUi.Phase.IDLE, note, auto = false, TalkUi.Miss.NO_ANSWER))
+    }
+
+    @Test
+    fun `every stage of a talk has its own word and look`() {
+        val listening = TalkUi.Phase.LISTENING
+        val thinking = TalkUi.Phase.THINKING
+        assertEquals(Face.Look.LISTENING to "Listening", Face.look(listening, false) to Face.label(listening, false))
+        assertEquals(
+            Face.Look.HEARING to "Hearing you",
+            Face.look(listening, false, hearing = true) to Face.label(listening, false, hearing = true),
+        )
+        assertEquals(
+            Face.Look.WRAPPING to "Got it",
+            Face.look(listening, false, wrapping = true) to Face.label(listening, false, wrapping = true),
+        )
+        assertEquals("Go on, or I'll send it", Face.sub(TalkUi(listening, wrapping = true), auto = true, paused = false))
+        assertEquals("Transcribing", Face.label(thinking, false, transcribing = true))
+        assertEquals("Thinking", Face.label(thinking, false))
+        // A voice only shows at an open mic.
+        assertEquals(Face.Look.THINKING, Face.look(thinking, false, hearing = true))
+        assertEquals("send", Face.tapDoes(listening, auto = false))
+        assertEquals("stop", Face.tapDoes(listening, auto = true))
+    }
+
+    @Test
+    fun `the crown turns the answer or the page by which way it is turned`() {
+        fun turns(down: Boolean, pageAtTop: Boolean = true, more: Boolean = true, atTop: Boolean = false, compact: Boolean = true) =
+            Face.crownTurnsAnswer(down, compact, pageAtTop, more, atTop)
+        // Down: the answer to its end, then the page.
+        assertEquals(true, turns(down = true, atTop = true))
+        assertEquals(true, turns(down = true))
+        assertEquals(false, turns(down = true, more = false))
+        // Up: the page back to its top, then the answer back to its own, from its end or its middle.
+        assertEquals(false, turns(down = false, pageAtTop = false, more = false))
+        assertEquals(true, turns(down = false, more = false))
+        assertEquals(true, turns(down = false))
+        assertEquals(false, turns(down = false, atTop = true))
+        // No answer on the screen: the page, always.
+        assertEquals(false, turns(down = true, compact = false))
+        assertEquals(false, turns(down = false, compact = false))
+        // The page scrolled down keeps the crown until it is back.
+        assertEquals(false, turns(down = true, pageAtTop = false))
     }
 
     @Test

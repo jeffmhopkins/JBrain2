@@ -1,6 +1,6 @@
 # Room endpoint firmware — ESP32-S3-Touch-AMOLED-1.8
 
-> **Status:** Living · **Last verified:** 2026-12-06
+> **Status:** Living · **Last verified:** 2026-12-24
 
 The firmware for the two Waveshare panels, one per twin. Plan:
 `../docs/plans/ROOM_ENDPOINT_PLAN.md` (§10 is the bring-up design this implements).
@@ -956,6 +956,8 @@ A change to any of them changes the bench the next time it is built. What keeps 
 - **CI.** `firmware.yml` rebuilds `sim.wasm` and **fails the PR if the committed one is not
   byte-for-byte what the source builds**, then runs `smoke.mjs` against it. On `main` the bench's
   source copy can never be behind the firmware.
+- **The round bench** (`docs/mocks/jpanel-round/`) is the same files built with `JP_ROUND=1`,
+  held to the same CI check. Its published copy is https://claude.ai/artifact/PkJdghFcXWyCh2tzwQdwxT.
 - **The published copy is a snapshot.** https://claude.ai/artifact/TTyvginDY5RDYGQ5Xz4We8 is
   republished by hand, and nothing in CI can do it. **After any change under `main/` that
   reaches the glass, republish it** from `docs/mocks/jpanel-s3/` (index.html, panel.js,
@@ -966,6 +968,29 @@ A change to any of them changes the bench the next time it is built. What keeps 
   `display.c` (or to `talk.c`'s turn) must be made in `sim.c` too.** New pixels drawn over the pet
   belong in `overlay.c`, not `display.c`, so the bench gets them for free.
 
+## The round board
+
+The same source also builds for the round **ESP32-S3-Touch-AMOLED-1.75** (466 × 466), the 1.8's
+own family with a different panel, touch chip and microphones (`../docs/plans/ROUND_PANEL_PLAN.md`
+has the pin table and the waves). `sdkconfig.round` sets `CONFIG_JP_BOARD_ROUND`, and
+`main/board.h` turns that into `JP_ROUND` for every file, the pure-C ones included (the host
+suites and the bench pass `-DJP_ROUND=1` instead).
+
+- **The picture** is the 1.8's 368 × 448 frame, pixel for pixel, at an offset in the 466 square
+  (`display.c`'s `panel_draw`), with the margins cleared black once at bring-up. The frame's top
+  corners are past the rim, so the name, LISTENING and the game scores are drawn through
+  `rim.c`'s two bands and lie along the rim instead. Anything new drawn in a top corner belongs
+  in a band on this board.
+- **Touch** is a CST9217 (`touch.c`), read the way the C6's CST9220 is, mirrored on both axes
+  and moved into frame coordinates, so nothing past `touch.c` knows the glass is round.
+- **The box** knows it as `s3-amoled-175`: the panel asks for its manifest and settings with
+  `?board=s3-amoled-175`, and the Flash tab offers it from `dist-round/`.
+- **Until wave R2 the microphone is silent** on this board: its mics are on an ES7210, which is
+  not driven yet.
+
+Both builds share `version.txt`, so **a release rebuilds and copies both** (Building, below), and
+CI byte-compares `dist/` and `dist-round/` and both benches.
+
 ## Building
 
 CI is the authority (`.github/workflows/firmware.yml`, ESP-IDF **v5.5.5** — the version
@@ -975,6 +1000,11 @@ Waveshare's own examples for this board target). Locally:
 scripts/firmware-setup.sh                      # one-time, ~3.5 GB
 . ~/esp-idf/export.sh && (cd firmware && idf.py build)
 scripts/firmware-dist.sh                       # copy the built set into dist/ — it ships
+# and the round 1.75, from the same version.txt:
+(cd firmware && idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig \
+    -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" build)
+scripts/firmware-dist.sh firmware-round        # into dist-round/
+JP_ROUND=1 firmware/mock/build.sh              # its bench, docs/mocks/jpanel-round/sim.wasm
 ```
 
 There is no hardware in CI, so what a green run proves is that the image compiles and fits the

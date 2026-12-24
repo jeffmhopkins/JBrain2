@@ -1,5 +1,6 @@
 package com.jbrain.watch
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -108,5 +109,31 @@ class EarTest {
         read()
         ear.close()
         assertNull(read())
+    }
+
+    @Test
+    fun `more said before the answer gives the mic back and asks the whole of it`() {
+        val ear = Ear()
+        val first = ear.began(listOf(ShortArray(2) { 1 }))
+        ear.speech(ShortArray(2) { 2 })
+        assertTrue(ear.ended(short = false))
+        val (was, next) = ear.more(listOf(ShortArray(2) { 3 }))!!
+        assertTrue(was === first)
+        assertFalse(ear.muted)
+        assertTrue(ear.hearing)
+        assertEquals(3, ear.heardFrames)
+        // The turn it replaced ends without touching the mic.
+        assertFalse(ear.turnOver(first))
+        assertTrue(ear.hearing)
+        assertTrue(ear.ended(short = false))
+        val read = next.reader()
+        assertEquals(listOf<Byte>(1, 2, 3), List(3) { read()!![0] })
+        assertNull(read())
+        assertTrue(ear.turnOver(next))
+    }
+
+    @Test
+    fun `there is nothing to add to with no turn holding the mic`() {
+        assertNull(Ear().more(emptyList()))
     }
 }
