@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -1131,7 +1131,18 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `ToolContext.throttled_hosts`, the result names another site (or `image_search` with that
   site excluded), and later fetches on that host this turn are skipped without a request
   ("skipped · host rate-limiting"). A reminder's turn starts with an empty set. `wait` and
-  `reminder` no longer use a Wikimedia retry as their example.
+  `reminder` no longer use a Wikimedia retry as their example. That memo is per turn, and a
+  helper's turn is its own, so on 2026-12-24 three image helpers fanned out for one page each
+  had to be refused by Commons separately. Wikimedia counts the box, not the helper, so every
+  direct fetch to a Wikimedia host now goes through one process-wide gate in the fetcher
+  (`web/wikimedia_gate.py`, applied per hop in `WebFetcher._send_one`): at most 2 concurrent
+  `upload.wikimedia.org` requests and 3 for page hosts (the robot policy's ceilings), request
+  starts spaced 0.35 s apart per lane, an identifying `JBrain2/<version> (<repo URL>)`
+  User-Agent instead of the browser one, and the first 429 benches that lane for every caller
+  until its Retry-After (30 s without one, 5 to 300 s clamped). A request that arrives during
+  the bench fails at once as a 429 with no request sent, so a sibling helper's
+  `host_throttle` memo fills without spending the box's standing; a bench under 5 s is waited
+  out instead, and a queue that stays full for 30 s is refused as a transient miss.
 
   **`web_fetch` results are remembered across turns.** A jerv chat carries only text
   between turns (a tool result normally dies with its turn-loop), so a follow-up "keep going"

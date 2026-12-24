@@ -65,9 +65,11 @@ import structlog
 from cachetools import TTLCache
 
 from jbrain.htmltext import extract_page
+from jbrain.web import wikimedia_gate
 from jbrain.web.netguard import is_public_ip, pinned_transport
 from jbrain.web.structured import embedded_data, gatsby_lines, gatsby_page_data_url, is_gatsby
 from jbrain.web.tavily_health import TavilyHealth
+from jbrain.web.wikimedia_gate import WikimediaGate
 
 log = structlog.get_logger()
 
@@ -137,6 +139,7 @@ _FILE_DEADLINE = 300.0
 _MAX_CHARS = 30_000
 _MAX_LINKS = 40  # cap the links surfaced for navigation; a link-heavy page is trimmed
 _MAX_REDIRECTS = 4
+_RATE_LIMITED = 429
 # Cap the POST request body (a search/JSON API query). A model-built body is small; this
 # bounds it so an accidental huge payload can't be shipped off-box in one call. The
 # response is bounded by `_read_capped` (`_MAX_BYTES`) like the GET path.
@@ -932,11 +935,15 @@ class WebFetcher:
         clock: Callable[[], float] = time.monotonic,
         tavily_health: TavilyHealth | None = None,
         network_backend: httpcore.AsyncNetworkBackend | None = None,
+        wikimedia: WikimediaGate | None = None,
     ):
         self._transport = transport
         # The socket layer under the pinned direct-fetch transport (`netguard`); None is the
         # real one. A test injects a fake to stage DNS rebinding with no network.
         self._network_backend = network_backend
+        # One fetcher serves the whole process, so this gate is box-wide: every agent and
+        # helper fetching from Wikimedia shares its slots and its 429 cooldown.
+        self._wikimedia = wikimedia or WikimediaGate()
         # Shared with web_search's Tavily leg: a spent quota or rejected key observed here is
         # the same owner-visible state, and a cooldown skips a call that would fail anyway.
         self._tavily_health = tavily_health
@@ -1962,10 +1969,7 @@ class WebFetcher:
         the re-validated host (a search API rarely redirects, but the guard holds if it does)."""
         for _hop in range(_MAX_REDIRECTS + 1):
             self._guard_host(url)
-            resp = await client.send(
-                client.build_request(method, url, headers=headers, content=content),
-                stream=True,
-            )
+            resp = await self._send_one(client, method, url, headers=headers, content=content)
             if resp.is_redirect and resp.headers.get("location"):
                 await resp.aclose()
                 url = urljoin(url, resp.headers["location"])
@@ -1975,6 +1979,46 @@ class WebFetcher:
                 resp.raise_for_status()
             return resp
         raise WebFetchError("that URL redirected too many times")
+
+    async def _send_one(
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        content: bytes | None,
+    ) -> httpx.Response:
+        """One hop. A Wikimedia hop waits its turn in the box-wide gate (`wikimedia_gate`), goes
+        out under an identifying User-Agent, and a 429 from it benches the host for every
+        caller, so parallel helpers share one budget instead of each learning the limit."""
+        lane = wikimedia_gate.lane_for(url)
+        if lane is None:
+            return await client.send(
+                client.build_request(method, url, headers=headers, content=content), stream=True
+            )
+        try:
+            async with self._wikimedia.slot(lane):
+                resp = await client.send(
+                    client.build_request(
+                        method,
+                        url,
+                        headers=wikimedia_gate.identified_headers(headers),
+                        content=content,
+                    ),
+                    stream=True,
+                )
+        except wikimedia_gate.WikimediaBusy as busy:
+            log.info("web.wikimedia_gate_refused", url=url, throttled=busy.throttled)
+            raise WebFetchError(
+                str(busy),
+                status=_RATE_LIMITED if busy.throttled else None,
+                transient=not busy.throttled,
+            ) from None
+        if resp.status_code == _RATE_LIMITED:
+            benched = self._wikimedia.rate_limited(lane, resp.headers.get("retry-after"))
+            log.warning("web.wikimedia_rate_limited", url=url, lane=lane, cooldown_s=benched)
+        return resp
 
     def _guard_host(self, url: str) -> None:
         """Refuse a non-http(s) URL, or one whose host resolves to a non-public
