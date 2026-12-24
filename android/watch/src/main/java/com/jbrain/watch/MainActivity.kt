@@ -133,11 +133,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         WatchUpdater.onScreen = true
         TalkService.onEnded = { end ->
-            runOnUiThread {
-                if (listenMode == WatchSettings.Mode.LISTEN && Talking.listenAgain(end.why, end.heardAny, end.idleInARow, onScreen = onScreenNow())) {
+            // After the old talk's mic has closed (100 ms on), so the new one can have it.
+            window.decorView.postDelayed({
+                if (end.mode == WatchSettings.Mode.LISTEN && listenMode == WatchSettings.Mode.LISTEN &&
+                    Talking.listenAgain(end.why, end.heardAny, end.idleInARow, onScreen = onScreenNow())
+                ) {
                     listenNow()
                 }
-            }
+            }, RELISTEN_AFTER_MS)
         }
         // Auto listen means the mic is live while the screen is open, not only after a tap.
         if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
@@ -259,6 +262,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val RELISTEN_AFTER_MS = 400L
         /** From the Wear OS network guide. */
         const val ADD_NETWORK = "com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"
 
