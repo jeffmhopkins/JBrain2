@@ -357,7 +357,7 @@ async def add_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOu
         voice = await store.add_photo(ctx, voice_id, pic, faces[0].vector)
     except PhotosFull as exc:
         raise HTTPException(409, str(exc)) from None
-    except VoiceRefused as exc:
+    except VoiceRefused:
         # The sidecar sent a print that isn't one: the box's fault, not the photo's.
         raise HTTPException(502, "The box misread that face; try again.") from None
     if voice is None:
