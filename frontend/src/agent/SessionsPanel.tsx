@@ -164,6 +164,15 @@ function scopeToPreset(scope: string[]): string {
   return "custom";
 }
 
+// The chat origins the box starts on its own (backend `AgentSession.origin`). The owner's
+// own (pwa, panel) get no pill, and the Watch chat already wears its watch mark.
+const BOX_STARTED: Record<string, { label: string; hint: string }> = {
+  task: { label: "scheduled", hint: "started by a scheduled task" },
+  camera_alert: { label: "camera", hint: "started by a camera alert" },
+  tool_review: { label: "review", hint: "started by the nightly tool review" },
+  debug: { label: "debug", hint: "started over the debug API" },
+};
+
 const LAST_SCOPE_KEY = "jb.fb.lastScope";
 
 // The smart default: what the last chat read. First run has none, so the owner —
@@ -234,10 +243,12 @@ interface Props {
 
 // Five actions (rename · share · scope · archive · delete) at 48px each, scaled with the
 // text-size setting like the buttons themselves, so the row opens exactly as far as the rail
-// is wide at every scale instead of leaving a gap beside it.
+// is wide at every scale instead of leaving a gap beside it. A Watch chat has two (share ·
+// clear): the box names it by its day and fixes its scope, and one a day needs no archive.
 const RAIL_BUTTONS = 5;
-function railWidth(): number {
-  return Math.round((RAIL_BUTTONS * 48 * getFontScale()) / 100);
+const WATCH_RAIL_BUTTONS = 2;
+function railWidth(buttons: number): number {
+  return Math.round((buttons * 48 * getFontScale()) / 100);
 }
 
 export function SessionsPanel({
@@ -566,7 +577,9 @@ function SessionRow({
   }, [renaming]);
 
   const dragging = drag !== null && drag.axis === "h";
-  const width = railWidth();
+  const watch = session.agent === "jerv_light";
+  // An archived one (retention archives them too) keeps its way back out.
+  const width = railWidth(watch ? WATCH_RAIL_BUTTONS + (isArchived ? 1 : 0) : RAIL_BUTTONS);
   const offset = renaming ? 0 : dragging ? drag.offset : railOpen ? -width : 0;
 
   // stopPropagation so the row's swipe doesn't reach the shell's panel gestures.
@@ -619,10 +632,61 @@ function SessionRow({
   }
 
   const scope = scopeKind(session.domain_scopes);
+  const madeBy = session.origin ? BOX_STARTED[session.origin] : undefined;
 
   return (
     <div className="session-wrap">
-      {!renaming && offset < 0 && (
+      {!renaming && offset < 0 && watch && (
+        <div className={`session-rail ${isArchived ? "rail-3" : "rail-2"}`}>
+          <button
+            type="button"
+            className="rail-btn rail-share"
+            onClick={() => {
+              onRailChange(false);
+              onShare(session);
+            }}
+          >
+            <LinkIcon size={18} />
+            share
+          </button>
+          {isArchived && (
+            <button
+              type="button"
+              className="rail-btn rail-archive"
+              onClick={() => {
+                onRailChange(false);
+                onUnarchive(session.id);
+              }}
+            >
+              <ArchiveGlyph />
+              unarchive
+            </button>
+          )}
+          {/* Clearing deletes the day's record; the next talk on the watch starts it afresh. */}
+          <button
+            type="button"
+            className={`rail-btn rail-delete${confirming ? " rail-armed" : ""}`}
+            onClick={() => {
+              if (!confirming) {
+                setConfirming(true);
+                return;
+              }
+              onRailChange(false);
+              onDelete(session.id);
+            }}
+          >
+            {confirming ? (
+              "tap again"
+            ) : (
+              <>
+                <TrashIcon size={18} />
+                clear
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      {!renaming && offset < 0 && !watch && (
         <div className="session-rail rail-5">
           <button
             type="button"
@@ -757,11 +821,12 @@ function SessionRow({
                 </span>
               ) : (
                 <>
-                  {session.plan_status ? (
-                    // The plan badge — the same plan_status the composer pill and the
-                    // plan_card chip read; a flag enum the theme colors, never a color.
-                    <span className={`stat plan flag-${session.plan_status}`}>
-                      {session.plan_status === "not_approved" ? "plan?" : "plan"}
+                  {madeBy ? (
+                    // A chat the box began, not the owner: say who, so a scheduled run reads
+                    // apart from his own chats (owner 2026-12-24, replacing the plan badge,
+                    // which the composer pill already carries).
+                    <span className="stat made-by" title={madeBy.hint}>
+                      {madeBy.label}
                     </span>
                   ) : null}
                   {session.staged_count ? (

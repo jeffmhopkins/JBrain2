@@ -108,6 +108,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   **not caught** when the box heard no words, **no answer** when it was not reached, refused, or the
   line dropped), cleared when the owner speaks again; and a tap while JBrain thinks or speaks cuts
   that reply and listens at once (in tap to talk too), the answer still whole in the Watch chat.
+  In the phone's Chats, a Watch chat's swipe rail is **share** and **clear** (tap again to confirm),
+  not rename, scope or archive: the box names it by its day and fixes its scope. Clearing deletes the
+  day's record, and the next talk starts it afresh. A day's chat begun before the day names (titled
+  just "Watch") takes the day's name at its next talk; a name the owner gave is kept.
   **The watch updates with the phone (owner, 2026-12-24).** The watch looked for its own build at
   most once a day, so after Ops → Update it kept the old one until its next look, and the owner
   updated it by hand. The phone app now puts its build as a Data Layer item (`/jbrain/pair/update`),
@@ -137,11 +141,11 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   words: nothing is let in until the owner confirms that the watch shows the box's words for the device
   that joined (a four-character check of the code was tried and dropped: anyone holding the code can show
   it). Say hello keeps asking the box for about 90 s, since the box stamps a device's last word at most
-  once a minute. **Update the watch** (Settings → Devices, and Done) runs over wireless debugging
+  once a minute. **Update the watch** (Ops → Updates, and Done) runs over wireless debugging
   (wireless debugging, pairing only if the watch forgot the phone, install). **The watch** asks the box
   for a newer build when its screen opens, at most daily once the box has answered that nothing is new;
   with the install right it streams the build into Android's installer for the owner's tap, and without
-  it says to update from the phone (Settings → Devices → Update the watch).
+  it says to update from the phone (Ops → Updates → Update the watch).
 
 ## Owner decisions (2026-12-23)
 

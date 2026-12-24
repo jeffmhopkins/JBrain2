@@ -1,6 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setEngineNavigator } from "../engineState";
 import { TopBarVitals } from "./TopBarVitals";
 
 // The live sources are module state with their own network/timer lifecycles; the chart's
@@ -54,7 +55,93 @@ describe("TopBarVitals", () => {
     rate.value = null;
     ring.samples = [];
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    setEngineNavigator(null);
+    vi.useRealTimers();
+  });
+
+  describe("tap and double tap", () => {
+    function mountWithOps() {
+      const ops = vi.fn();
+      setEngineNavigator({ ops, models: vi.fn() });
+      const open = vi.fn();
+      render(<TopBarVitals syncStatus="synced" onOpen={open} />);
+      return { ops, open, chart: screen.getByRole("button", { name: /^Box vitals/ }) };
+    }
+
+    it("opens vitals once the double-tap window passes", () => {
+      const { ops, open, chart } = mountWithOps();
+      fireEvent.click(chart);
+      expect(open).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(open).toHaveBeenCalledOnce();
+      expect(ops).not.toHaveBeenCalled();
+    });
+
+    it("opens Ops on a double tap, and never vitals on the way", () => {
+      const { ops, open, chart } = mountWithOps();
+      fireEvent.click(chart);
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      fireEvent.click(chart);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(ops).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("does not open vitals on top of Ops on a triple tap", () => {
+      const { ops, open, chart } = mountWithOps();
+      for (const _ of [1, 2, 3]) {
+        fireEvent.click(chart);
+        act(() => {
+          vi.advanceTimersByTime(100);
+        });
+      }
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(ops).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("treats two slow taps as two single taps", () => {
+      const { ops, open, chart } = mountWithOps();
+      fireEvent.click(chart);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      fireEvent.click(chart);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(ops).not.toHaveBeenCalled();
+    });
+
+    it("drops a pending tap when unmounted", () => {
+      setEngineNavigator({ ops: vi.fn(), models: vi.fn() });
+      const open = vi.fn();
+      const { unmount } = render(<TopBarVitals syncStatus="synced" onOpen={open} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Box vitals/ }));
+      unmount();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("opens vitals at once where there is no route to Ops", () => {
+      const open = vi.fn();
+      render(<TopBarVitals syncStatus="synced" onOpen={open} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Box vitals/ }));
+      expect(open).toHaveBeenCalledOnce();
+    });
+  });
 
   it("reads out the GPU figure and the sync word", () => {
     gpu.value = { percent: 73, state: "reading" };

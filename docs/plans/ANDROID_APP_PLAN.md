@@ -154,7 +154,13 @@ any owner session can fetch it.
    default, has it update itself at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. Each row shows its versions too
    (owner, same day): the box's running build, and for each app what it runs beside what the box offers. The apps
    say what they run with their update check (`?have=` on `GET /app` and `/app/watch`, kept as `app_version_seen_phone` / `_watch`);
-   a build from before that shows as not reported until its next update. A held build is still served to a
+   a build from before that shows as not reported until its next update. Closed, the card is one line saying what has
+   an update waiting (owner, same day: "a collapsed one-liner unless I open it"); open, the phone's row offers
+   *Install it now* (the tap for a build it didn't install by itself) and the watch's *Update the watch*, both moved
+   from Settings → Devices, which now only offers the app to a browser. Update now asks GitHub afresh at the tap and
+   leaves a box already on the latest main alone (owner, same day: "they shouldn't update if they are up to date"),
+   unless `android-latest` has an app build it hasn't signed (only its update signs one); the apps install only a
+   newer build anyway. A held build is still served to a
    tap. The build that brings this in is the last one installed by hand. The trust this changes: a build on
    `android-latest` that the box signs now reaches both devices with no person in the loop, where before the owner
    tapped Update and Android's question. That question showed nothing the owner could check, so the gate was thin,

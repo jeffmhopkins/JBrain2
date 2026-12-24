@@ -610,6 +610,53 @@ describe("SessionsPanel", () => {
     expect(onDelete).toHaveBeenCalledWith("s1");
   });
 
+  it("a Watch chat's rail is share and a tap-again clear, with no rename, scope or archive", () => {
+    const onDelete = vi.fn();
+    render(
+      <SessionsPanel
+        sessions={[session({ agent: "jerv_light", title: "Watch - Dec 24, 2026" })]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={onDelete}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    swipeOpen();
+    expect(screen.getByRole("button", { name: /share/ })).toBeInTheDocument();
+    for (const gone of [/rename/, /scope/, /archive/, /delete/]) {
+      expect(screen.queryByRole("button", { name: gone })).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /clear/ }));
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /tap again/ }));
+    expect(onDelete).toHaveBeenCalledWith("s1");
+  });
+
+  it("an archived Watch chat swipes to unarchive too", () => {
+    const onUnarchive = vi.fn();
+    render(
+      <SessionsPanel
+        sessions={[session({ agent: "jerv_light", status: "archived" })]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={onUnarchive}
+        onRescope={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
+    swipeOpen();
+    fireEvent.click(screen.getByRole("button", { name: /unarchive/ }));
+    expect(onUnarchive).toHaveBeenCalledWith("s1");
+  });
+
   it("swipe-left → archive fires onArchive", () => {
     const onArchive = vi.fn();
     render(
@@ -681,6 +728,27 @@ describe("SessionsPanel", () => {
     );
     expect(screen.getByText("14 turns")).toBeInTheDocument();
     expect(screen.getByText("1 staged")).toBeInTheDocument();
+  });
+
+  it("pills a chat a scheduled task started, not the owner's own or a plan", () => {
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ id: "t", title: "Morning news", origin: "task", plan_status: "approved" }),
+          session({ id: "o", title: "Mine", origin: "pwa", plan_status: "approved" }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("scheduled")).toHaveLength(1);
+    expect(screen.queryByText("plan")).not.toBeInTheDocument();
   });
 
   it("a chat with timers going shows the soonest countdown in place of its turn count", () => {

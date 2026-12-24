@@ -264,7 +264,9 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
 
 **Top bar** — wordmark (or back chevron + screen title) left; right cluster: the
 **vitals chart** (below). Height 56px. The chart is a readout that is also the *only*
-control in the cluster: it opens the vitals detail card. Nothing else there is
+control in the cluster: a tap opens the vitals detail card, and a double tap opens Ops
+(owner, 2026-12-24; the single tap waits out a ~260ms window so a double tap never
+flashes vitals on the way to Ops or leaves it on the back trail). Nothing else there is
 tappable, and the chart never became a launcher — the launcher stays on the omnibox
 swipe-up.
 
@@ -1182,8 +1184,12 @@ worth of scrolling). The same pattern as the Settings grid:
   average worded as threads running or waiting, never a percentage, plus uptime and
   Refresh); a **problem banner** that
   exists only while a service is down or degraded, names the services, and opens Services;
-  the **one Update** (tap, *Tap again to update*, the log, *Reload app* — the only update
-  control on the screen; it asks the box on every open and return to the foreground, so a
+  the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
+  and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
+  open it"); open, a row each for the server, the phone app and the watch (versions, an Auto switch, and inside
+  the app *Install it now* and *Update the watch* for a build that didn't install itself) over the **one
+  Update now** (tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
+  server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old
   shows once with *Dismiss*; the log streams in like a reply (owner 2026-12-22): each three-second read's tail is joined onto the last, its new lines let out a word at a time over about the wait for the next read (`pacedText.ts`), each word fading in at a tool's pace and the box following its end by the pixel, unless scrolled up); the **History** graphs with their range picker.
 - **Then a 3-wide tile grid** in the launcher's own tile styles: Services, Memory, Engine,
@@ -2250,8 +2256,10 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   **Not mine** (`btn-destructive`, revokes it). It can't reach the box until confirmed.
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
-- **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Pixel Watch** row (a steel **Add a watch** button, and under its meta line a quiet *Already added? Update the watch* text button, so the update never takes the tap meant for adding; owner, 2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+- **Add a phone** opens, in a browser, with the **Android app** row (its version and size, **Get**; inside the app the
+  row is gone, since its updates live in Ops → Updates; owner 2026-12-24: "remove it then from the other screen") and, inside
+  the app, the **Pixel Watch** row (a steel **Add a watch** button; updating an added watch is in Ops → Updates; owner,
+  2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
@@ -4212,10 +4220,12 @@ approved | in_work | null`) drives two always-visible twins of the chip: the **c
 plan pill** (`.plan-pill.flag-*`, beside the model pill — now a **button** that opens the
 `PlanSheet`, reading the **live derived state** so it flips to **"plan complete"** instead of
 stalling on "working to plan"; the in_work dot pulses) so the owner sees the plan state and can
-pop it open without scrolling, and the **Chats-picker plan badge** (`.stat.plan.flag-*`, beside
-the staged badge on the session row). Both are the same flag enum the theme colors, never a
-model color; the after-turn session reload keeps them fresh, and an in-card action
-optimistically refreshes them.
+pop it open without scrolling. It is the flag enum the theme colors, never a model color; the
+after-turn session reload keeps it fresh, and an in-card action optimistically refreshes it.
+The Chats row no longer carries a plan badge (owner 2026-12-24); its pill slot instead says
+who started a chat the box began (`.stat.made-by`, from `SessionOut.origin`: task →
+"scheduled", camera_alert → "camera", tool_review → "review", debug → "debug"; the owner's own
+chats and the Watch chat get none).
 
 ### `pronunciation_picker` tool-view
 

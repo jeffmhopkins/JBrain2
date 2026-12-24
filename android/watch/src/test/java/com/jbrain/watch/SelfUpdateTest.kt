@@ -19,9 +19,9 @@ class SelfUpdateTest {
     }
 
     @Test
-    fun `points at a button the phone's Settings, Devices really has`() {
-        // A contract with the box's page (frontend DevicesSettings.tsx), which the app opens on it.
-        val page = java.io.File("../../frontend/src/screens/DevicesSettings.tsx").readText()
+    fun `points at a button the phone's Ops, Updates really has`() {
+        // A contract with the box's page (frontend OpsScreen.tsx), which the app opens on it.
+        val page = java.io.File("../../frontend/src/screens/OpsScreen.tsx").readText()
         assertTrue(page.contains(Regex(">[^<]*Update the watch\\s*<")))
     }
 
@@ -58,7 +58,7 @@ class SelfUpdateTest {
         assertNull(SelfUpdate.line(Shown.None))
         assertEquals(true, SelfUpdate.line(Shown.Ready(Offered(2, 1)))?.second)
         assertEquals(false, SelfUpdate.line(Shown.FromPhone(2))?.second)
-        assertTrue(SelfUpdate.line(Shown.FromPhone(2))!!.first.contains("Settings → Devices → Update the watch"))
+        assertTrue(SelfUpdate.line(Shown.FromPhone(2))!!.first.contains("Ops → Updates → Update the watch"))
         assertEquals(false, SelfUpdate.line(Shown.Getting)?.second)
         assertEquals(true, SelfUpdate.line(Shown.Failed)?.second)
     }

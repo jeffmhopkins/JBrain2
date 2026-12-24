@@ -1066,6 +1066,36 @@ def tag_wav(raw: bytes) -> list[tuple[str, float]] | None:
     return ranked
 
 
+# The tagger's three speaker labels, and the words for each (as the growbot server says them).
+VOICE_KINDS = (("Male speech", "a man"), ("Female speech", "a woman"), ("Child speech", "a child"))
+
+
+def _voice_kind(samples: list[float], spans: list[dict[str, Any]]) -> str:
+    """The likeliest of the tagger's speaker labels over one voice's own stretches (up to one
+    tagger window of them), or "" when it can't say. On single clips it named a man 89% of
+    the time, a woman about 70% and a child only half (children and women are its mix-up)."""
+    tagger = _load_tagger()
+    if tagger is None or not spans:
+        return ""
+    session, labels = tagger
+    audio: list[float] = []
+    for t in spans:
+        audio += samples[int(t["start"] * CED_RATE) : int(t["end"] * CED_RATE)]
+        if len(audio) >= CED_WINDOW:
+            break
+    audio = audio[:CED_WINDOW]
+    if len(audio) < CED_MIN:
+        return ""
+    index = {name: i for i, name in enumerate(labels)}
+    try:
+        with _tag_lock:
+            scores = _ced_run(session, audio)
+    except Exception:  # noqa: BLE001 — no guess is a fine answer
+        return ""
+    best = max(VOICE_KINDS, key=lambda pair: scores[index[pair[0]]] if pair[0] in index else 0.0)
+    return best[1] if best[0] in index and scores[index[best[0]]] > 0.0 else ""
+
+
 def multipart_file(content_type: str, body: bytes) -> bytes | None:
     """The `file` part of a multipart/form-data body, or None. The stdlib `cgi` module is gone
     (3.13), so the MIME parser reads the form, as it reads any multipart message."""
@@ -1163,6 +1193,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/voiceprint":
             self._voiceprint()
             return
+        if self.path.split("?", 1)[0] == "/voiceturns":
+            self._voiceturns()
+            return
         if self.path.split("?", 1)[0] == "/v1/audio/transcriptions":
             self._transcribe()
             return
@@ -1232,6 +1265,46 @@ class Handler(BaseHTTPRequestHandler):
             return
         seconds = round(len(samples or []) / CED_RATE, 2)
         body = json.dumps({"voiceprint": vp, "seconds": seconds}).encode()
+        self._send(200, body, "application/json")
+
+    def _voiceturns(self) -> None:
+        """Who spoke when in a WAV clip (`voiceprint.turns`), each voice with the tagger's man /
+        woman / child guess from its own stretches: `{"voices": [{"voiceprint", "kind"}],
+        "turns": [{"start", "end", "voice"}], "seconds"}`. 422 / 503 as `/voiceprint`."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n <= 0 or n > TAG_MAX_BYTES:
+            self.close_connection = True
+            self._send(413 if n > TAG_MAX_BYTES else 400, b"bad clip", "text/plain")
+            return
+        raw = self.rfile.read(n)
+        if voiceprint is None or not voiceprint.available():
+            self._send(503, b"voiceprints unavailable", "text/plain")
+            return
+        samples = _wav_samples(raw)
+        try:
+            got = voiceprint.turns(samples, debug=_tts_debug[0]) if samples else None
+        except Exception as exc:  # noqa: BLE001 — a failed read is a 503, never a dead server
+            print(f"[voice] voice turns failed: {exc}", file=sys.stderr)
+            self._send(503, b"voice turns failed", "text/plain")
+            return
+        if got is None:
+            code = 422 if voiceprint.ready() else 503
+            self._send(code, b"no voiceprint", "text/plain")
+            return
+        voices = []
+        for i, vp in enumerate(got["voices"]):
+            mine = [t for t in got["turns"] if t["voice"] == i]
+            try:
+                kind = _voice_kind(samples or [], mine)
+            except Exception as exc:  # noqa: BLE001 — no guess, never a dropped connection
+                print(f"[voice] voice kind failed: {exc}", file=sys.stderr)
+                kind = ""
+            voices.append({"voiceprint": vp, "kind": kind})
+        seconds = round(len(samples or []) / CED_RATE, 2)
+        body = json.dumps({"voices": voices, "turns": got["turns"], "seconds": seconds}).encode()
         self._send(200, body, "application/json")
 
     def _transcribe(self) -> None:

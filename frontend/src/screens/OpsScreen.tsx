@@ -49,6 +49,7 @@ import { usePacedText } from "../pacedText";
 import { agoLabel, panelConcerns, panelFacts, panelHealth } from "../panelStatus";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
 import { isForeground, onForegroundSignals, useForeground, useForegroundRef } from "../visibility";
+import { APP_URL, GETTING_MS } from "./DevicesSettings";
 import { PanelLook } from "./PanelLook";
 import { RunsScreen } from "./RunsScreen";
 import "./growbot.css";
@@ -313,10 +314,28 @@ function appVersion(): number | null {
   return found ? Number(found[1]) : null;
 }
 
-const TARGETS: { id: UpdateTarget; name: string; icon: string; auto: string }[] = [
-  { id: "server", name: "Server", icon: "server", auto: "Update the server by itself" },
-  { id: "phone", name: "Android app", icon: "phone", auto: "Update the Android app by itself" },
-  { id: "watch", name: "Pixel Watch", icon: "watch", auto: "Update the watch by itself" },
+const TARGETS: { id: UpdateTarget; name: string; short: string; icon: string; auto: string }[] = [
+  {
+    id: "server",
+    name: "Server",
+    short: "server",
+    icon: "server",
+    auto: "Update the server by itself",
+  },
+  {
+    id: "phone",
+    name: "Android app",
+    short: "phone",
+    icon: "phone",
+    auto: "Update the Android app by itself",
+  },
+  {
+    id: "watch",
+    name: "Pixel Watch",
+    short: "watch",
+    icon: "watch",
+    auto: "Update the watch by itself",
+  },
 ];
 
 function TargetIcon({ kind }: { kind: string }) {
@@ -389,20 +408,70 @@ function targetLines(
   return { text: `Version ${box} on the box`, tone: "", versions };
 }
 
+type Known = BoxUpdates | null | "failed";
+
+/** The card's one line while closed (owner 2026-12-24: "a collapsed one-liner unless I open
+ *  it"): whether anything has an update waiting, at a glance. */
+export function updatesSummary(
+  u: Known,
+  phase: UpdatePhase["step"],
+  ok?: boolean,
+): { text: string; tone: "new" | "ok" | "" } {
+  if (phase === "running") return { text: "Update running", tone: "new" };
+  if (phase === "done")
+    return ok ? { text: "Update complete", tone: "ok" } : { text: "Update failed", tone: "" };
+  if (u === null) return { text: "Checking…", tone: "" };
+  if (u === "failed") return { text: "Couldn't check", tone: "" };
+  const lines = TARGETS.map((t) => ({ t, line: targetLines(t.id, u, false) }));
+  const waiting = lines.filter((l) => l.line.tone === "new").map((l) => l.t.short);
+  if (waiting.length > 0) return { text: `New for the ${listed(waiting)}`, tone: "new" };
+  if (lines.every((l) => l.line.tone === "ok")) return { text: "All up to date", tone: "ok" };
+  return { text: "Nothing new found", tone: "" };
+}
+
+function listed(names: string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The fallback tap for a phone whose quiet install didn't happen (an app from before it could):
+ *  hands the file to Android's installer (android Updater.kt). Only inside the app, behind. */
+function PhoneInstall() {
+  const [getting, setGetting] = useState(false);
+  // The page never hears how it ended, so after a while the tap is offered again.
+  useEffect(() => {
+    if (!getting) return;
+    const t = setTimeout(() => setGetting(false), GETTING_MS);
+    return () => clearTimeout(t);
+  }, [getting]);
+  return (
+    <a
+      className="ops-updates-fallback"
+      href={APP_URL}
+      download="jbrain.apk"
+      aria-disabled={getting || undefined}
+      onClick={(e) => {
+        // A second tap would fetch the whole file again behind the first.
+        if (getting) e.preventDefault();
+        else setGetting(true);
+      }}
+    >
+      {getting ? "Downloading… the installer opens when it's done" : "Install it now"}
+    </a>
+  );
+}
+
 /** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): each with its Auto
  *  switch, read from and saved to the box. A row whose save fails flips back. */
-function UpdateTargets({ running }: { running: boolean }) {
-  const [u, setU] = useState<BoxUpdates | null | "failed">(null);
-  useEffect(() => {
-    let live = true;
-    api
-      .boxUpdates()
-      .then((got) => live && setU(got))
-      .catch(() => live && setU("failed"));
-    return () => {
-      live = false;
-    };
-  }, []);
+function UpdateTargets({
+  u,
+  setU,
+  running,
+}: {
+  u: Known;
+  setU: (f: (p: Known) => Known) => void;
+  running: boolean;
+}) {
   if (u === "failed") {
     return <p className="ops-updates-note">The box didn't say what's new. Open Ops again.</p>;
   }
@@ -431,6 +500,18 @@ function UpdateTargets({ running }: { running: boolean }) {
                 {line.text}
               </span>
               <span className="ops-updates-versions">{line.versions}</span>
+              {t.id === "phone" && line.tone === "new" && appVersion() !== null && <PhoneInstall />}
+              {t.id === "watch" && typeof window.__jbrainUpdateWatch === "function" && (
+                // The watch's own pointer for a build it may not install itself (moved here
+                // from Settings → Devices, owner 2026-12-24).
+                <button
+                  type="button"
+                  className="ops-updates-fallback"
+                  onClick={() => window.__jbrainUpdateWatch?.()}
+                >
+                  Update the watch
+                </button>
+              )}
             </span>
             <span className="ops-updates-auto">
               <button
@@ -455,6 +536,15 @@ function UpdateTargets({ running }: { running: boolean }) {
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
   const [refused, setRefused] = useState<string | null>(null);
+  const [current, setCurrent] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [u, setU] = useState<Known>(null);
+  const load = useCallback(() => {
+    api
+      .boxUpdates()
+      .then((got) => alive.current && setU(got))
+      .catch(() => alive.current && setU("failed"));
+  }, []);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   // One status read at a time: a read that hangs while the stack restarts must not let
   // a pile of later ones land out of order and rewind the log.
@@ -466,6 +556,7 @@ function UpdateControl() {
   const watching = useRef(false);
   const failedReads = useRef(0);
   const finishedAt = useRef<string | null>(null);
+  const openedFor = useRef<string | null>(null);
   // Kept beside localStorage so a dismiss holds for this session even where storage throws.
   const dismissedAt = useRef<string | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
@@ -511,6 +602,7 @@ function UpdateControl() {
       return;
     }
     stopPolling();
+    const watched = watching.current;
     watching.current = false;
     if (status.state !== "exited") {
       // No updater at all (one reaped as hung): nothing left to watch.
@@ -520,6 +612,14 @@ function UpdateControl() {
     const ended = status.finished_at ?? null;
     finishedAt.current = ended;
     const fresh = updateResultIsFresh(ended) && ended !== dismissedAt.current;
+    // The rows were read before the update; what it brought in is read again.
+    if (watched) load();
+    // A failure is not left behind a closed card: its log says why.
+    // Once per result: a card closed over it stays closed on the next return to the app.
+    if (fresh && status.exit_code !== 0 && openedFor.current !== ended) {
+      openedFor.current = ended;
+      setOpen(true);
+    }
     setPhase((p) =>
       // An update this screen watched always shows its result; one found on opening
       // the app shows it only if it ended recently and was not dismissed already.
@@ -527,12 +627,13 @@ function UpdateControl() {
         ? { step: "done", ok: status.exit_code === 0, log: status.log_tail }
         : p,
     );
-  }, [stopPolling, foregroundRef]);
+  }, [stopPolling, foregroundRef, load]);
 
   // Closing the app throws this component away, so on every open (and every return to
   // the foreground) ask the box whether an update is running and pick it back up.
   useEffect(() => {
     alive.current = true;
+    load();
     void poll();
     const off = onForegroundSignals(() => {
       if (isForeground()) void poll();
@@ -542,7 +643,7 @@ function UpdateControl() {
       off();
       stopPolling();
     };
-  }, [poll, stopPolling]);
+  }, [poll, stopPolling, load]);
 
   // The log streams in like an agent's reply (owner 2026-12-22): each read's tail is joined
   // onto the last so only the end grows, that growth is let out a word at a time over about
@@ -589,13 +690,23 @@ function UpdateControl() {
   async function start() {
     generation.current += 1;
     setRefused(null);
+    setCurrent(false);
+    let got: Awaited<ReturnType<typeof api.updateNow>>;
     try {
       // The box's update, and the apps told to install what they find (a running one is joined).
-      await api.updateNow();
+      got = await api.updateNow();
     } catch (err) {
       // The owner has no shell to find out why (CLAUDE.md #10): the box's own reason, on the card.
       setRefused(err instanceof ApiError ? err.message : "The box didn't answer. Try again.");
       setPhase({ step: "idle" });
+      return;
+    }
+    if (got.server === "current") {
+      // Already on the latest main (owner 2026-12-24: "they shouldn't update if they are up to
+      // date"): nothing restarts; the rows are read again, as the tap asked GitHub afresh.
+      setCurrent(true);
+      setPhase({ step: "idle" });
+      load();
       return;
     }
     // Again after the POST: a read that began during it may still describe the last run.
@@ -608,10 +719,31 @@ function UpdateControl() {
     timer.current = setInterval(() => void poll(), UPDATE_POLL_MS);
   }
 
+  const glance = updatesSummary(u, phase.step, phase.step === "done" ? phase.ok : undefined);
+  // The heading holds the button (the WAI-ARIA disclosure), so it stays a heading to a reader.
+  const head = (
+    <h2 className="ops-updates-title">
+      <button
+        type="button"
+        className={`ops-updates-head${open ? " open" : ""}`}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="ops-updates-head-name">Updates</span>
+        <span className={`ops-updates-line${glance.tone ? ` ${glance.tone}` : ""}`}>
+          {glance.text}
+        </span>
+        <span className="ops-scaret" aria-hidden="true">
+          ›
+        </span>
+      </button>
+    </h2>
+  );
+  if (!open) return <div className="ops-update-row">{head}</div>;
   return (
     <div className="ops-update-row">
-      <h2 className="ops-updates-title">Updates</h2>
-      <UpdateTargets running={phase.step === "running"} />
+      {head}
+      <UpdateTargets u={u} setU={setU} running={phase.step === "running"} />
       {phase.step === "idle" && (
         <button
           type="button"
@@ -634,11 +766,17 @@ function UpdateControl() {
         </button>
       )}
       {refused !== null && phase.step === "idle" && <p className="ops-error">{refused}</p>}
+      {current && phase.step === "idle" && (
+        <p className="ops-updates-note">
+          The server is already on the latest main, so it was left alone. The phone and the watch
+          install anything newer the box has.
+        </p>
+      )}
       {(phase.step === "idle" || phase.step === "confirm") && (
         <p className="ops-updates-note">
-          Update now does all three, whatever the switches say. A switch on means that one also
-          updates by itself: the server at 5 AM when main has changed, the phone when you leave the
-          app, the watch on its charger.
+          Update now does all three, whatever the switches say, and skips what is up to date. A
+          switch on means that one also updates by itself: the server at 5 AM when main has changed,
+          the phone when you leave the app, the watch on its charger.
         </p>
       )}
       {phase.step !== "idle" && phase.step !== "confirm" && (

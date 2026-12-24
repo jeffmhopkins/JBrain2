@@ -2,13 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CastTv, type OwnerDevice, api } from "../api/client";
 import { publicOrigin, setPublicOrigin } from "../publicOrigin";
-import {
-  DevicesSettings,
-  GETTING_MS,
-  POLL_MS,
-  TestNotification,
-  seenText,
-} from "./DevicesSettings";
+import { DevicesSettings, POLL_MS, TestNotification, seenText } from "./DevicesSettings";
 
 // What has to hold: a waiting phone is a banner whose two buttons confirm or revoke it, the
 // add-a-phone card counts down and shows the box's 409, a phone renames and revokes in two
@@ -485,61 +479,14 @@ describe("the Android app", () => {
     expect(link.compareDocumentPosition(show)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("offers itself an update only when the box has a newer one", async () => {
+  it("leaves the app's updates to Ops inside the app", async () => {
     inApp(6);
     fakeBox({ app: { version: 7, size: 1 } });
-    const { unmount } = render(<DevicesSettings />);
-    expect(await screen.findByRole("link", { name: "Update this app" })).toBeInTheDocument();
-    unmount();
-    inApp(7);
     render(<DevicesSettings />);
-    expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
-  });
-
-  it("says at once that an update is coming, and fetches it only once", async () => {
-    inApp(6);
-    fakeBox({ app: { version: 7, size: 30_000_000 } });
-    render(<DevicesSettings />);
-    const link = await screen.findByRole("link", { name: "Update this app" });
-    // Whether the page let each tap's download go; jsdom itself can't follow it.
-    const went: boolean[] = [];
-    const seen = (e: Event) => {
-      went.push(!e.defaultPrevented);
-      e.preventDefault();
-    };
-    document.addEventListener("click", seen);
-    try {
-      fireEvent.click(link);
-      expect(link).toHaveTextContent("Downloading…");
-      expect(link.parentElement).toHaveTextContent("the installer opens when it's done");
-      fireEvent.click(link);
-      expect(went).toEqual([true, false]);
-      expect(link).toHaveAccessibleName("Downloading the update");
-    } finally {
-      document.removeEventListener("click", seen);
-    }
-  });
-
-  it("offers the update again a while after a tap, which may have failed", async () => {
-    inApp(6);
-    fakeBox({ app: { version: 7, size: 30_000_000 } });
-    render(<DevicesSettings />);
-    const link = await screen.findByRole("link", { name: "Update this app" });
-    vi.useFakeTimers();
-    const seen = (e: Event) => e.preventDefault();
-    document.addEventListener("click", seen);
-    try {
-      fireEvent.click(link);
-      expect(link).toHaveTextContent("Downloading…");
-      act(() => {
-        vi.advanceTimersByTime(GETTING_MS);
-      });
-      expect(link).toHaveTextContent("Update");
-      expect(link).toHaveAccessibleName("Update this app");
-    } finally {
-      document.removeEventListener("click", seen);
-      vi.useRealTimers();
-    }
+    await screen.findByRole("button", { name: "Show the code for 5 minutes" });
+    expect(screen.queryByText("Android app")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Android app|Update/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ops → Updates/)).not.toBeInTheDocument();
   });
 
   it("opens Add a watch from inside the app only", async () => {
@@ -554,30 +501,22 @@ describe("the Android app", () => {
     try {
       inApp(7);
       render(<DevicesSettings />);
-      await screen.findByText("Up to date · version 7");
-      expect(
-        screen.queryByRole("button", { name: "Already added? Update the watch" }),
-      ).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
       window.__jbrainAddWatch = undefined;
     }
   });
 
-  it("opens Update the watch, the watch's own words, where the app offers it", async () => {
-    const open = vi.fn();
-    const update = vi.fn();
-    window.__jbrainAddWatch = open;
-    window.__jbrainUpdateWatch = update;
+  it("keeps Update the watch out of Devices: it is in Ops → Updates", async () => {
+    window.__jbrainAddWatch = vi.fn();
+    window.__jbrainUpdateWatch = vi.fn();
     try {
       fakeBox({ app: { version: 7, size: 1 } });
       inApp(7);
       render(<DevicesSettings />);
       await screen.findByRole("button", { name: "Add a watch" });
-      fireEvent.click(screen.getByRole("button", { name: "Already added? Update the watch" }));
-      expect(update).toHaveBeenCalledOnce();
-      expect(open).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /Update the watch/ })).not.toBeInTheDocument();
     } finally {
       window.__jbrainAddWatch = undefined;
       window.__jbrainUpdateWatch = undefined;
