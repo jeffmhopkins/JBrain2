@@ -799,6 +799,63 @@ describe("LocationScreen, map options and places", () => {
     );
   });
 
+  it("keeps a just-saved place in the list as being read, and re-reads until the box lists it", async () => {
+    const listPlaces = vi.fn(async () => places);
+    const d = deps({ listPlaces });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    // The switch row gets its own spacing class (it sat flush against the rows around it).
+    expect(screen.getByRole("switch", { name: "Show saved places" }).parentElement).toHaveClass(
+      "lr-switch-row",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    // The box trims what was typed, so the place comes back as plain "Gym".
+    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Gym. X" } });
+    // The re-read runs on an interval set up by the save, so the clock is faked first.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Save place" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+      expect(screen.getByRole("button", { name: /Saved places/ })).toHaveTextContent("3");
+      fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+      expect(screen.getByText("Reading it…")).toBeInTheDocument();
+
+      const reads = listPlaces.mock.calls.length;
+      const dayReads = (d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length;
+      const deviceReads = (d.listDevices as ReturnType<typeof vi.fn>).mock.calls.length;
+      // A tick where nothing changed re-reads the places only: the day, and a tapped stop
+      // on it, are left alone.
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => expect(listPlaces.mock.calls.length).toBeGreaterThan(reads));
+      expect((d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length).toBe(dayReads);
+      expect((d.listDevices as ReturnType<typeof vi.fn>).mock.calls.length).toBe(deviceReads);
+      expect(screen.getByText("Reading it…")).toBeInTheDocument();
+
+      const gym: PlaceGeofence = {
+        place_entity_id: "g",
+        name: "Gym",
+        enabled: true,
+        center: { lat: 40.1, lon: -74.1 },
+        radius_m: 75,
+        polygon: null,
+      };
+      listPlaces.mockImplementation(async () => [...places, gym]);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => expect(screen.queryByText("Reading it…")).toBeNull());
+      expect(screen.getByRole("button", { name: /Gym/ })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("puts the pin where the owner is, from this device or else the phone's newest fix", async () => {
     const d = deps({ deviceLocation: vi.fn(async () => ({ lat: 41, lon: -75 })) });
     render(<LocationScreen deps={d} />);
@@ -969,5 +1026,7 @@ describe("placeNoteBody", () => {
     expect(body).toContain("150 meters");
     expect(body).toContain("latitude 40");
     expect(body).toContain("longitude -74");
+    // Worded like jerv's save_place, which the box also reads the fence straight off.
+    expect(body).toContain('Record it as a Place named "Home"');
   });
 });

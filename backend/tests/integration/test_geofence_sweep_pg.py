@@ -157,9 +157,40 @@ async def test_sweep_rebuilds_a_missing_mirror_then_removes_a_stale_one(
         assert (await session.execute(count, {"e": eid})).scalar() == 0
 
 
+async def test_sweep_picks_up_a_place_saved_before_its_note_was_read_right(
+    maker: async_sessionmaker,
+) -> None:
+    # The owner's Home and Hangar were saved before the projector read saved-place notes:
+    # the extractor left only loose facts, so no mirror. The next sweep finds them.
+    from tests.integration.test_geofence_projection_pg import _place_from_a_saved_place_note
+
+    eid = await _place_from_a_saved_place_note(
+        maker,
+        # Far from the other tests' fences and fixes, which share this database.
+        "Gym is a saved place, a circular geofence centered at latitude 10.000000,"
+        " longitude 10.000000, with a radius of 300 meters.",
+    )
+    await sweep_geofences(maker)
+    async with scoped_session(maker, OWNER) as session:
+        radius = (
+            await session.execute(
+                text("SELECT radius_m FROM app.place_geofence WHERE place_entity_id = :e"),
+                {"e": eid},
+            )
+        ).scalar()
+    assert radius == 300.0
+
+    # Leave no fence behind for the other sweep tests in this database.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text("UPDATE app.facts SET status = 'superseded' WHERE entity_id = :e"), {"e": eid}
+        )
+    await sweep_geofences(maker)
+
+
 async def test_sweep_heals_a_missed_enter_then_is_idempotent(maker: async_sessionmaker) -> None:
     await _owner(maker)
-    await _place_with_geofence_fact(maker)
+    eid = await _place_with_geofence_fact(maker)
     pid, sid = await _device(maker)
     await _fix(maker, pid, sid, minute=0)  # the device's latest fix is inside the fence
 
@@ -188,7 +219,14 @@ async def test_sweep_heals_a_missed_enter_then_is_idempotent(maker: async_sessio
         )
         state = (
             await session.execute(
-                text("SELECT state FROM app.geofence_state WHERE subject_id = :s"), {"s": sid}
+                # This place's state only: other tests' fences share the database, and the
+                # device is "outside" each of them.
+                text(
+                    "SELECT gs.state FROM app.geofence_state gs"
+                    " JOIN app.place_geofence pg ON pg.id = gs.place_geofence_id"
+                    " WHERE gs.subject_id = :s AND pg.place_entity_id = :e"
+                ),
+                {"s": sid, "e": eid},
             )
         ).scalar()
     assert list(events) == ["enter"]

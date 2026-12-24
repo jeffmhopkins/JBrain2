@@ -11,6 +11,7 @@ and idempotent on re-analysis. Geometry is migration-owned, so writes go through
 raw `ST_*` SQL; the ORM model carries only the scalar columns.
 """
 
+import re
 import uuid
 from typing import Any
 
@@ -43,6 +44,85 @@ def _geometry(
         lat, lon = center.get("latitude"), center.get("longitude")
         if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
             return (float(lat), float(lon), float(radius), None)
+    return None
+
+
+_NUM = r"-?\d+(?:\.\d+)?"
+# The two sentences a saved place's note is written in: the Location screen's (before and
+# after 2026-12-24) and jerv's `save_place`. Read straight off the note, because the
+# extractor turned these into loose `geofence.radius` / `coordinates` facts on the owner's
+# box and the map got nothing (owner 2026-12-24); the note is the truth either way.
+_PLACE_NOTE_PATTERNS = (
+    re.compile(
+        rf"^Place geofence:\s*(?P<name>.+?) is a circular geofence with a radius of"
+        rf" (?P<r>{_NUM}) meters centered at latitude (?P<lat>{_NUM}),"
+        rf" longitude (?P<lon>{_NUM})\."
+    ),
+    re.compile(
+        rf"^(?P<name>.+?) is a saved place\W+a circular geofence centered at latitude"
+        rf" (?P<lat>{_NUM}), longitude (?P<lon>{_NUM}), with a radius of (?P<r>{_NUM})"
+        rf" meters\."
+    ),
+)
+# A LIKE prefilter for the same notes, so SQL only hands back candidates worth parsing.
+PLACE_NOTE_LIKE = "%circular geofence%"
+
+
+def place_note_fence(body: str) -> tuple[str, float, float, float] | None:
+    """(name, lat, lon, radius_m) from a saved-place note, or None when the note isn't
+    one or its numbers can't be a fence."""
+    text_ = body.strip()
+    for pattern in _PLACE_NOTE_PATTERNS:
+        m = pattern.match(text_)
+        if m is None:
+            continue
+        lat, lon, radius = float(m["lat"]), float(m["lon"]), float(m["r"])
+        if -90 <= lat <= 90 and -180 <= lon <= 180 and 0 < radius <= 100_000:
+            return (m["name"].strip(), lat, lon, radius)
+    return None
+
+
+def _norm(name: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", name.casefold()).split())
+
+
+def _names_match(note_name: str, canonical: str) -> bool:
+    # The extractor can trim what the owner typed ("Hangar. X" became "Hangar"), so the
+    # place's name may be the typed one cut at a word; anything looser ("Home" vs "Home
+    # Depot") would hand one note's fence to a second place.
+    a, b = _norm(note_name), _norm(canonical)
+    return bool(a) and bool(b) and (a == b or a.startswith(b + " "))
+
+
+# Only for a place that has never had a `geofence` fact: once one exists, in any status,
+# the graph has spoken (a correction that retracts it must not see the note bring the fence
+# back), and re-analysis keeps the fact path in charge. Only the owner's own words count
+# (`thirdparty.is_third_party`'s list): an intake stranger's note could otherwise plant or
+# move a fence that drives arrival reminders. And only a note in the place's own domain.
+_PLACE_NOTES_SQL = text(
+    "SELECT DISTINCT n.id, n.body, n.created_at FROM app.facts f"
+    " JOIN app.notes n ON n.id = f.note_id"
+    " WHERE f.entity_id = :eid AND f.status = 'active' AND f.valid_to IS NULL"
+    "   AND n.deleted_at IS NULL AND n.body LIKE :like"
+    "   AND n.provenance IN ('human', 'agent', 'owner_correction')"
+    "   AND n.domain_code = :dom"
+    "   AND NOT EXISTS (SELECT 1 FROM app.facts g"
+    "                   WHERE g.entity_id = :eid AND g.predicate = 'geofence')"
+    " ORDER BY n.created_at DESC"
+)
+
+
+async def _fence_from_place_note(
+    session: AsyncSession, ent: Entity
+) -> tuple[float, float, float] | None:
+    """The fence in the newest saved-place note behind a Place with no `geofence` fact."""
+    rows = await session.execute(
+        _PLACE_NOTES_SQL, {"eid": ent.id, "like": PLACE_NOTE_LIKE, "dom": ent.domain_code}
+    )
+    for row in rows:
+        fence = place_note_fence(row.body)
+        if fence is not None and _names_match(fence[0], ent.canonical_name):
+            return (fence[1], fence[2], fence[3])
     return None
 
 
@@ -79,9 +159,11 @@ async def _project_one(session: AsyncSession, ent: Entity) -> None:
     # One row per place: clear and re-derive (no unique constraint to upsert on,
     # and a place has at most one live geofence).
     await session.execute(delete(PlaceGeofence).where(PlaceGeofence.place_entity_id == ent.id))
-    if fact is None:
-        return
-    geom = _geometry(fact.value_json)
+    if fact is not None:
+        geom = _geometry(fact.value_json)
+    else:
+        noted = await _fence_from_place_note(session, ent)
+        geom = (noted[0], noted[1], noted[2], None) if noted is not None else None
     if geom is None:
         return
     lat, lon, radius, polygon = geom

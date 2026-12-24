@@ -263,7 +263,8 @@ class SqlDeviceRepo:
         return True
 
     async def delete(self, ctx: SessionContext, device_id: str) -> bool:
-        """Owner-only hard delete: drops the device subject, its fixes, and everything
+        """Owner-only hard delete: drops the device subject, its fixes, its keys' login
+        sessions, and everything
         that cascades on it — geofence state and pairing codes. The key
         principals (no ON DELETE CASCADE) are removed first, and any graph
         entity bound to the subject is unlinked so the FK clears. False when the id
@@ -281,6 +282,15 @@ class SqlDeviceRepo:
             # had ever sent a fix (2026-12-24).
             await session.execute(
                 text("DELETE FROM app.location_fixes WHERE subject_id = :sid"),
+                {"sid": device_id},
+            )
+            # A key that ever signed in through the PWA keeps its session row, which pins
+            # the key the same way (migration 0378 lets the owner delete device-key ones).
+            await session.execute(
+                text(
+                    "DELETE FROM app.device_sessions WHERE principal_id IN"
+                    " (SELECT id FROM app.principals WHERE subject_id = :sid)"
+                ),
                 {"sid": device_id},
             )
             await session.execute(
