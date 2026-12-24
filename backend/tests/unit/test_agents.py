@@ -872,8 +872,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         # v125: a child can be handed a `plan` it works with `work_step`.
         "jerv": (
-            "agent-jerv-v125",
-            "da70c0910d99d9cb37d2b178b17ed9750b7354f5c94cac7b762db23ad141574d",
+            "agent-jerv-v126",
+            "42d5d6bae3043753b91ba1bdcdd300bb8465a0422dc12eb0deaf67fe38680e12",
         ),
         "archivist": (
             "agent-archivist-v16",

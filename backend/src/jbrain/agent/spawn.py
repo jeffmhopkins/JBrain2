@@ -158,6 +158,25 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     return granted
 
 
+# A task with no role starts a helper, and jerv, reaching to have work checked, left the role
+# out and got one: a web-only "page review" of desk/video.html that held no `view_images`
+# (owner 2026-12-24). Only the label and the brief's opening are read, where a task says what
+# it is, and a plural ("user reviews", "what reviewers said") is web research; an explicit role,
+# even helper, is never second-guessed.
+_REVIEW_WORDS = re.compile(r"\b(review(?:er|ing)?|proofread(?:ing)?)\b", re.I)
+_REVIEW_LEAD_CHARS = 200
+
+
+def _reads_as_a_review(task: dict[str, Any]) -> bool:
+    label, brief = task.get("label"), task.get("brief")
+    lead = " ".join(
+        t
+        for t in (label, brief[:_REVIEW_LEAD_CHARS] if isinstance(brief, str) else None)
+        if isinstance(t, str)
+    )
+    return bool(_REVIEW_WORDS.search(lead))
+
+
 # Shelf keys for text artifacts, which go to a child by the desk rather than by `handover`.
 _DESK_KINDS = ("doc:", "report:", "plan:")
 
@@ -576,6 +595,13 @@ class SpawnService:
             # `role` picks the kind (helper by default, so a brief written before builders
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
+            if asked is None and persona is None and _reads_as_a_review(task):
+                return _refuse(
+                    f"task {i} ({label}) reads as a review but names no role, so it would start"
+                    ' a web-only helper that cannot look at the work: give it `"role":'
+                    ' "reviewer"` to check a render or a desk file, or `"role": "helper"` if it'
+                    " is web research."
+                )
             if asked is None:
                 asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
             role = ROLES.get(asked) if isinstance(asked, str) else None

@@ -1774,3 +1774,35 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     _FakeLoop.calls = []
     await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
     assert _FakeLoop.last_sees is told and _FakeLoop.calls  # a failed probe still runs it
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"brief": "Read desk/video.html and list what breaks.", "label": "page review"},
+        {"brief": "You are reviewing a video page before its render.", "label": "Page"},
+        {"brief": "Proofread the spread on the desk.", "label": "Spread"},
+    ],
+)
+async def test_a_review_with_no_role_is_refused_with_the_fix(
+    service: SpawnService, task: dict
+) -> None:
+    out = await _fan(_beside(), _crew_ctx(), [task])
+    assert "refused" in out.lower() and '"role": "reviewer"' in out
+    assert not _FakeLoop.calls
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"role": "helper", "brief": "Review recent reporting on X.", "label": "review"},
+        {"persona": "research", "brief": "Review the literature on X.", "label": "Lit"},
+        {"brief": "Find user reviews of the X1 e-bike.", "label": "X1"},
+        {"brief": "Find what reviewers said. " + "x" * 200 + " a review", "label": "Long"},
+    ],
+)
+async def test_a_named_role_or_a_web_brief_is_not_second_guessed(
+    service: SpawnService, task: dict
+) -> None:
+    out = await _fan(_beside(), _crew_ctx(), [task])
+    assert "refused" not in out.lower()
