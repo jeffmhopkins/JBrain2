@@ -23,6 +23,14 @@ object Joining {
         else -> "The watch is on Wi-Fi but couldn't reach the box (${cause.javaClass.simpleName}${cause.message?.let { ": " + it.takeLast(60) } ?: ""})."
     }
 
+    /** Why a join failed, for the screen. */
+    fun problem(p: Enrollment.Problem, cause: Throwable?) = when (p) {
+        Enrollment.Problem.NOT_OUR_BOX -> "That code isn't from your box. Try again from the phone."
+        Enrollment.Problem.EXPIRED -> "The code ran out. Try again."
+        Enrollment.Problem.UNREACHABLE -> unreachable(cause)
+        Enrollment.Problem.FAILED -> "The box couldn't add this watch. Try again."
+    }
+
     /** The words, once the box has let the watch in; throws [Enrollment.Refused] with why not. */
     fun join(box: WatchBox): List<String> {
         val file = Handover.live(box.appFiles) ?: throw Enrollment.Refused(Enrollment.Problem.EXPIRED)

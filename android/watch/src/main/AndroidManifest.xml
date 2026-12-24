@@ -33,7 +33,7 @@
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault">
 
-        <!-- It needs no app of its own on the phone: it reaches the box by itself. -->
+        <!-- It talks to the box by itself; the phone app is only how it pairs (AutoPair.kt). -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
@@ -64,6 +64,20 @@
             android:authorities="com.jbrain.watch.handover"
             android:exported="true"
             android:grantUriPermissions="false" />
+
+        <!-- The phone app's answers when the watch pairs by itself (AutoPair.kt). Exported for Google
+             Play services, which binds it only for this same app's messages. -->
+        <service
+            android:name=".PhoneListener"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/jbrain/pair"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
 
         <!-- Android's answer to an install of its own update; only the installer's PendingIntent
              reaches it. -->

@@ -59,6 +59,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val ui by Talks.ui.collectAsState()
             val update by SelfUpdate.shown.collectAsState()
+            val pairing by AutoPair.shown.collectAsState()
+            LaunchedEffect(pairing) {
+                if (pairing == AutoPair.State.Done && shown == Shown.Unpaired) {
+                    AutoPair.forget()
+                    shown = Shown.Talk
+                }
+            }
             when (val s = shown) {
                 Shown.Talk -> TalkScreen(
                     ui,
@@ -77,7 +84,16 @@ class MainActivity : ComponentActivity() {
                     onVoice = { voiceOn = it; settings.voice = it },
                     onMode = ::switchMode,
                 ) { shown = Shown.Talk }
-                Shown.Unpaired -> Message("Pair from your phone", "In the JBrain app: Settings → Devices → Add a watch.")
+                Shown.Unpaired -> when (val p = pairing) {
+                    AutoPair.State.Idle, AutoPair.State.Asking -> Message("Pairing…", "Asking your phone for a code. Keep it nearby, on home Wi-Fi.")
+                    AutoPair.State.Joining -> Message("Joining…", "Making this watch's own key with your box.")
+                    AutoPair.State.Waiting -> Message("Almost there", "Your phone is letting this watch in.")
+                    AutoPair.State.Done -> Message("Paired", "")
+                    is AutoPair.State.Failed -> Message("Not paired yet", p.why, "Try again", problem = true) {
+                        AutoPair.forget()
+                        autoPair()
+                    }
+                }
                 Shown.CanJoin -> Message(
                     "Join your box",
                     "Your phone passed this watch a pairing code. Tap Join, then check the words shown here against the phone's. Joining works on home Wi-Fi.",
@@ -147,7 +163,15 @@ class MainActivity : ComponentActivity() {
             pairing.paired -> Shown.Talk.also {
                 if (talkNow && !TalkService.talking) ask(mic = true) { startTalk(mode) }
             }
-            else -> Shown.Unpaired
+            else -> Shown.Unpaired.also { autoPair() }
+        }
+    }
+
+    /** The phone is asked for a code, once the local network the join needs is allowed. */
+    private fun autoPair() {
+        if (AutoPair.shown.value != AutoPair.State.Idle) return
+        ask(mic = false) {
+            if (has(Manifest.permission.ACCESS_LOCAL_NETWORK)) AutoPair.ask(this) else shown = Shown.Problem(LOCAL_NETWORK_DENIED, again = false)
         }
     }
 
@@ -183,20 +207,13 @@ class MainActivity : ComponentActivity() {
                 val next = try {
                     Shown.Words(Joining.join(box))
                 } catch (e: Enrollment.Refused) {
-                    Shown.Problem(problem(e.problem, e.cause), again = e.problem == Enrollment.Problem.UNREACHABLE)
+                    Shown.Problem(Joining.problem(e.problem, e.cause), again = e.problem == Enrollment.Problem.UNREACHABLE)
                 } catch (e: Exception) {
                     Shown.Problem("Something went wrong making this watch's key. Start Add a watch again on the phone.", again = false)
                 }
                 runOnUiThread { shown = next }
             }
         }
-    }
-
-    private fun problem(p: Enrollment.Problem, cause: Throwable?) = when (p) {
-        Enrollment.Problem.NOT_OUR_BOX -> "That code isn't from your box. Start Add a watch again on the phone."
-        Enrollment.Problem.EXPIRED -> "The code ran out. Start Add a watch again on the phone."
-        Enrollment.Problem.UNREACHABLE -> Joining.unreachable(cause)
-        Enrollment.Problem.FAILED -> "The box couldn't add this watch. Start Add a watch again on the phone."
     }
 
     /** The mic for a talk, and the local network for the home road (a runtime permission from API 37). */

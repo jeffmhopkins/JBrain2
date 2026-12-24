@@ -30,9 +30,9 @@ class WatchLinkTest {
 
     @Test
     fun `the commands name only the watch app`() {
-        assertEquals("appops set com.jbrain.watch REQUEST_INSTALL_PACKAGES allow", WatchLink.GRANT_INSTALL)
-        assertEquals("appops get com.jbrain.watch REQUEST_INSTALL_PACKAGES", WatchLink.ASK_INSTALL)
-        assertEquals("dumpsys package com.jbrain.watch", WatchLink.ASK_VERSION)
+        assertEquals("appops set com.jbrain.app REQUEST_INSTALL_PACKAGES allow", WatchLink.GRANT_INSTALL)
+        assertEquals("appops get com.jbrain.app REQUEST_INSTALL_PACKAGES", WatchLink.ASK_INSTALL)
+        assertEquals("dumpsys package com.jbrain.app", WatchLink.ASK_VERSION)
     }
 
     @Test
@@ -61,7 +61,7 @@ class WatchLinkTest {
     fun `hands the watch its code through its own provider, not the command line`() {
         // HandoverDrop in android/watch answers this authority and takes only the qr path.
         assertEquals("content write --uri content://com.jbrain.watch.handover/qr", WatchLink.HAND_OVER)
-        assertEquals("am start -n com.jbrain.watch/.MainActivity", WatchLink.OPEN_WATCH_APP)
+        assertEquals("am start -n com.jbrain.app/com.jbrain.watch.MainActivity", WatchLink.OPEN_WATCH_APP)
     }
 
     @Test
@@ -81,6 +81,7 @@ class WatchLinkTest {
 
     @Test
     fun `wipes only the watch app before a new pairing`() {
-        assertEquals("pm clear com.jbrain.watch", WatchLink.CLEAR)
+        assertEquals("pm clear com.jbrain.app", WatchLink.CLEAR)
+        assertEquals("pm uninstall com.jbrain.watch", WatchLink.REMOVE_OLD)
     }
 }

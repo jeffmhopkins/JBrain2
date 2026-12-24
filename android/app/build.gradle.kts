@@ -57,6 +57,10 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // The road to the box, its TLS and pairing, shared with the watch app (Conscrypt comes with it).
     implementation(project(":boxlink"))
+    // The watch's Bluetooth link to this app, for pairing it with no walk (watch/WatchPairListener.kt).
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // Play services brings an old Fragment, whose permission results bypass the activity library's.
+    implementation("androidx.fragment:fragment:1.9.2")
     // Wear OS's wireless debugging from the phone, to put the watch app on the watch (watch/AddWatchActivity). Its
     // pairing uses the Conscrypt above; the hidden-API bypass it would fall back to is left out.
     implementation("com.flyfishxu:kadb-android:2.1.1") {
