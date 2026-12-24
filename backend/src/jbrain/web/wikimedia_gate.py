@@ -15,6 +15,7 @@ cools the host down for every caller until Retry-After passes, so a sibling help
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -49,11 +50,13 @@ MIN_GAP_S = 0.35
 # A 429 with no usable Retry-After still benches the lane this long (the policy's floor is 5s;
 # a longer pause keeps a second wave of helpers from re-tripping it).
 DEFAULT_COOLDOWN_S = 30.0
-MAX_COOLDOWN_S = 300.0
+MAX_COOLDOWN_S = 900.0
 # A cooldown this close to ending is waited out rather than refused.
 WAIT_OUT_S = 5.0
 # Longest a request queues for a slot before it is refused as busy.
 QUEUE_TIMEOUT_S = 30.0
+# A slot is held until its response is closed; this frees one whose caller never closed it.
+SLOT_BACKSTOP_S = 180.0
 
 USER_AGENT = (
     f"JBrain2/{__version__} (https://github.com/jeffmhopkins/JBrain2) httpx/{httpx.__version__}"
@@ -96,7 +99,16 @@ def retry_after_s(value: str | None, *, now: float | None = None) -> float:
                 seconds = parsedate_to_datetime(value).timestamp() - (now or time.time())
             except (TypeError, ValueError):
                 seconds = DEFAULT_COOLDOWN_S
+    if not math.isfinite(seconds):
+        seconds = DEFAULT_COOLDOWN_S
     return min(max(seconds, WAIT_OUT_S), MAX_COOLDOWN_S)
+
+
+def cooldown_message(seconds: float) -> str:
+    return (
+        f"Wikimedia is rate-limiting this box (HTTP 429) for about {seconds:.0f}s more. Take"
+        " this from a different site; do not wait and retry Wikimedia this turn."
+    )
 
 
 class WikimediaBusy(Exception):
@@ -139,17 +151,13 @@ class WikimediaGate:
     async def _wait_out_cooldown(self, lane: str) -> None:
         left = self.cooldown_left(lane)
         if left > WAIT_OUT_S:
-            raise WikimediaBusy(
-                f"Wikimedia is rate-limiting this box (HTTP 429); it asked for {left:.0f}s more"
-                " before the next request",
-                throttled=True,
-            )
+            raise WikimediaBusy(cooldown_message(left), throttled=True)
         if left > 0:
             await self._sleep(left)
 
-    @asynccontextmanager
-    async def slot(self, lane: str) -> AsyncIterator[None]:
-        """Hold one of `lane`'s slots for a request, after its turn in the spacing queue."""
+    async def acquire(self, lane: str) -> Callable[[], None]:
+        """Take one of `lane`'s slots after its turn in the spacing queue; returns the release,
+        which is idempotent so a response's close and the backstop can both call it."""
         await self._wait_out_cooldown(lane)
         try:
             await asyncio.wait_for(self._slots[lane].acquire(), timeout=QUEUE_TIMEOUT_S)
@@ -158,6 +166,14 @@ class WikimediaGate:
                 "Wikimedia's request slots on this box stayed full; try another site",
                 throttled=False,
             ) from None
+        released = False
+
+        def release() -> None:
+            nonlocal released
+            if not released:
+                released = True
+                self._slots[lane].release()
+
         try:
             async with self._spacing[lane]:
                 gap = self._next_start[lane] - self._clock()
@@ -166,6 +182,15 @@ class WikimediaGate:
                 self._next_start[lane] = self._clock() + MIN_GAP_S
             # A sibling may have been refused while this one queued.
             await self._wait_out_cooldown(lane)
+        except BaseException:
+            release()
+            raise
+        return release
+
+    @asynccontextmanager
+    async def slot(self, lane: str) -> AsyncIterator[None]:
+        release = await self.acquire(lane)
+        try:
             yield
         finally:
-            self._slots[lane].release()
+            release()

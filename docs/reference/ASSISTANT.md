@@ -1132,17 +1132,22 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   site excluded), and later fetches on that host this turn are skipped without a request
   ("skipped · host rate-limiting"). A reminder's turn starts with an empty set. `wait` and
   `reminder` no longer use a Wikimedia retry as their example. That memo is per turn, and a
-  helper's turn is its own, so on 2026-12-24 three image helpers fanned out for one page each
-  had to be refused by Commons separately. Wikimedia counts the box, not the helper, so every
-  direct fetch to a Wikimedia host now goes through one process-wide gate in the fetcher
-  (`web/wikimedia_gate.py`, applied per hop in `WebFetcher._send_one`): at most 2 concurrent
-  `upload.wikimedia.org` requests and 3 for page hosts (the robot policy's ceilings), request
-  starts spaced 0.35 s apart per lane, an identifying `JBrain2/<version> (<repo URL>)`
-  User-Agent instead of the browser one, and the first 429 benches that lane for every caller
-  until its Retry-After (30 s without one, 5 to 300 s clamped). A request that arrives during
-  the bench fails at once as a 429 with no request sent, so a sibling helper's
-  `host_throttle` memo fills without spending the box's standing; a bench under 5 s is waited
-  out instead, and a queue that stays full for 30 s is refused as a transient miss.
+  helper's turn is its own. On 2026-12-24 three image helpers on one page read Commons and
+  Wikipedia pages with `web_fetch`, and every one came back `429 We suspect this request is
+  automated: please respect our robot policy`: Wikimedia's bot filter refusing the browser
+  User-Agent the fetcher wears, not a volume limit (about ten requests in seven minutes). Each
+  refusal then climbed the recovery ladder (reader, the on-box solver, Tavily), 25 to 70 s a
+  page, which is what ran the helpers out of time. So every direct fetch to a Wikimedia host
+  now goes through one process-wide gate in the fetcher (`web/wikimedia_gate.py`, per hop in
+  `WebFetcher._send_one`): an identifying `JBrain2/<version> (<repo URL>)` User-Agent with no
+  browser headers, at most 2 concurrent `upload.wikimedia.org` downloads and 3 page reads
+  (the robot policy's ceilings, a slot held until the response is closed), request starts
+  spaced 0.35 s apart per lane, and the first 429 benching that lane for every caller until
+  its Retry-After (30 s without one, clamped 5 to 900 s). A Wikimedia 429, sent or refused
+  from the bench, is a `RateLimitedError`: final, so the ladder does not re-fetch it in a
+  browser costume, and never put on the 24 h skip list, since the bench ends on its own. A
+  bench under 5 s is waited out, and a queue that stays full for 30 s is a transient miss.
+  The gate lives in the one `WebFetcher` of the api process.
 
   **`web_fetch` results are remembered across turns.** A jerv chat carries only text
   between turns (a tool result normally dies with its turn-loop), so a follow-up "keep going"

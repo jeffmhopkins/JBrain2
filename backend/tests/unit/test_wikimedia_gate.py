@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from jbrain.web import wikimedia_gate
-from jbrain.web.fetch import BROWSER_HEADERS, WebFetcher, WebFetchError
+from jbrain.web.fetch import BROWSER_HEADERS, RateLimitedError, WebFetcher, WebFetchError
 from jbrain.web.wikimedia_gate import WikimediaGate, lane_for, retry_after_s
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -181,3 +181,96 @@ def test_retry_after_reads_seconds_and_dates_and_clamps() -> None:
     assert retry_after_s("99999") == wikimedia_gate.MAX_COOLDOWN_S
     now = 1_800_000_000.0
     assert retry_after_s(formatdate(now + 90, usegmt=True), now=now) == pytest.approx(90, abs=1)
+
+
+def test_a_nan_retry_after_still_benches() -> None:
+    assert retry_after_s("nan") == wikimedia_gate.DEFAULT_COOLDOWN_S
+    assert retry_after_s("inf") == wikimedia_gate.DEFAULT_COOLDOWN_S
+
+
+class _HeldBody(httpx.AsyncByteStream):
+    """A response body that streams only once `go` is set, so a download stays open."""
+
+    def __init__(self, go: asyncio.Event, live: list[int]) -> None:
+        self._go = go
+        self._live = live
+
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        self._live[0] += 1
+        self._live[1] = max(self._live[1], self._live[0])
+        await self._go.wait()
+        self._live[0] -= 1
+        yield _PNG
+
+
+async def test_a_slot_is_held_until_the_download_finishes_not_just_the_headers() -> None:
+    go = asyncio.Event()
+    live = [0, 0]  # bodies streaming now, most at once
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=_HeldBody(go, live), headers={"content-type": "image/png"}
+        )
+
+    fetcher = _fetcher(handler)
+    tasks = [
+        asyncio.create_task(fetcher.fetch_bytes(f"{_COMMONS_FILE}?n={n}", as_image=True))
+        for n in range(5)
+    ]
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert live[0] == wikimedia_gate.MEDIA_SLOTS
+    go.set()
+    results = await asyncio.gather(*tasks)
+    assert all(body == _PNG for _, body in results)
+    assert live[1] == wikimedia_gate.MEDIA_SLOTS
+
+
+async def test_slots_come_back_after_errors_and_redirects() -> None:
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(request.url.path)
+        if request.url.path == "/moved":
+            return httpx.Response(302, headers={"location": _COMMONS_FILE})
+        if request.url.path.endswith("gone.jpg"):
+            return httpx.Response(404)
+        return httpx.Response(200, content=_PNG, headers={"content-type": "image/png"})
+
+    fetcher = _fetcher(handler)
+    for _ in range(wikimedia_gate.MEDIA_SLOTS + 1):
+        with pytest.raises(WebFetchError):
+            await fetcher.fetch_bytes("https://upload.wikimedia.org/gone.jpg", as_image=True)
+        await fetcher.fetch_bytes("https://upload.wikimedia.org/moved", as_image=True)
+    # Every slot was handed back, so a fresh download still goes straight through.
+    async with asyncio.timeout(1):
+        await fetcher.fetch_bytes(_COMMONS_FILE, as_image=True)
+
+
+async def test_a_wikipedia_429_is_final_and_skips_the_recovery_tiers() -> None:
+    hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "en.wikipedia.org":
+            return httpx.Response(429, headers={"retry-after": "60"})
+        return httpx.Response(200, content=b"# rendered", headers={"content-type": "text/markdown"})
+
+    fetcher = WebFetcher(
+        transport=httpx.MockTransport(handler), reader_url="http://reader:3000", wikimedia=_gate()
+    )
+    with pytest.raises(RateLimitedError) as err:
+        await fetcher.fetch("https://en.wikipedia.org/wiki/Solar_tracker")
+    assert err.value.status == 429
+    assert hosts == ["en.wikipedia.org"]
+    # The next page is refused from the bench, still with no request and no recovery.
+    with pytest.raises(RateLimitedError):
+        await fetcher.fetch("https://commons.wikimedia.org/wiki/File:Solar_trackers.jpg")
+    assert hosts == ["en.wikipedia.org"]
+
+
+def test_a_wikimedia_cooldown_never_lands_on_the_24h_skip_list() -> None:
+    from jbrain.agent.webtools import _block_reason
+
+    assert _block_reason(RateLimitedError("cooling", status=429)) is None
+    assert _block_reason(WebFetchError("walled", status=429)) == "bot_blocked"

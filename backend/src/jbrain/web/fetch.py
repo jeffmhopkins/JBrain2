@@ -230,6 +230,12 @@ class WebFetchError(RuntimeError):
         self.transient = transient
 
 
+class RateLimitedError(WebFetchError):
+    """Wikimedia answered (or the box-wide gate already knows it would answer) 429. Final: the
+    fetch ladder's recovery tiers re-fetch the same host from the box in a browser costume,
+    which is what its bot filter refuses, and each try cost 25 to 70 s live (2026-12-24)."""
+
+
 class SearchFormError(WebFetchError):
     """The fetched page is an interactive SEARCH FORM, not results — the query was never
     executed, so it is NOT evidence the record is absent. A distinct subclass so `fetch()`
@@ -1142,6 +1148,8 @@ class WebFetcher:
             log.info("web.solver_first_missed", url=url)
         try:
             result = await self._fetch_direct(url, offset=offset, find=find, find_regex=find_regex)
+        except RateLimitedError:
+            raise
         except SearchFormError:
             # An un-queried search form: the reader/solver can't submit it either, so recovery
             # would only burn latency. Surface the "query not executed" observation directly.
@@ -1990,34 +1998,48 @@ class WebFetcher:
         content: bytes | None,
     ) -> httpx.Response:
         """One hop. A Wikimedia hop waits its turn in the box-wide gate (`wikimedia_gate`), goes
-        out under an identifying User-Agent, and a 429 from it benches the host for every
-        caller, so parallel helpers share one budget instead of each learning the limit."""
+        out under an identifying User-Agent, and holds its slot until the response is closed,
+        so the cap counts downloads, not just header round-trips. A 429 there benches the host
+        for every caller and is final (`RateLimitedError`)."""
         lane = wikimedia_gate.lane_for(url)
         if lane is None:
             return await client.send(
                 client.build_request(method, url, headers=headers, content=content), stream=True
             )
         try:
-            async with self._wikimedia.slot(lane):
-                resp = await client.send(
-                    client.build_request(
-                        method,
-                        url,
-                        headers=wikimedia_gate.identified_headers(headers),
-                        content=content,
-                    ),
-                    stream=True,
-                )
+            release = await self._wikimedia.acquire(lane)
         except wikimedia_gate.WikimediaBusy as busy:
             log.info("web.wikimedia_gate_refused", url=url, throttled=busy.throttled)
-            raise WebFetchError(
-                str(busy),
-                status=_RATE_LIMITED if busy.throttled else None,
-                transient=not busy.throttled,
-            ) from None
+            if busy.throttled:
+                raise RateLimitedError(str(busy), status=_RATE_LIMITED) from None
+            raise WebFetchError(str(busy), transient=True) from None
+        backstop = asyncio.get_running_loop().call_later(wikimedia_gate.SLOT_BACKSTOP_S, release)
+        try:
+            resp = await client.send(
+                client.build_request(
+                    method, url, headers=wikimedia_gate.identified_headers(headers), content=content
+                ),
+                stream=True,
+            )
+        except BaseException:
+            backstop.cancel()
+            release()
+            raise
+        close = resp.aclose
+
+        async def aclose_and_release() -> None:
+            try:
+                await close()
+            finally:
+                backstop.cancel()
+                release()
+
+        resp.aclose = aclose_and_release  # type: ignore[method-assign]
         if resp.status_code == _RATE_LIMITED:
+            await resp.aclose()
             benched = self._wikimedia.rate_limited(lane, resp.headers.get("retry-after"))
             log.warning("web.wikimedia_rate_limited", url=url, lane=lane, cooldown_s=benched)
+            raise RateLimitedError(wikimedia_gate.cooldown_message(benched), status=_RATE_LIMITED)
         return resp
 
     def _guard_host(self, url: str) -> None:
