@@ -39,8 +39,8 @@ class Talk(
     private var startedAt = 0L
     @Volatile private var sent = 0
 
-    /** The reply now under way was cut by a tap; cleared once its turn has given the mic back. */
-    @Volatile private var cut = false
+    /** The turn whose reply a tap cut: tied to that turn, so a tap as it ends cannot reach the next. */
+    @Volatile private var cutTurn: Utterance? = null
 
     fun start() {
         if (locked()) {
@@ -82,7 +82,7 @@ class Talk(
     fun interrupt(): Boolean {
         val phase = Talks.ui.value.phase
         if (!running || (phase != TalkUi.Phase.SPEAKING && phase != TalkUi.Phase.THINKING)) return false
-        cut = true
+        cutTurn = ear.muting() ?: return false
         if (::voice.isInitialized) runCatching { voice.cut() }
         lines.forEach { runCatching { it.close() } }
         return true
@@ -123,7 +123,6 @@ class Talk(
                 }
                 is Endpointer.Out.Began -> {
                     lastHeard = now
-                    if (Talks.ui.value.miss != null) Talks.set { it.copy(miss = null) }
                     val said = ear.began(out.held)
                     thread(name = "talk-turn") { turn(said) }
                 }
@@ -131,7 +130,11 @@ class Talk(
                 is Endpointer.Out.Ended -> {
                     lastHeard = now
                     // Muted until the turn is over, unless it is over already (no road at all).
-                    if (!out.short) sent++
+                    if (!out.short) {
+                        sent++
+                        // Only real speech clears the last miss: a cough the endpointer drops does not.
+                        if (Talks.ui.value.miss != null) Talks.set { it.copy(miss = null) }
+                    }
                     if (ear.ended(out.short)) {
                         Talks.set { it.copy(phase = TalkUi.Phase.THINKING, doing = null) }
                     } else if (mode == WatchSettings.Mode.TAP && switched) {
@@ -159,9 +162,11 @@ class Talk(
             if (running) offline()
         } finally {
             // Only the turn that muted the mic gives it back; one for a dropped cough says nothing.
-            val wasCut = cut
-            if (ear.turnOver(heard) && running) {
-                cut = false
+            val gaveBack = ear.turnOver(heard)
+            // After turnOver: a tap from then on finds no turn to cut, so this read is final.
+            val wasCut = cutTurn === heard
+            if (wasCut) cutTurn = null
+            if (gaveBack && running) {
                 lastHeard = SystemClock.elapsedRealtime()
                 if (Talks.ui.value.phase != TalkUi.Phase.OFFLINE) Talks.set { it.copy(phase = TalkUi.Phase.LISTENING, doing = null) }
                 if (endAfterAnswer) {
@@ -180,7 +185,7 @@ class Talk(
             val outcome = try {
                 once(heard)
             } catch (e: IOException) {
-                if (!running || heard.isDropped || cut) return
+                if (!running || heard.isDropped || cutTurn === heard) return
                 if (++tries < TRIES) {
                     box.lookAgain()
                     continue
@@ -252,7 +257,7 @@ class Talk(
         }
         TalkWire.validId(head.header("x-talk-id"))?.let { talkId = it }
         if (Talks.ui.value.phase == TalkUi.Phase.OFFLINE) Talks.set { it.copy(phase = TalkUi.Phase.THINKING) }
-        answer(Jt2Reader(TalkWire.body(input, head)))
+        answer(Jt2Reader(TalkWire.body(input, head)), heard)
         return Outcome.DONE
     }
 
@@ -264,11 +269,12 @@ class Talk(
 
     /** Follows the answer as it comes: the words heard, what jerv is doing, its reminders and its
      * voice. */
-    private fun answer(reader: Jt2Reader) {
+    private fun answer(reader: Jt2Reader, heard: Utterance) {
+        val cut = { cutTurn === heard }
         var said: String? = null
         var whole = false
         try {
-            while (running && !cut) {
+            while (running && !cut()) {
                 when (val r = reader.next() ?: break) {
                     is Jt2.Heard -> {
                         Talks.add(TalkUi.Kind.YOU, r.text)
@@ -302,13 +308,13 @@ class Talk(
                     is Jt2.Alive, is Jt2.StepDone, is Jt2.Ids, is Jt2.Spoken -> Unit
                 }
             }
-            if (cut) voice.cut() else voice.finish()
+            if (cut()) voice.cut() else voice.finish()
         } catch (e: IOException) {
             runCatching { voice.cut() }
-            if (!running || cut) return
+            if (!running || cut()) return
         }
         // A cut-off answer is still in the Watch chat; the next turn carries the talk on anew.
-        if (!whole && running && !cut) {
+        if (!whole && running && !cut()) {
             Talks.add(TalkUi.Kind.NOTE, "Lost the line. Say it again, or read it in the app.")
             Talks.set { it.copy(miss = TalkUi.Miss.NO_ANSWER) }
         }
