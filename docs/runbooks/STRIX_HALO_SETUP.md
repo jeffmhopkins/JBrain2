@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/STRIX_HALO_SETUP.md`; later ones are in git.
 
@@ -1605,8 +1605,10 @@ it (the request fails with "Nothing was saved"). After a successful render the m
 warm for the **keep-warm** time (Settings → Image models, default 5 minutes; `0` frees it at
 once, **Never** holds it until Free, Stop or a shorter time, for an RPG session's scene art),
 so a run of portraits pays the ~16 GB load once. A change applies to a model already warm.
-`coload_gb` is 22 GB: a cold picture peaked at 15.1 GB on 2026-12-23, and the rest is for edits
-and larger sizes, which were not measured cold.
+`coload_gb` is 17.5 GB for a new picture (a cold one peaked at 15.1 GB on 2026-12-23; the rest
+covers the larger sizes) and 22 GB for an edit, which was not measured cold. At 22 for both, a
+picture never fit beside Gufo with 18.3 GB above the floor, so GrowBot's dream pictures were all
+refused.
 
 **Resolution is part of every request.** Four presets, the same pixel count whichever way an
 image is made: `tiny` (512² ≈ 0.26 MP, portraits and quick scene art; nothing smaller, since

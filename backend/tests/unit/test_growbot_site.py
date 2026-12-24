@@ -757,7 +757,7 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;") < page.index(
         "gbDreamCall(", page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;")
     )
-    assert "&&!(_gbBoxLand&&!_gbBoxLand.pic)&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
+    assert "&&!(_gbBoxLand&&!_gbBoxLand.pic)&&gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang)" in page
     assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
     # The box's picture still passes upstream's own whole-URL check before it becomes HTML.
     guard = page.index("p=window.__gbBox?(window.__gbDreamPic||null)")
@@ -814,8 +814,16 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
         in page
     )
     landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);")
-    armed = page.index("window.__gbBoxArt={pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,", landed)
-    assert armed < page.index("_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)", armed)
+    kept = page.index("_gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,", landed)
+    assert kept < page.index("gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang)", kept)
+    # Behind the wake screen (a fresh open) the dream is not told: the cadence tells it, with
+    # its picture, once the greeting is out.
+    held = page.index(
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;'
+    )
+    assert page.index("gbBoxPendStage(now)) return;", held) - held < 120
+    start = page.index("var _gbPendStage=null;")
+    go = page[start : page.index("function gbBoxArtFetch(u,o){", start)]
     start = page.index("function gbBoxArtFetch(u,o){")
     fn = page[start : page.index("function gbBoxLandPic(c,ldt){", start)]
     node = shutil.which("node")
@@ -849,6 +857,36 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
     assert cleared is None and single == "data:image/png;base64,AA"
     # Another grid size, a grid asked of one picture, a stale arm, nothing armed: a live paint.
     assert rest == ["live", "live", "live", "live", 2, 4]
+    stage = (
+        "var logs=[], starts=[], seen=[]; function logEv(k,v){ logs.push(k); }"
+        "global.window={}; var _dsL={}, inFlight=false, dreaming=false, paused=false, _ds=null,"
+        " pendingUser=null, MUTED=false, _live={scratch:{lastDream:{t:5}}};"
+        "function _dsStart(o){ seen.push(window.__gbBoxArt&&window.__gbBoxArt.pic); starts.push(o);"
+        " return true; }"
+        "function park(t,ldt){ _gbPendStage={o:'o',dr:1,wk:2,wl:'w',sc:[],lang:'en',pic:'P',"
+        "shape:{grid:false,n:1},ldt:ldt===undefined?5:ldt,t:t}; }"
+    )
+    run = (
+        "var now=Date.now(), out=[];"
+        "out.push(gbBoxPendStage(now));"
+        "park(now); paused=true; out.push(gbBoxPendStage(now), _gbPendStage!==null); paused=false;"
+        "out.push(gbBoxPendStage(now), _gbPendStage, window.__gbBoxArt, seen[0]);"
+        "park(now-700000); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now,4); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now); out.push(gbBoxStageGo('live'), _gbPendStage, seen[1]);"
+        "out.push(gbBoxStageGo('next'), seen[2]==null, starts.length, logs);"
+        "console.log(JSON.stringify(out));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{go}\n{stage}\n{run}"], capture_output=True, text=True, check=True
+    )
+    got = json.loads(out.stdout)
+    # Nothing kept; kept but paused (held, still kept); told with the box's art, then disarmed.
+    assert got[:7] == [False, False, True, True, None, None, "P"]
+    # Too old, or no longer his last dream: dropped, never told.
+    assert got[7:11] == [False, None, False, None]
+    # A dream told at landing takes what was kept, and the next one is armed with nothing.
+    assert got[11:] == [True, None, "P", True, True, 3, ["dream_pic_late"]]
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:

@@ -6001,8 +6001,21 @@ PATCHES += EARLY_PATCHES
 # for that dream as for a live one, and its one paint request is answered here with the box's
 # painting, never painted again, when the request is the shape the box painted (a grid of the same
 # beats, or one picture, which the stage pans across however many lines); any other shape asks the
-# box as a live dream does.
-_GB_LAND_PIC_JS = r"""function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
+# box as a live dream does. The art is armed only for the length of that one _dsStart, which makes
+# its request synchronously. A canned dream mostly lands on a fresh open, behind the wake screen,
+# where a dream is never told; so it is kept (_gbPendStage) and told with its picture once the
+# greeting is out and nothing else is going on, for ten minutes and while it is still his last.
+_GB_LAND_PIC_JS = r"""var _gbPendStage=null;
+function gbBoxStageGo(o,dr,wk,wl,sc,lang){ var p=_gbPendStage, r=false; _gbPendStage=null;
+  if(p) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
+  try{ r=_dsStart(o,dr,wk,wl,sc,lang); }finally{ window.__gbBoxArt=null; } return r; }
+function gbBoxPendStage(now){ var p=_gbPendStage, ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(!p) return false;
+  if(now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
+  if(typeof _dsL==="undefined"||!_dsL||inFlight||dreaming||paused||_ds||pendingUser||MUTED) return false;
+  try{ logEv("dream_pic_late",{s:Math.round((now-p.t)/1000)}); }catch(e){}
+  return gbBoxStageGo(p.o,p.dr,p.wk,p.wl,p.sc,p.lang)===true; }
+function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
   try{ b=JSON.parse(o&&o.body||"null"); }catch(e){ b=null; }
   if(a&&b&&Date.now()-a.t<5000&&a.shape&&(b.layout==="grid")===(a.shape.grid===true)&&(a.shape.grid!==true||(Array.isArray(b.beats)&&b.beats.length===a.shape.n))){
     try{ logEv("dream_pic_box",{n:a.shape.n,g:a.shape.grid?1:0}); }catch(e){}
@@ -6095,7 +6108,7 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "if(!(typeof _dsL!==\"undefined\"&&_dsL&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
-        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!(_gbBoxLand&&!_gbBoxLand.pic)&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
+        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!(_gbBoxLand&&!_gbBoxLand.pic)&&gbBoxStageGo(o,_dr,_wk,wl,_sc,_dreamLang))){",
         1,
     ),
     # The kept picture is the box's, with the persona (the phone is only a display), and My
@@ -6129,6 +6142,13 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     ("v3/next.html", 'import("/v3/dream-stage.js?v=', 'import(window._dsMod="/v3/dream-stage.js?v=', 1),
     (
         "v3/next.html",
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;',
+        'if(typeof _ret!=="undefined"&&_ret&&typeof woke!=="undefined"&&!woke) return;'
+        ' if(typeof gbBoxPendStage==="function"&&gbBoxPendStage(now)) return;',
+        1,
+    ),
+    (
+        "v3/next.html",
         'm.attachDreamHooks():null;',
         'm.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"'
         '?window.gbBoxArtFetch(u,o):window.fetch(u,o); }}):null;',
@@ -6140,7 +6160,8 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }',
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }'
         " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
-        " window.__gbBoxArt={pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,t:Date.now()}; } }catch(_gbl){}",
+        " _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,"
+        "shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now()}; } }catch(_gbl){}",
         1,
     ),
 ]

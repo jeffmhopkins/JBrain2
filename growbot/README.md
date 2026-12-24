@@ -683,7 +683,11 @@ The next open hands back `{raw, print, pic, shape}`, waiting up to 15 s for a pa
 running before it lands the words alone, and the landing keeps the picture and shows it as he
 tells the dream: the stage runs as for a live dream, and its one paint request is answered with
 the box's painting (`gbBoxArtFetch`) when it is the shape the box painted, so nothing is painted
-twice.
+twice. Such a dream mostly lands on a fresh open, behind the wake screen, where a dream is not
+told; it is kept and told with its picture once the greeting is out (`gbBoxPendStage`, for ten
+minutes and while it is still his last dream). A picture paints beside Gufo when the box has
+17.5 GB above its floor (klein 4B's new-picture figure; edits keep 22): with one figure of 22
+for both, every dream picture was refused "no room" (2026-12-24).
 
 | Route | Answer |
 | --- | --- |
