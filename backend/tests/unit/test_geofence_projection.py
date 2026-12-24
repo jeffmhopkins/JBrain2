@@ -76,5 +76,10 @@ def test_a_trimmed_name_still_matches_its_place() -> None:
 
     assert _names_match("Hangar. X", "Hangar")
     assert _names_match("home", "Home")
+    assert _names_match("Mom's house", "Mom s house")
+    # Never a looser match: one note's fence must not land on a second place.
+    assert not _names_match("Home", "Home Depot")
+    assert not _names_match("Gym", "Gym Parking")
+    assert not _names_match("Lab Annex", "Annex")
     assert not _names_match("Gym", "Office")
     assert not _names_match("", "Office")

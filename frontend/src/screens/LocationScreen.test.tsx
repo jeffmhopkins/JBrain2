@@ -811,7 +811,8 @@ describe("LocationScreen, map options and places", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
     fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
-    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Gym" } });
+    // The box trims what was typed, so the place comes back as plain "Gym".
+    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Gym. X" } });
     // The re-read runs on an interval set up by the save, so the clock is faked first.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -824,6 +825,18 @@ describe("LocationScreen, map options and places", () => {
       expect(screen.getByText("Reading it…")).toBeInTheDocument();
 
       const reads = listPlaces.mock.calls.length;
+      const dayReads = (d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length;
+      const deviceReads = (d.listDevices as ReturnType<typeof vi.fn>).mock.calls.length;
+      // A tick where nothing changed re-reads the places only: the day, and a tapped stop
+      // on it, are left alone.
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      await waitFor(() => expect(listPlaces.mock.calls.length).toBeGreaterThan(reads));
+      expect((d.listFixes as ReturnType<typeof vi.fn>).mock.calls.length).toBe(dayReads);
+      expect((d.listDevices as ReturnType<typeof vi.fn>).mock.calls.length).toBe(deviceReads);
+      expect(screen.getByText("Reading it…")).toBeInTheDocument();
+
       const gym: PlaceGeofence = {
         place_entity_id: "g",
         name: "Gym",
@@ -836,7 +849,6 @@ describe("LocationScreen, map options and places", () => {
       await act(async () => {
         vi.advanceTimersByTime(15_000);
       });
-      await waitFor(() => expect(listPlaces.mock.calls.length).toBeGreaterThan(reads));
       await waitFor(() => expect(screen.queryByText("Reading it…")).toBeNull());
       expect(screen.getByRole("button", { name: /Gym/ })).toBeInTheDocument();
     } finally {

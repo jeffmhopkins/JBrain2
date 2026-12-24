@@ -157,3 +157,38 @@ async def test_a_place_with_only_its_saved_place_note_still_gets_its_fence(
             )
         ).one()
     assert (row.name, row.radius_m, row.lat, row.lon) == ("Gym", 75.0, 40.5, -74.25)
+
+
+async def test_a_retracted_geofence_fact_is_not_brought_back_by_its_place_note(
+    maker: async_sessionmaker,
+) -> None:
+    # Once the graph has a geofence fact, a correction that supersedes it wins: the
+    # saved-place note behind the place must not re-plant the fence.
+    eid = await _place_from_a_saved_place_note(
+        maker,
+        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
+        " longitude -74.000000, with a radius of 150 meters.",
+    )
+    value = json.dumps({"center": {"latitude": 40.0, "longitude": -74.0}, "radiusMeters": 150})
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.facts"
+                " (id, entity_id, predicate, kind, statement, value_json, assertion,"
+                "  reported_at, note_id, extractor, prompt_version, domain_code, status)"
+                " SELECT gen_random_uuid(), :e, 'geofence', 'state', 'Gym fence',"
+                "  cast(:v AS jsonb), 'asserted', now(), note_id, 'test', 'v1', 'location',"
+                "  'superseded'"
+                " FROM app.facts WHERE entity_id = :e LIMIT 1"
+            ),
+            {"e": eid, "v": value},
+        )
+        await project_place_geofences(session, {uuid.UUID(eid)})
+    async with scoped_session(maker, OWNER) as session:
+        n = (
+            await session.execute(
+                text("SELECT count(*) FROM app.place_geofence WHERE place_entity_id = :e"),
+                {"e": eid},
+            )
+        ).scalar()
+    assert n == 0

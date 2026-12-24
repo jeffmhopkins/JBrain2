@@ -232,8 +232,10 @@ _MIRROR_DRIFT_IDS_SQL = text(
     # A place whose fence is only in its saved-place note (`_fence_from_place_note`).
     "  UNION SELECT e.id FROM app.entities e JOIN app.facts f ON f.entity_id = e.id"
     "    JOIN app.notes n ON n.id = f.note_id"
-    "  WHERE lower(e.kind) = 'place' AND f.status = 'active' AND n.deleted_at IS NULL"
-    "    AND n.body LIKE '%circular geofence%'"
+    "  WHERE lower(e.kind) = 'place' AND f.status = 'active' AND f.valid_to IS NULL"
+    "    AND n.deleted_at IS NULL AND n.body LIKE :place_note_like"
+    "    AND NOT EXISTS (SELECT 1 FROM app.facts g"
+    "                    WHERE g.entity_id = e.id AND g.predicate = 'geofence')"
     "), mirrored AS (SELECT place_entity_id AS id FROM app.place_geofence)"
     " SELECT id FROM ("
     "   (SELECT id FROM live EXCEPT SELECT id FROM mirrored)"
@@ -272,9 +274,13 @@ async def sweep_geofences(maker: async_sessionmaker[AsyncSession]) -> int:
     pending: list[tuple[str, datetime, dict]] = []
     async with scoped_session(maker, wf_events.SYSTEM_CTX) as session:
         from jbrain.analysis.device_binding import sweep_device_bindings
-        from jbrain.analysis.geofence_projection import project_place_geofences
+        from jbrain.analysis.geofence_projection import (
+            PLACE_NOTE_LIKE,
+            project_place_geofences,
+        )
 
-        drifted = {row[0] for row in (await session.execute(_MIRROR_DRIFT_IDS_SQL)).all()}
+        drift = await session.execute(_MIRROR_DRIFT_IDS_SQL, {"place_note_like": PLACE_NOTE_LIKE})
+        drifted = {row[0] for row in drift.all()}
         await project_place_geofences(session, drifted)
         # Backstop the owner-only person⇄device binding: link any device note whose
         # fact-apply hook dropped the reconcile (same full-owner session as above).

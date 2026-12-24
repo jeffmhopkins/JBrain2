@@ -212,11 +212,11 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
   const [reload, setReload] = useState(0);
-  // Places saved here that the box hasn't listed yet (it reads the note first), and how
-  // long to keep re-reading the list for them; without this a new place only appeared
-  // after leaving and reopening the screen.
-  const [waiting, setWaiting] = useState<{ name: string; filedAt: number }[]>([]);
-  const [pollUntil, setPollUntil] = useState(0);
+  // Saves the box hasn't shown yet (it reads the note first): without these a new place
+  // only appeared after leaving and reopening the screen.
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  // Bumped when a wait runs out, so an open list turns "Reading it…" into its late line.
+  const [, setLateTick] = useState(0);
   // An older tracker picked from its sheet, to replay its history instead.
   const [followId, setFollowId] = useState<string | null>(null);
   // A tapped stop or trip stays framed while the slider moves through it.
@@ -244,23 +244,29 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     };
   }, [d, reload]);
 
+  // Re-read only the places while a save is pending: a full reload would also re-fetch
+  // the day and wipe the tapped stop and the scrubbed time every tick.
+  const pending = waiting.some((w) => d.now() - w.filedAt < READ_WAIT_MS);
   useEffect(() => {
-    if (pollUntil <= d.now()) return;
+    if (!pending) return;
     const t = setInterval(() => {
-      if (d.now() >= pollUntil) clearInterval(t);
-      else setReload((n) => n + 1);
+      d.listPlaces()
+        .then((next) => {
+          setMeta((m) =>
+            m.phase === "done" && !samePlaces(m.value.places, next)
+              ? { phase: "done", value: { ...m.value, places: next } }
+              : m,
+          );
+          setWaiting((ws) => {
+            const left = ws.filter((w) => !arrived(w, next));
+            return left.length === ws.length ? ws : left;
+          });
+        })
+        .catch(() => undefined);
+      setLateTick((n) => n + 1);
     }, READ_POLL_MS);
     return () => clearInterval(t);
-  }, [pollUntil, d]);
-
-  useEffect(() => {
-    if (meta.phase !== "done") return;
-    const listed = new Set(meta.value.places.map((p) => p.name.toLowerCase()));
-    setWaiting((ws) => {
-      const left = ws.filter((w) => !listed.has(w.name.toLowerCase()));
-      return left.length === ws.length ? ws : left;
-    });
-  }, [meta]);
+  }, [pending, d]);
 
   // After asking the app to track, the row steps aside until the phone's next report
   // is read back, so a stale "Stopped" doesn't sit beside "Your phone is recording".
@@ -594,7 +600,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           <button type="button" className="lr-btn lr-btn-row" onClick={() => setSheet("places")}>
             <PinIcon size={18} />
             <span className="lr-grow">Saved places</span>
-            <span className="lr-dim">{places.length + waiting.length}</span>
+            <span className="lr-dim">
+              {places.length + waiting.filter((w) => w.editId === null).length}
+            </span>
             <ChevronRightIcon size={18} />
           </button>
           <p className="lr-credit-line">Map data {MAP_CREDIT}</p>
@@ -603,7 +611,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       {sheet === "places" && (
         <PlacesSheet
           places={places}
-          waiting={waiting.map((w) => ({ name: w.name, late: d.now() - w.filedAt > READ_WAIT_MS }))}
+          waiting={waiting
+            .filter((w) => w.editId === null)
+            .map((w) => ({ name: w.name, late: d.now() - w.filedAt >= READ_WAIT_MS }))}
           onClose={() => setSheet(null)}
           onEdit={(p) => {
             setSheet(null);
@@ -619,14 +629,15 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           onClose={() => setEditing(null)}
           onFile={async (p) => {
             await d.filePlaceNote(p);
-            const at = d.now();
-            setPollUntil(at + READ_WAIT_MS);
-            const key = p.name.toLowerCase();
-            if (places.some((x) => x.name.toLowerCase() === key)) return;
-            setWaiting((ws) => [
-              ...ws.filter((w) => w.name.toLowerCase() !== key),
-              { name: p.name, filedAt: at },
-            ]);
+            const edited = editing !== "new" && !("stop" in editing) ? editing : null;
+            const w: Waiting = {
+              name: p.name,
+              filedAt: d.now(),
+              known: places.map((x) => x.place_entity_id),
+              editId: edited?.place_entity_id ?? null,
+              was: edited ? placeSig(edited) : "",
+            };
+            setWaiting((ws) => [...ws.filter((x) => !sameName(x.name, p.name)), w]);
           }}
         />
       )}
@@ -861,6 +872,47 @@ function swallowNextClick(): void {
   };
   document.addEventListener("click", swallow, true);
   setTimeout(() => document.removeEventListener("click", swallow, true), 600);
+}
+
+/** A place save the box hasn't shown yet. */
+interface Waiting {
+  name: string;
+  filedAt: number;
+  /** The places listed when it was saved, so a new one shows up under any name. */
+  known: string[];
+  /** For an edit: which place, and its shape before the save. */
+  editId: string | null;
+  was: string;
+}
+
+function placeSig(p: PlaceGeofence): string {
+  return JSON.stringify([p.name, p.enabled, p.center, p.radius_m, p.polygon]);
+}
+
+function samePlaces(a: PlaceGeofence[], b: PlaceGeofence[]): boolean {
+  return a.length === b.length && a.every((p, i) => b[i] && placeSig(p) === placeSig(b[i]));
+}
+
+function normName(n: string): string {
+  return n
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function sameName(a: string, b: string): boolean {
+  return normName(a) === normName(b);
+}
+
+/** Whether the box now shows this save. An edit lands when that place's shape changes; a
+ * new place when any place appears that wasn't there before (the box may trim the typed
+ * name, "Hangar. X" to "Hangar") or one under the same name does. */
+function arrived(w: Waiting, places: PlaceGeofence[]): boolean {
+  if (w.editId !== null) {
+    const p = places.find((x) => x.place_entity_id === w.editId);
+    return !p || placeSig(p) !== w.was;
+  }
+  return places.some((p) => !w.known.includes(p.place_entity_id) || sameName(p.name, w.name));
 }
 
 /** How often, and for how long, the places list is re-read after a save. */

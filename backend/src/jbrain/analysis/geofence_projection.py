@@ -13,7 +13,6 @@ raw `ST_*` SQL; the ORM model carries only the scalar columns.
 
 import re
 import uuid
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy import delete, func, select, text
@@ -83,31 +82,41 @@ def place_note_fence(body: str) -> tuple[str, float, float, float] | None:
     return None
 
 
+def _norm(name: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", name.casefold()).split())
+
+
 def _names_match(note_name: str, canonical: str) -> bool:
-    # The extractor trims what the owner typed ("Hanger. X" became "Hanger"), so either
-    # name holding the other counts; an unrelated place that a note merely touched doesn't.
-    a, b = note_name.casefold().strip(" ."), canonical.casefold().strip(" .")
-    return bool(a) and bool(b) and (a in b or b in a)
+    # The extractor can trim what the owner typed ("Hangar. X" became "Hangar"), so the
+    # place's name may be the typed one cut at a word; anything looser ("Home" vs "Home
+    # Depot") would hand one note's fence to a second place.
+    a, b = _norm(note_name), _norm(canonical)
+    return bool(a) and bool(b) and (a == b or a.startswith(b + " "))
 
 
+# Only for a place that has never had a `geofence` fact: once one exists, in any status,
+# the graph has spoken (a correction that retracts it must not see the note bring the fence
+# back), and re-analysis keeps the fact path in charge.
 _PLACE_NOTES_SQL = text(
     "SELECT DISTINCT n.id, n.body, n.created_at FROM app.facts f"
     " JOIN app.notes n ON n.id = f.note_id"
-    " WHERE f.entity_id = :eid AND f.status = 'active' AND n.deleted_at IS NULL"
-    "   AND n.body LIKE :like"
+    " WHERE f.entity_id = :eid AND f.status = 'active' AND f.valid_to IS NULL"
+    "   AND n.deleted_at IS NULL AND n.body LIKE :like"
+    "   AND NOT EXISTS (SELECT 1 FROM app.facts g"
+    "                   WHERE g.entity_id = :eid AND g.predicate = 'geofence')"
     " ORDER BY n.created_at DESC"
 )
 
 
 async def _fence_from_place_note(
     session: AsyncSession, ent: Entity
-) -> tuple[datetime, float, float, float] | None:
-    """The newest saved-place note behind this Place, as (written_at, lat, lon, radius)."""
+) -> tuple[float, float, float] | None:
+    """The fence in the newest saved-place note behind a Place with no `geofence` fact."""
     rows = await session.execute(_PLACE_NOTES_SQL, {"eid": ent.id, "like": PLACE_NOTE_LIKE})
     for row in rows:
         fence = place_note_fence(row.body)
         if fence is not None and _names_match(fence[0], ent.canonical_name):
-            return (row.created_at, fence[1], fence[2], fence[3])
+            return (fence[1], fence[2], fence[3])
     return None
 
 
@@ -144,11 +153,11 @@ async def _project_one(session: AsyncSession, ent: Entity) -> None:
     # One row per place: clear and re-derive (no unique constraint to upsert on,
     # and a place has at most one live geofence).
     await session.execute(delete(PlaceGeofence).where(PlaceGeofence.place_entity_id == ent.id))
-    geom = _geometry(fact.value_json) if fact is not None else None
-    noted = await _fence_from_place_note(session, ent)
-    # The newer of the two says where the place is now: a re-saved place writes a new note.
-    if noted is not None and (geom is None or fact is None or noted[0] >= fact.created_at):
-        geom = (noted[1], noted[2], noted[3], None)
+    if fact is not None:
+        geom = _geometry(fact.value_json)
+    else:
+        noted = await _fence_from_place_note(session, ent)
+        geom = (noted[0], noted[1], noted[2], None) if noted is not None else None
     if geom is None:
         return
     lat, lon, radius, polygon = geom
