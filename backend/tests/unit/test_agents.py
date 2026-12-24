@@ -329,6 +329,7 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
         | {
             "news",
             "science_search",
+            "image_search",
             "current_time",
             "portal_search",
         }
@@ -376,7 +377,8 @@ def test_reviewer_persona_is_research_plus_the_picture_reads() -> None:
     never reads the knowledge base, never holds the location, and cannot spawn."""
     reviewer = AGENTS["reviewer"]
     assert reviewer.tools == REVIEW_TOOLS == RESEARCH_TOOLS | {"view_images", "analyze_image"}
-    assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image"})
+    # image_search is a helper's search (it returns addresses), not a making tool.
+    assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image", "image_search"})
     assert reviewer.reads_knowledge_base is False
     assert "current_location" not in REVIEW_TOOLS
     assert SPAWN_TOOL not in REVIEW_TOOLS
@@ -872,22 +874,25 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         # v125: a child can be handed a `plan` it works with `work_step`.
         # v126: helpers of an earlier turn, a Stop's cut-off ones too, restart by `reopen`.
+        # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         "jerv": (
-            "agent-jerv-v126",
-            "15d33a46fd15b51772f7f6f882597de536eb52c2997ca0f2c1641cf759d02779",
+            "agent-jerv-v127",
+            "7bf70c11e7fae250d3414974c0fed01c7eb5a94a54891b2f3b80e1cb58839f7b",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
+        # v24: image_search, for a brief that asks for pictures.
         "research": (
-            "agent-research-v23",
-            "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
+            "agent-research-v24",
+            "de780178291750662bb4faa448db0f5ebdb814e6613fd2dfe53275faa3a465cf",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
+        # v2: image_search, as a helper has it.
         "reviewer": (
-            "agent-reviewer-v1",
-            "13ecfd6cdb78b9c44c2112d85c7cc846176109432364dde394ad44744b93992f",
+            "agent-reviewer-v2",
+            "a680de7241e0956332e19f66150e0cf198391d62a85603ed86ae297d875ae971",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the

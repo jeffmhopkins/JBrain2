@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 18
+version: 19
 permission: web
 cost_class: expensive
 params:
@@ -9,8 +9,8 @@ params:
     tasks:
       type: array
       description: >-
-        The helpers and builders to start, one per independent part, each given its own
-        brief and each returning a summary.
+        The helpers, builders and reviewers to start, one per independent part, each given
+        its own brief and each returning a summary.
       items:
         type: object
         properties:
@@ -18,12 +18,14 @@ params:
             type: string
             enum: [helper, builder, reviewer]
             description: >-
-              Optional, helper by default. helper = find things out on the web and return a
-              cited summary. builder = make one big, separable thing (a page or figure, a
+              Name it on every task (left out, it is a helper). helper = find things out
+              on the web and return a cited summary; it cannot look at pictures or check
+              work. builder = make one big, separable thing (a page or figure, a
               document, a long table, a script's output) on the desk and hand back its files.
-              reviewer = check one piece of work you hand it (a canvas render or picture by
-              `handover`, a desk file by name) and report what is wrong and where, changing
-              nothing.
+              reviewer = check one piece of work (a canvas render or picture by `handover`,
+              a desk file such as a page's source by name in the brief, or both) and report
+              what is wrong and where, changing nothing. Every check of the crew's own
+              work (a render, a desk file) is a reviewer, never a helper.
           persona:
             type: string
             enum: [research, builder, reviewer]
@@ -96,9 +98,11 @@ params:
   required: [tasks]
 examples:
   - tasks:
-      - {brief: "Summarize recent reporting on company X's Q2 earnings.", label: "earnings"}
-      - {brief: "Find analyst reactions to company X's Q2 guidance.", label: "guidance"}
-      - {brief: "Find how company X's two closest competitors did in the same quarter.", label: "competitors"}
+      - {role: "helper", brief: "Summarize recent reporting on company X's Q2 earnings.", label: "earnings"}
+      - {role: "helper", brief: "Find analyst reactions to company X's Q2 guidance.", label: "guidance"}
+      - {role: "helper", brief: "Find how company X's two closest competitors did in the same quarter.", label: "competitors"}
+  - tasks:
+      - {role: "reviewer", brief: "Read the video page at desk/video.html and check it against these requirements: captions never cover the stage, no text overflows its box, each scene's timing matches its narration line. Report each problem with the line it is on and the fix.", label: "Page review"}
   - tasks:
       - {role: "builder", brief: "Build a comparison page from desk/specs.csv: one row a bike, sorted by hill score, with the owner's photo of their current bike at the top. Save it as desk/ebikes.html, then render it with canvas.", label: "Page", handover: ["att:0f0e0d0c-0b0a-4909-8807-060504030201"]}
 ---
@@ -123,10 +127,11 @@ built from what helpers found, a table of many rows, a figure set. Its brief say
 make, the format and file name, which desk files to use, and when it is done; it hands back
 its files on the desk. A child reads a picture by id only if the crew made it or you hand it
 over in the task's `handover`. To have something checked (proofread a render, compare a
-picture with its brief), start a reviewer (`role: reviewer`) and hand it the picture: it
-reports findings and changes nothing. A builder is for making. Never start one for a single figure, a document you could write in a
-step, or a lookup. At most two builders run at once and four a turn, and only when helpers
-run beside you.
+picture with its brief, check a page's source on the desk), start a reviewer (`role:
+reviewer`): hand it the picture, name the desk file, or both. It reports findings and changes
+nothing. A task with no role is a helper, which cannot do a check. A builder is for making.
+Never start one for a single figure, a document you could write in a step, or a lookup. At
+most two builders run at once and four a turn, and only when helpers run beside you.
 
 For a single straightforward lookup, just use `web_search`/`web_fetch` yourself: spawning
 has real cost. Keep fans small and focused; over-large or malformed fans are refused with an

@@ -1936,10 +1936,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v16: a builder takes made videos and narration too; text goes by the desk.
         # v17: `plan`, a step list a child works with work_step, no approval.
         # v18: `reopen` reaches an earlier turn's helpers, ones a Stop cut off too.
+        # v19: name a role on every task; a review is a reviewer, desk file alone or not.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            18,
-            "2bfa91a16b2f5e711a7e0685cfa3c35a31ab2bfe90892f49afeccd32944c98f1",
+            19,
+            "d202acfceee075e476db46a0a10726dcbeaa52db97b63f33d2ef76b185b68174",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

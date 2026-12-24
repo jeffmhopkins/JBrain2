@@ -326,7 +326,10 @@ approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided go
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
 it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). A child's loop knows whether its own model sees pictures, and the parent⊆child
+reads the desk). A task with no `role` is a helper, so one
+whose label or brief opening asks to review or check a desk file is refused until it names
+`reviewer`, or `helper` for web research: jerv once checked a desk page with a web-only helper
+that could not look at it. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
 when jerv's turn holds only the other. jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
 `img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
@@ -1130,8 +1133,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Flickr, Unsplash, Commons; Bing and DuckDuckGo images are off for the same reasons as their
   web engines) returns each picture's direct `image:` address and its `page:`, folded to one row
   per image and spread round-robin across sites before the limit, so one prolific index can't
-  fill the list; `exclude_sites` drops a host by page or file. Before it, jerv's only road to an
-  image file was a page that names its own files, in practice Commons alone, and on 2026-12-19 a
+  fill the list; `exclude_sites` drops a host by page or file. Research helpers and reviewers
+  hold it too (`RESEARCH_TOOLS`): on 2026-12-24 image helpers had only `web_fetch` and read
+  Commons pages one by one. They report the addresses; fetching or keeping a picture stays a
+  builder's. Before `image_search`, jerv's only road to an image file was a page that names its own files, in practice Commons alone, and on 2026-12-19 a
   sheepshead photo hunt went from one `upload.wikimedia.org` 429 to the next (owner: "it was
   only searching one website"). The other half of that fix is `agent/host_throttle.py`: the
   first 429 a host gives `fetch_image` or `save_file` in a turn puts it in
