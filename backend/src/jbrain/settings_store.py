@@ -51,9 +51,9 @@ APP_UPDATES_HELD_KEY = "app_updates_held"
 APPS_UPDATE_WANTED_KEY = "apps_update_wanted"
 # The owner-local date the box last updated itself, so a restart in its hour never asks twice.
 AUTO_UPDATE_SERVER_LAST_KEY = "auto_update_server_last"
-# The version each app last said it runs ({"phone": {"version", "at"}, "watch": …}), sent with its
-# update check, for Ops → Updates to show beside the box's build.
-APP_VERSIONS_SEEN_KEY = "app_versions_seen"
+# The version each app last said it runs ({"version", "at"}), sent with its update check, for
+# Ops → Updates to show beside the box's build. One key an app, so two checks never race one write.
+APP_VERSION_SEEN_KEYS = {"phone": "app_version_seen_phone", "watch": "app_version_seen_watch"}
 
 ImageAnalysisMode = Literal["full", "ocr"]
 IMAGE_ANALYSIS_MODES: tuple[ImageAnalysisMode, ...] = ("full", "ocr")

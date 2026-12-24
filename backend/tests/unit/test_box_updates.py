@@ -48,10 +48,14 @@ class _Supervisor:
     def __init__(self, status: int = 202, detail: str = "update already running") -> None:
         self.status = status
         self.detail = detail
+        # What the updater's own status says: a 409 is an update under way only while it runs.
+        self.state = "running"
         self.calls: list[str] = []
 
     def client(self) -> httpx.AsyncClient:
         def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/update/status":
+                return httpx.Response(200, json={"state": self.state})
             self.calls.append(f"{request.method} {request.url.path}")
             body = {"detail": self.detail} if self.status == 409 else {"updater": "u"}
             return httpx.Response(self.status, json=body)
@@ -168,6 +172,18 @@ def test_a_nightly_update_refused_for_now_is_tried_again_in_the_hour() -> None:
     sup.status, sup.detail = 409, "update already running"
     assert _tick(store, sup, 4, five_am_ny + timedelta(minutes=20)) is False
     assert store.values[AUTO_UPDATE_SERVER_LAST_KEY] == "2026-12-24"
+    # The same words for another one-shot (a rebuild, an export): not an update, so tried again.
+    store.values[AUTO_UPDATE_SERVER_LAST_KEY] = None
+    sup.state = "exited"
+    assert _tick(store, sup, 4, five_am_ny + timedelta(minutes=30)) is False
+    assert store.values[AUTO_UPDATE_SERVER_LAST_KEY] is None
+
+
+def test_a_refusal_reads_whatever_its_body_is() -> None:
+    assert box_updates.refusal(httpx.Response(409, json={"detail": "busy now"})) == "busy now"
+    assert box_updates.refusal(httpx.Response(409, text="<html>")) == "the box is busy"
+    assert box_updates.refusal(httpx.Response(409, json=["x"])) == "the box is busy"
+    assert box_updates.refusal(httpx.Response(409, json={"detail": ""})) == "the box is busy"
 
 
 def test_each_app_s_version_is_kept_when_it_changes() -> None:
@@ -255,6 +271,9 @@ def test_a_refused_update_now_says_why_and_wants_no_app(
     sup.status, sup.detail = 409, "a disk cleanup is running; try again shortly"
     got = c.post("/api/ops/updates/now")
     assert (got.status_code, got.json()["detail"]) == (409, sup.detail)
+    # Another one-shot says the update words but the updater isn't running: refused, not joined.
+    sup.detail, sup.state = "update already running", "exited"
+    assert c.post("/api/ops/updates/now").status_code == 409
     sup.status = 500
     assert c.post("/api/ops/updates/now").status_code == 502
     assert c.get("/api/ops/updates").json()["wanted"] is False

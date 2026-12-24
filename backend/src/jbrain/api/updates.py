@@ -106,15 +106,16 @@ class NowOut(BaseModel):
 @router.post("/now", status_code=202)
 async def update_now(request: Request, settings: SettingsDep, principal: PrincipalDep) -> NowOut:
     """The one Update: the box's own update, and the apps wanted for a day so each installs the
-    newest build it finds, switch or not. The apps are wanted first: the box restarts mid-update."""
+    newest build it finds, switch or not. One already running is joined; any other refusal (an
+    engine switch, a disk cleanup, another one-shot) is passed on with the supervisor's reason."""
     refuse_while_switching(request, "update")
     supervisor = cast(httpx.AsyncClient, request.app.state.supervisor_client)
-    resp = await supervisor.post(
-        "/update", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
-    )
-    if resp.status_code == 409 and not box_updates.already_running(resp):
-        detail = cast(dict[str, object], resp.json()).get("detail", "the box is busy")
-        raise HTTPException(status_code=409, detail=str(detail))
+    headers = {"Authorization": f"Bearer {settings.supervisor_token}"}
+    resp = await supervisor.post("/update", headers=headers)
+    if resp.status_code == 409 and not await box_updates.already_updating(
+        supervisor, resp, headers
+    ):
+        raise HTTPException(status_code=409, detail=box_updates.refusal(resp))
     if resp.status_code not in (202, 409):
         raise HTTPException(status_code=502, detail=f"supervisor: {resp.text[:300]}")
     # Only once the box's update is under way: a refused one must not push a held app's build.

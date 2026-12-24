@@ -22,7 +22,7 @@ import structlog
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import (
     APP_UPDATES_HELD_KEY,
-    APP_VERSIONS_SEEN_KEY,
+    APP_VERSION_SEEN_KEYS,
     APPS_UPDATE_WANTED_KEY,
     AUTO_UPDATE_PHONE_KEY,
     AUTO_UPDATE_SERVER_KEY,
@@ -98,20 +98,15 @@ async def want_apps(store: SqlSettingsStore, ctx: SessionContext, now: datetime)
 
 async def saw_version(store: SqlSettingsStore, target: str, version: int, now: datetime) -> None:
     """An app's update check said what it runs: kept for the card, written only when it changes."""
-    seen = await store.get(_SYSTEM, APP_VERSIONS_SEEN_KEY, None)
-    seen = cast(dict[str, Any], seen) if isinstance(seen, dict) else {}
-    last = seen.get(target)
-    if isinstance(last, dict) and cast(dict[str, Any], last).get("version") == version:
+    if await seen_version(store, target) == version:
         return
-    seen[target] = {"version": version, "at": now.isoformat()}
-    await store.upsert(_SYSTEM, APP_VERSIONS_SEEN_KEY, seen)
+    await store.upsert(
+        _SYSTEM, APP_VERSION_SEEN_KEYS[target], {"version": version, "at": now.isoformat()}
+    )
 
 
 async def seen_version(store: SqlSettingsStore, target: str) -> int | None:
-    seen = await store.get(_SYSTEM, APP_VERSIONS_SEEN_KEY, None)
-    if not isinstance(seen, dict):
-        return None
-    last = cast(dict[str, Any], seen).get(target)
+    last = await store.get(_SYSTEM, APP_VERSION_SEEN_KEYS[target], None)
     if not isinstance(last, dict):
         return None
     version = cast(dict[str, Any], last).get("version")
@@ -192,21 +187,37 @@ async def server_tick(
     today: date = local.date()
     # Before the ask: an update restarts this process, which must not ask again on waking.
     await store.upsert(_SYSTEM, AUTO_UPDATE_SERVER_LAST_KEY, today.isoformat())
-    resp = await supervisor.post("/update", headers={"Authorization": f"Bearer {token}"})
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = await supervisor.post("/update", headers=headers)
     log.info("box_updates.server_auto", status=resp.status_code, behind=behind_by)
-    if resp.status_code == 409 and not already_running(resp):
+    if resp.status_code == 409 and not await already_updating(supervisor, resp, headers):
         # Refused for now (an engine switch, a disk cleanup): the hour's next tick tries again.
         await store.upsert(_SYSTEM, AUTO_UPDATE_SERVER_LAST_KEY, None)
     return resp.status_code == 202
 
 
-def already_running(resp: httpx.Response) -> bool:
-    """The supervisor's 409 for an update under way, apart from its other refusals."""
+def refusal(resp: httpx.Response) -> str:
+    """The supervisor's reason for a 409, whatever shape its body has."""
     try:
         detail = cast(dict[str, Any], resp.json()).get("detail")
     except (ValueError, AttributeError):
+        return "the box is busy"
+    return detail if isinstance(detail, str) and detail else "the box is busy"
+
+
+async def already_updating(
+    supervisor: httpx.AsyncClient, resp: httpx.Response, headers: dict[str, str]
+) -> bool:
+    """Whether a 409 means the box's update is under way. The supervisor says "update already
+    running" for any of its one-shots (a rebuild, an export, a model download), so the updater's
+    own status settles it."""
+    if refusal(resp) != "update already running":
         return False
-    return detail == "update already running"
+    try:
+        status = await supervisor.get("/update/status", params={"tail": 1}, headers=headers)
+        return status.status_code == 200 and status.json().get("state") == "running"
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
 
 
 async def run_loop(

@@ -367,8 +367,8 @@ function targetLines(
   if (id === "server") {
     const s = u.server;
     const known = s.describe !== "unknown" ? s.describe : s.sha.slice(0, 7);
-    const versions =
-      known === "unknown" ? "Version not known" : `Running ${known} · built ${builtLabel(s.built)}`;
+    const built = Number.isNaN(Date.parse(s.built)) ? "" : ` · built ${builtLabel(s.built)}`;
+    const versions = known === "unknown" ? "Version not known" : `Running ${known}${built}`;
     if (running) return { text: "Updating…", tone: "new", versions };
     if (s.behind === null) return { text: "Pulls the latest main", tone: "", versions };
     if (s.behind === 0) return { text: "Up to date", tone: "ok", versions };
