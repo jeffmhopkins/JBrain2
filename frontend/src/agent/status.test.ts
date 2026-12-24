@@ -200,7 +200,7 @@ describe("agentStatus", () => {
     });
   });
 
-  it("confirms a clean finish with the tool count", () => {
+  it("shows nothing for a clean finish, tools or not", () => {
     const m = asst({
       streaming: false,
       stopReason: "end_turn",
@@ -210,16 +210,12 @@ describe("agentStatus", () => {
         { id: "c2", name: "read_note", ok: true },
       ],
     });
-    expect(agentStatus([USER, m])).toEqual({
-      kind: "done",
-      label: "Answered · 2 tools used",
-      turnKey: "#1",
-    });
+    expect(agentStatus([USER, m])).toBeNull();
   });
 
-  it("says just 'Answered' when no tools were used", () => {
+  it("shows nothing for a clean finish without tools either", () => {
     const m = asst({ streaming: false, stopReason: "end_turn", text: "hi" });
-    expect(agentStatus([USER, m])).toEqual({ kind: "done", label: "Answered", turnKey: "#1" });
+    expect(agentStatus([USER, m])).toBeNull();
   });
 
   it("surfaces guardrail/error stops", () => {

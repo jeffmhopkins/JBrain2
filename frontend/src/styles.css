@@ -1014,6 +1014,12 @@ button.chip-ask {
   border: none;
   border-radius: 0;
   transition: background-color 150ms ease-out;
+  /* A tab is pressed, never read: a long press on Research or Brain (it opens the chat's
+     settings) selected the label, and the selection's handles sat over the settings that
+     opened (owner, 2026-12-24). The callout is the iOS menu the same hold raises. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .seg + .seg {
@@ -1406,33 +1412,6 @@ button.chip-ask {
   color: var(--steel-text);
   font: inherit;
   font-weight: 500;
-}
-
-/* The trailing quiet of a spoken send or clear, draining: speak or tap Cancel before it
-   empties and nothing happens. */
-.dictate-countdown {
-  display: block;
-  height: 3px;
-  margin: 0 2px;
-  border-radius: 2px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.dictate-countdown i {
-  display: block;
-  height: 100%;
-  background: var(--steel);
-  animation: dictate-drain linear forwards;
-}
-
-@keyframes dictate-drain {
-  from {
-    width: 100%;
-  }
-  to {
-    width: 0;
-  }
 }
 
 .dictate-pill {
@@ -12268,6 +12247,12 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* Opened under the Thought / Worked strip, the trace's 2px top margin left the chip nearly
+   touching its panel against 6px between the strip's rule and the chip, so the row read as
+   sunk toward what it opened (owner, 2026-12-24). The same 6px on both sides of the row. */
+.fb-shell .fb-act-view > .fb-thinking-trace {
+  margin-top: calc(6px * var(--font-scale));
+}
 /* A helper's own chat as its talk with jerv (owner's pick A, docs/mocks/helper-chat/):
    jerv's brief and words sit right like the person's own, the helper's left. */
 .fb-shell .fb-hs {
@@ -12400,7 +12385,8 @@ button.small {
   display: flex;
   flex-direction: column;
   gap: calc(2px * var(--font-scale));
-  padding-top: calc(4px * var(--font-scale));
+  /* The trace's 6px, so swapping Thought for Worked doesn't shift the panel's first line. */
+  padding-top: calc(6px * var(--font-scale));
   /* Capped and scrolling like the thinking trace: a 15-call turn stays a pane, not a wall.
      Taller than the trace's 200px because an expanded step needs room to read. */
   max-height: calc(320px * var(--font-scale));
@@ -44135,4 +44121,388 @@ span.cm-link {
   color: var(--text-3);
   font-size: var(--fs-micro);
   line-height: 1.45;
+}
+
+/* ── The phone's power-button sheet (assist/AssistApp.tsx; mock
+   docs/mocks/phone-assistant/a-peek-sheet.html). The Android app shows this page
+   see-through over whatever was on screen, so the page itself draws the scrim. ── */
+.assist-root,
+.assist-root body {
+  background: transparent;
+}
+
+.assist {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.assist-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--scrim);
+  cursor: default;
+}
+
+.assist-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+  max-height: 92dvh;
+  padding: 0 14px 14px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  border-radius: var(--r-card) var(--r-card) 0 0;
+}
+
+.assist-tall {
+  min-height: 62dvh;
+}
+
+.assist-handle {
+  width: 36px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: var(--r-pill);
+  background: var(--text-3);
+}
+
+.assist-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.assist-sub {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assist-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.assist-ibtn,
+.assist-mic,
+.assist-send {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.assist-mic,
+.assist-send {
+  background: var(--steel);
+  color: var(--bg);
+}
+
+.assist-mic:disabled {
+  opacity: 0.5;
+}
+
+.assist-turns {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(14px * var(--font-scale));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.assist-you {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 82%;
+  padding: 8px 12px;
+  border-radius: var(--r-card) var(--r-card) 6px var(--r-card);
+  background: var(--surface-2);
+}
+
+.assist-you img {
+  width: 44px;
+  max-height: 96px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.assist-jerv {
+  line-height: 1.5;
+}
+
+.assist-wait,
+.assist-error {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+
+.assist-error {
+  color: var(--warn-text);
+  margin: 0;
+}
+
+.assist-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.assist-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.assist-btn:disabled {
+  color: var(--text-3);
+}
+
+.assist-pri {
+  border-color: var(--steel);
+  background: var(--steel);
+  color: var(--bg);
+}
+
+.assist-comp {
+  padding: 10px 6px 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-composer);
+}
+
+.assist-listen {
+  border-color: var(--steel);
+  box-shadow: 0 0 0 3px var(--steel-tint);
+}
+
+.assist-attach {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.assist-thumb {
+  position: relative;
+  width: 56px;
+  height: 112px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.assist-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.assist-pen {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--steel);
+  color: var(--bg);
+}
+
+/* 44px to hit, a 24px dot to see, overhanging the thumbnail's corner. */
+.assist-unshot {
+  position: absolute;
+  top: -18px;
+  left: 30px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.assist-unshot::before {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.assist-unshot svg {
+  position: relative;
+}
+
+.assist-chip {
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+}
+
+.assist-input {
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.assist-input::placeholder {
+  color: var(--text-3);
+}
+
+.assist-tools {
+  display: flex;
+  align-items: center;
+}
+
+/* ── Mark up (markup/MarkupSheet.tsx): a staged picture full screen, Circle / Crop / Draw. ── */
+.markup {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.markup-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(8px, env(safe-area-inset-top)) 8px 4px;
+}
+
+.markup-title {
+  font-weight: 500;
+}
+
+.markup-ibtn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.markup-ibtn:disabled {
+  color: var(--text-3);
+}
+
+.markup-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 8px 16px;
+}
+
+.markup-canvas {
+  position: absolute;
+  border-radius: 8px;
+  touch-action: none;
+}
+
+.markup-note {
+  color: var(--text-3);
+  text-align: center;
+}
+
+.markup-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px max(18px, env(safe-area-inset-bottom));
+}
+
+.markup-tools {
+  width: min(100%, 360px);
+}
+
+.markup-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.markup-done {
+  min-width: 160px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.markup-done:disabled {
+  opacity: 0.5;
+}
+
+/* The composer's Mark up chip: a 44px hit area round a chip-sized pill. */
+.chip-markup {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }

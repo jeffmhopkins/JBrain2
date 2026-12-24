@@ -1965,7 +1965,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   scrolls down, and the agent's status line floats just over the box on a frosted pill of
   its own, so it reads over a picture. The chat clears room for that pill only while it is
   up, easing open and shut so the last turn is pushed up and pulled back down with it (owner
-  2026-12-24: no empty band above the box once the line has faded). The scrollers pad themselves by the box's measured height
+  2026-12-24: no empty band above the box once the line has faded). A clean finish puts up no line at all
+  (owner 2026-12-24: the green "Answered · N tools used" is gone); only live work, a stop, an
+  error or a wait shows. The scrollers pad themselves by the box's measured height
   (`--dock-h`), so the last line always scrolls clear. The lateral panels still stop at
   the box's top. Coder and the RPG keep their in-flow box.
 - **The top bar floats the same way** (owner 2026-12-23: "the same transparency to the very
@@ -2118,34 +2120,68 @@ local append with an amber "pending sync" chip until the outbox clears.
 ## Hold-to-dictate (owner 2026-12-19 — binding mock: `docs/mocks/hold-to-dictate/mock.html`)
 
 The one omnibox can be spoken into. *"If I hold down the send button, listen and transcribe
-turns on … 3s blank audio, 'send', 3s blank audio submitted my turn."*
+turns on."* The mock predates the 2026-12-24 change below: where its spoken commands, command
+hint and mic-in-the-send-slot disagree with this section, this section wins.
 
 - **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
   steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go. Send therefore stays live on an empty box wherever the browser can record
+  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
+  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold starts dictating the next turn.
+  a tap still stops, a hold turns dictating on or off.
 - **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box), and the
-  commands in `--text-3` micro. The send slot becomes a filled steel mic: a tap ends listening
-  and keeps the text. With a turn streaming too, Stop sits to its left.
+  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
+  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
+  in the original spot"*), so a tap still sends and listening carries on (the send waits for
+  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
+  appears just to its left (to the left of Stop while a turn streams) as listening's switch.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
   caret strictly inside a word is replaced (tap into a misheard word and say it again), a
   caret between words inserts with a space either side, and the caret moves after the phrase.
   Typing works throughout.
-- **Commands are a word alone between silences.** *send*, *pause*, *clear* and *stop* count
-  only as a whole phrase after ~3 s of quiet; *Send me a picture of a giraffe* is text.
-  *send* and *clear* then wait out ~3 s more, shown as a steel bar draining under the strip
-  (*Heard "send", sending…* · Cancel); speaking again or Cancel calls it off. *pause* turns the
-  box and mic amber (*Paused · not writing anything down*, *say "resume"*, Stop), and only
-  *resume* or *stop* is heard until then (a phrase over 2 s is not even sent). *stop* ends
-  listening at once. *clear* leaves a *Cleared · Undo* pill for 10 s.
-- **A spoken send mid-turn queues.** A steel pill *Queued · sends when jerv finishes* with
-  *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words dim to `--text-3`.
-- Listening turns itself off after two minutes with nothing said, and when the composer
-  unmounts.
+- **No spoken commands** (owner, 2026-12-24: *"delete the automatic commands … just
+  transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
+  are written down like any other word.
+- **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
+  included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
+  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
+  going when resume is tapped. Another tap resumes.
+- **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
+  finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
+  dim to `--text-3`.
+- Listening turns itself off after two minutes with nothing said (or two minutes paused), and
+  when the composer unmounts.
+
+## The phone's assistant sheet and Mark up (owner's pick A, 2026-12-24 — binding mock: `docs/mocks/phone-assistant/a-peek-sheet.html`; rivals B "circle first" and C "straight to chat" retained in `docs/mocks/phone-assistant/README.md`; plan `docs/plans/PHONE_ASSISTANT_PLAN.md`)
+
+*"I'm assuming this will be an overlay of a screenshot … once the conversation has started maybe
+it goes to a normal assistant conversation."* A hold of the phone's power button opens a sheet over
+whatever is on screen, not the app.
+
+- **The sheet** (`/assist`, `assist/AssistApp.tsx`). The app underneath stays visible behind a
+  `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
+  hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
+  has one) with an expand button to *Open in JBrain* once a chat exists.
+- **The composer starts full.** The snapshot sits in it as a 56 × 112 thumbnail with a steel pen
+  badge (a tap opens Mark up), a ✕ that overhangs its corner (44px to hit, a 24px dot to see) to
+  send no picture, and a *Your screen* chip in steel tint. The mic is already on: the composer
+  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and a tap on Send waits for the last phrase. The
+  placeholder says what the sheet will do: *Ask about this screen…*, *Ask jerv…* with no
+  picture, *Ask a follow-up…* after.
+- **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
+  bubble (with the picture, small, cropped to its top), jerv's words as Markdown, *Thinking…*
+  until the first word. Tool cards are left to the full chat. Under the answer, *Keep talking*
+  (the mic again) and *Open in JBrain* (steel, the primary). A failure says *Couldn't reach jerv.
+  Try again.* in `--warn-text` and puts the words back; a cut-off answer points to the chat.
+- **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
+  top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
+  first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
+  clean steel ring a little outside it; Crop dims what is outside the box and edges it white;
+  Draw is freehand steel. Done with nothing marked hands back the picture untouched.
+- **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
+  area; Done swaps the marked copy in for it.
 
 ## Navigation: the card launcher (no bottom nav)
 

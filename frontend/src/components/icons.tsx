@@ -1054,3 +1054,15 @@ export const HomeIcon = (p: IconProps) => (
     <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H4a1 1 0 0 1-1-1z" />
   </Icon>
 );
+
+export const CircleDashedIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8" strokeDasharray="3 3" />
+  </Icon>
+);
+
+export const CropIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" />
+  </Icon>
+);
