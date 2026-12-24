@@ -1,6 +1,6 @@
 # Face ID: the GrowBot knows whose face it sees
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** F1✅ F2◻️ F3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** F1✅ F1b✅ F2◻️ F3◻️
 
 Jeff (2026-12-24), after trying the Voices tab: *"let's add a profile picture for each of those
 people. Make it so that the robot can also request that profile picture if it wants so it can
@@ -25,26 +25,31 @@ frame. On LFW (60 people with six or more photos, one photo each to teach, five 
 one of the 300 test faces named its person, a person's own faces scored 0.66 on average (0.49 at
 the fifth percentile), and 99% of the scores against someone else stayed under 0.29 (the
 highest, 0.45). At OpenCV's own 0.363 bar, none of a person's faces fell under it and 0.07% of
-strangers cleared it. LFW is adults' press photos: children, siblings and the robot's phone
+strangers cleared it. Taught from three photos instead of one (people with eight or more, the
+same 300 tests), a person's own faces rose to 0.74 on average and 0.60 at the fifth percentile,
+which is why a person keeps up to five (F1b). LFW is adults' press photos: children, siblings and the robot's phone
 across a room are F2's field checks.
 
 ## 2. How a turn learns whose face it sees (F1)
 
-1. **The photo.** A person's sheet on the Voices tab has *Add a photo* (camera or library).
-   The PWA turns it upright and shrinks it to 512 px (`frontend/src/voicePhoto.ts`) and `PUT`s
-   the JPEG to `/api/growbot/voices/{id}/photo`. The api asks the sidecar's `/faces/prints` for
-   its faces, refuses a photo with none in words (422), and keeps the JPEG with its largest
-   face's print on the person's row (migration 0380: `photo`, `face_print`, `photo_at`, all or
-   none). `GET` serves it (`Cache-Control: private, no-store`), `DELETE` takes both away.
+1. **The photos.** A person's sheet on the Voices tab has a strip of up to five photos and
+   *Add photos* (camera or library, several at once). The PWA turns each upright and shrinks it
+   to 512 px (`frontend/src/voicePhoto.ts`) and `POST`s the JPEG to
+   `/api/growbot/voices/{id}/photos`, one at a time so a photo with no face stops only itself.
+   The api asks the sidecar's `/faces/prints` for its faces, refuses a photo with none in words
+   (422), a sixth (409, before the sidecar is woken) and a print the sidecar got wrong (502), and keeps the JPEG with its largest
+   face's print as a row of `app.growbot_voice_photos` (migration 0382, which moved 0380's one
+   photo a person across). `GET …/photo` serves the newest (the person's disc), `GET` and
+   `DELETE …/photos/{photo_id}` one by its id (`Cache-Control: private, no-store`).
 2. **The turn.** When a creature's turn carries a picture, the model lane
    (`api/growbot_llm.py` `_faces`, `jbrain.growbot.faces`) takes the newest one (the last
    picture of the last user message; a turn with none is left alone, so an old look is never
-   news), asks `/faces/prints`, and scores its three largest faces against every photo's
-   print. A face is named at 0.363 or more and 0.05 clear of the runner-up, the two sisters'
+   news), asks `/faces/prints`, and scores its three largest faces against each person's photos: the
+   mean of their prints, which steadies an odd angle in any one photo. A face is named at 0.363 or more and 0.05 clear of the runner-up, the two sisters'
    case. Between 0.25 and the floor it is a maybe.
 3. **The line.** One text part is added after that message's own parts: *"the faces in your
    newest look: Jeff's face, one you know; a face that may be Quorra's (their photo is the next
-   picture) (told apart by the face alone, so not certain)"*. A maybe's photo follows it as a
+   picture) (told apart by the face alone, so not certain)"*. A maybe's newest photo follows it as a
    picture, which is the robot "requesting the profile picture to compare": the box hands it
    over exactly when the face alone can't settle it, and the vision model, now told whom to
    compare, judges the two side by side. Nothing ahead of that message changes, so the cached
@@ -57,10 +62,24 @@ across a room are F2's field checks.
    talks) and debug replays skip it. The call log keeps what was found as `request.faces`
    (`{faces, named, maybe, strangers}`: names only, never a print or a picture).
 
-The photo names a person as closely as a voiceprint does: it rides 0379's owner-only row under
-RLS, every persona shares it, and no agent tool, RAG or wiki ingest reads it. A debug token
+A photo names a person as closely as a voiceprint does: its table is owner-only under RLS like
+0379's, it goes when its person does, every persona shares it, and no agent tool, RAG or wiki ingest reads it. A debug token
 scores any picture with `POST /api/debug/growbot/faces/identify` (each face's box, its name or
-maybe, and every photo's score), so matching can be checked with no terminal.
+maybe, and every person's score), so matching can be checked with no terminal.
+
+## 2b. Testing it live (F1b)
+
+*Test recognition* on the Voices tab has a camera (mock
+`docs/mocks/voice-id/d-test-face-and-voice.html`, the owner's pick **B**, *who's here*). Turned
+on, it shows the live preview, and a frame (640 px, `frontend/src/faceCam.ts`) goes to the
+owner route `POST /api/growbot/faces/identify` every half second on its own (the owner: *"half
+second is perfect"*), one in flight, so a slower box only spaces them out. Each face is boxed on
+the preview (green named, amber dashed a maybe, grey a stranger; the front camera mirrored, and
+its boxes with it). Under it, *who's here* lists every person marked *seen*, *heard*, *seen +
+heard*, *maybe seen* or *not here*, with their face and voice scores; a face holds for 1.5 s
+after its last frame and a voice for 4 s, and a face or voice it doesn't know gets a row of its
+own. With the camera off the sheet is the voice-only test as before. The camera goes off by
+itself after five minutes, as the mic does; nothing is kept.
 
 ## 3. Waves
 
@@ -68,6 +87,9 @@ maybe, and every photo's score), so matching can be checked with no terminal.
   `/faces/prints`; migration 0380; the photo routes and the debug identify; the lane's face
   line and the maybe's photo; the person sheet's *Add a photo* / *Change photo* / *Remove*
   (two taps), and each person's photo in their disc on the list.
+- **F1b ✅ — more photos and the live test.** Up to five photos a person, matched by their
+  mean (migration 0382's `growbot_voice_photos`), the person sheet's photo strip, the owner
+  `faces/identify` route, and Test recognition's camera with *who's here*.
 - **F2 ◻️ — the field checks.** The children's faces, the two sisters against each other, and
   the robot's phone at a few metres, scored with the debug identify; then tune the floor, the
   near band or the margin.

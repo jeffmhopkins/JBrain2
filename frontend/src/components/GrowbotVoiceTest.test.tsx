@@ -1,8 +1,17 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GrowbotVoiceHeard } from "../api/client";
+import type { GrowbotFaceSeen, GrowbotVoiceHeard } from "../api/client";
+import type { StartCamera } from "../faceCam";
 import type { HeardClip, ListenTick, StartListen } from "../voiceLine";
-import { GrowbotVoiceTest, LISTEN_MAX_MS, heardWords } from "./GrowbotVoiceTest";
+import {
+  FACE_HOLD_MS,
+  GrowbotVoiceTest,
+  LISTEN_MAX_MS,
+  type Seen,
+  VOICE_HOLD_MS,
+  heardWords,
+  whosHere,
+} from "./GrowbotVoiceTest";
 
 // Test recognition: the mic listens until stopped, each clip goes to the box one at a time, and
 // the sheet shows whose voice it is now, live, as people take turns.
@@ -181,5 +190,225 @@ describe("GrowbotVoiceTest", () => {
     render(<GrowbotVoiceTest listen={listen} onClose={() => undefined} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start listening" })));
     expect(screen.getByRole("alert").textContent).toContain("Microphone blocked");
+  });
+});
+
+// -- the camera (FACE_ID_PLAN F1b) ------------------------------------------------------------
+
+const jeff = {
+  id: "v-jeff",
+  name: "Jeff",
+  samples: 12,
+  seconds: 40,
+  created_at: "2026-12-01T00:00:00Z",
+  last_heard_at: null,
+};
+const quorra = { ...jeff, id: "v-quorra", name: "Quorra" };
+const tamsin = { ...jeff, id: "v-tamsin", name: "Tamsin" };
+
+function face(over: Partial<GrowbotFaceSeen> = {}): GrowbotFaceSeen {
+  return {
+    box: [100, 50, 300, 250],
+    name: "Jeff",
+    maybe: null,
+    scores: [
+      { name: "Jeff", score: 0.68 },
+      { name: "Quorra", score: 0.12 },
+    ],
+    ...over,
+  };
+}
+
+describe("whosHere", () => {
+  const at = 10_000;
+  it("marks each person seen, heard, both, a maybe, or away, those here first", () => {
+    const seen: Seen = {
+      faces: [
+        face(),
+        face({ name: null, maybe: "Quorra", scores: [{ name: "Quorra", score: 0.31 }] }),
+        face({ name: null, scores: [] }),
+      ],
+      width: 640,
+      height: 480,
+      at,
+    };
+    const voice = { ...heard(), at, n: 1 };
+    const got = whosHere([tamsin, quorra, jeff], seen, voice, at + 1000);
+    expect(got.people.map((r) => [r.name, r.status])).toEqual([
+      ["Jeff", "seen + heard"],
+      ["Quorra", "maybe seen"],
+      ["Tamsin", "not here"],
+    ]);
+    expect(got.people[0]?.face).toEqual({ maybe: false, score: 0.68 });
+    expect(got.people[0]?.heard).toBe(0.72);
+    expect(got.stranger).toEqual({ faces: 1, voice: null });
+  });
+
+  it("lets a face fade sooner than a voice, and names a voice it doesn't know", () => {
+    const seen: Seen = { faces: [face()], width: 640, height: 480, at };
+    const stranger = { ...heard({ name: null, guess: "a child" }), at, n: 1 };
+    const later = whosHere([jeff], seen, stranger, at + FACE_HOLD_MS + 1);
+    expect(later.people[0]?.status).toBe("not here");
+    expect(later.stranger).toEqual({ faces: 0, voice: "a child" });
+    expect(whosHere([jeff], seen, stranger, at + VOICE_HOLD_MS + 1).stranger).toBeNull();
+    const voice = { ...heard(), at, n: 1 };
+    expect(whosHere([jeff], null, voice, at + 100).people[0]?.status).toBe("heard");
+  });
+});
+
+/** A camera the test drives: every grab is a 640 x 480 frame; `lost` ends it. */
+function fakeCamera() {
+  const c = { grabs: 0, stopped: 0, facing: [] as string[], lost: null as (() => void) | null };
+  const camera: StartCamera = async (facing, onLost) => {
+    c.facing.push(facing);
+    c.lost = onLost;
+    return {
+      stream: null,
+      grab: async () => {
+        c.grabs++;
+        return { jpeg: new Blob(["jpeg"], { type: "image/jpeg" }), width: 640, height: 480 };
+      },
+      stop: () => void c.stopped++,
+    };
+  };
+  return { c, camera };
+}
+
+function serveFaces(answer: () => [number, unknown]) {
+  let posts = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input)).toBe("/api/growbot/faces/identify");
+    expect(init?.method).toBe("POST");
+    posts++;
+    const [status, body] = answer();
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  return { posts: () => posts };
+}
+
+describe("the camera", () => {
+  it("sends frames on its own, boxes each face and lists who's here", async () => {
+    const box = serveFaces(() => [
+      200,
+      { faces: [face(), face({ box: [400, 60, 500, 160], name: null, maybe: "Quorra" })] },
+    ]);
+    const { c, camera } = fakeCamera();
+    const { unmount } = render(
+      <GrowbotVoiceTest
+        camera={camera}
+        voices={[jeff, quorra, tamsin]}
+        frameGapMs={20}
+        onClose={() => undefined}
+      />,
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    // No tap per picture: frame after frame goes by itself.
+    await waitFor(() => expect(box.posts()).toBeGreaterThanOrEqual(3));
+    const list = screen.getByRole("list", { name: "Who's here" });
+    expect(list).toHaveTextContent("Jeff");
+    expect(list).toHaveTextContent("seen");
+    expect(list).toHaveTextContent("face 0.68");
+    expect(list).toHaveTextContent("maybe seen");
+    expect(list).toHaveTextContent("not here");
+    const tags = [...document.querySelectorAll(".gb-vo-fbox")].map((b) => [
+      b.className,
+      b.textContent,
+    ]);
+    expect(tags).toEqual([
+      ["gb-vo-fbox known", "Jeff"],
+      ["gb-vo-fbox maybe", "Quorra?"],
+    ]);
+    // The box is its corners; the front camera is a mirror, so its boxes are too: a face from
+    // 100 to 300 px is drawn from 340.
+    const first = document.querySelector<HTMLElement>(".gb-vo-fbox");
+    expect(first?.style.left).toBe(`${(100 * 340) / 640}%`);
+    expect(first?.style.width).toBe(`${(100 * 200) / 640}%`);
+    expect(first?.style.height).toBe(`${(100 * 200) / 480}%`);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Use the back camera" })),
+    );
+    expect(c.facing).toEqual(["user", "environment"]);
+    expect(c.stopped).toBe(1);
+    unmount();
+    expect(c.stopped).toBe(2);
+    const sent = box.posts();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(box.posts()).toBe(sent);
+  });
+
+  it("lets a failed frame pass, and stops after a few in a row", async () => {
+    let n = 0;
+    const box = serveFaces(() =>
+      n++ === 0
+        ? [503, { detail: "The box can't read faces right now." }]
+        : [200, { faces: [face()] }],
+    );
+    const { camera } = fakeCamera();
+    const { unmount } = render(
+      <GrowbotVoiceTest
+        camera={camera}
+        voices={[jeff]}
+        frameGapMs={10}
+        onClose={() => undefined}
+      />,
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    await waitFor(() => expect(box.posts()).toBeGreaterThanOrEqual(3));
+    expect(screen.getByRole("list", { name: "Who's here" })).toHaveTextContent("seen");
+    unmount();
+    serveFaces(() => [503, { detail: "The box can't read faces right now." }]);
+    render(<GrowbotVoiceTest camera={camera} frameGapMs={10} onClose={() => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't read faces right now");
+    expect(screen.getByRole("button", { name: "Turn on the camera" })).toBeTruthy();
+  });
+
+  it("turns off with the box's words on an older box, and when the camera is lost", async () => {
+    serveFaces(() => [404, { detail: "Not Found" }]);
+    const { c, camera } = fakeCamera();
+    render(<GrowbotVoiceTest camera={camera} voices={[jeff]} onClose={() => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't test faces yet");
+    expect(screen.getByRole("button", { name: "Turn on the camera" })).toBeTruthy();
+    expect(c.stopped).toBe(1);
+    serveFaces(() => [200, { faces: [] }]);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    await act(async () => c.lost?.());
+    expect(screen.getByRole("alert")).toHaveTextContent("The camera stopped");
+  });
+
+  it("says so when the camera is blocked, and goes off by itself in time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveFaces(() => [200, { faces: [] }]);
+    const blocked: StartCamera = async () => {
+      throw new Error("NotAllowedError");
+    };
+    const { unmount } = render(<GrowbotVoiceTest camera={blocked} onClose={() => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Camera blocked");
+    unmount();
+    const { c, camera } = fakeCamera();
+    render(<GrowbotVoiceTest camera={camera} onClose={() => undefined} />);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Turn on the camera" })),
+    );
+    await act(async () => vi.advanceTimersByTime(LISTEN_MAX_MS + 10));
+    expect(c.stopped).toBe(1);
+    expect(screen.getByRole("button", { name: "Turn on the camera" })).toBeTruthy();
   });
 });

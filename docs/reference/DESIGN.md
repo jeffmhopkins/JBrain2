@@ -5077,10 +5077,13 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   Voiceprints name people, so they stay on the box and every persona shares them.* The foot is
   *Test recognition* (secondary) and *Add a person* (primary).
   - *A person's sheet* (tapping the row; plan `docs/plans/FACE_ID_PLAN.md` for the photo):
-    first their face, a 72 px disc with *Their face · Every persona knows this face when it sees
-    it.* and *Change photo* / *Remove* (rose, armed: *Tap again to remove*), or *No photo yet ·
-    A photo of their face, close up, lets every persona know them on sight.* and *Add a photo*
-    (the camera or the library; *Saving…* while it goes up). A photo the box finds no face in
+    first their face: *Their face · 3 of 5 photos* (or *No photo yet*) with a line (*Photos of
+    their face, close up, let every persona know them on sight. Three or more, from a few
+    angles, work best.*; with one or two, *A few more, from other angles, make it surer.*), then
+    a strip of 64 px photos, newest first, each with a small *×* that arms to a rose *Remove?*
+    (a second tap takes it), and a dashed *+ Add photos* tile while there is room (the camera or
+    the library, several at once; *Saving…* while they go up). Five is the most; picking more
+    keeps the first that fit and says so. A photo the box finds no face in
     shows its words in rose. Then the pips and count, *Known since*, *Last heard* and
     *Learned from N s of speech*, an amber note under 10 samples (*4 samples is a start, so
     Quorra may be mixed up with someone. Three more lines help.*), then *Record three more
@@ -5106,6 +5109,18 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     the named voice's bar green. Then the record sheet's mic and meter (*Listening — talk, or
     take turns talking*, *Hearing someone…*) and *Just before*: the last five answers with how
     long ago. It listens until *Stop*, closing, or five minutes.
+    - *The camera* (owner, 2026-12-24, binding mock `docs/mocks/voice-id/d-test-face-and-voice.html`
+      B, *who's here*; plan `docs/plans/FACE_ID_PLAN.md` §2b): *Turn on the camera* (a full-width
+      toggle, steel when on: *Camera on — tap to turn off*) opens the live preview, the front
+      camera mirrored, with a round *⟲* to turn to the back camera. A frame goes to the box every
+      half second by itself; each face gets a box, green with its name (known), amber dashed with
+      *Quorra?* (a maybe), or grey *?* (a stranger). Under it *who's here*: every person with
+      their disc, *face 0.68* / *face maybe 0.31* / *face —* and *voice 0.71* / *voice —* chips,
+      and *seen + heard*, *seen*, *heard*, *maybe seen* (amber) or *not here* (dimmed), those here
+      first; a face holds 1.5 s, a voice 4 s, and *Someone it doesn't know* gets its own row
+      (*1 face*, *voice · maybe a man*). With the camera on, this list stands in for the voice
+      card, bars and *Just before*. It goes off by itself after five minutes; *Camera blocked —
+      allow it in the browser to test faces.* when it can't open.
 - **Violet is the body** everywhere (the ring, the wearing choice, the tag, the hand-over
   banner), so it never reads as the steel primary. Color is never the only signal.
 - **Every move says what happened.** A launch or rider change that moves anything shows a

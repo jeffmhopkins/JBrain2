@@ -1,9 +1,10 @@
-"""Migrations 0379 and 0380 against real Postgres: the family voices the GrowBot knows are
+"""Migrations 0379, 0380 and 0382 against real Postgres: the family voices the GrowBot knows are
 owner-only, are matched by their prints, keep at most their fill of prints, and go with their
-voice; a person's profile photo and its face print ride the same owner-only row.
+voice; a person's photos (up to five, each with its face print) are owner-only the same way.
 
-The mandatory RLS isolation test for `growbot_voices` and `growbot_voice_samples` (CLAUDE.md
-rule 3), then the store's rules (docs/plans/VOICE_ID_PLAN.md), then the routes end to end.
+The mandatory RLS isolation test for `growbot_voices`, `growbot_voice_samples` and
+`growbot_voice_photos` (CLAUDE.md rule 3), then the store's rules
+(docs/plans/VOICE_ID_PLAN.md, FACE_ID_PLAN.md), then the routes end to end.
 """
 
 from __future__ import annotations
@@ -24,7 +25,14 @@ from jbrain.api.deps import owner_only
 from jbrain.api.internal_auth import require_growbot
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, device_context, jshare_context, scoped_session
-from jbrain.growbot.voices import DIM, FACE_DIM, MAX_SAMPLES, SqlVoices, VoiceRefused
+from jbrain.growbot.voices import (
+    DIM,
+    FACE_DIM,
+    MAX_PHOTOS,
+    MAX_SAMPLES,
+    SqlVoices,
+    VoiceRefused,
+)
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
 
@@ -74,8 +82,13 @@ async def _taught(maker: async_sessionmaker) -> tuple[SqlVoices, str]:
 
 
 async def test_voices_and_their_prints_are_owner_only(maker: async_sessionmaker) -> None:
-    await _taught(maker)
-    for table, rows in (("growbot_voices", 1), ("growbot_voice_samples", 2)):
+    voices, vid = await _taught(maker)
+    assert await voices.add_photo(OWNER, vid, b"\xff\xd8jpeg", _face(0))
+    for table, rows in (
+        ("growbot_voices", 1),
+        ("growbot_voice_samples", 2),
+        ("growbot_voice_photos", 1),
+    ):
         async with scoped_session(maker, OWNER) as session:
             got = await session.execute(text(f"SELECT count(*) FROM app.{table}"))
             assert got.scalar_one() == rows
@@ -110,46 +123,84 @@ async def test_a_non_owner_can_neither_read_match_nor_change_a_voice(
             )
     (voice,) = await voices.list(OWNER)
     assert (voice.name, voice.samples, voice.last_heard_at) == ("Quorra", 2, None)
-    # The profile photo and its face print ride the same owner-only row.
-    face = [1.0] + [0.0] * (FACE_DIM - 1)
-    assert await voices.set_photo(ctx, vid, b"\xff\xd8jpeg", face) is None
+    # The photos table's own policy: unseen, unmatched, untouched by anyone but the owner.
+    added = await voices.add_photo(OWNER, vid, b"\xff\xd8jpeg", _face(0))
+    assert added is not None
+    (pid,) = added.photo_ids
+    assert await voices.add_photo(ctx, vid, b"\xff\xd8jpeg", _face(0)) is None
     assert await voices.photo(ctx, vid) is None
-    assert await voices.rank_faces(ctx, face) == []
-    assert await voices.clear_photo(ctx, vid) is None
+    assert await voices.photo(ctx, vid, pid) is None
+    assert await voices.rank_faces(ctx, _face(0)) == []
+    assert not await voices.faces_known(ctx)
+    assert await voices.delete_photo(ctx, vid, pid) is None
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.growbot_voice_photos (voice_id, photo, face_print)"
+                    " VALUES (CAST(:id AS uuid), :j, CAST(:p AS real[]))"
+                ),
+                {"id": vid, "j": b"x", "p": _face(0)},
+            )
+    assert await voices.photo(OWNER, vid, pid) == b"\xff\xd8jpeg"
 
 
-async def test_a_photo_is_kept_whole_matched_by_its_face_and_taken_away(
+def _face(i: int, j: int | None = None) -> list[float]:
+    v = [0.0] * FACE_DIM
+    v[i] = 1.0
+    if j is not None:
+        v[j] = 1.0
+    return v
+
+
+async def test_a_person_keeps_five_photos_matched_by_their_mean(
     maker: async_sessionmaker,
 ) -> None:
     voices, vid = await _taught(maker)
     tamsin = await voices.create(OWNER, "Tamsin")
-    face = [1.0] + [0.0] * (FACE_DIM - 1)
-    other = [0.0, 1.0] + [0.0] * (FACE_DIM - 2)
-    assert await voices.rank_faces(SYSTEM_OWNER, face) == []
-    got = await voices.set_photo(OWNER, vid, b"\xff\xd8quorra", [2.0 * x for x in face])
-    assert got is not None and got.photo_at is not None
-    await voices.set_photo(OWNER, tamsin.id, b"\xff\xd8tamsin", other)
-    ranked = await voices.rank_faces(SYSTEM_OWNER, face)
+    assert await voices.rank_faces(SYSTEM_OWNER, _face(0)) == []
+    assert not await voices.faces_known(SYSTEM_OWNER)
+    got = await voices.add_photo(OWNER, vid, b"\xff\xd8one", [2.0 * x for x in _face(0)])
+    assert got is not None and got.photo_at is not None and len(got.photo_ids) == 1
+    got = await voices.add_photo(OWNER, vid, b"\xff\xd8two", _face(1))
+    assert got is not None and len(got.photo_ids) == 2
+    newest, oldest = got.photo_ids
+    assert newest > oldest
+    await voices.add_photo(OWNER, tamsin.id, b"\xff\xd8tamsin", _face(2))
+    assert await voices.faces_known(SYSTEM_OWNER)
+    # A face between Quorra's two photos is hers in full; Tamsin's shares none of it.
+    ranked = await voices.rank_faces(SYSTEM_OWNER, _face(0, 1))
     assert [(m.name, m.score) for m in ranked] == [("Quorra", 1.0), ("Tamsin", 0.0)]
-    assert await voices.photo(SYSTEM_OWNER, vid) == b"\xff\xd8quorra"
-    cleared = await voices.clear_photo(OWNER, vid)
-    assert cleared is not None and cleared.photo_at is None
-    assert await voices.photo(OWNER, vid) is None
-    assert [m.name for m in await voices.rank_faces(SYSTEM_OWNER, face)] == ["Tamsin"]
+    assert await voices.photo(SYSTEM_OWNER, vid) == b"\xff\xd8two"
+    assert await voices.photo(SYSTEM_OWNER, vid, oldest) == b"\xff\xd8one"
+    # Another person's photo id is not this person's.
+    (tid,) = (await voices.list(OWNER))[1].photo_ids
+    assert await voices.photo(OWNER, vid, tid) is None
+    assert await voices.delete_photo(OWNER, vid, tid) is None
+    for n in range(MAX_PHOTOS - 2):
+        assert await voices.add_photo(OWNER, vid, b"\xff\xd8more", _face(3 + n))
     with pytest.raises(VoiceRefused):
-        await voices.set_photo(OWNER, vid, b"", face)
-    # A photo without its print, or a print of the wrong size, is refused by the table itself.
-    for sql, args in (
-        ("UPDATE app.growbot_voices SET photo = :j WHERE id = CAST(:id AS uuid)", {"j": b"x"}),
-        (
-            "UPDATE app.growbot_voices SET photo = :j, face_print = CAST(:p AS real[]),"
-            " photo_at = now() WHERE id = CAST(:id AS uuid)",
-            {"j": b"x", "p": [0.5] * 3},
-        ),
-    ):
+        await voices.add_photo(OWNER, vid, b"\xff\xd8full", _face(9))
+    gone = await voices.delete_photo(OWNER, vid, newest)
+    assert gone is not None and newest not in gone.photo_ids and len(gone.photo_ids) == 4
+    with pytest.raises(VoiceRefused):
+        await voices.add_photo(OWNER, vid, b"", _face(0))
+    # A deleted person takes their photos.
+    assert await voices.delete(OWNER, vid)
+    async with scoped_session(maker, OWNER) as session:
+        got_n = await session.execute(text("SELECT count(*) FROM app.growbot_voice_photos"))
+        assert got_n.scalar_one() == 1
+    # A print of the wrong size, or an empty photo, is refused by the table itself.
+    for args in ({"j": b"x", "p": [0.5] * 3}, {"j": b"", "p": _face(0)}):
         with pytest.raises(DBAPIError):
             async with scoped_session(maker, OWNER) as session:
-                await session.execute(text(sql), {**args, "id": vid})
+                await session.execute(
+                    text(
+                        "INSERT INTO app.growbot_voice_photos (voice_id, photo, face_print)"
+                        " VALUES (CAST(:id AS uuid), :j, CAST(:p AS real[]))"
+                    ),
+                    {**args, "id": tamsin.id},
+                )
 
 
 # -- the store ------------------------------------------------------------------------------

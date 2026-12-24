@@ -9,7 +9,6 @@ import asyncio
 import base64
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,7 +24,9 @@ from jbrain.growbot.voices import (
     FACE_DIM,
     FACE_FLOOR,
     FACE_NEAR,
+    MAX_PHOTOS,
     Match,
+    PhotosFull,
     Voice,
     VoiceRefused,
     best_face,
@@ -60,9 +61,10 @@ def _m(name: str, score: float) -> Match:
 
 
 def test_a_face_is_named_a_maybe_or_no_one() -> None:
-    known = {("a", "Jeff"): _axis(0), ("b", "Quorra"): _axis(1)}
+    known = {("a", "Jeff"): [_axis(0)], ("b", "Quorra"): [_axis(1)], ("c", "None yet"): []}
     ranked = face_scores(_axis(0), known)
     assert ranked[0].name == "Jeff" and ranked[0].score == 1.0
+    assert [m.name for m in ranked] == ["Jeff", "Quorra"]
     assert best_face(ranked) == ranked[0] and near_face(ranked) is None
     maybe = [_m("Jeff", (FACE_FLOOR + FACE_NEAR) / 2), _m("Quorra", 0.05)]
     assert best_face(maybe) is None and near_face(maybe) == maybe[0]
@@ -71,6 +73,15 @@ def test_a_face_is_named_a_maybe_or_no_one() -> None:
     assert best_face([_m("Quorra", 0.6), _m("Tamsin", 0.58)]) is None
     with pytest.raises(VoiceRefused):
         unit([1.0] * 3, FACE_DIM)
+
+
+def test_a_face_is_matched_against_the_mean_of_a_persons_photos() -> None:
+    # Two photos at two angles: a face between them scores better on the mean than on either.
+    known = {("a", "Jeff"): [_axis(0), _axis(1)]}
+    between = [0.0] * FACE_DIM
+    between[0] = between[1] = 1.0
+    assert face_scores(between, known)[0].score == 1.0
+    assert face_scores(_axis(0), known)[0].score == round(2**-0.5, 4)
 
 
 # -- the turn's line ------------------------------------------------------------------------
@@ -169,14 +180,11 @@ async def test_nothing_is_added_without_faces_or_photos() -> None:
 class _Store:
     def __init__(self) -> None:
         self.ranked: list[Match] = []
-        self.photos: dict[str, bytes] = {}
-        self.voices = [
-            Voice(id=_ID, name="Quorra", samples=3, seconds=9.5, created_at=_AT, last_heard_at=None)
-        ]
+        self.photos: dict[int, bytes] = {}
         self.set: list[tuple[str, bytes, list[float]]] = []
 
     async def list(self, ctx: Any) -> list[Voice]:
-        return self.voices
+        return [self._voice()]
 
     async def rank_faces(self, ctx: Any, face: Sequence[float]) -> list[Match]:
         return self.ranked
@@ -184,16 +192,15 @@ class _Store:
     async def faces_known(self, ctx: Any) -> bool:
         return bool(self.ranked)
 
-    async def photo(self, ctx: Any, voice_id: str) -> bytes | None:
-        return self.photos.get(voice_id)
-
-    async def set_photo(
-        self, ctx: Any, voice_id: str, jpeg: bytes, face: Sequence[float]
-    ) -> Voice | None:
-        if voice_id != _ID:
+    async def photo(self, ctx: Any, voice_id: str, photo_id: int | None = None) -> bytes | None:
+        if voice_id != _ID or not self.photos:
             return None
-        self.set.append((voice_id, jpeg, list(face)))
-        self.photos[voice_id] = jpeg
+        if photo_id is None:
+            return self.photos[max(self.photos)]
+        return self.photos.get(photo_id)
+
+    def _voice(self) -> Voice:
+        ids = tuple(sorted(self.photos, reverse=True))
         return Voice(
             id=_ID,
             name="Quorra",
@@ -201,12 +208,26 @@ class _Store:
             seconds=9.5,
             created_at=_AT,
             last_heard_at=None,
-            photo_at=_AT,
+            photo_at=_AT if ids else None,
+            photo_ids=ids,
         )
 
-    async def clear_photo(self, ctx: Any, voice_id: str) -> Voice | None:
-        self.photos.pop(voice_id, None)
-        return self.voices[0] if voice_id == _ID else None
+    async def add_photo(
+        self, ctx: Any, voice_id: str, jpeg: bytes, face: Sequence[float]
+    ) -> Voice | None:
+        if voice_id != _ID:
+            return None
+        unit(face, FACE_DIM)
+        if len(self.photos) >= MAX_PHOTOS:
+            raise PhotosFull("full")
+        self.set.append((voice_id, jpeg, list(face)))
+        self.photos[max(self.photos, default=0) + 1] = jpeg
+        return self._voice()
+
+    async def delete_photo(self, ctx: Any, voice_id: str, photo_id: int) -> Voice | None:
+        if voice_id != _ID or self.photos.pop(photo_id, None) is None:
+            return None
+        return self._voice()
 
 
 def _sidecar(faces: list[Any], status: int = 200, delay: float = 0.0) -> Any:
@@ -271,39 +292,71 @@ def _app(store: _Store, client: Any) -> TestClient:
     return TestClient(app)
 
 
-def test_a_profile_photo_is_kept_with_its_largest_faces_print(tmp_path: Path) -> None:
+def test_a_person_keeps_up_to_five_photos_each_with_its_largest_faces_print() -> None:
     store = _Store()
     client = _app(store, _sidecar([_row(5), _row(6)]))
-    url = f"/api/growbot/voices/{_ID}/photo"
-    got = client.put(url, content=_JPEG)
-    assert got.status_code == 200 and got.json()["photo_at"] is not None
+    photos = f"/api/growbot/voices/{_ID}/photos"
+    got = client.post(photos, content=_JPEG)
+    assert got.status_code == 200 and got.json()["photo_ids"] == [1]
+    assert got.json()["photo_at"] is not None
     assert store.set == [(_ID, _JPEG, _axis(5))]
-    pic = client.get(url)
-    assert pic.status_code == 200 and pic.content == _JPEG
-    assert (
-        pic.headers["content-type"] == "image/jpeg" and "no-store" in pic.headers["cache-control"]
-    )
-    assert client.delete(url).status_code == 200 and client.get(url).status_code == 404
+    newer = _JPEG + b"2"
+    assert client.post(photos, content=newer).json()["photo_ids"] == [2, 1]
+    # The avatar is the newest; any one can be fetched by its id.
+    newest = client.get(f"/api/growbot/voices/{_ID}/photo")
+    assert newest.status_code == 200 and newest.content == newer
+    assert newest.headers["content-type"] == "image/jpeg"
+    assert "no-store" in newest.headers["cache-control"]
+    assert client.get(f"{photos}/1").content == _JPEG
+    for _ in range(MAX_PHOTOS - 2):
+        assert client.post(photos, content=_JPEG).status_code == 200
+    # Full: refused before the sidecar is woken.
+    asked = len(store.set)
+    full = client.post(photos, content=_JPEG)
+    assert full.status_code == 409 and "remove one" in full.json()["detail"]
+    assert len(store.set) == asked
+    assert client.delete(f"{photos}/2").json()["photo_ids"] == [5, 4, 3, 1]
+    assert client.get(f"{photos}/2").status_code == 404
+    assert client.delete(f"{photos}/2").status_code == 404
     # Not a JPEG, too big, an unknown person: refused before the sidecar is asked.
-    assert client.put(url, content=b"\x89PNG....").status_code == 400
+    assert client.post(photos, content=b"\x89PNG....").status_code == 400
     big = _JPEG + bytes(growbot_voices.PHOTO_IN_MAX_BYTES)
-    assert client.put(url, content=big).status_code == 413
-    assert client.put("/api/growbot/voices/nope/photo", content=_JPEG).status_code == 404
-    assert client.delete("/api/growbot/voices/nope/photo").status_code == 404
+    assert client.post(photos, content=big).status_code == 413
+    assert client.post("/api/growbot/voices/nope/photos", content=_JPEG).status_code == 404
+    assert client.get("/api/growbot/voices/nope/photo").status_code == 404
+    # An id past a bigint is refused at the door, never a database error.
+    assert client.get(f"{photos}/{2**63}").status_code == 422
+    assert client.delete(f"{photos}/0").status_code == 422
+
+
+def test_a_print_the_sidecar_got_wrong_is_the_boxs_fault_not_the_photos() -> None:
+    bad = {"box": [0, 0, 5, 5], "score": 0.9, "print": [0.0] * FACE_DIM}
+    got = _app(_Store(), _sidecar([bad])).post(f"/api/growbot/voices/{_ID}/photos", content=_JPEG)
+    assert got.status_code == 502
 
 
 def test_a_photo_with_no_face_or_no_sidecar_is_refused_in_words() -> None:
     store = _Store()
-    url = f"/api/growbot/voices/{_ID}/photo"
-    unread = _app(store, _sidecar([], 400)).put(url, content=_JPEG)
+    url = f"/api/growbot/voices/{_ID}/photos"
+    unread = _app(store, _sidecar([], 400)).post(url, content=_JPEG)
     assert unread.status_code == 400 and "couldn't read" in unread.json()["detail"]
     big = _JPEG + bytes(400_000)
-    assert _app(store, _sidecar([_row(0)])).put(url, content=big).status_code == 413
-    got = _app(store, _sidecar([])).put(url, content=_JPEG)
+    assert _app(store, _sidecar([_row(0)])).post(url, content=big).status_code == 413
+    got = _app(store, _sidecar([])).post(url, content=_JPEG)
     assert got.status_code == 422 and "no face" in got.json()["detail"]
-    assert _app(store, _sidecar([], 503)).put(url, content=_JPEG).status_code == 503
-    assert _app(store, None).put(url, content=_JPEG).status_code == 503
+    assert _app(store, _sidecar([], 503)).post(url, content=_JPEG).status_code == 503
+    assert _app(store, None).post(url, content=_JPEG).status_code == 503
     assert store.set == []
+
+
+def test_the_camera_test_names_each_face_in_a_frame() -> None:
+    store = _Store()
+    store.ranked = [_m("Quorra", 0.7), _m("Jeff", 0.1)]
+    client = _app(store, _sidecar([_row(0), _row(1)]))
+    got = client.post("/api/growbot/faces/identify", content=_JPEG).json()["faces"]
+    assert [(f["name"], f["maybe"]) for f in got] == [("Quorra", None), ("Quorra", None)]
+    assert client.post("/api/growbot/faces/identify", content=b"png").status_code == 400
+    assert _app(store, None).post("/api/growbot/faces/identify", content=_JPEG).status_code == 503
 
 
 def test_a_debug_token_scores_each_face_in_a_picture() -> None:
