@@ -107,6 +107,13 @@ One always-on container serving the box's **speech I/O**:
   `voiceprint_available`). Baked at `/opt/campp` from one pinned revision, checked by SHA-256;
   callers are the GrowBot sidecar (each speech clip, beside Parakeet) and the api (a line read
   into the Voices tab). Nothing is kept here.
+- **Who spoke when (`POST :8801/voiceturns`).** The same CAM++ over a clip in 1.5 s windows
+  every 0.5 s (`voiceprint.turns`): where the voice changes, each stretch's voice, and one print
+  per voice, each with the tagger's man / woman / child guess from its own stretches
+  (`{"voices": [{"voiceprint", "kind"}], "turns": [{"start", "end", "voice"}], "seconds"}`).
+  Under 4 s is one turn of one voice; only the first 30 s is split; 422 / 503 as `/voiceprint`.
+  About 30 ms per second of audio. The GrowBot sidecar calls it for clips of 4 s or more
+  (`docs/plans/VOICE_ID_PLAN.md` "V2b").
 - **STT, Parakeet (`POST :8801/v1/audio/transcriptions`)** — `stt_parakeet.py`, NVIDIA's
   **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **only** speech-to-text
   (`docs/plans/PARAKEET_STT_PLAN.md`; whisper.cpp was retired). The int8 ONNX export (~650 MB) is

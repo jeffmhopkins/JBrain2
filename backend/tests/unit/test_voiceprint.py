@@ -209,3 +209,131 @@ def test_the_route_answers_a_print_or_says_why_not(
     assert _post(url, b"")[0] == 400
     monkeypatch.setattr(server, "TAG_MAX_BYTES", 10)
     assert _post(url, _pcm_wav([1000] * 100))[0] == 413
+
+
+# --- who spoke when (docs/plans/VOICE_ID_PLAN.md "Voices taking turns") ---------------------
+
+
+def _axis(i: int) -> np.ndarray:
+    v = np.zeros(512, dtype=np.float32)
+    v[i] = 1.0
+    return v
+
+
+class _ByPitch(_Session):
+    """A model that tells two voices apart by pitch. The features it is fed are swapped (by
+    `_pitched`) for the clip's zero-crossing rate, as Kaldi's mean-normalised fbank of a steady
+    tone is all but flat."""
+
+    def __init__(self) -> None:
+        super().__init__(np.zeros(512, dtype=np.float32))
+
+    def run(self, _names: object, feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
+        self.fed.append(feeds["x"])
+        high = float(feeds["x"][0].mean()) > 0.2
+        return [_axis(1 if high else 0)[None]]
+
+
+def _pitched(vp: types.ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    def zcr(clip: np.ndarray) -> np.ndarray:
+        rate = float(np.mean(np.abs(np.diff(np.sign(clip))) > 0))
+        return np.full((max(1, len(clip) // 160), 80), rate, dtype=np.float32)
+
+    monkeypatch.setattr(vp, "fbank", zcr)
+    vp._holder[:] = [_ByPitch()]
+
+
+def _talk(*parts: tuple[float, float]) -> list[float]:
+    """Seconds of tone at each pitch, one after the other with a breath between, as two people
+    taking turns."""
+    out: list[np.ndarray] = []
+    rng = np.random.default_rng(3)
+    for n, (hz, secs) in enumerate(parts):
+        t = np.arange(int(secs * 16000)) / 16000
+        tone = 0.3 * np.sin(2 * np.pi * hz * t)
+        if n:
+            tone[:3200] = 0.0
+        out.append(tone + 0.01 * rng.standard_normal(len(t)))
+    return list(np.concatenate(out).astype(np.float32))
+
+
+def test_a_change_is_where_the_windows_either_side_disagree(vp: types.ModuleType) -> None:
+    hop, window = 8000, 24000
+    prints = np.array([_axis(0)] * 6 + [_axis(1)] * 6)
+    # Window i covers [i, i + 3) hops; the one ending at hop 6 and the one starting there differ.
+    assert vp.changes(prints, hop=hop, window=window) == [6 * hop]
+    assert vp.changes(np.array([_axis(0)] * 12), hop=hop, window=window) == []
+    assert vp.changes(np.array([_axis(0)] * 2), hop=hop, window=window) == []
+
+
+def test_stretches_that_agree_are_one_voice(vp: types.ModuleType) -> None:
+    a, b = _axis(0), _axis(1)
+    assert vp.group([a, b, a, None, b]) == [0, 1, 0, 0, 1]
+    # A stretch too short to print, first: it goes with the voice that follows it.
+    assert vp.group([None, b, a]) == [0, 0, 1]
+    # Two stretches of one voice close enough on their own: one voice, numbered in order.
+    near = vp._unit(a + 0.6 * b)
+    assert vp.group([b, a, near]) == [0, 1, 1]
+
+
+def test_a_long_clip_is_split_where_the_voice_changes(
+    vp: types.ModuleType, baked: _Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _pitched(vp, monkeypatch)
+    got = vp.turns(_talk((200, 4.0), (3000, 3.0), (200, 3.0)))
+    assert got is not None
+    assert [t["voice"] for t in got["turns"]] == [0, 1, 0]
+    starts = [t["start"] for t in got["turns"]]
+    assert starts[0] == 0.0 and abs(starts[1] - 4.0) <= 0.5 and abs(starts[2] - 7.0) <= 0.5
+    assert got["turns"][-1]["end"] == 10.0
+    assert len(got["voices"]) == 2
+    assert got["voices"][0][0] == pytest.approx(1.0) and got["voices"][1][1] == pytest.approx(1.0)
+
+
+def test_a_short_clip_is_one_voice_and_a_crowd_is_read_as_one(
+    vp: types.ModuleType, baked: _Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = vp.turns(list(_chirp()) * 3)
+    assert got is not None and got["turns"] == [{"start": 0.0, "end": 3.0, "voice": 0}]
+    assert len(got["voices"]) == 1
+    assert vp.turns([0.1] * 8000) is None
+    monkeypatch.setattr(vp, "MAX_VOICES", 1)
+    _pitched(vp, monkeypatch)
+    crowd = vp.turns(_talk((200, 4.0), (3000, 3.0), (200, 3.0)))
+    assert crowd is not None and {t["voice"] for t in crowd["turns"]} == {0}
+    assert len(crowd["voices"]) == 1
+
+
+def test_the_turns_route_answers_each_voice_with_its_kind(
+    route: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, url = route
+    url = url.replace("/voiceprint", "/voiceturns")
+    mod = server.voiceprint
+    monkeypatch.setattr(mod, "CAMPP_DIR", tmp_path)
+    assert _post(url, _pcm_wav([1000] * 32000))[0] == 503
+    (tmp_path / mod.CAMPP_MODEL).write_bytes(b"onnx")
+    _pitched(mod, monkeypatch)
+    labels = ["Speech", "Male speech", "Female speech", "Child speech"]
+
+    class _Tagger:
+        def get_inputs(self) -> list[Any]:
+            return [types.SimpleNamespace(name="x")]
+
+        def run(self, _n: object, feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
+            x = feeds["x"][0]
+            # The low voice sounds like a man, the high one like a child.
+            high = float(np.abs(np.diff(x)).mean()) > 0.05
+            return [np.array([[0.9, 0.0 if high else 0.4, 0.1, 0.5 if high else 0.0]])]
+
+    monkeypatch.setattr(server, "_load_tagger", lambda: (_Tagger(), labels))
+    pcm = (np.asarray(_talk((200, 4.0), (3000, 3.0), (200, 3.0))) * 32767).astype(int).tolist()
+    status, body = _post(url, _pcm_wav(pcm))
+    assert status == 200
+    got = json.loads(body)
+    assert [v["kind"] for v in got["voices"]] == ["a man", "a child"]
+    assert [t["voice"] for t in got["turns"]] == [0, 1, 0] and got["seconds"] == 10.0
+    monkeypatch.setattr(server, "_load_tagger", lambda: None)
+    assert [v["kind"] for v in json.loads(_post(url, _pcm_wav(pcm))[1])["voices"]] == ["", ""]
+    assert _post(url, _pcm_wav([1000] * 8000))[0] == 422
+    assert _post(url, b"")[0] == 400

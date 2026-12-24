@@ -1,6 +1,6 @@
 # Voice ID: the GrowBot knows who is talking
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** V1✅ V2✅ V2b✅ V3◻️
 
 Jeff (2026-12-24): *"When Dave is getting audio to listen to from a person talking, we go
 through parakeet for speech to text. Does parakeet have some kind of tagging system to identify
@@ -94,6 +94,35 @@ the box with no terminal.
     plus `known` and the tagger's man / woman / child `guess`, run beside the print. Nothing is
     kept and no voice is stamped heard. The sheet shows the answer live, the scores against the
     0.45 floor, and the last five answers.
+- **V2b ✅ — voices taking turns.** Jeff: *"A bigger thing for him to recognize is that they
+  are different voices or male and female voices or children voices. And make sure if we have
+  one long voice recording where there's multiple talking that it correctly tags when the
+  voices change over so he knows"*. A clip of 4 s or more goes to the speech service's
+  `POST /voiceturns` instead of `/voiceprint` (`voiceprint.turns`): CAM++ prints 1.5 s windows
+  every 0.5 s, a change is where the window just before a moment and the one just after differ
+  by 0.6 (cosine), at least 1 s apart, moved to the quietest tenth of a second within 0.75 s;
+  each stretch between changes gets its own print, and stretches agreeing by 0.4 are one voice.
+  More than four voices reads as one (the clip is noise to it). Only the first 30 s is split.
+  Each voice comes back with its print and the tagger's man / woman / child guess from its own
+  stretches, and the sidecar matches each print like a short clip's. Parakeet's word times put
+  each word in a voice, and `gb_voice` names who said what: *2 voices took turns: Quorra's
+  voice, one you know: "hi Dave"; then voice A, one you don't know, maybe a child's: "can we
+  play"* (six runs at most, 60 characters of each). Words that all fall in one voice say that
+  voice alone, as before; a speech service from before `/voiceturns` (404) is the one print.
+  "Voice A" holds only within its clip. **Measured** (LibriSpeech dev-clean-2 adults and
+  speechocean762 children under 13, mixed into clips, 25 of each, on the box's model):
+
+  | Clips | Changes found | Found changes that were real | Speech in the right voice | Right count of voices |
+  |---|---|---|---|---|
+  | 2 people, 2-6 s turns | 91% | 77% | 90% | 64% |
+  | 3 people | 89% | 79% | 90% | 76% |
+  | Short turns, 1-2.5 s | 81% | 97% | 78% | 48% |
+  | A third of turns overlapping | 87% | 76% | 85% | 64% |
+
+  The tagger named a man 89% of the time, a woman 82% and a child 54% on single clips of about
+  4 s (children are most often heard as women). A guess from CAM++'s own print was tried and not
+  taken: 78% / 62% / 71%, no better overall. About 30 ms per second of audio on the box (0.6 s
+  for 16 s); Parakeet takes longer, so the turn waits on nothing new.
 - **V3 ◻️ — the field checks.** A real child's voice (does CED-tiny's *Child speech* win, and
   does a child taught from three lines get named), and a person across the room from the
   robot's mic, scored with *Test recognition* or the debug identify route; then tune the floor, the margin or the

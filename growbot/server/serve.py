@@ -3040,6 +3040,9 @@ class GrowBot:
             # 422 too: under a second of voice was compared with no one, so it is not a
             # stranger's, only unchecked.
             return Known(checked=False)
+        return self._match(vp)
+
+    def _match(self, vp: list[float]) -> Known:
         got = http_call(
             self.config.api_url + "/internal/growbot/voices/match",
             json.dumps({"voiceprint": vp}).encode(),
@@ -3058,6 +3061,26 @@ class GrowBot:
         return Known(
             checked=compared is True, name=name if isinstance(name, str) and name else None
         )
+
+    def voices(self, clip: bytes) -> Voices | Known:
+        """Who spoke when in a long clip (the speech service's `/voiceturns`), each voice
+        matched like one clip's. A speech service from before it, or a clip it can't split,
+        is read as one voice."""
+        up = http_call(
+            self.config.tts_url + "/voiceturns",
+            clip,
+            {"Content-Type": "audio/wav"},
+            "POST",
+            VOICE_TIMEOUT_S,
+        )
+        parsed = _voice_turns(up.body) if up.status == 200 else None
+        if parsed is None:
+            return self.voice(clip) if up.status == 404 else Known(checked=False)
+        prints, kinds, turns = parsed
+        known = [self._match(vp) for vp in prints]
+        if len(known) == 1:
+            return known[0]
+        return Voices(known=tuple(known), kinds=tuple(kinds), turns=tuple(turns))
 
     def voice_heard(self, name: str) -> None:
         http_call(
@@ -3110,8 +3133,12 @@ class GrowBot:
         )
         # Who is talking (docs/plans/VOICE_ID_PLAN.md): the voiceprint and its match take tens
         # of ms beside Parakeet's hundreds, so this too costs the turn nothing new.
+        # A long clip may hold more than one voice, so it is split where the voice changes.
+        long_clip = (wav_seconds(audio.data) or 0.0) >= TURNS_FROM_S
         knowing = (
-            asyncio.ensure_future(self._call(self.voice, audio.data, pool=self._streams))
+            asyncio.ensure_future(
+                self._call(self.voices if long_clip else self.voice, audio.data, pool=self._streams)
+            )
             if audio.data[:4] == b"RIFF"
             else None
         )
@@ -3132,13 +3159,18 @@ class GrowBot:
             tagging = knowing = None
         tags = await tagging if tagging is not None else None
         known: Known | None = None
+        several: Voices | None = None
         if knowing is not None:
             # Parakeet is the turn's clock: a voice still unknown a moment after the words are
             # back rides the turn as the tagger's guess, never holding it up.
             try:
-                known = await asyncio.wait_for(knowing, VOICE_GRACE_S)
+                got = await asyncio.wait_for(knowing, VOICE_GRACE_S)
             except TimeoutError:
-                known = None
+                got = None
+            if isinstance(got, Voices):
+                several = got
+            else:
+                known = got
         took = round((time.monotonic() - started) * 1000)
         clip = wav_seconds(audio.data)
         row: dict[str, Any] = {
@@ -3160,15 +3192,31 @@ class GrowBot:
             heard["gb_sounds"] = sounds
             row["detail"]["sounds"] = sounds
         said = str(heard.get("text", "")).strip()
-        who = voice_words(known, tags or []) if said else ""
+        who = ""
+        runs = word_runs(several, transcript_words(up.body)) if several is not None else []
+        if said and several is not None:
+            who = turns_words(several, runs)
+            if not who:
+                # The words all fell in one voice's stretches: say that voice alone, with the
+                # guess the speech service made from that voice's own stretches.
+                known = several.known[runs[0][0]]
+                kind = several.kinds[runs[0][0]]
+                label = next((tag for tag, w in TAG_SPEAKERS if w == kind), "")
+                tags = [(label, 1.0)] if label else [t for t in tags or [] if t[0] == "Speech"]
+                several = None
+        if said and not who:
+            who = voice_words(known, tags or [])
         if who:
             heard["gb_voice"] = who
             row["detail"]["voice"] = who
-        if said and known is not None and known.name:
+        named = (
+            [several.known[voice].name for voice in dict.fromkeys(v for v, _ in runs)]
+            if several is not None
+            else [known.name if known is not None else None]
+        )
+        for name in [n for n in named if n] if said else []:
             # Last heard only for words, not for the cough the match also printed.
-            asyncio.ensure_future(
-                self._call(self.voice_heard, known.name, pool=self._streams)
-            )
+            asyncio.ensure_future(self._call(self.voice_heard, name, pool=self._streams))
         self.log_call({**row, "ok": True, "text": str(heard.get("text", ""))[:8000]})
         return json_response(200, heard)
 
@@ -3963,12 +4011,39 @@ VOICE_DIM = 512
 TAG_SPEAKERS = (("Male speech", "a man"), ("Female speech", "a woman"), ("Child speech", "a child"))
 
 
+# A clip this long may hold more than one voice, so it is split where the voice changes
+# (the speech service's `/voiceturns`); a shorter one is one voice.
+TURNS_FROM_S = 4.0
+MAX_VOICES = 4
+# The most runs of words the line names, and how much of each it quotes.
+TURNS_SAID = 6
+TURN_QUOTE = 60
+
+
+@dataclass(frozen=True)
+class Turn:
+    """A stretch of a clip in one voice, in seconds from its start."""
+
+    start: float
+    end: float
+    voice: int
+
+
 @dataclass(frozen=True)
 class Known:
     """A clip's voice: `checked` once the api answered, `name` when it is a family voice."""
 
     checked: bool
     name: str | None = None
+
+
+@dataclass(frozen=True)
+class Voices:
+    """More than one voice in a clip: each one matched, its guessed kind, and who spoke when."""
+
+    known: tuple[Known, ...]
+    kinds: tuple[str, ...]
+    turns: tuple[Turn, ...]
 
 
 def _voiceprint(raw: bytes) -> list[float] | None:
@@ -4005,6 +4080,107 @@ def voice_words(known: Known | None, tags: list[tuple[str, float]]) -> str:
         stranger = "a voice you don't know yet"
         return f"{stranger}, maybe {guess}'s" if guess else stranger
     return f"maybe {guess}'s voice" if guess else ""
+
+
+def _voice_turns(raw: bytes) -> tuple[list[list[float]], list[str], list[Turn]] | None:
+    """The speech service's `/voiceturns` answer: each voice's print and kind, and the turns.
+    None for anything malformed, which the caller reads as one voice."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    voices, rows = body.get("voices"), body.get("turns")
+    if not isinstance(voices, list) or not isinstance(rows, list) or not voices:
+        return None
+    prints: list[list[float]] = []
+    kinds: list[str] = []
+    for v in voices[:MAX_VOICES]:
+        vp = _voiceprint(json.dumps(v).encode()) if isinstance(v, dict) else None
+        if vp is None:
+            return None
+        prints.append(vp)
+        kind = v.get("kind")
+        kinds.append(kind if kind in {w for _, w in TAG_SPEAKERS} else "")
+    turns: list[Turn] = []
+    for r in rows[:64]:
+        if not isinstance(r, dict):
+            return None
+        start, end, voice = _num(r.get("start")), _num(r.get("end")), r.get("voice")
+        if start is None or end is None or not isinstance(voice, int) or isinstance(voice, bool):
+            return None
+        if not 0 <= voice < len(prints) or end < start:
+            return None
+        turns.append(Turn(start=start, end=end, voice=voice))
+    return (prints, kinds, turns) if turns else None
+
+
+def transcript_words(raw: bytes) -> list[tuple[float, float, str]]:
+    """Parakeet's words with their times, from its verbose_json; empty when it has none."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return []
+    out: list[tuple[float, float, str]] = []
+    rows = body.get("segments") if isinstance(body, dict) else None
+    for row in rows if isinstance(rows, list) else []:
+        for w in (row.get("words") or []) if isinstance(row, dict) else []:
+            if not isinstance(w, dict) or not isinstance(w.get("word"), str):
+                continue
+            start, end = _num(w.get("start")), _num(w.get("end"))
+            if start is not None and end is not None:
+                out.append((start, end, w["word"].strip()))
+    return out
+
+
+def word_runs(v: Voices, words: list[tuple[float, float, str]]) -> list[tuple[int, list[str]]]:
+    """The words in runs by voice: each word goes to the turn its middle falls in, or the
+    nearest one. Without word times, the whole clip is the voice that spoke longest."""
+    runs: list[tuple[int, list[str]]] = []
+    for start, end, text in words:
+        mid = (start + end) / 2
+        turn = min(v.turns, key=lambda t: max(t.start - mid, mid - t.end, 0.0))
+        if runs and runs[-1][0] == turn.voice:
+            runs[-1][1].append(text)
+        elif text:
+            runs.append((turn.voice, [text]))
+    if runs:
+        return runs
+    spoke = [0.0] * len(v.known)
+    for t in v.turns:
+        spoke[t.voice] += t.end - t.start
+    return [(spoke.index(max(spoke)), [])]
+
+
+def turns_words(v: Voices, runs: list[tuple[int, list[str]]]) -> str:
+    """The line the creature reads when more than one voice spoke in a clip: each run of words
+    with who said it, a family voice by name and any other as voice A, B … with the tagger's
+    guess. Empty when the words fell in one voice, so the caller says that one."""
+    if len({voice for voice, _ in runs}) < 2:
+        return ""
+    letters: dict[int, str] = {}
+    seen: set[int] = set()
+    parts: list[str] = []
+    for voice, said in runs[:TURNS_SAID]:
+        known = v.known[voice]
+        if known.name:
+            label = f"{known.name}'s voice" + (" again" if voice in seen else ", one you know")
+        else:
+            letter = letters.setdefault(voice, "ABCD"[len(letters)])
+            if voice in seen:
+                label = f"voice {letter} again"
+            else:
+                kind = v.kinds[voice]
+                label = f"voice {letter}" + (", one you don't know" if known.checked else "")
+                label += f", maybe {kind}'s" if kind else ""
+        seen.add(voice)
+        quote = " ".join(said)
+        if len(quote) > TURN_QUOTE:
+            quote = quote[: TURN_QUOTE - 1].rstrip() + "…"
+        parts.append(f'{label}: "{quote}"')
+    more = " …" if len(runs) > TURNS_SAID else ""
+    return f"{len(seen)} voices took turns: " + "; then ".join(parts) + more
 
 
 def also_heard(tags: list[tuple[str, float]]) -> str:
