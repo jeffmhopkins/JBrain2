@@ -19,9 +19,10 @@ import kotlin.math.cos
  * mock D has it: listening, the branch tips glow in turn and the core breathes; thinking, an amber
  * spark runs out along each branch; speaking, green, the long branch pulsing with the words;
  * offline, rose and dim. The same shape is `res/drawable/jbrain_logo.xml` for the icon, the
- * complication and the tile. */
+ * complication and the tile. [tint] is for a ground the state's own colour would not show on: the
+ * solid disc while listening, the grey of a pause. */
 @Composable
-fun Logo(phase: TalkUi.Phase, modifier: Modifier = Modifier) {
+fun Logo(phase: TalkUi.Phase, modifier: Modifier = Modifier, tint: Color? = null) {
     val period = when (phase) {
         TalkUi.Phase.LISTENING -> 1300
         TalkUi.Phase.THINKING -> 1200
@@ -34,7 +35,7 @@ fun Logo(phase: TalkUi.Phase, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(period, easing = LinearEasing)),
         label = "t",
     )
-    val color = LogoMotion.color(phase)
+    val color = tint ?: LogoMotion.color(phase)
     Canvas(modifier) {
         val unit = size.minDimension / 64f
         fun at(x: Float, y: Float) = Offset(x * unit, y * unit)

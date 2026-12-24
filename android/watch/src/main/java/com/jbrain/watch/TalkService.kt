@@ -62,14 +62,10 @@ class TalkService : Service(), SensorEventListener {
             mode,
             settings.voice,
             keyguard::isDeviceLocked,
-        ) { why, reply, heardAny, endMode ->
+        ) { why, _, heardAny, endMode ->
             talk = null
             idleInARow = if (heardAny) 0 else idleInARow + 1
             Talks.save(Talks.file(this))
-            if (reply != null) {
-                settings.lastReply = reply
-                TalkTile.refresh(this)
-            }
             letGo()
             stopForeground(STOP_FOREGROUND_REMOVE)
             // Only this start's stop: a next talk already asked for keeps the service it needs.

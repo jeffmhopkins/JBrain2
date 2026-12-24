@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tile's Auto listen button: two arrows going round, for a talk that listens on. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4,12 a8,8 0 0,1 13.7,-5.7 L20,8.5 M20,4 v4.5 h-4.5 M20,12 a8,8 0 0,1 -13.7,5.7 L4,15.5 M4,20 v-4.5 h4.5"
+        android:strokeWidth="2"
+        android:strokeColor="#A9C6DF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
