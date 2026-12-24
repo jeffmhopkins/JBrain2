@@ -30,7 +30,7 @@ import com.jbrain.app.dictate.HeliBoard.Step
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -235,16 +235,22 @@ class KeyboardActivity : Activity() {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(HeliBoard.PACKAGE)
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("heliboard.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("heliboard.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val answer = PendingIntent.getBroadcast(
+                    this, id, Intent(ACTION).setPackage(packageName),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                session.commit(answer.intentSender)
             }
-            val answer = PendingIntent.getBroadcast(
-                this, id, Intent(ACTION).setPackage(packageName),
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            session.commit(answer.intentSender)
+        } catch (e: Exception) {
+            // A session left open holds an app's worth of space until something abandons it.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 
@@ -309,26 +315,30 @@ class KeyboardActivity : Activity() {
     }
 
     private fun get(url: String, max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        fetch(url, max, out)
+        return out.toByteArray()
+    }
+
+    /** Straight to the file, so an app's worth never sits in memory. */
+    private fun download(url: String, to: File, max: Int) = to.outputStream().use { fetch(url, max, it) }
+
+    private fun fetch(url: String, max: Int, out: OutputStream) {
         val c = connect(url)
         try {
-            return c.inputStream.use { capped(it, max) }
+            c.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) return
+                    total += n
+                    if (total > max) throw IOException("too big")
+                    out.write(buf, 0, n)
+                }
+            }
         } finally {
             c.disconnect()
-        }
-    }
-
-    private fun download(url: String, to: File, max: Int) {
-        to.writeBytes(get(url, max))
-    }
-
-    private fun capped(input: InputStream, max: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) return out.toByteArray()
-            if (out.size() + n > max) throw IOException("too big")
-            out.write(buf, 0, n)
         }
     }
 

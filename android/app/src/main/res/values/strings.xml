@@ -228,4 +228,7 @@
     <string name="keyboard_open_heliboard">Open HeliBoard</string>
     <string name="keyboard_working">Working on it…</string>
     <string name="keyboard_look">To look like Gboard in HeliBoard\'s settings: under Appearance pick a dark theme, and under Preferences turn on key hints and the emoji key.</string>
+    <string name="dictate_private">A private field. Tap the mic to talk.</string>
+    <string name="dictate_private_rewrite">This field is private, so nothing in it goes to your box.</string>
+    <string name="dictate_finishing">Finishing what you said…</string>
 </resources>

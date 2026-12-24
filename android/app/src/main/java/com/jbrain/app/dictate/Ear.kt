@@ -1,6 +1,7 @@
 package com.jbrain.app.dictate
 
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -149,6 +150,10 @@ object Ear {
     }
 
     private fun isWord(c: Char?) = c != null && (c.isLetterOrDigit() || c == '\'' || c == '’')
+
+    /** A field that asks for an incognito keyboard (Chrome's incognito tabs, private messengers):
+     * the mic waits for a tap there, and nothing in it is sent for a rewrite. */
+    fun isPrivate(imeOptions: Int): Boolean = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
 
     /** Fields whose words the owner would not say aloud, or that a phrase can't fill: passwords
      * of every kind, and numbers, dates and phone numbers, which a spoken phrase would only garble. The keyboard goes back to the typing

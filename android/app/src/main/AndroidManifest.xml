@@ -27,6 +27,12 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- The keyboard setup (dictate/KeyboardActivity.kt) reads whether HeliBoard is installed,
+         its signer, and opens it; package visibility hides it otherwise. -->
+    <queries>
+        <package android:name="helium314.keyboard" />
+    </queries>
+
     <!-- No backup: a pairing is useless without the key, which never leaves this phone. -->
     <application
         android:name=".App"

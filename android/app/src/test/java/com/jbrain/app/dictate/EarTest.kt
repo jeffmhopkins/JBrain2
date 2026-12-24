@@ -92,4 +92,10 @@ class EarTest {
         assertFalse(Ear.keepsOut(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
         assertFalse(Ear.keepsOut(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
     }
+
+    @Test
+    fun `an incognito field is private`() {
+        assertTrue(Ear.isPrivate(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+        assertFalse(Ear.isPrivate(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+    }
 }

@@ -3,9 +3,11 @@ to the model fenced as data, the rewrite comes back bare, and a model fault is a
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -99,3 +101,14 @@ def test_a_model_fault_or_empty_answer_is_a_502() -> None:
         .status_code
         == 502
     )
+
+
+def test_a_slow_model_is_a_504(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Slow(FakeLlm):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            await asyncio.sleep(1)
+            return SimpleNamespace(text="late")
+
+    monkeypatch.setattr(keyboard, "TIMEOUT_S", 0.01)
+    r = _app(Slow()).post("/api/keyboard/rewrite", json={"text": "x", "preset": "formal"})
+    assert r.status_code == 504

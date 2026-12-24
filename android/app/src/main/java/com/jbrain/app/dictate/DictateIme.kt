@@ -66,13 +66,22 @@ class DictateIme : InputMethodService() {
     // Touched on the sender thread only: phrases waiting for the box once it failed.
     private val waiting = ArrayDeque<Heard>()
     private var stalled = false
+
+    // The main thread's own view of the same, so showing again doesn't listen past a failure.
+    private var stalledShown = false
+
+    // Main thread only: phrases sent and not yet answered.
     private var inFlight = 0
 
-    /** The field a phrase was heard for: its words go nowhere else. */
+    /** The keyboard key was tapped while phrases were still out: go once they land. */
+    private var leaving = false
+
+    /** The field a phrase was heard for: its words go nowhere else. A new one each time a field
+     * starts, compared by identity, since every input on a web page shares one view id. */
     private class Field(val pkg: String?, val id: Int)
     private class Heard(val phrase: Ear.Phrase, val field: Field)
 
-    private var field = Field(null, 0)
+    private var field = Field(null, -1)
 
     /** The last phrase this typed, so ⌫ takes it back whole while it is still just behind the cursor. */
     private var lastTyped: String? = null
@@ -146,17 +155,44 @@ class DictateIme : InputMethodService() {
         }
     }
 
+    // The voice panel is a strip, never a fullscreen editor, landscape included.
+    override fun onEvaluateFullscreenMode() = false
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        field = Field(info.packageName, info.fieldId)
-        lastTyped = null
-        lastRewrite = null
+        leaving = false
+        // HeliBoard may leave a half-typed word composing; the first phrase would replace it.
+        currentInputConnection?.finishComposingText()
         if (Ear.keepsOut(info.inputType)) {
+            field = Field(null, -1)
+            forget()
             trail.note("dictate.kept_out", "class" to (info.inputType and android.text.InputType.TYPE_MASK_CLASS))
             backToKeyboard()
             return
         }
+        val same = restarting && field.pkg == info.packageName && field.id == info.fieldId
+        if (!same) {
+            field = Field(info.packageName, info.fieldId)
+            lastTyped = null
+            lastRewrite = null
+            forget()
+        }
+        // A field that asks for an incognito keyboard: nothing is heard until the owner taps the mic.
+        if (Ear.isPrivate(info.imeOptions)) {
+            stopMic()
+            note(R.string.dictate_private)
+            show(State.PAUSED, keepNote = true)
+            return
+        }
         listen()
+    }
+
+    /** A new field: phrases waiting for an old one would land nowhere, so they go. */
+    private fun forget() {
+        if (!stalledShown) return
+        stalledShown = false
+        if (state == State.FAILED) state = State.PAUSED
+        runCatching { sender.execute { waiting.clear(); stalled = false } }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -175,6 +211,7 @@ class DictateIme : InputMethodService() {
         when {
             (application as App).identity() == null -> show(State.UNPAIRED)
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> show(State.NO_MIC)
+            stalledShown -> show(State.FAILED)
             else -> startMic()
         }
     }
@@ -191,7 +228,7 @@ class DictateIme : InputMethodService() {
 
     @SuppressLint("MissingPermission") // checked by listen()
     private fun startMic() {
-        if (recording != null) return
+        if (recording != null) return show(State.LISTENING)
         val min = AudioRecord.getMinBufferSize(Ear.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val record = runCatching {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Ear.RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -223,7 +260,10 @@ class DictateIme : InputMethodService() {
             record.startRecording()
             while (recording === me) {
                 val n = record.read(chunk, 0, chunk.size)
-                if (n <= 0) break
+                if (n <= 0) {
+                    trail.note("dictate.mic_lost", "code" to n)
+                    break
+                }
                 cutter.push(FloatArray(n) { chunk[it] / 32768f }).forEach { send(Heard(it, heardFor)) }
                 val level = (cutter.level * 100).toInt()
                 main.post { if (state == State.LISTENING) meter.progress = level }
@@ -234,31 +274,61 @@ class DictateIme : InputMethodService() {
                 }
             }
             cutter.flush()?.let { send(Heard(it, heardFor)) }
+        } catch (e: Throwable) {
+            // Uncaught on this thread it would end the whole app, its services with it.
+            runCatching { trail.failed("dictate.mic_failed", e) }
         } finally {
             runCatching { record.stop() }
             record.release()
+            // Ended by itself (the mic lost, an error): the screen must not go on saying Listening.
+            main.post {
+                if (recording === me) {
+                    recording = null
+                    if (state == State.LISTENING) show(State.PAUSED)
+                }
+            }
         }
     }
 
     private fun send(heard: Heard) {
         main.post { inFlight++; refresh() }
-        sender.execute {
-            if (stalled) waiting.addLast(heard) else hand(heard)
-            main.post { inFlight--; refresh() }
+        val queued = runCatching {
+            sender.execute {
+                if (stalled) waiting.addLast(heard) else hand(heard)
+                main.post { landed() }
+            }
         }
+        if (queued.isFailure) main.post { landed() }
+    }
+
+    private fun landed() {
+        inFlight--
+        refresh()
+        if (leaving && inFlight <= 0) switchBack()
     }
 
     /** On the sender thread: one phrase to the box and its words to the field. */
     private fun hand(heard: Heard) {
         val failure = try {
             val (code, body) = (application as App).box.post(PATH, "application/octet-stream", heard.phrase.pcm, TIMEOUT_MS)
-            when (code) {
-                200 -> {
-                    val text = JSONObject(body).optString("text").trim()
+            when {
+                code == 200 -> {
+                    val text = try {
+                        JSONObject(body).optString("text").trim()
+                    } catch (_: org.json.JSONException) {
+                        // Not the exception itself: its message would carry the body into the trail.
+                        trail.note("dictate.bad_answer")
+                        ""
+                    }
                     if (text.isNotEmpty()) main.post { type(text, heard.field) }
                     null
                 }
-                503 -> R.string.dictate_no_stt
+                // That one clip was refused (empty, too long): dropped, so it can't hold up the rest.
+                code in 400..499 -> {
+                    trail.note("dictate.phrase_refused", "status" to code)
+                    null
+                }
+                code == 503 -> R.string.dictate_no_stt
                 else -> R.string.dictate_failed
             }
         } catch (e: BoxSession.Refused) {
@@ -273,6 +343,7 @@ class DictateIme : InputMethodService() {
         stalled = true
         waiting.addFirst(heard)
         main.post {
+            stalledShown = true
             stopMic()
             why = getString(failure)
             show(State.FAILED)
@@ -285,7 +356,12 @@ class DictateIme : InputMethodService() {
             val again = waiting.toList()
             waiting.clear()
             again.forEach { if (stalled) waiting.addLast(it) else hand(it) }
-            main.post { if (!stalled && state == State.FAILED) listen() }
+            val clear = !stalled
+            main.post {
+                if (!clear) return@post
+                stalledShown = false
+                if (state == State.FAILED) listen()
+            }
         }
         why = getString(R.string.dictate_retrying)
         status.text = why
@@ -293,7 +369,7 @@ class DictateIme : InputMethodService() {
 
     private fun type(text: String, heardFor: Field) {
         val ic = currentInputConnection ?: return
-        if (heardFor.pkg != field.pkg || heardFor.id != field.id) {
+        if (heardFor !== field || Ear.keepsOut(currentInputEditorInfo?.inputType ?: 0)) {
             trail.note("dictate.field_gone")
             return
         }
@@ -312,7 +388,9 @@ class DictateIme : InputMethodService() {
     private fun rewrite(preset: String) {
         val ic = currentInputConnection ?: return
         if (rewriting) return
-        if (Ear.keepsOut(currentInputEditorInfo?.inputType ?: 0)) return
+        val editor = currentInputEditorInfo
+        if (Ear.keepsOut(editor?.inputType ?: 0)) return
+        if (Ear.isPrivate(editor?.imeOptions ?: 0)) return note(R.string.dictate_private_rewrite)
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         val whole = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
         val text = selected.ifEmpty { whole.orEmpty() }
@@ -320,12 +398,13 @@ class DictateIme : InputMethodService() {
         if (text.length > MAX_REWRITE) return note(R.string.dictate_rewrite_long)
         // A phrase landing mid-rewrite would be lost under the replacement.
         stopMic()
+        if (state == State.LISTENING) show(State.PAUSED)
         rewriting = true
         note(R.string.dictate_rewriting)
         val heardFor = field
         val body = JSONObject().put("text", text).put("preset", preset).toString()
         asker.execute {
-            val result = runCatching { (application as App).box.call("POST", REWRITE, body) }
+            val result = runCatching { (application as App).box.call("POST", REWRITE, body, REWRITE_TIMEOUT_MS) }
             main.post {
                 rewriting = false
                 val (code, answer) = result.getOrElse {
@@ -344,7 +423,8 @@ class DictateIme : InputMethodService() {
 
     private fun replace(original: String, out: String, wasSelection: Boolean, heardFor: Field) {
         val ic = currentInputConnection ?: return
-        if (heardFor.pkg != field.pkg || heardFor.id != field.id) return
+        if (heardFor !== field || Ear.keepsOut(currentInputEditorInfo?.inputType ?: 0)) return
+        ic.finishComposingText()
         ic.beginBatchEdit()
         if (!wasSelection) {
             val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
@@ -381,15 +461,14 @@ class DictateIme : InputMethodService() {
         note(R.string.dictate_undone)
     }
 
-    /** A line in the status for what just happened, until the next state change. */
+    /** A line in the status for what just happened, until the next change of state; the mic
+     * goes on as it was. */
     private fun note(text: Int) {
-        if (state == State.LISTENING) state = State.PAUSED
-        why = getString(text)
-        if (::status.isInitialized) {
-            refresh()
-            status.text = why
-        }
+        noted = getString(text)
+        if (::status.isInitialized) status.text = noted
     }
+
+    private var noted: String? = null
 
     private fun delete() {
         val ic = currentInputConnection ?: return
@@ -413,8 +492,21 @@ class DictateIme : InputMethodService() {
         }
     }
 
+    /** The phrase being said, and any still with the box, land first: tapping the key just as one
+     * finishes is the usual way out. */
     private fun backToKeyboard() {
         stopMic()
+        if (inFlight > 0 && field.id != -1) {
+            leaving = true
+            note(R.string.dictate_finishing)
+            main.postDelayed({ if (leaving) switchBack() }, TIMEOUT_MS.toLong())
+            return
+        }
+        switchBack()
+    }
+
+    private fun switchBack() {
+        leaving = false
         if (!switchToPreviousInputMethod()) getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
@@ -425,8 +517,9 @@ class DictateIme : InputMethodService() {
         )
     }
 
-    private fun show(next: State) {
+    private fun show(next: State, keepNote: Boolean = false) {
         state = next
+        if (!keepNote) noted = null
         refresh()
     }
 
@@ -439,6 +532,7 @@ class DictateIme : InputMethodService() {
             State.NO_MIC -> getString(R.string.dictate_no_mic)
             State.UNPAIRED -> getString(R.string.dictate_unpaired)
         }
+        noted?.let { status.text = it }
         meter.visibility = if (state == State.LISTENING) View.VISIBLE else View.INVISIBLE
         if (state != State.LISTENING) meter.progress = 0
         mic.alpha = if (state == State.LISTENING) 1f else 0.5f
@@ -449,6 +543,8 @@ class DictateIme : InputMethodService() {
         const val REWRITE = "/api/keyboard/rewrite"
         // The box's own cap (keyboard/rewrite.py MAX_CHARS).
         const val MAX_REWRITE = 4000
+        // A local model on a few thousand characters; the box gives up first (api/keyboard.py).
+        const val REWRITE_TIMEOUT_MS = 90_000
         // The box gives a phrase 20 s; a little more for the road there and back.
         const val TIMEOUT_MS = 25_000
         // Enough around the cursor to find the word it sits in and the spaces either side.
