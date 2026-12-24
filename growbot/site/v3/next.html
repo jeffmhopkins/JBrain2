@@ -10878,7 +10878,7 @@ function gist(){ var bits=[];
     } } }catch(e){}
   /*WALKSTEER{*/try{ var _wsl=typeof _wsLine==="function"?_wsLine():""; if(_wsl) bits.push(_wsl); }catch(e){}/*}WALKSTEER*/
   if(_gestMiss){ bits.push("you just tried to do a pose called \""+_gestMiss+"\" and you do not have one by that name — check YOUR SAVED POSES, or author the movement yourself this time"); _gestMiss=""; }   // 0904: an applied-JSON turn gives him no other way to learn the name missed; say it once, then clear
-  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000) bits.push("the voice in the last words you heard ("+Math.round(_spAge/1000)+"s ago): "+_gbSpeaker.txt+" (told apart by its sound alone, so not certain)"); }
+  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000) bits.push("the voice in the last words you heard ("+Math.round(_spAge/1000)+"s ago): "+_gbSpeaker.txt+" (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)"); }
   if(_earHeard){ var _earAge=Date.now()-_earHeard.t; if(_earAge>=0&&_earAge<600000){
     var _earAgo=Math.round(_earAge/1000)+"s ago", _earWhen=_earHeard.src==="capture-estimate"?("captured about "+_earAgo+"; capture time estimated"):("processing first recorded "+_earAgo+"; capture time unavailable");
     bits.push("your ears made out in an earlier audio clip ("+_earWhen+"; not necessarily still audible): "+_earHeard.txt+(_earHeard.selfMotion?". This clip was flagged during your own movement or settling; it may include your own body noise, not necessarily someone else's action.":"")); } }   // 0909: retain the existing 10min context horizon, measured from the clip, with age stated on every read; completion cannot make it fresh again

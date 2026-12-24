@@ -49,7 +49,7 @@ not been tried on a real child: that and a room mic at robot distance are V3's f
    keeps it as `detail.voice`.
 4. The page (`patches/apply.py` `VOICE_ID_PATCHES`) keeps the newest one with its time, and
    the turn's sense lines read *"the voice in the last words you heard (3s ago): Quorra's
-   voice, one you know (told apart by its sound alone, so not certain)"* for one minute.
+   voice, one you know (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)"* for one minute.
    Words with no voice clear it, so an old name never rides a new speaker.
 
 No audio is kept, only prints, and a print cannot be played back. `growbot_voices` and

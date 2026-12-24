@@ -3555,7 +3555,7 @@ VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
         "  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000)"
         " bits.push(\"the voice in the last words you heard (\"+Math.round(_spAge/1000)"
         "+\"s ago): \""
-        "+_gbSpeaker.txt+\" (told apart by its sound alone, so not certain)\"); }\n"
+        "+_gbSpeaker.txt+\" (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)\"); }\n"
         "  if(_earHeard){ var _earAge=Date.now()-_earHeard.t;",
         1,
     ),

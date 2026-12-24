@@ -17,8 +17,9 @@ export interface Frame {
 export interface Camera {
   /** For the preview; null in tests. */
   stream: MediaStream | null;
-  /** The newest frame, or null before the camera has one. */
-  grab: () => Promise<Frame | null>;
+  /** The newest frame, or null before the camera has one. `from` is the on-page preview,
+   *  read first: a phone may never paint frames into a video that isn't on the page. */
+  grab: (from?: HTMLVideoElement | null) => Promise<Frame | null>;
   stop: () => void;
 }
 
@@ -63,14 +64,17 @@ export const startCamera: StartCamera = async (facing, onLost) => {
   const canvas = document.createElement("canvas");
   return {
     stream,
-    grab: async () => {
-      if (!video.videoWidth || !video.videoHeight) return null;
-      const size = frameSize(video.videoWidth, video.videoHeight);
+    grab: async (from) => {
+      // Only the preview when there is one: a fallback to the off-page video would send black
+      // frames, and the sheet could never say the camera gives no picture.
+      const src = from ?? video;
+      if (!src.videoWidth || !src.videoHeight || src.readyState < 2) return null;
+      const size = frameSize(src.videoWidth, src.videoHeight);
       canvas.width = size.w;
       canvas.height = size.h;
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
-      ctx.drawImage(video, 0, 0, size.w, size.h);
+      ctx.drawImage(src, 0, 0, size.w, size.h);
       const jpeg = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", QUALITY));
       return jpeg ? { jpeg, width: size.w, height: size.h } : null;
     },

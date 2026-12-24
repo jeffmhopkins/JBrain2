@@ -5383,7 +5383,8 @@ def test_whose_voice_the_words_were_in_rides_the_next_turn_for_a_minute() -> Non
     got = json.loads(out.stdout)
     assert got["now"] == [
         "the voice in the last words you heard (0s ago): Quorra's voice, one you know"
-        " (told apart by its sound alone, so not certain)"
+        " (the box's guess from the sound alone, often wrong: a hunch, not a fact;"
+        " if it matters, ask)"
     ]
     assert got["stale"] == [] and got["cleared"] is None
     assert got["logs"] == [["listen", {"trig": "voice", "n": "Quorra's voice, one you know"}]]
