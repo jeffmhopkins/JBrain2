@@ -22,9 +22,14 @@ object PairTalk {
     /** Phone to watch: why it could not, in a sentence for the screen. */
     const val CANT = "/jbrain/pair/cant"
 
-    /** Phone to watch: the phone has a new build, so the watch asks the box for its own now rather
-     * than at its next daily look (under the pair prefix, which the watch's listener already takes). */
+    /** Phone to watch, a data item holding the phone's build ([version]): one newer than the watch's
+     * has it ask the box for its own now rather than at its next daily look. A data item, so a watch
+     * away when it changed gets it on coming back (under the pair prefix the watch's listener takes). */
     const val UPDATE = "/jbrain/pair/update"
+
+    fun version(code: Int): ByteArray = code.toString().toByteArray()
+
+    fun readVersion(data: ByteArray?): Int? = data?.takeIf { it.size <= 12 }?.decodeToString()?.toIntOrNull()?.takeIf { it > 0 }
 
     /** A QR is a few hundred bytes; anything much larger is not one. */
     private const val MAX = 8 * 1024

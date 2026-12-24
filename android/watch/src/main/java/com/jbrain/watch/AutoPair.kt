@@ -2,6 +2,8 @@ package com.jbrain.watch
 
 import android.content.Context
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -59,11 +61,6 @@ object AutoPair {
     internal fun received(context: Context, phone: String, event: MessageEvent) {
         when (event.path) {
             PairTalk.CODE -> join(context.applicationContext, phone, event.data)
-            PairTalk.UPDATE -> {
-                val app = context.applicationContext
-                // Installs by itself only off the screen and out of a talk; else the offer waits there.
-                if (WatchBox.of(app).pairing.paired) thread(name = "update-nudged") { WatchUpdater.checkQuietly(app) }
-            }
             PairTalk.DONE -> if (state.value == State.Waiting) state.value = State.Done
             // Never over a join under way: a late refusal of an earlier ask is not this one's.
             PairTalk.CANT -> if (state.value == State.Asking || state.value == State.Waiting) {
@@ -115,4 +112,14 @@ object AutoPair {
  * this same app on the phone. */
 class PhoneListener : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) = AutoPair.received(this, event.sourceNodeId, event)
+
+    /** The phone's build, kept as a data item so a watch away when it came hears it when back. A
+     * newer one than this checks now; it installs by itself off the screen and out of a talk, else
+     * the offer waits there. */
+    override fun onDataChanged(events: DataEventBuffer) {
+        val newest = events.filter { it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.path == PairTalk.UPDATE }
+            .mapNotNull { PairTalk.readVersion(it.dataItem.data) }
+            .maxOrNull() ?: return
+        if (newest > BuildConfig.VERSION_CODE && WatchBox.of(this).pairing.paired) UpdateJob.now(this)
+    }
 }

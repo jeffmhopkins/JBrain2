@@ -26,7 +26,18 @@ class UpdateJob : JobService() {
 
     companion object {
         private const val ID = 1
+        private const val NOW_ID = 2
         private const val EVERY_MS = 6 * 60 * 60_000L
+
+        /** The phone said a new build is in: once, as soon as there is a network, charger or not. A
+         * job and not a thread, so the download outlives the listener that heard the phone. */
+        fun now(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java) ?: return
+            val job = JobInfo.Builder(NOW_ID, ComponentName(context, UpdateJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build()
+            runCatching { jobs.schedule(job) }
+        }
 
         /** Idempotent: a job already booked is left as it is. Kept across a restart. */
         fun book(context: Context) {

@@ -110,9 +110,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   that reply and listens at once (in tap to talk too), the answer still whole in the Watch chat.
   **The watch updates with the phone (owner, 2026-12-24).** The watch looked for its own build at
   most once a day, so after Ops → Update it kept the old one until its next look, and the owner
-  updated it by hand. The phone app now tells it over the Data Layer (`/jbrain/pair/update`) at a new
-  build's first start, and again every six hours until a watch hears it; the watch then asks the box
-  at once and installs by itself off the screen and out of a talk, or offers it on the screen.
+  updated it by hand. The phone app now puts its build as a Data Layer item (`/jbrain/pair/update`),
+  which Play services hands to the watch now or when it is next in reach; a newer build than the
+  watch's books a one-off job that asks the box and installs by itself off the screen and out of a
+  talk, or offers it on the screen.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
