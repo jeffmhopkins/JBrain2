@@ -16,11 +16,15 @@ import javax.net.ssl.X509TrustManager
  * this connection that the scanned code could not have faked, so the proof is in the answer: the
  * owner CA's signature over the QR, the request and everything returned ([Enrollment.verify]).
  * Nothing sent is secret: a public key, the phone's name, and a MAC made with the code on show. */
-class BoxClient(private val open: (URL) -> HttpsURLConnection = { connect(it) }) {
+class BoxClient(
+    private val open: (URL) -> HttpsURLConnection = { connect(it) },
+    private val post: ((URL, String) -> Answer)? = null,
+) {
     class Answer(val status: Int, val body: String)
 
     fun enroll(lan: String, body: String): Answer {
         val url = URI(lan).resolve("/api/owner-devices/enroll").toURL()
+        post?.let { return it(url, body) }
         val http = open(url)
         try {
             http.requestMethod = "POST"
@@ -42,6 +46,37 @@ class BoxClient(private val open: (URL) -> HttpsURLConnection = { connect(it) })
     companion object {
         private const val TIMEOUT_MS = 10_000
         private const val MAX_REPLY = 64 * 1024
+
+        /** Enrolls over [lan] by the box's IPv4 address first ([HomePath]): a client that dials the
+         * name itself may take its IPv6 address, which the box's container network relays, so the box
+         * can't see the call comes from home and refuses it as from elsewhere. The watch met exactly
+         * that: "The code ran out" for a code just handed over (2026-12-24). */
+        fun overLan(lan: Lan): BoxClient = BoxClient(post = { url, body ->
+            val port = if (url.port > 0) url.port else 443
+            val home = HomePath(name = { url.host }, port = port)
+            // HomePath swallows a failed lookup; said here, it tells the owner the name is the trouble.
+            if (home.candidates(lan).isEmpty()) throw java.net.UnknownHostException(url.host)
+            val raw = home.dial(lan)
+            val tls = try {
+                unchecked().createSocket(raw, url.host, port, true) as javax.net.ssl.SSLSocket
+            } catch (e: IOException) {
+                raw.close()
+                throw e
+            }
+            tls.use {
+                it.soTimeout = TIMEOUT_MS
+                it.startHandshake()
+                it.outputStream.write(Http.request("POST", url.host, url.path, body))
+                it.outputStream.flush()
+                val answer = Http.read(it.inputStream, MAX_REPLY)
+                Answer(answer.status, answer.body)
+            }
+        })
+
+        private fun unchecked() = SSLContext.getInstance("TLS").run {
+            init(null, arrayOf(Unchecked), SecureRandom())
+            socketFactory
+        }
 
         /** The whole exchange: a new key, the request, and the checked answer. */
         fun pair(client: BoxClient, qr: Enrollment.Qr, key: DeviceKey, label: String, ownerCa: X509Certificate):
@@ -66,10 +101,7 @@ class BoxClient(private val open: (URL) -> HttpsURLConnection = { connect(it) })
         /** [open] is how the connection is made: a watch makes it on its home Wi-Fi. */
         fun connect(url: URL, open: (URL) -> URLConnection = { it.openConnection(java.net.Proxy.NO_PROXY) }): HttpsURLConnection =
             (open(url) as HttpsURLConnection).apply {
-                sslSocketFactory = SSLContext.getInstance("TLS").run {
-                    init(null, arrayOf(Unchecked), SecureRandom())
-                    socketFactory
-                }
+                sslSocketFactory = unchecked()
                 setHostnameVerifier { _, _ -> true }
             }
 

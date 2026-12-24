@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                 val next = try {
                     Shown.Words(Joining.join(box))
                 } catch (e: Enrollment.Refused) {
-                    Shown.Problem(problem(e.problem), again = e.problem == Enrollment.Problem.UNREACHABLE)
+                    Shown.Problem(problem(e.problem, e.cause), again = e.problem == Enrollment.Problem.UNREACHABLE)
                 } catch (e: Exception) {
                     Shown.Problem("Something went wrong making this watch's key. Start Add a watch again on the phone.", again = false)
                 }
@@ -141,10 +141,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun problem(p: Enrollment.Problem) = when (p) {
+    private fun problem(p: Enrollment.Problem, cause: Throwable?) = when (p) {
         Enrollment.Problem.NOT_OUR_BOX -> "That code isn't from your box. Start Add a watch again on the phone."
         Enrollment.Problem.EXPIRED -> "The code ran out. Start Add a watch again on the phone."
-        Enrollment.Problem.UNREACHABLE -> "The watch isn't on home Wi-Fi, and joining only works there."
+        Enrollment.Problem.UNREACHABLE -> Joining.unreachable(cause)
         Enrollment.Problem.FAILED -> "The box couldn't add this watch. Start Add a watch again on the phone."
     }
 
