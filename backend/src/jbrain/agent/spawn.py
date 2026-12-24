@@ -158,6 +158,27 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     return granted
 
 
+# A task with no role starts a helper, and jerv, reaching to have work checked, left the role
+# out and got one: a web-only "page review" of desk/video.html that held no `view_images`
+# (owner 2026-12-24). "Review" alone is also web research ("find a review of the X1"), so a
+# task reads as a check only when its label or brief opening both asks for one and names a
+# desk file. A handed-over picture is caught by `_handover_for`, and "render" or "canvas" is too
+# often web research ("the Canvas API") to count. An explicit role or persona, even helper, is
+# never second-guessed.
+_CHECK_WORDS = re.compile(
+    r"\b(review(?:er|ing|ed)?|proofread(?:er|ing)?|check(?:ed|ing)?|audit(?:ed|ing)?"
+    r"|look(?:ing|ed)?\s+over|qa)\b",
+    re.I,
+)
+_DESK_FILE = re.compile(r"\b(desk/|pad:)", re.I)
+_CHECK_LEAD_CHARS = 200
+
+
+def _reads_as_a_check(label: str, brief: str) -> bool:
+    lead = f"{label} {brief[:_CHECK_LEAD_CHARS]}"
+    return bool(_CHECK_WORDS.search(lead) and _DESK_FILE.search(lead))
+
+
 # Shelf keys for text artifacts, which go to a child by the desk rather than by `handover`.
 _DESK_KINDS = ("doc:", "report:", "plan:")
 
@@ -646,6 +667,16 @@ class SpawnService:
             brief_text = task.get("brief")
             if not isinstance(brief_text, str) or not brief_text.strip():
                 return _refuse(f"task {i} ({label}): the brief must be non-empty text.")
+            if (
+                task.get("role") is None
+                and task.get("persona") is None
+                and _reads_as_a_check(label, brief_text)
+            ):
+                return _refuse(
+                    f"task {i} ({label}) checks a desk file but names no role, so it would start"
+                    ' a web-only helper that cannot look at it: give it `"role": "reviewer"`, or'
+                    ' `"role": "helper"` if it is web research.'
+                )
             # Optional per-child reasoning effort the spawner picks (how hard a
             # reasoning-capable child model thinks; ignored for a non-reasoning model
             # by the router). Absent → None, the child's resolved default.

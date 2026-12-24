@@ -872,9 +872,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         # v125: a child can be handed a `plan` it works with `work_step`.
         # v126: helpers of an earlier turn, a Stop's cut-off ones too, restart by `reopen`.
+        # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         "jerv": (
-            "agent-jerv-v126",
-            "15d33a46fd15b51772f7f6f882597de536eb52c2997ca0f2c1641cf759d02779",
+            "agent-jerv-v127",
+            "HASH",
         ),
         "archivist": (
             "agent-archivist-v16",
