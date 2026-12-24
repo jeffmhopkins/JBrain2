@@ -903,7 +903,7 @@ def test_the_apps_tuning_goes_to_each_app_alone(
 
 def test_every_tuned_name_is_one_an_app_reads() -> None:
     # A name here no app reads tunes nothing, and one an app reads that is missing here leaves it as
-    # built. Values are not compared: within an app's bounds the box's replaces the app's, by design.
+    # built. Values are not compared: within an app's bounds the box's replaces the app's.
     root = Path(__file__).resolve().parents[3] / "android"
     for app, values in (("app", device_tuning.PHONE), ("watch", device_tuning.WATCH)):
         source = "\n".join(p.read_text() for p in (root / app / "src" / "main").rglob("*.kt"))
