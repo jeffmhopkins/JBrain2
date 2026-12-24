@@ -10611,6 +10611,7 @@ button.small {
      floating bars. */
   scroll-padding-top: var(--chat-top, 0px);
   scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--status-room, 0px));
+  transition: padding-bottom 0.22s ease;
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -14531,8 +14532,12 @@ button.small {
   color: var(--text-2);
 }
 /* With the box floating, the chat runs under it, so the live status floats too: pinned just
-   over the box's top, on its fade, where it sat in the flow before. */
-:has(> .dock-float) {
+   over the box's top, on its fade, where it sat in the flow before. The chat clears room for
+   it only while it is up: reserved for good, it left an empty band between the last turn and
+   the box whenever the line had faded (owner, 2026-12-24). The room eases open and shut
+   (`.fb-chat`'s padding transition), and the surface re-pins the foot each frame of it, so
+   the turn is pushed up and pulled back down with the line rather than covered by it. */
+:has(> .dock-float):has(.fb-status) {
   --status-room: calc(32px * var(--font-scale));
 }
 /* Over a picture the bare line was unreadable, so it gets a frosted pill of its own. The
@@ -14548,6 +14553,22 @@ button.small {
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+  animation: fb-status-rise 0.22s ease both;
+}
+/* Rises with the room the chat opens for it, so it never sits over the last turn. */
+@keyframes fb-status-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-chat {
+    transition: none;
+  }
+  :has(> .dock-float) .fb-shell .fb-status {
+    animation: none;
+  }
 }
 .fb-shell .fb-status-mark {
   width: calc(7px * var(--font-scale));
