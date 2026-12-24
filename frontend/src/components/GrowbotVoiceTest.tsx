@@ -30,7 +30,7 @@ import {
 } from "../voiceLine";
 import { VoiceFace } from "./GrowbotVoiceFace";
 import { Sheet } from "./Sheet";
-import { StopIcon } from "./icons";
+import { FlipIcon, StopIcon } from "./icons";
 
 /** The mic goes off by itself after this, so a sheet left open doesn't listen all evening. */
 export const LISTEN_MAX_MS = 5 * 60_000;
@@ -490,7 +490,7 @@ export function GrowbotVoiceTest({
             aria-label={mirror ? "Use the back camera" : "Use the front camera"}
             onClick={flip}
           >
-            ⟲
+            <FlipIcon size={20} />
           </button>
         </div>
       )}
