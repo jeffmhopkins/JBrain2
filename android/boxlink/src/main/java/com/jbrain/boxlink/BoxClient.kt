@@ -53,7 +53,10 @@ class BoxClient(
          * that: "The code ran out" for a code just handed over (2026-12-24). */
         fun overLan(lan: Lan): BoxClient = BoxClient(post = { url, body ->
             val port = if (url.port > 0) url.port else 443
-            val raw = HomePath(name = { url.host }, port = port).dial(lan)
+            val home = HomePath(name = { url.host }, port = port)
+            // HomePath swallows a failed lookup; said here, it tells the owner the name is the trouble.
+            if (home.candidates(lan).isEmpty()) throw java.net.UnknownHostException(url.host)
+            val raw = home.dial(lan)
             val tls = try {
                 unchecked().createSocket(raw, url.host, port, true) as javax.net.ssl.SSLSocket
             } catch (e: IOException) {
