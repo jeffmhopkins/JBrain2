@@ -39,6 +39,7 @@ import asyncio
 import contextlib
 import json
 import os
+import threading
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -151,6 +152,7 @@ _PRINTS_MAX_FACES = 6
 # YuNet's bar for a face worth a print: a blurred or half-turned face makes a print that
 # matches no one well, which reads as a stranger.
 _PRINTS_MIN_SCORE = 0.7
+_PRINTS_MAX_SIDE = 1280
 
 
 class _LazyFacePrints:
@@ -162,6 +164,9 @@ class _LazyFacePrints:
         self._rec: Any = None
         self._last_used = 0.0
         self._lock = asyncio.Lock()
+        # Held by the worker thread itself: a cancelled request frees the asyncio lock while
+        # its thread still runs, and the nets are not safe to share mid-pass.
+        self._nets = threading.Lock()
 
     async def run(self, data: bytes) -> dict[str, Any]:
         async with self._lock:
@@ -171,9 +176,23 @@ class _LazyFacePrints:
             return result
 
     def _infer(self, data: bytes) -> dict[str, Any]:
+        with self._nets:
+            return self._infer_locked(data)
+
+    def _infer_locked(self, data: bytes) -> dict[str, Any]:
         image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError("not a decodable image")
+        full_h, full_w = image.shape[:2]
+        # A face SFace can read is far bigger than 112 px at this size, and a full-size photo
+        # would hold the lock for seconds; boxes are scaled back to the picture sent.
+        scale = min(1.0, _PRINTS_MAX_SIDE / max(full_w, full_h))
+        if scale < 1.0:
+            image = cv2.resize(
+                image,
+                (max(1, round(full_w * scale)), max(1, round(full_h * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
         height, width = image.shape[:2]
         if self._rec is None:
             self._rec = cv2.FaceRecognizerSF.create(_sface_path(), "")
@@ -192,12 +211,12 @@ class _LazyFacePrints:
             norm = float(np.linalg.norm(vec))
             if not np.isfinite(norm) or norm == 0.0:
                 continue
-            x, y, w, h = (float(v) for v in row[:4])
+            x, y, w, h = (float(v) / scale for v in row[:4])
             box = [
                 int(max(0.0, x)),
                 int(max(0.0, y)),
-                int(min(float(width), x + w)),
-                int(min(float(height), y + h)),
+                int(min(float(full_w), x + w)),
+                int(min(float(full_h), y + h)),
             ]
             faces.append(
                 {
@@ -206,13 +225,19 @@ class _LazyFacePrints:
                     "print": [round(float(v) / norm, 5) for v in vec],
                 }
             )
-        return {"faces": faces, "width": width, "height": height}
+        return {"faces": faces, "width": full_w, "height": full_h}
 
     async def reap(self, ttl: float) -> None:
         async with self._lock:
-            if self._rec is not None and time.monotonic() - self._last_used > ttl:
-                self._det = None
-                self._rec = None
+            if self._rec is None or time.monotonic() - self._last_used <= ttl:
+                return
+            # A pass still running (its request cancelled) keeps the nets until the next reap.
+            if self._nets.acquire(blocking=False):
+                try:
+                    self._det = None
+                    self._rec = None
+                finally:
+                    self._nets.release()
 
 
 def _sface_path() -> str:

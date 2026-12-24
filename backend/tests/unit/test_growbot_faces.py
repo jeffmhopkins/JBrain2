@@ -102,6 +102,9 @@ def test_the_newest_look_is_the_last_picture_of_the_last_user_message() -> None:
 
 def test_the_line_names_faces_and_says_it_is_not_certain() -> None:
     assert face_words([], [], 0) == ""
+    two = face_words([], ["Quorra", "Tamsin"], 0)
+    assert "Quorra's (their photo is the first picture after this)" in two
+    assert "Tamsin's (their photo is the second picture after this)" in two
     line = face_words(["Jeff"], ["Quorra"], 2)
     assert "Jeff's face, one you know" in line and "may be Quorra's" in line
     assert "2 faces you don't know" in line and "not certain" in line
@@ -178,6 +181,9 @@ class _Store:
     async def rank_faces(self, ctx: Any, face: Sequence[float]) -> list[Match]:
         return self.ranked
 
+    async def faces_known(self, ctx: Any) -> bool:
+        return bool(self.ranked)
+
     async def photo(self, ctx: Any, voice_id: str) -> bytes | None:
         return self.photos.get(voice_id)
 
@@ -232,6 +238,11 @@ async def test_the_lane_names_the_face_and_a_slow_or_broken_sidecar_costs_nothin
     assert seen is not None and seen.named == ["Quorra"] and "Quorra" in str(out[-1])
     assert await growbot_llm._faces(_req(store, _sidecar([], 500)), msgs) == (msgs, None)  # noqa: SLF001
     assert await growbot_llm._faces(_req(None, _sidecar([])), msgs) == (msgs, None)  # noqa: SLF001
+    # No photo taught: the sidecar is never asked.
+    store.ranked = []
+    asked = _sidecar([], 500)
+    assert await growbot_llm._faces(_req(store, asked), msgs) == (msgs, None)  # noqa: SLF001
+    store.ranked = [Match(voice_id=_ID, name="Quorra", score=0.8)]
     monkeypatch.setattr(growbot_llm, "FACES_BUDGET_S", 0.05)
     slow = _req(store, _sidecar([_row(0)], delay=1.0))
     assert await growbot_llm._faces(slow, msgs) == (msgs, None)  # noqa: SLF001
@@ -284,9 +295,13 @@ def test_a_profile_photo_is_kept_with_its_largest_faces_print(tmp_path: Path) ->
 def test_a_photo_with_no_face_or_no_sidecar_is_refused_in_words() -> None:
     store = _Store()
     url = f"/api/growbot/voices/{_ID}/photo"
+    unread = _app(store, _sidecar([], 400)).put(url, content=_JPEG)
+    assert unread.status_code == 400 and "couldn't read" in unread.json()["detail"]
+    big = _JPEG + bytes(400_000)
+    assert _app(store, _sidecar([_row(0)])).put(url, content=big).status_code == 413
     got = _app(store, _sidecar([])).put(url, content=_JPEG)
     assert got.status_code == 422 and "no face" in got.json()["detail"]
-    assert _app(store, _sidecar([], 400)).put(url, content=_JPEG).status_code == 503
+    assert _app(store, _sidecar([], 503)).put(url, content=_JPEG).status_code == 503
     assert _app(store, None).put(url, content=_JPEG).status_code == 503
     assert store.set == []
 

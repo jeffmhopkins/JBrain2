@@ -79,7 +79,6 @@ router = APIRouter(prefix="/growbot/llm/v1", dependencies=[Depends(require_growb
 # The face step's whole budget: a warm pass is tens of milliseconds, a cold sidecar loads two
 # nets first, and past this the turn goes on without the faces rather than waiting.
 FACES_BUDGET_S: Final = 1.5
-_FACES_CTX = SessionContext(principal_kind="owner")
 
 # A cold swap to the creature's model adds tens of seconds before the first token.
 _TIMEOUT = httpx.Timeout(600.0)
@@ -315,13 +314,16 @@ async def _faces(request: Request, messages: list[Any]) -> tuple[list[Any], Seen
         return await face_prints(client, picture)
 
     async def rank(vector: Sequence[float]) -> list[Match]:
-        return await voices.rank_faces(_FACES_CTX, vector)
+        return await voices.rank_faces(_SYSTEM_OWNER, vector)
 
     async def photo(voice_id: str) -> bytes | None:
-        return await voices.photo(_FACES_CTX, voice_id)
+        return await voices.photo(_SYSTEM_OWNER, voice_id)
 
     try:
         async with asyncio.timeout(FACES_BUDGET_S):
+            # No photo taught yet: nothing to compare, so the sidecar is never woken for it.
+            if not await voices.faces_known(_SYSTEM_OWNER):
+                return messages, None
             return await annotate_faces(messages, prints=prints, rank=rank, photo=photo)
     except Exception:  # noqa: BLE001 — a face is a nicety; it never fails a turn
         log.info("growbot.faces_skipped", exc_info=True)
@@ -400,6 +402,7 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
     faces_seen = None
+    unfaced = payload["messages"]
     if not replay and request.headers.get("x-growbot-warm") != "1":
         payload["messages"], faces_seen = await _faces(request, payload["messages"])
     _chars, images = prompt_chars(payload)
@@ -423,7 +426,16 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
             served, payload, GROWBOT_ROLE, image_floor=_floor(payload)
         )
     except SlotCapError as exc:
-        return JSONResponse(status_code=400, content=context_length_exceeded(exc))
+        if faces_seen is None:
+            return JSONResponse(status_code=400, content=context_length_exceeded(exc))
+        # The face line (and a maybe's photo) must never be what tips a turn over its slot.
+        payload["messages"], faces_seen = unfaced, None
+        try:
+            prompt_tokens = fit_openai_request(
+                served, payload, GROWBOT_ROLE, image_floor=_floor(payload)
+            )
+        except SlotCapError as again:
+            return JSONResponse(status_code=400, content=context_length_exceeded(again))
 
     state = request.app.state
     residency = getattr(state, "residency", None)

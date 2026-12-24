@@ -205,6 +205,10 @@ class FacePrintsUnavailable(OcrServiceError):
     """No face prints: the sidecar is unconfigured, lacks SFace or YuNet, or failed."""
 
 
+class FacePictureUnreadable(FacePrintsUnavailable):
+    """The sidecar is up but could not read this picture."""
+
+
 @dataclass(frozen=True)
 class FacePrint:
     """One face in a picture: its box and YuNet score, and SFace's unit-length 128 numbers."""
@@ -232,8 +236,12 @@ async def face_prints(client: RapidOcrClient, data: bytes) -> tuple[FacePrint, .
                 content=data,
                 headers={"Content-Type": "application/octet-stream"},
             )
+        if resp.status_code == 400 and "unavailable" not in _detail(resp):
+            raise FacePictureUnreadable(_detail(resp))
         resp.raise_for_status()
         body = resp.json()
+    except FacePictureUnreadable:
+        raise
     except (httpx.HTTPError, ValueError) as exc:
         raise FacePrintsUnavailable(f"face prints failed: {type(exc).__name__}") from None
     rows = body.get("faces") if isinstance(body, dict) else None

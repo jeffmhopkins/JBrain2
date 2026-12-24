@@ -18,7 +18,7 @@
   the lane (`jbrain.growbot.faces`).
 - `debug_router` — a debug token: the list, and `POST /api/debug/growbot/voices/identify` (a WAV:
   every voice's score for it), and `POST /api/debug/growbot/faces/identify` (a picture: each
-face's score against every photo), so matching can be checked on the box without a terminal.
+  face's score against every photo), so matching can be checked on the box without a terminal.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ from jbrain.growbot.voices import (
     DIM,
     MAX_SAMPLES,
     NAME_MAX,
+    PHOTO_MAX_BYTES,
     Match,
     Voice,
     VoiceRefused,
@@ -48,7 +49,12 @@ from jbrain.growbot.voices import (
     near_face,
     speaker_guess,
 )
-from jbrain.vision.rapidocr import FacePrintsUnavailable, RapidOcrClient, face_prints
+from jbrain.vision.rapidocr import (
+    FacePictureUnreadable,
+    FacePrintsUnavailable,
+    RapidOcrClient,
+    face_prints,
+)
 
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
 router = APIRouter(prefix="/growbot", tags=["growbot"])
@@ -315,6 +321,8 @@ async def _faces_in(request: Request, pic: bytes) -> list[Any]:
         raise HTTPException(503, "This box can't read faces.")
     try:
         return list(await face_prints(cast(RapidOcrClient, client), pic))
+    except FacePictureUnreadable:
+        raise HTTPException(400, "The box couldn't read that picture. Try another.") from None
     except FacePrintsUnavailable:
         raise HTTPException(503, "The box can't read faces right now.") from None
 
@@ -322,6 +330,8 @@ async def _faces_in(request: Request, pic: bytes) -> list[Any]:
 @router.put("/voices/{voice_id}/photo")
 async def set_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
     pic = await _picture(request)
+    if len(pic) > PHOTO_MAX_BYTES:
+        raise HTTPException(413, "That photo is too big; take it again.")
     store = _store(request)
     ctx = _owner(owner)
     if not any(v.id == voice_id for v in await store.list(ctx)):

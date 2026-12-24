@@ -164,6 +164,14 @@ async def test_face_prints_are_unit_length_largest_face_first(
     assert [f["box"] for f in body["faces"]] == [[0, 10, 56, 70], [5, 10, 25, 30]]
     for f in body["faces"]:
         assert len(f["print"]) == 128 and abs(sum(x * x for x in f["print"]) - 1.0) < 1e-6
+    # A big photo is shrunk before the nets see it, and its boxes come back at full size.
+    fake.imdecode = lambda *_a, **_k: np.zeros((1280, 2560, 3), np.uint8)
+    fake.resize = lambda img, size, **_k: np.zeros((size[1], size[0], 3), np.uint8)
+    fake.INTER_AREA = 3
+    async with _http(server) as http:
+        body = (await http.post("/faces/prints", content=b"jpeg")).json()
+    assert (body["width"], body["height"]) == (2560, 1280)
+    assert body["faces"][1]["box"] == [10, 20, 50, 60]
     monkeypatch.setattr(server, "_SFACE_PATH", str(tmp_path / "missing.onnx"))
     monkeypatch.setattr(server.prints_engine, "_rec", None)
     async with _http(server) as http:

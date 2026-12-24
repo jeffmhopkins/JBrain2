@@ -81,9 +81,14 @@ def face_words(named: list[str], maybe: list[str], strangers: int) -> str:
     """The line the creature reads. A name comes from the owner's Voices tab, which allows
     letters, digits, spaces and ' - . only, so it carries no instruction."""
     bits = [f"{n}'s face, one you know" for n in named]
-    bits += [
-        f"a face that may be {n}'s (their photo is the picture right after this)" for n in maybe
-    ]
+    if len(maybe) == 1:
+        bits.append(f"a face that may be {maybe[0]}'s (their photo is the next picture)")
+    else:
+        order = ("first", "second", "third")
+        bits += [
+            f"a face that may be {n}'s (their photo is the {order[i]} picture after this)"
+            for i, n in enumerate(maybe)
+        ]
     if strangers:
         bits.append(
             "a face you don't know" if strangers == 1 else f"{strangers} faces you don't know"

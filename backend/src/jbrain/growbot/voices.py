@@ -189,6 +189,8 @@ class Voices(Protocol):
 
     async def rank_faces(self, ctx: SessionContext, face: Sequence[float]) -> list[Match]: ...
 
+    async def faces_known(self, ctx: SessionContext) -> bool: ...
+
 
 _LIST = (
     "SELECT v.id::text AS id, v.name, v.created_at, v.last_heard_at, v.photo_at,"
@@ -420,3 +422,12 @@ class SqlVoices:
                 (r["id"], r["name"]): [float(x) for x in r["face_print"]] for r in got.mappings()
             }
         return face_scores(face, known)
+
+    async def faces_known(self, ctx: SessionContext) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM app.growbot_voices WHERE face_print IS NOT NULL)"
+                )
+            )
+            return bool(got.scalar_one())

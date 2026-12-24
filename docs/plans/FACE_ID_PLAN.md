@@ -49,8 +49,11 @@ across a room are F2's field checks.
    over exactly when the face alone can't settle it, and the vision model, now told whom to
    compare, judges the two side by side. Nothing ahead of that message changes, so the cached
    prefix holds.
-4. **Never in the way.** The whole step has 1.5 s; no photos, no sidecar, a slow sidecar or an
-   unreadable picture leave the turn as it came. Warm-ups (a turn read ahead while the person
+4. **Never in the way.** The whole step has 1.5 s; no photos (checked first, so the sidecar
+   is not woken), no sidecar, a slow sidecar or an unreadable picture leave the turn as it came,
+   and so does a face line or photo that would push the turn past its slot. The sidecar shrinks
+   a picture to 1280 px before its nets see it. The next turn's history carries the look without
+   the line, so its cached prefix ends at that look: a short re-read, accepted. Warm-ups (a turn read ahead while the person
    talks) and debug replays skip it. The call log keeps what was found as `request.faces`
    (`{faces, named, maybe, strangers}`: names only, never a print or a picture).
 
