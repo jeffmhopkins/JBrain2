@@ -4496,6 +4496,9 @@ describe("FullBrainSurface", () => {
     fireEvent.click(tab(/Sub agents/));
     expect(tab(/Sub agents, 2/)).toBeInTheDocument();
     expect(within(panel).getByText("Failed")).toBeInTheDocument();
+    // One list: each row's chip says its state, with no heading or footnote over them.
+    expect(panel.querySelectorAll(".cp-sec")).toHaveLength(0);
+    expect(within(panel).queryByText(/Every sub agent/)).not.toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
     expect(await screen.findByText("child here")).toBeInTheDocument();
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();

@@ -700,23 +700,11 @@ function SubAgents({
   };
   return (
     <div className="panel-body cp-settings">
-      {working.length > 0 && (
-        <>
-          <p className="cp-sec">Working</p>
-          <div className="cp-group">{working.map(row)}</div>
-        </>
-      )}
-      {rest.length > 0 && (
-        <>
-          <p className="cp-sec">Done</p>
-          <div className="cp-group">{rest.map(row)}</div>
-        </>
-      )}
+      {/* One list, working first: each row's chip already says its state (owner 2026-12-24,
+          no "Done" heading and no footnote). */}
+      <div className="cp-group">{[...working, ...rest].map(row)}</div>
       {others}
-      <p className="cp-note">
-        Every sub agent this chat sent off. A tap opens its own chat; what they make lands on the
-        Artifacts tab too.{others ? " ↗ chats this one asked, ↙ chats that asked this one." : ""}
-      </p>
+      {others && <p className="cp-note">↗ chats this one asked, ↙ chats that asked this one.</p>}
     </div>
   );
 }
