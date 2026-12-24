@@ -28,7 +28,8 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **The chat.** The first send starts a new jerv chat (`domain_scopes: []`, `agent: "jerv"`, as
   a new chat in the app does), uploads the snapshot as that turn's attachment, and streams the
   reply into the sheet. Follow-ups stay in the same chat; only the first turn carries the
-  picture. Stop also cancels the run at the box. *Open in JBrain* (the expand button, or the
+  picture. Stop also cancels the run at the box (found by the chat's live run if its id has not come
+  back yet); a turn stopped before it went out is taken back, words and picture kept to resend. *Open in JBrain* (the expand button, or the
   button under the answer) hands `chat:<id>` to the app through the bridge
   (`window.__jbrainAssist.open`), which holds it the way a notification's tap does
   (`notify/Tapped`) and opens the app on that chat. Tool cards show there, not in the sheet.
@@ -37,11 +38,12 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
   any picture staged in the app's own composer (`Omnibox`).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
-  nothing until it has; cancelled, or the screen going off meanwhile, it closes.
+  nothing until it has; cancelled, or the screen going off meanwhile, it closes. Android gives no
+  screenshot on the lock screen.
 - **One sheet at a time.** A second hold replaces the sheet (`CLEAR_TASK`), and a sheet closing
   late clears only its own hold's screenshot (`AssistShot.generation`). Only the sheet's WebView
   answers `/__assist/shot.jpg`; the app's own answers 404, so the path never reaches the box.
-  Until the page has drawn, a tap anywhere closes the see-through window. Android gives no screenshot on the lock screen.
+  Until the page has drawn, a tap anywhere closes the see-through window.
 
 ## Waves
 

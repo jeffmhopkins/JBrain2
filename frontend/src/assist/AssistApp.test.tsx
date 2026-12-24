@@ -10,6 +10,7 @@ vi.mock("../api/client", () => ({
     uploadChatAttachment: vi.fn(async () => ({ id: "a1" })),
     chat: vi.fn(),
     cancelChatRun: vi.fn(async () => {}),
+    sessionLiveRun: vi.fn(async () => ({ runId: "r7" })),
     dictate: vi.fn(),
   },
 }));
@@ -163,10 +164,6 @@ describe("AssistApp", () => {
           upload = done as (v: { id: string }) => void;
         }) as never,
     );
-    vi.mocked(api.chat).mockImplementationOnce(async function* (_b, signal) {
-      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
-      yield { type: "done", stop_reason: "end" } as ChatEvent;
-    });
     render(<AssistApp />);
     await screen.findByRole("button", { name: "Mark up your screen" });
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Wait" } });
@@ -176,6 +173,28 @@ describe("AssistApp", () => {
     await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("Wait"));
     expect(screen.getByRole("button", { name: "Mark up your screen" })).toBeInTheDocument();
     expect(screen.queryByText(/Couldn’t reach jerv/)).not.toBeInTheDocument();
+    expect(api.chat).not.toHaveBeenCalled();
+  });
+
+  it("keeps a turn stopped after it went out, and ends it at the box by its live run", async () => {
+    serveShot(false);
+    let release: () => void = () => undefined;
+    vi.mocked(api.chat).mockImplementationOnce(async function* () {
+      await new Promise<void>((done) => {
+        release = done;
+      });
+      throw new DOMException("aborted", "AbortError");
+    });
+    render(<AssistApp />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Went out" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await act(async () => release());
+    await waitFor(() => expect(api.cancelChatRun).toHaveBeenCalledWith("r7"));
+    expect(api.sessionLiveRun).toHaveBeenCalledWith("s1");
+    expect(screen.getByText("Went out")).toBeInTheDocument();
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("");
   });
 
   it("ignores a page the box answered in place of the screen", async () => {

@@ -137,15 +137,22 @@ export function AssistApp(): ReactNode {
     ]);
     const controller = new AbortController();
     stopRef.current = controller;
+    // Once the POST is out the box has the words and runs the turn on its own, even before its
+    // run id comes back: from then on the turn is kept, never taken back and sent twice.
+    let posted = false;
+    let chatId: string | null = session?.id ?? null;
     try {
       const chat = session ?? (await api.createSession({ domain_scopes: [], agent: "jerv" }));
       setSession(chat);
+      chatId = chat.id;
       const ids = picture ? [(await api.uploadChatAttachment(chat.id, picture)).id] : [];
       const body = {
         session_id: chat.id,
         message: words,
         ...(ids.length ? { attachment_ids: ids } : {}),
       };
+      if (controller.signal.aborted) throw new DOMException("stopped", "AbortError");
+      posted = true;
       for await (const event of api.chat(body, controller.signal)) {
         if (event.type === "run") {
           runRef.current = event.run_id;
@@ -160,15 +167,22 @@ export function AssistApp(): ReactNode {
         }
       }
     } catch {
-      if (runRef.current === null) {
+      if (!posted) {
         // The turn never reached jerv, stopped or failed: take it back, so a retry sends the
         // screen again.
         if (pictureUrl) URL.revokeObjectURL(pictureUrl);
-        // The turn never reached jerv: take it back, so a retry sends the screen again.
         setTurns((t) => t.slice(0, -2));
         setText(words);
         if (!controller.signal.aborted) setError("Couldn’t reach jerv. Try again.");
       } else if (controller.signal.aborted) {
+        // Stopped before its id came back: find the run to end it at the box all the same.
+        const id = chatId;
+        if (runRef.current === null && id) {
+          void api
+            .sessionLiveRun(id)
+            .then((live) => live && api.cancelChatRun(live.runId))
+            .catch(() => undefined);
+        }
         // Stopped: what was said stays in the chat, as it does in the app.
         setTurns((t) => {
           const last = t[t.length - 1];

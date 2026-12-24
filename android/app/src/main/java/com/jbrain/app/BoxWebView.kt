@@ -23,6 +23,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -49,6 +50,9 @@ class BoxWebView(
         fun ask(permissions: List<String>, done: (Set<String>) -> Unit)
         fun openAppSettings()
         fun fullscreen(view: View?)
+
+        /** A page of the box's has drawn its first frame. */
+        fun drawn(path: String) = Unit
     }
 
     private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
@@ -239,6 +243,11 @@ class BoxWebView(
 
         private fun nothing() =
             WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            val uri = url.toUri()
+            if (isBox(uri)) host.drawn(uri.path.orEmpty())
+        }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             opening = false

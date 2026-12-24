@@ -339,6 +339,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         box = it
     }
 
+    // The sheet's touch guard calls performClick itself; lint can't see that through the lambda.
+    @SuppressLint("ClickableViewAccessibility")
     override fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?) {
         if (homeAddress != null && homeAddress != pairing.homeAddress) {
             pairing.homeAddress = homeAddress
@@ -350,6 +352,16 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         when (answer) {
             StartPage.Answer.IN -> if (assistant) {
                 val page = page()
+                // Until /assist draws, the see-through page would take every touch with nothing
+                // to show for it: a tap then closes the sheet, as the window's own tap does.
+                page.web.setOnTouchListener { view, e ->
+                    if (sheetDrawn) return@setOnTouchListener false
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        view.performClick()
+                        finish()
+                    }
+                    true
+                }
                 show(page.web)
                 page.web.doOnLayout { if (box === page) page.openAssist() }
             } else {
@@ -483,6 +495,11 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     // --- The assist sheet ---
 
     private var unlocking = false
+    private var sheetDrawn = false
+
+    override fun drawn(path: String) {
+        if (path == BoxWebView.ASSIST) sheetDrawn = true
+    }
     private var shotOf = 0L
 
     // The screen going off during Android's unlock may never call back, which would leave the
