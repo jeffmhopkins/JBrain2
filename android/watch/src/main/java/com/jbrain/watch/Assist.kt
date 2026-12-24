@@ -2,16 +2,13 @@ package com.jbrain.watch
 
 import android.content.Intent
 
-/** Whether a press of the watch's assistant button starts a talk. The way in is exported, as the
- * system's assistant picker requires, so any app could open it too: only while the owner has picked
- * JBrain as the watch's digital assistant is an open taken as the button, and Recents replaying an
- * old one is not a press either. Anything else opens the screen as the launcher does, mic shut
- * ([Launch]). Pure, so JVM-unit-tested. */
+/** Whether an open of [AssistActivity] starts a talk: only the assistant action, and only while the
+ * owner has picked JBrain as the watch's digital assistant, so an app on the watch cannot open the
+ * mic that way while Gemini is still the pick. Once JBrain is, the role says what the owner chose,
+ * not who sent the open: an app already in the foreground can open the talk as the button would,
+ * as it can open Gemini listening. It shows, on screen and in the mic notification, and what is heard
+ * goes only to the owner's box. The way to tell a real press is a VoiceInteractionService, which only
+ * the system binds. Pure, so JVM-unit-tested. */
 object Assist {
-    /** The actions the system's assistant button is known to send: the hold of the side button sends
-     * the first, and Wear OS builds have sent the other two for the same gesture. */
-    val ACTIONS = setOf(Intent.ACTION_ASSIST, Intent.ACTION_VOICE_COMMAND, "android.intent.action.VOICE_ASSIST")
-
-    fun talkNow(action: String?, fromHistory: Boolean, isAssistant: Boolean): Boolean =
-        isAssistant && !fromHistory && action in ACTIONS
+    fun talkNow(action: String?, isAssistant: Boolean): Boolean = isAssistant && action == Intent.ACTION_ASSIST
 }
