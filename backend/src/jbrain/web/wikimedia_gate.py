@@ -5,7 +5,7 @@ to Commons at once, each with its own per-turn 429 memo (`agent/host_throttle.py
 helper had to be refused by Wikimedia separately before it moved on, and each refusal set the
 box back further. Wikimedia counts requests per client, not per helper: its robot policy
 (wikitech.wikimedia.org/wiki/Robot_policy) asks for at most 2 concurrent media downloads from
-upload.wikimedia.org, a few concurrent page reads, an identifying User-Agent instead of a
+upload.wikimedia.org, a few concurrent page reads, an honest User-Agent instead of a
 browser one, and honoring Retry-After on a 429. So the fetcher keeps one gate for the whole
 process: Wikimedia requests queue for a few shared slots, spaced apart, and the first 429
 cools the host down for every caller until Retry-After passes, so a sibling helper is told
@@ -44,7 +44,7 @@ _MEDIA_HOST = "upload.wikimedia.org"
 # The robot policy's ceilings: 2 concurrent media downloads; page reads kept to a few.
 MEDIA_SLOTS = 2
 PAGE_SLOTS = 3
-# Gap between request starts on one lane: ~170 a minute, under the 200/min an identified
+# Gap between request starts on one lane: ~170 a minute, under the 200/min a compliant
 # client gets, so a burst from several helpers never trips the limit by itself.
 MIN_GAP_S = 0.35
 # A 429 with no usable Retry-After still benches the lane this long (the policy's floor is 5s;
@@ -58,9 +58,8 @@ QUEUE_TIMEOUT_S = 30.0
 # A slot is held until its response is closed; this frees one whose caller never closed it.
 SLOT_BACKSTOP_S = 330.0  # past fetch_file's 300 s deadline, so a live download keeps it
 
-USER_AGENT = (
-    f"JBrain2/{__version__} (https://github.com/jeffmhopkins/JBrain2) httpx/{httpx.__version__}"
-)
+# An honest client name with no contact in it: a contact would name the owner to Wikimedia.
+USER_AGENT = f"JBrain2/{__version__} httpx/{httpx.__version__}"
 
 
 def _host(url: str) -> str:

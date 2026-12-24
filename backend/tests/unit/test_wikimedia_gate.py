@@ -274,3 +274,10 @@ def test_a_wikimedia_cooldown_never_lands_on_the_24h_skip_list() -> None:
 
     assert _block_reason(RateLimitedError("cooling", status=429)) is None
     assert _block_reason(WebFetchError("walled", status=429)) == "bot_blocked"
+
+
+def test_the_user_agent_names_the_client_and_nobody_else() -> None:
+    ua = wikimedia_gate.USER_AGENT
+    assert ua.startswith("JBrain2/")
+    assert "http" not in ua.replace("httpx/", "")
+    assert "@" not in ua and "github" not in ua.lower()

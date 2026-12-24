@@ -1151,9 +1151,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   refusal then climbed the recovery ladder (reader, the on-box solver, Tavily), 25 to 70 s a
   page, which is what ran the helpers out of time. So every direct fetch to a Wikimedia host
   now goes through one process-wide gate in the fetcher (`web/wikimedia_gate.py`, per hop in
-  `WebFetcher._send_one`): an identifying `JBrain2/<version> (<repo URL>)` User-Agent with no
-  browser headers, at most 2 concurrent `upload.wikimedia.org` downloads and 3 page reads
-  (the robot policy's ceilings, a slot held until the response is closed), request starts
+  `WebFetcher._send_one`): an honest `JBrain2/<version> httpx/<version>` User-Agent (no
+  contact, which would name the owner) with no browser headers, at most 2 concurrent
+  `upload.wikimedia.org` downloads and 3 page reads (the robot policy's ceilings, a slot held until the response is closed), request starts
   spaced 0.35 s apart per lane, and the first 429 benching that lane for every caller until
   its Retry-After (30 s without one, clamped 5 to 900 s). A Wikimedia 429, sent or refused
   from the bench, is a `RateLimitedError`: final, so the ladder does not re-fetch it in a
