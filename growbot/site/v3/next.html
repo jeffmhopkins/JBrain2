@@ -3154,7 +3154,7 @@ function talkAbort(){ if(!recording) return; var r=recorder; recorder=null; reco
   if(recStopT){ clearTimeout(recStopT); recStopT=null; }
   var b=$("talkBtn"); if(b){ b.style.background=""; b.style.color=""; b.textContent="🎤 talk"; }
   try{ r.stop(); }catch(e){} _pcmFenceT=Date.now(); if(_talkHeldListen){ _talkHeldListen=false; listenMode=true; reflectListen(); } }   // same pre-roll fence as talkStop (K3 0805 #3)
-function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null; if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){ try{ logEv("stt_skip",{why:paused?"paused":"asleep"}); }catch(e){} if(_gbP) _gbPiece(_gbP,""); return; }   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
+function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null; if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){ try{ logEv("stt_skip",{why:paused?"paused":window._wakeGateUp?"gate":"asleep"}); }catch(e){} if(_gbP) _gbPiece(_gbP,""); return; }   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
   if(energyState==="asleep"){ var _asn=Date.now(); if(_asn-_asleepSttT<60000){ try{ logEv("stt_skip",{}); }catch(e){}
       if(_asn-_asleepProbeT>=60000){ _asleepProbeT=_asn; _sttProbe=true;
         try{ think("your person spoke to you while you were out of energy and you could not hear the words. you are awake again now. tell them so, and ask them to say it once more.","event"); }catch(e){ _sttProbe=false; } }   // K3 402 finding + retro #2: the transcript-free probe wakes a JUST-PAID user fast, but it is throttled to 1/min and its own 402 stays SILENT (_sttProbe consumed in the handler) — otherwise a walled creature near a TV probed on every ambient clip and nagged on each one. The prompt is only ever seen by a funded brain.
@@ -3385,7 +3385,7 @@ function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.p
   txt=gbUnloop(txt);
   var nh=normSay(txt);                                                                              // ANTI-ECHO: if it closely matches what IT just said, it's hearing itself — drop it
   if(nh&&lastSaid&&Date.now()-lastSaidT<9000&&(nh===lastSaid||(nh.length>8&&(lastSaid.indexOf(nh)>=0||nh.indexOf(lastSaid)>=0)))){ _heardDrop("echo",meta); toast("…(that was my own voice)"); return; }
-  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;
+  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(meta)) return;
   if(meta&&meta.soft&&!_bodyVet(txt,meta)) meta.soft=null;   // 0925 body sounds, signal 3 and the command veto (_bodyVet): every guard above has already run; a candidate that fails either is the person's turn below, exactly as before
   if(meta&&meta.soft){ _bodySound(txt,meta); sendTxtFrom(txt,meta); return; }   // 0925 body sounds (round 2): delivered as a sound THROUGH the one funnel, so a busy, paused or cooling creature queues it like any turn and every local command runs; only the "you:" line and the language evidence are skipped, as round 1 did
   _convLangSaw(detectedLang,txt,meta);
@@ -9329,7 +9329,7 @@ function _listenGated(f32,wav,why,clipStats/*EAR-RESCUE{*/,miss/*}EAR-RESCUE*/){
       return; }
     /*EAR-RESCUE{*/if(miss){ miss(); return; }/*}EAR-RESCUE*/_listenMaybe(wav,why); });                                                      // sub-threshold OR instrument fail-open: name it — naming was always this clip's default (fail-open here means "no verdict", and no-verdict clips were named before the judge existed)
 }
-function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum"); if(!LISTEN_ON&&!_fleet) return;               /* flag off: silent for the ambient-listen triggers — but "route" (a judge REFUSAL on the primary speech path) is FLEET-wide, because a refused clip is NEVER silent (MGR's ship bar): it gets named, and a SPEECH: name rescues it to Whisper. The ambient feature stays tester-scoped; the refusal lane is the product now. 1105: "hum" (a pitched clip) is fleet-wide too, under the same fences as route. */
+function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum"); if(typeof gbEarShut==="function"&&gbEarShut()) return; if(!LISTEN_ON&&!_fleet) return;               /* flag off: silent for the ambient-listen triggers — but "route" (a judge REFUSAL on the primary speech path) is FLEET-wide, because a refused clip is NEVER silent (MGR's ship bar): it gets named, and a SPEECH: name rescues it to Whisper. The ambient feature stays tester-scoped; the refusal lane is the product now. 1105: "hum" (a pitched clip) is fleet-wide too, under the same fences as route. */
   var _cms=_wavMs(wav);                                                             // 0901 F-22: measured on the bytes we hand over, BEFORE the skip fences so skipped rows carry it too (MGR: cms on every listen row)
   var _stamp=wav._earTime, _clip={t:_stamp?_stamp.t:Date.now(),src:_stamp?_stamp.src:"naming-started"};   // snapshot the WAV's capture timing; absent timing is explicitly only the earliest known processing time
   var _cont=_fleet&&_earRunNote(_clip.t,_cms), _run=_earRun.id;                    // 1105: every fleet clip extends or starts a run, skipped ones too (the music keeps going while the throttle holds)
@@ -9604,7 +9604,7 @@ function _gbSend(p,buf,n){
     _sttLane="pcm"; _gbPieceNext=p; transcribe(new Blob([w],{type:"audio/wav"}),"audio/wav",Math.round(n/_pcmRate*1000)); }
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
-  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
   if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
@@ -9619,7 +9619,7 @@ function _gbFlush(id,force){ var g=_gbUtts[id]; if(!g||(!g.fin&&!force)) return;
     return; }
   try{ logEv("stt_join",{n:g.n,ms:Date.now()-g.t0,force:force?1:0}); }catch(e){}
   try{ _convLangSaw(g.lang,txt,g.meta); }catch(e){}
-  if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
+  if(typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
 function _gbFinal(u,send,tailMs){ var id=u.gbId, g=_gbUtts[id];
   if(!send){ delete _gbUtts[id]; _gbDead[id]=1; try{ var el=document.getElementById("youSaid"); if(el) el.style.display="none"; }catch(e){} return; }
   var p={id:id,seq:g.n++,fin:true}, cut=Math.round(Math.max(0,(+tailMs||0))/1000*_pcmRate), n=Math.max(0,u.n-cut);
@@ -15199,7 +15199,8 @@ var _typedT=0;   // 1021: the last keystroke in #txt or the design bar's #gbkTxt
 var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message the person TYPED and sent (sendTxt); the owner write compares this turn's request to it
 var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
 function gbAsleep(){ return !!((typeof dreaming!=="undefined"&&dreaming)||gbSleepAllowed()); }
-function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||window._wakeGateUp||gbAsleep()||gbSleepDeaf()); }
+function gbBodyBusy(){ return !!((typeof _motion!=="undefined"&&_motion)||(window.gbFollow&&window.gbFollow.active())); }
+function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||window._wakeGateUp||(typeof dreaming!=="undefined"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }
 function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
 function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
   try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }

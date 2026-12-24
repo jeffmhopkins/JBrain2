@@ -664,7 +664,9 @@ it's sleeping ... it's not listening ... that goes for when it's paused"). While
 the leave to sleep, is paused or sits behind the wake screen (`gbEarShut`), the open mic opens no
 clip, one already open is dropped rather than sent, and `transcribe()` refuses every lane that
 reaches it anyway (`stt_skip` `why: "asleep"|"paused"`), so no audio goes to the transcriber
-and nothing he hears wakes him. The talk button is a deliberate press and still reaches him;
+and nothing he hears wakes him; words already on their way are dropped where they land, after
+the stop word has had them. While his body is still moving inside the leave to sleep (a walk, a
+follow) the ear stays open so a spoken stop still stops it. The talk button is a deliberate press and still reaches him;
 waking or ▶ opens the ear again by itself. The face shows it too: asleep (`gbAsleep`: dreaming, or
 let go to sleep), a dark wash eases over the whole face and his z's are drawn bright on top, and
 it eases back out as he wakes (`EAR_SHUT_PATCHES`, `growbot-face.js`).

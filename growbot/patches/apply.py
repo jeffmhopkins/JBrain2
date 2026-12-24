@@ -6295,14 +6295,18 @@ PATCHES += READ_PATCHES
 # transcriber while he dreams, holds the leave to sleep, is paused or sits behind the wake
 # screen: vadTick drops an open clip instead of sending it, and transcribe() refuses every lane
 # that reached it anyway (the ear's rescue and hum lanes call it directly). The talk button is a
-# deliberate press, so it still reaches him, and so do typing, a tap and ▶.
+# deliberate press, so it still reaches him, and so do typing, a tap and ▶. While his body is
+# still moving inside the leave to sleep (a walk, a follow) the ear stays open, so the spoken stop
+# word can still stop it; what else it hears is dropped as SLEEP_EAR_PATCHES drops it.
 EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "function gbSleepDeaf(){",
         "function gbAsleep(){ return !!((typeof dreaming!==\"undefined\"&&dreaming)||gbSleepAllowed()); }\n"
+        "function gbBodyBusy(){ return !!((typeof _motion!==\"undefined\"&&_motion)"
+        "||(window.gbFollow&&window.gbFollow.active())); }\n"
         "function gbEarShut(){ return !!((typeof paused!==\"undefined\"&&paused)||window._wakeGateUp"
-        "||gbAsleep()||gbSleepDeaf()); }\n"
+        "||(typeof dreaming!==\"undefined\"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }\n"
         "function gbSleepDeaf(){",
         1,
     ),
@@ -6325,7 +6329,7 @@ EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
         "var _clipIn=_sttClip; _sttClip=null;",
         "var _clipIn=_sttClip; _sttClip=null;"
         ' if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){'
-        ' try{ logEv("stt_skip",{why:paused?"paused":"asleep"}); }catch(e){}'
+        ' try{ logEv("stt_skip",{why:paused?"paused":window._wakeGateUp?"gate":"asleep"}); }catch(e){}'
         " if(_gbP) _gbPiece(_gbP,\"\"); return; }",
         1,
     ),
@@ -6333,6 +6337,21 @@ EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
         'if(typeof gbEarShut==="function"&&gbEarShut()) return 0;',
+        1,
+    ),
+    # Words already on their way when the ear shut are dropped where they land, after the stop
+    # word has had them (gbEStop runs first), and a clip the judge refused is not named either.
+    (
+        "v3/next.html",
+        'typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(',
+        'typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(',
+        3,
+    ),
+    (
+        "v3/next.html",
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");',
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");'
+        ' if(typeof gbEarShut==="function"&&gbEarShut()) return;',
         1,
     ),
     # The face knows he is asleep (dreaming, or let go to sleep and drifting off) so it can dim.
