@@ -152,4 +152,17 @@ class SamplingPolicyTest {
         p.onFix(lat, lon, atMs = 310_000, accuracyM = 10.0)
         assertEquals(Motion.MOVING, p.motion)
     }
+
+    @Test
+    fun aCoarseFirstFixDoesNotMakeAWalkLookStill() {
+        val p = SamplingPolicy()
+        p.onMotion()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 800.0) // a network fix
+        // Walking north at 1.4 m/s with good GPS: never still, however coarse the first anchor.
+        for (t in 5_000L..600_000L step 5_000L) {
+            val (lat, lon) = north(1.4 * t / 1000.0)
+            p.onFix(lat, lon, atMs = t, accuracyM = 5.0)
+            assertEquals(Motion.MOVING, p.motion)
+        }
+    }
 }

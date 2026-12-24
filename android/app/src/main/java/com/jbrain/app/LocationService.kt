@@ -167,7 +167,8 @@ class LocationService : Service() {
     }
 
     /** While still, the provider is asked for a fix only each heartbeat, so the motion sensor is
-     * what notices the phone set off. A phone without one wakes at its next fix, as before. */
+     * what notices the phone set off. A phone without one wakes at the first fix that is clearly
+     * elsewhere, which from the rough still-time fixes can take a heartbeat or two. */
     private fun watchMotion() {
         val sensor = motionSensor ?: return
         if (watchingMotion) return
