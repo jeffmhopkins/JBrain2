@@ -1,6 +1,7 @@
 package com.jbrain.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SamplingPolicyTest {
@@ -102,10 +103,25 @@ class SamplingPolicyTest {
         p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         assertEquals(p.movingParams, p.onMotion())
         assertEquals(Motion.MOVING, p.motion)
-        // The next fix re-anchors where the phone now is and keeps it moving, however close it is
-        // to the old still anchor.
+        // The next fix re-anchors where the phone now is: it stays moving until it has held
+        // still there for the full settle time, measured from that fix, not the old anchor.
         val (lat, lon) = north(5.0)
         assertEquals(p.movingParams, p.onFix(lat, lon, atMs = 305_000))
+        p.onFix(lat, lon, atMs = 600_000)
         assertEquals(Motion.MOVING, p.motion)
+        p.onFix(lat, lon, atMs = 605_000)
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun noFixesWhileMovingMeansStill() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onMotion()
+        // A false wake in the house: the 8 m floor sends nothing, and the service's quiet timer
+        // settles it rather than keeping the GPS on.
+        assertEquals(p.stationaryParams, p.onQuiet())
+        assertEquals(Motion.STATIONARY, p.motion)
+        assertTrue(p.quietAfterMs > 5 * 60_000L)
     }
 }

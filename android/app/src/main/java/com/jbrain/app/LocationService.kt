@@ -54,9 +54,10 @@ class LocationService : Service() {
     private val listener = LocationListener(::onLocation)
     private val tick = Runnable { flushNow() }
     private val wake = Runnable { apply() }
+    private val quiet = Runnable { onQuiet() }
     private val moved = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) {
-            main.post { onMoved() }
+            onMoved()
         }
     }
 
@@ -151,7 +152,13 @@ class LocationService : Service() {
         try {
             places.requestLocationUpdates(provider, request, mainExecutor, listener)
             listening = params
-            if (params == policy.stationaryParams) watchMotion() else unwatchMotion()
+            if (params == policy.stationaryParams) {
+                main.removeCallbacks(quiet)
+                watchMotion()
+            } else {
+                unwatchMotion()
+                expectFixes()
+            }
         } catch (_: SecurityException) {
             stopSelf()
         } catch (_: IllegalArgumentException) {
@@ -161,6 +168,7 @@ class LocationService : Service() {
     }
 
     private fun stopListening() {
+        main.removeCallbacks(quiet)
         unwatchMotion()
         if (listening != null) places.removeUpdates(listener)
         listening = null
@@ -181,8 +189,19 @@ class LocationService : Service() {
         watchingMotion = false
     }
 
+    /** While moving, a fix is due well inside [SamplingPolicy.quietAfterMs]; none means still. */
+    private fun expectFixes() {
+        main.removeCallbacks(quiet)
+        main.postDelayed(quiet, policy.quietAfterMs)
+    }
+
+    private fun onQuiet() {
+        if (!running || listening != policy.movingParams) return
+        listen(policy.onQuiet())
+    }
+
     private fun onMoved() {
-        // The trigger is one-shot: it has disarmed itself.
+        // One-shot: it has disarmed itself. It runs on the main looper, like everything here.
         watchingMotion = false
         if (!running || listening == null || !state.sharing.recording(System.currentTimeMillis())) return
         Trail.of(this).note("location.moving", "why" to "motion")
@@ -206,7 +225,7 @@ class LocationService : Service() {
         )
         work.execute { queue.enqueue(report) }
         val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time)
-        if (wanted != listening) listen(wanted)
+        if (wanted != listening) listen(wanted) else if (wanted == policy.movingParams) expectFixes()
         // With the box out of reach each try costs a lookup and a timeout, so a fix waits out the backoff too.
         if (now >= nextFlushAtMs) flushNow()
     }

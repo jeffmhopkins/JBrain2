@@ -87,6 +87,16 @@ class SamplingPolicy(
         return params()
     }
 
+    /** No fix for longer than [stillAfterMs] while moving: the 8 m floor held every one back,
+     * so the phone has not gone anywhere. Without this a false wake, or the end of a drive,
+     * would keep the GPS on until something moved it. */
+    fun onQuiet(): RequestParams {
+        motion = Motion.STATIONARY
+        return params()
+    }
+
+    val quietAfterMs: Long get() = stillAfterMs + 60_000L
+
     fun params(): RequestParams = if (motion == Motion.MOVING) movingParams else stationaryParams
 
     private fun resetAnchor(lat: Double, lon: Double, atMs: Long) {
