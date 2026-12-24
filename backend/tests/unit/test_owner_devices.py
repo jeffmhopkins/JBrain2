@@ -760,7 +760,8 @@ def test_the_app_is_offered_to_the_owner_alone(
     release = app_release.AppRelease(7, hashlib.sha256(b"apk").hexdigest(), 3, signer, "u")
     files.write("app.apk", b"apk")
     files.write("app.json", json.dumps(dataclasses.asdict(release)).encode())
-    assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3, "held": False}
+    # Held until an Update now: nothing installs by itself.
+    assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3, "held": True}
     got = client.get("/api/owner-devices/app/jbrain.apk")
     assert got.content == b"apk"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"
@@ -782,9 +783,15 @@ def test_the_owner_holds_the_apps_own_updates(
         files.write(f"{kept}.json", json.dumps(dataclasses.asdict(release)).encode())
 
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
-    # On by default: the apps update themselves.
+    # Nothing updates by itself (owner 2026-12-24: "Only when I tap Update now").
+    assert client.get("/api/owner-devices/app").json()["held"] is True
+    client.app.state.supervisor_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+        transport=httpx.MockTransport(lambda r: httpx.Response(202, json={"updater": "u"})),
+        base_url="http://supervisor",
+    )
+    assert client.post("/api/ops/updates/now").json() == {"server": "started"}
     assert client.get("/api/owner-devices/app").json()["held"] is False
-    for target in ("phone", "watch"):
+    for target in ("server", "phone", "watch"):
         got = client.put("/api/ops/updates/auto", json={"target": target, "on": False})
         assert got.status_code == 200
     assert client.get("/api/owner-devices/app").json()["held"] is True
@@ -795,18 +802,14 @@ def test_the_owner_holds_the_apps_own_updates(
     got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
     assert got.content == b"wear"
 
-    # Update now lets both go for a day, switches aside.
-    client.app.state.supervisor_client = httpx.AsyncClient(  # type: ignore[attr-defined]
-        transport=httpx.MockTransport(lambda r: httpx.Response(202, json={"updater": "u"})),
-        base_url="http://supervisor",
-    )
+    # Off is off: Update now leaves them held, and the box, whose switch is off, alone.
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
     got = client.post("/api/ops/updates/now")
     assert got.status_code == 202, got.text
-    assert got.json() == {"server": "started"}
-    assert client.get("/api/owner-devices/app").json()["held"] is False
+    assert got.json() == {"server": "off"}
+    assert client.get("/api/owner-devices/app").json()["held"] is True
     client.cookies.clear()
-    assert client.get("/api/owner-devices/app/watch", headers=_site(PHONE)).json()["held"] is False
+    assert client.get("/api/owner-devices/app/watch", headers=_site(PHONE)).json()["held"] is True
     # The watch's own check says what it runs; the box keeps it for Ops → Updates.
     client.get("/api/owner-devices/app/watch?have=159", headers=_site(PHONE))
     store = client.app.state.settings_store  # type: ignore[attr-defined]
@@ -841,7 +844,7 @@ def test_the_watch_app_goes_to_enrolled_devices_alone(
     files.write("watch.apk", b"wear")
     files.write("watch.json", json.dumps(dataclasses.asdict(release)).encode())
     got = client.get("/api/owner-devices/app/watch", headers=_site(PHONE))
-    assert got.json() == {"version": 9, "size": 4, "held": False}
+    assert got.json() == {"version": 9, "size": 4, "held": True}
     got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
     assert got.content == b"wear"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"

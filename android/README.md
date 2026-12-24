@@ -28,8 +28,9 @@ list) and the Keystore key (`DeviceKey`).
   tracker.
 - **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
-  (`SamplingPolicy` sets the cadence: dense while moving, and a fix every 15 minutes while still, with no distance
-  floor, so the box always knows where a parked phone is; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
+  (`SamplingPolicy` sets the cadence: a fix every 5 s while moving, and a fix every 15 minutes while still, with no distance
+  floor, so the box always knows where a parked phone is; a phone counts as still after five minutes in one spot, and
+  while still the significant-motion sensor wakes it the moment it sets off; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
   `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
   the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
@@ -82,7 +83,8 @@ installer, and hands the watch's only to an enrolled device over the owner site 
 Neither needs a tap after that. The phone app asks the box at the notification stream's first answer (a box back
 from an update) and 30 s after it leaves the screen, and installs a newer build with nobody there (`AutoUpdate`,
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION`); the watch does the same on its charger every six hours, never mid-talk
-(`UpdateJob`). Ops → Updates has an Auto switch for each, and its Update now has both install what they find for a day (`held` in the box's answer).
+(`UpdateJob`), but only for a day after Ops → Updates' Update now, and only with its switch there on (`held` in the box's answer;
+owner 2026-12-24: "Only when I tap Update now").
 What each did is in the trail (`update.auto*`).
 
 ## Add a watch

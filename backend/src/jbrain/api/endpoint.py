@@ -1151,7 +1151,8 @@ async def telemetry(principal: PanelDep, request: Request, body: TelemetryIn) ->
 # stick is visible rather than assumed.
 VOLUME_MAX = 100
 # The ES8311's PGA quantizes to 6 dB steps and stops at 42; anything above is silently
-# truncated by the part, so accepting it would be a number that reads back wrong.
+# truncated by the part, so accepting it would be a number that reads back wrong. The round
+# board's ES7210 stops lower, at 37.5; that panel clamps and reports what it applied.
 MIC_GAIN_MAX = 42
 # Zero brightness is a panel indistinguishable from the fault §10.4u is chasing, so the floor
 # is "clearly dim" rather than "off". Quiet hours dims to this end of the range; it must never

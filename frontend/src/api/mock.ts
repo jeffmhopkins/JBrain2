@@ -9569,7 +9569,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
         describe: "v0.4-120-gabc1234",
         built: "2026-12-24T15:00:00Z",
         behind: 6,
-        auto: false,
+        auto: true,
       },
       phone: { version: 152, running: 150, auto: true },
       watch: { version: 163, running: 159, auto: true },

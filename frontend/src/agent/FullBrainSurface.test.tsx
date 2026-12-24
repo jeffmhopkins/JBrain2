@@ -4496,6 +4496,9 @@ describe("FullBrainSurface", () => {
     fireEvent.click(tab(/Sub agents/));
     expect(tab(/Sub agents, 2/)).toBeInTheDocument();
     expect(within(panel).getByText("Failed")).toBeInTheDocument();
+    // One list: each row's chip says its state, with no heading or footnote over them.
+    expect(panel.querySelectorAll(".cp-sec")).toHaveLength(0);
+    expect(within(panel).queryByText(/Every sub agent/)).not.toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
     expect(await screen.findByText("child here")).toBeInTheDocument();
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
@@ -5063,6 +5066,31 @@ describe("resolveSelectionClamp", () => {
   it("resets on a collapsed (empty) selection", () => {
     const f = fixture();
     expect(resolveSelectionClamp(f.chat, f.user, f.user, true, f.userBubble)).toEqual({
+      kind: "reset",
+    });
+  });
+
+  it("clamps a whole-page Select all whose ends both fall outside the chat", () => {
+    const f = fixture();
+    // Select all from a long-press runs from the page header to the composer: neither end
+    // is in the chat, but the selection still covers the bubble the long-press began in.
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, true)).toEqual({
+      kind: "clamp",
+      bubble: f.aiBubble,
+    });
+  });
+
+  it("leaves an outside selection alone once it no longer covers the origin bubble", () => {
+    const f = fixture();
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, false)).toEqual({
+      kind: "reset",
+    });
+  });
+
+  it("resets an outside selection whose origin bubble has left the chat", () => {
+    const f = fixture();
+    f.aiBubble.remove();
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, true)).toEqual({
       kind: "reset",
     });
   });

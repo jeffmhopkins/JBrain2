@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetricsHistory, OpsMetrics, OpsStatus } from "../api/client";
 import { engineState } from "../components/engineFixtures";
 import { openEngineCard, resetEngineStore, setEngineState } from "../engineState";
-import { OpsScreen, VITALS_POLL_MS } from "./OpsScreen";
+import { OpsScreen, VITALS_POLL_MS, updateScope } from "./OpsScreen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -887,7 +887,7 @@ describe("OpsScreen", () => {
     expect(within(card).getByText("Running 150 · box has 152")).toBeInTheDocument();
     expect(within(card).getByText("Version 163 ready")).toBeInTheDocument();
     expect(within(card).getByText("Running 159 · box has 163")).toBeInTheDocument();
-    const server = within(card).getByRole("switch", { name: "Update the server by itself" });
+    const server = within(card).getByRole("switch", { name: "Include the server in Update now" });
     expect(server).toHaveAttribute("aria-checked", "false");
     fireEvent.click(server);
     await waitFor(() => expect(server).toHaveAttribute("aria-checked", "true"));
@@ -895,23 +895,64 @@ describe("OpsScreen", () => {
   });
 
   it("closed, says in one line what has an update waiting", async () => {
-    const updates = (behind: number, phone: number) => ({
-      server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind, auto: false },
+    const updates = (behind: number, phone: number, watchOn = true) => ({
+      server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind, auto: true },
       phone: { version: 152, running: phone, auto: true },
-      watch: { version: 163, running: 163, auto: true },
+      watch: { version: 164, running: 163, auto: watchOn },
       wanted: false,
     });
-    let u = updates(6, 149);
+    let u = updates(6, 149, false);
     serve((path) => (path === "/api/ops/updates" ? json(u) : null));
     const { unmount } = render(<OpsScreen />);
     const head = await screen.findByRole("button", { name: /^Updates/ });
     expect(head).toHaveAttribute("aria-expanded", "false");
-    expect(await screen.findByText("New for the server and phone")).toBeInTheDocument();
+    // The watch has one too, but its switch is off: only what will update counts.
+    expect(await screen.findByText("New for the server and phone · watch off")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
     unmount();
-    u = updates(0, 152);
+    u = { ...updates(0, 152), watch: { version: 163, running: 163, auto: true } };
     render(<OpsScreen />);
     expect(await screen.findByText("All up to date")).toBeInTheDocument();
+  });
+
+  it("says what Update now will do, and does nothing with every switch off", async () => {
+    expect(updateScope(["server", "phone", "watch"])).toBe(
+      "The server, then the phone and the watch",
+    );
+    expect(updateScope(["phone", "watch"])).toBe("The phone and the watch");
+    expect(updateScope(["server"])).toBe("The server");
+    expect(updateScope(["watch"])).toBe("The watch");
+    const off = { auto: false, version: null, running: null };
+    serve((path) =>
+      path === "/api/ops/updates"
+        ? json({
+            server: { sha: "a", describe: "v1", built: "x", behind: 0, ...off, auto: false },
+            phone: off,
+            watch: off,
+            wanted: false,
+          })
+        : null,
+    );
+    render(<OpsScreen />);
+    expect(
+      await screen.findByText("Every switch is off", { selector: ".ops-updates-line" }),
+    ).toBeInTheDocument();
+    await openUpdates();
+    expect(screen.getByRole("button", { name: /^Update now/ })).toBeDisabled();
+  });
+
+  it("Update now leaves a server switched off out", async () => {
+    serve((path, init) =>
+      path === "/api/ops/updates/now" && init?.method === "POST"
+        ? json({ server: "off" }, 202)
+        : null,
+    );
+    render(<OpsScreen />);
+    await openUpdates();
+    fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
+    expect(await screen.findByText(/switch is off, so it was left out/)).toBeInTheDocument();
+    expect(screen.queryByText("Updating…")).toBeNull();
   });
 
   it("Update now leaves a server already on the latest main alone", async () => {
@@ -986,7 +1027,7 @@ describe("OpsScreen", () => {
     expect(within(card).getAllByText("The box has none yet")).toHaveLength(2);
     expect(within(card).getByText("Version not known")).toBeInTheDocument();
     expect(within(card).getAllByText("Running version not reported yet")).toHaveLength(2);
-    const watch = within(card).getByRole("switch", { name: "Update the watch by itself" });
+    const watch = within(card).getByRole("switch", { name: "Include the watch in Update now" });
     fireEvent.click(watch);
     await waitFor(() => expect(watch).toHaveAttribute("aria-checked", "true"));
   });

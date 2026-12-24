@@ -1186,9 +1186,10 @@ worth of scrolling). The same pattern as the Settings grid:
   exists only while a service is down or degraded, names the services, and opens Services;
   the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
   and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
-  open it"); open, a row each for the server, the phone app and the watch (versions, an Auto switch, and inside
+  open it"); open, a row each for the server, the phone app and the watch (versions, an *Include* switch that only picks what Update now does, nothing updating by itself, and inside
   the app *Install it now* and *Update the watch* for a build that didn't install itself) over the **one
-  Update now** (tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
+  Update now** (its caption names what it will do, *The server, then the phone and the watch*, and with every
+  switch off it is disabled; tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
   server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old
   shows once with *Dismiss*; the log streams in like a reply (owner 2026-12-22): each three-second read's tail is joined onto the last, its new lines let out a word at a time over about the wait for the next read (`pacedText.ts`), each word fading in at a tool's pace and the box following its end by the pixel, unless scrolled up); the **History** graphs with their range picker.
@@ -1962,7 +1963,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   more transparent" on 2026-12-23; dimmed by `--glass-dim` so a bright video behind it
   never fights the typed words), a fade to 55% `--bg` from just above it dissolves what
   scrolls down, and the agent's status line floats just over the box on a frosted pill of
-  its own, so it reads over a picture. The scrollers pad themselves by the box's measured height
+  its own, so it reads over a picture. The chat clears room for that pill only while it is
+  up, easing open and shut so the last turn is pushed up and pulled back down with it (owner
+  2026-12-24: no empty band above the box once the line has faded). The scrollers pad themselves by the box's measured height
   (`--dock-h`), so the last line always scrolls clear. The lateral panels still stop at
   the box's top. Coder and the RPG keep their in-flow box.
 - **The top bar floats the same way** (owner 2026-12-23: "the same transparency to the very
@@ -2379,8 +2382,10 @@ kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) o
 *Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
 named with its chat at the foot, opening the card or file with *Kept from <chat> · date* and a
 two-tap *Remove from Kept*; a kept picture opens in the `Lightbox` on a tap, to pinch-zoom. **Keep** (pin icon) sits in the artifact label bar after Source, teal when on
-(`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions, *Working* (amber) above *Done* (green) or
-*Failed* (rose), each opening its own chat. A chat not yet saved shows a one-line empty state in
+(`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions in one list with no headings or footnote
+(owner 2026-12-24), the working ones first, each row's chip saying *Working* (amber), *Done*
+(green) or *Failed* (rose), each opening its own chat; any other chats this one asked or was
+asked by follow under their own heading with the ↗/↙ legend. A chat not yet saved shows a one-line empty state in
 Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is

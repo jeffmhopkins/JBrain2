@@ -188,28 +188,35 @@ export type ClampDecision =
 // land here as an escaped selection, which we snap back to the origin bubble. Pure,
 // so the decision is unit-tested without a live Selection. `startBubble` is the last
 // bubble a selection was confined to (the long-press word selection anchors there).
+// `spansStart` says whether the live selection still covers that bubble.
 export function resolveSelectionClamp(
   chatEl: Element,
   anchorNode: Node | null,
   focusNode: Node | null,
   collapsed: boolean,
   startBubble: HTMLElement | null,
+  spansStart = false,
 ): ClampDecision {
   // No live selection — forget the origin so the next selection starts clean.
   if (collapsed || !anchorNode || !focusNode) return { kind: "reset" };
-  // Neither endpoint touches the conversation (a side panel, elsewhere on the page) —
-  // leave it entirely alone, and drop any stale origin so we never steal it later.
-  if (!chatEl.contains(anchorNode) && !chatEl.contains(focusNode)) return { kind: "reset" };
+  const liveStart = startBubble && chatEl.contains(startBubble) ? startBubble : null;
+  if (!chatEl.contains(anchorNode) && !chatEl.contains(focusNode)) {
+    // "Select all" outside an editable field selects the whole document, so both ends
+    // land in the page header and the composer, outside the chat, while the selection
+    // runs straight through the bubble the long-press began in. That is the spill to
+    // pen back (owner, 2026-12-24); the old early reset let it stand.
+    if (liveStart && spansStart) return { kind: "clamp", bubble: liveStart };
+    // A selection elsewhere on the page that never began in a bubble: leave it alone,
+    // and drop any stale origin so we never steal it later.
+    return { kind: "reset" };
+  }
   const anchorBubble = closestBubble(anchorNode);
   const focusBubble = closestBubble(focusNode);
   // Already confined to one bubble: record it as the origin, nothing to correct.
   if (anchorBubble && anchorBubble === focusBubble) return { kind: "keep", bubble: anchorBubble };
   // Escaped its bubble. Pen it back into the bubble it began in; fall back to whichever
   // endpoint still resolves to one (a `startBubble` that's since left the DOM is stale).
-  const target =
-    (startBubble && chatEl.contains(startBubble) ? startBubble : null) ??
-    anchorBubble ??
-    focusBubble;
+  const target = liveStart ?? anchorBubble ?? focusBubble;
   return target ? { kind: "clamp", bubble: target } : { kind: "reset" };
 }
 
@@ -527,6 +534,7 @@ export function AgentTranscript({
         sel.focusNode,
         sel.isCollapsed,
         startBubble,
+        startBubble ? sel.containsNode(startBubble, true) : false,
       );
       if (decision.kind === "reset") {
         startBubble = null;

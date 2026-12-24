@@ -1,5 +1,5 @@
-"""Ops → Updates: the box, the phone app and the watch app, each with a switch for updating by
-itself, and one Update now for all three (`jbrain.box_updates`)."""
+"""Ops → Updates: the box, the phone app and the watch app, each with a switch that puts it in the
+one Update now or leaves it out (`jbrain.box_updates`)."""
 
 import time
 from datetime import UTC, datetime
@@ -52,7 +52,7 @@ class UpdatesOut(BaseModel):
     server: ServerOut
     phone: AppOut
     watch: AppOut
-    #: An Update now in the last day: the apps install what they find, switches aside.
+    #: An Update now in the last day: the apps switched on install what they find.
     wanted: bool
 
 
@@ -100,21 +100,27 @@ async def set_auto(request: Request, body: AutoIn, principal: PrincipalDep) -> A
 
 class NowOut(BaseModel):
     #: "started"; "running" when an update was already under way (it is joined, not refused);
-    #: "current" when the box already runs the latest main, so nothing was started.
-    server: Literal["started", "running", "current"]
+    #: "current" when the box already runs the latest main, so nothing was started; "off" when
+    #: its switch is off, so it was left out.
+    server: Literal["started", "running", "current", "off"]
 
 
 @router.post("/now", status_code=202)
 async def update_now(request: Request, settings: SettingsDep, principal: PrincipalDep) -> NowOut:
-    """The one Update: the box's own update, and the apps wanted for a day so each installs the
-    newest build it finds, switch or not. A box already on the latest main, with no app build
-    on the release it hasn't signed, is left alone (owner
-    2026-12-24: "they shouldn't update if they are up to date"), asked of GitHub at the tap so a
+    """The one Update, for what is switched on: the box's own update, and the apps wanted for a
+    day. A switch off leaves its target out (owner 2026-12-24: "if it's off it's off"). A box
+    already on the latest main, with no app build on the release it hasn't signed, is left alone
+    (same day: "they shouldn't update if they are up to date"), asked of GitHub at the tap so a
     stale "Up to date" can't hide a change; when GitHub can't say, it updates. One already
     running is joined; any other refusal (an engine switch, a disk cleanup, another one-shot) is
     passed on with the supervisor's reason. The apps install only a build newer than theirs, so
     wanting them is never a needless install."""
     refuse_while_switching(request, "update")
+    store = _store(request)
+    if not await box_updates.auto(store, "server"):
+        # Off is off (owner 2026-12-24); the apps that are on are still told to look.
+        await box_updates.want_apps(store, _ctx(principal), datetime.now(UTC))
+        return NowOut(server="off")
     files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
     async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as github:
         behind = await box_updates.behind(github, settings.git_sha, now=time.time(), fresh=True)

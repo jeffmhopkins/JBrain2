@@ -320,21 +320,21 @@ const TARGETS: { id: UpdateTarget; name: string; short: string; icon: string; au
     name: "Server",
     short: "server",
     icon: "server",
-    auto: "Update the server by itself",
+    auto: "Include the server in Update now",
   },
   {
     id: "phone",
     name: "Android app",
     short: "phone",
     icon: "phone",
-    auto: "Update the Android app by itself",
+    auto: "Include the Android app in Update now",
   },
   {
     id: "watch",
     name: "Pixel Watch",
     short: "watch",
     icon: "watch",
-    auto: "Update the watch by itself",
+    auto: "Include the watch in Update now",
   },
 ];
 
@@ -410,6 +410,36 @@ function targetLines(
 
 type Known = BoxUpdates | null | "failed";
 
+/** Whether a switch on also means "updates by itself" (backend `box_updates.ON_MEANS_BY_ITSELF`).
+ *  Off: a switch only picks what Update now does (owner 2026-12-24: "Only when I tap Update now"). */
+const ON_MEANS_BY_ITSELF = false;
+
+/** The targets whose switch is on; all three before the box has said. */
+function switchedOn(u: Known): UpdateTarget[] {
+  if (u === null || u === "failed") return TARGETS.map((t) => t.id);
+  return TARGETS.filter((t) => u[t.id].auto).map((t) => t.id);
+}
+
+/** "installs" for one target, "install" for two. */
+function verb(targets: UpdateTarget[], base: string): string {
+  return targets.length === 1 ? `${base}s` : base;
+}
+
+/** What Update now will do, for its button: the targets switched on, in the order it does them. */
+export function updateScope(on: UpdateTarget[]): string {
+  const apps = TARGETS.filter((t) => t.id !== "server" && on.includes(t.id)).map(
+    (t) => `the ${t.short}`,
+  );
+  if (on.length === 0) return "Every switch is off";
+  const server = on.includes("server");
+  const text = server
+    ? apps.length > 0
+      ? `The server, then ${listed(apps)}`
+      : "The server"
+    : listed(apps);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** The card's one line while closed (owner 2026-12-24: "a collapsed one-liner unless I open
  *  it"): whether anything has an update waiting, at a glance. */
 export function updatesSummary(
@@ -422,11 +452,20 @@ export function updatesSummary(
     return ok ? { text: "Update complete", tone: "ok" } : { text: "Update failed", tone: "" };
   if (u === null) return { text: "Checking…", tone: "" };
   if (u === "failed") return { text: "Couldn't check", tone: "" };
-  const lines = TARGETS.map((t) => ({ t, line: targetLines(t.id, u, false) }));
-  const waiting = lines.filter((l) => l.line.tone === "new").map((l) => l.t.short);
-  if (waiting.length > 0) return { text: `New for the ${listed(waiting)}`, tone: "new" };
-  if (lines.every((l) => l.line.tone === "ok")) return { text: "All up to date", tone: "ok" };
-  return { text: "Nothing new found", tone: "" };
+  // Only what will update counts as waiting; a target switched off is named as off.
+  const lines = TARGETS.map((t) => ({ t, on: u[t.id].auto, line: targetLines(t.id, u, false) }));
+  const on = lines.filter((l) => l.on);
+  const off = lines.filter((l) => !l.on).map((l) => l.t.short);
+  const offNote = off.length > 0 ? ` · ${listed(off)} off` : "";
+  if (on.length === 0) return { text: "Every switch is off", tone: "" };
+  const waiting = on.filter((l) => l.line.tone === "new").map((l) => l.t.short);
+  if (waiting.length > 0) {
+    return { text: `New for the ${listed(waiting)}${offNote}`, tone: "new" };
+  }
+  if (on.every((l) => l.line.tone === "ok")) {
+    return { text: off.length > 0 ? `Up to date${offNote}` : "All up to date", tone: "ok" };
+  }
+  return { text: `Nothing new found${offNote}`, tone: "" };
 }
 
 function listed(names: string[]): string {
@@ -524,7 +563,7 @@ function UpdateTargets({
               >
                 <span className="knob" />
               </button>
-              <small>Auto</small>
+              <small>{ON_MEANS_BY_ITSELF ? "Auto" : "Include"}</small>
             </span>
           </div>
         );
@@ -536,7 +575,8 @@ function UpdateTargets({
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
   const [refused, setRefused] = useState<string | null>(null);
-  const [current, setCurrent] = useState(false);
+  // Why the last Update now left the server alone: already current, or its switch is off.
+  const [skipped, setSkipped] = useState<"current" | "off" | null>(null);
   const [open, setOpen] = useState(false);
   const [u, setU] = useState<Known>(null);
   const load = useCallback(() => {
@@ -690,7 +730,7 @@ function UpdateControl() {
   async function start() {
     generation.current += 1;
     setRefused(null);
-    setCurrent(false);
+    setSkipped(null);
     let got: Awaited<ReturnType<typeof api.updateNow>>;
     try {
       // The box's update, and the apps told to install what they find (a running one is joined).
@@ -701,10 +741,11 @@ function UpdateControl() {
       setPhase({ step: "idle" });
       return;
     }
-    if (got.server === "current") {
+    if (got.server === "current" || got.server === "off") {
       // Already on the latest main (owner 2026-12-24: "they shouldn't update if they are up to
-      // date"): nothing restarts; the rows are read again, as the tap asked GitHub afresh.
-      setCurrent(true);
+      // date"), or switched off: nothing restarts; the rows are read again, as the tap asked
+      // GitHub afresh.
+      setSkipped(got.server);
       setPhase({ step: "idle" });
       load();
       return;
@@ -719,6 +760,8 @@ function UpdateControl() {
     timer.current = setInterval(() => void poll(), UPDATE_POLL_MS);
   }
 
+  const on = switchedOn(u);
+  const apps = on.filter((t) => t !== "server");
   const glance = updatesSummary(u, phase.step, phase.step === "done" ? phase.ok : undefined);
   // The heading holds the button (the WAI-ARIA disclosure), so it stays a heading to a reader.
   const head = (
@@ -748,10 +791,11 @@ function UpdateControl() {
         <button
           type="button"
           className="ops-update-now"
+          disabled={on.length === 0}
           onClick={() => setPhase({ step: "confirm" })}
         >
           Update now
-          <small>The server, then the phone and the watch</small>
+          <small>{updateScope(on)}</small>
         </button>
       )}
       {phase.step === "confirm" && (
@@ -762,21 +806,32 @@ function UpdateControl() {
           onBlur={() => setPhase({ step: "idle" })}
         >
           Tap again to update
-          <small>Pulls the latest main, rebuilds, restarts</small>
+          <small>
+            {on.includes("server")
+              ? "Pulls the latest main, rebuilds, restarts"
+              : `${updateScope(on)} ${verb(on, "install")} what the box has`}
+          </small>
         </button>
       )}
       {refused !== null && phase.step === "idle" && <p className="ops-error">{refused}</p>}
-      {current && phase.step === "idle" && (
+      {skipped !== null && phase.step === "idle" && (
         <p className="ops-updates-note">
-          The server is already on the latest main, so it was left alone. The phone and the watch
-          install anything newer the box has.
+          {skipped === "current"
+            ? "The server is already on the latest main, so it was left alone."
+            : "The server's switch is off, so it was left out."}
+          {apps.length > 0 &&
+            ` ${updateScope(apps)} ${verb(apps, "install")} anything newer the box has.`}
+          {skipped === "off" &&
+            apps.length > 0 &&
+            " New app builds come in with the server's update, so they wait for it."}
         </p>
       )}
       {(phase.step === "idle" || phase.step === "confirm") && (
         <p className="ops-updates-note">
-          Update now does all three, whatever the switches say, and skips what is up to date. A
-          switch on means that one also updates by itself: the server at 5 AM when main has changed,
-          the phone when you leave the app, the watch on its charger.
+          Update now updates what is switched on and skips what is up to date. Off is off: nothing
+          updates that one.
+          {ON_MEANS_BY_ITSELF &&
+            " On, it also updates by itself: the server at 5 AM when main has changed, the phone when you leave the app, the watch on its charger."}
         </p>
       )}
       {phase.step !== "idle" && phase.step !== "confirm" && (

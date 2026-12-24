@@ -147,11 +147,14 @@ any owner session can fetch it.
    mid-talk (`UpdateJob.kt`). Where Android still asks, the build is let go and that version is left to the tap on
    Update, which no longer needs a second say either. **Ops → Updates** (owner, 2026-12-24: "I just want things to
    update when I say update ... things can be automatic at the same time"; mock `../mocks/update-controls/` A) has a
-   row each for the box, the phone app and the watch, each with an Auto switch, and one **Update now**
-   (`backend/src/jbrain/box_updates.py`, `/api/ops/updates`). Update now starts the box's update and marks the apps
-   wanted for a day, so each installs what it finds whatever its switch says. The phone's and the watch's switches
-   reach the apps as `held` on `GET /app` and `/app/watch` (off, and no Update now in the day); the box's, off by
-   default, has it update itself at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. Each row shows its versions too
+   row each for the box, the phone app and the watch, each with an *Include* switch, and one **Update now**
+   (`backend/src/jbrain/box_updates.py`, `/api/ops/updates`). The switches only pick what Update now does, and
+   nothing updates by itself (owner, same day: "if it's off it's off", then "Only when I tap Update now"): Update now
+   starts the box's update if its switch is on, and marks the apps wanted for a day, so each app switched on installs
+   quietly in that day (the phone when it leaves the screen, the watch on its charger). A switch off leaves its target
+   out of everything. The apps learn it as `held` on `GET /app` and `/app/watch` (off, or no Update now in the day). All
+   three start on. `ON_MEANS_BY_ITSELF` keeps the other reading one flip away: on would also let each go by itself, the
+   box at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. Each row shows its versions too
    (owner, same day): the box's running build, and for each app what it runs beside what the box offers. The apps
    say what they run with their update check (`?have=` on `GET /app` and `/app/watch`, kept as `app_version_seen_phone` / `_watch`);
    a build from before that shows as not reported until its next update. Closed, the card is one line saying what has

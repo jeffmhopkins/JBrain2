@@ -54,7 +54,7 @@ esp_err_t ota_report(const cfg_t *cfg, const char *body);
    every cycle; the five-second hold reboots, so it is also how a change is applied at once. */
 typedef struct {
     int volume;      /* 0..100 as esp_codec_dev takes it; the box clamps the ceiling */
-    int mic_gain_db; /* 0..42; the ES8311's PGA quantises to 6 dB steps */
+    int mic_gain_db; /* 0..42; ES8311 6 dB steps, the round ES7210 tops at 37.5 */
     int brightness;  /* 0..255, written to the panel's 0x51 */
     int debug_overlay; /* draw the microphone meter; 0 unless the owner switched it on */
     /* The codec's own AGC; 0 unless the owner switched it on. Absent means OFF rather than
