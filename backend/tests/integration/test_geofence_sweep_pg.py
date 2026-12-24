@@ -166,8 +166,9 @@ async def test_sweep_picks_up_a_place_saved_before_its_note_was_read_right(
 
     eid = await _place_from_a_saved_place_note(
         maker,
-        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
-        " longitude -74.000000, with a radius of 300 meters.",
+        # Far from the other tests' fences and fixes, which share this database.
+        "Gym is a saved place, a circular geofence centered at latitude 10.000000,"
+        " longitude 10.000000, with a radius of 300 meters.",
     )
     await sweep_geofences(maker)
     async with scoped_session(maker, OWNER) as session:

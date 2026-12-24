@@ -169,8 +169,9 @@ async def test_a_retracted_geofence_fact_is_not_brought_back_by_its_place_note(
     # saved-place note behind the place must not re-plant the fence.
     eid = await _place_from_a_saved_place_note(
         maker,
-        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
-        " longitude -74.000000, with a radius of 150 meters.",
+        # Far from the other tests' fences and fixes, which share this database.
+        "Gym is a saved place, a circular geofence centered at latitude 10.000000,"
+        " longitude 10.000000, with a radius of 150 meters.",
     )
     value = json.dumps({"center": {"latitude": 40.0, "longitude": -74.0}, "radiusMeters": 150})
     async with scoped_session(maker, OWNER) as session:
@@ -202,8 +203,9 @@ async def test_a_strangers_note_cannot_set_a_fence(maker: async_sessionmaker) ->
     # the owner's place (a fence drives arrival reminders).
     eid = await _place_from_a_saved_place_note(
         maker,
-        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
-        " longitude -74.000000, with a radius of 100000 meters.",
+        # Far from the other tests' fences and fixes, which share this database.
+        "Gym is a saved place, a circular geofence centered at latitude 10.000000,"
+        " longitude 10.000000, with a radius of 100000 meters.",
         provenance="untrusted_origin",
     )
     async with scoped_session(maker, OWNER) as session:
