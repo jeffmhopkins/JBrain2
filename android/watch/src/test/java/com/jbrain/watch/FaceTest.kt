@@ -48,7 +48,7 @@ class FaceTest {
         assertEquals("Didn't catch that, go again", Face.sub(again, auto = true, paused = false))
         // The talk's own note about it does not take the screen from the brain.
         val note = listOf(line(TalkUi.Kind.NOTE, "I can't reach the box right now."))
-        assertFalse(Face.showsReply(TalkUi.Phase.IDLE, note, TalkUi.Miss.NO_ANSWER))
+        assertFalse(Face.showsReply(TalkUi.Phase.IDLE, note, auto = false, TalkUi.Miss.NO_ANSWER))
     }
 
     @Test
@@ -77,13 +77,26 @@ class FaceTest {
     }
 
     @Test
-    fun `an answer stays up under auto listen's open mic, and a lost line takes the screen back`() {
+    fun `an answer stays up under auto listen's own open mic, and a tap or a lost line gets the large brain`() {
         val reply = listOf(line(TalkUi.Kind.JERV, "Done."))
-        assertTrue(Face.showsReply(TalkUi.Phase.SPEAKING, reply))
-        assertTrue(Face.showsReply(TalkUi.Phase.IDLE, reply))
-        assertTrue(Face.showsReply(TalkUi.Phase.THINKING, reply))
-        assertTrue(Face.showsReply(TalkUi.Phase.LISTENING, reply))
-        assertFalse(Face.showsReply(TalkUi.Phase.OFFLINE, reply))
-        assertFalse(Face.showsReply(TalkUi.Phase.SPEAKING, emptyList()))
+        assertTrue(Face.showsReply(TalkUi.Phase.SPEAKING, reply, auto = false))
+        assertTrue(Face.showsReply(TalkUi.Phase.IDLE, reply, auto = false))
+        assertTrue(Face.showsReply(TalkUi.Phase.THINKING, reply, auto = false))
+        assertTrue(Face.showsReply(TalkUi.Phase.LISTENING, reply, auto = true))
+        assertFalse(Face.showsReply(TalkUi.Phase.LISTENING, reply, auto = false))
+        assertFalse(Face.showsReply(TalkUi.Phase.OFFLINE, reply, auto = true))
+        assertFalse(Face.showsReply(TalkUi.Phase.SPEAKING, emptyList(), auto = true))
+    }
+
+    @Test
+    fun `the talk auto listen begins after a quiet does not take the answer away`() {
+        val lines = listOf(
+            line(TalkUi.Kind.YOU, "What time is it?"),
+            line(TalkUi.Kind.JERV, "Noon."),
+            line(TalkUi.Kind.DIVIDER, "Thu 12:01 PM"),
+        )
+        assertEquals(listOf(lines[1]), Face.reply(lines, fresh = 3))
+        // Opened on a talk's bare time line, there is still nothing of this opening's to show.
+        assertEquals(emptyList<TalkUi.Line>(), Face.reply(lines, fresh = 1))
     }
 }

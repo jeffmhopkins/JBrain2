@@ -63,16 +63,20 @@ object Face {
 
     /** What was answered to the last thing said, to fill the screen under the small brain: the lines
      * after the owner's last words. Only among the [fresh] newest lines, the ones added while this
-     * screen has been open, so opening the app shows the brain and not yesterday's answer. */
+     * screen has been open, so opening the app shows the brain and not yesterday's answer. A new
+     * talk's time line with nothing under it yet does not end the answer: auto listen begins one by
+     * itself after 20 s of quiet, with the answer still being read. */
     fun reply(lines: List<TalkUi.Line>, fresh: Int): List<TalkUi.Line> =
         lines.takeLast(fresh.coerceIn(0, lines.size))
+            .dropLastWhile { it.kind == TalkUi.Kind.DIVIDER }
             .takeLastWhile { it.kind != TalkUi.Kind.YOU && it.kind != TalkUi.Kind.DIVIDER }
 
-    /** The reply takes the screen once there is one and keeps it until the next thing is said, auto
-     * listen's open mic included (the small brain shows that). Not while the line is down or the
-     * thing said came to nothing, when the large brain says so (the talk's own note is in History). */
-    fun showsReply(phase: TalkUi.Phase, reply: List<TalkUi.Line>, miss: TalkUi.Miss? = null): Boolean =
-        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.OFFLINE
+    /** The reply takes the screen once there is one and keeps it until the next thing is said. Under
+     * [auto] listen that includes the mic it opens by itself (the small brain shows it); a mic the
+     * owner opened with a tap gets the large brain. Not while the line is down or the thing said came
+     * to nothing, when the large brain says so (the talk's own note is in History). */
+    fun showsReply(phase: TalkUi.Phase, reply: List<TalkUi.Line>, auto: Boolean, miss: TalkUi.Miss? = null): Boolean =
+        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.OFFLINE && (auto || phase != TalkUi.Phase.LISTENING)
 
     /** What a tap on the brain does, for a screen reader to say after the state. */
     fun tapDoes(phase: TalkUi.Phase): String = when (phase) {

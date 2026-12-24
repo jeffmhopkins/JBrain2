@@ -130,7 +130,7 @@ fun TalkScreen(
     }
     val paused = choice.paused
     val reply = Face.reply(ui.lines, ui.added - seen)
-    val compact = Face.showsReply(ui.phase, reply, ui.miss)
+    val compact = Face.showsReply(ui.phase, reply, choice.auto, ui.miss)
     val answer = rememberScrollState()
     // A new answer is read from its top: it comes whole, ahead of the voice.
     LaunchedEffect(reply.firstOrNull()) { answer.scrollTo(0) }

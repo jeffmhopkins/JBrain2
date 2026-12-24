@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
     private val listenMode get() = choice.now
 
     /** How many lines the talks held when the screen was made: the answers since are this opening's. */
-    private var seen = 0
+    private var seen by mutableStateOf(0)
     private var volume by mutableStateOf(0)
     private val audio by lazy { getSystemService(AudioManager::class.java) }
 
@@ -152,6 +152,12 @@ class MainActivity : ComponentActivity() {
         route(talkNow = savedInstanceState == null && marked(intent), Launch.mode(intent.getStringExtra(Launch.MODE)))
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Come back to after a while away, the screen shows the brain, not an old answer.
+        if (Talks.ui.value.phase == TalkUi.Phase.IDLE) seen = Talks.ui.value.added
+    }
+
     override fun onResume() {
         super.onResume()
         WatchUpdater.onScreen = true
@@ -197,10 +203,23 @@ class MainActivity : ComponentActivity() {
             Handover.live(filesDir) != null -> Shown.CanJoin
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
             pairing.paired -> Shown.Talk.also {
-                if (talkNow && !TalkService.talking) ask(mic = true) { startTalk(mode) }
+                if (talkNow) opened(mode)
+                if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk)
             }
             else -> Shown.Unpaired.also { autoPair() }
         }
+    }
+
+    /** A tile button's word on how to listen ([ListenChoice.opened]), taken before the talk is asked
+     * for, so a lock or a permission prompt on the way does not lose it. A talk already going is told
+     * of auto listen; "Tap to talk" leaves one alone, since that would close a mic it is hearing with. */
+    private fun opened(by: WatchSettings.Mode?) {
+        val live = TalkService.talking
+        if (live && by != WatchSettings.Mode.LISTEN) return
+        val next = choice.opened(by)
+        if (next.setting != choice.setting) settings.mode = next.setting
+        choice = next
+        if (live) TalkService.switchTo(listenMode)
     }
 
     /** The phone is asked for a code, once the local network the join needs is allowed. */
@@ -235,16 +254,16 @@ class MainActivity : ComponentActivity() {
                 TalkService.switchTo(WatchSettings.Mode.LISTEN)
                 listenNow()
             }
-            // A pause: an open mic with nothing asked is closed, an answer on its way is let finish.
-            Talks.ui.value.phase == TalkUi.Phase.LISTENING -> TalkService.stop(this)
+            // A pause: an open mic with nothing asked is closed, a thing being said or an answer on
+            // its way is let finish ([Talk.switchTo]).
             else -> TalkService.switchTo(WatchSettings.Mode.TAP)
         }
     }
 
     /** To History or Settings, where a mic left open would listen unseen: closed if it is open now,
-     * and not to open again after an answer on its way. */
+     * and not to open again after an answer on its way ([Talk.switchTo] does both). */
     private fun leaveTalk(to: Shown) {
-        if (Talks.ui.value.phase == TalkUi.Phase.LISTENING) TalkService.stop(this) else TalkService.switchTo(WatchSettings.Mode.TAP)
+        TalkService.switchTo(WatchSettings.Mode.TAP)
         if (to == Shown.Settings) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         shown = to
     }
@@ -261,28 +280,23 @@ class MainActivity : ComponentActivity() {
         volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
     }
 
-    private fun startTalk() = startTalk(null)
 
     /** Without asking: a screen opening must not put a permission prompt up by itself. */
     private fun listenNow(again: Boolean = false) {
         if (shown == Shown.Talk && box.pairing.paired && !TalkService.talking && !keyguard.isDeviceLocked &&
             has(Manifest.permission.RECORD_AUDIO)
         ) {
-            TalkService.start(this, again = again)
+            TalkService.start(this, listenMode, again)
         }
     }
 
     private fun onScreenNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 
-    /** [mode] from a tile button for this talk alone; null follows the setting. */
-    private fun startTalk(mode: WatchSettings.Mode?) {
+    private fun startTalk() {
         when {
             keyguard.isDeviceLocked -> shown = Shown.Locked
             else -> {
                 shown = Shown.Talk
-                val next = choice.opened(mode)
-                if (next.setting != choice.setting) settings.mode = next.setting
-                choice = next
                 // Paused, the setting still says auto: the talk is told what it is to be.
                 TalkService.start(this, listenMode)
             }
