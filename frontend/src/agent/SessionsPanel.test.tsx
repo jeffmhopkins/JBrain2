@@ -205,6 +205,28 @@ describe("SessionsPanel", () => {
     );
   });
 
+  it("pins New chat at the foot of the panel, below the chat list", () => {
+    const { container } = render(
+      <SessionsPanel
+        sessions={[]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    const list = container.querySelector(".panel-list");
+    const foot = container.querySelector(".panel-foot");
+    expect(foot).toContainElement(screen.getByText("＋ New chat"));
+    expect(list && foot && list.compareDocumentPosition(foot)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it("defaults a new chat to everything (one-tap start)", () => {
     render(
       <SessionsPanel
