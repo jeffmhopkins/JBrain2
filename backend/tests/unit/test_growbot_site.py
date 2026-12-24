@@ -757,7 +757,7 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;") < page.index(
         "gbDreamCall(", page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;")
     )
-    assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
+    assert "&&!(_gbBoxLand&&!_gbBoxLand.pic)&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
     assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
     # The box's picture still passes upstream's own whole-URL check before it becomes HTML.
     guard = page.index("p=window.__gbBox?(window.__gbDreamPic||null)")
@@ -802,6 +802,53 @@ def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
         assert f"export async function {name}(" in stage or f"export function {name}(" in stage
     for name in ("DREAM_GRID", "DREAM_BEAT_PAL"):
         assert f"export const {name} = " in stage
+
+
+def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
+    """Owner, 2026-12-24: a dream had no picture anywhere. One the box dreamt and painted runs
+    the stage as a live one does, and the stage's one paint request is answered with the box's
+    painting when it is the shape the box painted; otherwise it asks the box, as a live dream."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert (
+        'm.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"'
+        in page
+    )
+    landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);")
+    armed = page.index("window.__gbBoxArt={pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,", landed)
+    assert armed < page.index("_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)", armed)
+    start = page.index("function gbBoxArtFetch(u,o){")
+    fn = page[start : page.index("function gbBoxLandPic(c,ldt){", start)]
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    setup = (
+        "var logs=[], live=[]; function logEv(k,v){ logs.push(k); }"
+        "global.window={fetch:function(u,o){ live.push(u); return Promise.resolve('live'); }};"
+        "function ask(b){ return {method:'POST',body:JSON.stringify(b)}; }"
+        "var grid={layout:'grid',beats:['a','b','c']}, one={script:{panels:[{},{}]}};"
+        "function arm(g,n,t){ window.__gbBoxArt={pic:'data:image/png;base64,AA',"
+        "shape:{grid:g,n:n},t:t===undefined?Date.now():t}; }"
+    )
+    run = (
+        "(async function(){ var out=[];"
+        "arm(true,3); out.push(await (await gbBoxArtFetch('/api/dream-art',ask(grid))).json());"
+        "out.push(window.__gbBoxArt);"
+        "arm(false,1); var r1=await gbBoxArtFetch('/api/dream-art',ask(one));"
+        "out.push((await r1.json()).dataUrl);"
+        "arm(true,4); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "arm(false,1); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "arm(true,3,Date.now()-6000); out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "out.push(await gbBoxArtFetch('/api/dream-art',ask(grid)));"
+        "out.push(logs.length, live.length);"
+        "console.log(JSON.stringify(out)); })();"
+    )
+    script = f"{fn}\n{setup}\n{run}"
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    box, cleared, single, *rest = json.loads(out.stdout)
+    assert box == {"dataUrl": "data:image/png;base64,AA", "model": "box", "usage": {"cost": 0}}
+    assert cleared is None and single == "data:image/png;base64,AA"
+    # Another grid size, a grid asked of one picture, a stale arm, nothing armed: a live paint.
+    assert rest == ["live", "live", "live", "live", 2, 4]
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:

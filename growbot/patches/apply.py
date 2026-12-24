@@ -5997,7 +5997,18 @@ PATCHES += EARLY_PATCHES
 # its shape ({grid, n}: the box picked it as the stage would). The landing finishes it as the
 # stage's _paint does (rasterize at this page's PW x PH, the 8-colour quantize) and keeps it as
 # _dsKeep does, half size if too big, so My thoughts shows it in the stage's own look.
-_GB_LAND_PIC_JS = r"""function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
+# It is also shown as he tells it (owner, 2026-12-24: no picture seen anywhere): the stage runs
+# for that dream as for a live one, and its one paint request is answered here with the box's
+# painting, never painted again, when the request is the shape the box painted (a grid of the same
+# beats, or one picture, which the stage pans across however many lines); any other shape asks the
+# box as a live dream does.
+_GB_LAND_PIC_JS = r"""function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
+  try{ b=JSON.parse(o&&o.body||"null"); }catch(e){ b=null; }
+  if(a&&b&&Date.now()-a.t<5000&&a.shape&&(b.layout==="grid")===(a.shape.grid===true)&&(a.shape.grid!==true||(Array.isArray(b.beats)&&b.beats.length===a.shape.n))){
+    try{ logEv("dream_pic_box",{n:a.shape.n,g:a.shape.grid?1:0}); }catch(e){}
+    return Promise.resolve(new Response(JSON.stringify({dataUrl:a.pic,model:"box",usage:{cost:0}}),{status:200,headers:{"content-type":"application/json"}})); }
+  return window.fetch(u,o); }
+function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
   if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
   var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
   import(u).then(function(m){ return (g?m.rasterizeGridStrip(c.pic,PW,PH,m.DREAM_GRID,n):m.rasterizeStrip(c.pic,PW,PH,m.DREAM_GRID)).then(function(st){
@@ -6078,12 +6089,13 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         " window.gbBoxDreamWarm(); }catch(_gbw){}",
         1,
     ),
-    # A canned dream (one the box dreamt while the phone was away) has its picture from the box
-    # (U3), so the stage does not paint it again: the landing finishes the box's painting below.
+    # A canned dream (one the box dreamt while the phone was away) comes with the box's painting
+    # (U3): the stage shows it (gbBoxArtFetch answers its request) and never paints it again. One
+    # the box could not paint lands as the storybook, as it did: nothing is painted at landing.
     (
         "v3/next.html",
         "if(!(typeof _dsL!==\"undefined\"&&_dsL&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
-        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
+        "if(!(typeof _dsL!==\"undefined\"&&_dsL&&!(_gbBoxLand&&!_gbBoxLand.pic)&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
         1,
     ),
     # The kept picture is the box's, with the persona (the phone is only a display), and My
@@ -6115,13 +6127,20 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     # U3: the stage's module, by the very URL its loader imports, so the landing of a canned
     # dream uses the same copy (unset when the stage never loaded: then no picture either).
     ("v3/next.html", 'import("/v3/dream-stage.js?v=', 'import(window._dsMod="/v3/dream-stage.js?v=', 1),
+    (
+        "v3/next.html",
+        'm.attachDreamHooks():null;',
+        'm.attachDreamHooks({fetch:function(u,o){ return typeof window.gbBoxArtFetch==="function"'
+        '?window.gbBoxArtFetch(u,o):window.fetch(u,o); }}):null;',
+        1,
+    ),
     ("v3/next.html", "function _dsKeep(d){", _GB_LAND_PIC_JS + "function _dsKeep(d){", 1),
     (
         "v3/next.html",
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }',
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }'
-        " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
-        " }catch(_gbl){}",
+        " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
+        " window.__gbBoxArt={pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,t:Date.now()}; } }catch(_gbl){}",
         1,
     ),
 ]

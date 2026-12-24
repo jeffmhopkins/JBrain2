@@ -680,8 +680,10 @@ against upstream's breaker (`DREAM_ART_PATCHES`). The newest picture is kept wit
 for My thoughts on any phone. A dream the box dreams after a visit is painted by the box as soon
 as its words are in (one paint at a time, apart from the phones', up to 90 s for a cold load).
 The next open hands back `{raw, print, pic, shape}`, waiting up to 15 s for a paint still
-running before it lands the words alone, and the landing finishes the picture as the stage would
-and keeps it.
+running before it lands the words alone, and the landing keeps the picture and shows it as he
+tells the dream: the stage runs as for a live dream, and its one paint request is answered with
+the box's painting (`gbBoxArtFetch`) when it is the shape the box painted, so nothing is painted
+twice.
 
 | Route | Answer |
 | --- | --- |
