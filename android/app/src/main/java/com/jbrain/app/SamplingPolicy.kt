@@ -48,28 +48,34 @@ class SamplingPolicy(
     // The point we measure stillness against, and when we began holding near it.
     private var anchorLat = 0.0
     private var anchorLon = 0.0
+    private var anchorAccM = 0.0
     private var anchorSinceMs = 0L
     private var hasAnchor = false
 
-    /** Feed a fix (epoch ms); returns the desired request params for the resulting
-     * motion state. It starts MOVING so the initial trail is dense. */
-    fun onFix(lat: Double, lon: Double, atMs: Long): RequestParams {
+    /** Feed every fix (epoch ms), the ones too poor to keep as well, with its accuracy radius;
+     * returns the desired request params for the resulting motion state. It starts MOVING so
+     * the initial trail is dense. Both radii grow to the error of the anchor and the fix
+     * together: indoors a still phone's fixes scatter 20-50 m, or come too poor to keep, and
+     * measured against the bare radii it would never be seen to settle and the GPS would stay
+     * on. Waking stays precise where the fixes are; the motion sensor covers the rest. */
+    fun onFix(lat: Double, lon: Double, atMs: Long, accuracyM: Double = 0.0): RequestParams {
         if (!hasAnchor) {
-            resetAnchor(lat, lon, atMs)
+            resetAnchor(lat, lon, atMs, accuracyM)
             return params()
         }
         val dist = haversineM(anchorLat, anchorLon, lat, lon)
+        val error = anchorAccM + accuracyM
         when {
             // Clearly left the anchor area — moving; re-anchor here.
-            dist > enterMovingM -> {
+            dist > maxOf(enterMovingM, error) -> {
                 motion = Motion.MOVING
-                resetAnchor(lat, lon, atMs)
+                resetAnchor(lat, lon, atMs, accuracyM)
             }
             // Drifting inside the dead-band: while moving, push the anchor forward so
             // the still-timer only accrues once genuinely settled. While stationary,
             // hold (hysteresis) — only enterMovingM wakes it.
-            dist > stillRadiusM -> {
-                if (motion == Motion.MOVING) resetAnchor(lat, lon, atMs)
+            dist > maxOf(stillRadiusM, error) -> {
+                if (motion == Motion.MOVING) resetAnchor(lat, lon, atMs, accuracyM)
             }
             // Held within the still radius: once long enough, settle to stationary.
             else -> {
@@ -91,7 +97,8 @@ class SamplingPolicy(
 
     fun params(): RequestParams = if (motion == Motion.MOVING) movingParams else stationaryParams
 
-    private fun resetAnchor(lat: Double, lon: Double, atMs: Long) {
+    private fun resetAnchor(lat: Double, lon: Double, atMs: Long, accuracyM: Double) {
+        anchorAccM = accuracyM
         anchorLat = lat
         anchorLon = lon
         anchorSinceMs = atMs

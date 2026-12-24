@@ -194,6 +194,8 @@ class LocationService : Service() {
         val now = System.currentTimeMillis()
         if (!state.sharing.recording(now)) return stopListening()
         val accuracy = if (fix.hasAccuracy()) fix.accuracy.toInt() else null
+        val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time, (accuracy ?: 0).toDouble())
+        if (wanted != listening) listen(wanted)
         if (!FixGate.accept(accuracy)) return
         val report = LocationReport(
             lat = fix.latitude,
@@ -205,8 +207,6 @@ class LocationService : Service() {
             batteryPct = battery(),
         )
         work.execute { queue.enqueue(report) }
-        val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time)
-        if (wanted != listening) listen(wanted)
         // With the box out of reach each try costs a lookup and a timeout, so a fix waits out the backoff too.
         if (now >= nextFlushAtMs) flushNow()
     }

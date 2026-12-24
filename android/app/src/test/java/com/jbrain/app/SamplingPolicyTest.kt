@@ -125,4 +125,31 @@ class SamplingPolicyTest {
         p.onFix(base.first, base.second, atMs = 1_505_000) // the next heartbeat
         assertEquals(Motion.STATIONARY, p.motion)
     }
+
+    @Test
+    fun indoorScatterStillSettles() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 40.0)
+        // Fixes hopping 25-45 m about the spot, each ~40-60 m uncertain: within their own error,
+        // so five minutes of them settle it, and the same scatter doesn't wake it again.
+        val hops = listOf(25.0, -35.0, 45.0, -30.0)
+        for ((i, t) in (5_000L..305_000L step 5_000L).withIndex()) {
+            val (lat, lon) = north(hops[i % hops.size])
+            p.onFix(lat, lon, atMs = t, accuracyM = 40.0 + 20.0 * (i % 2))
+        }
+        assertEquals(Motion.STATIONARY, p.motion)
+        val (lat, lon) = north(-35.0)
+        p.onFix(lat, lon, atMs = 1_205_000, accuracyM = 45.0)
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun aPreciseFixFarOffStillWakesIt() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 10.0)
+        p.onFix(base.first, base.second, atMs = 300_000, accuracyM = 10.0) // -> STATIONARY
+        val (lat, lon) = north(60.0)
+        p.onFix(lat, lon, atMs = 310_000, accuracyM = 10.0)
+        assertEquals(Motion.MOVING, p.motion)
+    }
 }
