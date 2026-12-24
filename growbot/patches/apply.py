@@ -2488,6 +2488,25 @@ SCRUB_PATCHES += [
         1,
     ),
 ]
+# Upstream's two "this browser may forget him" lines (owner, 2026-12-24: "it kept on having it
+# pop up. A thing about saving the soul which I had to say okay for"). Both are true only where
+# the phone's storage is the soul's one copy; on the box it is a box persona with box
+# checkpoints, so the lines are false. The backup nudge asks again every 20 turns, and inside
+# the Android app (a WebView, which it counts as risky) after the first 5 with no day's wait.
+SCRUB_PATCHES += [
+    (
+        "v3/next.html",
+        "function _bkTurn(){ var o=_bkRead(); o.t++;",
+        "function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead(); o.t++;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged) return false;",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;",
+        1,
+    ),
+]
 PATCHES += SCRUB_PATCHES
 
 # The creature's chrome, fitted to a box-run creature (owner, 2026-11-12).
@@ -6286,6 +6305,83 @@ READ_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += READ_PATCHES
+
+# The ear is shut while he sleeps or is paused (owner, 2026-12-24: "while it's sleeping that
+# it's not listening ... turn off all audio transcription ... that goes for when it's paused").
+# SLEEP_EAR_PATCHES dropped the words after the transcriber had them, and only from goodnight
+# to the dream's first 30 s; a dream itself still opened clips, uploaded them and let what it
+# heard wake him. Now nothing the open mic hears is opened as an utterance or sent to the
+# transcriber while he dreams, holds the leave to sleep, is paused or sits behind the wake
+# screen: vadTick drops an open clip instead of sending it, and transcribe() refuses every lane
+# that reached it anyway (the ear's rescue and hum lanes call it directly). The talk button is a
+# deliberate press, so it still reaches him, and so do typing, a tap and ▶. While his body is
+# still moving inside the leave to sleep (a walk, a follow) the ear stays open, so the spoken stop
+# word can still stop it; what else it hears is dropped as SLEEP_EAR_PATCHES drops it.
+EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function gbSleepDeaf(){",
+        "function gbAsleep(){ return !!((typeof dreaming!==\"undefined\"&&dreaming)||gbSleepAllowed()); }\n"
+        "function gbBodyBusy(){ return !!((typeof _motion!==\"undefined\"&&_motion)"
+        "||(window.gbFollow&&window.gbFollow.active())); }\n"
+        "function gbEarShut(){ return !!((typeof paused!==\"undefined\"&&paused)||window._wakeGateUp"
+        "||(typeof dreaming!==\"undefined\"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }\n"
+        "function gbSleepDeaf(){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording"
+        ' || (typeof gbEarShut==="function"&&gbEarShut());',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(suppressed){ if(!paused && !document.hidden && !recording && vadVoiceT-vadStartT>350) vadStop();",
+        "if(suppressed){ if(!paused && !document.hidden && !recording"
+        ' && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT-vadStartT>350) vadStop();',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _clipIn=_sttClip; _sttClip=null;",
+        "var _clipIn=_sttClip; _sttClip=null;"
+        ' if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){'
+        ' try{ logEv("stt_skip",{why:paused?"paused":window._wakeGateUp?"gate":"asleep"}); }catch(e){}'
+        " if(_gbP) _gbPiece(_gbP,\"\"); return; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
+        'if(typeof gbEarShut==="function"&&gbEarShut()) return 0;',
+        1,
+    ),
+    # Words already on their way when the ear shut are dropped where they land, after the stop
+    # word has had them (gbEStop runs first), and a clip the judge refused is not named either.
+    (
+        "v3/next.html",
+        'typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(',
+        'typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(',
+        3,
+    ),
+    (
+        "v3/next.html",
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");',
+        'function _listenMaybe(wav,why){ var _fleet=(why==="route"||why==="hum");'
+        ' if(typeof gbEarShut==="function"&&gbEarShut()) return;',
+        1,
+    ),
+    # The face knows he is asleep (dreaming, or let go to sleep and drifting off) so it can dim.
+    (
+        "v3/next.html",
+        "paused:paused,dreaming:dreaming,think:_think,",
+        'paused:paused,dreaming:dreaming,asleep:typeof gbAsleep==="function"&&gbAsleep(),think:_think,',
+        1,
+    ),
+]
+PATCHES += EAR_SHUT_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
