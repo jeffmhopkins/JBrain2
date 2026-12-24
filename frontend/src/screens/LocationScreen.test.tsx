@@ -150,9 +150,6 @@ const sharingOn: LocationSharing = { state: "on", until: null, changed_at: "2026
 function deps(over: Partial<LocationDeps> = {}): LocationDeps {
   return {
     listDevices: vi.fn(async () => [device()]),
-    renameDevice: vi.fn(async () => {}),
-    revokeDevice: vi.fn(async () => {}),
-    deleteDevice: vi.fn(async () => {}),
     listPlaces: vi.fn(async () => places),
     listFixes: vi.fn(async () => dayFixes()),
     listVisits: vi.fn(async () => null),
@@ -692,54 +689,23 @@ describe("LocationScreen, the app's tracker", () => {
 });
 
 describe("LocationScreen, older trackers", () => {
-  const two = () => [
-    device(),
-    device({ id: "old", label: "Old tracker", source: "owntracks", app: null }),
-  ];
-
-  it("renames, and revokes and deletes on a second tap", async () => {
-    const d = deps({ listDevices: vi.fn(async () => two()) });
-    render(<LocationScreen deps={d} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
-    fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
-    expect(screen.getByText("Old tracker")).toBeInTheDocument();
-    expect(d.listVisits).toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
-    expect(d.revokeDevice).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Tap again" }));
-    await waitFor(() => expect(d.revokeDevice).toHaveBeenCalledWith("old"));
-
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    // The confirm says what goes with it.
-    expect(screen.getByText(/also deletes its 8,386 fixes, for good/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Tap again to delete" }));
-    await waitFor(() => expect(d.deleteDevice).toHaveBeenCalledWith("old"));
-
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    const input = screen.getByRole("textbox", { name: "Tracker name" });
-    fireEvent.change(input, { target: { value: "Spare phone" } });
-    fireEvent.blur(input);
-    await waitFor(() => expect(d.renameDevice).toHaveBeenCalledWith("old", "Spare phone"));
-  });
-});
-
-describe("LocationScreen, a tracker that won't delete", () => {
-  it("says so instead of doing nothing", async () => {
+  it("lists them to replay, and leaves renaming and removing to Device settings", async () => {
+    // Moved to Device settings → Location trackers (owner 2026-12-24); DeviceTrackers.test.tsx.
     const d = deps({
       listDevices: vi.fn(async () => [
         device(),
-        device({ id: "old", label: "Old tracker", source: "owntracks", app: null, revoked: true }),
+        device({ id: "old", label: "Old tracker", source: "owntracks", app: null }),
       ]),
-      deleteDevice: vi.fn(async () => Promise.reject(new Error("409"))),
     });
     render(<LocationScreen deps={d} />);
     fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
     fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Tap again to delete" }));
-    expect(await screen.findByText("couldn't delete it. Try again.")).toBeInTheDocument();
     expect(screen.getByText("Old tracker")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+    for (const name of ["Rename", "Revoke", "Delete"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.getByText(/Device settings → Location trackers/)).toBeInTheDocument();
   });
 });
 
@@ -769,15 +735,15 @@ describe("LocationScreen, replaying an older tracker", () => {
 });
 
 describe("LocationScreen, map options and places", () => {
-  it("switches the map style, hides saved places, and files a new place as a note", async () => {
+  it("hides saved places, and files a new place as a note", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
     await screen.findByText("Office");
     fireEvent.click(screen.getByRole("button", { name: "Map options" }));
     // The tiles' credit lives here as well as folded on the map.
     expect(screen.getByText(/Map data © OpenStreetMap contributors © CARTO/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Light" }));
-    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    // The map style moved to Device settings → This phone (DeviceSettingsScreen.test.tsx).
+    expect(screen.queryByRole("group", { name: "Map style" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show saved places" }));
     expect(lastMap().places).toEqual([]);
 

@@ -25,10 +25,10 @@ import { SettingLine, SettingsSub } from "./SettingsList";
 export const WAIT_POLL_MS = 3000;
 export const WAIT_LIMIT_MS = 150_000;
 
-export const JCONTROL_WARNING = "Anything on a screen it reads could get it to run a command.";
+export const JCONTROL_CAUTION = "Anything on a screen it reads could get it to run a command.";
 
 /** The access switch lives in the api's settings, so it reads (and flips) with the sidecar
- *  down. Held by the screen: the closed Connections row carries its warning. */
+ *  down. Held by the screen, whose closed Connections row shows whether it is on. */
 export function useJControlAccess() {
   const [access, setAccessState] = useState<JControlAccess | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,7 @@ export function useJControlAccess() {
 
 export type JControlAccessState = ReturnType<typeof useJControlAccess>;
 
-/** True while jerv may click and type with no approval: the setting the warning is for. */
+/** True while jerv may click and type with no approval: the setting the caution is for. */
 export function jcontrolUnasked(a: JControlAccess | null): boolean {
   return a?.enabled === true && a.write && a.text === "allow";
 }
@@ -83,7 +83,6 @@ export function JControlAccessLine({ j }: { j: JControlAccessState }): ReactNode
       id="jcontrol"
       title="JControl"
       value={jcontrolSummary(access)}
-      warn={jcontrolUnasked(access) && JCONTROL_WARNING}
       hint="Only in a chat where you name JControl. Moving your mouse takes control back. Pairing PCs is in Device settings → PCs."
     >
       <PickOne
@@ -133,6 +132,7 @@ export function JControlAccessLine({ j }: { j: JControlAccessState }): ReactNode
               ? "Always allow: jerv clicks, types any text and presses shortcuts like Win+R without asking, in every chat."
               : "Ask me first: your own words are typed straight away; clicks, other text and shortcuts like Win+R wait on an approval card in the chat, for once, 5 or 30 minutes, or the rest of that chat."}
           </p>
+          {jcontrolUnasked(access) && <p className="sl-hint">{JCONTROL_CAUTION}</p>}
         </>
       )}
       {j.error !== null && (

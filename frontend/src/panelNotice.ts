@@ -347,7 +347,7 @@ export function outcome(n: PanelNoticeOut): { text: string; tone: Tone } {
 export interface RefusalCopy {
   title: string;
   body: string;
-  /** The remedy is a switch in Panel settings → Notices. */
+  /** The remedy is a switch in Device settings → Desk panels → the panel → Notices. */
   settings: boolean;
 }
 

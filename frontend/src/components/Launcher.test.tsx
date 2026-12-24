@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CameraStatus, type CastTv, api } from "../api/client";
-import { Launcher } from "./Launcher";
+import { Launcher, hasOwnOrder, hiddenTiles, resetTileOrder, showTile } from "./Launcher";
 
 // Tiles navigate by their `target`: clicking one routes the parent to the
 // matching surface. Workflow is its own first-class System card (promoted out
@@ -615,6 +615,23 @@ describe("Launcher arranging", () => {
     fireEvent.click(tile("Done"));
     expect(screen.queryByRole("button", { name: /Hidden/ })).toBeNull();
     expect(tile("Pet")).toBeInTheDocument();
+  });
+
+  it("follows Device settings bringing a tile back and resetting the order", () => {
+    // Device settings → This phone → Launcher edits the same layout while the grid sits beneath.
+    localStorage.setItem("jb.launcher.hidden", JSON.stringify(["petcontrol"]));
+    localStorage.setItem("jb.launcher.order", JSON.stringify(["ops", "search"]));
+    render(<Launcher open onClose={() => {}} onNavigate={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Pet" })).toBeNull();
+    expect(hiddenTiles()).toEqual(["petcontrol"]);
+    expect(hasOwnOrder()).toBe(true);
+    act(() => showTile("petcontrol"));
+    expect(tile("Pet")).toBeInTheDocument();
+    expect(hiddenTiles()).toEqual([]);
+    act(() => resetTileOrder());
+    expect(hasOwnOrder()).toBe(false);
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.indexOf("Search")).toBeLessThan(names.indexOf("Ops"));
   });
 
   it("restores a saved order and appends tiles it has never seen", () => {

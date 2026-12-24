@@ -4,9 +4,17 @@
 // (tuning a radio, watching a camera) stays on its own launcher screen.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { readAutoPlay, writeAutoPlay } from "../agent/useReadAloud";
 import { ApiError, api } from "../api/client";
-import { BUILD_SHA, BUILD_TIME } from "../buildInfo";
+import { BUILD_SHA, BUILD_TIME, buildLabel } from "../buildInfo";
 import { JControlPairing } from "../components/JControlSettings";
+import {
+  hasOwnOrder,
+  hiddenTiles,
+  launcherTileNames,
+  resetTileOrder,
+  showTile,
+} from "../components/Launcher";
 import { PickOne } from "../components/PickOne";
 import { SdrRadioLines } from "../components/SdrRadioLines";
 import {
@@ -23,10 +31,22 @@ import { deviceStorage } from "../mediaCacheClient";
 import { asRadios } from "../sdrRadios";
 import { type ThemePref, getThemePref, setThemePref } from "../theme";
 import { CameraLines, camerasSummary, useCameras } from "./CameraSettings";
+import { DeskPanels, panelLine, panelsSummary, usePanels } from "./DeskPanels";
+import { DeviceGrowbots, growbotsSummary, useGrowbots } from "./DeviceGrowbots";
+import { DeviceTrackers, trackersSummary, useTrackers } from "./DeviceTrackers";
 import { NotificationsLine, PhonesAndWatch } from "./DevicesSettings";
 import { StorageLine, bytesText } from "./StorageLine";
+import { type TileScheme, readTileScheme, writeTileScheme } from "./tileScheme";
 
-export type DeviceCategory = "phone" | "phones" | "cameras" | "radio" | "pcs";
+export type DeviceCategory =
+  | "phone"
+  | "phones"
+  | "cameras"
+  | "panels"
+  | "radio"
+  | "growbots"
+  | "pcs"
+  | "trackers";
 
 const THEME_LABEL: Record<ThemePref, string> = {
   system: "System",
@@ -42,15 +62,26 @@ function count(n: number | null, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+declare global {
+  interface Window {
+    /** Set only inside the Android app: opens its own Keyboard setup screen (HeliBoard, voice
+     *  typing), which needs the phone's system settings a page can't reach. */
+    __jbrainKeyboard?: { open: () => void } | undefined;
+  }
+}
+
 export function DeviceSettingsScreen({
   deviceLabel,
   onLogout,
   initialCategory,
+  initialPanel,
 }: {
   deviceLabel: string;
   onLogout: () => void;
   /** Open on this category, as a screen's "change it in Device settings" link does. */
   initialCategory?: DeviceCategory | undefined;
+  /** With Desk panels: the panel whose Notices to open, as jpanel's turned-away notice asks. */
+  initialPanel?: string | undefined;
 }): ReactNode {
   const [open, toggle] = useOpenOne(initialCategory ?? null);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
@@ -71,6 +102,12 @@ export function DeviceSettingsScreen({
   const [phones, setPhones] = useState<{ active: number; waiting: number } | null>(null);
   const [radios, setRadios] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
+  const panels = usePanels();
+  // The deep link to a panel's Notices is spent once shown (DeskPanels).
+  const [noticesFor, setNoticesFor] = useState(initialPanel);
+  const noticesShown = useCallback(() => setNoticesFor(undefined), []);
+  const growbots = useGrowbots();
+  const trackers = useTrackers();
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -110,7 +147,18 @@ export function DeviceSettingsScreen({
     if (id === "phones") readPhones();
     else if (id === "radio") readRadios();
     else if (id === "pcs") readPcs();
+    else if (id === "growbots") growbots.read();
+    else if (id === "cameras") cameras.read();
   });
+  const readPanels = panels.read;
+  const readGrowbots = growbots.read;
+  const readTrackers = trackers.read;
+  // Each read once for the closed rows' counts; the panels and trackers again after a change.
+  useEffect(() => {
+    void readPanels();
+    readGrowbots();
+    readTrackers();
+  }, [readPanels, readGrowbots, readTrackers]);
 
   useEffect(() => {
     let live = true;
@@ -144,7 +192,7 @@ export function DeviceSettingsScreen({
 
   return (
     <main className="screen-body settings sl-screen">
-      <SettingsSection title="This phone">
+      <SettingsSection>
         <SettingsCategory
           title="This phone"
           value={kept === null ? THEME_LABEL[theme] : `${THEME_LABEL[theme]} · ${bytesText(kept)}`}
@@ -185,6 +233,12 @@ export function DeviceSettingsScreen({
               options={FONT_SCALES.map((scale) => ({ key: String(scale), label: `${scale}%` }))}
             />
           </SettingLine>
+          <SettingsSub title="Launcher" />
+          <LauncherLines />
+          <SettingsSub title="Map style" />
+          <MapStyleLine />
+          <SettingsSub title="Reading aloud" />
+          <ReadAloudLine />
           <SettingsSub title="Notes you write here" />
           <SettingLine
             id="location"
@@ -216,6 +270,20 @@ export function DeviceSettingsScreen({
           <StorageLine />
           <SettingsSub title="Notifications" />
           <NotificationsLine />
+          {typeof window.__jbrainKeyboard?.open === "function" && (
+            <>
+              <SettingsSub title="Keyboard" />
+              <SettingLine
+                id="keyboard"
+                title="Phone keyboard"
+                hint="Voice typing and the swipe keyboard are set up on the app's own screen."
+              >
+                <button type="button" onClick={() => window.__jbrainKeyboard?.open()}>
+                  Set up the keyboard
+                </button>
+              </SettingLine>
+            </>
+          )}
           <SettingsSub title="Signed in" />
           <SettingLine
             id="session"
@@ -236,7 +304,7 @@ export function DeviceSettingsScreen({
           <SettingLine
             id="build"
             title="App build"
-            value={BUILD_SHA}
+            value={buildLabel(BUILD_SHA, BUILD_TIME)}
             hint={
               BUILD_TIME
                 ? `Built ${new Date(BUILD_TIME).toLocaleString()}. Shows which version this phone is really running.`
@@ -261,11 +329,26 @@ export function DeviceSettingsScreen({
         </SettingsCategory>
         <SettingsCategory
           title="Cameras"
-          value={camerasSummary(cameras.cameras)}
+          value={camerasSummary(cameras.cameras, cameras.failed)}
           open={open === "cameras"}
           onToggle={() => toggle("cameras")}
         >
           <CameraLines c={cameras} />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Desk panels"
+          value={panelsSummary(panels.panels)}
+          open={open === "panels"}
+          onToggle={() => toggle("panels")}
+          initialLine={initialPanel ? panelLine(initialPanel) : undefined}
+        >
+          <DeskPanels
+            panels={panels.panels}
+            error={panels.error}
+            onChanged={() => void panels.read()}
+            noticesFor={noticesFor}
+            onNoticesShown={noticesShown}
+          />
         </SettingsCategory>
         <SettingsCategory
           title="Radios"
@@ -278,12 +361,32 @@ export function DeviceSettingsScreen({
           <CallsignLine saved={callsign} onSaved={setCallsign} />
         </SettingsCategory>
         <SettingsCategory
+          title="GrowBots"
+          value={growbotsSummary(growbots.robots)}
+          open={open === "growbots"}
+          onToggle={() => toggle("growbots")}
+        >
+          <DeviceGrowbots />
+        </SettingsCategory>
+        <SettingsCategory
           title="PCs"
           value={count(pcs, "paired", "paired")}
           open={open === "pcs"}
           onToggle={() => toggle("pcs")}
         >
           <JControlPairing />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Location trackers"
+          value={trackersSummary(trackers.devices)}
+          open={open === "trackers"}
+          onToggle={() => toggle("trackers")}
+        >
+          <DeviceTrackers
+            devices={trackers.devices}
+            failed={trackers.failed}
+            onChanged={trackers.read}
+          />
         </SettingsCategory>
       </SettingsSection>
     </main>
@@ -359,6 +462,127 @@ function CallsignLine({
           {error}
         </p>
       )}
+    </SettingLine>
+  );
+}
+
+/** The launcher's hidden tiles and its order, both kept on this phone. Hiding and dragging stay
+ *  the launcher's own long-press gesture; bringing a tile back and starting the order over are
+ *  here too, so neither needs the gesture found first. */
+function LauncherLines(): ReactNode {
+  const [hidden, setHidden] = useState(hiddenTiles);
+  const [ownOrder, setOwnOrder] = useState(hasOwnOrder);
+  const [confirming, setConfirming] = useState(false);
+  const names = new Map(launcherTileNames().map((t) => [t.target, t.title]));
+  return (
+    <>
+      <SettingLine
+        id="tiles"
+        title="Hidden tiles"
+        value={hidden.length ? `${hidden.length} hidden` : "None"}
+        hint="Long-pressing a tile on the launcher hides it, or drags it to a new place."
+      >
+        {hidden.length === 0 && <p className="settings-meta">Every tile is showing.</p>}
+        {hidden.map((t) => (
+          <div key={t} className="sl-item">
+            <span className="sl-item-t">
+              {names.get(t) ?? t}
+              <span className="sl-item-s">hidden</span>
+            </span>
+            <button
+              type="button"
+              className="seg"
+              aria-label={`Show ${names.get(t) ?? t}`}
+              onClick={() => {
+                showTile(t);
+                setHidden(hiddenTiles());
+              }}
+            >
+              Show
+            </button>
+          </div>
+        ))}
+      </SettingLine>
+      <SettingLine
+        id="tileorder"
+        title="Tile order"
+        value={ownOrder ? "Your own" : "Default"}
+        changed={ownOrder}
+        hint="Hidden tiles stay hidden."
+      >
+        <button
+          type="button"
+          className="seg"
+          disabled={!ownOrder}
+          onClick={() => {
+            if (!confirming) {
+              setConfirming(true);
+              return;
+            }
+            setConfirming(false);
+            resetTileOrder();
+            setOwnOrder(hasOwnOrder());
+          }}
+          onBlur={() => setConfirming(false)}
+        >
+          {confirming ? "Tap again to reset" : "Back to the default order"}
+        </button>
+      </SettingLine>
+    </>
+  );
+}
+
+const MAP_STYLE_LABEL: Record<TileScheme, string> = { dark: "Dark", light: "Light" };
+
+/** The Location map's tiles, kept on this phone. */
+function MapStyleLine(): ReactNode {
+  const [scheme, setScheme] = useState<TileScheme>(readTileScheme);
+  return (
+    <SettingLine
+      id="mapstyle"
+      title="Map style"
+      value={MAP_STYLE_LABEL[scheme]}
+      hint="For the Location map on this phone."
+    >
+      <PickOne
+        label="Map style"
+        value={scheme}
+        onPick={(k) => {
+          writeTileScheme(k);
+          setScheme(k);
+        }}
+        options={(Object.keys(MAP_STYLE_LABEL) as TileScheme[]).map((k) => ({
+          key: k,
+          label: MAP_STYLE_LABEL[k],
+        }))}
+      />
+    </SettingLine>
+  );
+}
+
+/** The chat's auto-play, the same switch on this phone: the chat's own control still flips it. */
+function ReadAloudLine(): ReactNode {
+  const [on, setOn] = useState<boolean>(readAutoPlay);
+  return (
+    <SettingLine
+      id="autoplay"
+      title="Read answers out loud"
+      value={on ? "On" : "Off"}
+      changed={on}
+      hint="On this phone only. The voice itself is in Server settings → Voice."
+    >
+      <PickOne
+        label="Read answers"
+        value={on ? "on" : "off"}
+        onPick={(k) => {
+          writeAutoPlay(k === "on");
+          setOn(k === "on");
+        }}
+        options={[
+          { key: "on", label: "On" },
+          { key: "off", label: "Off" },
+        ]}
+      />
     </SettingLine>
   );
 }

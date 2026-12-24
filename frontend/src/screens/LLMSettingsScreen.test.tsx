@@ -1,14 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  EngineEffortInfo,
-  ImageSettings,
-  KvPoolSlot,
-  LlmSettings,
-  LlmTask,
-  LocalModelInfo,
-  ReasoningEffort,
-} from "../api/client";
+import type { ImageSettings, KvPoolSlot, LlmSettings, LocalModelInfo } from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
 import { LLMSettingsScreen, engineModelName } from "./LLMSettingsScreen";
 import { fmtTokens as fmtUsageTokens } from "./aiUsage";
@@ -143,36 +135,9 @@ const USAGE = {
 function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
   const state = seed ?? initialSettings();
   const puts: { tasks: Record<string, { provider: string; reasoning_effort?: string }> }[] = [];
-  const freeRamPuts: (number | null)[] = [];
-  const autoRestorePuts: boolean[] = [];
   const imageFloorPuts: (number | null)[] = [];
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input);
-    // The free-RAM headroom control PUTs the fraction (or null to clear) and gets the
-    // full snapshot back, mirroring the backend's effective/override resolution.
-    if (path === "/api/settings/llm/free-ram-fraction") {
-      const body = JSON.parse(String(init?.body)) as { fraction: number | null };
-      freeRamPuts.push(body.fraction);
-      state.free_ram = {
-        fraction: body.fraction ?? state.free_ram.default,
-        default: state.free_ram.default,
-        override: body.fraction,
-      };
-      return new Response(JSON.stringify(state), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    // The end-of-turn restore switch PUTs a bool and gets the full snapshot back.
-    if (path === "/api/settings/llm/auto-restore") {
-      const body = JSON.parse(String(init?.body)) as { enabled: boolean };
-      autoRestorePuts.push(body.enabled);
-      state.auto_restore = body.enabled;
-      return new Response(JSON.stringify(state), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
     // The AI-usage drawer self-fetches its telemetry; serve it so the stub
     // doesn't throw on a path the screen now legitimately calls.
     if (path === "/api/ops/llm-usage") {
@@ -235,8 +200,6 @@ function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
   vi.stubGlobal("fetch", fetchMock);
   return {
     puts,
-    freeRamPuts,
-    autoRestorePuts,
     imageFloorPuts,
     state,
   };
@@ -260,39 +223,33 @@ async function modelRow(name: string): Promise<HTMLElement> {
 }
 
 describe("LLMSettingsScreen", () => {
-  it("shows the free-RAM headroom control and PUTs a chosen fraction (hosting on)", async () => {
+  it("leaves thinking, free memory and putting models back to Server settings", async () => {
+    // Settings sweep W2: these are owner-wide, so they moved to Server settings → Engine &
+    // models; the card keeps the engine, its Change and the pool.
     const seed = initialSettings();
     seed.local_hosting_enabled = true;
-    const { freeRamPuts } = stubLlmFetch(seed);
+    seed.engine_efforts = {
+      gufo: {
+        label: "Gufo",
+        model_label: "Qwen3.8 Flash-Next",
+        active: true,
+        levels: ["none", "low", "medium", "high"],
+        model_default: "high",
+        level: null,
+        effective: "high",
+        replay_reasoning: true,
+        replay_supported: true,
+      },
+    };
+    stubLlmFetch(seed);
     render(<LLMSettingsScreen />);
-    const select = (await screen.findByRole("combobox", {
-      name: "Keep free before a load",
-    })) as HTMLSelectElement;
-    // The effective value is the 15% config default, marked as such.
-    expect(select.value).toBe("0.15");
-    expect(select.selectedOptions[0]?.textContent).toMatch(/default/);
-    fireEvent.change(select, { target: { value: "0.25" } });
-    await waitFor(() => expect(freeRamPuts).toEqual([0.25]));
-    await waitFor(() => expect(select.value).toBe("0.25"));
-    // Picking the default again clears the override rather than storing 15%.
-    fireEvent.change(select, { target: { value: "0.15" } });
-    await waitFor(() => expect(freeRamPuts).toEqual([0.25, null]));
-  });
-
-  it("turns the end-of-turn restore off from the box card (hosting on)", async () => {
-    // The owner has no terminal, so "stop loading models on your own" has to be a control on
-    // this screen — it is the switch they reach for while diagnosing the box.
-    const seed = initialSettings();
-    seed.local_hosting_enabled = true;
-    const { autoRestorePuts } = stubLlmFetch(seed);
-    render(<LLMSettingsScreen />);
-    const toggle = await screen.findByRole("switch", { name: "Put models back after a turn" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(autoRestorePuts).toEqual([false]));
-    // The snapshot echo swaps the hint to the off-state wording.
-    await screen.findByText(/loads again only when a turn needs it/);
-    expect(toggle).toHaveAttribute("aria-checked", "false");
+    const card = await screen.findByRole("region", { name: "Engine" });
+    expect(within(card).getByTestId("engine-section")).toHaveAttribute("data-compact", "true");
+    expect(within(card).queryByRole("combobox", { name: "Thinking" })).toBeNull();
+    expect(within(card).queryByRole("switch", { name: "Keep earlier thinking" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Keep free before a load" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Put models back after a turn" })).toBeNull();
+    expect(card).toHaveTextContent("Server settings → Engine & models");
   });
 
   it("warns when the gateway is serving stale flags", async () => {
@@ -535,15 +492,6 @@ describe("LLMSettingsScreen", () => {
       fireEvent.click(within(models).getByRole("button", { name: "Text" }));
       expect(within(models).getByText("Qwen3.8 Flash-Next")).toBeInTheDocument();
     });
-  });
-
-  it("hides the free-RAM headroom control when hosting is off", async () => {
-    // Default fixture has local_hosting_enabled = false.
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("region", { name: "Models" });
-    expect(screen.queryByRole("combobox", { name: "Keep free before a load" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Put models back after a turn" })).toBeNull();
-    expect(screen.getByText("On-box language models are off on this box.")).toBeInTheDocument();
   });
 
   it("surfaces the image service: its state, rows, and stop/free", async () => {
@@ -1418,382 +1366,6 @@ describe("KV pool view (Gufo)", () => {
     expect(fmtTokens(1_048_500)).toBe("1M");
     expect(fmtTokens(1_048_000)).toBe("1023k");
     expect(fmtTokens(512)).toBe("512");
-  });
-});
-
-describe("Gufo reasoning card (GUI gate B)", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  const FLASH = "local:qwen3.8-flash-next-gufo";
-
-  const localPick = (id: string, label: string, active: boolean): LlmTask => ({
-    id,
-    label,
-    provider: "gpt-oss-120b",
-    reasoning_effort: "high",
-    effective_spec: active ? FLASH : "local:gpt-oss-120b",
-    remapped: active,
-    remap_note: active ? "→ Gufo (engine active)" : null,
-  });
-
-  // Gufo serving: four local tasks remapped onto it, one stale off-menu pick left where it
-  // is, and
-  // Vision OCR already set to None. JPet's reply sits in the server's Low tier but in the tier
-  // cards' synthesized Other group, as on a real box.
-  function fxSeed(active = true): LlmSettings {
-    const seed = initialSettings();
-    seed.tasks = [
-      localPick("fact.adjudicate", "Fact adjudicate", active),
-      localPick("agent.turn", "Agent turn", active),
-      {
-        id: "intake.materialize",
-        label: "Intake materialize",
-        provider: "off-box:retired",
-        reasoning_effort: "medium",
-        effective_spec: "off-box:retired",
-      },
-      localPick("vision.ocr", "Vision OCR", active),
-      localPick("pet.turn", "JPet — reply", active),
-    ];
-    seed.engine_efforts = {
-      gufo: {
-        label: "Gufo",
-        model_label: "Qwen3.8 Flash-Next",
-        active,
-        levels: ["none", "low", "medium", "high"],
-        model_default: "high",
-        level: null,
-        effective: "high",
-      },
-    };
-    return seed;
-  }
-
-  function fxInfo(seed: LlmSettings): EngineEffortInfo {
-    const info = seed.engine_efforts?.gufo;
-    if (!info) throw new Error("no fixture");
-    return info;
-  }
-
-  interface StubOpts {
-    /** Refuse every write with this 422 detail. */
-    refuse?: string;
-    /** Writes answer only once this settles. */
-    writeGate?: Promise<void>;
-    /** When it returns a promise, a GET snapshots the state as it is NOW and answers with
-     * that once the promise settles — a poll read that is out while a write lands. */
-    getGate?: () => Promise<void> | null;
-  }
-
-  // Serves the seed and applies each engine write the way the backend does, echoing the whole
-  // snapshot.
-  function stubFx(seed: LlmSettings, opts: StubOpts = {}) {
-    const writes: { method: string; path: string; body: unknown }[] = [];
-    const info = seed.engine_efforts?.gufo;
-    const ok = (body: unknown) =>
-      new Response(typeof body === "string" ? body : JSON.stringify(body), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET") {
-          const gate = opts.getGate?.() ?? null;
-          const now = JSON.stringify(seed);
-          if (gate) await gate;
-          return ok(now);
-        }
-        if (path === "/api/settings/llm/engine-replay/gufo" && info) {
-          const body = JSON.parse(String(init?.body)) as { on: boolean };
-          writes.push({ method, path, body });
-          if (opts.refuse)
-            return new Response(JSON.stringify({ detail: opts.refuse }), {
-              status: 422,
-              headers: { "Content-Type": "application/json" },
-            });
-          info.replay_reasoning = body.on;
-          return ok(seed);
-        }
-        if (path === "/api/settings/llm/engine-thinking/gufo" && info) {
-          const body = JSON.parse(String(init?.body)) as { level: ReasoningEffort | null };
-          writes.push({ method, path, body });
-          if (opts.writeGate) await opts.writeGate;
-          if (opts.refuse)
-            return new Response(JSON.stringify({ detail: opts.refuse }), {
-              status: 422,
-              headers: { "Content-Type": "application/json" },
-            });
-          info.level = body.level;
-          info.effective = body.level ?? info.model_default ?? null;
-          return ok(seed);
-        }
-        if (path === "/api/settings/image")
-          return ok({ enabled: false, reachable: false, models: [], memory: null });
-        if (path === "/api/ops/llm-usage") return ok(USAGE);
-        return new Response("{}", { status: 404 });
-      }),
-    );
-    return writes;
-  }
-
-  function deferred() {
-    let release = () => {};
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return { promise, release };
-  }
-
-  const card = () => screen.findByRole("region", { name: "Engine" });
-  const selectedText = (el: HTMLElement) =>
-    (el as HTMLSelectElement).selectedOptions[0]?.textContent ?? "";
-  const thinking = (fx: HTMLElement) => within(fx).getByRole("combobox", { name: "Thinking" });
-
-  it("offers one Thinking level, the model's default first, for every task", async () => {
-    stubFx(fxSeed());
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    const select = thinking(fx);
-    expect(selectedText(select)).toBe("Qwen3.8's default");
-    // The default is offered once, not again as the level it equals.
-    expect(
-      within(select)
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["Qwen3.8's default", "Off", "Light", "Medium"]);
-    expect(within(fx).getByText("Every task thinks as Qwen3.8 recommends.")).toBeInTheDocument();
-    // No per-tier or per-task levels are left to set.
-    expect(within(fx).queryByLabelText(/on Gufo$/)).toBeNull();
-  });
-
-  it("sets the one level and re-renders from the returned snapshot", async () => {
-    const writes = stubFx(fxSeed());
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    fireEvent.change(thinking(fx), { target: { value: "low" } });
-    await waitFor(() => expect(thinking(fx)).toHaveValue("low"));
-    expect(within(fx).getByText(/Every task thinks at light/)).toBeInTheDocument();
-    fireEvent.change(thinking(fx), { target: { value: "default" } });
-    await waitFor(() => expect(thinking(fx)).toHaveValue("default"));
-    expect(writes).toEqual([
-      { method: "PUT", path: "/api/settings/llm/engine-thinking/gufo", body: { level: "low" } },
-      { method: "PUT", path: "/api/settings/llm/engine-thinking/gufo", body: { level: null } },
-    ]);
-  });
-
-  it("locks the select while its write is out", async () => {
-    const gate = deferred();
-    stubFx(fxSeed(), { writeGate: gate.promise });
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    fireEvent.change(thinking(fx), { target: { value: "none" } });
-    await waitFor(() => expect(thinking(fx)).toBeDisabled());
-    gate.release();
-    await waitFor(() => expect(thinking(fx)).toBeEnabled());
-    expect(thinking(fx)).toHaveValue("none");
-  });
-
-  it("keeps showing a stored level the model no longer offers", async () => {
-    const seed = fxSeed();
-    fxInfo(seed).levels = ["none", "low", "medium"];
-    fxInfo(seed).model_default = "medium";
-    fxInfo(seed).level = "high";
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(selectedText(thinking(fx))).toBe("High");
-  });
-
-  it("shows the server's refusal under the select", async () => {
-    stubFx(fxSeed(), { refuse: "Gufo takes none, low; not 'high'" });
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    fireEvent.change(thinking(fx), { target: { value: "high" } });
-    expect(await within(fx).findByRole("alert")).toHaveTextContent("Gufo takes none, low");
-    expect(thinking(fx)).toHaveValue("default");
-  });
-
-  it("names the model the engine serves, not the first catalog entry on it", async () => {
-    const seed = fxSeed();
-    seed.local_models = [
-      ...seed.local_models,
-      lm({ id: "qwen3.8-flash-next-gufo", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
-      lm({ id: "qwen4-35b-a3b-q8e-gufo", label: "Qwen4 35B-A3B", engine: "gufo" }),
-    ];
-    fxInfo(seed).model_label = "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)";
-    fxInfo(seed).replay_reasoning = true;
-    fxInfo(seed).replay_supported = true;
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(selectedText(thinking(fx))).toBe("Qwen4's default");
-    expect(fx).toHaveTextContent(
-      "Qwen4 35B-A3B Q8 engram sees its own reasoning from earlier steps.",
-    );
-    expect(fx).not.toHaveTextContent("Qwen3.8 Flash-Next");
-  });
-
-  it("says the engine's model when an older server names none", async () => {
-    const seed = fxSeed();
-    fxInfo(seed).model_label = undefined;
-    fxInfo(seed).replay_reasoning = true;
-    fxInfo(seed).replay_supported = true;
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(selectedText(thinking(fx))).toBe("the model's default");
-    expect(fx).toHaveTextContent("The engine's model sees its own reasoning from earlier steps.");
-  });
-
-  it("turns Keep earlier thinking off and back on from the card", async () => {
-    const seed = fxSeed();
-    fxInfo(seed).replay_reasoning = true;
-    fxInfo(seed).replay_supported = true;
-    const writes = stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    const toggle = within(fx).getByRole("switch", { name: "Keep earlier thinking" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(within(fx).getByText(/sees its own reasoning from earlier steps/)).toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
-    expect(within(fx).getByText(/without their thinking/)).toBeInTheDocument();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
-    expect(writes).toEqual([
-      { method: "PUT", path: "/api/settings/llm/engine-replay/gufo", body: { on: false } },
-      { method: "PUT", path: "/api/settings/llm/engine-replay/gufo", body: { on: true } },
-    ]);
-  });
-
-  it("shows a refused replay write under the toggle and keeps it as it was", async () => {
-    const seed = fxSeed();
-    fxInfo(seed).replay_reasoning = true;
-    fxInfo(seed).replay_supported = true;
-    stubFx(seed, { refuse: "no levels for that engine" });
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    const toggle = within(fx).getByRole("switch", { name: "Keep earlier thinking" });
-    fireEvent.click(toggle);
-    expect(await within(fx).findByText(/no levels for that engine/)).toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("disables the toggle where the template can't take the replay", async () => {
-    const seed = fxSeed();
-    fxInfo(seed).replay_reasoning = true;
-    fxInfo(seed).replay_supported = false;
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(within(fx).getByRole("switch", { name: "Keep earlier thinking" })).toBeDisabled();
-    expect(within(fx).getByText(/so this changes nothing/)).toBeInTheDocument();
-  });
-
-  it("offers no replay toggle to an older server that sends none", async () => {
-    stubFx(fxSeed());
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(within(fx).queryByRole("switch", { name: "Keep earlier thinking" })).toBeNull();
-  });
-
-  it("takes only the levels from a write's snapshot, not the routing picks in it", async () => {
-    const seed = fxSeed();
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    // The server's copy of a pick moves on (as a routing edit still in flight would see it);
-    // the engine write's echo must not drag the screen's picks along with it.
-    seed.tasks = seed.tasks.map((t) => (t.id === "agent.turn" ? { ...t, label: "Renamed" } : t));
-    fireEvent.change(thinking(fx), { target: { value: "low" } });
-    await waitFor(() => expect(thinking(fx)).toHaveValue("low"));
-    expect(screen.queryByText("Renamed")).toBeNull();
-  });
-
-  it("renders nothing for an older server that sends no engine levels", async () => {
-    // Rebuilt without the key, so the JSON the screen reads has no engine_efforts at all.
-    const { engine_efforts: _, ...seed } = fxSeed();
-    stubFx(seed);
-    render(<LLMSettingsScreen />);
-    const fx = await card();
-    expect(within(fx).queryByRole("combobox", { name: "Thinking" })).toBeNull();
-    expect(within(fx).getByTestId("engine-section")).toHaveAttribute("data-compact", "true");
-  });
-
-  describe("live poll", () => {
-    // The poll runs while hosting is on; only setInterval is faked, so fetches and waitFor
-    // keep real promises and timeouts.
-    function polledSeed(active: boolean): LlmSettings {
-      const seed = fxSeed(active);
-      seed.local_hosting_enabled = true;
-      seed.host_memory = { total_gb: 128, used_gb: 10 };
-      return seed;
-    }
-    const tick = () => act(() => vi.advanceTimersByTime(4000));
-
-    it("drops the not-serving note when an engine switch shows up in the poll", async () => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-      const seed = polledSeed(false);
-      stubFx(seed);
-      render(<LLMSettingsScreen />);
-      const fx = await card();
-      expect(within(fx).getByText(/Gufo isn't serving/)).toBeInTheDocument();
-      // The level can be set ahead of a switch.
-      expect(thinking(fx)).toBeEnabled();
-      // The box switches: the next read carries the engine as active.
-      const info = fxInfo(seed);
-      info.active = true;
-      tick();
-      await waitFor(() => expect(within(fx).queryByText(/Gufo isn't serving/)).toBeNull());
-    });
-
-    it("merges levels changed elsewhere", async () => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-      const seed = polledSeed(true);
-      stubFx(seed);
-      render(<LLMSettingsScreen />);
-      const fx = await card();
-      fxInfo(seed).level = "low";
-      tick();
-      await waitFor(() => expect(thinking(fx)).toHaveValue("low"));
-    });
-
-    it("drops a read that was out while a write landed", async () => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-      const seed = polledSeed(true);
-      const write = deferred();
-      const read = deferred();
-      let holdReads = false;
-      stubFx(seed, {
-        writeGate: write.promise,
-        getGate: () => (holdReads ? read.promise : null),
-      });
-      render(<LLMSettingsScreen />);
-      const fx = await card();
-      const agent = thinking(fx);
-      fireEvent.change(agent, { target: { value: "low" } });
-      await waitFor(() => expect(agent).toBeDisabled());
-      // The poll reads the box BEFORE the write is applied there…
-      holdReads = true;
-      tick();
-      // …the write lands…
-      write.release();
-      await waitFor(() => expect(agent).toHaveValue("low"));
-      // …then the stale read answers, and must not put the old level back.
-      read.release();
-      await act(async () => {
-        await read.promise;
-      });
-      await waitFor(() => expect(agent).toBeEnabled());
-      expect(agent).toHaveValue("low");
-    });
   });
 });
 

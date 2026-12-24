@@ -297,6 +297,50 @@ function loadOrder(): LauncherTarget[] {
 
 const TILE_BY_TARGET = new Map(TILES.map((t) => [t.target, t]));
 
+// Device settings → This phone → Launcher edits the same two keys while the launcher may sit
+// mounted beneath it, so a change there is announced and the grid reads the keys again.
+const LAYOUT_EVENT = "jb-launcher-layout";
+
+function announceLayout(): void {
+  window.dispatchEvent(new Event(LAYOUT_EVENT));
+}
+
+/** Every tile's name, in the default order: Device settings lists the hidden ones by name. */
+export function launcherTileNames(): { target: LauncherTarget; title: string }[] {
+  return TILES.map((t) => ({ target: t.target, title: t.title }));
+}
+
+/** The tiles this phone hides, in launcher order. */
+export function hiddenTiles(): LauncherTarget[] {
+  const hidden = new Set(loadTargets(HIDDEN_KEY));
+  return loadOrder().filter((t) => hidden.has(t));
+}
+
+/** Brings a hidden tile back to the slot it left. */
+export function showTile(target: LauncherTarget): void {
+  saveTargets(
+    HIDDEN_KEY,
+    loadTargets(HIDDEN_KEY).filter((t) => t !== target),
+  );
+  announceLayout();
+}
+
+/** Whether this phone keeps an order of its own. */
+export function hasOwnOrder(): boolean {
+  const saved = loadTargets(ORDER_KEY);
+  return saved.length > 0 && saved.some((t, i) => TILES[i]?.target !== t);
+}
+
+/** Puts the tiles back in the default order; hidden tiles stay hidden. */
+export function resetTileOrder(): void {
+  try {
+    localStorage.removeItem(ORDER_KEY);
+  } catch {
+    // best-effort, as every write to the layout is
+  }
+  announceLayout();
+}
+
 // The Review badge polls while the launcher is open so it reads live — new
 // holds tick up, resolved ones clear — without reopening the menu. Human/
 // analysis pace, so a light interval; the launcher is only mounted while open.
@@ -370,6 +414,14 @@ export function Launcher({
   const foreground = useForeground();
   const [hidden, setHidden] = useState<Set<LauncherTarget>>(() => new Set(loadTargets(HIDDEN_KEY)));
   const [order, setOrder] = useState<LauncherTarget[]>(loadOrder);
+  useEffect(() => {
+    const reread = () => {
+      setHidden(new Set(loadTargets(HIDDEN_KEY)));
+      setOrder(loadOrder());
+    };
+    window.addEventListener(LAYOUT_EVENT, reread);
+    return () => window.removeEventListener(LAYOUT_EVENT, reread);
+  }, []);
   const [ownEditing, setOwnEditing] = useState(false);
   const editing = editingProp ?? ownEditing;
   // Stable across renders whoever owns edit mode, so the effects below that end it don't

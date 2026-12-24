@@ -814,7 +814,7 @@ function Review({
           {refused.settings && (
             <div>
               <button type="button" className="pn-btn" onClick={onSettings}>
-                Panel settings → Notices
+                Device settings → Notices
               </button>
             </div>
           )}

@@ -1,13 +1,13 @@
-// Server settings → Voice & wall display: how jerv reads answers aloud (engine, voice, speed
-// and pitch, effects, the respelling list) and the box's wall display. The state lives in a
-// hook the screen holds, because the closed category shows the voice and, while the wall
-// display is on, its warning.
+// Server settings → Voice (how jerv reads answers aloud: engine, voice, speed and pitch,
+// effects, the respelling list) and → Wall display (the box's own screen). One hook holds
+// both, held by the screen, because both closed rows read it and both save through the same
+// `brain_*` settings patch.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ReadAloudPatch, emitReadAloudSettings } from "../agent/readAloudBus";
 import { type AppSettings, type BrainTtsHealth, api } from "../api/client";
 import { PickOne } from "../components/PickOne";
-import { SettingLine, SettingWarn, SettingsSub } from "../components/SettingsList";
+import { SettingLine, SettingsSub } from "../components/SettingsList";
 import { voiceLabel } from "../voices";
 import { ReadTextScreen } from "./ReadTextScreen";
 
@@ -27,7 +27,8 @@ function onOff(v: boolean | null): OnOff | null {
   return v === null ? null : v ? "on" : "off";
 }
 
-export const WALL_WARNING = "Puts your real prompts and answers on a screen with no login.";
+export const WALL_CAUTION =
+  "That screen has no login: it shows your real prompts and answers. Use it only on the box's own monitor, never a screen others on the network can open.";
 
 const SAVE_FAILED = "Couldn't save that — check the connection to the box, then try again.";
 
@@ -156,6 +157,55 @@ export function voiceSummary(v: VoiceSettings): string {
   if (v.model === "native") return "Native";
   const name = v.answerVoice ? voiceLabel(v.answerVoice).split(" · ")[0] : "";
   return name ? `Kokoro · ${name}` : "Kokoro";
+}
+
+/** The closed Wall display row's value. */
+export function wallSummary(v: VoiceSettings): string {
+  return v.stream === null ? "" : v.stream ? "Showing chats" : "Off";
+}
+
+function SyncError({ error }: { error: string | null }): ReactNode {
+  if (!error) return null;
+  return (
+    <div className="sl-nest-block">
+      <p className="settings-meta settings-error" role="alert">
+        {error}
+      </p>
+    </div>
+  );
+}
+
+/** Server settings → Wall display. */
+export function WallLines({ v }: { v: VoiceSettings }): ReactNode {
+  function pickStream(on: boolean) {
+    v.setStream(on);
+    v.commit({ brain_llm_stream: on });
+  }
+  return (
+    <>
+      <SyncError error={v.syncError} />
+      <SettingsSub title="The neural-brain screen on the box (:8800)" />
+      <SettingLine
+        id="wall"
+        title="Show chats on the wall"
+        value={v.stream === null ? "…" : v.stream ? "Show" : "Off"}
+        changed={v.stream === true}
+        hint="With Read answers aloud on (in Voice), the box also speaks each turn."
+      >
+        <PickOne
+          label="Wall display"
+          value={v.stream === null ? null : v.stream ? "show" : "off"}
+          onPick={(k) => pickStream(k === "show")}
+          options={(["off", "show"] as const).map((k) => ({
+            key: k,
+            label: k === "show" ? "Show" : "Off",
+            disabled: v.stream === null,
+          }))}
+        />
+        <p className="sl-hint">{WALL_CAUTION}</p>
+      </SettingLine>
+    </>
+  );
 }
 
 function signed(n: number): string {
@@ -330,11 +380,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     v.commit({ brain_read_aloud: on });
   }
 
-  function pickStream(on: boolean) {
-    v.setStream(on);
-    v.commit({ brain_llm_stream: on });
-  }
-
   const kokoro = v.model === "kokoro";
   const words = v.lexicon ? Object.keys(v.lexicon).length : 0;
   const effects =
@@ -342,13 +387,7 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
 
   return (
     <>
-      {v.syncError && (
-        <div className="sl-nest-block">
-          <p className="settings-meta settings-error" role="alert">
-            {v.syncError}
-          </p>
-        </div>
-      )}
+      <SyncError error={v.syncError} />
       <SettingsSub title="Reading answers aloud" />
       <SettingLine
         id="readaloud"
@@ -534,9 +573,11 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
             {v.ttsHealth && v.ttsHealth.g2p !== "unavailable" && (
               <>
                 {" "}
+                {/* The box's word-to-sound step, not the Voice engine above: named apart so
+                    "espeak" under a Kokoro pick doesn't read as the wrong voice. */}
                 {v.ttsHealth.g2p === "misaki"
-                  ? "Voice engine: misaki ✓"
-                  : "Voice engine: espeak — pronunciations still apply, quality limited"}
+                  ? "Pronunciation engine: misaki (full) ✓"
+                  : "Pronunciation engine: espeak (basic) — your spellings still apply."}
               </>
             )}
           </>
@@ -629,31 +670,6 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
           </div>
         )}
         {sampleError && <p className="settings-meta settings-error">{sampleError}</p>}
-      </SettingLine>
-
-      <SettingsSub title="Wall display" sub="The neural-brain screen on the box (:8800)." />
-      <SettingLine
-        id="wall"
-        title="Show chats on the wall"
-        value={v.stream === null ? "…" : v.stream ? "Show" : "Off"}
-        changed={v.stream === true}
-        warn={v.stream === true && WALL_WARNING}
-        hint="With Read answers aloud on, the box also speaks each turn."
-      >
-        <PickOne
-          label="Wall display"
-          value={v.stream === null ? null : v.stream ? "show" : "off"}
-          onPick={(k) => pickStream(k === "show")}
-          options={(["off", "show"] as const).map((k) => ({
-            key: k,
-            label: k === "show" ? "Show" : "Off",
-            disabled: v.stream === null,
-          }))}
-        />
-        <SettingWarn>
-          That screen has no login. Use it only on the box's own monitor, never a screen others on
-          the network can open.
-        </SettingWarn>
       </SettingLine>
 
       {readTextOpen && v.answerVoice && (

@@ -1,13 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
-  EngineEffortInfo,
   ImageModelInfo,
   ImageProvisionStatus,
   ImageSettings,
   KvPool,
   LlmSettings,
   LocalModelInfo,
-  ReasoningEffort,
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
@@ -61,9 +59,6 @@ export function LLMSettingsScreen() {
   // response after unmount is ignored). Shared across task + per-model writes —
   // the server snapshot is the source of truth, so last response in wins.
   const putSeq = useRef(0);
-  // Bumped when an engine-level write is sent AND when it settles: a poll read that began
-  // before either may predate the write, so it must not replace the levels the write returned.
-  const fxEpoch = useRef(0);
 
   // Live runtime state: while the page is in view, refresh the models every few seconds.
   // Merge ONLY the runtime fields so a poll can't clobber an in-flight edit. A backgrounded
@@ -77,9 +72,8 @@ export function LLMSettingsScreen() {
     let stop = false;
     const tick = () => {
       if (hostingEnabled) {
-        // A write that lands while this read is out carries the newer engine levels.
+        // A switch write that lands while this read is out carries the newer availability.
         const seqAtRead = putSeq.current;
-        const epochAtRead = fxEpoch.current;
         api
           .getLlmSettings()
           .then((fresh) => {
@@ -131,12 +125,6 @@ export function LLMSettingsScreen() {
                           }
                         : t;
                     }),
-                    // An engine switch flips which levels are in use and which tasks they
-                    // reach.
-                    engine_efforts:
-                      putSeq.current === seqAtRead && fxEpoch.current === epochAtRead
-                        ? fresh.engine_efforts
-                        : prev.engine_efforts,
                   }
                 : prev,
             );
@@ -169,34 +157,6 @@ export function LLMSettingsScreen() {
       next.delete(id);
       return next;
     });
-
-  // Set (or clear, with null) the box-wide residency free-RAM floor. Keyed on a fixed busy
-  // id (not a model id) since it's a global knob, not a per-row action.
-  function setFreeRam(fraction: number | null) {
-    mark("free-ram");
-    const seq = ++putSeq.current;
-    api
-      .setFreeRamFraction(fraction)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark("free-ram"));
-  }
-
-  // Turn the end-of-turn restore on or off. A box-wide knob like the free-RAM floor, so it
-  // gets its own fixed busy id rather than a model id.
-  function setAutoRestore(enabled: boolean) {
-    mark("auto-restore");
-    const seq = ++putSeq.current;
-    api
-      .setAutoRestore(enabled)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark("auto-restore"));
-  }
 
   // Switch a model on or off for the engine (keeps the weights). The box refuses the model it
   // serves (409), and says why under the row.
@@ -325,41 +285,9 @@ export function LLMSettingsScreen() {
     );
   }
 
-  // Every engine-level write returns the whole snapshot, but only its levels are taken: the
-  // rest may predate a routing edit still in flight. The select shows what the server stored,
-  // never a guess, and a refusal (422) shows its detail under the row.
-  function writeEngineEffort(rowKey: string, call: () => Promise<LlmSettings>) {
-    mark(rowKey);
-    setRowError(rowKey, null);
-    const seq = ++putSeq.current;
-    fxEpoch.current++;
-    call()
-      .then((s) => {
-        if (seq === putSeq.current)
-          setSettings((prev) => (prev ? { ...prev, engine_efforts: s.engine_efforts } : prev));
-      })
-      .catch((err: unknown) => setRowError(rowKey, err))
-      .finally(() => {
-        fxEpoch.current++;
-        unmark(rowKey);
-      });
-  }
-
-  function setEngineThinking(engine: string, level: ReasoningEffort | null) {
-    writeEngineEffort(fxRowKey(engine, "thinking", "all"), () =>
-      api.setEngineThinking(engine, level),
-    );
-  }
-
-  function setEngineReplay(engine: string, on: boolean) {
-    writeEngineEffort(fxRowKey(engine, "replay", "on"), () => api.setEngineReplay(engine, on));
-  }
-
-  const engineEfforts = Object.entries(settings.engine_efforts ?? {});
   // The model the engine serves: locked on the Models list (switching it off would unload every
   // task's model, and the box refuses it).
   const servingLlmId = engineSnap.state?.gufo_model ?? null;
-  const servingFx = engineEfforts.find(([, info]) => info.active);
 
   return (
     <main className="screen-body settings">
@@ -367,21 +295,8 @@ export function LLMSettingsScreen() {
           docs/mocks/llm-settings-refresh/v2-one-level.html): the engine and how hard it
           thinks, the image and music service, then every model in one list. */}
       <EngineCard
-        info={(servingFx ?? engineEfforts[0])?.[1] ?? null}
-        engine={(servingFx ?? engineEfforts[0])?.[0] ?? null}
-        busy={busy}
-        errors={rowErrors}
-        onSetLevel={setEngineThinking}
-        onSetReplay={setEngineReplay}
-        hostingEnabled={settings.local_hosting_enabled}
         pool={settings.local_models.find((m) => m.id === servingLlmId)?.kv_pool ?? null}
         gatewayConfigError={settings.gateway_config_error ?? null}
-        freeRam={settings.free_ram}
-        onSetFreeRam={setFreeRam}
-        freeRamBusy={busy.has("free-ram")}
-        autoRestore={settings.auto_restore}
-        onSetAutoRestore={setAutoRestore}
-        autoRestoreBusy={busy.has("auto-restore")}
       />
 
       {image && (
@@ -415,7 +330,7 @@ export function LLMSettingsScreen() {
   );
 }
 
-// ---- Per-engine reasoning (Gufo's reasoning card, GUI gate B) ----
+// ---- Model names ----
 
 // A catalog label in a sentence: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)"
 // reads "Qwen4 35B-A3B Q8 engram". The last part is the capability/engine tail, which the card's
@@ -425,129 +340,13 @@ export function engineModelName(label: string): string {
   return (parts.length > 1 ? parts.slice(0, -1) : parts).join(" ");
 }
 
-// What each level means on the engine's model, named the way the owner thinks of it. The
-// model's own default is offered once, as Default, so a level equal to it is not listed twice.
-const THINKING_NAME: Record<ReasoningEffort, string> = {
-  none: "Off",
-  low: "Light",
-  medium: "Medium",
-  high: "High",
-};
-
-const fxRowKey = (engine: string, scope: string, key: string) => `fx:${engine}:${scope}:${key}`;
-const fxCardId = (engine: string) => `fx-${engine}`;
-
+// A row's refusal from the box, under the row.
 function FxError({ text }: { text: string | undefined }) {
   if (!text) return null;
   return (
     <p className="llm-local-note llm-local-error llm-fx-error" role="alert">
       {text}
     </p>
-  );
-}
-
-// The engine's one thinking level and its replay switch. The model is fixed and fast, so every
-// task runs at ONE level: its own recommended thinking unless the owner picks lighter (owner,
-// 2026-12-23). A per-call level (a chat turn's pick, GrowBot's dial) still wins.
-function ThinkingRows({
-  engine,
-  info,
-  modelLabel,
-  busy,
-  errors,
-  onSetLevel,
-  onSetReplay,
-}: {
-  engine: string;
-  info: EngineEffortInfo;
-  modelLabel: string | null;
-  busy: Set<string>;
-  errors: Map<string, string>;
-  onSetLevel: (level: ReasoningEffort | null) => void;
-  onSetReplay: (on: boolean) => void;
-}) {
-  const ids = { thinking: `fx-${engine}-thinking`, replay: `fx-${engine}-replay` };
-  const levelKey = fxRowKey(engine, "thinking", "all");
-  const replayKey = fxRowKey(engine, "replay", "on");
-  const level = info.level ?? null;
-  const modelDefault = info.model_default ?? null;
-  // The default is offered as Default; a stored level the model no longer takes stays listed
-  // so the select can show it.
-  const offered = info.levels.filter((l) => l !== modelDefault);
-  if (level !== null && !offered.includes(level)) offered.push(level);
-  const replayOn = info.replay_reasoning ?? true;
-  const replaySupported = info.replay_supported ?? false;
-  const subject = modelLabel ?? "The engine's model";
-  const short = modelLabel?.split(" ")[0] ?? "the model";
-  const thinkingHint =
-    level === null
-      ? `Every task thinks as ${short} recommends.`
-      : level === "none"
-        ? "No task thinks first. A chat's own pick still wins."
-        : `Every task thinks at ${THINKING_NAME[level].toLowerCase()}. A chat's own pick still wins.`;
-  const replayHint = !replaySupported
-    ? `${subject}'s template can't be shown its earlier thinking, so this changes nothing.`
-    : replayOn
-      ? `${subject} sees its own reasoning from earlier steps.`
-      : "Off: earlier steps go back to the model without their thinking.";
-  return (
-    <>
-      {!info.active && (
-        <p className="llm-fx-notice">
-          {info.label} isn't serving. This level is kept and applies the next time it does.
-        </p>
-      )}
-      <div className="llm-fx-replay">
-        <span className="llm-fx-replay-text">
-          <span className="llm-member-name" id={ids.thinking}>
-            Thinking
-          </span>
-          <span className="llm-fx-replay-hint">{thinkingHint}</span>
-        </span>
-        <select
-          className={`llm-select llm-fx-select${level ? " llm-fx-set" : ""}`}
-          aria-labelledby={ids.thinking}
-          value={level ?? "default"}
-          disabled={busy.has(levelKey)}
-          onChange={(e) =>
-            onSetLevel(e.target.value === "default" ? null : (e.target.value as ReasoningEffort))
-          }
-        >
-          <option value="default">{short}'s default</option>
-          {offered.map((l) => (
-            <option key={l} value={l}>
-              {THINKING_NAME[l]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <FxError text={errors.get(levelKey)} />
-      {/* An older server sends no toggle; it always replayed where the template allowed. */}
-      {info.replay_reasoning !== undefined && (
-        <>
-          <div className="llm-fx-replay">
-            <span className="llm-fx-replay-text">
-              <span className="llm-member-name" id={ids.replay}>
-                Keep earlier thinking
-              </span>
-              <span className="llm-fx-replay-hint">{replayHint}</span>
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-labelledby={ids.replay}
-              aria-checked={replayOn}
-              className={`settings-switch${replayOn ? " on" : ""}`}
-              disabled={busy.has(replayKey) || !replaySupported}
-              onClick={() => onSetReplay(!replayOn)}
-            >
-              <span className="knob" />
-            </button>
-          </div>
-          <FxError text={errors.get(replayKey)} />
-        </>
-      )}
-    </>
   );
 }
 
@@ -617,141 +416,18 @@ function OmniTabs<T extends string>({
   );
 }
 
-// Presets for the residency free-RAM floor (fraction kept free). 12.5% / 15% are the tuned
-// runbook values; the wider band lets a box trade co-residence room against freeze safety.
-const FREE_RAM_PRESETS = [0.05, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3];
-const freeRamPct = (f: number) => `${+(f * 100).toFixed(1)}%`;
-
-// How much RAM a load keeps free: the evictor holds this fraction free before every local
-// load. Lower fits more models at once; higher keeps more room against the kernel-reclaim freeze.
-function FreeRamControl({
-  freeRam,
-  busy,
-  onChange,
-}: {
-  freeRam: { fraction: number; default: number; override: number | null };
-  busy: boolean;
-  onChange: (fraction: number | null) => void;
-}) {
-  // Always fold in the effective + default values so the current one is selectable even if
-  // it isn't a preset (e.g. a hand-set env value).
-  const options = Array.from(
-    new Set([...FREE_RAM_PRESETS, freeRam.fraction, freeRam.default]),
-  ).sort((a, b) => a - b);
-  return (
-    <div className="llm-fx-replay">
-      <span className="llm-fx-replay-text">
-        <span className="llm-member-name" id="free-ram-label">
-          Keep free before a load
-        </span>
-        <span className="llm-fx-replay-hint">
-          Lower fits more models at once. Higher keeps more room against a freeze.
-        </span>
-      </span>
-      <select
-        aria-labelledby="free-ram-label"
-        className="llm-select llm-fx-select"
-        value={String(freeRam.fraction)}
-        disabled={busy}
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          onChange(next === freeRam.default ? null : next);
-        }}
-      >
-        {options.map((f) => (
-          <option key={f} value={f}>
-            {freeRamPct(f)}
-            {f === freeRam.default ? " · default" : ""}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-// The end-of-turn restore switch. ON is the long-standing behavior: after a displacement (an
-// image render, a code session) the box puts the displaced models back when the turn ends, so
-// it settles at a steady state instead of cold-loading next turn. OFF stops that, which is
-// what you want while diagnosing the box. A SURPRISE control, not a safety one: every load is
-// guarded against device memory either way, and the engine's model stays loaded regardless.
-function AutoRestoreControl({
-  enabled,
-  busy,
-  onChange,
-}: {
-  enabled: boolean;
-  busy: boolean;
-  onChange: (enabled: boolean) => void;
-}) {
-  return (
-    <div className="llm-fx-replay">
-      <span className="llm-fx-replay-text">
-        <span className="llm-member-name" id="auto-restore-label">
-          Put models back after a turn
-        </span>
-        <span className="llm-fx-replay-hint">
-          {enabled
-            ? "A model moved aside for a render comes back when the turn ends."
-            : "Off: a model moved aside loads again only when a turn needs it."}
-        </span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-labelledby="auto-restore-label"
-        aria-checked={enabled}
-        className={`settings-switch${enabled ? " on" : ""}`}
-        disabled={busy}
-        onClick={() => onChange(!enabled)}
-      >
-        <span className="knob" />
-      </button>
-    </div>
-  );
-}
-
-// The Engine card: what serves every AI task and Change (the Ops engine section, compact), how
-// hard it thinks, and the memory rules for a load. One card, since Gufo serves one model.
+// The Engine card: what serves every AI task and Change (the Ops engine section, compact) and
+// its pool. How hard it thinks and the memory rules for a load are owner-wide choices, so they
+// are Server settings → Engine & models (settings sweep W2).
 function EngineCard({
-  info,
-  engine,
-  busy,
-  errors,
-  onSetLevel,
-  onSetReplay,
-  hostingEnabled,
   pool,
   gatewayConfigError,
-  freeRam,
-  onSetFreeRam,
-  freeRamBusy,
-  autoRestore,
-  onSetAutoRestore,
-  autoRestoreBusy,
 }: {
-  info: EngineEffortInfo | null;
-  engine: string | null;
-  busy: Set<string>;
-  errors: Map<string, string>;
-  onSetLevel: (engine: string, level: ReasoningEffort | null) => void;
-  onSetReplay: (engine: string, on: boolean) => void;
-  hostingEnabled: boolean;
   pool: KvPool | null;
   gatewayConfigError: string | null;
-  freeRam: { fraction: number; default: number; override: number | null };
-  onSetFreeRam: (fraction: number | null) => void;
-  freeRamBusy: boolean;
-  autoRestore: boolean;
-  onSetAutoRestore: (enabled: boolean) => void;
-  autoRestoreBusy: boolean;
 }) {
-  const modelLabel = info?.model_label ? engineModelName(info.model_label) : null;
   return (
-    <section
-      className="llm-group llm-fxcard llm-card"
-      id={engine ? fxCardId(engine) : undefined}
-      aria-label="Engine"
-    >
+    <section className="llm-group llm-fxcard llm-card" aria-label="Engine">
       <h2 className="llm-card-title">Engine</h2>
       <LocalEngineSection compact />
       {/* The pool is set from Change, so the card shows it read-only. */}
@@ -773,28 +449,9 @@ function EngineCard({
           <span className="llm-config-stale-why">{gatewayConfigError}</span>
         </output>
       )}
-      {info && engine && (
-        <ThinkingRows
-          engine={engine}
-          info={info}
-          modelLabel={modelLabel}
-          busy={busy}
-          errors={errors}
-          onSetLevel={(level) => onSetLevel(engine, level)}
-          onSetReplay={(on) => onSetReplay(engine, on)}
-        />
-      )}
-      {hostingEnabled && (
-        <>
-          <h3 className="llm-card-sub">Loading models</h3>
-          <FreeRamControl freeRam={freeRam} busy={freeRamBusy} onChange={onSetFreeRam} />
-          <AutoRestoreControl
-            enabled={autoRestore}
-            busy={autoRestoreBusy}
-            onChange={onSetAutoRestore}
-          />
-        </>
-      )}
+      <p className="llm-local-note llm-card-pointer">
+        Thinking, free memory and putting models back: Server settings → Engine &amp; models.
+      </p>
     </section>
   );
 }

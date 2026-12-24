@@ -1036,7 +1036,8 @@ function ContextMeter({
   // overruns the transient one it sits on (window guards a zero/garbage window).
   const baseFrac = usage.window > 0 ? Math.min(usage.base / usage.window, frac) : 0;
   const basePct = Math.round(baseFrac * 100);
-  // The owner's own levels, read on mount and again each time the sheet that sets them closes.
+  // The owner's own levels (set in Server settings), read on mount and again each time the
+  // Context sheet closes.
   const [override, setOverride] = useState<CompactOverride | undefined>();
   useEffect(() => {
     if (open) return;

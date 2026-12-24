@@ -68,7 +68,13 @@ import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
-import { CAMERA_SETTINGS, type SettingsLink, gmailReturn } from "./settingsLinks";
+import {
+  CAMERA_SETTINGS,
+  GROWBOT_SETTINGS,
+  type SettingsLink,
+  gmailReturn,
+  panelSettings,
+} from "./settingsLinks";
 import { useBackGesture } from "./useBackGesture";
 
 // The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
@@ -210,6 +216,8 @@ export function App() {
   // A settings screen opened by another screen's link opens on that category.
   const [serverCategory, setServerCategory] = useState<ServerCategory | undefined>();
   const [deviceCategory, setDeviceCategory] = useState<DeviceCategory | undefined>();
+  // With Desk panels: the panel whose Notices a turned-away notice sent the owner to.
+  const [devicePanel, setDevicePanel] = useState<string | undefined>();
   // jpanel's Flash tab recognized a Pico and handed it over: GrowBot opens on Add a robot.
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
@@ -409,12 +417,16 @@ export function App() {
   /** Point the settings card a link opens at its category. */
   function landSettings(link: SettingsLink) {
     if (link.card === "server-settings") setServerCategory(link.category);
-    else setDeviceCategory(link.category);
+    else {
+      setDeviceCategory(link.category);
+      setDevicePanel(link.panel);
+    }
   }
 
   function navigate(target: LauncherTarget) {
     setServerCategory(undefined);
     setDeviceCategory(undefined);
+    setDevicePanel(undefined);
     // Picking a new card abandons any "return to the session's source card" intent.
     setSessionBackTo(null);
     // The launcher stays open beneath the card, so leaving the card lands back on the grid
@@ -717,6 +729,7 @@ export function App() {
     const seq = ++tapSeq.current;
     setServerCategory(undefined);
     setDeviceCategory(undefined);
+    setDevicePanel(undefined);
     setSessionBackTo(null);
     setRunsOpen(false);
     setNoteView(null);
@@ -876,6 +889,7 @@ export function App() {
               {card === "device-settings" && (
                 <DeviceSettingsScreen
                   initialCategory={deviceCategory}
+                  initialPanel={devicePanel}
                   deviceLabel={session.principal.label}
                   onLogout={() => void logout()}
                 />
@@ -912,7 +926,14 @@ export function App() {
                 </Suspense>
               )}
               {card === "growbot" && (
-                <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
+                <GrowbotScreen
+                  openAdd={growbotAdd}
+                  onOpenAddConsumed={clearGrowbotAdd}
+                  onOpenSettings={() => {
+                    landSettings(GROWBOT_SETTINGS);
+                    openCard(GROWBOT_SETTINGS.card);
+                  }}
+                />
               )}
               {card === "minecraft" && (
                 <MinecraftScreen
@@ -1074,6 +1095,11 @@ export function App() {
             onOpenGrowbot={() => {
               setGrowbotAdd(true);
               openCard("growbot");
+            }}
+            onOpenSettings={(panel) => {
+              const link = panelSettings(panel);
+              landSettings(link);
+              openCard(link.card);
             }}
           />
         </Settle>

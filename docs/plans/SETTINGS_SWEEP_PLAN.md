@@ -21,13 +21,15 @@ be").
 
 - `components/SettingsList.tsx`: a category row (title, value, chevron; opens in place,
   one category open at a time) and a setting line (title, value, a warning line shown
-  while the risky choice is on, opening in place to its controls and hint). Both reuse
+  while something is wrong now, opening in place to its controls and hint). Both reuse
   the `cp-*` look of `agent/SettingRow.tsx` so the two read as one system.
 - Long card paragraphs become one or two lines inside the opened row. What a setting
   does and what to watch for stay; how it works goes.
-- Warnings that protect privacy (wall display, auto-approve plans, calendar feed,
-  JControl *Always allow*, jmolt posting) show on the closed line, and on the closed
-  category, while the risky value is on.
+- Amber is only for something wrong now (a panel not reporting, a phone waiting to be
+  let in). A standing caution about a chosen setting (wall display, auto-approve plans,
+  calendar feed, JControl *Always allow*, a live debug key) is plain hint text inside the
+  opened line, never on a closed row (owner, 2026-12-24: "remove the yellow text if not a
+  real issue"). The first build showed them amber on the closed rows.
 
 ## §2 Waves
 
@@ -49,7 +51,11 @@ be").
   Desk panels (the shared audio and screen settings, and each panel's clock, chime,
   replies, notices and alarms, from jpanel); each camera's alert basics (zones stay on
   its motion page); GrowBots (rider, calibration); Location trackers (rename, remove);
-  This phone gains launcher hidden tiles, map style and read-aloud autoplay.
+  This phone gains launcher hidden tiles, map style and read-aloud autoplay. From the
+  owner's look at W1 on the box: Voice & wall display splits into **Voice** and **Wall
+  display**; GrowBot goes first moves into Engine & models and Background work goes; the
+  lone "This phone" heading goes; App build, Cameras' count and the pronunciation-engine
+  line read true.
 - **W3 — the owner's open decisions** (§3), whichever they pick.
 
 ## §3 Open decisions

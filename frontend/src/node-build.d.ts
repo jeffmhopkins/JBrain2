@@ -18,3 +18,8 @@ declare module "node:fs" {
     options: { withFileTypes: true },
   ): { name: string; isDirectory(): boolean }[];
 }
+
+// vite.config.ts reads the revision the box's image build passes in (JBRAIN_GIT_SHA).
+declare module "node:process" {
+  export const env: Record<string, string | undefined>;
+}

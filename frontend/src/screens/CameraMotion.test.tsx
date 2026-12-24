@@ -156,17 +156,39 @@ function detection(onNotice = vi.fn(), onSettings = vi.fn()) {
 }
 
 describe("the detection settings page", () => {
+  it("leaves detection on or off, how touchy and quiet hours to Device settings", async () => {
+    // Moved to Device settings → Cameras (owner 2026-12-24); CameraSettings.test.tsx has them.
+    const onOpenSettings = vi.fn();
+    render(
+      <DetectionPage
+        camera={PORCH}
+        onBack={vi.fn()}
+        onZones={vi.fn()}
+        onNotice={vi.fn()}
+        onSettings={vi.fn()}
+        onOpenSettings={onOpenSettings}
+      />,
+    );
+    const pointer = await screen.findByRole("button", { name: /^Detection on On or off/ });
+    expect(screen.queryByRole("switch", { name: "Detection" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Sensitivity" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Quiet hours" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "During quiet hours" })).toBeNull();
+    fireEvent.click(pointer);
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
   it("shows the camera's settings, and saves a change at once", async () => {
     const { onSettings } = detection();
-    const on = await screen.findByRole("switch", { name: "Detection" });
+    const on = await screen.findByRole("switch", { name: "Object model" });
     expect(on.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Gate")).toBeTruthy();
     expect(screen.getByText("1 watch · 1 ignore")).toBeTruthy();
     expect(screen.getByText("Person")).toBeTruthy();
     fireEvent.click(on);
     await flush();
-    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, enabled: false });
-    expect(onSettings).toHaveBeenCalledWith({ ...SETTINGS, enabled: false });
+    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, detector: false });
+    expect(onSettings).toHaveBeenCalledWith({ ...SETTINGS, detector: false });
     fireEvent.click(
       within(screen.getByRole("group", { name: "Go back after aiming" })).getByText("Never"),
     );
@@ -288,77 +310,6 @@ describe("the detection settings page", () => {
     ).toBe("true");
   });
 
-  it("turns quiet hours on with a default window and asks what they do", async () => {
-    detection();
-    fireEvent.click(await screen.findByRole("switch", { name: "Quiet hours" }));
-    await flush();
-    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
-      "porch",
-      expect.objectContaining({ quiet_hours: { start: "23:00", end: "06:30" } }),
-    );
-    expect((screen.getByLabelText("Quiet from") as HTMLInputElement).value).toBe("23:00");
-    fireEvent.click(screen.getByText("Log only"));
-    await flush();
-    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
-      "porch",
-      expect.objectContaining({ quiet_mode: "log_only" }),
-    );
-  });
-
-  it("saves the sensitivity once the slider settles", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    detection();
-    const slider = await screen.findByRole("slider", { name: "Sensitivity" });
-    fireEvent.change(slider, { target: { value: "70" } });
-    fireEvent.change(slider, { target: { value: "80" } });
-    expect(api.saveMotionSettings).not.toHaveBeenCalled();
-    await act(async () => {
-      vi.advanceTimersByTime(700);
-    });
-    await flush();
-    expect(api.saveMotionSettings).toHaveBeenCalledTimes(1);
-    expect(api.saveMotionSettings).toHaveBeenCalledWith(
-      "porch",
-      expect.objectContaining({ sensitivity: 80 }),
-    );
-  });
-
-  it("saves only the settled sensitivity on top of changes made while it settled", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    detection();
-    const slider = await screen.findByRole("slider", { name: "Sensitivity" });
-    fireEvent.change(slider, { target: { value: "70" } });
-    fireEvent.click(screen.getByRole("switch", { name: "Keep stills of dropped motion" }));
-    await flush();
-    await act(async () => {
-      vi.advanceTimersByTime(700);
-    });
-    await flush();
-    expect(api.saveMotionSettings).toHaveBeenLastCalledWith("porch", {
-      ...SETTINGS,
-      sensitivity: 70,
-      keep_dropped_stills: false,
-    });
-  });
-
-  it("saves a slider still settling when the page closes", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const { unmount } = render(
-      <DetectionPage
-        camera={PORCH}
-        onBack={vi.fn()}
-        onZones={vi.fn()}
-        onNotice={vi.fn()}
-        onSettings={vi.fn()}
-      />,
-    );
-    fireEvent.change(await screen.findByRole("slider", { name: "Sensitivity" }), {
-      target: { value: "30" },
-    });
-    unmount();
-    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, sensitivity: 30 });
-  });
-
   it("shows the newest save's answer when an older one lands after it", async () => {
     const answers: ((s: DetectionSettings) => void)[] = [];
     vi.mocked(api.saveMotionSettings).mockImplementation(
@@ -372,19 +323,19 @@ describe("the detection settings page", () => {
     const { onSettings } = detection();
     const keep = await screen.findByRole("switch", { name: "Keep stills of dropped motion" });
     fireEvent.click(keep);
-    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Object model" }));
     answers[1]?.(SETTINGS);
     await flush();
     answers[0]?.(SETTINGS);
     await flush();
-    // The first save's answer (detection still on) must not undo the second's.
-    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+    // The first save's answer (the object model still on) must not undo the second's.
+    expect(screen.getByRole("switch", { name: "Object model" }).getAttribute("aria-checked")).toBe(
       "false",
     );
     expect(onSettings).toHaveBeenCalledTimes(1);
     expect(onSettings).toHaveBeenLastCalledWith({
       ...SETTINGS,
-      enabled: false,
+      detector: false,
       keep_dropped_stills: false,
     });
   });
@@ -404,17 +355,17 @@ describe("the detection settings page", () => {
     const { onNotice } = detection();
     const keep = await screen.findByRole("switch", { name: "Keep stills of dropped motion" });
     fireEvent.click(keep);
-    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Object model" }));
     answers[0]?.ok(SETTINGS);
     await flush();
     // The older save landed, so the newer one shows until its own answer.
-    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+    expect(screen.getByRole("switch", { name: "Object model" }).getAttribute("aria-checked")).toBe(
       "false",
     );
     answers[1]?.no(new Error("down"));
     await flush();
     expect(onNotice).toHaveBeenCalledWith("Couldn't save: down");
-    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+    expect(screen.getByRole("switch", { name: "Object model" }).getAttribute("aria-checked")).toBe(
       "true",
     );
     expect(
@@ -435,9 +386,7 @@ describe("the detection settings page", () => {
     await flush();
     expect(onNotice).toHaveBeenCalledWith("Couldn't save: down");
     expect(api.clearMotionToday).not.toHaveBeenCalled();
-    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
+    expect(screen.getByText("Detection on")).toBeTruthy();
   });
 
   it("shows a minted webhook token once, with a copy button", async () => {

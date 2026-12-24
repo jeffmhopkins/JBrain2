@@ -175,51 +175,46 @@ describe("HomeNetworkScreen", () => {
     expect(screen.getByText(/house DNS unreachable/)).toBeTruthy();
     // The status card and the device list stay, saying why they are empty.
     expect(screen.getByText("Not answering")).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Blocking" })).toHaveProperty("disabled", true);
     expect(screen.getByText("No log while the DNS is down.")).toBeTruthy();
   });
 
-  it("pauses blocking for a while from the switch", async () => {
-    const set = vi.spyOn(api, "setHomeNetworkProtection").mockResolvedValue(false);
+  it("shows whether it blocks, and leaves turning it off to Server settings", async () => {
+    vi.mocked(api.homeNetwork).mockResolvedValue(
+      summary({ protection_enabled: false, resumes_in_s: 300 }),
+    );
+    const set = vi.spyOn(api, "setHomeNetworkProtection");
     render(<HomeNetworkScreen />);
     await flush();
-    fireEvent.click(screen.getByRole("switch", { name: "Blocking" }));
-    fireEvent.click(screen.getByText("For 10 minutes"));
-    await flush();
-    expect(set).toHaveBeenCalledWith(false, 10);
-    expect(screen.getByText("Blocking paused for 10 minutes")).toBeTruthy();
+    expect(screen.getByText("Blocking paused")).toBeTruthy();
+    expect(screen.getByText("Back on by itself in 5 min")).toBeTruthy();
+    // Settings sweep W2: On / Pause / Off is Server settings → Network → Protection.
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByText(/Server settings → Network/)).toBeTruthy();
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("lets a notice go after a few seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      vi.spyOn(api, "setHomeNetworkProtection").mockResolvedValue(false);
+      vi.spyOn(api, "setHomeNetworkRule").mockResolvedValue({
+        blocked: [],
+        allowed: ["lgtvsdp.com"],
+      });
       render(<HomeNetworkScreen />);
       await flush();
-      fireEvent.click(screen.getByRole("switch", { name: "Blocking" }));
-      fireEvent.click(screen.getByText("For 1 hour"));
+      fireEvent.click(screen.getByText("Bedroom TV"));
       await flush();
-      expect(screen.getByText("Blocking paused for 1 hour")).toBeTruthy();
+      fireEvent.click(screen.getByText("lgtvsdp.com"));
+      fireEvent.click(screen.getByText("Allow for every device"));
+      await flush();
+      expect(screen.getByText("Allowed lgtvsdp.com for every device")).toBeTruthy();
       await act(async () => {
         vi.advanceTimersByTime(3500);
       });
-      expect(screen.queryByText("Blocking paused for 1 hour")).toBeNull();
+      expect(screen.queryByText("Allowed lgtvsdp.com for every device")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("turns a paused switch straight back on", async () => {
-    vi.mocked(api.homeNetwork).mockResolvedValue(
-      summary({ protection_enabled: false, resumes_in_s: 300 }),
-    );
-    const set = vi.spyOn(api, "setHomeNetworkProtection").mockResolvedValue(true);
-    render(<HomeNetworkScreen />);
-    await flush();
-    expect(screen.getByText("Back on by itself in 5 min")).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: "Blocking" }));
-    await flush();
-    expect(set).toHaveBeenCalledWith(true, 0);
   });
 
   it("opens a device: who it tried to reach and its recent lookups", async () => {
