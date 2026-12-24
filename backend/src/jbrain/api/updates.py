@@ -1,0 +1,109 @@
+"""Ops → Updates: the box, the phone app and the watch app, each with a switch for updating by
+itself, and one Update now for all three (`jbrain.box_updates`)."""
+
+import time
+from datetime import UTC, datetime
+from typing import Literal, cast
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from jbrain import box_updates
+from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
+from jbrain.api.engine import refuse_while_switching
+from jbrain.db.session import SessionContext
+from jbrain.owner_tunnel import app_release
+from jbrain.settings_store import APPS_UPDATE_WANTED_KEY, SqlSettingsStore
+from jbrain.storage import FsOwnerKeyFiles
+
+router = APIRouter(prefix="/ops/updates", dependencies=[Depends(owner_only)])
+
+Target = Literal["server", "phone", "watch"]
+
+
+def _store(request: Request) -> SqlSettingsStore:
+    return cast(SqlSettingsStore, request.app.state.settings_store)
+
+
+def _ctx(principal: PrincipalDep) -> SessionContext:
+    return SessionContext(principal_kind="owner", principal_id=principal.id)
+
+
+class ServerOut(BaseModel):
+    sha: str
+    #: Commits on `main` this box doesn't run yet; null when GitHub couldn't say.
+    behind: int | None
+    auto: bool
+
+
+class AppOut(BaseModel):
+    #: The build this box has signed and offers, or null before an update has made one.
+    version: int | None
+    auto: bool
+
+
+class UpdatesOut(BaseModel):
+    server: ServerOut
+    phone: AppOut
+    watch: AppOut
+    #: An Update now in the last day: the apps install what they find, switches aside.
+    wanted: bool
+
+
+@router.get("")
+async def updates(request: Request, settings: SettingsDep) -> UpdatesOut:
+    store = _store(request)
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    async with httpx.AsyncClient(timeout=5.0) as github:
+        behind = await box_updates.behind(github, settings.git_sha, now=time.time())
+    phone = app_release.current(files)
+    watch = app_release.current(files, app_release.WATCH)
+    stamp = await store.get(SessionContext(principal_kind="owner"), APPS_UPDATE_WANTED_KEY, None)
+    return UpdatesOut(
+        server=ServerOut(
+            sha=settings.git_sha, behind=behind, auto=await box_updates.auto(store, "server")
+        ),
+        phone=AppOut(
+            version=phone.version if phone else None,
+            auto=await box_updates.auto(store, "phone"),
+        ),
+        watch=AppOut(
+            version=watch.version if watch else None,
+            auto=await box_updates.auto(store, "watch"),
+        ),
+        wanted=box_updates.wanted_now(stamp, datetime.now(UTC)),
+    )
+
+
+class AutoIn(BaseModel):
+    target: Target
+    on: bool
+
+
+@router.put("/auto")
+async def set_auto(request: Request, body: AutoIn, principal: PrincipalDep) -> AutoIn:
+    await box_updates.set_auto(_store(request), _ctx(principal), body.target, body.on)
+    return body
+
+
+class NowOut(BaseModel):
+    #: "started", or "running" when an update was already under way (it is joined, not refused).
+    server: Literal["started", "running"]
+
+
+@router.post("/now", status_code=202)
+async def update_now(request: Request, settings: SettingsDep, principal: PrincipalDep) -> NowOut:
+    """The one Update: the box's own update, and the apps wanted for a day so each installs the
+    newest build it finds, switch or not. The apps are wanted first: the box restarts mid-update."""
+    refuse_while_switching(request, "update")
+    await box_updates.want_apps(_store(request), _ctx(principal), datetime.now(UTC))
+    supervisor = cast(httpx.AsyncClient, request.app.state.supervisor_client)
+    resp = await supervisor.post(
+        "/update", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
+    )
+    if resp.status_code == 409:
+        return NowOut(server="running")
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"supervisor: {resp.text[:300]}")
+    return NowOut(server="started")

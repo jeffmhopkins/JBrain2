@@ -44075,3 +44075,95 @@ span.cm-link {
   animation-play-state: paused;
   pointer-events: auto !important;
 }
+
+/* Ops → Updates (mock docs/mocks/update-controls/ A): three rows, an Auto switch each, one
+   Update now under them. */
+.ops-updates-title {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  margin: 0;
+}
+.ops-updates-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.ops-updates-row:first-child {
+  border-top: 0;
+}
+.ops-updates-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ops-updates-ico svg {
+  width: 18px;
+  height: 18px;
+}
+.ops-updates-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ops-updates-name {
+  font-weight: 500;
+}
+.ops-updates-line {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.ops-updates-line.new {
+  color: var(--steel-text);
+}
+.ops-updates-line.ok {
+  color: var(--ok-text);
+}
+.ops-updates-auto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.ops-updates-auto small {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.ops-update-now {
+  display: block;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--r-input);
+  padding: 12px;
+  font: inherit;
+  font-weight: 600;
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.ops-update-now small {
+  display: block;
+  font-weight: 400;
+  font-size: var(--fs-micro);
+  opacity: 0.75;
+  margin-top: 2px;
+}
+.ops-update-now.danger {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+.ops-updates-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+}

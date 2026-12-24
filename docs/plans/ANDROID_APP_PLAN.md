@@ -145,9 +145,13 @@ any owner session can fetch it.
    the install ends the process, and `BootReceiver` starts listening
    and location again on `MY_PACKAGE_REPLACED`. The watch does the same on its charger, every six hours and never
    mid-talk (`UpdateJob.kt`). Where Android still asks, the build is let go and that version is left to the tap on
-   Update, which no longer needs a second say either. Settings → Devices's **Apps update by themselves** switch
-   (`PUT /api/owner-devices/app/held`, setting `app_updates_held`) holds both apps on the build they have, for a
-   bad build until its fix lands; `GET /app` and `/app/watch` carry it as `held`. A held build is still served to a
+   Update, which no longer needs a second say either. **Ops → Updates** (owner, 2026-12-24: "I just want things to
+   update when I say update ... things can be automatic at the same time"; mock `../mocks/update-controls/` A) has a
+   row each for the box, the phone app and the watch, each with an Auto switch, and one **Update now**
+   (`backend/src/jbrain/box_updates.py`, `/api/ops/updates`). Update now starts the box's update and marks the apps
+   wanted for a day, so each installs what it finds whatever its switch says. The phone's and the watch's switches
+   reach the apps as `held` on `GET /app` and `/app/watch` (off, and no Update now in the day); the box's, off by
+   default, has it update itself at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. A held build is still served to a
    tap. The build that brings this in is the last one installed by hand. The trust this changes: a build on
    `android-latest` that the box signs now reaches both devices with no person in the loop, where before the owner
    tapped Update and Android's question. That question showed nothing the owner could check, so the gate was thin,

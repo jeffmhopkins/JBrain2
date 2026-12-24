@@ -71,7 +71,8 @@ export const GETTING_MS = 60_000;
 
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
  *  file to Android's installer (android Updater.kt); it also installs a newer one by itself once off
- *  the screen (android AutoUpdate.kt), as the watch does on its charger, unless they are held. */
+ *  the screen (android AutoUpdate.kt), as the watch does on its charger, unless Ops → Updates
+ *  holds them (OpsScreen.tsx). */
 function AppLink() {
   const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
   // The file takes a while to come over before Android's installer shows (owner 2026-12-23:
@@ -94,20 +95,10 @@ function AppLink() {
       live = false;
     };
   }, []);
-  const [holdFailed, setHoldFailed] = useState(false);
   const mine = appVersion();
   // Drawn before the answer, so that nothing below moves under a finger when it comes.
   const offer = app !== null && typeof app === "object" ? app : null;
   const current = offer !== null && mine !== null && mine >= offer.version;
-  const toggleHeld = async () => {
-    if (!offer) return;
-    setHoldFailed(false);
-    try {
-      setApp({ ...offer, held: await api.setAppUpdatesHeld(!offer.held) });
-    } catch {
-      setHoldFailed(true);
-    }
-  };
   return (
     <>
       <div className="devices-app">
@@ -153,23 +144,9 @@ function AppLink() {
         )}
       </div>
       {offer && (
-        <div className="settings-switch-row">
-          <span className="settings-meta" style={{ margin: 0 }}>
-            {holdFailed
-              ? "Couldn't save. Try again."
-              : "The phone and watch apps update by themselves after Ops → Update. Off keeps the version they have."}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-label="Apps update by themselves"
-            aria-checked={offer.held !== true}
-            className={`settings-switch${offer.held !== true ? " on" : ""}`}
-            onClick={() => void toggleHeld()}
-          >
-            <span className="knob" />
-          </button>
-        </div>
+        <p className="settings-meta">
+          Whether it and the watch update by themselves: Ops → Updates.
+        </p>
       )}
     </>
   );

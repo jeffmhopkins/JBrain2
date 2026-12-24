@@ -1818,6 +1818,19 @@ export interface MetricsHistory {
   points: MetricPoint[];
 }
 
+/** GET /api/ops/updates: the box, the phone app and the watch app, each with its switch for
+ *  updating by itself (backend box_updates.py). */
+export type UpdateTarget = "server" | "phone" | "watch";
+export interface BoxUpdates {
+  /** `behind`: commits on main the box doesn't run yet, null when GitHub couldn't say. */
+  server: { sha: string; behind: number | null; auto: boolean };
+  /** `version`: the build the box offers, null before an update has made one. */
+  phone: { version: number | null; auto: boolean };
+  watch: { version: number | null; auto: boolean };
+  /** An Update now in the last day: the apps install what they find, switches aside. */
+  wanted: boolean;
+}
+
 export interface UpdateStatus {
   state: "none" | "running" | "exited";
   exit_code: number | null;
@@ -9253,12 +9266,6 @@ export const api = {
     return (await response.json()) as OwnerApp | null;
   },
 
-  /** Stop, or let again, the phone and watch apps installing new builds by themselves. */
-  async setAppUpdatesHeld(held: boolean): Promise<boolean> {
-    const response = await request("/api/owner-devices/app/held", jsonInit("PUT", { held }));
-    return ((await response.json()) as { held: boolean }).held;
-  },
-
   async confirmOwnerDevice(id: string): Promise<void> {
     await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   },
@@ -9678,6 +9685,21 @@ export const api = {
   async opsMetricsHistory(range: MetricRange): Promise<MetricsHistory> {
     const response = await request(`/api/ops/metrics/history?range=${range}`);
     return (await response.json()) as MetricsHistory;
+  },
+
+  async boxUpdates(): Promise<BoxUpdates> {
+    const response = await request("/api/ops/updates");
+    return (await response.json()) as BoxUpdates;
+  },
+
+  async setAutoUpdate(target: UpdateTarget, on: boolean): Promise<void> {
+    await request("/api/ops/updates/auto", jsonInit("PUT", { target, on }));
+  },
+
+  /** The one Update: the box's own update, and the apps told to install what they find. */
+  async updateNow(): Promise<{ server: "started" | "running" }> {
+    const response = await request("/api/ops/updates/now", { method: "POST" });
+    return (await response.json()) as { server: "started" | "running" };
   },
 
   async opsUpdateStart(): Promise<{ updater: string }> {

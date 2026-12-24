@@ -1,0 +1,214 @@
+"""Ops → Updates: the three switches and Update now (jbrain.box_updates), with the store and the
+supervisor faked and GitHub's compare answered by a mock transport."""
+
+import asyncio
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from jbrain import box_updates
+from jbrain.auth import service as auth_service
+from jbrain.config import Settings
+from jbrain.main import create_app
+from jbrain.settings_store import (
+    APP_UPDATES_HELD_KEY,
+    AUTO_UPDATE_SERVER_KEY,
+    AUTO_UPDATE_SERVER_LAST_KEY,
+    OWNER_TIMEZONE_KEY,
+)
+from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
+
+_DB = "postgresql+asyncpg://nobody@localhost:1/none"
+NOON = datetime(2026, 12, 24, 17, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache() -> Iterator[None]:
+    box_updates._behind = None  # pyright: ignore[reportPrivateUsage]
+    yield
+    box_updates._behind = None  # pyright: ignore[reportPrivateUsage]
+
+
+def _github(ahead: int | None, calls: list[str] | None = None) -> httpx.AsyncClient:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append(str(request.url))
+        if ahead is None:
+            return httpx.Response(403, json={"message": "rate limited"})
+        return httpx.Response(200, json={"ahead_by": ahead, "status": "behind"})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+class _Supervisor:
+    def __init__(self, status: int = 202) -> None:
+        self.status = status
+        self.calls: list[str] = []
+
+    def client(self) -> httpx.AsyncClient:
+        def answer(request: httpx.Request) -> httpx.Response:
+            self.calls.append(f"{request.method} {request.url.path}")
+            return httpx.Response(self.status, json={"updater": "u"})
+
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(answer), base_url="http://supervisor"
+        )
+
+
+def test_the_box_stays_manual_and_the_apps_go_by_themselves_by_default() -> None:
+    store: Any = FakeSettingsStore()
+    assert asyncio.run(box_updates.auto(store, "server")) is False
+    assert asyncio.run(box_updates.auto(store, "phone")) is True
+    assert asyncio.run(box_updates.auto(store, "watch")) is True
+
+
+def test_the_older_single_hold_is_the_apps_default() -> None:
+    store: Any = FakeSettingsStore(values={APP_UPDATES_HELD_KEY: True})
+    assert asyncio.run(box_updates.auto(store, "phone")) is False
+    asyncio.run(box_updates.set_auto(store, None, "phone", True))  # type: ignore[arg-type]
+    assert asyncio.run(box_updates.auto(store, "phone")) is True
+    assert asyncio.run(box_updates.auto(store, "watch")) is False
+
+
+def test_update_now_lets_the_apps_go_for_a_day() -> None:
+    store: Any = FakeSettingsStore()
+    asyncio.run(box_updates.set_auto(store, None, "watch", False))  # type: ignore[arg-type]
+    assert asyncio.run(box_updates.held(store, "watch", NOON)) is True
+    asyncio.run(box_updates.want_apps(store, None, NOON))  # type: ignore[arg-type]
+    assert asyncio.run(box_updates.held(store, "watch", NOON + timedelta(hours=23))) is False
+    assert asyncio.run(box_updates.held(store, "watch", NOON + timedelta(hours=25))) is True
+    # A clock set back is not a fresh Update now.
+    assert asyncio.run(box_updates.held(store, "watch", NOON - timedelta(hours=1))) is True
+
+
+@pytest.mark.parametrize("stamp", [None, 7, "yesterday", "2026-12-24T17:00:00"])
+def test_a_stamp_that_does_not_read_wants_nothing_or_reads_as_utc(stamp: object) -> None:
+    assert box_updates.wanted_now(stamp, NOON) is (stamp == "2026-12-24T17:00:00")
+
+
+def test_how_far_behind_main_is_asked_once_in_a_while() -> None:
+    calls: list[str] = []
+
+    async def go() -> list[int | None]:
+        async with _github(6, calls) as gh:
+            first = await box_updates.behind(gh, "abc", now=1000.0)
+            again = await box_updates.behind(gh, "abc", now=1000.0 + 60)
+            later = await box_updates.behind(gh, "abc", now=1000.0 + box_updates.BEHIND_TTL_S)
+            unknown = await box_updates.behind(gh, "unknown", now=5000.0)
+            return [first, again, later, unknown]
+
+    assert asyncio.run(go()) == [6, 6, 6, None]
+    assert calls == [box_updates.COMPARE.format(sha="abc")] * 2
+
+
+def test_github_limiting_or_garbage_reads_as_not_known() -> None:
+    async def go() -> int | None:
+        async with _github(None) as gh:
+            return await box_updates.behind(gh, "abc", now=1.0)
+
+    assert asyncio.run(go()) is None
+    assert box_updates.behind_from({"ahead_by": -1}) is None
+    assert box_updates.behind_from([]) is None
+
+
+def test_the_box_updates_itself_at_five_once_a_day_when_main_moved() -> None:
+    five = datetime(2026, 12, 24, 5, 10)
+    assert box_updates.due(five, None, 3)
+    assert not box_updates.due(five, "2026-12-24", 3)
+    assert box_updates.due(five, "2026-12-23", 3)
+    assert not box_updates.due(five, None, 0)
+    assert not box_updates.due(five, None, None)
+    assert not box_updates.due(five.replace(hour=3), None, 3)
+
+
+def _tick(store: Any, sup: _Supervisor, ahead: int | None, now: datetime) -> bool:
+    async def go() -> bool:
+        async with _github(ahead) as gh, sup.client() as client:
+            return await box_updates.server_tick(store, gh, client, sha="abc", token="t", now=now)
+
+    return asyncio.run(go())
+
+
+def test_the_nightly_update_runs_only_with_its_switch_on() -> None:
+    five_am_ny = datetime(2026, 12, 24, 10, 5, tzinfo=UTC)
+    store: Any = FakeSettingsStore(values={OWNER_TIMEZONE_KEY: "America/New_York"})
+    sup = _Supervisor()
+    assert _tick(store, sup, 4, five_am_ny) is False
+    store.values[AUTO_UPDATE_SERVER_KEY] = True
+    assert _tick(store, sup, 4, five_am_ny) is True
+    assert store.values[AUTO_UPDATE_SERVER_LAST_KEY] == "2026-12-24"
+    # The restart it caused wakes inside the same hour: not again.
+    assert _tick(store, sup, 4, five_am_ny + timedelta(minutes=20)) is False
+    # Not in the hour, or nothing new.
+    assert _tick(store, sup, 4, five_am_ny + timedelta(hours=1, days=1)) is False
+    box_updates._behind = None  # pyright: ignore[reportPrivateUsage]
+    assert _tick(store, sup, 0, five_am_ny + timedelta(days=1)) is False
+    assert sup.calls == ["POST /update"]
+
+
+@pytest.fixture
+def client() -> Iterator[tuple[TestClient, FakeSettingsStore, _Supervisor]]:
+    app = create_app(Settings(secure_cookies=False, database_url=_DB, git_sha="unknown"))
+    repo, store, sup = FakeAuthRepo(), FakeSettingsStore(), _Supervisor()
+    with TestClient(app) as c:
+        app.state.auth_repo = repo
+        app.state.settings_store = store
+        app.state.supervisor_client = sup.client()
+        key = asyncio.run(auth_service.rotate_owner_key(repo))
+        assert c.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        yield c, store, sup
+
+
+def test_the_card_reads_and_flips_each_switch(
+    client: tuple[TestClient, FakeSettingsStore, _Supervisor], tmp_path: Any
+) -> None:
+    c, store, _ = client
+    settings = c.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    got = c.get("/api/ops/updates").json()
+    assert got == {
+        "server": {"sha": "unknown", "behind": None, "auto": False},
+        "phone": {"version": None, "auto": True},
+        "watch": {"version": None, "auto": True},
+        "wanted": False,
+    }
+    assert c.put("/api/ops/updates/auto", json={"target": "server", "on": True}).status_code == 200
+    assert c.put("/api/ops/updates/auto", json={"target": "watch", "on": False}).status_code == 200
+    assert c.put("/api/ops/updates/auto", json={"target": "box", "on": True}).status_code == 422
+    got = c.get("/api/ops/updates").json()
+    assert (got["server"]["auto"], got["phone"]["auto"], got["watch"]["auto"]) == (
+        True,
+        True,
+        False,
+    )
+
+
+def test_update_now_starts_the_box_and_wants_the_apps(
+    client: tuple[TestClient, FakeSettingsStore, _Supervisor], tmp_path: Any
+) -> None:
+    c, _, sup = client
+    settings = c.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    got = c.post("/api/ops/updates/now")
+    assert (got.status_code, got.json()) == (202, {"server": "started"})
+    assert sup.calls == ["POST /update"]
+    assert c.get("/api/ops/updates").json()["wanted"] is True
+    # One already running is joined, not refused: the apps are still wanted.
+    sup.status = 409
+    assert c.post("/api/ops/updates/now").json() == {"server": "running"}
+    sup.status = 500
+    assert c.post("/api/ops/updates/now").status_code == 502
+
+
+def test_only_the_owner_reaches_it() -> None:
+    app = create_app(Settings(secure_cookies=False, database_url=_DB))
+    with TestClient(app) as c:
+        assert c.get("/api/ops/updates").status_code == 401
+        assert c.post("/api/ops/updates/now").status_code == 401
+        assert (
+            c.put("/api/ops/updates/auto", json={"target": "server", "on": True}).status_code == 401
+        )

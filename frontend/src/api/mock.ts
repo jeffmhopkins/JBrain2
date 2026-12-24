@@ -9562,6 +9562,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     });
   }
 
+  if (path === "/api/ops/updates")
+    return json({
+      server: { sha: "abc1234", behind: 6, auto: false },
+      phone: { version: 152, auto: true },
+      watch: { version: 163, auto: true },
+      wanted: false,
+    });
+  if (path === "/api/ops/updates/auto") return json(JSON.parse(String(init?.body ?? "{}")));
+  if (path === "/api/ops/updates/now" && init?.method === "POST")
+    return json({ server: "started" }, 202);
   if (path === "/api/ops/update" && init?.method === "POST") {
     mockUpdate.state = "running";
     mockUpdate.ticks = 0;

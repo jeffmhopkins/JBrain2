@@ -17,7 +17,7 @@ from cryptography import x509
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain import public_base
+from jbrain import box_updates, public_base
 from jbrain.api import client_ip, growbot_flash
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
@@ -34,7 +34,7 @@ from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo, OwnerD
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
 from jbrain.owner_tunnel.pairing_tv import PairingTv, TvRefused
-from jbrain.settings_store import APP_UPDATES_HELD_KEY, OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
+from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
 from jbrain.storage import FsOwnerKeyFiles
 
 log = structlog.get_logger(__name__)
@@ -171,30 +171,16 @@ class AppOut(BaseModel):
     held: bool = False
 
 
-class HeldIO(BaseModel):
-    held: bool
-
-
-async def _held(request: Request) -> bool:
-    return await _store(request).get(_SYSTEM_OWNER, APP_UPDATES_HELD_KEY, False) is True
-
-
 @router.get("/app")
 async def app_offered(request: Request, _owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
     """The Android app this box has signed, or null before an update has made one. Asked by the
-    page and by the app itself, which installs a newer one by itself unless it is held."""
+    page and by the app itself, which installs a newer one by itself unless it is held: its switch
+    in Ops → Updates off, and no Update now in the last day (`box_updates.held`)."""
     release = app_release.current(_key_files(settings))
     if release is None:
         return None
-    return AppOut(version=release.version, size=release.size, held=await _held(request))
-
-
-@router.put("/app/held")
-async def set_app_updates_held(request: Request, body: HeldIO, owner: OwnerDep) -> HeldIO:
-    """Not home-only, unlike the enroll subnet: what it can do is no more than keep the apps on the
-    build they have, and a held build is still installed by a tap."""
-    await _store(request).upsert(_ctx(owner), APP_UPDATES_HELD_KEY, body.held)
-    return HeldIO(held=body.held)
+    held = await box_updates.held(_store(request), "phone")
+    return AppOut(version=release.version, size=release.size, held=held)
 
 
 class HomeAddressOut(BaseModel):
@@ -244,7 +230,8 @@ async def watch_app_offered(request: Request, settings: SettingsDep) -> AppOut |
     release = app_release.current(_key_files(settings), app_release.WATCH)
     if release is None:
         return None
-    return AppOut(version=release.version, size=release.size, held=await _held(request))
+    held = await box_updates.held(_store(request), "watch")
+    return AppOut(version=release.version, size=release.size, held=held)
 
 
 @router.get("/app/jbrain-watch.apk")

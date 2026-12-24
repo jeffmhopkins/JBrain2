@@ -67,7 +67,7 @@ installer, and hands the watch's only to an enrolled device over the owner site 
 Neither needs a tap after that. The phone app asks the box at the notification stream's first answer (a box back
 from an update) and 30 s after it leaves the screen, and installs a newer build with nobody there (`AutoUpdate`,
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION`); the watch does the same on its charger every six hours, never mid-talk
-(`UpdateJob`). Settings → Devices's **Apps update by themselves** switch holds both (`held` in the box's answer).
+(`UpdateJob`). Ops → Updates has an Auto switch for each, and its Update now has both install what they find for a day (`held` in the box's answer).
 What each did is in the trail (`update.auto*`).
 
 ## Add a watch
