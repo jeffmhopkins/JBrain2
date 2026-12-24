@@ -68,7 +68,7 @@ describe("a chat's TVs", () => {
       screen.getByRole("switch", { name: "Cast to Big TV in this chat without asking" }),
     );
     await waitFor(() => expect(switchTv).toHaveBeenCalledWith("chat-1", "b", false));
-    expect(screen.getByText("allowed from a card · 3 days left")).toBeInTheDocument();
+    expect(screen.getByText("allowed for now · 3 days left")).toBeInTheDocument();
     expect(screen.getByText("asks you first")).toBeInTheDocument();
   });
 

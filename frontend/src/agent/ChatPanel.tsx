@@ -2,8 +2,8 @@
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
 // rail and the composer (name, read scope, public link, reasoning, past-chat search,
 // cameras, the TVs jerv casts to without asking, archive, delete) as one line per setting
-// whose sheet holds its choices (owner's pick A of docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
-// chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
+// whose sheet holds its choices (owner's pick A of docs/mocks/chat-settings/, 2026-12-23),
+// and Sub agents lists the helpers and builders this chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
 // (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls
 // the Chats rail makes, so the two never disagree.
 

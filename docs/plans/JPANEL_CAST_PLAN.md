@@ -103,7 +103,8 @@ without a card notification"* (2026-12-24). A Jerv chat's Settings tab has a **C
 (`agent/ChatTvs.tsx`) whose sheet holds an **All TVs** switch (sets added later included) and one
 switch per TV. They have no end, unlike a card's week, and live per chat in `cast_tv_always`
 (`GET /api/cast/chat/{chat}`, `PUT …/all`, `PUT …/tv/{tv}`); `cast_granted` reads them before the
-timed grants. A TV a card allowed shows there too, and switching a TV off takes that back. A
+timed grants. A TV a card or a task run allowed shows there too, and switching that one TV off
+takes it back (All TVs off leaves those standing). A
 camera's live picture still goes on a card whatever the switches say.
 
 Then the owner asked for *"a TV cast status and ability to take it down"* and *"a way to just

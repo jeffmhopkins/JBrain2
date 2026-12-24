@@ -7,6 +7,7 @@ salient description the fact pipeline mines) or "ocr" (transcription only);
 the OcrPipeline reads it per job and the Settings screen round-trips it.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -430,6 +431,10 @@ CAST_GRANTS_KEY = "cast_tv_grants"
 # to a given TV always or all TVs always without a card"). No expiry: the owner set it where
 # they can see it, unlike a card's "This chat", and takes it back there.
 CAST_ALWAYS_KEY = "cast_tv_always"
+# The cast maps are read, changed and written whole, so two quick switches (two tabs, or a
+# switch while a task run grants its window) would otherwise drop one. One API process holds
+# them, so a process lock is enough.
+_CAST_LOCK = asyncio.Lock()
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1378,18 +1383,30 @@ class SqlSettingsStore:
         picked = [t for t in tvs if isinstance(t, str) and t] if isinstance(tvs, list) else []
         return chat.get("all") is True, picked
 
-    async def set_cast_always(
-        self, ctx: SessionContext, chat_id: str, *, every: bool, tvs: Sequence[str]
+    async def switch_cast_always(
+        self, ctx: SessionContext, chat_id: str, tv_id: str | None, *, on: bool
     ) -> None:
-        raw = await self.get(ctx, CAST_ALWAYS_KEY, {})
-        kept = dict(raw) if isinstance(raw, dict) else {}
-        picked = list(dict.fromkeys(tvs))
-        if every or picked:
-            kept[chat_id] = {"all": every, "tvs": picked}
-        else:
-            # Nothing on is the default, so the map holds only chats that skip the card.
-            kept.pop(chat_id, None)
-        await self.upsert(ctx, CAST_ALWAYS_KEY, kept)
+        """Switch one TV (or, with None, every TV) on or off for good in this chat. Switching
+        one TV off also takes back its timed grant here, so it asks again whatever a card
+        allowed; "every TV" off leaves those, and the TVs picked one by one, as they were."""
+        async with _CAST_LOCK:
+            raw = await self.get(ctx, CAST_ALWAYS_KEY, {})
+            kept = dict(raw) if isinstance(raw, dict) else {}
+            every, picked = await self.cast_always(ctx, chat_id)
+            if tv_id is None:
+                every = on
+            elif on:
+                picked = list(dict.fromkeys([*picked, tv_id]))
+            else:
+                picked = [t for t in picked if t != tv_id]
+            if every or picked:
+                kept[chat_id] = {"all": every, "tvs": picked}
+            else:
+                # Nothing on is the default, so the map holds only chats that skip the card.
+                kept.pop(chat_id, None)
+            await self.upsert(ctx, CAST_ALWAYS_KEY, kept)
+            if tv_id is not None and not on:
+                await self._revoke_cast(ctx, chat_id, tv_id)
 
     async def cast_windows(self, ctx: SessionContext, chat_id: str) -> dict[str, float]:
         """This chat's live timed grants (a card's "This chat", a task run): TV id → expiry."""
@@ -1402,20 +1419,13 @@ class SqlSettingsStore:
             if _is_time(v) and v > now
         }
 
-    async def revoke_casts(
-        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str] | None = None
-    ) -> None:
-        """Take back this chat's timed grants, for `tv_ids` or (None) every TV: a TV switched
-        off in a chat's Settings asks again, whatever a card allowed before."""
+    async def _revoke_cast(self, ctx: SessionContext, chat_id: str, tv_id: str) -> None:
         grants = await self.get(ctx, CAST_GRANTS_KEY, {})
-        if not isinstance(grants, dict) or not isinstance(grants.get(chat_id), dict):
+        chat = grants.get(chat_id) if isinstance(grants, dict) else None
+        if not isinstance(chat, dict) or tv_id not in chat:
             return
         kept = dict(grants)
-        left = (
-            {}
-            if tv_ids is None
-            else {t: v for t, v in kept[chat_id].items() if t not in set(tv_ids)}
-        )
+        left = {t: v for t, v in chat.items() if t != tv_id}
         if left:
             kept[chat_id] = left
         else:
@@ -1435,6 +1445,12 @@ class SqlSettingsStore:
         window), or for the rest of it (None: as long as JCONTROL_CHAT_GRANT_S, for the reason
         that names). One write for all of them, so a task's TVs can't race each other. Expired
         and junk entries are dropped here, so the map stays as small as the live grants."""
+        async with _CAST_LOCK:
+            await self._grant_casts(ctx, chat_id, tv_ids, seconds)
+
+    async def _grant_casts(
+        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str], seconds: int | None
+    ) -> None:
         now = time.time()
         grants = await self.get(ctx, CAST_GRANTS_KEY, {})
         kept: dict[str, dict[str, float]] = {}

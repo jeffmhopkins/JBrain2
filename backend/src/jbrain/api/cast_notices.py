@@ -313,15 +313,11 @@ async def chat_tvs(chat_id: str, request: Request, principal: OwnerDep) -> ChatT
 async def switch_chat_all(
     chat_id: str, body: ChatSwitchIn, request: Request, principal: OwnerDep
 ) -> None:
-    """Every TV, always, in this chat. Off goes back to the TVs picked one by one, and takes
-    back what cards allowed here, so off means each other TV asks again."""
+    """Every TV, always, in this chat. Off goes back to the TVs picked one by one; a card's
+    "This chat" or a task run's window still standing is left as it was."""
     chat = _chat(chat_id)
-    ctx = ctx_for(principal)
     store = request.app.state.settings_store
-    _every, picked = await store.cast_always(ctx, chat)
-    await store.set_cast_always(ctx, chat, every=body.on, tvs=picked)
-    if not body.on:
-        await store.revoke_casts(ctx, chat, None)
+    await store.switch_cast_always(ctx_for(principal), chat, None, on=body.on)
 
 
 @router.put("/chat/{chat_id}/tv/{tv_id}", status_code=204)
@@ -332,7 +328,10 @@ async def switch_chat_tv(
     chat = _chat(chat_id)
     ctx = ctx_for(principal)
     store = request.app.state.settings_store
-    every, picked = await store.cast_always(ctx, chat)
+    every, _picked = await store.cast_always(ctx, chat)
+    if every and not body.on:
+        # It would stay on under All TVs, so a 204 here would say something untrue.
+        raise HTTPException(409, detail={"reason": "all_tvs_on"})
     if body.on:
         # Only a TV the box can see: an id the phone made up would be a grant to nothing,
         # or to a set added later under that id.
@@ -341,10 +340,7 @@ async def switch_chat_tv(
             raise HTTPException(503, detail={"reason": "tvs_unreachable"})
         if tv_id not in {str(t["id"]) for t in house}:
             raise HTTPException(404, detail={"reason": "no_such_tv"})
-        await store.set_cast_always(ctx, chat, every=every, tvs=[*picked, tv_id])
-        return
-    await store.set_cast_always(ctx, chat, every=every, tvs=[t for t in picked if t != tv_id])
-    await store.revoke_casts(ctx, chat, [tv_id])
+    await store.switch_cast_always(ctx, chat, tv_id, on=body.on)
 
 
 @router.get("/{notice_id}")

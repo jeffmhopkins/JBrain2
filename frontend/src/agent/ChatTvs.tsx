@@ -2,7 +2,7 @@
 // "an option to allow it to cast to a given TV always or all TVs always without a card
 // notification"). A TV switched on here takes Jerv's pictures, words and videos without a
 // card in this chat; All TVs reaches sets added later too. A camera's live picture still asks
-// each time, and a TV a card allowed for a while shows here so it can be taken back.
+// each time, and a TV a card or a task run allowed for a while shows here, to be taken back.
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, type ChatTvs, api } from "../api/client";
 import { SettingRow, SettingSheet } from "./SettingRow";
@@ -111,7 +111,7 @@ export function ChatTvsSection({
                         : t.always
                           ? "casts without asking"
                           : t.until !== null
-                            ? `allowed from a card · ${daysLeft(t.until, at)}`
+                            ? `allowed for now · ${daysLeft(t.until, at)}`
                             : "asks you first"}
                     </span>
                     <button
