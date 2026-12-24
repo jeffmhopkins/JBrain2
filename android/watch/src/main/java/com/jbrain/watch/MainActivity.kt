@@ -183,7 +183,10 @@ class MainActivity : ComponentActivity() {
         // Auto listen means the mic is live while the screen is open, not only after a tap.
         if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
         // Off the talk's way: its own request, on a screen being opened, at most daily.
-        if (box.pairing.paired && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
+        if (box.pairing.paired && !keyguard.isDeviceLocked) {
+            WatchUpdater.checkIfDue(this)
+            TalkTuning.refreshIfDue(this)
+        }
         if (box.pairing.paired) UpdateJob.book(this)
     }
 

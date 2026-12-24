@@ -59,6 +59,9 @@ class BoxWebView(
 
     private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
 
+    /** The power button's sheet has no watch to walk, so only the app proper offers it. */
+    private val native = if (assistant) null else NativeBridge(web, app)
+
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a
      * frame here never gets. */
@@ -98,6 +101,7 @@ class BoxWebView(
             }
         }
         bridge.install()
+        native?.install()
     }
 
     /** Signs in and says how it went through [Host.started]. */
@@ -185,6 +189,7 @@ class BoxWebView(
     fun close() {
         web.removeCallbacks(checkSession)
         bridge.reset()
+        native?.close()
         web.destroy()
     }
 
@@ -264,6 +269,7 @@ class BoxWebView(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             opening = false
             bridge.reset()
+            native?.reset()
             // Whatever got past the checks above, a POST's redirect say, ends here.
             val uri = Uri.parse(url)
             if (isBox(uri)) guest = null

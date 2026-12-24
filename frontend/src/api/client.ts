@@ -2724,6 +2724,8 @@ export interface OwnerDevice {
   /** Waited too long to be confirmed: it can only be scanned again. */
   lapsed: boolean;
   words: string[];
+  /** When the owner let it in, on the box's clock. */
+  confirmed_at?: string | null;
 }
 
 /** The address share links start with; `env_url` is the box's setup default under it. */

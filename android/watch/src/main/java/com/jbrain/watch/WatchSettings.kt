@@ -30,6 +30,9 @@ class WatchSettings(context: Context) {
         HIGH("High", 1.6, 1.25, 120.0, 85.0, 3),
         ;
 
+        /** The bars as built in, which the box may tune (TalkTuning). */
+        val levels get() = Levels(begin, keep, minBegin, minKeep, gain)
+
         /** One step up or down, stopping at the ends. */
         fun step(up: Boolean): Mic = entries[(ordinal + if (up) 1 else -1).coerceIn(0, entries.size - 1)]
 
@@ -37,6 +40,9 @@ class WatchSettings(context: Context) {
             fun of(name: String?): Mic = entries.firstOrNull { it.name == name } ?: MEDIUM
         }
     }
+
+    /** One Mic setting's bars, as a talk uses them ([Mic] for what each is). */
+    data class Levels(val begin: Double, val keep: Double, val minBegin: Double, val minKeep: Double, val gain: Int)
 
     /** How a talk listens. [TAP]: one thing said per tap, the mic off once it is answered. [LISTEN]:
      * listening on after each answer until the quiet, "thanks" or a tap. */

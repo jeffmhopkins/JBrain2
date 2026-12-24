@@ -90,7 +90,18 @@ from an update) and 30 s after it leaves the screen, and installs a newer build 
 owner 2026-12-24: "Only when I tap Update now").
 What each did is in the trail (`update.auto*`).
 
+Many numbers need no build at all: the box tunes them (`backend/src/jbrain/device_tuning.py`, boxlink `Tuning`). The
+phone's location cadence, stillness rules, accuracy gate and upload timings (`LocationTuning`) and a talk's quiet, end
+words, pause hold and Mic bars on the watch (`TalkTuning`) are each read with the app's own value and bounds, asked at
+most hourly and kept across restarts. To retune one, change its value in `device_tuning.py`; an app only takes a value
+inside its own bounds, so widening those is still a build.
+
 ## Add a watch
+
+An app with the versioned bridge (`NativeBridge`, capability `watch.v1`) walks it on the box's own page instead
+(`frontend/src/components/AddWatchSheet.tsx`, ANDROID_APP_PLAN design change 11): the page owns the steps' words and
+order, and the phone only finds, pairs, installs and hands over (`watch/WatchBridge.kt` over `watch/WatchWork.kt`,
+which the native screen below uses too). The native screen stays for an app without the bridge.
 
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,
 mock D): Device settings → Phones & watch → Add a watch → Open, or the JBrain icon's long-press menu. One step a screen (`AddWatch` is

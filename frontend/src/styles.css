@@ -2203,7 +2203,7 @@ button.chip-ask {
 .feed-url {
   width: 100%;
   box-sizing: border-box;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--fs-micro);
   color: var(--text-2);
   background: var(--surface-2);
@@ -3397,6 +3397,142 @@ a.devices-primary {
   border-color: transparent;
   color: var(--steel-text);
   font-weight: 600;
+}
+/* Add a watch on the box's page (components/AddWatchSheet.tsx; the native screen's mock D). */
+.aw-bar {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.aw-seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+.aw-seg.done {
+  background: var(--green);
+}
+.aw-seg.now {
+  background: var(--steel);
+}
+.aw-kicker {
+  margin: 0 0 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.aw-body {
+  margin: 8px 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.aw-note {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+}
+.aw-note.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.aw-note.bad {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+/* The watch's own round screen, its menu drawn as it shows it. */
+.aw-watch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 150px;
+  height: 150px;
+  margin: 12px auto 6px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 6px solid var(--surface-2);
+  box-sizing: border-box;
+}
+.aw-watch-item {
+  width: 110px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 2px solid transparent;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  text-align: center;
+  box-sizing: border-box;
+}
+.aw-watch-item.hit {
+  border-color: var(--steel);
+  color: var(--text);
+}
+.aw-field {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0 0;
+  padding: 0 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+  box-sizing: border-box;
+}
+.aw-words {
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  color: var(--text);
+  text-align: center;
+  line-height: 1.6;
+}
+.aw-progress {
+  margin: 10px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.aw-progress p {
+  margin: 0 0 4px;
+}
+.aw-progress progress {
+  width: 100%;
+  accent-color: var(--steel);
+}
+.aw-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.aw-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  background: none;
+  border: none;
+  border-radius: var(--r-input);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.aw-btn.primary {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.aw-btn:disabled {
+  opacity: 0.5;
 }
 /* Device settings → This phone → Storage (MEDIA_CACHE_PLAN C4): what this browser keeps. */
 .this-device-row {
@@ -11926,6 +12062,10 @@ button.small {
   flex-wrap: nowrap;
   border-top: 1px solid var(--border);
   padding-top: calc(6px * var(--font-scale));
+  /* Controls, not words: a selection over the reply must not pick up "Thought for 9s" or
+     "Worked · 1 step" (owner, 2026-12-24). */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .fb-shell .fb-act-foot.bare .fb-activity {
   border-top: none;
@@ -14806,8 +14946,8 @@ button.small {
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
 }
-/* The chat picker pins New chat + the Today/Older/Archived segments + search,
-   and scrolls only the row list beneath them. */
+/* The chat picker pins the Today/Older/Archived segments + search above, New chat
+   below (.panel-foot), and scrolls only the row list between them. */
 .fb-shell .panel-top {
   flex: none;
   padding: calc(12px * var(--font-scale)) calc(16px * var(--font-scale))
@@ -14828,6 +14968,15 @@ button.small {
     calc(20px * var(--font-scale));
   display: flex;
   flex-direction: column;
+}
+/* No safe-area term here: the dock (.panel.dock) already pads the home-indicator inset. */
+.fb-shell .panel-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: calc(10px * var(--font-scale)) calc(16px * var(--font-scale))
+    calc(12px * var(--font-scale));
+  border-top: 1px solid var(--border);
 }
 /* the segment's count pill (steel when its segment is active) */
 .fb-shell .chat-seg {
