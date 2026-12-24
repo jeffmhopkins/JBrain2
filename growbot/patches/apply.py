@@ -6444,19 +6444,24 @@ PATCHES += EAR_SHUT_PATCHES
 # event beat, sent once that reply is done (in flight and spoken) as the walk's roll-ended beat
 # is, so its frames are the new lens's. A turn that went out after the lens opened saw through
 # it already, so the beat is dropped; so is a switch whose lens never opened within 15 s. The
-# beat carries no person's ask, so its own reply cannot switch again.
+# beat carries no person's ask, so its own reply cannot switch again. An ask for the lens he
+# already has, with the eye open, gets the same look at once. The beat waits out every reason a
+# person's words would wait (`_askWaitWhy`), queued words first among them.
 EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "function gbEyeTo(to,by){",
         "var _gbEyeLook=null;\n"
         "function gbEyeLookArm(to){ _gbEyeLook={to:to,t:Date.now()}; }\n"
+        "function gbEyeLookSelf(to){ if(gbEyeTo(to,\"self\")) gbEyeLookArm(to);"
+        " else if(camOn&&to===camFacing){ gbEyeLookArm(to); gbEyeLookLand(); } }\n"
         "function gbEyeLookLand(){ var a=_gbEyeLook; if(!a) return; _gbEyeLook=null;"
         " if(Date.now()-a.t>15000) return;"
         " var ok=camFacing===a.to, c0=callsSinceBoot, t1=Date.now(),"
         ' b=camFacing==="environment"?"back":"front", w=a.to==="environment"?"back":"front";\n'
         "  var go=function(){ try{ if(callsSinceBoot!==c0||!camOn||paused) return;"
-        " if(inFlight||_speechBusy()){ if(Date.now()-t1<20000) setTimeout(go,250); return; }"
+        ' if((typeof _askWaitWhy==="function"?_askWaitWhy(1):inFlight)||_speechBusy()){'
+        " if(Date.now()-t1<20000) setTimeout(go,250); return; }"
         ' think(ok?"(your body, not your person:) your "+b+" camera is open now, the one your'
         " person asked you to look through. This is your first look through it: look RIGHT NOW"
         ' and tell them what you see. Leave eye out."'
@@ -6471,8 +6476,7 @@ EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         ' gbEyeTo(o.eye==="back"?"environment":"user","self");',
-        ' if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
-        ' gbEyeLookArm(o.eye==="back"?"environment":"user");',
+        ' gbEyeLookSelf(o.eye==="back"?"environment":"user");',
         1,
     ),
     (

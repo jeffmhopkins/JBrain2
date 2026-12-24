@@ -542,8 +542,9 @@ def test_the_creature_switches_cameras_for_its_person_or_the_owner() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
         'if(_hreqAtIssue&&!dreaming&&(o.eye==="front"||o.eye==="back"))'
-        ' if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
+        ' gbEyeLookSelf(o.eye==="back"?"environment":"user");'
     ) in page
+    assert 'function gbEyeLookSelf(to){ if(gbEyeTo(to,"self"))' in page
     start = page.index("function gbEyeTo(to,by){")
     code = page[start : page.index("function flipEye(target,his){", start)]
     node = shutil.which("node")
@@ -583,17 +584,20 @@ def _eye_look(script: str) -> dict:
     if node is None:
         pytest.skip("node is not installed")
     harness = (
-        "var camFacing='user', camOn=true, paused=false, inFlight=false, busy=false,"
-        " callsSinceBoot=3, thinks=[], logs=[], timers=[], now=1000;"
+        "var camFacing='user', camOn=true, paused=false, inFlight=false, busy=false, wait='',"
+        " callsSinceBoot=3, thinks=[], logs=[], timers=[], flips=[], now=1000;"
         "Date.now=function(){ return now; };"
         "function setTimeout(f,ms){ timers.push([f,ms]); }"
         "function run(ms){ now+=ms; var t=timers; timers=[]; t.forEach(function(x){ x[0](); }); }"
         "function _speechBusy(){ return busy; }"
+        "function _askWaitWhy(q){ return q===1?(wait||(inFlight?'busy':'')):'x'; }"
+        "function gbEyeTo(to,by){ if(to===camFacing) return false; flips.push([to,by]);"
+        " camOn=false; camFacing=to; return true; }"
         "function logEv(n,d){ logs.push([n,d]); }"
         "function think(e,k,x){ thinks.push([e,k,x]); callsSinceBoot++; }\n"
         + code
         + script
-        + "console.log(JSON.stringify({thinks:thinks,logs:logs}));"
+        + "console.log(JSON.stringify({thinks:thinks,logs:logs,flips:flips}));"
     )
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
@@ -603,16 +607,14 @@ def test_a_camera_switch_his_person_asked_for_is_followed_by_a_look() -> None:
     """Dave said he was switching and went quiet: the new lens's first frame now sends one
     event beat once his reply is done, and only that once."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert (
-        'if(gbEyeTo(o.eye==="back"?"environment":"user","self"))'
-        ' gbEyeLookArm(o.eye==="back"?"environment":"user");'
-    ) in page
+    assert 'gbEyeLookSelf(o.eye==="back"?"environment":"user");' in page
     assert "if(!prevL) try{ gbEyeLookLand(); }catch(_gl){}" in page
     got = _eye_look(
-        "gbEyeLookArm('environment'); camFacing='environment'; inFlight=true;"
+        "gbEyeLookSelf('environment'); gbEyeLookLand(); camOn=true; inFlight=true;"
         " gbEyeLookLand(); gbEyeLookLand(); run(800); busy=true; inFlight=false; run(250);"
-        " busy=false; run(250); run(250);"
+        " busy=false; wait='queued'; run(250); wait=''; run(250); run(250);"
     )
+    assert got["flips"] == [["environment", "self"]]
     assert len(got["thinks"]) == 1
     event, kind, extra = got["thinks"][0]
     assert "your back camera is open now" in event
@@ -635,6 +637,16 @@ def test_a_failed_switch_is_said_and_a_newer_turn_or_a_late_lens_drops_the_look(
     assert late["thinks"] == []
     unarmed = _eye_look("gbEyeLookLand(); run(800);")
     assert unarmed["thinks"] == []
+    paused = _eye_look("gbEyeLookArm('user'); gbEyeLookLand(); paused=true; run(800);")
+    assert paused["thinks"] == []
+
+
+def test_an_ask_for_the_lens_he_already_has_still_gets_a_look() -> None:
+    got = _eye_look("gbEyeLookSelf('user'); run(800);")
+    assert got["flips"] == []
+    assert "your front camera is open now" in got["thinks"][0][0]
+    shut = _eye_look("camOn=false; gbEyeLookSelf('user'); run(800);")
+    assert shut["thinks"] == []
 
 
 def test_mespeak_is_not_shipped_and_kokoro_is_the_only_engine() -> None:
