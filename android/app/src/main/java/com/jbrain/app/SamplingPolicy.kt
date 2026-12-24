@@ -82,7 +82,13 @@ class SamplingPolicy(
             }
             // Held within the still radius: once long enough, settle to stationary.
             else -> {
-                anchorAccM = minOf(anchorAccM, fixAccM)
+                // A sharper fix of the same spot becomes the anchor, keeping the still-timer: a
+                // coarse anchor marked precise would read the true spot as having moved away.
+                if (fixAccM < anchorAccM) {
+                    anchorLat = lat
+                    anchorLon = lon
+                    anchorAccM = fixAccM
+                }
                 if (motion == Motion.MOVING && atMs - anchorSinceMs >= stillAfterMs) {
                     motion = Motion.STATIONARY
                 }

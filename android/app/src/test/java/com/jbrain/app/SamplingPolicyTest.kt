@@ -165,4 +165,13 @@ class SamplingPolicyTest {
             assertEquals(Motion.MOVING, p.motion)
         }
     }
+
+    @Test
+    fun aSharperFixMovesTheAnchorWithoutRestartingTheClock() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 50.0) // 45 m off the true spot
+        val (lat, lon) = north(45.0) // the true spot, sharp
+        for (t in 5_000L..300_000L step 5_000L) p.onFix(lat, lon, atMs = t, accuracyM = 5.0)
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
 }
