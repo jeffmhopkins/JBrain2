@@ -5117,6 +5117,14 @@ describe("selectScope", () => {
     document.body.innerHTML = "";
   });
 
+  it("selects a bubble that is only its foot whole, not to nothing", () => {
+    document.body.innerHTML = `<div class="bubble ai"><div class="fb-act-foot">ledger row</div></div>`;
+    const sel = document.getSelection() as Selection;
+    selectScope(sel, document.querySelector(".bubble") as HTMLElement);
+    expect(sel.toString()).toBe("ledger row");
+    document.body.innerHTML = "";
+  });
+
   it("selects a bubble with no foot whole", () => {
     document.body.innerHTML = `<div class="bubble me"><span>hi there</span></div>`;
     const sel = document.getSelection() as Selection;

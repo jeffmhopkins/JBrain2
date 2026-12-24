@@ -186,6 +186,11 @@ export function selectScope(sel: Selection, scope: HTMLElement): void {
   const range = document.createRange();
   range.setStart(scope, 0);
   range.setEndBefore(foot);
+  // A bubble that is nothing but its foot (the one after a closing picture) keeps it.
+  if (range.toString().trim() === "") {
+    sel.selectAllChildren(scope);
+    return;
+  }
   sel.removeAllRanges();
   sel.addRange(range);
 }
