@@ -163,6 +163,15 @@ def test_the_wake_gate_shows_no_store_card_on_the_box() -> None:
     assert "window.__gbBox = true;" in shim
 
 
+def test_the_box_never_nags_to_back_up_his_soul() -> None:
+    """The soul is a box persona, so upstream's "this browser may forget him" lines are false."""
+    creature = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead();" in creature
+    assert "function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;" in (
+        creature
+    )
+
+
 def test_the_pixel_eyes_give_way_only_while_the_new_face_is_on() -> None:
     """Upstream's eyes are skipped, not deleted: ?face=pixel or a throw brings them back."""
     creature = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")

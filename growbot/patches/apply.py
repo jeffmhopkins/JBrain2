@@ -2488,6 +2488,25 @@ SCRUB_PATCHES += [
         1,
     ),
 ]
+# Upstream's two "this browser may forget him" lines (owner, 2026-12-24: "it kept on having it
+# pop up. A thing about saving the soul which I had to say okay for"). Both are true only where
+# the phone's storage is the soul's one copy; on the box it is a box persona with box
+# checkpoints, so the lines are false. The backup nudge asks again every 20 turns, and inside
+# the Android app (a WebView, which it counts as risky) after the first 5 with no day's wait.
+SCRUB_PATCHES += [
+    (
+        "v3/next.html",
+        "function _bkTurn(){ var o=_bkRead(); o.t++;",
+        "function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead(); o.t++;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged) return false;",
+        "function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;",
+        1,
+    ),
+]
 PATCHES += SCRUB_PATCHES
 
 # The creature's chrome, fitted to a box-run creature (owner, 2026-11-12).

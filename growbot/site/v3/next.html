@@ -2425,7 +2425,7 @@ function _sgScreenFree(){ try{
   if(document.getElementById("gbNewHere")) return false;   // 1008: the new-here line is up (45 s at most); the storage line waits its turn, so the two never stack
   if(document.getElementById("fwCode")) return false;   // 12-09 F2 (Fable review): the free warning's code line is up (45 s at most); the storage line, the backup ask, the finish moving step and the new-here line wait for it, as it waits for them
   return !!document.getElementById("err"); }catch(e){ return false; } }
-function _sgNudgeShow(why,tries){ if(_sgNudged) return false;
+function _sgNudgeShow(why,tries){ if(_sgNudged||window.__gbBox) return false;
   var line=SG_LINES[why]; if(!line) return false;
   if(!_sgScreenFree()||!!document.getElementById("fmStep")){ if(tries>0) setTimeout(function(){ _sgNudgeShow(why,tries-1); },4000); return false; }   // bounded: 45 x 4 s, then it stays pending for the next boot. 1106 review users-11: never stacked under the finish moving step (#fmStep, REC-07), which waits for this one the same way
   _sgNudged=true;
@@ -2652,7 +2652,7 @@ function _bkRiskThen(c,cb){ var done=false, fin=function(r){ if(done) return; do
     setTimeout(function(){ fin(""); },1500);
     p.then(function(){ fin(""); },function(e){ var m=""; try{ m=String((e&&e.message)||e||""); }catch(_m){ m=""; } fin(/unknown transient reason/i.test(m)?"private":""); });
   }catch(e){ fin(""); } }
-function _bkTurn(){ var o=_bkRead(); o.t++;
+function _bkTurn(){ if(window.__gbBox) return; var o=_bkRead(); o.t++;
   if(!_bkWrite(o)) return;   // storage that cannot keep a count cannot keep him either; silent rather than asking every turn
   if(_bkAsked||_bkPend||o.t<BK_PRIVATE) return;
   if(_bkRiskSeen!==null&&!_bkDue(o,_bkRiskSeen,Date.now())) return;   // risk known this page and not due: no storage read
