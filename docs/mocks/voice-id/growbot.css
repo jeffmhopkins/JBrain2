@@ -1,0 +1,1931 @@
+/* GrowBot — the desk robot's screen, its persona page and its sheets (GrowbotScreen.tsx,
+   GrowbotPersonaPage.tsx, GrowbotPersonaSheets.tsx, GrowbotAddSheet.tsx; binding mocks
+   docs/mocks/growbot-personas/b-three-tabs.html and docs/mocks/growbot-flash/b-growbot-screen.html).
+   A state is always a word beside its dot. Violet is the body everywhere (ring, wearing choice,
+   tag, hand-over banner), so it never reads as the steel primary. 44px floors are bare px:
+   they never ride --font-scale. */
+
+.gb-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.gb-banner {
+  display: block;
+  flex: none;
+  background: var(--rose-tint);
+  color: var(--danger-text);
+  font-size: var(--fs-secondary);
+  padding: 10px 16px;
+}
+.gb-foot {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.gb-foot .gb-btn {
+  flex: 1;
+  min-height: 48px;
+  font-size: var(--fs-note);
+}
+.gb-foot .gb-btn:not(.primary) {
+  flex: 0 0 auto;
+}
+
+.gb-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+}
+.gb-card h3 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 500;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.gb-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-micro);
+  text-align: right;
+}
+.gb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  flex: none;
+  background: var(--text-3);
+}
+.gb-dot.ok {
+  background: var(--ok);
+}
+.gb-dot.warn {
+  background: var(--warn);
+}
+.gb-dot.bad {
+  background: var(--danger);
+}
+.gb-ok-t {
+  color: var(--ok-text);
+}
+.gb-warn-t {
+  color: var(--warn-text);
+}
+.gb-bad-t {
+  color: var(--danger-text);
+}
+.gb-mono {
+  font-family: var(--font-mono);
+}
+.gb-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  font-size: var(--fs-secondary);
+}
+.gb-facts dt {
+  color: var(--text-3);
+}
+.gb-facts dd {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.gb-hint {
+  margin: 0 0 10px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.gb-hint.dim {
+  color: var(--text-3);
+}
+.gb-card .gb-hint {
+  margin: 6px 0 0;
+}
+.gb-progress {
+  margin: -6px 0 10px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.gb-msg {
+  border-radius: var(--r-input);
+  padding: 10px 12px;
+  font-size: var(--fs-secondary);
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+.gb-msg.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.gb-msg.warn {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.gb-msg.bad {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.gb-msg.info {
+  background: var(--steel-tint);
+  color: var(--text);
+}
+
+.gb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: var(--fs-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  text-decoration: none;
+  box-sizing: border-box;
+}
+.gb-btn.primary {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  font-weight: 500;
+}
+.gb-btn.danger {
+  background: var(--danger-tint);
+  border-color: transparent;
+  color: var(--danger-text);
+}
+.gb-btn.armed {
+  border-color: var(--accent);
+  font-weight: 500;
+}
+.gb-btn.danger.armed {
+  border-color: var(--danger);
+}
+.gb-btn.block {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  font-size: var(--fs-note);
+}
+/* Dimmed by token, not opacity, so the label keeps its contrast (DESIGN.md Accessibility). */
+.gb-btn:disabled {
+  opacity: 1;
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.gb-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.gb-linkbtn {
+  background: none;
+  border: 0;
+  color: var(--steel-text);
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: var(--fs-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.gb-rescan,
+.gb-add {
+  margin: 0 0 12px;
+}
+
+/* Choice rows: the whole row is the target, at least 52px. */
+.gb-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.gb-choices legend {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  margin-bottom: 8px;
+  padding: 0;
+}
+.gb-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  cursor: pointer;
+  font-size: var(--fs-body);
+  box-sizing: border-box;
+}
+.gb-choice.sel {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.gb-choice input {
+  flex: none;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.gb-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.gb-tx em {
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.gb-tag {
+  font-size: var(--fs-micro);
+  border-radius: var(--r-pill);
+  padding: 2px 9px;
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  white-space: nowrap;
+}
+.gb-field {
+  display: block;
+  margin: 0 0 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.gb-field input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  min-height: 44px;
+}
+.gb-add-net {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 12px;
+  margin: 0 0 12px;
+}
+.gb-add-net .gb-acts {
+  margin-top: 0;
+}
+
+/* The sheet's actions stay in reach while its body scrolls under them. */
+.gb-sheet-foot {
+  position: sticky;
+  bottom: calc(-20px - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px -16px 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.gb-sheet-foot .gb-hint {
+  margin: 0;
+}
+
+/* The flash: one row per tool, so a failure says which half broke. */
+.gb-phases {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gb-phases li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-secondary);
+  min-height: 28px;
+}
+.gb-phase-d {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-pill);
+  flex: none;
+  background: var(--text-3);
+}
+.gb-phases .run .gb-phase-d {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--amber-tint);
+}
+.gb-phases .done .gb-phase-d,
+.gb-phases .skip .gb-phase-d {
+  background: var(--ok);
+}
+.gb-phases .fail .gb-phase-d {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--rose-tint);
+}
+.gb-phase-l {
+  flex: 1;
+}
+.gb-phase-w {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.gb-phases .run .gb-phase-w {
+  color: var(--warn-text);
+}
+.gb-phases .done .gb-phase-w {
+  color: var(--ok-text);
+}
+.gb-phases .fail .gb-phase-w {
+  color: var(--danger-text);
+}
+.gb-log {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gb-log .e {
+  color: var(--danger-text);
+}
+.gb-log .k {
+  color: var(--ok-text);
+}
+
+/* The pairing code is read aloud and typed on the robot's page: big, mono, spaced. */
+.gb-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 12px 14px;
+  margin: 0 0 10px;
+}
+.gb-code {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-hero);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+.gb-code-lbl {
+  display: block;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--text-3);
+  margin-bottom: 6px;
+  letter-spacing: 0;
+}
+
+/* Wraps, unlike the app's one-line toast: these say what happened AND what to do. */
+.gb-toast {
+  display: block;
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  z-index: 70;
+  max-width: 398px;
+  margin: 0 auto;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 12px 14px;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+}
+.gb-toast a {
+  color: var(--steel-text);
+}
+
+/* Ops → Services → growbot: the robots behind the row. */
+.gb-ops {
+  padding: 0 14px 4px;
+}
+.gb-rlist {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.gb-rlist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: var(--fs-secondary);
+  border-top: 1px solid var(--border);
+}
+.gb-rlist li:first-child {
+  border-top: 0;
+}
+.gb-rlist .gb-nm {
+  flex: 1;
+  min-width: 0;
+}
+.gb-rlist .gb-when {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+/* Set up another phone: each code on its own white card, so a camera finds it in dark mode. */
+.gb-qr {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.gb-qr h3 {
+  margin: 0;
+  font-size: 1rem;
+  justify-self: start;
+}
+.gb-qr svg {
+  padding: 12px;
+  background: #ffffff;
+  border-radius: 12px;
+}
+
+/* ===== G4: personas, body, phones ===== */
+
+/* The three tabs (and a persona's own): the app's segmented bar, under the top bar. */
+.gb-tabs {
+  margin: 8px 16px 0;
+}
+/* A persona's five tabs and their counts outgrow a phone: past its width the row scrolls,
+   each segment sized by its words so a label and its count stay on one line. */
+.gb-tabs.inner {
+  margin-top: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gb-tabs.inner .seg {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+/* A pick inside a sheet or the remote. */
+.gb-pick {
+  margin: 0 0 14px;
+}
+.gb-page-name:focus {
+  outline: none;
+}
+.gb-page-name:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.gb-screen > * {
+  flex-shrink: 0;
+}
+.gb-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Rows: the whole row is the target, at least 56px. */
+.gb-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.gb-li,
+.gb-prow,
+.gb-ph-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  text-align: left;
+}
+.gb-prow,
+.gb-ph-row {
+  min-height: 64px;
+}
+.gb-li:first-child,
+.gb-prow:first-child,
+.gb-ph-row:first-child {
+  border-top: 0;
+}
+.gb-prow-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+}
+.gb-t1 {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gb-t2 {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.gb-chev {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-title);
+}
+.gb-dot.violet {
+  background: var(--violet);
+}
+.gb-dot.steel {
+  background: var(--steel);
+}
+
+/* A persona: its initial in a disc; a violet ring while it wears the body, steel while open
+   on this phone. */
+.gb-av {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text);
+  box-sizing: border-box;
+}
+.gb-av.sm {
+  width: 32px;
+  height: 32px;
+  font-size: var(--fs-secondary);
+}
+.gb-av.here {
+  border: 2px solid var(--steel);
+}
+.gb-av.wearing {
+  border: 2px solid var(--violet);
+  background: var(--violet-tint);
+}
+
+.gb-tag.violet {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.gb-tag.dim {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.gb-acts.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.gb-acts.two .gb-btn {
+  width: 100%;
+}
+.gb-acts.col {
+  flex-direction: column;
+}
+.gb-acts.first {
+  margin-top: 0;
+}
+.gb-gap {
+  margin-top: 10px;
+}
+.gb-choice.wear.sel {
+  border-color: var(--violet);
+  background: var(--violet-tint);
+}
+.gb-choice.off {
+  cursor: default;
+  color: var(--text-3);
+}
+.gb-rider-pick {
+  margin: 0;
+}
+.gb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gb-linkbtn.inline {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.gb-file {
+  display: none;
+}
+
+/* The launch sheet's three choices: each says what it does to the body before the tap. */
+.gb-big {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  transition: background 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out;
+}
+.gb-big:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.gb-big .gb-tx {
+  gap: 2px;
+}
+.gb-big .gb-t1 {
+  white-space: normal;
+}
+.gb-big.wear {
+  border-color: var(--violet);
+  background: var(--violet-tint);
+}
+.gb-big:disabled {
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.gb-k {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--steel);
+}
+.gb-big.wear .gb-k {
+  background: var(--violet);
+}
+.gb-big:disabled .gb-k {
+  background: var(--text-3);
+}
+.gb-k.other {
+  background: transparent;
+  border: 1.5px solid var(--text-3);
+}
+
+/* A phone, drawn as its outline. */
+.gb-ph-ic {
+  flex: none;
+  width: 28px;
+  height: 40px;
+  border: 1.5px solid var(--text-3);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+details.gb-help {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+details.gb-help summary {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  list-style: none;
+  cursor: pointer;
+}
+details.gb-help summary::-webkit-details-marker {
+  display: none;
+}
+details.gb-help summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--text-3);
+  transition: transform 150ms ease-out;
+}
+details.gb-help[open] summary::after {
+  transform: rotate(90deg);
+}
+.gb-help-b {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+.gb-help-b .gb-hint {
+  margin: 0;
+}
+
+/* The hand-over banner: violet, and it stays until OK — honest status, never a modal. */
+.gb-banner.violet {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px 10px 16px;
+  background: var(--violet-tint);
+  color: var(--text);
+  border-bottom: 1px solid var(--violet);
+  line-height: 1.45;
+  animation: gb-drop 180ms ease-out;
+}
+.gb-bt {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+}
+.gb-bx {
+  flex: none;
+  min-width: 48px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-micro);
+}
+
+/* A persona's page slides in from the right. */
+.gb-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: gb-push 170ms ease-out;
+}
+.gb-page-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px 0;
+}
+.gb-page-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+}
+.gb-page-ttl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gb-page-name {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gb-page-sub {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.gb-sec-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 -4px;
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+.gb-sec-h .r {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.gb-floor {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.gb-lk {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+.gb-pv {
+  margin: 4px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gb-pv.dim {
+  color: var(--text-3);
+}
+/* Checkpoints (mock growbot-checkpoints/b-by-day.html): the Chats panel's pieces — a dashed
+   new row, then a card of compact swipe rows per day. */
+.gb-new-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--steel-text);
+  font-size: var(--fs-note);
+}
+.gb-cp-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gb-cp-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.gb-cp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--steel);
+}
+.gb-cp-dot.auto {
+  background: transparent;
+  border: 1.5px solid var(--text-3);
+}
+.gb-cp-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-note);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.swipe-row.auto .gb-cp-name {
+  color: var(--text-2);
+}
+.gb-cp-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.gb-cp-meta .vm {
+  color: var(--steel-text);
+}
+.rail-restore {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.rail-seed {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.gb-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.gb-field textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  min-height: 140px;
+  padding: 10px 12px;
+  line-height: 1.45;
+  resize: vertical;
+  font-size: max(16px, var(--fs-body));
+}
+.gb-field textarea.code {
+  min-height: 180px;
+  font-family: var(--font-mono);
+  font-size: max(14px, var(--fs-secondary));
+}
+.gb-err {
+  display: block;
+  margin-top: 6px;
+  color: var(--danger-text);
+  font-size: var(--fs-micro);
+}
+
+/* A toast with an Undo, and the toast that moves to the top over a sheet. */
+.gb-toast {
+  animation: gb-rise 160ms ease-out;
+}
+.gb-toast:has(.gb-ta) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gb-tt {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.gb-ta {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-tint);
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.gb-toast.top {
+  top: calc(12px + env(safe-area-inset-top));
+  bottom: auto;
+  /* Above the sheet's scrim (80). */
+  z-index: 90;
+  animation-name: gb-drop;
+}
+
+@keyframes gb-drop {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes gb-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes gb-push {
+  from {
+    transform: translateX(16px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-page,
+  .gb-banner.violet,
+  .gb-toast,
+  .gb-big,
+  details.gb-help summary::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Visual memories: a grid of saved views (mock `.vm-grid`). The glyph sits under the picture,
+   so it shows while the view loads and stays if it can't. */
+.gb-vm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gb-vm {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  overflow: hidden;
+  background: var(--surface);
+}
+.gb-vm-look {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.gb-vm-look:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+}
+.gb-vm-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--surface-2);
+  color: var(--text-3);
+  overflow: hidden;
+}
+.gb-vm-pic svg {
+  width: 46%;
+  height: 46%;
+}
+.gb-vm-pic.ok svg {
+  visibility: hidden;
+}
+.gb-vm-pic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gb-vm-cap {
+  padding: 6px 8px 0;
+  font-size: var(--fs-micro);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gb-vm-when {
+  padding: 0 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.gb-vm-del {
+  margin: 4px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger-text);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.gb-vm-del.armed {
+  background: var(--danger-tint);
+  font-weight: 600;
+}
+/* The sheet: every view of one memory, larger. */
+.gb-vm-views {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.gb-vm-views .gb-vm-pic {
+  border-radius: var(--r-input);
+}
+
+/* The Body tab's movement remote (GrowbotMovePanel): a driving pad, Stop in its middle, how
+   long and the tricks as chips under it. The pad is the Chats panel's register: quiet
+   surface-2 discs on a recessed ring, steel only where something is lit. */
+.gb-move-tip {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.gb-move-tip.blocked {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.gb-pad {
+  --pad: min(252px, 100%);
+  position: relative;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  gap: 6px;
+  width: var(--pad);
+  aspect-ratio: 1;
+  margin: 18px auto 0;
+  padding: 10px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.gb-pad-b,
+.gb-pad-stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 120ms ease-out, border-color 120ms ease-out, transform 80ms ease-out;
+}
+.gb-pad-b {
+  border-radius: 18px;
+}
+.gb-pad-b span {
+  color: var(--text-2);
+}
+.gb-pad-b.n {
+  grid-area: 1 / 2;
+  border-radius: 22px 22px 12px 12px;
+}
+.gb-pad-b.w {
+  grid-area: 2 / 1;
+  border-radius: 22px 12px 12px 22px;
+}
+.gb-pad-b.e {
+  grid-area: 2 / 3;
+  border-radius: 12px 22px 22px 12px;
+}
+.gb-pad-b.s {
+  grid-area: 3 / 2;
+  border-radius: 12px 12px 22px 22px;
+}
+.gb-pad-b:active:not(:disabled),
+.gb-pad-stop:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.gb-pad-b.on {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--steel-text);
+}
+.gb-pad-b.on span {
+  color: var(--steel-text);
+}
+.gb-pad-stop {
+  grid-area: 2 / 2;
+  border-radius: 50%;
+  background: var(--danger-tint);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+/* Off, every part of the pad keeps its shape and dims by token (DESIGN.md Accessibility). */
+.gb-pad-b:disabled,
+.gb-pad-b:disabled span,
+.gb-pad-stop:disabled {
+  opacity: 1;
+  color: var(--text-3);
+  background: var(--surface);
+  border-color: var(--border);
+}
+.gb-move-bar {
+  width: min(160px, 60%);
+  height: 3px;
+  margin: 14px auto 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.gb-move-bar:empty {
+  visibility: hidden;
+}
+.gb-move-drain {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  animation: gb-drain linear forwards;
+}
+@keyframes gb-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-move-drain {
+    animation: none;
+  }
+}
+.gb-move-said {
+  display: block;
+  min-height: 1.45em;
+  margin-top: 8px;
+  text-align: center;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.gb-move-h {
+  margin: 14px 0 8px;
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+.gb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gb-chip {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gb-chip.on {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 500;
+}
+.gb-chip.trick {
+  color: var(--text);
+}
+.gb-chip:disabled {
+  opacity: 1;
+  color: var(--text-3);
+  background: var(--surface);
+}
+/* The Trained walks sheet's rows (components/GrowbotPoliciesSheet.tsx). */
+.gb-pol-row .gb-tx {
+  flex: 1;
+  min-width: 0;
+}
+.gb-pol-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+/* The Body tab, 2026-11-16 redesign (variant A "remote plus rows",
+   docs/mocks/growbot-body-tab/a-remote-rows.html): the remote fits about a screen, everything
+   else is a row that opens a sheet, and the developer's tools fold away at the foot. */
+.gb-ctl .gb-pick {
+  margin: 10px 0 0;
+}
+/* Walking with: one row, the walk's short name, opening the Walk with sheet. */
+.gb-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  text-align: left;
+}
+.gb-picker .gb-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gb-picker .gb-t2 {
+  color: var(--text-3);
+}
+.gb-walks {
+  margin-bottom: 14px;
+}
+.gb-walks em {
+  display: block;
+}
+.gb-dim-t {
+  color: var(--text-3);
+}
+/* Tricks: one line that scrolls sideways, each chip as wide as its words. */
+.gb-strip {
+  display: flex;
+  min-width: 0;
+  border: 0;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 2px 16px;
+}
+.gb-strip::-webkit-scrollbar {
+  display: none;
+}
+.gb-strip .gb-chip {
+  flex: none;
+  padding: 0 16px;
+}
+/* Follow me, Body test, Legs: rows under the tricks. */
+.gb-more {
+  margin-top: 16px;
+}
+.gb-li .gb-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gb-robot-more {
+  margin-top: 10px;
+  padding: 8px 0 0;
+  border-radius: 0;
+}
+/* Steer live's dial (GrowbotSteerDial): the robot at the origin, the arrow where it goes. */
+.gb-dial {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  margin: 12px auto 0;
+  touch-action: none;
+  cursor: grab;
+  border-radius: var(--r-input);
+}
+.gb-dial:focus:not(:focus-visible) {
+  outline: none;
+}
+.gb-dial:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.gb-dial-face {
+  fill: var(--surface-2);
+  stroke: var(--border);
+}
+.gb-dial-ring {
+  fill: none;
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
+}
+.gb-dial svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.gb-dial-tick {
+  stroke: var(--text-3);
+  stroke-width: 1.5;
+}
+/* Straight on: the way it faced when the drive began. */
+.gb-dial-tick.ahead {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+/* steel-text, not steel: the arrow is the control, so it keeps 3:1 on the light theme too. */
+.gb-dial-vec {
+  stroke: var(--steel-text);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.gb-dial-origin {
+  fill: var(--text-2);
+}
+.gb-dial-tip {
+  fill: var(--steel-tint);
+  stroke: var(--steel-text);
+  stroke-width: 2;
+}
+.gb-dial-said {
+  display: block;
+  text-align: center;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+  margin: 4px 0 10px;
+}
+.gb-steer-with {
+  margin: 10px 0 0;
+}
+.gb-drive-go,
+.gb-steer-stop {
+  margin-top: 12px;
+}
+/* For GrowBot's developer: closed until asked for. */
+.gb-dev {
+  border: 1px dashed var(--border);
+  border-radius: var(--r-card);
+}
+.gb-dev > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 14px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.gb-dev > summary::-webkit-details-marker {
+  display: none;
+}
+.gb-dev > summary .gb-chev {
+  margin-left: auto;
+  transition: transform 150ms ease-out;
+}
+.gb-dev[open] > summary .gb-chev {
+  transform: rotate(90deg);
+}
+.gb-dev-in {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 14px 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-dev > summary .gb-chev {
+    transition: none;
+  }
+}
+.gb-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-note);
+  font-weight: 500;
+  color: var(--text);
+}
+.gb-step-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.gb-trim {
+  display: grid;
+  grid-template-columns: 5.5em 44px minmax(0, 1fr) 44px 3.2em;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.gb-trim .gb-btn {
+  padding: 0;
+}
+.gb-trim input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.gb-trim output {
+  text-align: right;
+  color: var(--text);
+}
+.gb-adv .gb-trim {
+  grid-template-columns: 5.5em minmax(0, 1fr) 3.2em;
+}
+/* Drive: a trained walk steered live, label | slider | value, and the toggle under them. */
+.gb-drive {
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+}
+.gb-drive .gb-trim {
+  grid-template-columns: 6.5em minmax(0, 1fr) 5.5em;
+}
+/* The Body test (GrowbotBodyTest): its button, the live mirror of a run, and past runs. */
+.gb-drive .gb-bt-go {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.gb-bt-live {
+  padding: 12px 14px;
+  border: 1px solid var(--violet);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.gb-bt-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.gb-bt-h .gb-t1 {
+  flex: 1;
+}
+.gb-bt-bar {
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.gb-bt-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.gb-bt-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 10px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.gb-bt-grid dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.gb-bt-live .gb-bt-stop {
+  width: 100%;
+  margin-top: 10px;
+  border-color: transparent;
+  background: var(--danger-tint);
+  color: var(--danger-text);
+  font-weight: 500;
+}
+.gb-bt-past {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.gb-bt-past li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border-top: 1px solid var(--border);
+}
+.gb-bt-n {
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+.gb-bt-what {
+  flex: 1;
+  min-width: 0;
+}
+.gb-bt-past a {
+  padding: 8px 4px;
+  color: var(--accent);
+}
+.gb-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  min-height: 44px;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+  cursor: pointer;
+}
+.gb-switch input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.gb-switch em {
+  display: block;
+  font-style: normal;
+  color: var(--text-3);
+}
+details.gb-adv {
+  margin-top: 14px;
+}
+details.gb-adv summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.gb-legs > .gb-btn.block {
+  margin-top: 16px;
+}
+.gb-btn.gb-stop {
+  gap: 8px;
+  margin-top: 14px;
+  border-color: var(--danger);
+}
+.gb-btn.gb-stop:disabled {
+  border-color: var(--border);
+}
+
+/* Walks and spins: the upstream policy check on the Body tab
+   (docs/mocks/growbot-policies/a-body-card.html). */
+.gb-tag.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.gb-tag.warn {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.gb-tag.bad {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.gb-up-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.gb-up-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: var(--fs-secondary);
+  border-top: 1px solid var(--border);
+}
+.gb-up-list li:first-child {
+  border-top: 0;
+}
+.gb-up-nm {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gb-up-when {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.gb-up-more summary {
+  cursor: pointer;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+a.gb-btn {
+  text-decoration: none;
+}
+
+/* A persona's voice: the dropdown and its Play side by side, Play at its natural width. */
+.gb-voice {
+  margin: 0 0 12px;
+}
+.gb-voice .gb-field {
+  margin-bottom: 6px;
+}
+.gb-voice-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.gb-voice-row select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+.gb-voice-row .gb-btn {
+  flex: none;
+}
+.gb-voice-note {
+  margin: 6px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+/* The creature opened in place (GrowbotFrame): over everything on the GrowBot screen, the
+   toast included, since the creature is the whole page while it is open. */
+.gb-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.gb-frame-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.gb-frame-out {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+.gb-frame-view {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #000;
+}
+.gb-frame-wait {
+  margin: auto;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+/* The Trained walks sheet's masters (mock B, docs/mocks/growbot-master-family): a master's
+   row, then a toggle that opens the walks it learned from, each under its role. */
+.gb-fam {
+  border-top: 1px solid var(--border);
+}
+.gb-fam:first-child {
+  border-top: 0;
+}
+.gb-fam-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px 8px;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  text-align: left;
+  cursor: pointer;
+}
+.gb-fam-car {
+  display: inline-block;
+  width: 14px;
+  color: var(--text-3);
+  font-size: 15px;
+  transition: transform 0.15s;
+}
+.gb-fam-toggle[aria-expanded="true"] .gb-fam-car {
+  transform: rotate(90deg);
+}
+.gb-fam-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px 36px;
+}
+/* Its display: flex would otherwise beat the hidden attribute. */
+.gb-fam-kids[hidden] {
+  display: none;
+}
+.gb-fam-kid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gb-fam-role {
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--steel-text);
+}
+.gb-fam-kid .gb-list {
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gb-fam-car {
+    transition: none;
+  }
+}
+
+/* The persona's sketch map of the house (GrowbotHouseMap). Drawn in map meters, so strokes
+   and text are sized in meters too. */
+.gb-map-svg {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.gb-map-room {
+  fill: var(--surface-2);
+  stroke: var(--text-3);
+  stroke-width: 0.04;
+}
+.gb-map-room.here {
+  fill: var(--steel-tint);
+  stroke: var(--steel);
+}
+.gb-map-room-name {
+  font-size: 0.26px;
+  text-anchor: middle;
+  fill: var(--text-2);
+}
+.gb-map-door {
+  fill: var(--amber);
+}
+.gb-map-thing {
+  fill: var(--violet);
+}
+.gb-map-thing.rough {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 0.03;
+}
+.gb-map-thing-name {
+  font-size: 0.22px;
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 0.05;
+}
+.gb-map-me {
+  fill: var(--rose);
+}
+.gb-map-list {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}

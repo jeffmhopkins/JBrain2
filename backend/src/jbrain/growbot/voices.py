@@ -1,0 +1,288 @@
+"""The family voices the GrowBot knows by sound (docs/plans/VOICE_ID_PLAN.md).
+
+A voice is a name and the voiceprints it was taught from: CAM++'s 512 numbers for a few seconds
+of that person reading a line into the PWA (`deploy/tts-stt/voiceprint.py`). On every turn the
+sidecar sends the speaker's print, and `best_match` names the voice it is closest to, or none.
+
+Prints are unit length, so a dot product is their cosine. A voice is matched by the mean of its
+prints, which steadies a voice taught from three short lines against the odd cough in one. The
+floor and margin were set on LibriSpeech dev-clean (26 readers, three 4 s lines each to teach,
+five more to test): every test clip named its reader, a reader's clips scored 0.78 on average,
+and 99% of the scores against someone else stayed under 0.43. A 1.5 s clip scores lower, so a
+short "hi" from a known voice sometimes falls under the floor and reads as unknown, never as
+someone else, which is the cheaper mistake.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Protocol
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext, scoped_session
+
+DIM = 512
+NAME_MAX = 40
+# A household's worth, and each person's prints past what steadies a voice.
+MAX_VOICES = 20
+MAX_SAMPLES = 30
+MATCH_FLOOR = 0.45
+# Two voices this close to one clip (siblings, say) is a guess, so neither is named.
+MATCH_MARGIN = 0.05
+
+
+class VoiceRefused(ValueError):
+    """A name or print the box will not keep, said in words the PWA shows."""
+
+
+@dataclass(frozen=True)
+class Voice:
+    id: str
+    name: str
+    samples: int
+    seconds: float
+    created_at: datetime
+    last_heard_at: datetime | None
+
+
+@dataclass(frozen=True)
+class Match:
+    voice_id: str
+    name: str
+    score: float
+
+
+def clean_name(raw: str) -> str:
+    name = " ".join(raw.split())
+    if not name:
+        raise VoiceRefused("A voice needs a name.")
+    if len(name) > NAME_MAX:
+        raise VoiceRefused(f"Keep the name to {NAME_MAX} letters.")
+    if any(not c.isprintable() for c in name):
+        raise VoiceRefused("That name has a character the box can't keep.")
+    return name
+
+
+def unit(vector: Sequence[float]) -> list[float]:
+    """The print scaled to unit length; refused when it is the wrong size or not finite."""
+    if len(vector) != DIM or not all(math.isfinite(x) for x in vector):
+        raise VoiceRefused("That isn't a voiceprint.")
+    norm = math.sqrt(sum(x * x for x in vector))
+    if norm == 0.0:
+        raise VoiceRefused("That isn't a voiceprint.")
+    return [x / norm for x in vector]
+
+
+def _centroid(prints: list[list[float]]) -> list[float]:
+    mean = [sum(col) / len(prints) for col in zip(*prints, strict=True)]
+    norm = math.sqrt(sum(x * x for x in mean))
+    return [x / norm for x in mean] if norm else mean
+
+
+def scores(heard: Sequence[float], known: dict[tuple[str, str], list[list[float]]]) -> list[Match]:
+    """Every known voice's score for the heard print, best first."""
+    vec = unit(heard)
+    out: list[Match] = []
+    for (vid, name), prints in known.items():
+        if prints:
+            centre = _centroid(prints)
+            score = round(sum(a * b for a, b in zip(vec, centre, strict=True)), 4)
+            out.append(Match(voice_id=vid, name=name, score=score))
+    return sorted(out, key=lambda m: -m.score)
+
+
+def best_match(ranked: list[Match]) -> Match | None:
+    if not ranked or ranked[0].score < MATCH_FLOOR:
+        return None
+    if len(ranked) > 1 and ranked[0].score - ranked[1].score < MATCH_MARGIN:
+        return None
+    return ranked[0]
+
+
+class Voices(Protocol):
+    async def list(self, ctx: SessionContext) -> list[Voice]: ...
+
+    async def create(self, ctx: SessionContext, name: str) -> Voice: ...
+
+    async def rename(self, ctx: SessionContext, voice_id: str, name: str) -> Voice | None: ...
+
+    async def delete(self, ctx: SessionContext, voice_id: str) -> bool: ...
+
+    async def add_sample(
+        self, ctx: SessionContext, voice_id: str, vector: Sequence[float], seconds: float
+    ) -> Voice | None: ...
+
+    async def clear_samples(self, ctx: SessionContext, voice_id: str) -> Voice | None: ...
+
+    async def rank(self, ctx: SessionContext, vector: Sequence[float]) -> list[Match]: ...
+
+    async def heard(self, ctx: SessionContext, voice_id: str) -> None: ...
+
+
+_LIST = (
+    "SELECT v.id::text AS id, v.name, v.created_at, v.last_heard_at,"
+    " count(s.id) AS samples, coalesce(sum(s.seconds), 0) AS seconds"
+    " FROM app.growbot_voices v LEFT JOIN app.growbot_voice_samples s ON s.voice_id = v.id"
+)
+
+
+def _voice(r: Any) -> Voice:
+    return Voice(
+        id=r["id"],
+        name=r["name"],
+        samples=int(r["samples"]),
+        seconds=round(float(r["seconds"]), 1),
+        created_at=r["created_at"],
+        last_heard_at=r["last_heard_at"],
+    )
+
+
+def _is_uuid(value: str) -> bool:
+    parts = value.split("-")
+    return [len(p) for p in parts] == [8, 4, 4, 4, 12] and all(
+        c in "0123456789abcdef" for c in value.replace("-", "")
+    )
+
+
+class SqlVoices:
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    async def _one(self, session: AsyncSession, voice_id: str) -> Voice | None:
+        got = await session.execute(
+            text(_LIST + " WHERE v.id = CAST(:id AS uuid) GROUP BY v.id"), {"id": voice_id}
+        )
+        row = got.mappings().first()
+        return _voice(row) if row else None
+
+    async def list(self, ctx: SessionContext) -> list[Voice]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(text(_LIST + " GROUP BY v.id ORDER BY lower(v.name)"))
+            return [_voice(r) for r in got.mappings()]
+
+    async def create(self, ctx: SessionContext, name: str) -> Voice:
+        name = clean_name(name)
+        async with scoped_session(self._maker, ctx) as session:
+            count = (
+                await session.execute(text("SELECT count(*) FROM app.growbot_voices"))
+            ).scalar_one()
+            if count >= MAX_VOICES:
+                raise VoiceRefused(f"The box knows {MAX_VOICES} voices already; delete one first.")
+            try:
+                async with session.begin_nested():
+                    made = await session.execute(
+                        text(
+                            "INSERT INTO app.growbot_voices (name) VALUES (:n) RETURNING id::text"
+                        ),
+                        {"n": name},
+                    )
+            except IntegrityError:
+                raise VoiceRefused(f"There's already a voice called {name}.") from None
+            voice = await self._one(session, made.scalar_one())
+            assert voice is not None
+            return voice
+
+    async def rename(self, ctx: SessionContext, voice_id: str, name: str) -> Voice | None:
+        name = clean_name(name)
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            try:
+                async with session.begin_nested():
+                    got = await session.execute(
+                        text(
+                            "UPDATE app.growbot_voices SET name = :n"
+                            " WHERE id = CAST(:id AS uuid) RETURNING id"
+                        ),
+                        {"n": name, "id": voice_id},
+                    )
+            except IntegrityError:
+                raise VoiceRefused(f"There's already a voice called {name}.") from None
+            if got.first() is None:
+                return None
+            return await self._one(session, voice_id)
+
+    async def delete(self, ctx: SessionContext, voice_id: str) -> bool:
+        if not _is_uuid(voice_id):
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("DELETE FROM app.growbot_voices WHERE id = CAST(:id AS uuid) RETURNING id"),
+                {"id": voice_id},
+            )
+            return got.first() is not None
+
+    async def add_sample(
+        self, ctx: SessionContext, voice_id: str, vector: Sequence[float], seconds: float
+    ) -> Voice | None:
+        vec = unit(vector)
+        if not (math.isfinite(seconds) and seconds > 0):
+            raise VoiceRefused("That clip has no length.")
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            # Locks the voice, so two lines saved at once can't both slip under the cap.
+            found = await session.execute(
+                text("SELECT id FROM app.growbot_voices WHERE id = CAST(:id AS uuid) FOR UPDATE"),
+                {"id": voice_id},
+            )
+            if found.first() is None:
+                return None
+            await session.execute(
+                text(
+                    "INSERT INTO app.growbot_voice_samples (voice_id, print, seconds)"
+                    " VALUES (CAST(:id AS uuid), CAST(:p AS real[]), :s)"
+                ),
+                {"id": voice_id, "p": vec, "s": seconds},
+            )
+            # The oldest print goes once a voice has its fill, so re-recording keeps it current.
+            await session.execute(
+                text(
+                    "DELETE FROM app.growbot_voice_samples WHERE voice_id = CAST(:id AS uuid)"
+                    " AND id NOT IN (SELECT id FROM app.growbot_voice_samples"
+                    " WHERE voice_id = CAST(:id AS uuid) ORDER BY id DESC LIMIT :keep)"
+                ),
+                {"id": voice_id, "keep": MAX_SAMPLES},
+            )
+            return await self._one(session, voice_id)
+
+    async def clear_samples(self, ctx: SessionContext, voice_id: str) -> Voice | None:
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("DELETE FROM app.growbot_voice_samples WHERE voice_id = CAST(:id AS uuid)"),
+                {"id": voice_id},
+            )
+            return await self._one(session, voice_id)
+
+    async def rank(self, ctx: SessionContext, vector: Sequence[float]) -> list[Match]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT v.id::text AS id, v.name, s.print FROM app.growbot_voices v"
+                    " JOIN app.growbot_voice_samples s ON s.voice_id = v.id"
+                )
+            )
+            known: dict[tuple[str, str], list[list[float]]] = {}
+            for r in got.mappings():
+                known.setdefault((r["id"], r["name"]), []).append([float(x) for x in r["print"]])
+        return scores(vector, known)
+
+    async def heard(self, ctx: SessionContext, voice_id: str) -> None:
+        if not _is_uuid(voice_id):
+            return
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.growbot_voices SET last_heard_at = now()"
+                    " WHERE id = CAST(:id AS uuid)"
+                ),
+                {"id": voice_id},
+            )

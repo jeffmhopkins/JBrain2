@@ -220,6 +220,45 @@ for name, sha in want.items():
         raise SystemExit(f"[ced] giving up on {name}")
 PY
 
+# CAM++, the box's voiceprints (3D-Speaker's iic/speech_campplus_sv_en_voxceleb_16k, Apache-2.0, as
+# the ONNX export at csukuangfj/speaker-embedding-models): 29.6 MB that turns a clip into 512
+# numbers, so the creature knows a family voice (docs/plans/VOICE_ID_PLAN.md), served by
+# tts_server.py's /voiceprint on the same onnxruntime. Pinned and checked like CED, and NON-FATAL
+# like it: on failure /opt/campp is removed, /voiceprint answers 503 and every voice is a stranger.
+# Keep the filename in step with voiceprint.py's CAMPP_MODEL (the test guards this).
+RUN python3 - <<'PY' \
+ || { echo >&2 "!!!!! [campp] ============================================================"; \
+      echo >&2 "!!!!! [campp] voiceprint model fetch FAILED — /opt/campp removed"; \
+      echo >&2 "!!!!! [campp] the creature hears words but knows no voice until the"; \
+      echo >&2 "!!!!! [campp] next successful build"; \
+      echo >&2 "!!!!! [campp] ============================================================"; \
+      rm -rf /opt/campp; }
+import hashlib
+import time
+import urllib.request
+from pathlib import Path
+
+rev = "7829dca2f727a909e19d85983779c16db91a8f98"
+src = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+sha = "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5"
+d = Path("/opt/campp")
+d.mkdir(parents=True, exist_ok=True)
+url = f"https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/{rev}/{src}"
+for attempt in range(4):
+    try:
+        print(f"[campp] fetching {src} (attempt {attempt + 1})", flush=True)
+        data = urllib.request.urlopen(url, timeout=120).read()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError(f"{src} does not match its pinned SHA-256")
+        (d / "campplus_en_voxceleb_16k.onnx").write_bytes(data)
+        break
+    except Exception as exc:  # noqa: BLE001
+        print(f"[campp] {src} failed: {exc}", flush=True)
+        time.sleep(2 * (attempt + 1))
+else:
+    raise SystemExit(f"[campp] giving up on {src}")
+PY
+
 # Parakeet TDT 0.6B v2 (nvidia/parakeet-tdt-0.6b-v2, CC-BY-4.0), the box's only STT engine,
 # English (docs/plans/PARAKEET_STT_PLAN.md), served by stt_parakeet.py through
 # tts_server.py's /v1/audio/transcriptions on the onnxruntime Kokoro already brings. The ONNX
@@ -274,5 +313,5 @@ for name, sha in want.items():
 PY
 
 # No app COPY: tts_server.py + entrypoint.sh are bind-mounted at /tts and launched via the
-# compose entrypoint. Only the baked Kokoro, CED and Parakeet weights and their runtimes live in
-# the image.
+# compose entrypoint. Only the baked Kokoro, CED, CAM++ and Parakeet weights and their runtimes
+# live in the image.

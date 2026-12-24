@@ -28,6 +28,7 @@ from jbrain.growbot.calls import CallLog
 from jbrain.growbot.journal import ROWS_MAX, DiaryBatch, Journal
 from jbrain.growbot.personas import PersonaRepo
 from jbrain.growbot.repo import GrowbotRepo
+from jbrain.growbot.voices import Voices
 
 log = structlog.get_logger()
 
@@ -126,6 +127,10 @@ async def _build(
     # Persona and robot names may be people's too (a creature named after a child).
     known = [p.name for p in personas] + [r.name for r in robots if r.name]
     known += brainlog.known_names(souls, metas)
+    # The family voices the creature knows by sound name people too (its sense lines say them).
+    voices = getattr(state, "growbot_voices", None)
+    if voices is not None:
+        known += [v.name for v in await cast(Voices, voices).list(ctx)]
     data, filename = await brainlog.build(
         ctx=ctx,
         calls=cast(CallLog, state.growbot_calls),

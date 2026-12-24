@@ -1,0 +1,238 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voices C · Dave asks</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="growbot.css"><link rel="stylesheet" href="voice.css">
+<style>
+.vc-prog { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.vc-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.vc-bar i { display: block; height: 100%; background: var(--green); transition: width 120ms linear; }
+.vc-qs { display: flex; gap: 4px; }
+.vc-qs i { width: 18px; height: 6px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border); }
+.vc-qs i.done { background: var(--green); border-color: transparent; }
+.vc-qs i.cur { background: var(--steel); border-color: transparent; }
+.vc-qs i.skip { background: var(--text-3); border-color: transparent; }
+.vc-talk { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; min-height: 250px; }
+.vc-b { max-width: 82%; padding: 9px 12px; border-radius: 14px; font-size: var(--fs-note); line-height: 1.4; }
+.vc-b .w { display: block; font-size: var(--fs-micro); color: var(--text-3); margin-bottom: 2px; }
+.vc-b.dave { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 4px; }
+.vc-b.them { align-self: flex-end; background: var(--steel-tint); border-bottom-right-radius: 4px; }
+.vc-b.them.live::after { content: "▍"; color: var(--steel); animation: vc-blink 1s steps(2) infinite; }
+.vc-b.them.skip { background: none; border: 1px dashed var(--border); color: var(--text-3); }
+@keyframes vc-blink { 50% { opacity: 0; } }
+.vc-ear { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-input); margin-bottom: 12px; }
+.vc-ear .vm-meter { flex: 1; height: 28px; }
+.vc-ear .ic { color: var(--text-2); }
+.vc-done { text-align: center; padding: 8px 0 4px; }
+.vc-done .gb-av { width: 64px; height: 64px; font-size: var(--fs-title); margin: 0 auto 10px; }
+.vc-test { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-input); padding: 12px; margin: 12px 0; }
+.vc-nudge { display: flex; align-items: center; gap: 12px; }
+.vc-nudge .gb-tx { gap: 2px; }
+</style>
+</head><body class="page">
+<p class="dir">Voices C · Dave asks</p>
+<p class="dirsub">Jeff doesn't hand over the phone — Dave does the asking. <i>Teach Dave a voice</i> takes a name (and an optional face), then Dave, out loud through the robot, chats with the person: five easy questions, each answer caught by his own mic. The PWA follows live — what Dave asked, what he heard as it comes in, a meter of his mic, and a bar of how much voice he has (15 s is enough). <i>Skip</i> moves on if a question doesn't land; <i>Stop</i> ends it. At the end Jeff can <i>Test</i> it: they say anything and Dave says who he thinks it is. Try: teach Tamsin, test, done; tap Quorra for <i>Learn more</i>, rename, delete.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · the Voices tab, with the last voice Dave didn't know.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same tab.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Live</b> · Dave is on question 3 with Tamsin.</p><div class="phone" data-theme="dark" data-mock data-open="live"></div></div>
+  <div><p class="cap"><b>Done</b> · Tamsin's voice learned and tested, in light.</p><div class="phone" data-theme="light" data-mock data-open="done"></div></div>
+</div>
+<script src="voice.js"></script>
+<script>
+const QS = [
+  ["Hi, I'm Dave. What's your name?", "I'm Tamsin."],
+  ['What did you have for breakfast today?', 'Toast with jam and a big glass of milk.'],
+  ['Can you count to ten for me, slowly?', 'One, two, three, four, five, six, seven, eight, nine, ten.'],
+  ["What's your favourite animal, and why?", 'A fox, because they are orange and really sneaky.'],
+  ["Last one. Say: 'Dave, come here.'", 'Dave, come here.'],
+];
+const ENOUGH = 15; // seconds of voice for a good voiceprint
+
+VoiceMock.boot({
+  init(c) {
+    const { st, acts, icon, esc } = c;
+    let L = null; // the learning session
+
+    acts.teach = () => setupSheet();
+    acts['teach-heard'] = () => setupSheet({ hint: st.heard[0] });
+    function setupSheet(o = {}) {
+      c.openSheet('Teach Dave a voice', `
+        ${o.hint ? `<p class="gb-msg info">Dave last heard an unknown voice ${o.hint.when.toLowerCase()} — he guessed ${o.hint.guess}. Teaching them now names it.</p>` : ''}
+        <label class="gb-field">Who's he learning?<input class="input" data-i="nm" placeholder="e.g. Tamsin" maxlength="40"></label>
+        ${c.faceChoices(null)}
+        <fieldset class="gb-choices" style="margin-top:16px"><legend>Who asks</legend>
+          <label class="gb-choice sel"><input type="radio" checked name="who"><span class="gb-tx"><span>Dave</span><em>on Pixel 6a · wearing Fish — he says the questions aloud</em></span></label>
+          <label class="gb-choice off"><input type="radio" disabled name="who"><span class="gb-tx"><span>Sprout</span><em>not open — open it on a phone first</em></span></label>
+        </fieldset>
+        <p class="gb-hint">Sit them near Dave, somewhere quiet. It takes about a minute; you can watch from here.</p>
+        ${c.keepNote()}
+        <div class="gb-acts two"><button class="gb-btn" data-a="close">Cancel</button><button class="gb-btn primary" data-a="start" disabled>Start</button></div>`);
+    }
+    acts.nm = (el) => {
+      const b = c.sheetBody().querySelector('[data-a="start"]');
+      b.disabled = !el.value.trim();
+      b.textContent = el.value.trim() ? `Ask ${el.value.trim()}` : 'Start';
+    };
+    acts.start = () => {
+      const name = c.sheetBody().querySelector('[data-i="nm"]').value.trim();
+      begin({ name, face: c.readFace(), p: null, qs: QS.map((q) => [q[0], q[1].replace('Tamsin', name)]) });
+    };
+    function begin(o) {
+      L = { ...o, i: 0, secs: o.p ? 0 : 0, log: [], phase: 'ask', heard: '', status: 'live', test: null };
+      c.openSheet(o.p ? `Dave is learning more of ${o.p.name}` : `Dave is learning ${o.name}`, '', () => step());
+    }
+    c.begin = begin;
+
+    // One question: Dave asks (1.4 s), then their answer comes in word by word with the meter.
+    // from: a word to pick the answer up at (the Live frame starts mid-answer).
+    function step(from = 0) {
+      c.clearTimers();
+      if (L.i >= L.qs.length) { L.status = 'done'; draw(); return; }
+      L.phase = 'ask'; L.heard = L.qs[L.i][1].split(' ').slice(0, from).join(' ');
+      if (!from) draw();
+      c.later(() => {
+        L.phase = 'hear'; draw();
+        const words = L.qs[L.i][1].split(' ');
+        let k = from;
+        c.every(() => {
+          if (k >= words.length) return;
+          k += 1;
+          L.heard = words.slice(0, k).join(' ');
+          L.secs += 0.45 + Math.random() * 0.15;
+          const b = c.sheetBody().querySelector('.vc-b.them.live');
+          if (b) b.textContent = L.heard;
+          prog();
+          if (k === words.length) c.later(() => { L.log.push([L.qs[L.i][0], L.heard]); L.i += 1; step(); }, 700);
+        }, 380);
+      }, from ? 0 : 1400);
+    }
+    c.step = step;
+    function prog() {
+      const b = c.sheetBody() && c.sheetBody().querySelector('[data-prog]');
+      if (!b) return;
+      const f = Math.min(1, L.secs / ENOUGH);
+      b.querySelector('i').style.width = `${Math.round(f * 100)}%`;
+      c.sheetBody().querySelector('[data-secs]').textContent = `${Math.min(L.secs, ENOUGH).toFixed(1)} of ${ENOUGH} s of voice`;
+    }
+    function draw() {
+      const who = L.p ? L.p.name : L.name;
+      if (L.status === 'done') return drawDone();
+      const cur = L.qs[L.i];
+      c.setSheet(`
+        <div class="vc-prog"><div class="vc-bar" data-prog><i style="width:${Math.round(Math.min(1, L.secs / ENOUGH) * 100)}%"></i></div>
+          <span class="vc-qs" aria-label="Question ${L.i + 1} of ${L.qs.length}">${L.qs.map((_, j) => `<i class="${j < L.i ? (L.log[j] && L.log[j][1] === null ? 'skip' : 'done') : j === L.i ? 'cur' : ''}"></i>`).join('')}</span></div>
+        <p class="gb-t2" style="margin:-4px 0 10px" data-secs>${Math.min(L.secs, ENOUGH).toFixed(1)} of ${ENOUGH} s of voice</p>
+        <div class="vc-talk">
+          ${L.log.slice(-2).map(([q, a]) => `<div class="vc-b dave"><span class="w">Dave</span>${esc(q)}</div>${a === null ? '<div class="vc-b them skip">skipped</div>' : `<div class="vc-b them"><span class="w">${esc(who)}, as Dave heard it</span>${esc(a)}</div>`}`).join('')}
+          <div class="vc-b dave"><span class="w">Dave${L.phase === 'ask' ? ' · saying it now' : ''}</span>${esc(cur[0])}</div>
+          ${L.phase === 'hear' ? `<div class="vc-b them live">${esc(L.heard)}</div>` : ''}
+        </div>
+        <div class="vc-ear">${icon('ear')}<span class="vm-meter" data-meter></span><span class="gb-t2">${L.phase === 'hear' ? 'hearing them' : 'Dave is talking'}</span></div>
+        <div class="gb-acts two"><button class="gb-btn" data-a="skip">Skip this question</button><button class="gb-btn danger" data-a="stop">Stop</button></div>
+        <p class="gb-hint dim" style="margin-top:10px">Only ${esc(who)}'s answers count. If someone else chimes in, Dave hears two voices and leaves that answer out.</p>`);
+      const m = c.sheetBody().querySelector('[data-meter]');
+      if (L.phase === 'hear') c.meter(m); else m.innerHTML = Array.from({ length: 28 }, () => '<i></i>').join('');
+    }
+    function drawDone() {
+      const who = L.p ? L.p.name : L.name;
+      const got = L.log.filter((x) => x[1] !== null).length;
+      const enough = L.secs >= ENOUGH * 0.6 || L.p;
+      c.setSheet(`
+        <div class="vc-done"><span class="gb-av vm-av-voice${enough ? '' : ' low'}">${esc(who[0])}</span>
+          <div class="gb-t1">${enough ? `Dave knows ${esc(who)}'s voice` : `Not quite enough of ${esc(who)}'s voice`}</div>
+          <p class="gb-hint" style="margin:6px 0 0">${c.plural(got, 'answer')} · ${L.secs.toFixed(1)} s of voice${enough ? '' : ` — ${ENOUGH} s makes a good voiceprint`}</p></div>
+        <div class="vc-b dave" style="margin-top:12px"><span class="w">Dave</span>${enough ? `Thanks, ${esc(who)}. I'll know you next time.` : `Can we do a couple more, ${esc(who)}?`}</div>
+        <div class="vc-test">
+          ${L.test ? `<p class="vm-quote">${esc(L.test)}</p><p class="gb-msg ok" style="margin:8px 0 0">Dave heard that as ${esc(who)} — sure.</p>`
+            : `<div class="vc-nudge"><span class="gb-tx"><span class="gb-t1" style="font-size:var(--fs-note)">Test it</span><span class="gb-t2">They say anything; Dave says who he thinks it is.</span></span><button class="gb-btn" data-a="test">Test</button></div>`}
+        </div>
+        ${enough ? '' : '<div class="gb-acts col"><button class="gb-btn primary block" data-a="again">Ask two more</button></div>'}
+        <div class="gb-acts two"><button class="gb-btn" data-a="discard">Discard</button><button class="gb-btn primary" data-a="done">Save ${esc(who)}</button></div>
+        <p class="gb-hint dim" style="margin-top:10px">Discard drops what Dave heard just now${L.p ? `; ${esc(who)}'s earlier samples stay` : ''}.</p>`);
+    }
+    acts.skip = () => { L.log.push([L.qs[L.i][0], null]); L.i += 1; step(); };
+    acts.stop = () => { c.clearTimers(); L.status = 'done'; drawDone(); };
+    acts.test = () => {
+      const b = c.sheetBody().querySelector('[data-a="test"]');
+      b.textContent = 'Listening…'; b.disabled = true;
+      c.later(() => { L.test = 'Can I have a snack now please?'; drawDone(); }, 1600);
+    };
+    acts.again = () => { L.qs = [...L.qs, ["What's the best game to play outside?", 'Tag, and hide and seek.'], ['Tell me about your favourite toy.', 'My stuffed rabbit, his name is Button.']]; L.status = 'live'; step(); };
+    acts.discard = (el) => c.arm(el, 'Tap again', () => { c.closeSheet(); c.toast('Discarded — nothing was kept.'); });
+    acts.done = () => {
+      const got = L.log.filter((x) => x[1] !== null).length;
+      let p = L.p;
+      if (!p) { p = { id: c.newId(), name: L.name, samples: 0, last: 'Just now', since: 'Dec 24', week: 0, face: L.face }; st.people.push(p); }
+      p.samples += got; p.last = 'Just now';
+      if (!L.p) st.heard = st.heard.filter((h) => h.voice !== 'v1');
+      c.closeSheet(); c.render();
+      c.toast(`Saved. Dave knows ${esc(p.name)} — ${c.plural(p.samples, 'sample')}.`);
+    };
+
+    acts.person = (el) => personSheet(c.person(el.dataset.v));
+    function personSheet(p) {
+      const f = p.face && c.faceOf(p.face);
+      c.openSheet(p.name, `
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">${c.pips(p.samples)}<span class="gb-t2">${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)}</span></div>
+        <dl class="gb-facts"><dt>Known since</dt><dd>${p.since}</dd><dt>Last heard</dt><dd>${p.last}</dd><dt>Face</dt><dd>${f ? `${esc(f.label)}, in ${esc(f.persona)}'s memories` : 'none linked'}</dd></dl>
+        <div class="gb-acts col"><button class="gb-btn primary block" data-a="more" data-v="${p.id}">Ask Dave to learn more</button></div>
+        <p class="gb-hint dim" style="margin-top:6px">Three questions, about 30 seconds. Good after a cold, or as a child's voice changes.</p>
+        <div class="gb-acts two"><button class="gb-btn" data-a="rename" data-v="${p.id}">Rename</button><button class="gb-btn" data-a="link" data-v="${p.id}">${f ? 'Change face' : 'Link a face'}</button></div>
+        <div class="gb-acts col"><button class="gb-btn danger block" data-a="del" data-v="${p.id}">Delete ${esc(p.name)}'s voice</button></div>`);
+    }
+    c.personSheet = personSheet;
+    acts.more = (el) => { const p = c.person(el.dataset.v); begin({ p, qs: QS.slice(1, 4) }); };
+    acts.rename = (el) => { const p = c.person(el.dataset.v); c.renameSheet(p, () => personSheet(p)); };
+    acts.link = (el) => {
+      const p = c.person(el.dataset.v);
+      c.openSheet(`${p.name}'s face`, `${c.faceChoices(p.face)}<div class="gb-acts two" style="margin-top:16px"><button class="gb-btn" data-a="person" data-v="${p.id}">Cancel</button><button class="gb-btn primary" data-a="link-save" data-v="${p.id}">Save</button></div>`);
+    };
+    acts['link-save'] = (el) => { const p = c.person(el.dataset.v); p.face = c.readFace(); c.render(); personSheet(p); c.toast('Saved.'); };
+    acts.del = (el) => {
+      const p = c.person(el.dataset.v);
+      c.arm(el, `Tap again — forget ${p.name}'s voice`, () => {
+        const at = st.people.indexOf(p);
+        st.people.splice(at, 1);
+        c.closeSheet(); c.render();
+        c.toast(`Dave forgot ${esc(p.name)}'s voice.`, () => { st.people.splice(at, 0, p); c.render(); });
+      });
+    };
+    c.L = () => L;
+    c.draw = draw;
+  },
+
+  body(c) {
+    const { st, esc } = c;
+    const h = st.heard.find((x) => x.voice === 'v1');
+    return `
+      <p class="gb-hint">Dave says hello by name to the voices here. Anyone else he guesses at — a man, a woman or a child.</p>
+      <div class="gb-list">${st.people.map((p) => `
+        <button class="gb-li" data-a="person" data-v="${p.id}">
+          <span class="gb-av vm-av-voice${p.samples < 5 ? ' low' : ''}">${esc(p.name[0])}</span>
+          <span class="gb-tx"><span class="gb-t1">${esc(p.name)}</span>
+            <span class="vm-sub">${c.pips(p.samples)}${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)}</span>
+            <span class="vm-sub">Last heard ${p.last[0].toLowerCase() + p.last.slice(1)}</span>${p.face ? `<span class="vm-sub">${c.faceLine(p)}</span>` : ''}</span>
+          <span class="gb-chev" aria-hidden="true">›</span></button>`).join('')}</div>
+      ${h ? `<section class="gb-card"><div class="gb-sec-h" style="margin:0 0 8px">A voice Dave doesn't know</div>
+        <p class="vm-quote">${esc(h.text)}</p><p class="gb-t2" style="margin:4px 0 0">${h.when} · sounded like ${h.guess} · 3 times today</p>
+        <div class="gb-acts"><button class="gb-btn" data-a="teach-heard" style="width:100%">Teach Dave who this is</button></div></section>` : ''}
+      ${c.keepNote()}`;
+  },
+  foot: () => '<div class="gb-foot"><button class="gb-btn primary" data-a="teach">Teach Dave a voice</button></div>',
+
+  open(c, what) {
+    if (what === 'live' || what === 'done') {
+      c.begin({ name: 'Tamsin', face: 'tamsin', p: null, qs: QS });
+      const L = c.L();
+      c.clearTimers();
+      if (what === 'live') {
+        L.log = [[QS[0][0], QS[0][1]], [QS[1][0], QS[1][1]]]; L.i = 2; L.secs = 6.4;
+        c.step(5);
+      } else {
+        L.log = QS.map((q) => [q[0], q[1]]); L.i = 5; L.secs = 16.2; L.status = 'done'; L.test = 'Can I have a snack now please?';
+        c.draw();
+      }
+    }
+    if (what === 'person') c.personSheet(c.person('quorra'));
+  },
+});
+</script>
+</body></html>

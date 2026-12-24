@@ -538,6 +538,24 @@ def test_the_owner_route_hides_the_names_the_box_knows_with_no_list(tmp_path: Pa
     assert json.loads(calls)["reply"] == "Hi [name] and [name], I am [name] on [name]"
 
 
+def test_a_family_voice_the_creature_knows_is_hidden_too(tmp_path: Path) -> None:
+    """VOICE_ID_PLAN.md: the turn's sense lines name the voice that spoke, so a voice's name
+    is one of the names the box knows."""
+
+    class _Voices:
+        async def list(self, ctx: object) -> list[SimpleNamespace]:
+            return [SimpleNamespace(name="Wren")]
+
+    call = _call(1, at=_just_now(), reply="the voice was Wren's, one you know")
+    app, _ = _app(tmp_path, _Journal(), [call])
+    app.state.growbot_voices = _Voices()
+    app.dependency_overrides[owner_only] = lambda: OWNER
+    got = TestClient(app).post("/api/growbot/brain-log", json={"hours": 1, "redact": False})
+    with zipfile.ZipFile(io.BytesIO(got.content)) as zf:
+        calls = zf.read(next(n for n in zf.namelist() if n.endswith("calls.jsonl")))
+    assert json.loads(calls)["reply"] == "the voice was [name]'s, one you know"
+
+
 def test_a_name_never_rewrites_the_exports_own_labels() -> None:
     scrub = Scrub(redact=False, names=["Robot", "robot", "Persona"])
     scrub.robot("gb-x")

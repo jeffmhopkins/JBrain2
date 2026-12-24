@@ -3025,6 +3025,35 @@ class GrowBot:
         # silence rather than a guess.
         return _answer(sound_name(tags) if tags else "", stream)
 
+    def voice(self, clip: bytes) -> Known:
+        """Whose voice a WAV clip is: the speech service makes its print, the api names the
+        family voice it matches. Unchecked when either can't answer."""
+        up = http_call(
+            self.config.tts_url + "/voiceprint",
+            clip,
+            {"Content-Type": "audio/wav"},
+            "POST",
+            VOICE_TIMEOUT_S,
+        )
+        vp = _voiceprint(up.body) if up.status == 200 else None
+        if vp is None:
+            # 422: too little voice to know it by, which is not knowing it.
+            return Known(checked=up.status == 422)
+        got = http_call(
+            self.config.api_url + "/internal/growbot/voices/match",
+            json.dumps({"voiceprint": vp}).encode(),
+            {"Content-Type": "application/json", **self._auth()},
+            "POST",
+            VOICE_TIMEOUT_S,
+        )
+        if got.status != 200:
+            return Known(checked=False)
+        try:
+            name = json.loads(got.body).get("name")
+        except (ValueError, AttributeError):
+            return Known(checked=False)
+        return Known(checked=True, name=name if isinstance(name, str) and name else None)
+
     def tag(self, clip: bytes) -> list[tuple[str, float]] | None:
         """The speech service's sound tags for a WAV clip, best first, or None."""
         up = http_call(
@@ -3065,6 +3094,13 @@ class GrowBot:
             if audio.data[:4] == b"RIFF"
             else None
         )
+        # Who is talking (docs/plans/VOICE_ID_PLAN.md): the voiceprint and its match take tens
+        # of ms beside Parakeet's hundreds, so this too costs the turn nothing new.
+        knowing = (
+            asyncio.ensure_future(self._call(self.voice, audio.data, pool=self._streams))
+            if audio.data[:4] == b"RIFF"
+            else None
+        )
         up = await self._call(
             http_call,
             self.config.tts_url + "/v1/audio/transcriptions",
@@ -3074,11 +3110,14 @@ class GrowBot:
             STT_TIMEOUT_S,
             pool=self._streams,
         )
-        if tagging is not None and up.status != 200:
+        if up.status != 200:
             # No words to ride, so a slow tagger must not hold the failure back.
-            tagging.cancel()
-            tagging = None
+            for side in (tagging, knowing):
+                if side is not None:
+                    side.cancel()
+            tagging = knowing = None
         tags = await tagging if tagging is not None else None
+        known = await knowing if knowing is not None else None
         took = round((time.monotonic() - started) * 1000)
         clip = wav_seconds(audio.data)
         row: dict[str, Any] = {
@@ -3099,6 +3138,11 @@ class GrowBot:
         if sounds:
             heard["gb_sounds"] = sounds
             row["detail"]["sounds"] = sounds
+        said = str(heard.get("text", "")).strip()
+        who = voice_words(known, tags or []) if said else ""
+        if who:
+            heard["gb_voice"] = who
+            row["detail"]["voice"] = who
         self.log_call({**row, "ok": True, "text": str(heard.get("text", ""))[:8000]})
         return json_response(200, heard)
 
@@ -3881,6 +3925,58 @@ def sound_name(tags: list[tuple[str, float]]) -> str:
     if clear and clear[0][0] in TAG_SPEECH and clear[0][1] >= TAG_SPEECH_AT:
         return "SPEECH: someone is talking"
     return _sound_words(clear, TAG_SPEECH, TAG_NAME_AT)
+
+
+VOICE_TIMEOUT_S = 5.0
+VOICE_DIM = 512
+# CED-tiny's three speaker labels, and who each says is talking. On LibriSpeech dev-clean (26
+# adult readers, 4 s clips) the likelier of man and woman was right 94% of the time when either
+# scored at all; its "Child speech" was never heard against a real child here.
+TAG_SPEAKERS = (("Male speech", "a man"), ("Female speech", "a woman"), ("Child speech", "a child"))
+
+
+@dataclass(frozen=True)
+class Known:
+    """A clip's voice: `checked` once the api answered, `name` when it is a family voice."""
+
+    checked: bool
+    name: str | None = None
+
+
+def _voiceprint(raw: bytes) -> list[float] | None:
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    vp = body.get("voiceprint") if isinstance(body, dict) else None
+    if not isinstance(vp, list) or len(vp) != VOICE_DIM:
+        return None
+    if not all(
+        isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+        for x in vp
+    ):
+        return None
+    return [float(x) for x in vp]
+
+
+def speaker_guess(tags: list[tuple[str, float]]) -> str:
+    """Who the tagger says is talking: the likeliest of its three speaker labels, or nothing.
+    The scores are low even when right, so only which is likeliest counts."""
+    scores = dict(tags)
+    best = max(TAG_SPEAKERS, key=lambda pair: scores.get(pair[0], 0.0))
+    return best[1] if scores.get(best[0], 0.0) > 0.0 else ""
+
+
+def voice_words(known: Known | None, tags: list[tuple[str, float]]) -> str:
+    """The line the creature reads about who spoke: a family voice by name, else a voice it
+    doesn't know with the tagger's guess, else only the guess when no one could check."""
+    if known is not None and known.name:
+        return f"{known.name}'s voice, one you know"
+    guess = speaker_guess(tags)
+    if known is not None and known.checked:
+        stranger = "a voice you don't know yet"
+        return f"{stranger}, maybe {guess}'s" if guess else stranger
+    return f"maybe {guess}'s voice" if guess else ""
 
 
 def also_heard(tags: list[tuple[str, float]]) -> str:

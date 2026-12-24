@@ -97,6 +97,16 @@ One always-on container serving the box's **speech I/O**:
   SHA-256; without them `/tag` answers 503 and `/tts/health` reports `tagger_available: false`.
   Its only caller is the GrowBot sidecar (`growbot/server/serve.py`), which turns the tags into
   words (`growbot/README.md`).
+- **Voiceprints (`POST :8801/voiceprint`).** **CAM++** (`voiceprint.py`; 3D-Speaker's
+  `iic/speech_campplus_sv_en_voxceleb_16k`, Apache-2.0, 29.6 MB of ONNX on the same onnxruntime)
+  turns a 16-bit WAV clip into `{"voiceprint": [512 floats, unit length], "seconds": s}`, so the
+  GrowBot knows a family voice (`docs/plans/VOICE_ID_PLAN.md`). Its 80-bin Kaldi filterbank
+  features are computed in numpy, matching torchaudio's `kaldi.fbank` (the test pins them cell by
+  cell). Two CPU threads; about 45 ms for 4 s of speech, and at most 20 s of a clip is read. Under
+  a second of audio, or not a WAV, answers 422; no model, 503 (`/tts/health`
+  `voiceprint_available`). Baked at `/opt/campp` from one pinned revision, checked by SHA-256;
+  callers are the GrowBot sidecar (each speech clip, beside Parakeet) and the api (a line read
+  into the Voices tab). Nothing is kept here.
 - **STT, Parakeet (`POST :8801/v1/audio/transcriptions`)** — `stt_parakeet.py`, NVIDIA's
   **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **only** speech-to-text
   (`docs/plans/PARAKEET_STT_PLAN.md`; whisper.cpp was retired). The int8 ONNX export (~650 MB) is
@@ -119,7 +129,7 @@ One always-on container serving the box's **speech I/O**:
 
 ## Why colocated + default-on
 
-Read-aloud, transcription and the sound tagger are all small CPU models with no provisioning
+Read-aloud, transcription, the sound tagger and the voiceprints are all small CPU models with no provisioning
 step, so one default-on container serves them, and the owner never has to enable anything.
 Nothing in it touches the GPU, so it has no `/dev/dri` and no GPU group.
 

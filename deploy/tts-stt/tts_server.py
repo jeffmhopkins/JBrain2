@@ -4,8 +4,8 @@
 The box's read-aloud voice: renders answer text to WAV with Kokoro-82M and returns the
 audio. The ~310 MB Kokoro model loads once (lazily, on the first render) and is held
 resident so each clip renders fast instead of cold-loading the model every time. The same
-server on :8801 also answers the box's speech-to-text (Parakeet, `stt_parakeet.py`) and its
-sound tagger (CED-tiny).
+server on :8801 also answers the box's speech-to-text (Parakeet, `stt_parakeet.py`), its
+sound tagger (CED-tiny) and its voiceprints (CAM++, `voiceprint.py`).
 
 Reached over the internal docker network only (no LAN port): the authenticated api
 proxies it for the PWA read-aloud + Settings sample (`/api/brain/tts`,
@@ -49,6 +49,11 @@ from typing import Any
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stt_parakeet  # noqa: E402
+
+try:
+    import voiceprint  # noqa: E402
+except ImportError:  # no numpy (the system-python fallback): the box knows no voices
+    voiceprint = None
 
 # A short lead of silence so a cold audio-sink resume clips the silence, not the first
 # word (the page's WebAudio keep-alive is the real fix; this is a backstop). Requested
@@ -636,6 +641,7 @@ def tts_health() -> dict[str, Any]:
             "extra_threads": KOKORO_THREADS,
         },
         "tagger_available": _tagger_available(),
+        "voiceprint_available": voiceprint is not None and voiceprint.available(),
         **stt_parakeet.health(),
     }
 
@@ -1154,6 +1160,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/tag":
             self._tag()
             return
+        if self.path.split("?", 1)[0] == "/voiceprint":
+            self._voiceprint()
+            return
         if self.path.split("?", 1)[0] == "/v1/audio/transcriptions":
             self._transcribe()
             return
@@ -1193,6 +1202,37 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, b"tagger unavailable", "text/plain")
             return
         self._send(200, json.dumps({"tags": tags}).encode(), "application/json")
+
+    def _voiceprint(self) -> None:
+        """A WAV clip's voiceprint: `{"voiceprint": [512 floats], "seconds": s}`. 422 for a clip
+        too short to know a voice by (or not a 16-bit WAV), 503 when the model is not baked."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n <= 0 or n > TAG_MAX_BYTES:
+            self.close_connection = True
+            self._send(413 if n > TAG_MAX_BYTES else 400, b"bad clip", "text/plain")
+            return
+        raw = self.rfile.read(n)
+        if voiceprint is None or not voiceprint.available():
+            self._send(503, b"voiceprints unavailable", "text/plain")
+            return
+        samples = _wav_samples(raw)
+        try:
+            vp = voiceprint.voiceprint(samples, debug=_tts_debug[0]) if samples else None
+        except Exception as exc:  # noqa: BLE001 — a failed print is a 503, never a dead server
+            print(f"[voice] voiceprint failed: {exc}", file=sys.stderr)
+            self._send(503, b"voiceprint failed", "text/plain")
+            return
+        if vp is None:
+            # A baked model that would not load reads as unavailable, not as a short clip.
+            code = 422 if voiceprint.ready() else 503
+            self._send(code, b"no voiceprint", "text/plain")
+            return
+        seconds = round(len(samples or []) / CED_RATE, 2)
+        body = json.dumps({"voiceprint": vp, "seconds": seconds}).encode()
+        self._send(200, body, "application/json")
 
     def _transcribe(self) -> None:
         """OpenAI's audio transcription route, answered by Parakeet in the verbose_json shape.
