@@ -27,6 +27,7 @@ object AutoPair {
     }
 
     private val state = MutableStateFlow<State>(State.Idle)
+    @Volatile private var askedAt = 0L
     val shown: StateFlow<State> = state
 
     /** Asks every phone connected to this watch; only the owner's has this app to answer. */
@@ -34,6 +35,7 @@ object AutoPair {
         val app = context.applicationContext
         if (state.value in setOf(State.Asking, State.Joining, State.Waiting)) return
         state.value = State.Asking
+        askedAt = System.currentTimeMillis()
         thread(name = "auto-pair") {
             val phones = runCatching {
                 Tasks.await(Wearable.getNodeClient(app).connectedNodes, SEND_S, TimeUnit.SECONDS)
@@ -58,12 +60,18 @@ object AutoPair {
         when (event.path) {
             PairTalk.CODE -> join(context.applicationContext, phone, event.data)
             PairTalk.DONE -> if (state.value == State.Waiting) state.value = State.Done
-            PairTalk.CANT -> state.value = State.Failed(PairTalk.reason(event.data))
+            // Never over a join under way: a late refusal of an earlier ask is not this one's.
+            PairTalk.CANT -> if (state.value == State.Asking || state.value == State.Waiting) {
+                state.value = State.Failed(PairTalk.reason(event.data))
+            }
         }
     }
 
     private fun join(app: Context, phone: String, data: ByteArray) {
-        if (state.value != State.Asking) return
+        // A code that comes after the watch stopped waiting is still taken while the ask is fresh:
+        // the box holds it live, and a new ask would only be refused until it lapses.
+        val late = state.value is State.Failed && System.currentTimeMillis() - askedAt < Handover.LIFETIME_MS
+        if (state.value != State.Asking && !late) return
         val (qr, address) = PairTalk.readCode(data) ?: return
         state.value = State.Joining
         thread(name = "auto-join") {
@@ -73,9 +81,12 @@ object AutoPair {
             val words = try {
                 Joining.join(box)
             } catch (e: Enrollment.Refused) {
+                // Spent either way: a code left behind would open the hand-over's Join screen.
+                Handover.spend(app.filesDir)
                 state.value = State.Failed(Joining.problem(e.problem, e.cause))
                 return@thread
             } catch (e: Exception) {
+                Handover.spend(app.filesDir)
                 state.value = State.Failed("Something went wrong making this watch's key. Try again.")
                 return@thread
             }
@@ -91,7 +102,8 @@ object AutoPair {
     }
 
     private const val SEND_S = 15L
-    private const val ANSWER_MS = 20_000L
+    /** The phone may be reaching the box over the tunnel to get the code. */
+    private const val ANSWER_MS = 45_000L
 }
 
 /** Google Play services' delivery of the phone app's answers. It binds this only for messages from

@@ -9,6 +9,7 @@ import com.jbrain.app.Trail
 import com.jbrain.boxlink.PairTalk
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The phone's half of pairing a watch with no walk ([PairTalk]): a watch of this app with no pairing
  * asks, the phone gets a code from the box and sends it, and once the watch has joined it lets the new
@@ -22,7 +23,10 @@ class WatchPairListener : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
             PairTalk.ASK -> give(event.sourceNodeId)
-            PairTalk.JOINED -> PairTalk.readWords(event.data)?.let { letIn(event.sourceNodeId, it) }
+            // Its own thread: waiting for the box to list the watch would hold Play services' delivery.
+            PairTalk.JOINED -> PairTalk.readWords(event.data)?.let { words ->
+                thread(name = "watch-let-in") { letIn(event.sourceNodeId, words) }
+            }
         }
     }
 

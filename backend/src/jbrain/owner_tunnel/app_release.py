@@ -8,7 +8,9 @@ key to keep and one identity that can update either; each is fetched, kept and o
 watch build that fails to sign never holds back the phone's. Sharing a signer makes the two apps
 one trust domain to Android: a signature-level permission, a `sharedUserId` or a `knownSigners`
 entry added to either manifest would let one reach into the other, so none may be added between
-them without that being the point of the change."""
+them without that being the point of the change. Since 2026-12-24 they also share one package name
+(`com.jbrain.app`), which the watch's Bluetooth link to the phone app needs: so either signed build
+would install over the other on one device, and only these two routes keep each to its own."""
 
 import hashlib
 import json
