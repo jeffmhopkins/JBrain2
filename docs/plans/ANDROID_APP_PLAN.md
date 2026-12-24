@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T✅ N✅ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-24 · **Waves:** H◻️ T✅ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -136,6 +136,21 @@ any owner session can fetch it.
    **A new web app needs none of this** (owner, 2026-12-22: no reinstall for every PWA update). The app shows the box's
    own web app, which looks for a new version whenever it comes back on screen and hourly, and reloads itself
    (`frontend/src/swUpdate.ts`), as the PWA does. The Android app is published only when its own code changes.
+   **Updates install themselves** (owner, 2026-12-24: "I really don't want to be sitting here updating the
+   Android app every single time"). An app updating itself may skip Android's question
+   (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`, `setRequireUserAction(USER_ACTION_NOT_REQUIRED)`, API 31+), so after
+   an Ops → Update the phone app asks the box (`AutoUpdate.kt`) at the notification stream's first answer, the box
+   being back with its new build signed, and 30 s after it leaves the screen, and installs a newer build with
+   nobody there. Never while it is on screen: the install ends the process, and `BootReceiver` starts listening
+   and location again on `MY_PACKAGE_REPLACED`. The watch does the same on its charger, every six hours and never
+   mid-talk (`UpdateJob.kt`). Where Android still asks, the build is let go and that version is left to the tap on
+   Update, which no longer needs a second say either. Settings → Devices's **Apps update by themselves** switch
+   (`PUT /api/owner-devices/app/held`, setting `app_updates_held`) holds both apps on the build they have, for a
+   bad build until its fix lands; `GET /app` and `/app/watch` carry it as `held`. A held build is still served to a
+   tap. The build that brings this in is the last one installed by hand. Next, so that fewer builds are needed at
+   all: the box sends the values that keep being tuned (location cadence, notification wording, the watch's
+   timings), and the native app shrinks to a versioned bridge of phone abilities that the web app drives, with
+   Add a watch's screens moving to the web app. Not started; the owner decides.
 9. **No lock on the key yet.** The tunnel plan wanted a fingerprint or screen lock before the key can be used. The app
    does not ask: whoever holds the unlocked phone has the box until it is removed in Settings. A key that needs the
    owner's finger can't keep wave N's background connection alive, so an app lock over the screen is the likelier

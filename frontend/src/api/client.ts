@@ -2694,6 +2694,8 @@ export interface DebugTokenMint {
 export interface OwnerApp {
   version: number;
   size: number;
+  /** The owner's hold: the phone and watch apps leave this build for a tap on Update. */
+  held?: boolean;
 }
 
 export interface OwnerDevice {
@@ -9220,6 +9222,12 @@ export const api = {
   async ownerApp(): Promise<OwnerApp | null> {
     const response = await request("/api/owner-devices/app");
     return (await response.json()) as OwnerApp | null;
+  },
+
+  /** Stop, or let again, the phone and watch apps installing new builds by themselves. */
+  async setAppUpdatesHeld(held: boolean): Promise<boolean> {
+    const response = await request("/api/owner-devices/app/held", jsonInit("PUT", { held }));
+    return ((await response.json()) as { held: boolean }).held;
   },
 
   async confirmOwnerDevice(id: string): Promise<void> {

@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Its own updates, from the box (Updater.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- And without the owner tapping through Android's installer for each one (AutoUpdate.kt). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- The box's notifications, held open while the app is closed (notify/NotifyService.kt). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -71,6 +73,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Holds the one connection to the owner's self-hosted server that carries its notifications; it has no push service." />
         </service>
+
+        <!-- Android's answer to an update installed with nobody there; only the installer's
+             PendingIntent reaches it. -->
+        <receiver
+            android:name=".AutoUpdate$Answer"
+            android:exported="false" />
 
         <receiver
             android:name=".notify.BootReceiver"

@@ -59,7 +59,7 @@ function tv(id: string, name: string, castable = true): CastTv {
 const SHOW = "Show the code for 5 minutes";
 
 interface Opts {
-  app?: { version: number; size: number };
+  app?: { version: number; size: number; held?: boolean };
   devices?: OwnerDevice[];
   armStatus?: number;
   stopStatus?: number;
@@ -85,6 +85,7 @@ function fakeBox(opts: Opts = {}) {
       return json(state.devices);
     }
     if (path === "/api/owner-devices/app") return json(opts.app ?? null);
+    if (path === "/api/owner-devices/app/held") return json({ held: body.held });
     if (path === "/api/cast/tvs") return json({ tvs: opts.tvs ?? [] });
     if (path === "/api/owner-devices/enroll/show" && method === "GET") {
       const up = opts.upOn !== undefined;
@@ -483,6 +484,22 @@ describe("the Android app", () => {
     // Above the code: the app has to be there before it can scan.
     const show = screen.getByRole("button", { name: "Show the code for 5 minutes" });
     expect(link.compareDocumentPosition(show)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("holds the apps' own updates, and lets them go again", async () => {
+    const { calls } = fakeBox({ app: { version: 7, size: 1, held: false } });
+    render(<DevicesSettings />);
+    const on = await screen.findByRole("switch", { name: "Apps update by themselves" });
+    expect(on).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(on);
+    await waitFor(() => expect(on).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(on);
+    await waitFor(() => expect(on).toHaveAttribute("aria-checked", "true"));
+    const held = calls.filter((c) => c.path === "/api/owner-devices/app/held");
+    expect(held.map((c) => [c.method, c.body])).toEqual([
+      ["PUT", { held: true }],
+      ["PUT", { held: false }],
+    ]);
   });
 
   it("offers itself an update only when the box has a newer one", async () => {

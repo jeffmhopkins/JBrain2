@@ -40,6 +40,11 @@ _log = logging.getLogger(__name__)
 # Changed only from home.
 OWNER_ENROLL_SUBNET_KEY = "owner_enroll_subnet"
 
+# Settings → Devices's switch that stops the phone and watch apps installing a new build by
+# themselves (docs/plans/ANDROID_APP_PLAN.md, design change 8): for a build that is bad until a fix
+# lands. A tap on Update still installs. Absent = off, the apps update themselves.
+APP_UPDATES_HELD_KEY = "app_updates_held"
+
 ImageAnalysisMode = Literal["full", "ocr"]
 IMAGE_ANALYSIS_MODES: tuple[ImageAnalysisMode, ...] = ("full", "ocr")
 IMAGE_ANALYSIS_DEFAULT: ImageAnalysisMode = "full"

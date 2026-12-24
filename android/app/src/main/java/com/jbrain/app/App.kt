@@ -94,6 +94,7 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 OnScreen.resumed()
+                AutoUpdate.stay()
                 LocationService.start(this@App, fromForeground = true)
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
                 // the system ended it): opening the app is the one moment it may surely start.
@@ -106,7 +107,10 @@ class App : Application() {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = OnScreen.paused()
-            override fun onActivityStopped(activity: Activity) = Unit
+            // Gone from the screen, not just behind another of its own: the moment an update may land.
+            override fun onActivityStopped(activity: Activity) {
+                if (!OnScreen.showing) AutoUpdate.soon(this@App)
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })

@@ -28,7 +28,7 @@ from jbrain.owner_tunnel import app_release, enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard, kick_device
 from jbrain.storage import FsOwnerKeyFiles
-from tests.unit.fakes import FakeAuthRepo
+from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
@@ -134,6 +134,7 @@ def client(repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo) -> Iterator[TestClie
     with client_ip.pinned(proxy=(PROXY,)), TestClient(app, client=(PROXY, 50000)) as c:
         app.state.auth_repo = repo
         app.state.owner_device_repo = phones
+        app.state.settings_store = FakeSettingsStore()
         yield c
 
 
@@ -757,11 +758,42 @@ def test_the_app_is_offered_to_the_owner_alone(
     release = app_release.AppRelease(7, hashlib.sha256(b"apk").hexdigest(), 3, signer, "u")
     files.write("app.apk", b"apk")
     files.write("app.json", json.dumps(dataclasses.asdict(release)).encode())
-    assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3}
+    assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3, "held": False}
     got = client.get("/api/owner-devices/app/jbrain.apk")
     assert got.content == b"apk"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"
     assert 'filename="jbrain.apk"' in got.headers["content-disposition"]
+
+
+def test_the_owner_holds_the_apps_own_updates(
+    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo, tmp_path: Any
+) -> None:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    phones.add(PHONE)
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    keys.ensure(files)
+    signer = keys.cert_sha256(keys.app_signer(files)[1])
+    for kept, body in (("app", b"apk"), ("watch", b"wear")):
+        release = app_release.AppRelease(7, hashlib.sha256(body).hexdigest(), 3, signer, "u")
+        files.write(f"{kept}.apk", body)
+        files.write(f"{kept}.json", json.dumps(dataclasses.asdict(release)).encode())
+
+    # Only the owner may hold them.
+    assert client.put("/api/owner-devices/app/held", json={"held": True}).status_code == 401
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    assert client.put("/api/owner-devices/app/held", json={"held": True}).json() == {"held": True}
+    assert client.get("/api/owner-devices/app").json()["held"] is True
+    client.cookies.clear()
+    got = client.get("/api/owner-devices/app/watch", headers=_site(PHONE))
+    assert got.json()["held"] is True
+    # Held is not withheld: a tap still gets the build.
+    got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
+    assert got.content == b"wear"
+
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    assert client.put("/api/owner-devices/app/held", json={"held": False}).json() == {"held": False}
+    assert client.get("/api/owner-devices/app").json()["held"] is False
 
 
 def test_the_watch_app_goes_to_enrolled_devices_alone(
@@ -792,7 +824,7 @@ def test_the_watch_app_goes_to_enrolled_devices_alone(
     files.write("watch.apk", b"wear")
     files.write("watch.json", json.dumps(dataclasses.asdict(release)).encode())
     got = client.get("/api/owner-devices/app/watch", headers=_site(PHONE))
-    assert got.json() == {"version": 9, "size": 4}
+    assert got.json() == {"version": 9, "size": 4, "held": False}
     got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
     assert got.content == b"wear"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"

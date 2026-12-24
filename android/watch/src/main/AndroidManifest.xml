@@ -20,6 +20,10 @@
     <!-- Its own updates from the box (WatchUpdater.kt). Wear OS hides the switch for it, so Add a
          watch on the phone grants it over wireless debugging (appops). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- And without anyone tapping through Android's installer (WatchUpdater.kt, UpdateJob.kt). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- The charger's update check stays booked across a restart (UpdateJob.kt). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- No backup: a pairing is useless without the key, which never leaves this watch. -->
     <application
@@ -66,6 +70,11 @@
         <receiver
             android:name=".WatchUpdater$Answer"
             android:exported="false" />
+
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".TalkComplication"

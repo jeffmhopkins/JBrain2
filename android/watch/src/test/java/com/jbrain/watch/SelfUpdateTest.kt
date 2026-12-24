@@ -70,4 +70,19 @@ class SelfUpdateTest {
         assertTrue(head.contains("\r\nHost: owner.jbrain.home.arpa\r\n"))
         assertTrue(head.endsWith("\r\n\r\n"))
     }
+
+    @Test
+    fun `the charger installs a newer build by itself, but not one held or mid-talk`() {
+        val build = Offered(42, 9)
+        assertTrue(SelfUpdate.quietly(Shown.Ready(build), talking = false))
+        assertFalse(SelfUpdate.quietly(Shown.Ready(build.copy(held = true)), talking = false))
+        assertFalse(SelfUpdate.quietly(Shown.Ready(build), talking = true))
+        assertFalse(SelfUpdate.quietly(Shown.FromPhone(42), talking = false))
+        assertFalse(SelfUpdate.quietly(Shown.None, talking = false))
+    }
+
+    @Test
+    fun `reads the box's hold`() {
+        assertEquals(Offered(42, 9, held = true), SelfUpdate.offered(200, """{"version": 42, "size": 9, "held": true}"""))
+    }
 }
