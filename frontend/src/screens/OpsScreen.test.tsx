@@ -1057,9 +1057,12 @@ describe("OpsScreen", () => {
         : null,
     );
     const { unmount } = render(<OpsScreen />);
-    expect(await screen.findByText("Update failed")).toBeInTheDocument();
-    await openUpdates();
+    // A failure opens the card: its log says why.
     expect(await screen.findByText("Update failed — see log.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Updates/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     unmount();

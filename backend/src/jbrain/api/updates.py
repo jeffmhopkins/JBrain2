@@ -107,16 +107,26 @@ class NowOut(BaseModel):
 @router.post("/now", status_code=202)
 async def update_now(request: Request, settings: SettingsDep, principal: PrincipalDep) -> NowOut:
     """The one Update: the box's own update, and the apps wanted for a day so each installs the
-    newest build it finds, switch or not. A box already on the latest main is left alone (owner
+    newest build it finds, switch or not. A box already on the latest main, with no app build
+    on the release it hasn't signed, is left alone (owner
     2026-12-24: "they shouldn't update if they are up to date"), asked of GitHub at the tap so a
     stale "Up to date" can't hide a change; when GitHub can't say, it updates. One already
     running is joined; any other refusal (an engine switch, a disk cleanup, another one-shot) is
     passed on with the supervisor's reason. The apps install only a build newer than theirs, so
     wanting them is never a needless install."""
     refuse_while_switching(request, "update")
-    async with httpx.AsyncClient(timeout=5.0) as github:
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as github:
         behind = await box_updates.behind(github, settings.git_sha, now=time.time(), fresh=True)
-    if behind == 0:
+        # The box's update is also what signs a new app build, so one waiting on the release
+        # still needs it.
+        builds_waiting = behind == 0 and any(
+            [
+                await box_updates.app_build_waiting(github, files, b)
+                for b in (app_release.PHONE, app_release.WATCH)
+            ]
+        )
+    if behind == 0 and not builds_waiting:
         await box_updates.want_apps(_store(request), _ctx(principal), datetime.now(UTC))
         return NowOut(server="current")
     supervisor = cast(httpx.AsyncClient, request.app.state.supervisor_client)

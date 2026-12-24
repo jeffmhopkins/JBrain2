@@ -44181,6 +44181,9 @@ span.cm-link {
   font: inherit;
   text-align: left;
 }
+.ops-updates-head-name {
+  font-weight: 500;
+}
 .ops-updates-head .ops-updates-line {
   flex: 1;
   text-align: right;

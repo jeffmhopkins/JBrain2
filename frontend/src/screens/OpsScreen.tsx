@@ -601,6 +601,7 @@ function UpdateControl() {
       return;
     }
     stopPolling();
+    const watched = watching.current;
     watching.current = false;
     if (status.state !== "exited") {
       // No updater at all (one reaped as hung): nothing left to watch.
@@ -610,6 +611,10 @@ function UpdateControl() {
     const ended = status.finished_at ?? null;
     finishedAt.current = ended;
     const fresh = updateResultIsFresh(ended) && ended !== dismissedAt.current;
+    // The rows were read before the update; what it brought in is read again.
+    if (watched) load();
+    // A failure is not left behind a closed card: its log says why.
+    if (fresh && status.exit_code !== 0) setOpen(true);
     setPhase((p) =>
       // An update this screen watched always shows its result; one found on opening
       // the app shows it only if it ended recently and was not dismissed already.
@@ -617,7 +622,7 @@ function UpdateControl() {
         ? { step: "done", ok: status.exit_code === 0, log: status.log_tail }
         : p,
     );
-  }, [stopPolling, foregroundRef]);
+  }, [stopPolling, foregroundRef, load]);
 
   // Closing the app throws this component away, so on every open (and every return to
   // the foreground) ask the box whether an update is running and pick it back up.
@@ -710,21 +715,24 @@ function UpdateControl() {
   }
 
   const glance = updatesSummary(u, phase.step, phase.step === "done" ? phase.ok : undefined);
+  // The heading holds the button (the WAI-ARIA disclosure), so it stays a heading to a reader.
   const head = (
-    <button
-      type="button"
-      className={`ops-updates-head${open ? " open" : ""}`}
-      aria-expanded={open}
-      onClick={() => setOpen((o) => !o)}
-    >
-      <h2 className="ops-updates-title">Updates</h2>
-      <span className={`ops-updates-line${glance.tone ? ` ${glance.tone}` : ""}`}>
-        {glance.text}
-      </span>
-      <span className="ops-scaret" aria-hidden="true">
-        ›
-      </span>
-    </button>
+    <h2 className="ops-updates-title">
+      <button
+        type="button"
+        className={`ops-updates-head${open ? " open" : ""}`}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="ops-updates-head-name">Updates</span>
+        <span className={`ops-updates-line${glance.tone ? ` ${glance.tone}` : ""}`}>
+          {glance.text}
+        </span>
+        <span className="ops-scaret" aria-hidden="true">
+          ›
+        </span>
+      </button>
+    </h2>
   );
   if (!open) return <div className="ops-update-row">{head}</div>;
   return (

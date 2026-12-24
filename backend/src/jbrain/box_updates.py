@@ -20,6 +20,7 @@ import httpx
 import structlog
 
 from jbrain.db.session import SessionContext
+from jbrain.owner_tunnel import app_release
 from jbrain.settings_store import (
     APP_UPDATES_HELD_KEY,
     APP_VERSION_SEEN_KEYS,
@@ -30,6 +31,7 @@ from jbrain.settings_store import (
     AUTO_UPDATE_WATCH_KEY,
     SqlSettingsStore,
 )
+from jbrain.storage import OwnerKeyFiles
 
 log = structlog.get_logger(__name__)
 
@@ -153,6 +155,25 @@ async def behind(
         count = None
     _behind = _Behind(sha, count, now)
     return count
+
+
+async def app_build_waiting(
+    client: httpx.AsyncClient, files: OwnerKeyFiles, build: app_release.Build
+) -> bool:
+    """Whether `android-latest` has a build of this app the box hasn't signed. Only the box's update
+    signs one, so a build CI published after the last update waits on the next even when `main`
+    hasn't moved since. True when GitHub can't say, so a doubt updates; False when it has none."""
+    try:
+        resp = await client.get(f"{app_release.RELEASE}/{build.unsigned}.json")
+        if resp.status_code == 404:
+            return False
+        if resp.status_code != 200:
+            return True
+        sha256 = cast(dict[str, Any], resp.json())["sha256"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return True
+    have = app_release.current(files, build)
+    return have is None or have.unsigned != sha256
 
 
 def due(local: datetime, last: object, behind_by: int | None) -> bool:
