@@ -5087,6 +5087,14 @@ describe("resolveSelectionClamp", () => {
     });
   });
 
+  it("resets an outside selection whose origin bubble has left the chat", () => {
+    const f = fixture();
+    f.aiBubble.remove();
+    expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.aiBubble, true)).toEqual({
+      kind: "reset",
+    });
+  });
+
   it("leaves a selection outside the conversation alone, dropping any stale origin", () => {
     const f = fixture();
     // A selection wholly in the side panel must not be hijacked back into a chat bubble.
