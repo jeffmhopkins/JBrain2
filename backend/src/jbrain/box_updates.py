@@ -23,7 +23,6 @@ import structlog
 from jbrain.db.session import SessionContext
 from jbrain.owner_tunnel import app_release
 from jbrain.settings_store import (
-    APP_UPDATES_HELD_KEY,
     APP_VERSION_SEEN_KEYS,
     APPS_UPDATE_WANTED_KEY,
     AUTO_UPDATE_PHONE_KEY,
@@ -66,13 +65,9 @@ _KEYS = {
 
 async def auto(store: SqlSettingsStore, target: str) -> bool:
     """Whether [target]'s switch is on: in Update now. All three default on, since a switch only
-    picks what the owner's own tap does; the apps not under the older single hold."""
+    picks what the owner's own tap does."""
     value = await store.get(_SYSTEM, _KEYS[target], None)
-    if isinstance(value, bool):
-        return value
-    if target == "server":
-        return True
-    return await store.get(_SYSTEM, APP_UPDATES_HELD_KEY, False) is not True
+    return value if isinstance(value, bool) else True
 
 
 async def set_auto(store: SqlSettingsStore, ctx: SessionContext, target: str, on: bool) -> None:

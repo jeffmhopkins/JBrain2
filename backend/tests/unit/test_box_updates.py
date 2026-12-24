@@ -15,7 +15,6 @@ from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.main import create_app
 from jbrain.settings_store import (
-    APP_UPDATES_HELD_KEY,
     AUTO_UPDATE_SERVER_KEY,
     AUTO_UPDATE_SERVER_LAST_KEY,
     OWNER_TIMEZONE_KEY,
@@ -72,12 +71,17 @@ def test_all_three_start_in_update_now() -> None:
     assert asyncio.run(box_updates.auto(store, "watch")) is True
 
 
-def test_the_older_single_hold_is_the_apps_default() -> None:
-    store: Any = FakeSettingsStore(values={APP_UPDATES_HELD_KEY: True})
+def test_an_off_saved_under_the_old_meaning_leaves_nothing_out() -> None:
+    # "Not by itself" was saved under these; it never meant "not in Update now".
+    old: dict[str, object] = {
+        "auto_update_server": False,
+        "auto_update_watch": False,
+        "app_updates_held": True,
+    }
+    store: Any = FakeSettingsStore(values=old)
+    assert [asyncio.run(box_updates.auto(store, t)) for t in box_updates.TARGETS] == [True] * 3
+    asyncio.run(box_updates.set_auto(store, None, "phone", False))  # type: ignore[arg-type]
     assert asyncio.run(box_updates.auto(store, "phone")) is False
-    asyncio.run(box_updates.set_auto(store, None, "phone", True))  # type: ignore[arg-type]
-    assert asyncio.run(box_updates.auto(store, "phone")) is True
-    assert asyncio.run(box_updates.auto(store, "watch")) is False
 
 
 def test_off_is_off_even_after_an_update_now() -> None:

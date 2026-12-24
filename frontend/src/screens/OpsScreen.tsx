@@ -410,8 +410,6 @@ function targetLines(
 
 type Known = BoxUpdates | null | "failed";
 
-/** The card's one line while closed (owner 2026-12-24: "a collapsed one-liner unless I open
- *  it"): whether anything has an update waiting, at a glance. */
 /** Whether a switch on also means "updates by itself" (backend `box_updates.ON_MEANS_BY_ITSELF`).
  *  Off: a switch only picks what Update now does (owner 2026-12-24: "Only when I tap Update now"). */
 const ON_MEANS_BY_ITSELF = false;
@@ -420,6 +418,11 @@ const ON_MEANS_BY_ITSELF = false;
 function switchedOn(u: Known): UpdateTarget[] {
   if (u === null || u === "failed") return TARGETS.map((t) => t.id);
   return TARGETS.filter((t) => u[t.id].auto).map((t) => t.id);
+}
+
+/** "installs" for one target, "install" for two. */
+function verb(targets: UpdateTarget[], base: string): string {
+  return targets.length === 1 ? `${base}s` : base;
 }
 
 /** What Update now will do, for its button: the targets switched on, in the order it does them. */
@@ -437,6 +440,8 @@ export function updateScope(on: UpdateTarget[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The card's one line while closed (owner 2026-12-24: "a collapsed one-liner unless I open
+ *  it"): whether anything has an update waiting, at a glance. */
 export function updatesSummary(
   u: Known,
   phase: UpdatePhase["step"],
@@ -756,6 +761,7 @@ function UpdateControl() {
   }
 
   const on = switchedOn(u);
+  const apps = on.filter((t) => t !== "server");
   const glance = updatesSummary(u, phase.step, phase.step === "done" ? phase.ok : undefined);
   // The heading holds the button (the WAI-ARIA disclosure), so it stays a heading to a reader.
   const head = (
@@ -803,7 +809,7 @@ function UpdateControl() {
           <small>
             {on.includes("server")
               ? "Pulls the latest main, rebuilds, restarts"
-              : `${updateScope(on)} install what's new`}
+              : `${updateScope(on)} ${verb(on, "install")} what the box has`}
           </small>
         </button>
       )}
@@ -813,8 +819,11 @@ function UpdateControl() {
           {skipped === "current"
             ? "The server is already on the latest main, so it was left alone."
             : "The server's switch is off, so it was left out."}
-          {on.some((t) => t !== "server") &&
-            ` ${updateScope(on.filter((t) => t !== "server"))} install anything newer the box has.`}
+          {apps.length > 0 &&
+            ` ${updateScope(apps)} ${verb(apps, "install")} anything newer the box has.`}
+          {skipped === "off" &&
+            apps.length > 0 &&
+            " New app builds come in with the server's update, so they wait for it."}
         </p>
       )}
       {(phase.step === "idle" || phase.step === "confirm") && (

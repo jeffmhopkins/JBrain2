@@ -1,5 +1,5 @@
-"""Ops → Updates: the box, the phone app and the watch app, each with a switch for updating by
-itself, and one Update now for all three (`jbrain.box_updates`)."""
+"""Ops → Updates: the box, the phone app and the watch app, each with a switch that puts it in the
+one Update now or leaves it out (`jbrain.box_updates`)."""
 
 import time
 from datetime import UTC, datetime
@@ -52,7 +52,7 @@ class UpdatesOut(BaseModel):
     server: ServerOut
     phone: AppOut
     watch: AppOut
-    #: An Update now in the last day: the apps install what they find, switches aside.
+    #: An Update now in the last day: the apps switched on install what they find.
     wanted: bool
 
 
