@@ -229,6 +229,9 @@ class AgentTurn(Base):
     # reminder that started a reminder turn (`{"reminder": words, "fire_at": iso}`), so the
     # chat marks where it carried on by itself; None for every turn the owner started.
     continuation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # An owner turn's message-menu marks (`{"refs": [...], "edited": true}`): what it quoted
+    # or corrected, and whether it replaced an edited message; None for every other turn.
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

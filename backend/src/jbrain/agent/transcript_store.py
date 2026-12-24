@@ -1,10 +1,12 @@
 """Persisting a session's conversation transcript so reopening Full Brain replays
 the same exchange (docs/reference/ASSISTANT.md "Sessions").
 
-Owner-only, append-only: one `agent_turns` row per turn. A completed turn writes
-the user message then the assistant answer (with the tool sources it surfaced) in
-one transaction; `load` returns them in order for the PWA to seed the surface.
-Recording is best-effort at the call site — a write failure never breaks a turn.
+Owner-only, one `agent_turns` row per turn. A completed turn writes the user message then
+the assistant answer (with the tool sources it surfaced) in one transaction; `load` returns
+them in order for the PWA to seed the surface. Recording is best-effort at the call site — a
+write failure never breaks a turn. Append-only but for one thing: the owner editing their
+latest message takes that exchange back off the end (`rewind_last_exchange`), so the rerun
+continues the chat from just before it.
 """
 
 import uuid
@@ -111,6 +113,20 @@ class TurnRecord:
     stop_reason: str | None = None
     # A plan auto-continuation turn's `{"step": n, "of": m}`; None for every other turn.
     continuation: dict[str, Any] | None = None
+    # An owner turn's message-menu marks (quotes, a correction, edited); None otherwise.
+    meta: dict[str, Any] | None = None
+    # When the turn was written, ISO 8601; what a quote of it names it by.
+    at: str | None = None
+
+
+@dataclass(frozen=True)
+class Rewound:
+    """The exchange an edit took back: the owner's old words and the tool calls its answers
+    made, whose effects stand, so the rerun is told of them. Its files go back to waiting
+    (their turn link is SET NULL), for the edited message to carry again."""
+
+    old_text: str
+    calls: list[dict[str, Any]]
 
 
 async def _mark_outside(session: AsyncSession, session_id: uuid.UUID) -> None:
@@ -151,6 +167,7 @@ class AgentTranscript:
         wire: dict[str, Any] | None = None,
         outside: bool = False,
         user_marker: dict[str, Any] | None = None,
+        user_meta: dict[str, Any] | None = None,
     ) -> str:
         """Append the user turn then the assistant turn for one completed exchange.
         Returns the new USER turn's id so the caller can bind the turn's pre-uploaded
@@ -167,6 +184,7 @@ class AgentTranscript:
                 content=user_text,
                 tools=[],
                 continuation=user_marker,
+                meta=user_meta,
             )
             session.add(user_turn)
             session.add(
@@ -348,6 +366,52 @@ class AgentTranscript:
                 plan=r.plan,
                 stop_reason=stop_reason if r.role == "assistant" else None,
                 continuation=r.continuation,
+                meta=r.meta,
+                at=r.created_at.isoformat() if r.created_at is not None else None,
             )
             for r, started_at, stop_reason in rows
         ]
+
+    async def rewind_last_exchange(
+        self, ctx: SessionContext, session_id: str, *, expect_text: str
+    ) -> Rewound | None:
+        """Take the owner's latest message and everything after it off the chat, for an edit
+        that reruns it. None, and nothing touched, unless that message's words are
+        `expect_text`: a stale client would otherwise rewind a message it never showed.
+
+        The rows are deleted, not hidden: every reader of the transcript (the replay, search,
+        shares, the shelf) would otherwise need to learn to skip them. What they made outlives
+        them: a turn's attachments and tool artifacts drop their turn link (SET NULL) and stay
+        the chat's. No row lock: `/chat` already runs one turn per chat at a time."""
+        sid = uuid.UUID(session_id)
+        async with scoped_session(self._maker, ctx) as session:
+            last_user = (
+                await session.execute(
+                    select(AgentTurn)
+                    .where(AgentTurn.session_id == sid, AgentTurn.role == "user")
+                    .order_by(AgentTurn.seq.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if last_user is None or last_user.content.strip() != expect_text.strip():
+                return None
+            after = (
+                (
+                    await session.execute(
+                        select(AgentTurn)
+                        .where(AgentTurn.session_id == sid, AgentTurn.seq > last_user.seq)
+                        .order_by(AgentTurn.seq)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            calls = [
+                {"name": step.get("name"), "args": step.get("args") or {}}
+                for turn in after
+                for step in turn.tools
+                if isinstance(step, dict) and step.get("name")
+            ]
+            for row in [last_user, *after]:
+                await session.delete(row)
+            return Rewound(old_text=last_user.content, calls=calls)

@@ -44219,3 +44219,214 @@ span.cm-link {
   font-size: var(--fs-micro);
   line-height: 1.45;
 }
+
+/* The message menu (agent/MessageMenu.tsx, owner 2026-12-24, docs/mocks/message-menu/): the link
+   popover's box, one row of actions as wide as the chat column. On a touch screen the hold is
+   the menu's, so a bubble takes no native selection or callout there; a mouse still selects. */
+@media (pointer: coarse) {
+  .fb-shell .bubble[data-msg] {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+.fb-shell .bubble[data-msg] {
+  transition: box-shadow 0.25s;
+}
+.fb-shell .bubble.msg-flash {
+  box-shadow: 0 0 0 3px rgba(127, 167, 201, 0.45);
+}
+.msgmenu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1099;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(14, 15, 17, 0.35);
+  cursor: default;
+}
+.msgmenu.md-linkpop {
+  max-width: none;
+}
+.msgmenu-quote {
+  margin: 4px 0 12px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* Four buttons share the row evenly and never wrap: a narrow phone shrinks their padding,
+   not their count of rows (owner: "fits within a one row version"). */
+.msgmenu-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.msgmenu-row > button {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.msgmenu-row > button svg {
+  flex: none;
+}
+/* A quote's hook line: the helper files' curved stroke, a mark, the quoted words underlined,
+   and who said them when. Above an owner message, under a quoted one, and in the composer. */
+.msgref-hooks,
+.msgref-backs {
+  display: flex;
+  flex-direction: column;
+  max-width: 86%;
+}
+.msgref-hooks {
+  align-self: flex-end;
+}
+.msgref-backs {
+  align-self: flex-start;
+}
+.msgref-hook {
+  flex: none;
+  width: calc(12px * var(--font-scale));
+  height: calc(18px * var(--font-scale));
+  border-left: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  border-bottom-left-radius: calc(10px * var(--font-scale));
+}
+.msgref {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  text-align: left;
+}
+button.msgref {
+  cursor: pointer;
+}
+button.msgref:focus-visible,
+.msgref-drop:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.msgref-backs .msgref {
+  padding-left: 16px;
+  color: var(--steel);
+}
+.msgref-mark,
+.msgref-text,
+.msgref-by {
+  padding-top: 8px;
+}
+.msgref-mark {
+  flex: none;
+  color: var(--steel);
+}
+.msgref-mark.fix {
+  color: var(--amber);
+}
+.msgref-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msgref:not(.back) .msgref-text {
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.msgref.gone .msgref-text {
+  text-decoration: none;
+  color: var(--text-2);
+}
+.msgref-by {
+  flex: none;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.msgref-composer {
+  padding: 2px 0;
+}
+.msgref-composer .msgref-text {
+  flex: 0 1 auto;
+}
+.msgref-composer .msgref-by {
+  flex: 1 0 auto;
+}
+.msgref-drop {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: -2px -6px 0 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 16px;
+  cursor: pointer;
+}
+.fb-shell .msg-edited {
+  align-self: flex-end;
+  margin-top: -6px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+/* Edit in place: the owner's latest message becomes its own small editor. */
+.fb-shell .msgedit {
+  align-self: flex-end;
+  width: 86%;
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale))
+    calc(10px * var(--font-scale));
+  border: 1px solid var(--steel);
+  border-radius: 16px 16px 0 16px;
+  background: var(--surface);
+}
+.msgedit-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--steel);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+}
+.fb-shell .msgedit textarea {
+  width: 100%;
+  resize: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-chat);
+  line-height: 1.45;
+}
+.msgedit-hint {
+  margin: 6px 0 10px;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+}
+.msgedit-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.msgedit-row > button {
+  cursor: pointer;
+}

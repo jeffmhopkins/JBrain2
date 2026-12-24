@@ -540,6 +540,10 @@ export function HomeScreen({
             // Enacting a correction creates a note out of band; refresh the stream
             // now so it's already there when the owner flips back to entry mode.
             onProposalEnacted={() => void notes.refresh()}
+            // Long-press a message for Copy, Quote, Edit and Read aloud. An edit answers again
+            // only in a chat of the owner's own: a note's thread files his words to the note, and
+            // a helper's chat belongs to its parent, so there an edit is a correction instead.
+            messageMenu={{ rerun: !noteOpen && !childOpen }}
             // Read-aloud on: each settled answer gets a three-state play control by its
             // copy button (play / pause / auto-play) that speaks that turn locally.
             // Off/unavailable = no control.
@@ -656,6 +660,8 @@ export function HomeScreen({
           setPendingAppt(null);
           return ok;
         }}
+        composerRefs={conversational ? fb.composerRefs : undefined}
+        onDropRef={conversational ? fb.dropComposerRef : undefined}
         busy={conversational && fb.busy}
         // Conversation surfaces only: the Stop button aborts the live turn, and the
         // context meter shows how full the model's window is getting.

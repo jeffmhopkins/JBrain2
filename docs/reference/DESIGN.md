@@ -2605,6 +2605,42 @@ the row button's accessible name, so a screen reader hears it without a nagging 
 region. Honors `prefers-reduced-motion` with a steady glyph. At most one chat shows it at
 a time (a single turn is in flight — `busy` gates sends).
 
+### The message menu (owner, 2026-12-24 — binding mock: `docs/mocks/message-menu/`)
+
+A long-press on a message (a right-click on a desktop) opens a menu under it
+(`agent/MessageMenu.tsx`). It is the link popover's box (`.md-linkpop`, the short-link design D):
+a title line ("You · 2m", "jerv · now"), the message's first two lines in quotes, then **one row**
+of equal buttons that never wraps — **Copy**, **Quote**, **Edit** (the owner's own messages only,
+the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads **Stop** while that
+message is speaking). The box is as wide as the chat column, its caret 40px in from the bubble's
+own side, and it opens above the message when the column's foot (above the floating composer)
+has no room. Any tap outside it closes it and goes no further (a dim scrim takes it); so do
+Escape and the message scrolling out of view. Owner: *"In that menu is just that simple little
+thing of copy, quote, edit and reply"* and *"any click outside of that box pop up should hide
+it"*.
+
+- **The hold.** 450 ms, cancelled by a finger moving 10px (a scroll); a hold on a link, a
+  button or a step's disclosure is that control's own. On a touch screen a bubble takes no
+  native selection or callout (`(pointer: coarse)`), so the hold is always the menu's; Copy
+  copies the whole message. A mouse still selects text. One listener serves the whole chat
+  (`useMessageLongPress`), reading the row from the bubble's `data-msg`.
+- **Quote is by reference.** It adds a hook row above the composer's text — the helper files'
+  curved stroke, ❝, the message's opening words underlined, "from jerv · 1m", and a × — and the
+  send carries it as `refs` (`ChatRequest.refs`: role, words, `seq` when the PWA knows it). The
+  box resolves it to the turn (`agent/message_refs.py`), puts the quoted words in front of the
+  model, and stores the reference on the owner's turn (`agent_turns.meta`). The sent bubble
+  draws the same hook above it; a tap jumps to the quoted message and flashes it, and under the
+  quoted message a backlink ("↩ you quoted this · 1m") jumps back. Up to four at once.
+- **Edit on the latest message edits in place.** The bubble becomes a small editor (steel
+  border, Cancel / **Rerun**). Rerun takes that exchange off the chat (`rewind_last_exchange`)
+  and answers the new words in its place; jerv is told which tool calls the withdrawn answer
+  already made, so a note it saved is updated, not saved twice. The bubble then says
+  **edited**. While jerv is still answering, the editor reads "Change while jerv answers" and
+  **Send change** goes in as a mid-reply message naming the words it replaces.
+- **Edit on an older message corrects it.** Its words come down to the composer with a ✎ hook
+  ("correcting your message · 5m"); the send rides as a `fix` reference, and the bubble keeps the
+  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction.
+
 ### Chat reminders strip (owner's pick C, 2026-12-19 — binding mock: `docs/mocks/reminder-strip/mock.html`, column C)
 
 A reminder jerv sets (`reminder` tool, `agent/remindertools.py`) belongs to the chat, not to

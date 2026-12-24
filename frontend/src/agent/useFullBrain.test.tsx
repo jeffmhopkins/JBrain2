@@ -1996,3 +1996,127 @@ describe("useFullBrain — the meter of a turn it attaches to", () => {
     await waitFor(() => expect(result.current.usage?.used).toBe(232_000));
   });
 });
+
+describe("useFullBrain — the message menu", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function answering() {
+    const bodies: ChatRequest[] = [];
+    async function* chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      yield { type: "run", run_id: `r${bodies.length}` };
+      yield { type: "text_delta", text: `answer ${bodies.length}` };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    return { chat, bodies };
+  }
+
+  it("sends a quote by reference, draws it on the bubble, then clears the composer", async () => {
+    const turn = answering();
+    const d = deps({ chat: turn.chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("first");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    act(() =>
+      result.current.addComposerRef({ kind: "quote", role: "assistant", text: "answer 1" }),
+    );
+    await act(async () => {
+      await result.current.send("why that?");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(turn.bodies[1]?.refs).toEqual([{ kind: "quote", role: "assistant", text: "answer 1" }]);
+    expect(turn.bodies[1]?.edit_of).toBeUndefined();
+    expect(result.current.messages.at(-2)?.refs?.[0]).toMatchObject({
+      kind: "quote",
+      excerpt: "answer 1",
+      seq: null,
+    });
+    expect(result.current.composerRefs).toHaveLength(0);
+  });
+
+  it("drops one reference by its place and keeps the rest", async () => {
+    const d = deps();
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => {
+      result.current.addComposerRef({ kind: "quote", role: "assistant", text: "one" });
+      result.current.addComposerRef({ kind: "quote", role: "user", text: "two" });
+    });
+    act(() => result.current.dropComposerRef(0));
+    expect(result.current.composerRefs.map((r) => r.text)).toEqual(["two"]);
+  });
+
+  it("reruns an edited latest message in place of the old exchange", async () => {
+    const turn = answering();
+    const d = deps({ chat: turn.chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("where is the portl");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    await act(async () => {
+      await result.current.editLast("where is the portal");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    const body = turn.bodies[1];
+    expect(body?.edit_of).toBe("where is the portl");
+    expect(body?.message).toBe("where is the portal");
+    // The rerun's history stops before the message it replaces.
+    expect(body?.history).toEqual([]);
+    expect(result.current.messages.map((m) => [m.role, m.text, m.edited ?? false])).toEqual([
+      ["user", "where is the portal", true],
+      ["assistant", "answer 2", false],
+    ]);
+  });
+
+  it("shows the chat as the box has it when an edit comes back 409", async () => {
+    const bodies: ChatRequest[] = [];
+    // biome-ignore lint/correctness/useYield: the refused edit yields nothing
+    async function* chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      if (body.edit_of !== undefined) throw new ApiError(409, "your last message changed");
+    }
+    const stored: TranscriptTurn[] = [
+      { role: "user", content: "newer", tools: [], seq: 3 },
+      { role: "assistant", content: "ok", tools: [], seq: 4 },
+    ];
+    const getTranscript = vi.fn(async (): Promise<TranscriptTurn[]> => stored);
+    const d = deps({ chat, getTranscript });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    await act(async () => {
+      await result.current.editLast("newest");
+    });
+    await waitFor(() => expect(result.current.refusal).toBe("your last message changed"));
+    await waitFor(() =>
+      expect(result.current.messages.map((m) => m.text)).toEqual(["newer", "ok"]),
+    );
+  });
+
+  it("carries a reloaded turn's seq, time and menu marks onto its message", async () => {
+    const stored: TranscriptTurn[] = [
+      { role: "assistant", content: "hello", tools: [], seq: 1, at: "2026-12-24T10:00:00Z" },
+      {
+        role: "user",
+        content: "this",
+        tools: [],
+        seq: 2,
+        meta: {
+          refs: [{ kind: "quote", role: "assistant", seq: 1, at: null, excerpt: "hello" }],
+          edited: true,
+        },
+      },
+    ];
+    const getTranscript = vi.fn(async (): Promise<TranscriptTurn[]> => stored);
+    const d = deps({ getTranscript });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    expect(result.current.messages[0]).toMatchObject({ seq: 1, at: "2026-12-24T10:00:00Z" });
+    expect(result.current.messages[1]).toMatchObject({ seq: 2, edited: true });
+    expect(result.current.messages[1]?.refs?.[0]?.seq).toBe(1);
+  });
+});

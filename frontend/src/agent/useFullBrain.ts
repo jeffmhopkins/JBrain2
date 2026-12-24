@@ -10,6 +10,7 @@ import { markChatOpened } from "../tasks/viewed";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
+import { type ComposerRef, addRef, midTurnText, refsIn, shownRefs } from "./messageRefs";
 import { shelfHistorySuffix, takeKnownShelf } from "./shelf";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
@@ -77,6 +78,7 @@ export interface ActiveTurn {
  * recovery loop would sit on. */
 export const MAX_LIVE_TURNS = 4;
 const NO_FILES: File[] = [];
+const NO_REFS: ComposerRef[] = [];
 /** One chat's in-flight turn: Stop aborts the stream and cancels the detached run by id
  * (null until the stream's synthetic `run` event, or the reattach lookup, names it). */
 interface LiveTurn {
@@ -485,6 +487,10 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     // all but a loop's made a failed turn read as a finished one on reopen.
     ...(t.stop_reason ? { stopReason: t.stop_reason } : {}),
     ...(t.continuation ? { continuation: t.continuation } : {}),
+    ...(typeof t.seq === "number" && t.seq > 0 ? { seq: t.seq } : {}),
+    ...(t.at ? { at: t.at } : {}),
+    ...(t.meta?.refs?.length ? { refs: t.meta.refs } : {}),
+    ...(t.meta?.edited ? { edited: true } : {}),
     ...ownerNotes(t),
   };
 }
@@ -586,6 +592,19 @@ export interface FullBrain {
    * step, with any `files` (uploaded first). False when it could not go (the turn just ended,
    * an upload failed), so the composer keeps it and queues it. */
   sendMidTurn: (text: string, files?: File[]) => Promise<boolean>;
+  /** The open chat's composer references (the message menu's Quote, and Edit on an older
+   * message of the owner's): they ride the next send, then clear. */
+  composerRefs: ComposerRef[];
+  addComposerRef: (ref: ComposerRef) => void;
+  dropComposerRef: (index: number) => void;
+  /** Edit and rerun the owner's latest message: that exchange comes off the chat and `text`
+   * is answered in its place. False when it could not start (a turn is running). */
+  editLast: (text: string) => Promise<boolean>;
+  /** While jerv answers: a change to the owner's latest message, sent as a mid-reply message
+   * that names the words it replaces. */
+  correctLast: (oldText: string, text: string) => Promise<boolean>;
+  /** Put words in the open chat's composer (an older message's Edit), above what is typed. */
+  fillComposer: (text: string) => void;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -603,6 +622,8 @@ export interface FullBrain {
       lateNote?: boolean;
       /** Files already uploaded to this chat (a late mid-turn note's), riding with `files`. */
       uploaded?: ChatAttachment[];
+      /** Edit and rerun: the owner's latest message as shown, which this send replaces. */
+      editOf?: string;
     },
   ) => Promise<boolean>;
   /** A note thread's OPEN question set — the questions its last turn ended on (§3b I6),
@@ -801,6 +822,8 @@ export function useFullBrain(
   // picks above — the block is INERT, so this draft is the only thing a tap changes, and
   // the send that carries it is the one event in the whole interaction.
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, Record<string, string>>>({});
+  // Per chat, so a quote picked in one chat never rides a send in another.
+  const [refsBySession, setRefsBySession] = useState<Record<string, ComposerRef[]>>({});
   // The open chat's id — the key the transcript loads against.
   const activeId = active?.id ?? null;
   // A proposal sheet belongs to the chat its chip is in: switching chats (a Tasks handoff,
@@ -1329,6 +1352,7 @@ export function useFullBrain(
       coderMode?: CoderMode;
       lateNote?: boolean;
       uploaded?: ChatAttachment[];
+      editOf?: string;
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -1365,6 +1389,14 @@ export function useFullBrain(
       }
       current = fresh;
     }
+    // An edit answers in place of the latest exchange: the history, the baseline and the
+    // optimistic bubbles all start from the chat as it stood before that message.
+    const editOf = opts?.editOf;
+    const editAt = editOf !== undefined ? current.findLastIndex((m) => m.role === "user") : -1;
+    if (editOf !== undefined) {
+      if (editAt < 0) return false;
+      current = current.slice(0, editAt);
+    }
     const text = textRaw.trim();
     const files = opts?.files ?? [];
     const uploaded = opts?.uploaded ?? [];
@@ -1380,6 +1412,9 @@ export function useFullBrain(
     // The reply to a past-chats ask is not the owner writing: his half-filled block stays his.
     const chatSearchAsk = opts?.chatSearchAsk;
     const answers = chatSearchAsk ? [] : answerList(asked, draft);
+    // The composer's references ride the owner's own sends only, never a server-made one.
+    const ownSend = !opts?.deferredOutcome && !opts?.proposalOutcome && !chatSearchAsk;
+    const menuRefs = ownSend && active ? (refsBySession[active.id] ?? []) : [];
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
     // the one-turn-per-chat guard or the concurrent-turn cap.
@@ -1465,17 +1500,23 @@ export function useFullBrain(
       opts?.deferredOutcome || opts?.proposalOutcome || chatSearchAsk
         ? [...ms, streamingAssistant(sentAt)]
         : [
-            ...ms,
+            ...(editOf !== undefined ? ms.slice(0, editAt) : ms),
             {
               ...userMessage(shownText, [
                 ...attachments,
                 ...shelved.map((a) => ({ ...a, shelved: true })),
               ]),
+              at: new Date(sentAt).toISOString(),
               ...(opts?.lateNote ? { lateNote: true } : {}),
+              ...(menuRefs.length ? { refs: shownRefs(menuRefs) } : {}),
+              ...(editOf !== undefined ? { edited: true } : {}),
             },
             streamingAssistant(sentAt),
           ],
     );
+    if (menuRefs.length) {
+      setRefsBySession(({ [turnSessionId]: _sent, ...rest }) => rest);
+    }
     // Reuse the note-capture warm fix (only when capture is on and fresh) so the
     // location tool can answer from the phone's current spot.
     const coords = freshCoords();
@@ -1513,6 +1554,8 @@ export function useFullBrain(
       ...(chatSearchAsk ? { chat_search_ask: chatSearchAsk } : {}),
       // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
       ...(turnMode ? { coder_mode: turnMode } : {}),
+      ...(menuRefs.length ? { refs: refsIn(menuRefs) } : {}),
+      ...(editOf !== undefined ? { edit_of: editOf } : {}),
     };
     // Uploads succeeded and the turn is under way — `send` resolves HERE so the composer
     // clears the typed text and staged files immediately, rather than staying populated
@@ -1589,6 +1632,7 @@ export function useFullBrain(
     let researchPeak = turn.meter?.slots.research?.used ?? -1;
     const { controller } = turn;
     let refusedAsk = false;
+    let refusedEdit = false;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
     // rides the whole conversation, so it's tracked apart from the transcript reducer.
@@ -1827,6 +1871,17 @@ export function useFullBrain(
         // its 409 means a live turn the loop reattaches to.
         setSessionMessages(turnSessionId, (ms) => endStream(ms, "refused"));
         setRefused({ session: turnSessionId, text: err.message });
+      } else if (
+        body.edit_of !== undefined &&
+        err instanceof ApiError &&
+        err.status === 409 &&
+        turn.runId === null
+      ) {
+        // The edited message is no longer the chat's last (another device moved on): nothing
+        // came off it, so show the chat as the box has it and say why.
+        setSessionMessages(turnSessionId, (ms) => endStream(ms, "refused"));
+        setRefused({ session: turnSessionId, text: err.message });
+        refusedEdit = true;
       } else if (body.chat_search_ask && !resumeRunId && turn.runId === null) {
         // The reply to a past-chats ask that may never have started: an approval that can't be
         // used, or a lost response. Waiting on it would hold the composer over nothing, so take
@@ -1867,6 +1922,8 @@ export function useFullBrain(
         lateTitleTimers.current.add(timer);
       }
     }
+    // Once the turn has let go of the chat, or the reload would read past it.
+    if (refusedEdit && activeRef.current?.id === turnSessionId) reloadTranscript();
     if (refusedAsk) {
       await reattach(turnSessionId).catch(() => {});
       // Nothing running: the reply may already be over, and stored.
@@ -1990,9 +2047,17 @@ export function useFullBrain(
     turn.stopped = true;
   }
 
-  async function sendMidTurn(textRaw: string, files: File[] = []): Promise<boolean> {
-    const text = textRaw.trim();
+  async function sendMidTurn(
+    textRaw: string,
+    files: File[] = [],
+    // A correction made in place (`correctLast`) names its own message, and leaves whatever the
+    // composer holds for the owner's next send.
+    ownRefs?: ComposerRef[],
+  ): Promise<boolean> {
     const sessionId = activeId;
+    const composed = sessionId !== null ? (refsBySession[sessionId] ?? []) : [];
+    const midRefs = ownRefs ?? composed;
+    const text = midTurnText(textRaw.trim(), midRefs);
     const turn = sessionId !== null ? turnsRef.current.get(sessionId) : undefined;
     if ((!text && files.length === 0) || sessionId === null || !turn?.runId || !sendOwnerNote)
       return false;
@@ -2033,6 +2098,7 @@ export function useFullBrain(
       return true;
     }
     if (files.length) noteFiles.current.set(sent.id, files);
+    if (!ownRefs && composed.length) setRefsBySession(({ [sessionId]: _sent, ...rest }) => rest);
     const note = {
       id: sent.id,
       text,
@@ -2042,6 +2108,16 @@ export function useFullBrain(
     };
     setSessionMessages(sessionId, (ms) => addWaitingNote(ms, note));
     return true;
+  }
+
+  async function editLast(textRaw: string): Promise<boolean> {
+    const last = messages.findLast((m) => m.role === "user");
+    if (!last || busy) return false;
+    // The old message's files go with the new wording: the rewind hands them back unbound.
+    return send(textRaw, {
+      editOf: last.text,
+      ...(last.attachments?.length ? { uploaded: last.attachments.filter((a) => !a.shelved) } : {}),
+    });
   }
 
   async function create(body: SessionCreate): Promise<AgentSession> {
@@ -2381,6 +2457,26 @@ export function useFullBrain(
       (turnsRef.current.get(activeId)?.runId ?? null) !== null &&
       turnsRef.current.get(activeId)?.noNotes !== true,
     sendMidTurn,
+    composerRefs: activeId !== null ? (refsBySession[activeId] ?? NO_REFS) : NO_REFS,
+    addComposerRef: (ref) => {
+      if (activeId === null) return;
+      const id = activeId;
+      setRefsBySession((prev) => ({ ...prev, [id]: addRef(prev[id] ?? [], ref) }));
+    },
+    dropComposerRef: (index) => {
+      if (activeId === null) return;
+      const id = activeId;
+      setRefsBySession((prev) => ({
+        ...prev,
+        [id]: (prev[id] ?? []).filter((_, i) => i !== index),
+      }));
+    },
+    editLast,
+    correctLast: (oldText, text) =>
+      sendMidTurn(text, [], [{ kind: "fix", role: "user", text: oldText }]),
+    fillComposer: (text) => {
+      if (activeId !== null) handBackText(activeId, text);
+    },
     supportsVision,
     canAnalyzeImages,
     // Resolves true once the turn is under way (files uploaded, stream started),

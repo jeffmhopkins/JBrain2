@@ -370,6 +370,32 @@ flashed as a `display`, and the owner switched `endpoint_panel.agent_access` on 
 panels never pass, whatever they send, and a closed gate keeps the old tool-less spoken Jerv
 (Dave is refused, `403`). Proved in `tests/integration/test_panel_agent_pg.py`.
 
+### Quotes and edits (the message menu)
+
+The PWA's long-press menu (`DESIGN.md` "The message menu") reaches the turn two
+ways, both on `POST /api/chat` and both owner-authored only:
+
+- **`refs`** (at most four): earlier messages the new one quotes, and at most one older message
+  of the owner's it corrects (`kind: "fix"`). Each names its role and words, plus its turn `seq`
+  when the PWA has it. `agent/message_refs.py` resolves each to its turn (by `seq` and the same
+  opening words, else the newest turn of that role with those words) and the turn carries one
+  data block saying what is quoted (`ref_block`), clipped to 2,000 characters a quote. The
+  owner's turn stores them as `agent_turns.meta.refs` (role, seq, time, a 160-character excerpt),
+  which is what draws the hooks on reload.
+- **`edit_of`**: edit and rerun. The owner's latest message as the PWA showed it; the box takes
+  that exchange off the chat (`AgentTranscript.rewind_last_exchange`: the user turn and every
+  turn after it are deleted, its attachments go back to unbound) and answers `message` in its
+  place. A latest message that no longer matches is a `409`, and nothing is removed. The rerun's
+  first block (`rerun_block`) lists the tool calls the withdrawn answer already made and says
+  they ran, so jerv does not repeat a side effect (a saved note is updated, not saved twice).
+  The new owner turn is marked `meta.edited`.
+
+Both blocks ride the turn's own blocks, so the wire record keeps the next prompt an exact
+extension of this one. The rewind is the transcript's one non-append write, and it is why
+`jbrain_app` holds `DELETE` on `app.agent_turns` (the `turn_meta` migration): the owner-only policy covers
+it, and the share and chat-search policies are SELECT-only, so a capability token can delete
+nothing (`tests/integration/test_transcript_rewind_pg.py`).
+
 ### Tools as `.tool` sidecars
 
 Tools are co-located sidecar files mirroring the `.prompt` convention

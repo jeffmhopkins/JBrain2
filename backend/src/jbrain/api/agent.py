@@ -35,6 +35,7 @@ from jbrain.agent import (
     history_replay,
     jcontroltools,
     jstreamtools,
+    message_refs,
     reply_fields,
 )
 from jbrain.agent.agents import (
@@ -124,6 +125,7 @@ from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import (
     AgentTranscript,
+    Rewound,
     carry_image_cap,
 )
 from jbrain.agent.tree import TreeState
@@ -329,6 +331,16 @@ async def fill_reply_fields(
     )
 
 
+class ChatRefIn(BaseModel):
+    """An earlier message of this chat that the new one quotes or corrects, by reference
+    (agent/message_refs.py): its role and words, and its turn `seq` when the PWA has it."""
+
+    kind: Literal["quote", "fix"]
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=40_000)
+    seq: int | None = None
+
+
 class ChatRequest(BaseModel):
     session_id: str
     message: str
@@ -402,6 +414,12 @@ class ChatRequest(BaseModel):
     # watch's `{"talk_began": iso}` on a talk's first turn (`api/watch_talk.py`). Private, so
     # only the box's own callers set it; no request body can.
     _user_marker: dict[str, Any] | None = PrivateAttr(default=None)
+    # The message menu's references (agent/message_refs.py): earlier messages this one quotes,
+    # and at most one older message of the owner's it corrects.
+    refs: list[ChatRefIn] = Field(default_factory=list, max_length=message_refs.MAX_REFS)
+    # Edit and rerun: the owner's latest message as the PWA showed it. That exchange comes off
+    # the chat before this turn runs, so `message` answers in its place.
+    edit_of: str | None = Field(default=None, max_length=40_000)
 
     @property
     def owner_authored(self) -> bool:
@@ -764,6 +782,7 @@ async def _record_transcript(
     wire: dict[str, Any] | None = None,
     shelved_ids: Sequence[str] = (),
     user_marker: dict[str, Any] | None = None,
+    user_meta: dict[str, Any] | None = None,
 ) -> None:
     """Persist the completed exchange so the session replays on reopen, then bind the
     turn's attachments to its USER turn row. The transcript is owner metadata (owner
@@ -803,6 +822,7 @@ async def _record_transcript(
             outside=bool(attachment_ids or shelved_ids),
             # Only where there is one, so every other turn records exactly as before.
             **({"user_marker": user_marker} if user_marker else {}),
+            **({"user_meta": user_meta} if user_meta else {}),
         )
         # The shelved files ride outside the per-turn cap: they cost the turn one line each.
         bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
@@ -1432,6 +1452,30 @@ def _relay_take(
     return marking
 
 
+async def _message_menu(
+    request: Request, owner_ctx: SessionContext, session_id: str, body: ChatRequest
+) -> tuple[Rewound | None, list[message_refs.ResolvedRef]]:
+    """An edit's rewind and the message's references (agent/message_refs.py). The rewind is
+    first, so a quote resolves against the chat the rerun continues. A 409 when the latest
+    message is no longer the one the PWA edited: a reload shows what is there now."""
+    transcript = get_agent_transcript(request)
+    rewound: Rewound | None = None
+    if body.edit_of is not None and body.owner_authored:
+        rewound = await transcript.rewind_last_exchange(
+            owner_ctx, session_id, expect_text=body.edit_of
+        )
+        if rewound is None:
+            raise HTTPException(
+                status_code=409,
+                detail="your last message changed since this chat loaded; reload it and edit again",
+            )
+    if not body.refs or not body.owner_authored:
+        return rewound, []
+    asked = [message_refs.AskedRef(r.kind, r.role, r.text, r.seq) for r in body.refs]
+    turns = await transcript.load(owner_ctx, session_id)
+    return rewound, message_refs.resolve(turns, asked)
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     owner_ctx = ctx_for(principal)
@@ -1471,6 +1515,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     request.app.state.turn_starting[str(session.id)] = turn_started
     # Here rather than at the engine: the setup below gives a background re-read time to let go.
     gufo_cache.owner_waiting()
+    try:
+        rewound, menu_refs = await _message_menu(request, owner_ctx, str(session.id), body)
+    except BaseException:
+        request.app.state.turn_starting.pop(str(session.id), None)
+        raise
 
     # What this turn may do about the owner's past chats. An approval is claimed only here, past
     # the guards, so a refused turn spends none; the pass itself is worked out from what the owner
@@ -2117,12 +2166,23 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         pad_blocks = await _shared_pad_blocks(request, owner_ctx, shared_pads, owner_tz)
     except Exception:  # noqa: BLE001 — the pads stay reachable by tool; the brief is a courtesy
         log.warning("agent.shared_pad_block_failed", exc_info=True)
+    # What the message menu sent with it: the rerun's account of what the withdrawn answer
+    # did, then the quotes and correction. Recorded with the turn, like the plan.
+    menu_blocks: list[LlmMessage] = [
+        UserMessage(text=t)
+        for t in (
+            message_refs.rerun_block(rewound) if rewound is not None else None,
+            message_refs.ref_block(menu_refs),
+        )
+        if t
+    ]
     own_blocks = [
         *resume_blocks,
         *artifact_blocks,
         *report_blocks,
         *plan_blocks,
         *pad_blocks,
+        *menu_blocks,
         *volatile,
         conversation[-1],
     ]
@@ -2194,6 +2254,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # replayed as a bubble in his voice ("Enacted nothing … 0 approvals", owner 2026-12-23).
     # The card's own receipt says what happened; the answer stands after it.
     answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
+    user_meta = message_refs.turn_meta(menu_refs, edited=rewound is not None)
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
@@ -2413,6 +2474,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     omit_user_turn=answer_only,
                     shelved_ids=[a.id for a in shelved],
                     user_marker=body._user_marker,  # noqa: SLF001 — set only by the box's callers
+                    user_meta=user_meta,
                     wire=await _wire_record(
                         request,
                         acc,
@@ -2534,6 +2596,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             omit_user_turn=answer_only,
                             shelved_ids=[a.id for a in shelved],
                             user_marker=body._user_marker,  # noqa: SLF001
+                            user_meta=user_meta,
                             wire=await _wire_record(
                                 request,
                                 acc,
