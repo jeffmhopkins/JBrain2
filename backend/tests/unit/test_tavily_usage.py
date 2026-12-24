@@ -23,6 +23,34 @@ def test_parse_prefers_the_plan_over_the_key() -> None:
     assert r == TavilyUsageReading(27, 1000, "Researcher", 3, 100, "t")
 
 
+def test_parse_rounds_a_fractional_count() -> None:
+    r = parse({"account": {"plan_usage": 150.4, "plan_limit": 1000.0}}, "t")
+    assert r is not None and (r.used, r.limit) == (150, 1000)
+
+
+async def test_a_key_a_header_cannot_carry_is_named_not_raised() -> None:
+    usage = TavilyUsage(
+        "https://api.tavily.com", transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    )
+    said = await usage.read("tvly-ab\u2019c")
+    assert isinstance(said, str) and "paste it again" in said
+
+
+async def test_a_slow_tavily_hits_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from jbrain.web import tavily_usage
+
+    monkeypatch.setattr(tavily_usage, "_DEADLINE_S", 0.05)
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, json=_BODY)
+
+    usage = TavilyUsage("https://api.tavily.com", transport=httpx.MockTransport(slow))
+    assert await usage.read("k") == "Tavily did not answer in time"
+
+
 def test_parse_falls_back_to_the_key_and_refuses_junk() -> None:
     assert parse({"key": {"usage": 5, "limit": None}}, "t") == TavilyUsageReading(
         5, None, "", 0, None, "t"

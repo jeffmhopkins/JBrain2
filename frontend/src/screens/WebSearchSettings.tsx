@@ -51,9 +51,9 @@ export function tavilyStatus(t: TavilySettings | null): string {
   return t.enabled ? "No key" : "Off";
 }
 
-/** "27 of 1000", or just the count on an unlimited plan. */
+/** "27 of 1000", or "27 credits" on an unlimited plan. */
 export function creditsOf(u: TavilyUsage): string {
-  return u.limit === null ? `${u.used}` : `${u.used} of ${u.limit}`;
+  return u.limit === null ? `${u.used} credits` : `${u.used} of ${u.limit}`;
 }
 
 export function braveStatus(b: BraveSettings | null): string {
@@ -323,7 +323,7 @@ function TavilyLine({ w }: { w: WebSearch }): ReactNode {
       {tavily?.key_set && (tavily.usage || tavily.usage_error) && (
         <p className="settings-meta" aria-label="Tavily usage">
           {tavily.usage
-            ? `Used ${creditsOf(tavily.usage)} credits this billing cycle${
+            ? `Used ${tavily.usage.limit === null ? tavily.usage.used : creditsOf(tavily.usage)} credits this billing cycle${
                 tavily.usage.plan ? ` on the ${tavily.usage.plan} plan` : ""
               }${tavily.usage.paygo_used ? `, plus ${tavily.usage.paygo_used} pay-as-you-go` : ""}.`
             : `Usage unavailable: ${tavily.usage_error}.`}

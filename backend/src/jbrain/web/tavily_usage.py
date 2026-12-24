@@ -13,6 +13,7 @@ a dead key or a Tavily outage is not asked again on every render.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 from collections.abc import Callable
@@ -24,7 +25,10 @@ import structlog
 
 log = structlog.get_logger()
 
-_TIMEOUT = 5.0  # the Settings screen waits on it
+# The Settings screen waits on the read, so it gets one deadline for the whole call, not
+# httpx's per-phase timeouts (which a slow, trickling answer can stretch far past them).
+_DEADLINE_S = 5.0
+_TIMEOUT = httpx.Timeout(_DEADLINE_S, connect=2.0)
 _FRESH_S = 300.0
 _FAILED_S = 60.0
 
@@ -43,7 +47,10 @@ class TavilyUsageReading:
 
 
 def _int(value: object) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
+    # Documented as integers; a float (a fractional extract charge) is rounded, not refused.
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return round(value)
 
 
 def parse(body: object, read_at: str) -> TavilyUsageReading | None:
@@ -106,13 +113,20 @@ class TavilyUsage:
 
     async def _fetch(self, key: str) -> TavilyUsageReading | str:
         try:
-            async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
-                resp = await client.get(
-                    f"{self._base_url}/usage", headers={"Authorization": f"Bearer {key}"}
-                )
+            async with asyncio.timeout(_DEADLINE_S):
+                async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
+                    resp = await client.get(
+                        f"{self._base_url}/usage", headers={"Authorization": f"Bearer {key}"}
+                    )
+        except TimeoutError:
+            log.warning("web.tavily_usage_failed", error="deadline")
+            return "Tavily did not answer in time"
         except httpx.HTTPError as exc:
             log.warning("web.tavily_usage_failed", error=type(exc).__name__)
             return "Tavily could not be reached"
+        except ValueError:
+            # A pasted key with a stray non-ASCII character cannot go in a header at all.
+            return "the saved key has a character a header cannot carry; paste it again"
         if resp.status_code in (401, 403):
             return "Tavily rejected the API key"
         if resp.status_code == 429:

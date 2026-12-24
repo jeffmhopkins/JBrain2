@@ -108,7 +108,11 @@ async def _status(
     reader = cast(TavilyUsage | None, getattr(request.app.state, "tavily_usage", None))
     key = stored or settings.tavily_api_key
     if reader is not None and fetcher.tavily_wired and key:
-        reading = await reader.read(key)
+        try:
+            reading: TavilyUsageReading | str = await reader.read(key)
+        except Exception:  # noqa: BLE001 - a usage read must never take the settings down
+            log.warning("tavily_settings.usage_failed", exc_info=True)
+            reading = "Tavily's usage could not be read"
         if isinstance(reading, TavilyUsageReading):
             usage = TavilyUsageOut(**vars(reading))
         else:
