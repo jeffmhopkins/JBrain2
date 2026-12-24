@@ -1,18 +1,18 @@
 """Gmail credentials settings (docs/archive/EMAIL_ARCHIVIST_PLAN.md "OAuth setup").
 
-The settings panel writes the archivist's OAuth credentials (client id, client
-secret, refresh token) into owner-only app.settings, and the provider picks them up
+The settings panel writes the archivist's OAuth client (id and secret) into owner-only
+app.settings, and the provider picks them up
 live — no restart. Secrets are NEVER echoed back: the GET reports only which fields
 are set and whether Gmail is connected; the POST /test verifies the saved credentials
 by listing labels. Owner-only by the router's `owner_only` gate. RLS alone is not
 enough: `/test` drives the provider, which reads the credentials under its own context,
 not the caller's.
 
-The refresh token can be set two ways: pasted directly (from the bootstrap script),
-or minted by the in-app **Connect** flow — `/connect` redirects the owner to Google's
-consent, and `/callback` exchanges the returned code for the refresh token and stores
-it. The callback is owner-gated (the Lax session cookie rides Google's top-level
-redirect) AND validated against a single-use `state` (CSRF), so only the owner who
+The refresh token is minted only by the in-app **Connect** flow (its paste field went
+in settings sweep W3) — `/connect` redirects the owner to Google's consent, and
+`/callback` exchanges the returned code for the refresh token and stores it. The
+callback is owner-gated (the Lax session cookie rides Google's top-level redirect) AND
+validated against a single-use `state` (CSRF), so only the owner who
 started the connect can complete it. The redirect_uri is `public_base_url` when set,
 else derived from the request the browser hit — so a tunneled box needs no env edit,
 just a redeploy (connect from the public hostname so it matches the Google client).
@@ -106,10 +106,10 @@ class GmailStatusOut(BaseModel):
 class GmailCredsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # Each field is optional: a blank/absent field is left unchanged, so re-saving one
-    # value never wipes the others. Send a non-empty string to set a field.
+    # value never wipes the others. Send a non-empty string to set a field. No refresh
+    # token: Connect is the only way one is stored.
     client_id: str | None = None
     client_secret: str | None = None
-    refresh_token: str | None = None
 
 
 class GmailTestOut(BaseModel):
@@ -151,8 +151,8 @@ async def update_gmail_settings(
     def clean_client_id(v: str | None) -> str | None:
         # A Google client_id is never a URL, but mobile keyboards/paste sometimes
         # URL-ify it (http://…apps.googleusercontent.com/). Strip any scheme + trailing
-        # slash so a fumbled paste doesn't store an unusable client_id. (Secret/refresh
-        # token are left verbatim — refresh tokens legitimately contain '/'.)
+        # slash so a fumbled paste doesn't store an unusable client_id. (The secret is
+        # left verbatim.)
         cleaned = clean(v)
         if cleaned is None:
             return None
@@ -163,7 +163,6 @@ async def update_gmail_settings(
         ctx_for(principal),
         client_id=clean_client_id(body.client_id),
         client_secret=clean(body.client_secret),
-        refresh_token=clean(body.refresh_token),
     )
     return await _status(request, settings)
 

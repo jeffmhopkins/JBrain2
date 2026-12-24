@@ -221,12 +221,12 @@ async def test_fetch_image_is_gated_the_same_way() -> None:
 
 
 async def test_browse_start_url_is_gated_before_the_fetch_first_gate() -> None:
-    turn = LlmTurn("", [ToolCall("c1", "give_up", {"reason": "x"})], "tool_use", LlmUsage(1, 1))
-    fake = FakeLlmClient(turns=[turn])
+    done = ToolCall("c1", "act", {"commands": [{"do": "done", "value": "NOT FOUND: x"}]})
+    fake = FakeLlmClient(turns=[LlmTurn("", [done], "tool_use", LlmUsage(1, 1))])
     router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
-    browse = build_browse_handlers(BrowseAgent(router, mcp, loop="b1"))["browse"]
+    browse = build_browse_handlers(BrowseAgent(router, mcp, settle_seconds=0))["browse"]
     ctx = _ctx(SeenSites())
     # Even a site the fetch-first memo would open is refused while its address is unseen.
     ctx.browser_needed["epictheatres.com"] = "gated"

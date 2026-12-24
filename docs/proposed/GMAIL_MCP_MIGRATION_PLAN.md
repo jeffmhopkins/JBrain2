@@ -1,6 +1,6 @@
 # Gmail MCP Migration — contingency plan
 
-> **Status:** Proposed · **Last verified:** 2026-10-12 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4◻️
+> **Status:** Proposed · **Last verified:** 2026-12-24 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4◻️
 
 **This is a plan to keep on the shelf, not one to build.** Gmail stays on the REST API
 (`gmail.googleapis.com/gmail/v1`) by the owner's decision of 2026-10-12. This doc
@@ -134,8 +134,8 @@ Non-negotiable #10: the owner must be able to do the whole switch from the PWA.
   pinned `gmail_mcp_url` in `config.py`.
 - **One credential slot per transport.** Today the settings store holds a single
   Gmail credential set (`gmail_client_id` / `gmail_client_secret` /
-  `gmail_refresh_token` in `settings_store.py`). It is written by both
-  `PUT /api/settings/gmail` and the OAuth callback, and `GmailClientProvider.credentials()`
+  `gmail_refresh_token` in `settings_store.py`). `PUT /api/settings/gmail` writes the
+  client and the OAuth callback the token (its paste field went in the settings sweep), and `GmailClientProvider.credentials()`
   reads only that set. Connecting the agentic client there would overwrite the REST
   client and make rollback impossible, and the two clients must stay separate anyway
   (Google: agent and non-agent traffic on different clients). So:

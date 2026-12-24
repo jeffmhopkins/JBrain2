@@ -974,7 +974,7 @@ async def run() -> None:
         "note_converse": note_converse_handler(maker, router, pipeline=analyzer),
         # The vision handler reads the image-analysis mode setting per job.
         "ocr_attachment": OcrPipeline(
-            maker, blobs, router, SqlSettingsStore(maker), RapidOcrClient(settings.rapidocr_url)
+            maker, blobs, router, RapidOcrClient(settings.rapidocr_url)
         ).ocr_attachment,
         # The audio sibling: transcribe an audio attachment with Parakeet. The handler is
         # always wired so the action registry pairs; with no speech service ingest

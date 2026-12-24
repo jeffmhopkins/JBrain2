@@ -4,7 +4,6 @@
 
 import { describe, expect, it } from "vitest";
 import type {
-  AppSettings,
   AttachmentExtract,
   EndpointPorts,
   EntityOut,
@@ -416,22 +415,18 @@ describe("mock API", () => {
     expect((await call("/api/images/generated/img-nope")).status).toBe(404);
   });
 
-  it("round-trips the image-analysis setting with strict validation", async () => {
-    const before = (await (await call("/api/settings")).json()) as AppSettings;
-    expect(before.image_analysis_mode).toBe("full"); // the decided default
-
-    const put = await call("/api/settings", jsonInit("PUT", { image_analysis_mode: "ocr" }));
-    expect(((await put.json()) as AppSettings).image_analysis_mode).toBe("ocr");
-    const after = (await (await call("/api/settings")).json()) as AppSettings;
-    expect(after.image_analysis_mode).toBe("ocr");
-
-    expect(
-      (await call("/api/settings", jsonInit("PUT", { image_analysis_mode: "everything" }))).status,
-    ).toBe(422);
-    expect((await call("/api/settings", jsonInit("PUT", { theme: "dark" }))).status).toBe(422);
-
-    // Back to the default so later mock sessions start where they expect.
-    await call("/api/settings", jsonInit("PUT", { image_analysis_mode: "full" }));
+  it("refuses the cut settings like any unknown key", async () => {
+    // Settings sweep W3 cut Image analysis's text-only mode and the browser agent's Classic loop.
+    const before = (await (await call("/api/settings")).json()) as Record<string, unknown>;
+    expect(before).not.toHaveProperty("image_analysis_mode");
+    expect(before).not.toHaveProperty("browse_loop");
+    for (const patch of [
+      { image_analysis_mode: "ocr" },
+      { browse_loop: "b1" },
+      { theme: "dark" },
+    ]) {
+      expect((await call("/api/settings", jsonInit("PUT", patch))).status).toBe(422);
+    }
   });
 
   it("on-demand analyze 409s while in flight, then flips the fixture state", async () => {

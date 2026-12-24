@@ -1823,7 +1823,6 @@ const analyzingNotes = new Set<string>();
 
 // The first server-synced settings object (theme/text-size stay local).
 const SETTINGS: AppSettings = {
-  image_analysis_mode: "full",
   owner_timezone: null,
   owner_callsign: null,
   minecraft_gamertag: null,
@@ -1843,7 +1842,6 @@ const SETTINGS: AppSettings = {
   brain_answer_robot: false,
   base_image_refresh: true,
   pronunciation_lexicon: {},
-  browse_loop: "fast",
 };
 
 // The Context sheet's Live tab on Gufo's 2M shared pool: sessions float, so the sheet reads the
@@ -8460,10 +8458,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
     // Mirror the backend's strict validation: unknown keys/values are 422s.
     for (const [key, value] of Object.entries(patch)) {
-      if (key === "image_analysis_mode") {
-        if (value !== "full" && value !== "ocr") return json({ detail: "unknown mode" }, 422);
-        SETTINGS.image_analysis_mode = value;
-      } else if (key === "owner_timezone") {
+      if (key === "owner_timezone") {
         if (typeof value !== "string") return json({ detail: "bad timezone" }, 422);
         SETTINGS.owner_timezone = value;
       } else if (key === "minecraft_gamertag") {
@@ -8499,9 +8494,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
           (value === 0 || (value >= 128 * 1024 && value <= 4 * 1024 * 1024));
         if (!ok) return json({ detail: `bad ${key}` }, 422);
         SETTINGS[key] = value || null;
-      } else if (key === "browse_loop") {
-        if (value !== "fast" && value !== "b1") return json({ detail: "bad browse_loop" }, 422);
-        SETTINGS.browse_loop = value;
       } else if (key === "brain_read_aloud") {
         if (typeof value !== "boolean") return json({ detail: "bad brain_read_aloud" }, 422);
         SETTINGS.brain_read_aloud = value;

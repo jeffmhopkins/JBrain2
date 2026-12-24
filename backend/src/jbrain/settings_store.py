@@ -2,9 +2,7 @@
 
 Key -> jsonb value, owner-only RLS. Absent rows mean "default" — readers fall
 back in code rather than seeding rows, so adding a setting is a constant here,
-never a migration. `image_analysis_mode` is the first key: "full" (OCR + a
-salient description the fact pipeline mines) or "ocr" (transcription only);
-the OcrPipeline reads it per job and the Settings screen round-trips it.
+never a migration. A key whose setting is gone stays in the table, unread.
 """
 
 import asyncio
@@ -54,11 +52,6 @@ AUTO_UPDATE_SERVER_LAST_KEY = "auto_update_server_last"
 # The version each app last said it runs ({"version", "at"}), sent with its update check, for
 # Ops → Updates to show beside the box's build. One key an app, so two checks never race one write.
 APP_VERSION_SEEN_KEYS = {"phone": "app_version_seen_phone", "watch": "app_version_seen_watch"}
-
-ImageAnalysisMode = Literal["full", "ocr"]
-IMAGE_ANALYSIS_MODES: tuple[ImageAnalysisMode, ...] = ("full", "ocr")
-IMAGE_ANALYSIS_DEFAULT: ImageAnalysisMode = "full"
-IMAGE_ANALYSIS_KEY = "image_analysis_mode"
 
 # The secret in the read-only appointments ICS feed URL. Absent/null = no feed
 # (disabled); rotating it instantly invalidates the old subscribe URL.
@@ -453,14 +446,6 @@ _CAST_LOCK = asyncio.Lock()
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
-# Which loop jerv's `browse` sub-agent runs (docs/plans/BROWSER_FAST_LOOP_PLAN.md L1): "fast"
-# (batched commands, thinking off, `done` carrying the answer) or "b1", the earlier loop kept as
-# the fallback until the fast one meets its targets on the box. Read per run, so flipping it in
-# Settings needs no restart and no terminal. Anything else reads as the default.
-BROWSE_LOOP_KEY = "browse_loop"
-BROWSE_LOOPS = ("fast", "b1")
-BROWSE_LOOP_DEFAULT = "fast"
-
 # Read the wall display's streamed turns ALOUD, rendered on the box by Kokoro TTS
 # (deploy/tts-stt, GET /tts). The runtime companion to brain_llm_stream: it is
 # the gate the wall uses to SHOW its read-aloud voice panel — and it only speaks the
@@ -802,16 +787,6 @@ class SqlSettingsStore:
                 ),
                 {"key": key, "value": json.dumps(value)},
             )
-
-    async def image_analysis_mode(self, ctx: SessionContext) -> ImageAnalysisMode:
-        """The configured mode, defaulting (and falling back on any
-        unrecognized stored value) to full analysis."""
-        mode = await self.get(ctx, IMAGE_ANALYSIS_KEY, IMAGE_ANALYSIS_DEFAULT)
-        return (
-            cast(ImageAnalysisMode, mode)
-            if mode in IMAGE_ANALYSIS_MODES
-            else (IMAGE_ANALYSIS_DEFAULT)
-        )
 
     async def predicate_canonicalization(self, ctx: SessionContext) -> bool:
         """Whether the held-fact predicate-suggestion picker is on (the only
@@ -1281,11 +1256,6 @@ class SqlSettingsStore:
         entries.pop(serial, None)
         await self.upsert(ctx, SDR_RADIOS_KEY, entries)
         return await self.sdr_radios(ctx)
-
-    async def browse_loop(self, ctx: SessionContext) -> str:
-        """The browse sub-agent's loop, "fast" or "b1"; a missing or junk value is "fast"."""
-        raw = await self.get(ctx, BROWSE_LOOP_KEY, BROWSE_LOOP_DEFAULT)
-        return raw if raw in BROWSE_LOOPS else BROWSE_LOOP_DEFAULT
 
     async def growbot_priority(self, ctx: SessionContext) -> bool:
         """Whether a talking creature pauses the worker's background model work. On unless

@@ -98,7 +98,7 @@ HAPPY = [
 # --- The happy path -----------------------------------------------------------------
 
 
-async def test_the_fast_loop_is_the_default_and_ends_in_one_call() -> None:
+async def test_a_verified_done_ends_the_run_in_one_call() -> None:
     """`done` carries the answer: verified by the host, it is the whole end of the run —
     no separate finish decision, no extraction prefill. The start page is a location
     picker, so no extraction is tried on it either."""
@@ -111,10 +111,10 @@ async def test_the_fast_loop_is_the_default_and_ends_in_one_call() -> None:
     assert [s.action for s in run.steps] == ["navigate", "click", "click", "done"]
     assert run.steps[1].args == {"do": "click", "index": THEATER, "ref": "e1"}
     assert run.steps[-1].ok and run.steps[-1].note.startswith("verified:")
-    # Only the one tool, the fast prompt, thinking off.
+    # Only the one tool, the browse prompt, thinking off.
     first = fake.converse_calls[0]
     assert [t.name for t in first["tools"]] == ["act"]
-    assert first["system"] == browse._FAST_PROMPT.body
+    assert first["system"] == browse._PROMPT.body
     assert first["sampling"].reasoning_budget == 0
     # The browser saw host-built arguments for allowlisted tools only.
     assert browser.called("browser_click")[0] == {
@@ -319,7 +319,7 @@ async def test_a_target_gone_after_an_earlier_command_stops_the_batch() -> None:
         (_cmd("click", 999), "There is no element [999]"),
     ],
 )
-async def test_every_command_passes_the_b1_gate(command: dict[str, Any], why: str) -> None:
+async def test_every_command_passes_the_gate(command: dict[str, Any], why: str) -> None:
     turns = [_act(command), _act(_cmd("done", value="NOT FOUND: refused"), n=2)]
     agent, fake, browser = _agent(turns)
     run = await agent.run(GOAL, HOME)
@@ -484,38 +484,6 @@ async def test_a_compacted_fast_prompt_keeps_the_indexed_view(
     assert isinstance(only, UserMessage) and f"- [{TITUSVILLE_LINK}] link" in only.text
 
 
-# --- The loop switch -------------------------------------------------------------------
-
-
-async def test_the_loop_follows_a_live_setting_and_a_run_can_override_it() -> None:
-    reads: list[str] = []
-
-    async def setting() -> str:
-        reads.append("read")
-        return "b1"
-
-    give_up = LlmTurn("", [ToolCall("c1", "give_up", {"reason": "x"})], "tool_use", LlmUsage(1, 1))
-    agent, fake, _ = _agent([give_up], loop=setting)
-    assert await agent.loop_mode() == "b1"
-    run = await agent.run(GOAL, PICKER)
-    assert run.outcome == "gave_up" and {t.name for t in fake.converse_calls[0]["tools"]} != {"act"}
-    agent2, fake2, _ = _agent([_act(_cmd("done", value="NOT FOUND: x"))], loop=setting)
-    await agent2.run(GOAL, PICKER, loop="fast")
-    assert [t.name for t in _steps(fake2)[0]["tools"]] == ["act"]
-    assert len(reads) == 2  # read per run, unless the run names its loop
-
-
-@pytest.mark.parametrize("value", ["", "turbo", None])
-async def test_a_junk_or_unreadable_setting_is_the_fast_loop(value: str | None) -> None:
-    async def setting() -> str:
-        if value is None:
-            raise RuntimeError("db down")
-        return value
-
-    agent, _, _ = _agent([], loop=setting)
-    assert await agent.loop_mode() == "fast"
-
-
 async def test_a_run_can_still_override_the_fast_steps_thinking() -> None:
     agent, fake, _ = _agent([_act(_cmd("done", value="NOT FOUND: x"))])
     await agent.run(GOAL, reasoning_budget=64)
@@ -525,10 +493,10 @@ async def test_a_run_can_still_override_the_fast_steps_thinking() -> None:
 def test_the_fast_surface_is_pinned() -> None:
     import hashlib
 
-    assert browse._FAST_PROMPT.version == "agent-browse-fast-v1"
-    assert browse._FAST_PROMPT.sampling == Sampling(reasoning_budget=0)
+    assert browse._PROMPT.version == "agent-browse-fast-v1"
+    assert browse._PROMPT.sampling == Sampling(reasoning_budget=0)
     assert (
-        hashlib.sha256(browse._FAST_PROMPT.body.encode()).hexdigest()
+        hashlib.sha256(browse._PROMPT.body.encode()).hexdigest()
         == "476c9e96faf219fae892c7b9888a67da11a24f63d344f673edbc44918d065b6d"
     )
     # The act tool is prompt surface like any `.tool`: a change is a deliberate version bump.
@@ -540,9 +508,24 @@ def test_the_fast_surface_is_pinned() -> None:
     schema = browse.ACT_FILE.spec.params["properties"]["commands"]
     assert schema["maxItems"] == bindex.MAX_COMMANDS
     assert tuple(schema["items"]["properties"]["do"]["enum"]) == bindex.COMMANDS
-    # Every browser command runs as a B1 action, so it reaches only what B1 could.
+    # Every browser command runs as a host action, so it reaches only `MCP_TOOL_FOR`.
     assert set(browse.COMMAND_ACTION.values()) <= set(MCP_TOOL_FOR)
     assert set(browse.COMMAND_ACTION) == set(bindex.COMMANDS) - {"read", "done"}
+    assert browse._EXTRACT_PROMPT.version == "agent-browse-extract-v1"
+    assert (
+        hashlib.sha256(browse._EXTRACT_PROMPT.body.encode()).hexdigest()
+        == "be1818b47f474198fcf6f497b24bb9f62d8c77f2e4f914698a4dd907472181da"
+    )
+    # The whole playwright-mcp surface: what the commands map onto, the host's own look,
+    # and the tab switch only the host makes.
+    assert set(MCP_TOOL_FOR.values()) == {
+        "browser_navigate",
+        "browser_click",
+        "browser_type",
+        "browser_select_option",
+        "browser_press_key",
+        "browser_navigate_back",
+    }
 
 
 # --- The pure helpers -----------------------------------------------------------------

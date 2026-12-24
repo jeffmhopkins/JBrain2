@@ -2583,58 +2583,8 @@ def _browse_job(client: TestClient, key: str, body: dict[str, Any]) -> dict[str,
 def test_browse_route_runs_a_goal_and_returns_the_trace(
     debug_client: tuple[TestClient, str],
 ) -> None:
-    from jbrain.agent.browse import BrowseAgent
-    from jbrain.llm import FakeLlmClient, LlmRouter
-    from jbrain.web.mcp_client import McpHttpClient
-    from tests.unit.browse_fakes import HOME, TITUSVILLE, FakeBrowser
-
-    client, key = debug_client
-    turns = [
-        LlmTurn("", [ToolCall("c1", "click", {"ref": "e1"})], "tool_use", LlmUsage(1, 1)),
-        LlmTurn("", [ToolCall("c2", "click", {"ref": "e10"})], "tool_use", LlmUsage(900, 20, 850)),
-        LlmTurn("", [ToolCall("c3", "finish", {})], "tool_use", LlmUsage(1, 1)),
-        # The host's extraction call: text, no tools.
-        LlmTurn("Dune: Part Three: 7:15 PM, 9:40 PM", [], "end_turn", LlmUsage(300, 12)),
-    ]
-    router = LlmRouter(
-        {"local": FakeLlmClient(turns=turns)}, {"browse.step": ("local", "test-model")}
-    )
-    browser = FakeBrowser()
-    _state(client).browse_agent = BrowseAgent(
-        router, McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
-    )
-    status = _browse_job(
-        client,
-        key,
-        # The B1 fallback, chosen per run (the fast loop is the default).
-        {"goal": "Titusville showtimes", "start_url": HOME, "max_steps": 5, "loop": "b1"},
-    )
-
-    assert status["status"] == "done", status
-    result = status["result"]
-    assert result["outcome"] == "answered" and result["verified"] is True
-    assert result["final_url"] == TITUSVILLE
-    assert [s["action"] for s in result["steps"]] == [
-        "navigate",
-        "click",
-        "click",
-        "finish",
-        "extract",
-    ]
-    assert all(s["snapshot_tokens"] > 0 for s in result["steps"][:-1])
-    assert result["steps"][-1]["note"].startswith("verified:")
-    # Each model call's step carries the server's prompt/cache counts; the host's own start
-    # navigation, which no model call chose, carries none.
-    counts = [(s["prompt_tokens"], s["cached_tokens"], s["output_tokens"]) for s in result["steps"]]
-    assert counts == [(0, 0, 0), (1, 0, 1), (900, 850, 20), (1, 0, 1), (300, 0, 12)]
-    assert result["tool_result"].startswith("[BROWSE RESULT")
-
-
-def test_browse_route_runs_the_fast_loop_by_default(
-    debug_client: tuple[TestClient, str],
-) -> None:
-    """No `loop` in the body: the agent's own setting, the fast loop — one `act` per step and
-    a `done` that carries the answer the host verifies."""
+    """One `act` per step and a `done` that carries the answer the host verifies. A `loop`
+    from an older client is ignored: the B1 loop it picked is gone (settings sweep W3)."""
     from jbrain.agent.browse import BrowseAgent
     from jbrain.llm import FakeLlmClient, LlmRouter
     from jbrain.web.mcp_client import McpHttpClient
@@ -2642,13 +2592,13 @@ def test_browse_route_runs_the_fast_loop_by_default(
 
     client, key = debug_client
 
-    def act(n: int, *commands: dict[str, Any]) -> LlmTurn:
+    def act(n: int, *commands: dict[str, Any], usage: LlmUsage | None = None) -> LlmTurn:
         call = ToolCall(f"c{n}", "act", {"commands": list(commands)})
-        return LlmTurn("", [call], "tool_use", LlmUsage(1, 1))
+        return LlmTurn("", [call], "tool_use", usage or LlmUsage(1, 1))
 
     turns = [
         act(1, {"do": "click", "index": 1}),
-        act(2, {"do": "click", "index": 9}),
+        act(2, {"do": "click", "index": 9}, usage=LlmUsage(900, 20, 850)),
         act(3, {"do": "done", "value": "Dune: Part Three: 7:15 PM, 9:40 PM"}),
     ]
     router = LlmRouter(
@@ -2660,13 +2610,23 @@ def test_browse_route_runs_the_fast_loop_by_default(
         McpHttpClient("http://browser:8931/mcp", transport=browser.transport()),
         settle_seconds=0,
     )
-    status = _browse_job(client, key, {"goal": "Titusville showtimes", "start_url": HOME})
+    status = _browse_job(
+        client, key, {"goal": "Titusville showtimes", "start_url": HOME, "loop": "b1"}
+    )
 
+    assert status["status"] == "done", status
     result = status["result"]
     assert result["outcome"] == "answered" and result["verified"] is True
     assert result["final_url"] == TITUSVILLE
     assert [s["action"] for s in result["steps"]] == ["navigate", "click", "click", "done"]
     assert result["steps"][1]["args"] == {"do": "click", "index": 1, "ref": "e1"}
+    assert all(s["snapshot_tokens"] > 0 for s in result["steps"])
+    assert result["steps"][-1]["note"].startswith("verified:")
+    # Each model call's step carries the server's prompt/cache counts; the host's own start
+    # navigation, which no model call chose, carries none.
+    counts = [(s["prompt_tokens"], s["cached_tokens"], s["output_tokens"]) for s in result["steps"]]
+    assert counts == [(0, 0, 0), (1, 0, 1), (900, 850, 20), (1, 0, 1)]
+    assert result["tool_result"].startswith("[BROWSE RESULT")
 
 
 def test_browse_route_400s_when_no_browser_is_configured(
@@ -2692,8 +2652,6 @@ def test_browse_route_validates_and_requires_a_bearer(
     assert client.post("/api/debug/browse", headers=_auth(key), json=too_many).status_code == 422
     empty = {"goal": ""}
     assert client.post("/api/debug/browse", headers=_auth(key), json=empty).status_code == 422
-    turbo = {"goal": "x", "loop": "turbo"}
-    assert client.post("/api/debug/browse", headers=_auth(key), json=turbo).status_code == 422
 
 
 def test_whoami_lists_the_browse_scope(debug_client: tuple[TestClient, str]) -> None:

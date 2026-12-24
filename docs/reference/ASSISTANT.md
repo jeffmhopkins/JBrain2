@@ -1484,8 +1484,8 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   the whole end of the run (no `finish` decision, no extraction prefill); otherwise the
   extraction reads the page's full text and its answer is kept (the model's own unverified
   answer only when the extraction finds nothing; `done` with `NOT FOUND: why` is a give-up).
-  The owner switches to the B1 loop with Server settings → Assistant → **Browser agent → Classic** (the
-  `browse_loop` setting, read per run); the debug `/browse` route takes `loop` per run.
+  This is the only loop: the B1 loop and its Settings switch (`browse_loop`) went in the
+  settings sweep (W3); a stored `browse_loop`, or a `loop` in a debug `/browse` body, is ignored.
 - **Fetch first, enforced by the tools** (`agent/browse_gate.py`, owner decision 2026-10-05).
   `browse(goal, start_url)` is refused with a tool error unless, earlier in the SAME turn,
   `web_fetch` of some page of the same registrable domain (eTLD+1; `www.`/subdomains match;

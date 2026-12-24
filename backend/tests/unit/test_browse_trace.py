@@ -1,5 +1,5 @@
 """The `browse_trace` step view: what the owner sees of a browse run (binding mock
-docs/mocks/browse-trace/a-timeline.html). Driven through the real loops against the fake
+docs/mocks/browse-trace/a-timeline.html). Driven through the real loop against the fake
 playwright-mcp server, plus hand-built runs for the caps and the sanitizing — everything a
 page shaped is untrusted, and the stored view must stay bounded however busy the page."""
 
@@ -29,21 +29,12 @@ DUNE = "Dune: Part Three: 7:15 PM, 9:40 PM"
 THEATER, TITUSVILLE_LINK, T_DATE = 1, 9, 2
 
 
-def _act(*commands: dict[str, Any], n: int = 1) -> LlmTurn:
+def _act(*commands: dict[str, Any], n: int = 1, reasoning: str = "") -> LlmTurn:
     return LlmTurn(
         text="",
         tool_calls=[ToolCall(id=f"c{n}", name="act", arguments={"commands": list(commands)})],
         stop_reason="tool_use",
         usage=LlmUsage(10, 2, cached_tokens=4),
-    )
-
-
-def _call(name: str, n: int = 1, reasoning: str = "", **args: Any) -> LlmTurn:
-    return LlmTurn(
-        text="",
-        tool_calls=[ToolCall(id=f"c{n}", name=name, arguments=args)],
-        stop_reason="tool_use",
-        usage=LlmUsage(10, 2),
         reasoning=reasoning,
     )
 
@@ -61,13 +52,11 @@ def _say(text: str) -> LlmTurn:
     return LlmTurn(text=text, tool_calls=(), stop_reason="end_turn", usage=LlmUsage(10, 2))
 
 
-def _agent(
-    turns: Sequence[LlmTurn], browser: FakeBrowser | None = None, loop: str = "fast"
-) -> BrowseAgent:
+def _agent(turns: Sequence[LlmTurn], browser: FakeBrowser | None = None) -> BrowseAgent:
     fake = FakeLlmClient(turns=list(turns))
     router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     mcp = McpHttpClient("http://browser:8931/mcp", transport=(browser or FakeBrowser()).transport())
-    return BrowseAgent(router, mcp, loop=loop, settle_seconds=0)
+    return BrowseAgent(router, mcp, settle_seconds=0)
 
 
 def _ctx(reason: str = "js_shell") -> ToolContext:
@@ -190,56 +179,37 @@ async def test_the_servers_thinking_cap_line_is_not_shown_as_thinking() -> None:
     """At a thinking budget of 0 the server's cap line is the whole reasoning; it read as the
     model musing "That is enough thinking" on every step. A real thought keeps its text."""
     turns = [
-        _call("click", 1, reasoning=REASONING_BUDGET_MESSAGE, ref="e1"),
-        _call(
-            "click", 2, reasoning="Titusville is the match." + REASONING_BUDGET_MESSAGE, ref="e10"
+        _act(_cmd("click", THEATER), reasoning=REASONING_BUDGET_MESSAGE),
+        _act(
+            _cmd("click", TITUSVILLE_LINK),
+            n=2,
+            reasoning="Titusville is the match." + REASONING_BUDGET_MESSAGE,
         ),
-        _call("finish", 3, note="the Dune listing"),
-        _say(DUNE),
+        _act(_cmd("done", value=DUNE), n=3),
     ]
-    data = build_view(await _agent(turns, loop="b1").run(GOAL, HOME)).data
+    data = build_view(await _agent(turns).run(GOAL, HOME)).data
+    assert data["loop"] == "fast"
     assert data["steps"][1]["reasoning"] == ""
     assert data["steps"][2]["reasoning"] == "Titusville is the match."
 
 
-async def test_the_b1_loop_fills_the_trace_with_its_reasoning_and_extraction() -> None:
+async def test_an_unverified_done_shows_the_extraction_that_checked_the_page() -> None:
     turns = [
-        _call("click", 1, reasoning="Open the picker to find Titusville.", ref="e1"),
-        _call("click", 2, reasoning="Titusville is the match.", ref="e10"),
-        _call("finish", 3, note="the Dune listing"),
-        _say(DUNE),
+        _act(_cmd("click", THEATER), reasoning="Open the picker to find Titusville."),
+        _act(_cmd("click", TITUSVILLE_LINK), n=2),
+        _act(_cmd("done", value="Avatar: 8:00 PM"), n=3),
+        _say(DUNE),  # the host's extraction, after done's answer failed the check
     ]
-    run = await _agent(turns, loop="b1").run(GOAL, HOME)
-    data = build_view(run).data
-    assert data["loop"] == "b1"
+    data = build_view(await _agent(turns).run(GOAL, HOME)).data
     first = data["steps"][1]
     assert first["reasoning"] == "Open the picker to find Titusville."
-    assert first["call"] == 'click({"ref": "e1"})'
-    assert first["commands"][0]["element"] == 'e1 button "Your theater: Please select a location"'
-    assert data["steps"][3]["summary"] == "Said the page shows the answer"
+    assert first["commands"][0]["element"].startswith("[1] button")
     check = data["check"]
     assert check["extracted"] and check["verified"]
     assert check["summary"] == "Read the answer off the page, then checked it"
     labels = [r["label"] for r in check["rows"]]
-    assert labels == ["extraction", "its answer"] and check["rows"][1]["ok"]
-
-
-async def test_b1_extra_calls_and_refusals_are_listed() -> None:
-    turn = LlmTurn(
-        text="",
-        tool_calls=[
-            ToolCall(id="a", name="click", arguments={"ref": "e6"}),
-            ToolCall(id="b", name="click", arguments={"ref": "e2"}),
-        ],
-        stop_reason="tool_use",
-        usage=LlmUsage(10, 2),
-    )
-    run = await _agent([turn, _call("give_up", 2, reason="no")], loop="b1").run(GOAL, HOME)
-    rung = build_view(run).data["steps"][1]
-    refused, extra = rung["commands"]
-    assert refused["status"] == "refused" and refused["element"] == 'e6 button "Sign in"'
-    assert extra == {"status": "not_run", "text": "click", "element": ""}
-    assert rung["status"] == "bad"
+    assert labels == ["done's answer", "extraction", "its answer"]
+    assert check["rows"][0]["ok"] is False and check["rows"][2]["ok"]
 
 
 async def test_a_verified_start_page_is_the_check_not_a_rung() -> None:
@@ -414,11 +384,6 @@ def test_a_small_run_is_not_marked_trimmed() -> None:
         ("read", {}, "", "Read the page"),
         ("read", {"value": "Dune"}, "", "Read the page from “Dune”"),
         ("done", {}, "", "Wrote the answer"),
-        ("finish", {}, "", "Said the page shows the answer"),
-        ("give_up", {}, "", "Gave up"),
-        ("wait_for", {}, "", "Waited for the page"),
-        ("snapshot", {}, "", "Looked at the page again"),
-        ("tabs", {}, "", "Switched tabs"),
         ("(none)", {}, "", "Chose no action"),
         ("act", {}, "", "Sent commands the host could not run"),
         ("evaluate", {}, "", "Asked for evaluate"),

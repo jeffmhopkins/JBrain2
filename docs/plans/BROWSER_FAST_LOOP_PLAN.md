@@ -46,7 +46,7 @@ the benchmark set (L0), not this one site.
 | Site memory (L3) | **Bookmarks, not scripts**: after a *verified* run, remember the final URL per (registrable domain, entity) — e.g. the location page reached — plus which data source held the answer. Next time browse starts there. Replay = navigation only, through `check_url`, same registrable domain; **answers are never cached** (extraction + fact check always run). | Simplest thing that removes the picker on repeat questions; avoids replaying clicks or storing scripts a page could shape. |
 | Saved browser state (L3, optional) | Only after an **explicit B0 amendment**: keep first-party cookies/localStorage created during a verified run for that domain (never third-party/tracker state, never anything from a login — the browser never logs in), injected by a host-only constant script. Ships only if bookmarks alone leave pickers unsolved on the benchmark. | B0 promises an `--isolated` browser where nothing survives a run; changing that is an owner decision, not a side effect. |
 | Where L3 lives | A **DB table with RLS and an isolation test**, classified as **location-firewalled** (non-negotiable 3): keys like "a cinema in Titusville" reveal where the owner goes. Settings off switch; list/delete in Ops and the debug API (rule 10). | Decided now, not in the wave. |
-| Fallback | A Settings/debug switch selects the **B1 loop** until L1 meets its criteria on the box. | Roll back without a deploy or a terminal. |
+| Fallback | A Settings/debug switch selected the **B1 loop** until L1 met its criteria on the box. **Cut** by the owner in the settings sweep (`../archive/SETTINGS_SWEEP_PLAN.md` W3): the fast loop is the only one. | Roll back without a deploy or a terminal. |
 | Never | Site-specific code, vendor API knowledge, stored credentials or logged-in state, `run_code` reachable by the model, replay of anything but same-domain navigation through the gate. | Owner: generic. Rule of Two and the B0 fence unchanged. |
 
 ## 3. Waves
@@ -101,7 +101,7 @@ Per phase on a 3-step task: navigation ~15–23 s, `finish` decision ~9–20 s, 
 - The `act` tool with batched commands, per-command re-resolution, monotonic indexes, the
   indexed view and `read`; thinking per L0; planner-executor if L0 shows small budgets wander.
 - jerv: search-for-the-page-first guidance; second-browse refusal (tests).
-- Fallback switch to the B1 loop (Settings + debug).
+- Fallback switch to the B1 loop (Settings + debug) — since removed with the B1 loop (settings sweep W3).
 - **Done when (on the box, benchmark):** success ≥ L0's best arm and median run time ≤ half of
   L0's best arm; the worked example ≤ 45 s warm.
 
@@ -141,8 +141,9 @@ Per phase on a 3-step task: navigation ~15–23 s, `finish` decision ~9–20 s, 
 - **jerv:** a second browse of the same registrable domain in a turn is refused once one came
   back (`ToolContext.browsed`; the start site only, and never after an `error`); the prompt (`agent-jerv-v58`) says search for the place's or
   item's own page first, then `web_fetch` it.
-- **Fallback:** Server settings → Assistant → Browser agent → Fast / Classic (`browse_loop`, read per run), and the
-  debug route's `loop`.
+- **Fallback:** removed. The owner cut the Fast / Classic switch (`browse_loop`) and the B1
+  loop with it in the settings sweep (`../archive/SETTINGS_SWEEP_PLAN.md` W3); a stored value and the
+  debug route's old `loop` field are ignored.
 - **Next:** run `scripts/browse-bench.sh L1` on the box against the targets above; flip to ✅ or
   tune (settle time, view cap) from the per-phase numbers.
 

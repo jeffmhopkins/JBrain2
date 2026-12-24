@@ -43,7 +43,6 @@ function setup(category: string, ...lines: string[]) {
 // The screen loads the server-synced settings on mount; a stateful stub
 // makes GET/PUT round-trip like the real /api/settings.
 function stubSettingsFetch(
-  initial: "full" | "ocr" = "full",
   opts: {
     answerVoice?: string;
     voices?: string[];
@@ -53,9 +52,7 @@ function stubSettingsFetch(
   } = {},
 ) {
   const state = {
-    mode: initial,
     brainStream: false,
-    browseLoop: "fast" as "fast" | "b1",
     brainReadAloud: false,
     brainAnswerVoice: opts.answerVoice ?? "kokoro-af_heart",
     engine: "piper" as "piper" | "native",
@@ -246,11 +243,9 @@ function stubSettingsFetch(
         return new Response("boom", { status: 500 });
       }
       const body = JSON.parse(String(init?.body)) as {
-        image_analysis_mode?: "full" | "ocr";
         brain_llm_stream?: boolean;
         growbot_priority?: boolean;
         plans_auto_approve?: boolean;
-        browse_loop?: "fast" | "b1";
         brain_read_aloud?: boolean;
         brain_answer_voice?: string;
         brain_read_aloud_engine?: "piper" | "native";
@@ -261,9 +256,7 @@ function stubSettingsFetch(
         pronunciation_lexicon?: Record<string, string>;
       };
       puts.push(body);
-      if (body.image_analysis_mode) state.mode = body.image_analysis_mode;
       if (typeof body.brain_llm_stream === "boolean") state.brainStream = body.brain_llm_stream;
-      if (body.browse_loop) state.browseLoop = body.browse_loop;
       if (typeof body.brain_read_aloud === "boolean") state.brainReadAloud = body.brain_read_aloud;
       if (typeof body.brain_answer_voice === "string")
         state.brainAnswerVoice = body.brain_answer_voice;
@@ -277,10 +270,8 @@ function stubSettingsFetch(
     }
     return new Response(
       JSON.stringify({
-        image_analysis_mode: state.mode,
         owner_callsign: state.callsign,
         brain_llm_stream: state.brainStream,
-        browse_loop: state.browseLoop,
         brain_read_aloud: state.brainReadAloud,
         brain_answer_voice: state.brainAnswerVoice,
         brain_read_aloud_engine: state.engine,
@@ -357,20 +348,6 @@ describe("ServerSettingsScreen categories", () => {
     act(() => {
       expect(closeTopModalLayer()).toBe(false);
     });
-  });
-});
-
-describe("ServerSettingsScreen browser-agent loop switch", () => {
-  it("shows Fast and falls back to Classic on tap (PUTs browse_loop: b1)", async () => {
-    const { puts } = stubSettingsFetch();
-    setup("Assistant", "Browser agent");
-    const group = within(screen.getByLabelText("Browser agent"));
-    await waitFor(() =>
-      expect(group.getByRole("button", { name: "Fast" })).toHaveAttribute("aria-pressed", "true"),
-    );
-    fireEvent.click(group.getByRole("button", { name: "Classic" }));
-    await waitFor(() => expect(puts).toContainEqual({ browse_loop: "b1" }));
-    expect(group.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -459,7 +436,7 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
 
 describe("ServerSettingsScreen speech-to-text", () => {
   it("offers no engine choice: Parakeet is the box's only one", async () => {
-    stubSettingsFetch("full");
+    stubSettingsFetch();
     setup("Voice");
     await screen.findByRole("button", { name: /^Voice engine/ });
     expect(screen.queryByText("Speech-to-text")).toBeNull();
@@ -759,7 +736,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {
     // brain_answer_voice is account-synced, but /tts/voices is per-box: the saved voice must
     // still show selected, so the selection stays visible and recoverable.
-    stubSettingsFetch("full", {
+    stubSettingsFetch({
       answerVoice: "kokoro-af_sky",
       voices: ["kokoro-af_heart", "kokoro-am_michael"],
     });
@@ -858,7 +835,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
   it("surfaces a failed save and reconciles the control to the server (no silent revert)", async () => {
     // The reported "settings often don't take": a transient PUT failure used to be swallowed, so
     // the toggle looked set but reverted on the next load. Now it must show an error AND snap back.
-    stubSettingsFetch("full", { failPut: true });
+    stubSettingsFetch({ failPut: true });
     setup("Voice", "Voice effects");
     const fx = within(await screen.findByLabelText("Voice character effects"));
     const chorus = fx.getByRole("button", { name: "Chorus" });
@@ -954,7 +931,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
 describe("ServerSettingsScreen pronunciations", () => {
   it("renders the rows from pronunciation_lexicon and counts them on the line", async () => {
-    stubSettingsFetch("full", {
+    stubSettingsFetch({
       lexicon: { Titusville: "Tight us ville", GIF: "jiff" },
     });
     setup("Voice");
@@ -969,7 +946,7 @@ describe("ServerSettingsScreen pronunciations", () => {
   });
 
   it("adds a word, PUTting the full map including the new entry", async () => {
-    const { puts } = stubSettingsFetch("full", { lexicon: { GIF: "jiff" } });
+    const { puts } = stubSettingsFetch({ lexicon: { GIF: "jiff" } });
     setup("Voice");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^How to say a word/ })).toHaveTextContent(
@@ -989,7 +966,7 @@ describe("ServerSettingsScreen pronunciations", () => {
   });
 
   it("deletes a word, PUTting the map without it", async () => {
-    const { puts } = stubSettingsFetch("full", {
+    const { puts } = stubSettingsFetch({
       lexicon: { GIF: "jiff", Titusville: "Tight us ville" },
     });
     setup("Voice", "How to say a word");
@@ -998,7 +975,7 @@ describe("ServerSettingsScreen pronunciations", () => {
   });
 
   it("shows the misaki engine line inside the opened line", async () => {
-    stubSettingsFetch("full");
+    stubSettingsFetch();
     setup("Voice", "How to say a word");
     expect(await screen.findByText(/Pronunciation engine: misaki/)).toBeInTheDocument();
   });
@@ -1006,7 +983,7 @@ describe("ServerSettingsScreen pronunciations", () => {
   // The word-to-sound step is not the Voice engine above it: under a Kokoro pick, "Voice
   // engine: espeak" read as the wrong voice (owner, 2026-12-24).
   it("names espeak as the pronunciation engine, never the voice engine", async () => {
-    stubSettingsFetch("full", { g2p: "espeak" });
+    stubSettingsFetch({ g2p: "espeak" });
     setup("Voice", "How to say a word");
     expect(
       await screen.findByText(
@@ -1017,48 +994,14 @@ describe("ServerSettingsScreen pronunciations", () => {
   });
 });
 
-describe("ServerSettingsScreen reading pictures", () => {
-  it("loads the server mode and marks it pressed (full is the default)", async () => {
-    setup("Assistant", "Reading pictures");
-    const group = screen.getByLabelText("Reading pictures");
-    await waitFor(() =>
-      expect(group.querySelector('[aria-pressed="true"]')).toHaveTextContent("Full analysis"),
-    );
-    expect(screen.getByRole("button", { name: "Text only" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-  });
-
-  it("reflects a server-side text-only mode on load", async () => {
-    stubSettingsFetch("ocr");
-    setup("Assistant", "Reading pictures");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Text only" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      ),
-    );
-  });
-
-  it("saves a pick via PUT /api/settings and round-trips it", async () => {
-    const { puts, state } = stubSettingsFetch("full");
-    setup("Assistant", "Reading pictures");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Full analysis" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      ),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Text only" }));
-    // Optimistic press, then the PUT lands on the wire.
-    expect(screen.getByRole("button", { name: "Text only" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await waitFor(() => expect(puts).toEqual([{ image_analysis_mode: "ocr" }]));
-    expect(state.mode).toBe("ocr");
+describe("ServerSettingsScreen cut settings", () => {
+  // Settings sweep W3: the browser agent has one loop and pictures are always fully read,
+  // so neither has a line any more.
+  it("has no Reading pictures or Browser agent line under Assistant", () => {
+    stubSettingsFetch();
+    setup("Assistant");
+    expect(screen.queryByRole("button", { name: /Reading pictures/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Browser agent/ })).toBeNull();
   });
 });
 
@@ -1073,7 +1016,7 @@ describe("ServerSettingsScreen calendar feed", () => {
   function stubFeed() {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
-      if (path === "/api/settings") return json({ image_analysis_mode: "full" });
+      if (path === "/api/settings") return json({});
       if (path === "/api/feed/appointments" && (init?.method ?? "GET").toUpperCase() === "GET") {
         return json({ enabled: false, token: null });
       }
@@ -1128,7 +1071,7 @@ describe("ServerSettingsScreen debug access", () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
-      if (path === "/api/settings") return json({ image_analysis_mode: "full" });
+      if (path === "/api/settings") return json({});
       if (path.startsWith("/api/feed/appointments")) return json({ enabled: false, token: null });
       if (path === "/api/settings/debug-tokens" && method === "GET") return json(tokens);
       if (path === "/api/settings/debug-tokens" && method === "POST") {
@@ -1326,7 +1269,7 @@ describe("ServerSettingsScreen Gmail (Archivist)", () => {
     const puts: unknown[] = [];
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
-      if (path === "/api/settings") return json({ image_analysis_mode: "full" });
+      if (path === "/api/settings") return json({});
       if (path.startsWith("/api/feed/appointments")) return json({ enabled: false, token: null });
       if (path.startsWith("/api/settings/debug-tokens")) return json([]);
       if (path === "/api/settings/gmail") {
@@ -1335,10 +1278,6 @@ describe("ServerSettingsScreen Gmail (Archivist)", () => {
           puts.push(body);
           if (body.client_id) state.client_id_set = true;
           if (body.client_secret) state.client_secret_set = true;
-          if (body.refresh_token) {
-            state.refresh_token_set = true;
-            state.connected = true;
-          }
         }
         return json(state);
       }
@@ -1348,19 +1287,20 @@ describe("ServerSettingsScreen Gmail (Archivist)", () => {
     return { puts };
   }
 
-  it("saves pasted credentials and shows Connected", async () => {
+  it("saves the client id and secret, with no refresh-token field", async () => {
     const { puts } = stubGmail();
     setup("Connections", "Gmail (Archivist)");
     const status = screen.getByLabelText("Gmail connection status");
     await waitFor(() => expect(status).toHaveTextContent("Not connected"));
+    // Connect is the only way in (settings sweep W3).
+    expect(screen.queryByLabelText(/Refresh token/)).toBeNull();
 
     fireEvent.change(screen.getByLabelText(/Client ID/), { target: { value: "cid" } });
     fireEvent.change(screen.getByLabelText(/Client secret/), { target: { value: "sec" } });
-    fireEvent.change(screen.getByLabelText(/Refresh token/), { target: { value: "rt" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(status).toHaveTextContent("Connected"));
-    expect(puts).toEqual([{ client_id: "cid", client_secret: "sec", refresh_token: "rt" }]);
+    await waitFor(() => expect(status).toHaveTextContent("Credentials saved — not connected yet"));
+    expect(puts).toEqual([{ client_id: "cid", client_secret: "sec" }]);
   });
 
   it("enables Connect once the client id + secret are saved (no token needed)", async () => {

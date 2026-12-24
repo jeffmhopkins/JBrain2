@@ -166,7 +166,7 @@ def ocr_pipeline(
     maker: async_sessionmaker[AsyncSession], blobs: FsBlobStore, fake: FakeLlmClient
 ) -> OcrPipeline:
     """The handler wired like the worker: real store, faked LLM."""
-    return OcrPipeline(maker, blobs, vision_router(fake), SqlSettingsStore(maker))
+    return OcrPipeline(maker, blobs, vision_router(fake))
 
 
 async def ocr_jobs_for(maker: async_sessionmaker[AsyncSession], attachment_id: str) -> int:
@@ -376,97 +376,70 @@ async def chunk_kinds(
         )
 
 
-async def test_ocr_only_mode_skips_the_description_call(
+async def test_a_stored_text_only_mode_is_ignored(
     maker: async_sessionmaker[AsyncSession], blobs: FsBlobStore
 ) -> None:
-    """mode=ocr (read from app.settings per job): one transcription call,
-    no caption row, and re-ingest builds only the ocr chunk."""
-    store = SqlSettingsStore(maker)
-    await store.upsert(OWNER, "image_analysis_mode", "ocr")
-    try:
-        note_id, attachment_id = await make_note_with_image(
-            maker, blobs, body="kept the slip", filename="slip.png", domain="general"
-        )
-        pipeline = IngestPipeline(maker, blobs)
-        await pipeline.ingest_note({"note_id": note_id})
+    """The text-only mode is gone (settings sweep W3): a box that saved "ocr", or a job
+    queued with mode "ocr", still gets both the transcription and the description."""
+    # Left behind on purpose: nothing reads the key any more.
+    await SqlSettingsStore(maker).upsert(OWNER, "image_analysis_mode", "ocr")
+    note_id, attachment_id = await make_note_with_image(
+        maker, blobs, body="kept the slip", filename="slip.png", domain="general"
+    )
+    await IngestPipeline(maker, blobs).ingest_note({"note_id": note_id})
 
-        fake = FakeLlmClient(["Total: $9.50"])
-        await ocr_pipeline(maker, blobs, fake).ocr_attachment({"attachment_id": attachment_id})
-        assert [c["system"] for c in fake.calls] == [OCR_SYSTEM]
-
-        rows = await extract_rows(maker, attachment_id)
-        assert [r["kind"] for r in rows] == ["ocr"]
-        # The chip signal still flips: text was extracted, just no description.
-        note = await SqlNotesRepo(maker).get_note(OWNER, note_id)
-        assert note is not None and note.attachments[0].has_extracts is True
-
-        await pipeline.ingest_note({"note_id": note_id})
-        assert await chunk_kinds(maker, note_id, attachment_id) == {"ocr"}
-        # The ocr row alone is the cache marker: no re-OCR is enqueued.
-        assert await ocr_jobs_for(maker, attachment_id) == 1
-    finally:
-        await store.upsert(OWNER, "image_analysis_mode", "full")
+    fake = FakeLlmClient(["Total: $9.50", "A till slip on a counter."])
+    await ocr_pipeline(maker, blobs, fake).ocr_attachment(
+        {"attachment_id": attachment_id, "mode": "ocr"}
+    )
+    assert [c["system"] for c in fake.calls] == [OCR_SYSTEM, DESCRIPTION_SYSTEM]
+    assert sorted(r["kind"] for r in await extract_rows(maker, attachment_id)) == [
+        "caption",
+        "ocr",
+    ]
 
 
-async def test_on_demand_full_override_round_trip(
+async def test_on_demand_rerun_round_trip(
     maker: async_sessionmaker[AsyncSession], blobs: FsBlobStore
 ) -> None:
-    """The analyze endpoint's job ({mode: "full"}) beats the stored ocr-only
-    mode, re-describes WITHOUT re-billing the transcription (delete+insert of
-    the caption row only), and re-ingest builds the caption chunk."""
-    store = SqlSettingsStore(maker)
-    await store.upsert(OWNER, "image_analysis_mode", "ocr")
-    try:
-        note_id, attachment_id = await make_note_with_image(
-            maker, blobs, body="receipt photo", filename="receipt.png", domain="general"
-        )
-        pipeline = IngestPipeline(maker, blobs)
-        await pipeline.ingest_note({"note_id": note_id})
-        await ocr_pipeline(maker, blobs, FakeLlmClient(["Total: $41.20"])).ocr_attachment(
-            {"attachment_id": attachment_id}
-        )
-        await pipeline.ingest_note({"note_id": note_id})
-        assert await chunk_kinds(maker, note_id, attachment_id) == {"ocr"}
+    """The analyze endpoint's re-run re-describes WITHOUT re-billing the transcription
+    (delete+insert of the caption row only), and re-ingest rebuilds the caption chunk."""
+    note_id, attachment_id = await make_note_with_image(
+        maker, blobs, body="receipt photo", filename="receipt.png", domain="general"
+    )
+    pipeline = IngestPipeline(maker, blobs)
+    await pipeline.ingest_note({"note_id": note_id})
+    await ocr_pipeline(maker, blobs, FakeLlmClient(["Total: $41.20", "A receipt."])).ocr_attachment(
+        {"attachment_id": attachment_id}
+    )
 
-        fake = FakeLlmClient(["A crumpled grocery receipt on a kitchen counter."])
-        await ocr_pipeline(maker, blobs, fake).ocr_attachment(
-            {"attachment_id": attachment_id, "mode": "full"}
-        )
-        # Only the description call ran: the OCR cache row already existed.
-        assert [c["system"] for c in fake.calls] == [DESCRIPTION_SYSTEM]
+    fake = FakeLlmClient(["A crumpled grocery receipt on a kitchen counter."])
+    await ocr_pipeline(maker, blobs, fake).ocr_attachment({"attachment_id": attachment_id})
+    # Only the description call ran: the OCR cache row already existed.
+    assert [c["system"] for c in fake.calls] == [DESCRIPTION_SYSTEM]
 
-        by_kind = {r["kind"]: r for r in await extract_rows(maker, attachment_id)}
-        assert set(by_kind) == {"caption", "ocr"}
-        assert by_kind["ocr"]["text"] == "Total: $41.20"  # transcription kept
-        assert by_kind["caption"]["text"].startswith("A crumpled grocery receipt")
-        assert by_kind["caption"]["confidence"] == pytest.approx(0.6)
+    by_kind = {r["kind"]: r for r in await extract_rows(maker, attachment_id)}
+    assert set(by_kind) == {"caption", "ocr"}
+    assert by_kind["ocr"]["text"] == "Total: $41.20"  # transcription kept
+    assert by_kind["caption"]["text"].startswith("A crumpled grocery receipt")
+    assert by_kind["caption"]["confidence"] == pytest.approx(0.6)
+    assert len(await extract_rows(maker, attachment_id)) == 2
 
-        # The handler re-enqueued ingest; running it makes the description a
-        # searchable caption chunk.
-        await pipeline.ingest_note({"note_id": note_id})
-        assert await chunk_kinds(maker, note_id, attachment_id) == {"ocr", "caption"}
-        async with scoped_session(maker, OWNER) as s:
-            hits = (
-                await s.execute(
-                    text(
-                        "SELECT count(*) FROM app.chunks WHERE note_id = :nid"
-                        " AND tsv @@ plainto_tsquery('english', 'kitchen counter')"
-                    ),
-                    {"nid": note_id},
-                )
-            ).scalar_one()
-        assert hits >= 1
-
-        # A second on-demand run is the re-run path: still one caption row.
-        fake2 = FakeLlmClient(["A flattened receipt, photographed in daylight."])
-        await ocr_pipeline(maker, blobs, fake2).ocr_attachment(
-            {"attachment_id": attachment_id, "mode": "full"}
-        )
-        by_kind = {r["kind"]: r for r in await extract_rows(maker, attachment_id)}
-        assert by_kind["caption"]["text"] == "A flattened receipt, photographed in daylight."
-        assert len(await extract_rows(maker, attachment_id)) == 2
-    finally:
-        await store.upsert(OWNER, "image_analysis_mode", "full")
+    # The handler re-enqueued ingest; running it makes the description a searchable
+    # caption chunk.
+    await pipeline.ingest_note({"note_id": note_id})
+    assert await chunk_kinds(maker, note_id, attachment_id) == {"ocr", "caption"}
+    async with scoped_session(maker, OWNER) as s:
+        hits = (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM app.chunks WHERE note_id = :nid"
+                    " AND tsv @@ plainto_tsquery('english', 'kitchen counter')"
+                ),
+                {"nid": note_id},
+            )
+        ).scalar_one()
+    assert hits >= 1
 
 
 class _StoreRapid:
@@ -501,7 +474,6 @@ async def test_ocr_cross_validation_stores_both_rows(
         maker,
         blobs,
         vision_router(fake),
-        SqlSettingsStore(maker),
         rapid,  # type: ignore[arg-type]
     ).ocr_attachment({"attachment_id": attachment_id})
 
@@ -540,7 +512,6 @@ async def test_the_note_the_agent_reads_carries_one_ocr_block_per_dual_engine_an
         maker,
         blobs,
         vision_router(FakeLlmClient(["VLM: Total 41.20", "A grocery receipt."])),
-        SqlSettingsStore(maker),
         _StoreRapid(OcrResult(text="RAPID: Total 41.20", mean_score=0.95)),  # type: ignore[arg-type]
     ).ocr_attachment({"attachment_id": attachment_id})
     await pipeline.ingest_note({"note_id": note_id})
@@ -634,7 +605,6 @@ async def test_ocr_cross_validation_degrades_when_sidecar_down(
         maker,
         blobs,
         vision_router(fake),
-        SqlSettingsStore(maker),
         rapid,  # type: ignore[arg-type]
     ).ocr_attachment({"attachment_id": attachment_id})
 

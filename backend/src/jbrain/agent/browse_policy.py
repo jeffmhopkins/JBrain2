@@ -376,7 +376,6 @@ _LAN_SUFFIXES = (".local", ".internal", ".lan", ".localdomain", ".home.arpa", ".
 MAX_URL_CHARS = 2_000
 MAX_TYPED_CHARS = 200
 MAX_SELECT_VALUES = 5
-MAX_WAIT_SECONDS = 5.0
 ALLOWED_KEYS = frozenset(
     {
         "Enter",
@@ -392,7 +391,6 @@ ALLOWED_KEYS = frozenset(
         "End",
     }
 )
-TAB_ACTIONS = frozenset({"list", "select", "close", "new"})
 
 # Fields typing is allowed into: search and filter boxes, location pickers (a zip, a city, a
 # store), and dates. B1's interim rule until B2's risk gate: anything else is refused.

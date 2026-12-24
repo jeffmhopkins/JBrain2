@@ -27,7 +27,6 @@ from jbrain.ingest.ocr import MAX_OCR_BYTES, OcrPipeline
 from jbrain.ingest.pipeline import IngestPipeline
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.notes.repo import SqlNotesRepo
-from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import FsBlobStore
 from jbrain.workflow import dispatcher
 from jbrain.workflow.registry import ACTION_SPECS, build_registry
@@ -197,7 +196,7 @@ def handlers(
 
     return {
         "ingest_note": IngestPipeline(maker, blobs).ingest_note,
-        "ocr_attachment": OcrPipeline(maker, blobs, vision, SqlSettingsStore(maker)).ocr_attachment,
+        "ocr_attachment": OcrPipeline(maker, blobs, vision).ocr_attachment,
         "note_converse": converse_stub,
         "embed_note": embed_noop,
     }
@@ -386,7 +385,7 @@ async def test_on_demand_analyze_of_cached_attachment_does_not_deadlock(
         ocr_responses=["A flattened receipt in daylight."],
         extract_responses=[EMPTY_EXTRACTION],
     )
-    await queue.enqueue(maker, OWNER, "ocr_attachment", {"attachment_id": att_id, "mode": "full"})
+    await queue.enqueue(maker, OWNER, "ocr_attachment", {"attachment_id": att_id})
     await drain(maker, h2)
 
     assert await jobs_for(maker, "ocr_attachment", "attachment_id", att_id) == ["done", "done"]

@@ -5,7 +5,7 @@
 // thumbnail strip, verbatim OCR inset, the mined description beneath.
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import type { AttachmentExtract, ImageAnalysisMode } from "../api/client";
+import type { AttachmentExtract } from "../api/client";
 import { api, attachmentUrl } from "../api/client";
 
 export function fmtBytes(n: number): string {
@@ -45,9 +45,6 @@ export type ExtractsState = AttachmentExtract[] | "loading";
 
 export interface ImageExtractsApi {
   extractsById: Record<string, ExtractsState>;
-  /** The global image-analysis mode, only to word the missing-description
-   * state; load failures just suppress the "set to ocr only" line. */
-  mode: ImageAnalysisMode | null;
   analyzingIds: readonly string[];
   analyze: (attachmentId: string) => void;
   /** Refetch every image's extracts — called when a fresh analysis lands. */
@@ -55,12 +52,11 @@ export interface ImageExtractsApi {
 }
 
 /** Owns the Sources card's vision-cache state: extracts are fetched eagerly
- * when the card mounts (every image row shows per-stage status up front),
- * per-image analyze runs optimistically, and the settings mode loads once. */
+ * when the card mounts (every image row shows per-stage status up front), and
+ * per-image analyze runs optimistically. */
 export function useImageExtracts(imageAttachmentIds: readonly string[]): ImageExtractsApi {
   const [extractsById, setExtractsById] = useState<Record<string, ExtractsState>>({});
   const [analyzingIds, setAnalyzingIds] = useState<readonly string[]>([]);
-  const [mode, setMode] = useState<ImageAnalysisMode | null>(null);
   const idsKey = imageAttachmentIds.join("\n");
 
   const fetchExtracts = useCallback((ids: readonly string[]) => {
@@ -76,17 +72,6 @@ export function useImageExtracts(imageAttachmentIds: readonly string[]): ImageEx
   useEffect(() => {
     const ids = idsKey === "" ? [] : idsKey.split("\n");
     fetchExtracts(ids);
-    if (ids.length === 0) return;
-    let stale = false;
-    api
-      .getSettings()
-      .then((s) => {
-        if (!stale) setMode(s.image_analysis_mode);
-      })
-      .catch(() => {});
-    return () => {
-      stale = true;
-    };
   }, [idsKey, fetchExtracts]);
 
   const analyze = useCallback((attId: string) => {
@@ -101,10 +86,10 @@ export function useImageExtracts(imageAttachmentIds: readonly string[]): ImageEx
     setAnalyzingIds([]);
   }, [idsKey, fetchExtracts]);
 
-  return { extractsById, mode, analyzingIds, analyze, refresh };
+  return { extractsById, analyzingIds, analyze, refresh };
 }
 
-export type StageStatus = "done" | "running" | "queued" | "skipped" | "idle";
+export type StageStatus = "done" | "running" | "queued" | "idle";
 
 export interface ImageStages {
   ocr: StageStatus;
@@ -120,7 +105,6 @@ export interface ImageStages {
 export function imageStages(args: {
   attachment: { hasExtracts: boolean; hasDescription: boolean };
   extracts: ExtractsState | undefined;
-  mode: ImageAnalysisMode | null;
   analyzing: boolean;
   settled: boolean;
 }): ImageStages {
@@ -133,7 +117,6 @@ export function imageStages(args: {
   let description: StageStatus;
   if (descDone) description = "done";
   else if (args.analyzing) description = "running";
-  else if (args.mode === "ocr") description = "skipped";
   else if (!ocrDone) description = "queued";
   else if (args.settled) description = "idle";
   else description = "running";
@@ -143,7 +126,6 @@ export function imageStages(args: {
 export interface ImageExpansionProps {
   attachmentId: string;
   extracts: ExtractsState | undefined;
-  mode: ImageAnalysisMode | null;
   analyzing: boolean;
   /** Note analysis landed and this image isn't being re-run. */
   settled: boolean;
@@ -155,7 +137,6 @@ export interface ImageExpansionProps {
 export function ImageExpansion({
   attachmentId,
   extracts,
-  mode,
   analyzing,
   settled,
 }: ImageExpansionProps) {
@@ -222,8 +203,6 @@ export function ImageExpansion({
             <span className="spin" aria-hidden="true" />
             analyzing image…
           </p>
-        ) : mode === "ocr" ? (
-          <p className="x-quiet">no description — image analysis is set to ocr only.</p>
         ) : ocr === null ? (
           <p className="x-quiet">queued — runs after ocr.</p>
         ) : settled ? (

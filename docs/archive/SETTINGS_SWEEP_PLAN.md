@@ -1,6 +1,6 @@
 # Settings sweep — Server settings and Device settings
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** W1✅ W2◻️ W3◻️
+> **Status:** Shipped 2026-12 · no migrations · **Waves:** W1✅ W2✅ W3✅
 
 The owner's 2026-12-24 redesign (binding mock `../mocks/settings-sweep/Main.dc.html`,
 DESIGN.md "Server settings and Device settings"). The ten-tile Settings screen and its
@@ -44,7 +44,7 @@ be").
   answers aloud* and *Show chats on the wall* (the mock's merged pick was dropped:
   read-aloud also gates chat playback, so each flag keeps its own line). Image analysis becomes *Reading pictures* under
   Assistant. The old SettingsScreen tile grid and its category pages are deleted.
-- **W2 — bring in what lives elsewhere, and remove it there.** Ops → Updates' three Auto
+- **W2 ✅ — bring in what lives elsewhere, and remove it there.** Ops → Updates' three Auto
   switches (Update now stays in Ops); Engine & models (engine, thinking and replay, free
   memory, auto-restore, from Ops → Engine and Models, plus the compaction thresholds
   from a chat's Context sheet); ad blocking from Home network (per-site rules stay);
@@ -56,12 +56,20 @@ be").
   display**; GrowBot goes first moves into Engine & models and Background work goes; the
   lone "This phone" heading goes; App build, Cameras' count and the pronunciation-engine
   line read true.
-- **W3 — the owner's open decisions** (§3), whichever they pick.
+- **W3 ✅ — the owner's decisions** (§3). The owner approved the three cuts, each deleted
+  whole, not just hidden: the Browser agent's Fast / Classic choice went with the B1 loop
+  itself (the fast loop is the only one; `browse_loop` and the debug route's `loop` are gone),
+  Gmail's refresh-token paste field went with the `refresh_token` field of
+  `PUT /api/settings/gmail` (Connect is the only way a token is stored), and Image analysis's
+  text-only mode went with `image_analysis_mode` (every picture is transcribed and described).
+  A value a box saved before is left in `app.settings`, unread; no migration. The new rows
+  were deferred (§3).
 
-## §3 Open decisions
+## §3 Decisions
 
-- Cuts: the Browser agent Fast/Classic choice, the Gmail refresh-token field, and Image
-  analysis's text-only mode.
-- New rows for settings the box has with no control anywhere: wiki build and lint daily
-  budgets and kill switches, coder sessions at once, and model routing
-  (`llm_task_overrides`).
+- **Cuts — approved and shipped in W3:** the Browser agent Fast/Classic choice, the Gmail
+  refresh-token field, and Image analysis's text-only mode.
+- **New rows — deferred by the owner** (carried in `../ROADMAP.md` so they are not lost): the
+  settings the box has with no control anywhere — wiki build and lint daily budgets and kill
+  switches, coder sessions at once, and model routing (`llm_task_overrides`). The mock shows
+  them tagged *New* (*Daily limits*, *Which model does what*).

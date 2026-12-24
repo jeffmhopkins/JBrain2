@@ -133,7 +133,6 @@ interface StubOpts {
   analysis: NoteAnalysis;
   /** Served once `landed` flips (an analyze POST, or land() in tests). */
   fresh?: NoteAnalysis;
-  mode?: "full" | "ocr";
   extracts?: Record<string, AttachmentExtract[]>;
   freshExtracts?: Record<string, AttachmentExtract[]>;
   /** Status for POST /notes/n1/analyze (default 202; 409 reads the same). */
@@ -153,9 +152,6 @@ function stubApi(opts: StubOpts) {
     if (url === "/api/notes/n1/analysis" && method === "GET") {
       if (opts.analysisError) return jsonResponse({ detail: "boom" }, 500);
       return jsonResponse(landed && opts.fresh ? opts.fresh : opts.analysis);
-    }
-    if (url === "/api/settings" && method === "GET") {
-      return jsonResponse({ image_analysis_mode: opts.mode ?? "full" });
     }
     const extractsMatch = url.match(/^\/api\/attachments\/([^/]+)\/extracts$/);
     if (extractsMatch && method === "GET") {
@@ -428,23 +424,22 @@ describe("Sources image expansion (relocated from Attachments)", () => {
     expect(screen.queryByText(/Q3 PLANNING/)).not.toBeInTheDocument();
   });
 
-  it("ocr-only mode: the stage line reads skipped and the expansion says why", async () => {
+  it("an image read with no description offers the re-run (there is no text-only mode)", async () => {
     stubApi({
       analysis: ANALYZED,
-      mode: "ocr",
       extracts: { a4: [extract("ocr", "RIDGELINE SCAN\nTOTAL 4,200")] },
     });
     renderTab({ attachments: [IMG_OCR_ONLY] });
     await screen.findByText("scan.png");
-    await waitFor(() => expect(screen.getByText("skipped")).toBeInTheDocument());
 
     fireEvent.click(screen.getByText("scan.png"));
     expect(await screen.findByText(/RIDGELINE SCAN/)).toBeInTheDocument();
     // Two lines fit the clamp — nothing to grow.
     expect(screen.queryByRole("button", { name: /show all/ })).not.toBeInTheDocument();
     expect(
-      screen.getByText("no description — image analysis is set to ocr only."),
+      screen.getByText("no description cached — re-run image analysis to add one."),
     ).toBeInTheDocument();
+    expect(screen.queryByText("skipped")).not.toBeInTheDocument();
   });
 
   it("⋯ → re-run image analysis POSTs, reads calm in flight, and polls the result in", async () => {

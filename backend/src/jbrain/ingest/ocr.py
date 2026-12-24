@@ -2,14 +2,13 @@
 
 docs/reference/ANALYSIS.md doctrine: capture-to-searchable never waits on a cloud LLM,
 so vision work is an async job — never inline in ingest_note, which only
-reads the attachment_extracts cache (ingest.extract.image_segments). What the
-handler calls is the image-analysis mode [decided: default full]: "full"
-makes one vision.ocr call and one vision.caption call (the caption kind now
-carries a salient multi-sentence description the fact pipeline mines); "ocr"
-makes the transcription call only and writes no caption row. The mode is read
-from app.settings per job, and the payload's optional `mode` overrides it —
-the on-demand analyze endpoint always sends "full", re-running the
-description (delete + insert, the chunks pattern) and OCR only if missing.
+reads the attachment_extracts cache (ingest.extract.image_segments). Each image
+gets one vision.ocr call and one vision.caption call (the caption kind carries a
+salient multi-sentence description the fact pipeline mines). A re-run (the
+on-demand analyze endpoint) re-describes (delete + insert, the chunks pattern) and
+re-transcribes only when the OCR row is missing. The text-only mode is gone
+(settings sweep W3); a stored `image_analysis_mode` and a queued job's `mode` are
+ignored.
 The handler then re-enqueues ingest_note so the rebuilt chunks pick the cache
 up. Usage lands in llm_usage automatically: the router records every
 provider call regardless of task.
@@ -30,7 +29,7 @@ import asyncio
 import base64
 import difflib
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import structlog
 from sqlalchemy import delete, select
@@ -38,13 +37,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import queue
 from jbrain.analysis import flow_trace
-from jbrain.db.session import SessionContext, scoped_session
+from jbrain.db.session import scoped_session
 from jbrain.ingest.imageprep import downscale_for_vision, pdf_page_images
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
 from jbrain.models.notes import Attachment, AttachmentExtract, Note
 from jbrain.queue import SYSTEM_CTX
-from jbrain.settings_store import IMAGE_ANALYSIS_MODES
 from jbrain.storage import BlobStore
 from jbrain.vision import OcrResult, OcrServiceError, RapidOcrClient
 
@@ -130,19 +128,6 @@ async def enqueue_analysis_fallback(
     return job_id
 
 
-class ModeSource(Protocol):
-    """The slice of the settings store the handler reads (faked in tests)."""
-
-    async def image_analysis_mode(self, ctx: SessionContext) -> str: ...
-
-
-def resolve_mode(requested: Any, configured: str) -> str:
-    """Per-job mode: an explicit payload override (the on-demand analyze
-    endpoint always sends "full") beats the stored setting; anything
-    unrecognized falls back to the configured mode."""
-    return requested if requested in IMAGE_ANALYSIS_MODES else configured
-
-
 def build_extract(
     *,
     attachment_id: Any,
@@ -197,22 +182,19 @@ class OcrPipeline:
         maker: async_sessionmaker[AsyncSession],
         blobs: BlobStore,
         router: LlmRouter,
-        modes: ModeSource,
         rapidocr: RapidOcrClient | None = None,
     ):
         self._maker = maker
         self._blobs = blobs
         self._router = router
-        self._modes = modes
         # The deterministic OCR cross-check (docs/plans/RAPIDOCR_PLAN.md). None ⇒ VLM-only
         # (the sidecar isn't configured); a per-call failure also degrades to VLM-only —
         # the cross-check never fails the OCR job.
         self._rapidocr = rapidocr
 
     async def ocr_attachment(self, payload: dict[str, Any]) -> None:
-        """Handle an ocr_attachment job: {attachment_id, mode?}; gone rows no-op."""
+        """Handle an ocr_attachment job: {attachment_id}; gone rows no-op."""
         attachment_id = str(payload["attachment_id"])
-        mode = resolve_mode(payload.get("mode"), await self._modes.image_analysis_mode(SYSTEM_CTX))
         async with scoped_session(self._maker, SYSTEM_CTX) as session:
             att = (
                 await session.execute(select(Attachment).where(Attachment.id == attachment_id))
@@ -251,7 +233,7 @@ class OcrPipeline:
         is_pdf = media_type == PDF_MEDIA_TYPE
         run_kinds = [
             *([] if has_ocr else ["ocr"]),
-            *(["caption"] if mode == "full" and not is_pdf else []),
+            *([] if is_pdf else ["caption"]),
         ]
         if not run_kinds:
             log.info("ocr.skipped", attachment_id=attachment_id, reason="nothing to run")
@@ -262,7 +244,7 @@ class OcrPipeline:
         if is_pdf:
             if "ocr" in run_kinds:
                 rows = await self._ocr_pdf_rows(att.id, data, filename, domain, note_id)
-            await self._persist_extracts(attachment_id, note_id, mode, run_kinds, rows)
+            await self._persist_extracts(attachment_id, note_id, run_kinds, rows)
             return
         # Downscale oversized images so the vision model isn't handed thousands of
         # image tokens (slow + context overflow — the OCR timeout/retry loop).
@@ -341,7 +323,7 @@ class OcrPipeline:
                 )
             )
 
-        await self._persist_extracts(attachment_id, note_id, mode, run_kinds, rows)
+        await self._persist_extracts(attachment_id, note_id, run_kinds, rows)
 
     async def _ocr_pdf_rows(
         self, att_id: Any, data: bytes, filename: str, domain: str, note_id: str
@@ -449,7 +431,7 @@ class OcrPipeline:
         )
 
     async def _persist_extracts(
-        self, attachment_id: str, note_id: str, mode: str, run_kinds: list[str], rows: list
+        self, attachment_id: str, note_id: str, run_kinds: list[str], rows: list
     ) -> None:
         """Delete + insert only the kinds this run recomputed (the chunks pattern keeps
         retries idempotent), then re-ingest so the rebuilt chunks pick up the cache."""
@@ -468,7 +450,6 @@ class OcrPipeline:
             "ocr.extracted",
             attachment_id=attachment_id,
             note_id=note_id,
-            mode=mode,
             kinds=run_kinds,
             chars={r.kind: len(r.text) for r in rows},
         )

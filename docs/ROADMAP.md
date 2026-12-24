@@ -865,6 +865,17 @@ challenge-interstitial detection plus the default-on Byparr stealth-browser fetc
 sidecar cross-validating the VLM extraction, exposed as the verbatim `ocr` tool to jerv and the
 jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) open.
 
+**Shipped 2026-12-24:** Settings sweep (archived plan: `docs/archive/SETTINGS_SWEEP_PLAN.md`) —
+the launcher's Settings tile became **Server settings** and **Device settings**, one screen each
+of one-line rows that open in place, every setting moved to where it takes effect and removed
+from its old home. Its W3 cut three settings whole: the browser agent's Classic (B1) loop, Gmail's
+refresh-token paste field (Connect is the way in), and Image analysis's text-only mode. **Left
+behind** (deferred by the owner), carried here so they are not lost with the plan — new rows
+for settings the box has with no control anywhere:
+- **Daily limits:** the wiki build and lint daily budgets and their kill switches.
+- **Coder sessions at once:** how many Coder sessions may run together.
+- **Which model does what:** model routing (`llm_task_overrides`).
+
 **Shipped:** Box vitals v2 (archived plan: `docs/archive/BOX_VITALS_V2_PLAN.md`) — every model
 call on the vitals screen says what it is, where it came from and why, with tokens and
 prefill/decode speed; the graph is stacked by feature and ranges to seven days, with the busiest
