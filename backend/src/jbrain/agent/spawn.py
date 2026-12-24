@@ -238,7 +238,7 @@ def _reopen_task(
     summary = summary.strip().replace("<<<", "‹‹‹").replace(">>>", "›››")
     if len(summary) > _REOPEN_SUMMARY_MAX:
         summary = summary[:_REOPEN_SUMMARY_MAX] + " [cut]"
-    when = "in an earlier turn of this chat" if earlier else "earlier this turn"
+    when = "earlier in this chat" if earlier else "earlier this turn"
     brief = (
         f"{root.brief}{_REOPEN_MARK}, {when}. What you handed back last time (your own words,"
         f" quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says since: {task['brief'].strip()}\n\n"
@@ -775,11 +775,26 @@ class SpawnService:
             )
         if refused := _reopen_note(task):
             return refused
-        # Naming any run of a chain reaches its newest, as in one turn.
+        # Naming any run of a chain reaches its newest, as in one turn; by id, only the runs
+        # after it, so an unrelated helper of a later turn with the same label is not taken.
         root_label, _n = _chain_of(named.title)
         chain = [k for k in earlier if k.title == root_label or _chain_of(k.title)[0] == root_label]
+        if named.id == ref.strip():
+            chain = [named]
+            for k in earlier[earlier.index(named) + 1 :]:
+                if k.title == root_label:
+                    break  # a fresh helper of the same name begins a chain of its own
+                if _chain_of(k.title)[0] == root_label:
+                    chain.append(k)
         latest = chain[-1] if chain else named
         n = max((_chain_of(k.title)[1] for k in chain), default=0) + 1
+        crew = ctx.crew
+        if crew is not None and latest.id in crew.successors:
+            # Already restarted this turn: the restart is the chain's newest run now, so a
+            # second reopen is the same-turn one (refused while it runs, else its findings).
+            return _reopened(ctx, {**task, "reopen": crew.successors[latest.id]}) or (
+                f"{latest.title} was restarted this turn; reopen its restart instead."
+            )
         role = role_for(latest.agent).name
         if task.get("role") not in (None, role):
             return f"a reopened {latest.title} keeps its role, {role}."
@@ -1301,7 +1316,24 @@ class SpawnService:
         child_depth = ctx.depth + 1
         # The role's own semaphore first: a builder past its role's limit waits here without
         # holding one of the path's shared streams, so a helper can always start.
-        async with tree.role_semaphore(role.name, role.max_running), sem:
+        queued = contextlib.AsyncExitStack()
+        try:
+            await queued.enter_async_context(tree.role_semaphore(role.name, role.max_running))
+            await queued.enter_async_context(sem)
+        except asyncio.CancelledError:
+            # Cut off while still queued (a builder past its role's limit, a fan past the
+            # parallel cap): its brief is kept all the same, so it can be restarted later.
+            await queued.aclose()
+            stop = link.crew.stop_requested(link.child_id) if link is not None else None
+            await self._persist_child(
+                owner_ctx,
+                child.id,
+                None,
+                brief_text,
+                f"(stopped before it started: {stop or 'its turn ended'}) It had done nothing yet.",
+            )
+            raise
+        async with queued:
             # Now actually running (the session was minted + announced up front): flip
             # this child from "queued" to its working phase.
             _emit(
@@ -1710,7 +1742,7 @@ class SpawnService:
         self,
         owner_ctx: SessionContext,
         child_id: str,
-        run_id: str,
+        run_id: str | None,
         brief: str,
         answer: str,
         *,

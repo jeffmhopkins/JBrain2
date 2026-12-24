@@ -1870,7 +1870,7 @@ async def test_a_helper_cut_short_restarts_in_the_next_turn_from_where_it_got_to
     out = await _fan(svc, ctx, [{"reopen": "photos", "brief": "carry on"}])
     assert "refused" not in out.lower()
     text = _FakeLoop.calls[-1]["conversation"][-1].text
-    assert text.startswith("find lighthouse photos\n\nYou worked this brief before, in an earlier")
+    assert text.startswith("find lighthouse photos\n\nYou worked this brief before, earlier in")
     assert "Found two so far" in text and "- web_search lighthouse photos" in text
     assert "What jerv says since: carry on" in text
     assert "carry on from where you got to" in text
@@ -1965,3 +1965,66 @@ async def test_a_helper_whose_brief_was_never_kept_is_refused(service: SpawnServ
     await sessions.create(None, title="Photos", agent="research", parent_session_id="parent-sess")
     out = await svc.spawn_fan(_crew_ctx(), {"tasks": [{"reopen": "Photos", "brief": "go"}]})
     assert "brief was not kept" in out
+
+
+async def test_a_second_reopen_in_the_restarts_turn_reaches_the_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Restarted this turn, the earlier helper's id and label reach the restart: refused while
+    it runs, and once it is done a recheck quotes its new findings, not the old ones."""
+    svc = _beside()
+    cid = await _reviewed(svc, _crew_ctx())
+    ctx = _crew_ctx()
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
+    await svc.spawn_fan(ctx, {"tasks": [{"reopen": cid, "brief": "fixed the caption"}]})
+    await asyncio.sleep(0)
+    running = await svc.spawn_fan(ctx, {"tasks": [{"reopen": cid, "brief": "again"}]})
+    assert "has not finished" in running
+    assert ctx.crew is not None
+    await ctx.crew.aclose()
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
+
+    ctx = _crew_ctx()
+    await _fan(svc, ctx, [{"reopen": "Proof", "brief": "fixed the caption"}])
+    assert ctx.crew is not None
+    restart = ctx.crew.successors[next(k for k in ctx.crew.successors)]
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"reopen": "Proof", "brief": "fixed the footer"}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert f"summary for {restart}" in text
+    labels = [h.label for h in ctx.crew.helpers.values()]
+    assert labels[-1].startswith("Proof recheck")
+
+
+async def test_reopening_an_earlier_helper_by_id_skips_a_later_namesake(
+    service: SpawnService,
+) -> None:
+    svc = _beside()
+    first = await _reviewed(svc, _crew_ctx())
+    later = {"role": "reviewer", "brief": "proofread the cover", "label": "Proof"}
+    await _fan(svc, _crew_ctx(), [later])
+    _FakeLoop.calls = []
+    await _fan(svc, _crew_ctx(), [{"reopen": first, "brief": "look again"}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert text.startswith("proofread the spread") and f"summary for {first}" in text
+
+
+async def test_a_helper_still_queued_when_its_turn_ends_keeps_its_brief(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Builders past their running limit wait in the queue; one cut off there is restartable."""
+    svc = _beside()
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
+    ctx = _crew_ctx()
+    tasks = [{"role": "builder", "brief": f"make page {i}", "label": f"Page {i}"} for i in range(3)]
+    await svc.spawn_fan(ctx, {"tasks": tasks})
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert ctx.crew is not None
+    await ctx.crew.aclose()
+    tx: _FakeTranscript = svc._transcript  # type: ignore[assignment]
+    kept = {e["user_text"].split("\n")[0]: e["assistant_text"] for e in tx.exchanges}
+    assert kept["make page 2"].startswith("(stopped before it started: its turn ended)")
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
+    out = await _fan(svc, _crew_ctx(), [{"reopen": "Page 2", "brief": "carry on"}])
+    assert "refused" not in out.lower()
