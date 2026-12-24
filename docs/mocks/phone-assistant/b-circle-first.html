@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>B · Circle first, then talk</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="assist.css">
+<style>
+.frozen { position: absolute; inset: 0; }
+.edge { position: absolute; inset: 0; border-radius: 36px; box-shadow: inset 0 0 0 3px var(--steel), inset 0 0 28px rgba(127,167,201,.55); pointer-events: none; }
+.hint { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); background: rgba(23,24,27,.94); color: #e6e7e9; border: 1px solid #26282c; border-radius: var(--r-pill); padding: 9px 16px; font-size: 14px; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.hint .ic { width: 16px; height: 16px; color: var(--steel); }
+.float { position: absolute; left: 12px; right: 12px; bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.pill { background: var(--surface-composer); border: 1px solid var(--steel); box-shadow: 0 0 0 3px var(--steel-tint); border-radius: 28px; padding: 8px 8px 8px 16px; display: flex; align-items: center; gap: 10px; }
+.ans { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; max-height: 440px; }
+.focus { position: absolute; border-radius: 18px; box-shadow: 0 0 0 2000px rgba(0,0,0,.55); }
+</style></head><body>
+<p class="dir">B · Circle first, then talk</p>
+<p class="dirsub">Hold the power button and the screen freezes with a steel glow around its edge, like Circle to Search. You can draw around something, drag a box to crop, or just start talking about the whole screen. JBrain shows only a slim composer at the bottom so the screen stays visible. The answer floats up in a card over the frozen screen. <i>Open chat</i> carries it into the JBrain app as a normal chat, and tapping outside the card lets the screen go. Locked, it works like A: no snapshot, notes hidden until you unlock.</p>
+<div class="frames"></div>
+<script src="assist.js"></script>
+<script>
+P.boot([
+  { cap: '<b>1 · The screen freezes.</b> Steel edge, a hint at the top, and the mic already on.', html: `<div class="frozen">${P.sbar(true)}${P.mail()}</div><div class="edge"></div>
+    <div class="hint">${P.icon('circle')}Circle or crop anything · or just talk</div>
+    <div class="float"><div class="pill">${P.meter()}<span class="grow dim">Listening…</span><button class="mic">${P.icon('mic')}</button></div></div>` },
+  { cap: '<b>2 · You circle the poster.</b> The rest dims. Drag the corners to change it, or circle again.', html: `<div class="frozen">${P.sbar(true)}${P.mail()}</div>
+    <div class="focus" style="left:20px;top:${P.posterY}px;width:372px;height:136px;border-radius:12px"></div>
+    <div class="ring" style="left:8px;top:${P.posterY - 12}px;width:396px;height:160px"></div><div class="edge"></div>
+    <div class="float"><div style="text-align:center"><span class="seg"><span class="on">${P.icon('circle')}Circle</span><span>${P.icon('crop')}Crop</span><span>${P.icon('img')}Whole screen</span></span></div>
+      <div class="pill">${P.meter()}<span class="grow">Remind me about this</span><button class="mic">${P.icon('mic')}</button></div></div>` },
+  { cap: '<b>3 · The answer floats up.</b> A compact card over the frozen screen. Ask more, or open it in JBrain.', html: `<div class="frozen">${P.sbar(true)}${P.mail()}</div>
+    <div class="focus" style="left:20px;top:${P.posterY}px;width:372px;height:136px;border-radius:12px"></div><div class="edge"></div>
+    <div class="float">
+      <div class="card ans" style="background:var(--bg)"><div class="row"><span style="font-weight:600">jerv</span><span class="grow"></span><span class="chip">${P.shot(30, { crop: true })}Circled</span></div>
+        <div class="jerv">Quorra’s winter concert is <b>Thu Jan 8 at 6:30</b>. Arrive by 6:00 in a white top and black bottoms. Reminder set for the night before.</div>
+        <div class="card rem" style="margin:0"><span class="ico">${P.icon('bell')}</span><div class="grow"><div style="font-weight:500">Wed Jan 7 · 7:00 PM</div><div class="dim sm">White top, black pants · arrive 6:00</div></div></div>
+        <div class="row"><button class="btn grow">Undo</button><button class="btn pri grow">Open chat</button></div></div>
+      <div class="pill" style="border-color:var(--border);box-shadow:none"><span class="grow dim3">Ask a follow-up…</span><button class="mic">${P.icon('mic')}</button></div></div>` },
+  { cap: '<b>4 · Crop instead of circle.</b> Same screen, the Crop tab: drag a box. Only the boxed part is sent.', html: `<div class="frozen">${P.sbar(true)}${P.mail()}</div>
+    <div class="cropbox" style="left:20px;top:${P.posterY + 146}px;width:372px;height:82px"><i></i><i></i><i></i><i></i></div>
+    <div class="float"><div style="text-align:center"><span class="seg"><span>${P.icon('circle')}Circle</span><span class="on">${P.icon('crop')}Crop</span><span>${P.icon('img')}Whole screen</span></span></div>
+      <div class="pill">${P.meter()}<span class="grow">What do I need to buy for this?</span><button class="mic">${P.icon('mic')}</button></div></div>` },
+  { cap: '<b>5 · In JBrain it is a normal chat.</b> The circled part is kept as the first picture in the chat.', html: P.sbar() + `<div class="app">
+      <div class="top"><span class="ibtn">${P.icon('back')}</span><span class="ttl">Winter concert</span><span class="ibtn">${P.icon('menu')}</span></div>
+      <div class="msgs">
+        <div class="you" style="padding:6px;display:flex;flex-direction:column;gap:8px">${P.shot(250, { crop: true })}<span style="padding:0 8px 4px">Remind me about this</span></div>
+        <div class="jerv"><div class="who">JERV</div>Quorra’s winter concert is <b>Thu Jan 8 at 6:30</b>. Arrive by 6:00 in a white top and black bottoms. Reminder set for the night before.
+          <div class="card rem"><span class="ico">${P.icon('bell')}</span><div class="grow"><div style="font-weight:500">Wed Jan 7 · 7:00 PM</div><div class="dim sm">White top, black pants · arrive 6:00</div></div></div></div>
+        <div class="you">Does she have black pants that still fit?</div>
+        <div class="jerv"><div class="who">JERV</div>Your note from November says the black pants were getting short. You might want a new pair before the 8th.</div>
+      </div>
+      <div class="foot"><div class="comp"><div class="ph">Message jerv</div><div class="tools"><span class="ibtn">${P.icon('plus')}</span><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div></div></div></div>` },
+]);
+</script></body></html>

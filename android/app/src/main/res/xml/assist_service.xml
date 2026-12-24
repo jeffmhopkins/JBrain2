@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Makes the app a choice under Settings → Apps → Default apps → Digital assistant app. No hotword:
+     Android keeps always-on listening for its preinstalled assistant. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.jbrain.app.assist.AssistSessionService"
+    android:recognitionService="com.jbrain.app.assist.AssistRecognizer"
+    android:supportsAssist="true" />

@@ -1,0 +1,72 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>A · Peek sheet over your screen</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="assist.css">
+<style>
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 26px 26px 0 0; border-top: 1px solid var(--border); padding: 0 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.sheet .hd { display: flex; align-items: center; gap: 8px; padding: 0 2px; }
+.sheet .hd b { font-weight: 600; }
+.attach { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
+.attach .shotwrap { position: relative; }
+.attach .x { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; color: var(--text-2); }
+.attach .x .ic { width: 12px; height: 12px; }
+.attach .pen { position: absolute; bottom: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--steel); color: var(--bg); display: grid; place-items: center; }
+.attach .pen .ic { width: 12px; height: 12px; stroke-width: 2.2; }
+.mk { position: absolute; inset: 0; background: #000; }
+.mk .full { position: absolute; left: 56px; top: 100px; }
+.mk .tbar { position: absolute; left: 0; right: 0; top: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: #e6e7e9; }
+.mk .bbar { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lockbg { position: absolute; inset: 0; background: #08090b; }
+.lockbg .clock { text-align: center; margin-top: 120px; font-size: 84px; font-weight: 300; color: #e6e7e9; letter-spacing: -2px; }
+.lockbg .date { text-align: center; color: #9a9da3; }
+</style></head><body>
+<p class="dir">A · Peek sheet over your screen</p>
+<p class="dirsub">Hold the power button and a JBrain sheet slides up over whatever you are looking at. The app underneath stays put, dimmed. A snapshot of the screen is already in the composer and the mic is already listening, so you can just talk. Tap the snapshot to circle or crop it, or ✕ to send nothing from the screen. The first answer comes back in the sheet. Swipe the sheet up, or tap <i>Open in JBrain</i>, and it becomes an ordinary chat in the app, where it stays.</p>
+<div class="frames"></div>
+<script src="assist.js"></script>
+<script>
+const sheetComposer = (said, opts = {}) => `
+  <div class="comp listen">
+    <div class="attach"><div class="shotwrap">${P.shot(56, opts)}<span class="x">${P.icon('x')}</span><span class="pen">${P.icon('pen')}</span></div>
+      <span class="chip steel">${P.icon('eye')}${opts.ring ? 'Your screen · circled' : 'Your screen · Mail'}</span></div>
+    <div class="lstrip">${P.meter()}<span>Listening</span><span class="dim3">· say “send” · tap the picture to mark it</span></div>
+    <div class="${said ? 'said' : 'ph'}">${said || 'Ask about this screen…'}</div>
+    <div class="tools"><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div>
+  </div>`;
+P.boot([
+  { cap: '<b>1 · You are reading an email.</b> Any app at all. You hold the power button.', html: P.sbar(true) + P.mail() },
+  { cap: '<b>2 · The sheet rises.</b> Snapshot attached, mic on. You say “remind me about this.”', html: P.sbar(true) + P.mail() + `<div class="scrimdim"></div>
+    <div class="sheet"><div class="handle"></div>
+      <div class="hd"><b>jerv</b><span class="dim3 sm">· new chat</span><span class="grow"></span><span class="ibtn">${P.icon('expand')}</span></div>
+      ${sheetComposer('Remind me about this')}</div>` },
+  { cap: '<b>3 · Tap the snapshot to mark it.</b> Circle what matters, or crop to it. Done puts it back in the composer.', html: `<div class="mk">${P.sbar()}
+      <div class="tbar"><span class="ibtn" style="color:#e6e7e9">${P.icon('x')}</span><span style="font-weight:500">Mark up</span><span class="ibtn" style="color:#e6e7e9">${P.icon('undo')}</span></div>
+      <div class="full">${P.shot(300, { ring: true })}</div>
+      <div class="bbar"><div class="seg"><span class="on">${P.icon('circle')}Circle</span><span>${P.icon('crop')}Crop</span><span>${P.icon('pen')}Draw</span></div>
+        <button class="btn pri" style="min-width:160px">Done</button></div></div>` },
+  { cap: '<b>4 · The answer comes back in the sheet.</b> Keep talking here, or open it as a full chat.', html: P.sbar(true) + P.mail() + `<div class="scrimdim"></div>
+    <div class="sheet" style="top:300px"><div class="handle"></div>
+      <div class="hd"><b>jerv</b><span class="dim3 sm">· Winter concert</span><span class="grow"></span><span class="ibtn">${P.icon('expand')}</span></div>
+      <div class="you" style="display:flex;gap:10px;align-items:center">${P.shot(40, { ring: true })}<span>Remind me about this</span></div>
+      <div class="jerv">Quorra’s winter concert is <b>Thu Jan 8 at 6:30</b> in the school gym. She needs to be there by 6:00 in a white top and black bottoms. I set a reminder for the night before.
+        <div class="card rem"><span class="ico">${P.icon('bell')}</span><div class="grow"><div style="font-weight:500">Wed Jan 7 · 7:00 PM</div><div class="dim sm">White top, black pants · arrive 6:00 · cash for cocoa</div></div></div></div>
+      <span class="grow"></span>
+      <div class="row"><button class="btn grow">${P.icon('mic')}Keep talking</button><button class="btn pri grow">Open in JBrain</button></div></div>` },
+  { cap: '<b>5 · In JBrain it is a normal chat.</b> The snapshot is the first message, kept with the chat.', html: P.sbar() + `<div class="app">
+      <div class="top"><span class="ibtn">${P.icon('back')}</span><span class="ttl">Winter concert</span><span class="ibtn">${P.icon('menu')}</span></div>
+      <div class="msgs">
+        <div class="card from-screen" style="align-self:flex-end">${P.shot(64, { ring: true })}<div><div class="lab">From your screen</div><div class="sm">Mail · 1:42 PM · circled</div></div></div>
+        <div class="you">Remind me about this</div>
+        <div class="jerv"><div class="who">JERV</div>Quorra’s winter concert is <b>Thu Jan 8 at 6:30</b> in the school gym. She needs to be there by 6:00 in a white top and black bottoms. I set a reminder for the night before.
+          <div class="card rem"><span class="ico">${P.icon('bell')}</span><div class="grow"><div style="font-weight:500">Wed Jan 7 · 7:00 PM</div><div class="dim sm">White top, black pants · arrive 6:00 · cash for cocoa</div></div></div></div>
+        <div class="you">Also put it on the family calendar</div>
+        <div class="jerv"><div class="who">JERV</div>Done. It’s on the family calendar for Thursday, 6:00 to 8:00 PM.</div>
+      </div>
+      <div class="foot"><div class="comp"><div class="ph">Message jerv</div><div class="tools"><span class="ibtn">${P.icon('plus')}</span><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div></div></div></div>` },
+  { cap: '<b>6 · Phone locked.</b> It still opens and you can ask, but there is no snapshot, and notes stay hidden until you unlock.', html: `<div class="lockbg">${P.sbar()}<div class="clock">1:42</div><div class="date">Thursday, December 24</div></div><div class="scrimdim"></div>
+    <div class="sheet"><div class="handle"></div>
+      <div class="hd"><b>jerv</b><span class="chip">${P.icon('lock')}Locked</span><span class="grow"></span></div>
+      <div class="you">How long till sunset?</div>
+      <div class="jerv">Sunset is at 5:21, about 3 hours and 40 minutes from now.</div>
+      <div class="card" style="padding:12px 14px;display:flex;gap:10px;align-items:center"><span class="dim">${P.icon('lock')}</span><div class="grow sm dim">Unlock to use your screen, notes and chats</div><button class="btn">Unlock</button></div>
+      <div class="comp listen"><div class="lstrip">${P.meter()}<span>Listening</span></div><div class="ph">Ask jerv…</div><div class="tools"><span class="grow"></span><button class="mic">${P.icon('mic')}</button></div></div></div>` },
+]);
+</script></body></html>

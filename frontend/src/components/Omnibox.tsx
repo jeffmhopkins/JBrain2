@@ -5,6 +5,7 @@
 
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type TouchEvent,
@@ -22,6 +23,7 @@ import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
 import { placePhrase } from "../dictation";
 import { useGrowBox } from "../growBox";
+import { MarkupSheet } from "../markup/MarkupSheet";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
@@ -37,6 +39,7 @@ import {
   ImageIcon,
   MedicalIcon,
   MicIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   SendIcon,
@@ -220,6 +223,8 @@ export function Omnibox({
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  // A staged picture open in Mark up; Done swaps the marked copy in for it.
+  const [marking, setMarking] = useState<File | null>(null);
   // Picked files that ask before they go: send with the message, or just shelve them. Asked
   // about one chat only: another chat, or none, drops the question rather than shelving there.
   const [asking, setAsking] = useState<File[]>([]);
@@ -726,18 +731,42 @@ export function Omnibox({
                 const kind = attachmentKind(file.type);
                 const FileGlyph = kind === "img" ? ImageIcon : FileIcon;
                 return (
-                  <button
-                    key={`${file.name}-${index}`}
-                    type="button"
-                    className={`chip chip-staged att-${kind}`}
-                    onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
-                    aria-label={`Remove ${file.name}`}
-                  >
-                    <FileGlyph size={12} /> {file.name} ×
-                  </button>
+                  <Fragment key={`${file.name}-${index}`}>
+                    <button
+                      type="button"
+                      className={`chip chip-staged att-${kind}`}
+                      onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      <FileGlyph size={12} /> {file.name} ×
+                    </button>
+                    {kind === "img" && (
+                      <button
+                        type="button"
+                        className="chip-markup"
+                        onClick={() => setMarking(file)}
+                        aria-label={`Mark up ${file.name}`}
+                      >
+                        <span className="chip chip-staged">
+                          <PencilIcon size={12} /> Mark up
+                        </span>
+                      </button>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>
+          )}
+
+          {marking && (
+            <MarkupSheet
+              file={marking}
+              onCancel={() => setMarking(null)}
+              onDone={(marked) => {
+                setFiles((prev) => prev.map((f) => (f === marking ? marked : f)));
+                setMarking(null);
+              }}
+            />
           )}
 
           {/* Vision off on a conversation mode just hides the paperclip — no stand-in

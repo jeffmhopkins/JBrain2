@@ -3,6 +3,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { parseChatSharePath } from "./agent/chatShare";
+import { AssistApp, isAssistPath } from "./assist/AssistApp";
 import { initFontScale } from "./fontScale";
 import { GuidedIntakeApp } from "./intake/GuidedIntakeApp";
 import { parseIntakePath } from "./intake/share";
@@ -65,6 +66,8 @@ function pickRoot(): JSX.Element {
         <SeatApp />
       </Suspense>
     );
+  // The phone's power-button sheet: the owner's, signed in by the Android app before it loads.
+  if (isAssistPath()) return <AssistApp />;
   // Owner app only. Warm the geolocation fix here — NOT at module load — so a public
   // share/intake recipient (a scoped surface above) is never prompted for location; only the
   // owner's own app, which can attach coordinates to a note, asks. (On by default; Settings toggle.)
