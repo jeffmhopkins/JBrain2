@@ -6287,6 +6287,64 @@ READ_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += READ_PATCHES
 
+# The ear is shut while he sleeps or is paused (owner, 2026-12-24: "while it's sleeping that
+# it's not listening ... turn off all audio transcription ... that goes for when it's paused").
+# SLEEP_EAR_PATCHES dropped the words after the transcriber had them, and only from goodnight
+# to the dream's first 30 s; a dream itself still opened clips, uploaded them and let what it
+# heard wake him. Now nothing the open mic hears is opened as an utterance or sent to the
+# transcriber while he dreams, holds the leave to sleep, is paused or sits behind the wake
+# screen: vadTick drops an open clip instead of sending it, and transcribe() refuses every lane
+# that reached it anyway (the ear's rescue and hum lanes call it directly). The talk button is a
+# deliberate press, so it still reaches him, and so do typing, a tap and ▶.
+EAR_SHUT_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function gbSleepDeaf(){",
+        "function gbAsleep(){ return !!((typeof dreaming!==\"undefined\"&&dreaming)||gbSleepAllowed()); }\n"
+        "function gbEarShut(){ return !!((typeof paused!==\"undefined\"&&paused)||window._wakeGateUp"
+        "||gbAsleep()||gbSleepDeaf()); }\n"
+        "function gbSleepDeaf(){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;",
+        "var suppressed = now<speakingUntil+350 || paused || document.hidden || recording"
+        ' || (typeof gbEarShut==="function"&&gbEarShut());',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(suppressed){ if(!paused && !document.hidden && !recording && vadVoiceT-vadStartT>350) vadStop();",
+        "if(suppressed){ if(!paused && !document.hidden && !recording"
+        ' && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT-vadStartT>350) vadStop();',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _clipIn=_sttClip; _sttClip=null;",
+        "var _clipIn=_sttClip; _sttClip=null;"
+        ' if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){'
+        ' try{ logEv("stt_skip",{why:paused?"paused":"asleep"}); }catch(e){}'
+        " if(_gbP) _gbPiece(_gbP,\"\"); return; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;',
+        'if(typeof gbEarShut==="function"&&gbEarShut()) return 0;',
+        1,
+    ),
+    # The face knows he is asleep (dreaming, or let go to sleep and drifting off) so it can dim.
+    (
+        "v3/next.html",
+        "paused:paused,dreaming:dreaming,think:_think,",
+        'paused:paused,dreaming:dreaming,asleep:typeof gbAsleep==="function"&&gbAsleep(),think:_think,',
+        1,
+    ),
+]
+PATCHES += EAR_SHUT_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

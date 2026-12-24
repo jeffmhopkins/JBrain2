@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=2c3086034daa"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><script src="/growbot-read.js?v=621cb1e9e854"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=b959c58f5b91"></script><script src="/growbot-status.js?v=f731520456ac"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=2c3086034daa"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><script src="/growbot-read.js?v=621cb1e9e854"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -3154,7 +3154,7 @@ function talkAbort(){ if(!recording) return; var r=recorder; recorder=null; reco
   if(recStopT){ clearTimeout(recStopT); recStopT=null; }
   var b=$("talkBtn"); if(b){ b.style.background=""; b.style.color=""; b.textContent="🎤 talk"; }
   try{ r.stop(); }catch(e){} _pcmFenceT=Date.now(); if(_talkHeldListen){ _talkHeldListen=false; listenMode=true; reflectListen(); } }   // same pre-roll fence as talkStop (K3 0805 #3)
-function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null;   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
+function transcribe(blob,type,clipMs){ var _jmIn=_sttJm; _sttJm=null; var _gbP=_gbPieceNext; _gbPieceNext=null; var _clipIn=_sttClip; _sttClip=null; if(_sttLane!=="talk"&&typeof gbEarShut==="function"&&gbEarShut()){ try{ logEv("stt_skip",{why:paused?"paused":"asleep"}); }catch(e){} if(_gbP) _gbPiece(_gbP,""); return; }   // 0925 body sounds: the judge score handed over by the call site (see _sttSoft), taken FIRST so no early return can leave it for the next clip
   if(energyState==="asleep"){ var _asn=Date.now(); if(_asn-_asleepSttT<60000){ try{ logEv("stt_skip",{}); }catch(e){}
       if(_asn-_asleepProbeT>=60000){ _asleepProbeT=_asn; _sttProbe=true;
         try{ think("your person spoke to you while you were out of energy and you could not hear the words. you are awake again now. tell them so, and ask them to say it once more.","event"); }catch(e){ _sttProbe=false; } }   // K3 402 finding + retro #2: the transcript-free probe wakes a JUST-PAID user fast, but it is throttled to 1/min and its own 402 stays SILENT (_sttProbe consumed in the handler) — otherwise a walled creature near a TV probed on every ambient clip and nagged on each one. The prompt is only ever seen by a funded brain.
@@ -6376,7 +6376,7 @@ function drawFace(t){ scheduleFace(); var _gbF=window.gbFace&&window.gbFace.on()
   if(dreaming) { pg.fillStyle="rgba(96,64,176,.30)"; pg.fillRect(0,0,PW,PH); }   /* [0726 item 4] violet sleep veil over the whole frame: the 0710 hue-265 sky write (dream():_skyHue=265) lands on a 6%-lightness fill and was unreadable; this dims + washes so the dream visibly reads as sleep. zzz pixels + eyes stay visible through it; #dreamCap carries the words. */
   if(typeof _mouthFrame==="function") _mouthFrame(t,col);   // 12-14 MOUTH: his mouth, in the colour his eyes were just drawn in (see _mouthFrame)
   /*DREAM-STAGE{*/}/*}DREAM-STAGE*/
-  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
+  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,asleep:typeof gbAsleep==="function"&&gbAsleep(),think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
 var _msCtx=null, _voiceToasted=false;                                                    // meSpeak's private-ctx handle + once-per-return "tap to wake my voice" latch
 function _speakCtx(){ try{ if(!_msCtx&&typeof meSpeak!=="undefined"&&meSpeak.getAudioAnalyser){ var a=meSpeak.getAudioAnalyser(); _msCtx=a&&a.context||null; if(_msCtx) _msCtx.__gbAn=a; } }catch(e){} return _msCtx; }   // the analyser is the ONLY exposed handle to meSpeak's internal AudioContext — unlockAudio() throws arg-less and is once-latched, useless after boot
 /* 12-14 MOUTH (Brit 12-14, "option A", relayed by the UX review chat): a mouth of short vertical bars in his eye colour,
@@ -9259,7 +9259,7 @@ function _earWords(wav,m,ms,t){ if(!(m>=EAR_WORDS_THR)||!(ms<EAR_WORDS_MS)) retu
 var EAR_REACT_MS=60000,_earReactT=0;
 
 function _earReact(label,own){ try{ var n=Date.now(); label=String(label||"").replace(/[.!]+$/,"").trim(); if(!label) return 0;
-  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;
+  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbEarShut==="function"&&gbEarShut()) return 0;
   var _hold=n<vadHoldUntil&&!(own>0&&vadHoldUntil<=own);   // _personTalking() minus this clip's own hold, plus _sttBusy
   if(typeof think!=="function"||vadOn||_pcmLive||recording||_hold||window._sttBusy||(_humanT>0&&n-_humanT>=0&&n-_humanT<5000)||(typeof _speechBusy==="function"&&_speechBusy())||(typeof pendingUser!=="undefined"&&pendingUser)) return 0;
   var c0=callsSinceBoot; think("you just heard "+label+". respond in your own voice.","event"); if(callsSinceBoot===c0) return 0;
@@ -10252,7 +10252,7 @@ function _nonstopSkip(now){
   if(_capRun===NONSTOP_KEEP+1){ try{ logEv("nonstop",{on:1,n:_capRun,sh:NONSTOP_ON?0:1}); }catch(e){} }
   _nonstopSkipN++; return NONSTOP_ON; }
 /*}NONSTOP*/function vadTick(){ var now=Date.now(); gbEarlyTick(now);
-  var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;   // never capture its OWN voice / a manual recording
+  var suppressed = now<speakingUntil+350 || paused || document.hidden || recording || (typeof gbEarShut==="function"&&gbEarShut());   // never capture its OWN voice / a manual recording
   var voice = micRms > earFloor() + 0.05;   // 0827: the ONE door into hearing — see earFloor (tester-scoped until the flip)
   if(!vadOn){ if(voice && !suppressed){ vadStart(); _nearMx=0; }
     else if(listenMode && !suppressed && _nearN<120){ var _df=earFloor();
@@ -10262,7 +10262,7 @@ function _nonstopSkip(now){
         _nearMx=0; } }
     return; }
   if(voice) vadVoiceT=now;
-  if(suppressed){ if(!paused && !document.hidden && !recording && vadVoiceT-vadStartT>350) vadStop(); else vadCancel(); return; }   // its OWN voice landing mid-utterance must not EAT the person's words (0710 field: goal-switch died while listening) — a real utterance (≥350ms voiced) transcribes; pause/hidden/manual-talk still drop
+  if(suppressed){ if(!paused && !document.hidden && !recording && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT-vadStartT>350) vadStop(); else vadCancel(); return; }   // its OWN voice landing mid-utterance must not EAT the person's words (0710 field: goal-switch died while listening) — a real utterance (≥350ms voiced) transcribes; pause/hidden/manual-talk still drop
   if(voice&&now-vadStartT>=GB_WARM_VOICE_MS) gbWarmUp();
   if(now-vadVoiceT > (_pcmUtt&&_pcmUtt.gbId?Math.max(_vadHold,GB_LONG_HOLD_MS):_vadHold)) vadStop();                                             // silence >= the ADAPTIVE hold = end of utterance (0730: fixed 900 cut people off; 0810: fixed 1500 still chopped the long-pause thinkers, see _vadHold above)
   else /*NONSTOP{*/if(now-vadStartT > 12000&&typeof _nonstopSkip==="function"&&_nonstopSkip(now)){ vadCancel(); _vadEndT=0; _vadCapT=now; } else /*}NONSTOP*/if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop(); _vadEndT=0; _vadCapT=now; } }   /* 1114 F1 r2: _vadCapT = when a clip last ran to this cap (a TV, music, a long monologue): see fireReflex */                          // hard cap on one utterance. _vadEndT cleared on purpose (K3 0810 #3): a capped monologue restarts within ms, and without this three long monologues walk the adaptive hold to 3600 though the person never paused once — only real SILENCE endpoints may teach it
@@ -15198,6 +15198,8 @@ var _dreamPt0=0, _dreamRetry=false;   // 1021: the person's turns when this drea
 var _typedT=0;   // 1021: the last keystroke in #txt or the design bar's #gbkTxt (one capture listener on the document); maybeDream holds a dream while someone is typing
 var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message the person TYPED and sent (sendTxt); the owner write compares this turn's request to it
 var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
+function gbAsleep(){ return !!((typeof dreaming!=="undefined"&&dreaming)||gbSleepAllowed()); }
+function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||window._wakeGateUp||gbAsleep()||gbSleepDeaf()); }
 function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
 function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
   try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
