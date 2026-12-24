@@ -200,10 +200,15 @@ class AddWatchActivity : Activity() {
         while (!settled() && System.currentTimeMillis() < until) Thread.sleep(POLL_MS)
         if (typed == null && found.isEmpty() && pairAt == null) return settle(asOf) { it.failed(Fix.WATCH_NOT_FOUND) }
         val at = WatchLink.connectTo(typed, pinned, found)
-        val known = at != null && runCatching {
-            Kadb.create(at.host, at.port, QUICK_MS, QUICK_MS).use { it.shell("echo ok").output.trim() == "ok" }
-        }.getOrDefault(false)
-        trail.note("watch.found", "paired" to known)
+        // Twice, and given time: a watch just woken can be slow to answer, and a miss here costs the
+        // owner a whole new pairing.
+        var why = if (at == null) (if (pinned == null) "no_paired_host" else "paired_host_not_seen") else ""
+        val known = at != null && (1..2).any {
+            runCatching {
+                Kadb.create(at.host, at.port, CONNECT_MS, CONNECT_MS).use { it.shell("echo ok").output.trim() == "ok" }
+            }.onFailure { why = it.javaClass.simpleName }.getOrDefault(false)
+        }
+        trail.note("watch.found", "paired" to known, "why" to why, "seen" to found.size)
         settle(asOf) { if (known && at != null) it.alreadyPaired(at.host) else it.passed() }
     }
 
@@ -739,7 +744,6 @@ class AddWatchActivity : Activity() {
         private const val FIND_MS = 10_000L
         private const val RESOLVE_AGAIN_MS = 500L
         private const val POLL_MS = 250L
-        private const val QUICK_MS = 5_000
         private const val CONNECT_MS = 10_000
         private const val SOCKET_MS = 120_000
         private const val DOWNLOAD_MS = 60_000

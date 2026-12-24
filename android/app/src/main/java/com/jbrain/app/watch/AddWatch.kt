@@ -96,8 +96,11 @@ object AddWatch {
         /** Update the watch, from wherever this walk is. */
         fun toUpdate() = Walk(Mode.UPDATE, selfUpdate = selfUpdate, watchId = watchId, host = host)
 
-        /** A new watch, from the top. */
-        fun startOver() = Walk()
+        /** A new watch, from the top. The address this phone paired with stays: wireless debugging's
+         * pairing outlives the walk, and without the address the watch can't be asked whether it still
+         * knows this phone, so it would be paired again for nothing (owner, 2026-12-24). Another watch
+         * is only waited for a few seconds longer. */
+        fun startOver() = Walk(host = host)
 
         /** The mock's bar of steps: done, this one, or still to come. */
         fun bar(): List<Bar> = List(count) { i ->
