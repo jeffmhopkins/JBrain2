@@ -1,4 +1,4 @@
-"""Migration 0378 against real Postgres: the family voices the GrowBot knows are owner-only, are
+"""Migration 0379 against real Postgres: the family voices the GrowBot knows are owner-only, are
 matched by their prints, keep at most their fill of prints, and go with their voice.
 
 The mandatory RLS isolation test for `growbot_voices` and `growbot_voice_samples` (CLAUDE.md

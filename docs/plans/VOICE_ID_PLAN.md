@@ -53,7 +53,7 @@ not been tried on a real child: that and a room mic at robot distance are V2's f
    Words with no voice clear it, so an old name never rides a new speaker.
 
 No audio is kept, only prints, and a print cannot be played back. `growbot_voices` and
-`growbot_voice_samples` (migration 0378) are owner-only under RLS like the creature's visual
+`growbot_voice_samples` (migration 0379) are owner-only under RLS like the creature's visual
 memories; the sidecar's match runs as the system owner after its token is checked. Voices
 belong to the household, so every persona shares them. A voice's name joins the names the brain log hides when the owner shares it with
 GrowBot's developer, since the sense lines say it.

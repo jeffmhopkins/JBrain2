@@ -13,15 +13,15 @@ Owner-only under RLS like 0258's: the sidecar's match runs under the system owne
 `growbot.token` is checked; no share, member, device or capability session can read them, and no
 agent tool, RAG or wiki ingest does. A voiceprint names a person, so it is kept as close as a face.
 
-Revision ID: 0378
-Revises: 0377
+Revision ID: 0379
+Revises: 0378
 Create Date: 2026-12-24
 """
 
 from alembic import op
 
-revision = "0378"
-down_revision = "0377"
+revision = "0379"
+down_revision = "0378"
 branch_labels = None
 depends_on = None
 
