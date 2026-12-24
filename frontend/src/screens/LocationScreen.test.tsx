@@ -23,8 +23,27 @@ import {
 
 // Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
 // under test. The `update` spy shows the state handed to the map.
-const { mapUpdate, mapSelect } = vi.hoisted(() => ({ mapUpdate: vi.fn(), mapSelect: vi.fn() }));
+const { mapUpdate, mapSelect, pinMap } = vi.hoisted(() => ({
+  mapUpdate: vi.fn(),
+  mapSelect: vi.fn(),
+  // The place editor's pin map: the test drags the pin by calling its onMove.
+  pinMap: {
+    start: null as { lat: number; lon: number } | null,
+    onMove: (_: { lat: number; lon: number }) => {},
+    moveTo: vi.fn(),
+  },
+}));
 vi.mock("./leafletMap", () => ({
+  createPinMap: (
+    _el: HTMLElement,
+    start: { lat: number; lon: number } | null,
+    _r: number,
+    onMove: (at: { lat: number; lon: number }) => void,
+  ) => {
+    pinMap.start = start;
+    pinMap.onMove = onMove;
+    return { moveTo: pinMap.moveTo, setRadius: vi.fn(), destroy: vi.fn() };
+  },
   createLocationMap: () => ({
     update: mapUpdate,
     select: mapSelect,
@@ -39,7 +58,19 @@ vi.mock("./leafletMap", () => ({
 beforeEach(() => {
   mapUpdate.mockClear();
   mapSelect.mockClear();
+  pinMap.moveTo.mockClear();
 });
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Tap the time bar at time t, with the bar laid out 1000px wide over [from, to]. */
+function tapBar(t: number, from: number, to: number): void {
+  const bar = screen.getByTestId("time-bar");
+  bar.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect;
+  const x = ((t - from) / (to - from)) * 1000;
+  fireEvent.pointerDown(bar, { pointerId: 1, clientX: x });
+  fireEvent.pointerUp(bar, { pointerId: 1, clientX: x });
+}
 
 const T0 = new Date(2026, 11, 22, 0, 0).getTime();
 const NOW = new Date(2026, 11, 22, 13, 0).getTime();
@@ -130,6 +161,7 @@ function deps(over: Partial<LocationDeps> = {}): LocationDeps {
     filePlaceNote: vi.fn(async () => {}),
     reverseGeocode: vi.fn(async () => "12 Market St"),
     appTracker: () => null,
+    deviceLocation: vi.fn(async () => null),
     now: () => NOW,
     ...over,
   };
@@ -197,7 +229,7 @@ describe("LocationScreen, day", () => {
     expect(await screen.findByText("No signal · 1 h")).toBeInTheDocument();
     expect(screen.queryByText(/^Drive/)).toBeNull();
     const slider = screen.getByRole("slider", { name: "Time of day" });
-    fireEvent.change(slider, { target: { value: String(T0 + 630 * MIN) } });
+    tapBar(T0 + 630 * MIN, T0, T0 + DAY_MS);
     expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/No signal$/));
   });
 
@@ -211,15 +243,15 @@ describe("LocationScreen, day", () => {
   it("reads out the time and place as the slider moves, and drops the dot there", async () => {
     render(<LocationScreen deps={deps()} />);
     const slider = await screen.findByRole("slider", { name: "Time of day" });
-    fireEvent.change(slider, { target: { value: String(T0 + 480 * MIN) } });
+    tapBar(T0 + 480 * MIN, T0, T0 + DAY_MS);
     expect(screen.getByText(/· Driving$/)).toBeInTheDocument();
     expect(lastDot()).toMatchObject({ lat: expect.closeTo(40.01, 2) });
     expect(slider).toHaveAttribute("aria-valuetext", expect.stringMatching(/Driving$/));
     // The dot moves on its own layer; the trail is not redrawn per step.
     const redraws = mapUpdate.mock.calls.length;
-    fireEvent.change(slider, { target: { value: String(T0 + 482 * MIN) } });
+    tapBar(T0 + 482 * MIN, T0, T0 + DAY_MS);
     expect(mapUpdate.mock.calls.length).toBe(redraws);
-    fireEvent.change(slider, { target: { value: String(T0 + 120 * MIN) } });
+    tapBar(T0 + 120 * MIN, T0, T0 + DAY_MS);
     expect(screen.getByText(/· Home$/)).toBeInTheDocument();
   });
 
@@ -237,9 +269,7 @@ describe("LocationScreen, day", () => {
     render(<LocationScreen deps={deps()} />);
     fireEvent.click(await screen.findByRole("button", { name: /Office/ }));
     const framed = lastMap().fitTo;
-    fireEvent.change(screen.getByRole("slider", { name: "Time of day" }), {
-      target: { value: String(T0 + 600 * MIN) },
-    });
+    tapBar(T0 + 600 * MIN, T0, T0 + DAY_MS);
     expect(lastMap().fitTo).toBe(framed);
   });
 
@@ -733,17 +763,68 @@ describe("LocationScreen, map options and places", () => {
     fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
     fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
     fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Gym" } });
-    fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "40.1" } });
-    fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "-74.1" } });
-    fireEvent.click(screen.getByRole("button", { name: "File place note" }));
+    // The pin starts at the day's newest fix; drag it to the gym.
+    expect(pinMap.start).not.toBeNull();
+    act(() => pinMap.onMove({ lat: 40.1000004, lon: -74.1 }));
+    fireEvent.click(screen.getByRole("button", { name: /Large/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save place" }));
     await waitFor(() =>
       expect(d.filePlaceNote).toHaveBeenCalledWith({
         name: "Gym",
         lat: 40.1,
         lon: -74.1,
-        radiusM: 150,
+        radiusM: 300,
       }),
     );
+  });
+
+  it("puts the pin where the owner is, from this device or else the phone's newest fix", async () => {
+    const d = deps({ deviceLocation: vi.fn(async () => ({ lat: 41, lon: -75 })) });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Use where I am" }));
+    await waitFor(() => expect(pinMap.moveTo).toHaveBeenCalledWith({ lat: 41, lon: -75 }));
+  });
+
+  it("falls back to the phone's newest fix when this device won't say", async () => {
+    const d = deps({ deviceLocation: vi.fn(async () => null) });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    (d.listFixes as ReturnType<typeof vi.fn>).mockResolvedValueOnce([fix(770, 40.5, -74.5)]);
+    fireEvent.click(screen.getByRole("button", { name: "Use where I am" }));
+    await waitFor(() => expect(pinMap.moveTo).toHaveBeenCalledWith({ lat: 40.5, lon: -74.5 }));
+  });
+
+  it("scrubs a week on its own time bar, dropping the dot on the heat map", async () => {
+    render(<LocationScreen deps={deps()} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    expect(lastMap().mode).toBe("heat");
+    expect(screen.getByText(/Drag through the range/)).toBeInTheDocument();
+    expect(lastDot()).toBeNull();
+    const bar = screen.getByRole("slider", { name: "Time in range" });
+    const from = Number(bar.getAttribute("aria-valuemin"));
+    tapBar(T0 + 480 * MIN, from, NOW);
+    expect(lastDot()).toMatchObject({ lat: expect.closeTo(40.01, 2) });
+    expect(screen.getByText(/· Driving$/)).toBeInTheDocument();
+  });
+
+  it("switches the map between the trail and the heat map", async () => {
+    render(<LocationScreen deps={deps()} />);
+    await screen.findByText("Office");
+    expect(lastMap().mode).toBe("trail");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Heat map" }));
+    expect(lastMap().mode).toBe("heat");
+    fireEvent.click(screen.getByRole("button", { name: "Trail" }));
+    expect(lastMap().mode).toBe("trail");
   });
 });
 

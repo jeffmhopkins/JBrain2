@@ -36,7 +36,9 @@ import {
   PlacesSheet,
   defaultFilePlaceNote,
 } from "./LocationPlaces";
+import { type Band, TimeBar, dayLabel } from "./LocationTimeBar";
 import {
+  type LatLon,
   type LocationMapHandle,
   type TileScheme,
   createLocationMap,
@@ -70,6 +72,8 @@ export interface LocationDeps {
   setSharing: (state: SharingState, until: string | null) => Promise<LocationSharing>;
   filePlaceNote: (place: PlaceNoteInput) => Promise<void>;
   reverseGeocode: (lat: number, lon: number) => Promise<string | null>;
+  /** This device's own location (the browser's), or null when it won't say. */
+  deviceLocation: () => Promise<LatLon | null>;
   /** The Android app's "start tracking" hook, or null outside the app (or in one too old). */
   appTracker: () => (() => void) | null;
   now: () => number;
@@ -81,6 +85,20 @@ declare global {
      *  the time", starts the tracker, and has it re-read the sharing switch. */
     __jbrainTrackLocation?: (() => void) | undefined;
   }
+}
+
+function browserLocation(): Promise<LatLon | null> {
+  return new Promise((resolve) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+    );
+  });
 }
 
 /** Read live, not once: the app can add the hook after this module loads. */
@@ -112,6 +130,7 @@ const LIVE: LocationDeps = {
   filePlaceNote: defaultFilePlaceNote,
   reverseGeocode: api.reverseGeocode,
   appTracker: liveAppTracker,
+  deviceLocation: browserLocation,
   now: () => Date.now(),
 };
 
@@ -179,6 +198,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [editing, setEditing] = useState<PlaceGeofence | "new" | null>(null);
   const [tileScheme, setTileScheme] = useState<TileScheme>(() => readTileScheme());
   const [showPlaces, setShowPlaces] = useState(true);
+  // Trail or heat, picked in the Map sheet (owner 2026-12-24). Each span opens on its own
+  // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
+  const [layer, setLayer] = useState<"trail" | "heat">("trail");
   const [reload, setReload] = useState(0);
   // An older tracker picked from its sheet, to replay its history instead.
   const [followId, setFollowId] = useState<string | null>(null);
@@ -326,9 +348,10 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
   const scrubAt = scrub ?? range.until;
   const dot = useMemo(() => {
-    const at = span === "day" ? positionAt(fixes, scrubAt) : null;
+    // Week and Month show the heat map alone until the owner picks a time on the bar.
+    const at = span === "day" || scrub !== null ? positionAt(fixes, scrubAt) : null;
     return at ? { ...at, label: clock(scrubAt), color: steel() } : null;
-  }, [span, fixes, scrubAt]);
+  }, [span, fixes, scrub, scrubAt]);
   const shownPlaces = showPlaces ? places : NONE;
 
   function pickVisit(i: number): void {
@@ -373,6 +396,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           }))}
           value={span}
           onPick={(s) => {
+            if (s !== span) setLayer(s === "day" ? "trail" : "heat");
             setSpan(s);
             if (s === "day") setDay(new Date(d.now()));
           }}
@@ -388,7 +412,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
       <div className="lr-map">
         <LeafletMap
-          mode={span === "day" ? "trail" : "heat"}
+          mode={layer}
           fixes={fixes}
           places={shownPlaces}
           tileScheme={tileScheme}
@@ -445,7 +469,17 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             onPick={pickVisit}
           />
         ) : (
-          <SpanView span={span} visits={named} range={range} />
+          <SpanView
+            span={span}
+            visits={named}
+            fixes={fixes}
+            range={range}
+            scrub={scrub}
+            onScrub={(t) => {
+              setScrub(t);
+              setSel(null);
+            }}
+          />
         )}
       </div>
 
@@ -482,6 +516,16 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       )}
       {sheet === "layers" && (
         <Sheet title="Map" onClose={() => setSheet(null)}>
+          <span className="lr-lab">Show</span>
+          <PickOne
+            label="Show"
+            options={[
+              { key: "trail" as const, label: "Trail" },
+              { key: "heat" as const, label: "Heat map" },
+            ]}
+            value={layer}
+            onPick={setLayer}
+          />
           <span className="lr-lab">Map style</span>
           <PickOne
             label="Map style"
@@ -530,6 +574,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       {editing && (
         <PlaceEditor
           place={editing === "new" ? null : editing}
+          start={lastFixAt(fixes)}
+          locate={() => locateMe(d, phoneId)}
           onClose={() => setEditing(null)}
           onFile={d.filePlaceNote}
         />
@@ -538,7 +584,36 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   );
 }
 
+/** The newest fix on screen, where a new place's pin starts. */
+function lastFixAt(fixes: LocationFix[]): LatLon | null {
+  const f = fixes[fixes.length - 1];
+  return f ? { lat: f.latitude, lon: f.longitude } : null;
+}
+
+/** Where the owner is now: this device's own location when it will say, else the phone's
+ * newest fix from the last two hours. */
+async function locateMe(d: LocationDeps, phoneId: string | null): Promise<LatLon | null> {
+  const here = await d.deviceLocation().catch(() => null);
+  if (here) return here;
+  if (!phoneId) return null;
+  const now = d.now();
+  const recent = await d
+    .listFixes(phoneId, new Date(now - 2 * 60 * MINUTE).toISOString(), new Date(now).toISOString())
+    .catch(() => []);
+  return lastFixAt(recent);
+}
+
 // --- Day ------------------------------------------------------------------
+
+/** The place band under the time bar: each stop in its place's color, trips in grey. */
+function bandsOf(visits: Visit[], slots: Map<string, number>): Band[] {
+  return visits.map((v) => ({
+    key: `${v.kind}-${v.start}`,
+    start: v.start,
+    end: v.end,
+    className: v.kind === "stay" ? `lr-c${slots.get(stayName(v)) ?? 0}` : "lr-trip",
+  }));
+}
 
 function DayView({
   day,
@@ -618,35 +693,17 @@ function DayView({
           <div className="lr-when" aria-live="polite">
             {clock(scrub)} · {where}
           </div>
-          <div className="lr-scrub">
-            <div className="lr-band" aria-hidden="true">
-              {visits.map((v) => (
-                <i
-                  key={`${v.kind}-${v.start}`}
-                  className={v.kind === "stay" ? `lr-c${slots.get(stayName(v)) ?? 0}` : "lr-trip"}
-                  style={{
-                    left: `${((Math.max(v.start, dayStart) - dayStart) / (dayEnd - dayStart)) * 100}%`,
-                    width: `${((Math.min(v.end, dayEnd) - Math.max(v.start, dayStart)) / (dayEnd - dayStart)) * 100}%`,
-                  }}
-                />
-              ))}
-            </div>
-            <input
-              type="range"
-              aria-label="Time of day"
-              aria-valuetext={`${clock(scrub)}, ${where}`}
-              min={dayStart}
-              max={dayEnd}
-              step={MINUTE}
-              value={scrub}
-              onChange={(e) => onScrub(Math.min(Number(e.target.value), range.until))}
-            />
-          </div>
-          <div className="lr-axis" aria-hidden="true">
-            <span>12 AM</span>
-            <span>Noon</span>
-            <span>{isToday ? "" : "12 AM"}</span>
-          </div>
+          <TimeBar
+            start={dayStart}
+            end={dayEnd}
+            limit={range.until}
+            value={scrub}
+            bands={bandsOf(visits, slots)}
+            label="Time of day"
+            valueText={`${clock(scrub)}, ${where}`}
+            step={MINUTE}
+            onChange={onScrub}
+          />
           <div className="lr-visits">
             {visits.map((v, i) => (
               <VisitRow
@@ -731,7 +788,22 @@ function VisitRow({
 
 // --- Week / Month ---------------------------------------------------------
 
-function SpanView({ span, visits, range }: { span: Span; visits: Visit[]; range: Range }) {
+function SpanView({
+  span,
+  visits,
+  fixes,
+  range,
+  scrub,
+  onScrub,
+}: {
+  span: Span;
+  visits: Visit[];
+  fixes: LocationFix[];
+  range: Range;
+  /** The picked time, or null before the owner touches the bar (no dot on the heat map). */
+  scrub: number | null;
+  onScrub: (t: number) => void;
+}) {
   const s = summarize(visits, range.since, range.until);
   const top = s.places.slice(0, 8);
   const max = top[0]?.hours ?? 1;
@@ -741,8 +813,25 @@ function SpanView({ span, visits, range }: { span: Span; visits: Visit[]; range:
       <p className="analysis-quiet">No stops in the last {span === "week" ? "7" : "30"} days.</p>
     );
   }
+  const at = scrub ?? range.until;
+  const where = whereAt(visits, fixes, at);
+  const when = `${dayLabel(new Date(at))} ${clock(at)}`;
   return (
     <>
+      <div className="lr-when" aria-live="polite">
+        {scrub === null ? "Drag through the range to see where you were" : `${when} · ${where}`}
+      </div>
+      <TimeBar
+        start={range.since}
+        end={range.until}
+        limit={range.until}
+        value={at}
+        bands={bandsOf(visits, slots)}
+        label="Time in range"
+        valueText={`${when}, ${where}`}
+        step={15 * MINUTE}
+        onChange={onScrub}
+      />
       <div className="lr-stats">
         <div>
           <span>Nights home</span>

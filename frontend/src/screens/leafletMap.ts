@@ -392,3 +392,75 @@ export function createLocationMap(
     },
   };
 }
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+export interface PinMapHandle {
+  /** Move the pin (and the view) to a spot picked outside the map, such as "where I am". */
+  moveTo: (at: LatLon) => void;
+  setRadius: (m: number) => void;
+  destroy: () => void;
+}
+
+/** The place editor's map (owner 2026-12-24: "drag a pin, I'm not supposed to be putting in
+ * GPS coordinates"): a pin to drag, or a tap to drop it, with the place's circle around it. */
+export function createPinMap(
+  container: HTMLElement,
+  start: LatLon | null,
+  radiusM: number,
+  onMove: (at: LatLon) => void,
+  scheme: TileScheme = readTileScheme(),
+): PinMapHandle {
+  const map = L.map(container, { attributionControl: false, zoomControl: false });
+  L.tileLayer(tileUrl(scheme), { maxZoom: 19 }).addTo(map);
+  addQuietCredit(map);
+  const icon = L.divIcon({ className: "loc-lf-dragpin", iconSize: [28, 28], iconAnchor: [14, 14] });
+  let pin: L.Marker | null = null;
+  let circle: L.Circle | null = null;
+  let radius = radiusM;
+
+  const place = (at: LatLon, pan: boolean) => {
+    const c = L.latLng(at.lat, at.lon);
+    if (!pin) {
+      pin = L.marker(c, { icon, draggable: true, keyboard: false }).addTo(map);
+      circle = L.circle(c, { radius, className: "loc-lf-fence", interactive: false }).addTo(map);
+      pin.on("drag", () => {
+        const p = pin?.getLatLng();
+        if (p) circle?.setLatLng(p);
+      });
+      pin.on("dragend", () => {
+        const p = pin?.getLatLng();
+        if (p) onMove({ lat: p.lat, lon: p.lng });
+      });
+    } else {
+      pin.setLatLng(c);
+      circle?.setLatLng(c);
+    }
+    if (pan) map.setView(c, Math.max(map.getZoom() || 0, 16));
+  };
+
+  if (start) place(start, true);
+  else map.setView([20, 0], 2);
+  // A tap drops the pin there: the quick way on a phone, where a small drag is fiddly.
+  map.on("click", (e: L.LeafletMouseEvent) => {
+    place({ lat: e.latlng.lat, lon: e.latlng.lng }, false);
+    onMove({ lat: e.latlng.lat, lon: e.latlng.lng });
+  });
+  const resize = new ResizeObserver(() => map.invalidateSize());
+  resize.observe(container);
+
+  return {
+    moveTo: (at) => place(at, true),
+    setRadius: (m) => {
+      radius = m;
+      circle?.setRadius(m);
+    },
+    destroy: () => {
+      resize.disconnect();
+      map.remove();
+    },
+  };
+}
