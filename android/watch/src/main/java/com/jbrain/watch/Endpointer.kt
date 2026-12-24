@@ -88,6 +88,12 @@ class Endpointer(
         clear()
     }
 
+    /** What is being heard is not the owner's turn after all: dropped, the pause it taught kept. */
+    fun forget() {
+        sinceEnd = Int.MAX_VALUE
+        clear()
+    }
+
     private fun clear() {
         before.clear()
         loud = 0

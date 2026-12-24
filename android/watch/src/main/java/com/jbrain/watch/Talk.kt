@@ -53,7 +53,11 @@ class Talk(
     /** Mic thread only: what is being said began as an answered question carried on. */
     private var carriedOn = false
 
-    /** The turn jerv has begun to answer: past that, speech is no longer more of the question. */
+    /** The turn the box has heard to its end and begun on: the box runs one turn at a time and does
+     * not drop one whose line is cut, so past this the question can no longer be asked again whole. */
+    @Volatile private var asked: Utterance? = null
+
+    /** The turn jerv has begun to speak for: past that the mic hears jerv, not the owner. */
     @Volatile private var answering: Utterance? = null
 
     /** The turn whose reply a tap cut: tied to that turn, so a tap as it ends cannot reach the next. */
@@ -111,7 +115,7 @@ class Talk(
      * when nothing is being recorded by hand, for the tap to mean what it does otherwise. */
     fun send(): Boolean {
         // A finger lifted before the mic's first frame counts too: it ends the recording as it opens.
-        if (!running || !(capturing || (mode == WatchSettings.Mode.TAP && !ear.muted))) return false
+        if (!running || !(capturing || (mode == WatchSettings.Mode.TAP && !ear.muted && !ear.hearing))) return false
         sendAsked = true
         return true
     }
@@ -193,7 +197,15 @@ class Talk(
 
     /** Auto listen: the endpointer says where what is said begins and ends. False once the talk is
      * stopped. */
-    private fun bySound(out: Endpointer.Out, now: Long): Boolean {
+    private fun bySound(heard: Endpointer.Out, now: Long): Boolean {
+        // A question carried on is longer than the detector knows: it is sent before the box's
+        // minute, as a recording by hand is.
+        val out = if (heard is Endpointer.Out.Speech && ear.heardFrames >= HAND_MAX_FRAMES) {
+            endpointer.forget()
+            Endpointer.Out.Ended(short = false)
+        } else {
+            heard
+        }
         when (out) {
             is Endpointer.Out.Quiet -> if (Talking.quietTooLong(lastHeard, now)) {
                 stop("quiet")
@@ -276,17 +288,19 @@ class Talk(
     /** Only auto listen, and only until jerv has begun to answer the turn that holds the mic. */
     private fun canAddMore(): Boolean =
         mode == WatchSettings.Mode.LISTEN && Talks.ui.value.phase == TalkUi.Phase.THINKING &&
-            // Not past what the box takes in one go.
-            ear.muting().let { it != null && it !== answering && it.size < ADD_UP_TO_FRAMES }
+            ear.muting().let { it != null && it !== answering }
 
     /** The owner went on after his pause: the turn asking the first part is cut, as a tap would cut
      * it, and one that asks all of it begins. */
     private fun more(held: List<ShortArray>, now: Long) {
         val next = synchronized(ear) {
-            val pair = if (ear.muting() === answering) null else ear.more(held)
+            val muting = ear.muting()
+            // Too late to ask it again whole. The detector has still learned from it: speech this
+            // soon after a pause lengthens the next one (GrowBot's adaptive hold), so the owner
+            // is cut off once, not every time.
+            val pair = if (muting === answering || muting === asked) null else ear.more(held)
             if (pair == null) {
-                // The answer began as he spoke: this is not the owner's turn after all.
-                endpointer.reset()
+                endpointer.forget()
                 return
             }
             cutTurn = pair.first
@@ -444,6 +458,7 @@ class Talk(
             while (running && !cut()) {
                 when (val r = reader.next() ?: break) {
                     is Jt2.Heard -> {
+                        asked = heard
                         Talks.add(TalkUi.Kind.YOU, r.text)
                         Talks.set { it.copy(heard = r.text) }
                         if (Talking.isThanks(r.text)) endAfterAnswer = true
@@ -574,10 +589,8 @@ class Talk(
         const val HAND_MIN_FRAMES = 15
         const val HAND_MAX_FRAMES = 55 * 50
 
-        /** This much more said (0.24 s) is the owner going on, not a knock; and a question is added
-         * to only while it is under 40 s, the box taking a minute. */
+        /** This much more said (0.24 s) is the owner going on, not a knock. */
         const val ADD_FRAMES = 12
-        const val ADD_UP_TO_FRAMES = 40 * 50
 
         /** How long the voice's colour outlasts its last sound. */
         const val VOICE_SHOWN_MS = 300L
