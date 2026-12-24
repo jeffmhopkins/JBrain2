@@ -32,10 +32,10 @@ and CS (12), and an ES8311 speaker on the same I2S pins and PA enable (46), per 
 
 | | 1.8 (twins' panels today) | 1.75 round |
 | --- | --- | --- |
-| Glass | 368 × 448, CO5300 | 466 × 466 round, CO5300 |
+| Glass | 368 × 448, CO5300 (V2; V1 is SH8601) | 466 × 466 round, CO5300 |
 | QSPI clock | GPIO 11 | GPIO 38 |
 | Panel reset | none (expander) | GPIO 39 |
-| Touch | CST820 at 0x15 | CST9217 at 0x5A, INT 11, RST 40 |
+| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40 |
 | Microphone | analogue into the ES8311 | two, on an ES7210 |
 
 So it is a second board in `firmware/`, not a new project. The work is a board switch for the

@@ -166,7 +166,14 @@ if (!mod) { $('status').innerHTML = '<span class="err">The firmware did not load
 const { createPanel, VOICE, KNOB } = mod;
 
 let ac = null, playhead = 0, speed = 1;
-const panel = await createPanel(bytes, { onAudio });
+let panel;
+try {
+  panel = await createPanel(bytes, { onAudio });
+} catch (e) {
+  $('status').innerHTML = '<span class="err">The firmware did not load:</span> ';
+  $('status').append(String(e));
+  throw e;
+}
 $('status').textContent = 'Tap the pet. Hold it for the who-menu.';
 const W = panel.W, H = panel.H;            // 368 x 448, the 1.8" panel's picture
 const D = 466, R = D / 2;                  // the round glass
@@ -185,13 +192,17 @@ for (const L of Object.values(LAYOUTS)) { L.ox = (D - W * L.s) / 2; L.oy = (D - 
 // not the firmware's own drawing.
 const BANDS = [
   { sx: 4, sy: 4, sw: 100, sh: 34, at: -135, r: 208, rot: -45 },
-  { sx: 240, sy: 4, sw: 128, sh: 70, at: -45, r: 192, rot: 45 },
+  { sx: 240, sy: 4, sw: 128, sh: 70, at: -45, r: 186, rot: 45, redFrom: 56 },
 ];
 // Only the text's own pixels move: the name's grey, the score's yellow, BEST/LEVEL's white and
 // LISTENING's red. Anything else in a band (the robot's orange bubble, the sister badge) stays.
-const isText = (r, g, b) => {
+// The pet's head reaches up to y=60 (display.c), so below `redFrom` a band takes only LISTENING's
+// red, which the pet never wears.
+const isRed = (r, g, b) => r > 170 && g < 70 && b < 70;
+const isText = (r, g, b, y, band) => {
+  if (band.redFrom !== undefined && y >= band.redFrom) return isRed(r, g, b);
   const hi = Math.max(r, g, b), lo = Math.min(r, g, b);
-  return (hi - lo < 40 && hi > 70) || (r > 190 && g > 170 && b < 90) || (r > 170 && g < 70 && b < 70);
+  return (hi - lo < 40 && hi > 70) || (r > 190 && g > 170 && b < 90) || isRed(r, g, b);
 };
 for (const b of BANDS) { b.cv = document.createElement('canvas'); b.cv.width = b.sw; b.cv.height = b.sh; b.ctx = b.cv.getContext('2d'); b.img = b.ctx.createImageData(b.sw, b.sh); }
 const bandAt = (b) => [R + b.r * Math.cos(b.at * Math.PI / 180), R + b.r * Math.sin(b.at * Math.PI / 180)];
@@ -214,7 +225,7 @@ function splitBands() {
     o.fill(0);
     for (let y = 0; y < b.sh; y++) for (let x = 0; x < b.sw; x++) {
       const i = ((b.sy + y) * W + b.sx + x) * 4, j = (y * b.sw + x) * 4;
-      if (!isText(d[i], d[i + 1], d[i + 2])) continue;
+      if (!isText(d[i], d[i + 1], d[i + 2], b.sy + y, b)) continue;
       o[j] = d[i]; o[j + 1] = d[i + 1]; o[j + 2] = d[i + 2]; o[j + 3] = 255;
       d[i] = d[i + 1] = d[i + 2] = 0;
     }
@@ -232,6 +243,8 @@ function compose(ctx, key, size, reveal) {
     ctx.fillRect(M, M, D, D);
     ctx.imageSmoothingEnabled = L.s !== 1;
     ctx.drawImage(key === 'C' ? srcC : src, M + L.ox, M + L.oy, W * L.s, H * L.s);
+    // Smooth the turned text, or the 45-degree pixel font reads jagged.
+    ctx.imageSmoothingEnabled = true;
     if (key === 'C') for (const b of BANDS) {
       const [cx, cy] = bandAt(b);
       ctx.save();
@@ -277,7 +290,7 @@ function lostShare(key) {
     lit++;
     let gx = L.ox + x * L.s, gy = L.oy + y * L.s;
     if (key === 'C') for (const b of BANDS) {
-      if (x >= b.sx && x < b.sx + b.sw && y >= b.sy && y < b.sy + b.sh && isText(d[o], d[o + 1], d[o + 2])) {
+      if (x >= b.sx && x < b.sx + b.sw && y >= b.sy && y < b.sy + b.sh && isText(d[o], d[o + 1], d[o + 2], y, b)) {
         const [cx, cy] = bandAt(b), a = b.rot * Math.PI / 180;
         const u = x - b.sx - b.sw / 2, v = y - b.sy - b.sh / 2;
         gx = cx + u * Math.cos(a) - v * Math.sin(a);
@@ -292,10 +305,20 @@ function lostShare(key) {
 
 // ── touch: back through the chosen layout to panel pixels ──
 const glass = $('glass');
+// Clamped, because the real panel never reports a finger off its own glass, and a negative
+// coordinate reads as no finger at all (touch.c) and would end a drag early.
 function toPanel(ev) {
   const r = glass.getBoundingClientRect(), L = LAYOUTS[layout];
   const gx = (ev.clientX - r.left) * C / r.width - M, gy = (ev.clientY - r.top) * C / r.height - M;
-  return [Math.round((gx - L.ox) / L.s), Math.round((gy - L.oy) / L.s)];
+  const clamp = (v, n) => Math.max(0, Math.min(n - 1, Math.round(v)));
+  return [clamp((gx - L.ox) / L.s, W), clamp((gy - L.oy) / L.s, H)];
+}
+// In A the picture does not reach the rim, and its black sides are not part of the panel.
+function onPicture(ev) {
+  const r = glass.getBoundingClientRect(), L = LAYOUTS[layout];
+  const x = ((ev.clientX - r.left) * C / r.width - M - L.ox) / L.s;
+  const y = ((ev.clientY - r.top) * C / r.height - M - L.oy) / L.s;
+  return x >= 0 && x < W && y >= 0 && y < H;
 }
 const onGlass = (ev) => {
   const r = glass.getBoundingClientRect();
@@ -303,7 +326,7 @@ const onGlass = (ev) => {
 };
 let down = false;
 glass.addEventListener('pointerdown', (ev) => {
-  if (!onGlass(ev)) return;
+  if (!onGlass(ev) || !onPicture(ev)) return;
   glass.setPointerCapture(ev.pointerId);
   down = true;
   panel.touch(0, ...toPanel(ev));
