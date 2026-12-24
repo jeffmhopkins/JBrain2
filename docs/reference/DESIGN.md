@@ -2352,7 +2352,8 @@ named with its chat at the foot, opening the card or file with *Kept from <chat>
 two-tap *Remove from Kept*; a kept picture opens in the `Lightbox` on a tap, to pinch-zoom. **Keep** (pin icon) sits in the artifact label bar after Source, teal when on
 (`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions in one list with no headings or footnote
 (owner 2026-12-24), the working ones first, each row's chip saying *Working* (amber), *Done*
-(green) or *Failed* (rose), each opening its own chat. A chat not yet saved shows a one-line empty state in
+(green) or *Failed* (rose), each opening its own chat; any other chats this one asked or was
+asked by follow under their own heading with the ↗/↙ legend. A chat not yet saved shows a one-line empty state in
 Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is

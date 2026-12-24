@@ -700,11 +700,15 @@ function SubAgents({
   };
   return (
     <div className="panel-body cp-settings">
-      {/* One list, working first: each row's chip already says its state (owner 2026-12-24,
-          no "Done" heading and no footnote). */}
+      {/* One list, working first: each row's chip already says its state, so headings over
+          it only repeated the chips. */}
       <div className="cp-group">{[...working, ...rest].map(row)}</div>
       {others}
-      {others && <p className="cp-note">↗ chats this one asked, ↙ chats that asked this one.</p>}
+      {others && (
+        <p className="cp-note">
+          ↗ chats this one asked, ↙ chats that asked this one. A tap opens that chat.
+        </p>
+      )}
     </div>
   );
 }
