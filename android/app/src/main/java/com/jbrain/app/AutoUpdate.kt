@@ -42,6 +42,7 @@ object AutoUpdate {
     private const val PREFS = "auto_update"
     private const val LAST = "checked"
     private const val ASKED = "asked"
+    private const val FAILED = "failed"
     private const val VERSION = "version"
 
     data class Offered(val version: Int, val size: Long, val held: Boolean)
@@ -73,8 +74,14 @@ object AutoUpdate {
     fun due(lastMs: Long, nowMs: Long) = nowMs - lastMs !in 0 until EVERY_MS
 
     /** An answer that settles it until the next cue; one that waits on the owner leaving does not,
-     * or the leaving that follows within [EVERY_MS] would be turned away. */
-    fun settled(next: Next) = next != Next.ON_SCREEN && next != Next.INSTALL
+     * or the leaving that follows within [EVERY_MS] would be turned away. An install that gives up
+     * for the same reason is let off too ([install]). */
+    fun settled(next: Next) = next != Next.ON_SCREEN
+
+    /** After an install that failed: a build that won't take is not fetched again at every cue. */
+    const val AFTER_FAILING_MS = 30 * 60_000L
+
+    fun failedLately(failedMs: Long, nowMs: Long) = nowMs - failedMs in 0 until AFTER_FAILING_MS
 
     /** The app was on screen when the screen went off: still the owner's, mid-task, when they unlock.
      * Only leaving it with the screen on lets an update in. */
@@ -100,6 +107,13 @@ object AutoUpdate {
         pending = Runnable { check(app, "left") }.also { main.postDelayed(it, AFTER_LEAVING_MS) }
     }
 
+    /** Unlocked, but maybe into another app: the leaving the screen-off held back counts now. */
+    fun unlocked(context: Context) {
+        if (!lockedOver) return
+        lockedOver = false
+        soon(context)
+    }
+
     fun stay() {
         lockedOver = false
         pending?.let(main::removeCallbacks)
@@ -113,7 +127,8 @@ object AutoUpdate {
         if (!app.pairing.confirmed) return
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (!due(prefs.getLong(LAST, 0), now) || !busy.compareAndSet(false, true)) return
+        if (!due(prefs.getLong(LAST, 0), now) || failedLately(prefs.getLong(FAILED, 0), now)) return
+        if (!busy.compareAndSet(false, true)) return
         thread(name = "auto-update") {
             val trail = Trail.of(app)
             try {
@@ -129,7 +144,7 @@ object AutoUpdate {
                 )
                 if (settled(next)) prefs.edit { putLong(LAST, now) }
                 if (next != Next.NOTHING) trail.note("update.auto", "why" to why, "next" to next.name, "offered" to offered?.version)
-                if (next == Next.INSTALL && offered != null) install(app, offered)
+                if (next == Next.INSTALL && offered != null) install(app, offered, prefs)
             } catch (e: Exception) {
                 trail.failed("update.auto", e, "why" to why)
             } finally {
@@ -138,7 +153,7 @@ object AutoUpdate {
         }
     }
 
-    private fun install(app: App, build: Offered) {
+    private fun install(app: App, build: Offered, prefs: android.content.SharedPreferences) {
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
@@ -164,8 +179,11 @@ object AutoUpdate {
                         session.fsync(out)
                     }
                 }
-                // Back on screen while it came: the owner's next leaving tries again.
-                if (OnScreen.showing || lockedOver) throw IOException("on screen")
+                // Back on screen while it came, or the owner's own tap since: the next leaving tries again.
+                if (OnScreen.showing || lockedOver || System.currentTimeMillis() - tappedAt in 0 until TAP_MS) {
+                    prefs.edit { remove(LAST) }
+                    throw IOException("on screen")
+                }
                 // Mutable: the installer adds its answer to it.
                 val answer = PendingIntent.getBroadcast(
                     app, id, Intent(app, Answer::class.java).putExtra(VERSION, build.version),
@@ -176,6 +194,7 @@ object AutoUpdate {
             }
         } catch (e: Exception) {
             runCatching { installer.abandonSession(id) }
+            if (e.message != "on screen") prefs.edit { putLong(FAILED, System.currentTimeMillis()) }
             throw e
         }
     }
@@ -187,9 +206,13 @@ object AutoUpdate {
             val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
             val version = intent.getIntExtra(VERSION, 0)
             val trail = Trail.of(context)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION && status != PackageInstaller.STATUS_SUCCESS) {
+                prefs.edit { putLong(FAILED, System.currentTimeMillis()) }
+            }
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 // Nobody is there to answer it: the owner's Update in Settings → Devices asks instead.
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putInt(ASKED, version) }
+                prefs.edit { putInt(ASKED, version) }
                 val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                 runCatching { context.packageManager.packageInstaller.abandonSession(session) }
             }

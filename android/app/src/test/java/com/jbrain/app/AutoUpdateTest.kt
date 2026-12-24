@@ -75,7 +75,14 @@ class AutoUpdateTest {
         // Ops → Update from inside the app: the stream's look finds it on screen, and the leaving
         // that follows within the minute must still look.
         assertFalse(AutoUpdate.settled(Next.ON_SCREEN))
-        assertFalse(AutoUpdate.settled(Next.INSTALL))
-        for (done in listOf(Next.NOTHING, Next.HELD, Next.ASKED, Next.NO_RIGHT)) assertTrue(AutoUpdate.settled(done))
+        for (done in listOf(Next.NOTHING, Next.HELD, Next.ASKED, Next.NO_RIGHT, Next.INSTALL)) assertTrue(AutoUpdate.settled(done))
+    }
+
+    @Test
+    fun `a build that would not install waits half an hour, not the next cue`() {
+        val wait = AutoUpdate.AFTER_FAILING_MS
+        assertFalse(AutoUpdate.failedLately(0, System.currentTimeMillis()))
+        assertTrue(AutoUpdate.failedLately(10 * wait, 10 * wait + wait - 1))
+        assertFalse(AutoUpdate.failedLately(10 * wait, 11 * wait))
     }
 }

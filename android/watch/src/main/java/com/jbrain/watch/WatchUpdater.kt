@@ -72,6 +72,8 @@ object WatchUpdater {
             val found = SelfUpdate.offered(answer.status, answer.body)
             offered = found
             val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())
+            // A tap made while this asked has its own download under way, and says so.
+            if (SelfUpdate.shown.value == SelfUpdate.Shown.Getting) return
             SelfUpdate.show(next)
             if (found != null && SelfUpdate.quietly(next, TalkService.talking || onScreen)) stream(app, found, quiet = true)
         }
@@ -138,7 +140,8 @@ object WatchUpdater {
                         offered?.let { SelfUpdate.show(SelfUpdate.Shown.Ready(it)) }
                         return
                     }
-                    val ask = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) ?: return
+                    val ask = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                        ?: return SelfUpdate.show(SelfUpdate.Shown.Failed)
                     // The owner has just tapped the update on the open screen, so this may come forward.
                     runCatching { context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         .onFailure { SelfUpdate.show(SelfUpdate.Shown.Failed) }

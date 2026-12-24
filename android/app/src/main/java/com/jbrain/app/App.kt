@@ -10,6 +10,11 @@ import com.jbrain.boxlink.OwnerSite
 import com.jbrain.boxlink.OWNER_HOST
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -92,6 +97,15 @@ class App : Application() {
         }
         // Opening the app starts tracking, or picks it up after the owner turned it back on: a
         // foreground service may start while an activity is showing, and not from the background.
+        // Unlocking resumes the app if it was on top, which then holds the update off itself.
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = AutoUpdate.unlocked(this@App)
+            },
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 OnScreen.resumed()
