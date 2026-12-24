@@ -39,6 +39,9 @@ class Talk(
     private var startedAt = 0L
     @Volatile private var sent = 0
 
+    /** The reply now under way was cut by a tap; cleared once its turn has given the mic back. */
+    @Volatile private var cut = false
+
     fun start() {
         if (locked()) {
             Talks.add(TalkUi.Kind.NOTE, "Unlock the watch to talk.")
@@ -71,6 +74,18 @@ class Talk(
         mode = next
         switched = true
         if (next == WatchSettings.Mode.TAP && running && !ear.muted && !ear.hearing) stop("answered")
+    }
+
+    /** A tap on a reply: the voice and the line are cut and the talk listens at once. The answer
+     * already shown stays; the box still keeps the whole of it in the Watch chat. False when there
+     * is no reply to cut, for the tap to mean what it always did. */
+    fun interrupt(): Boolean {
+        val phase = Talks.ui.value.phase
+        if (!running || (phase != TalkUi.Phase.SPEAKING && phase != TalkUi.Phase.THINKING)) return false
+        cut = true
+        if (::voice.isInitialized) runCatching { voice.cut() }
+        lines.forEach { runCatching { it.close() } }
+        return true
     }
 
     /** A tap: the voice is cut and the talk ends. */
@@ -108,6 +123,7 @@ class Talk(
                 }
                 is Endpointer.Out.Began -> {
                     lastHeard = now
+                    if (Talks.ui.value.miss != null) Talks.set { it.copy(miss = null) }
                     val said = ear.began(out.held)
                     thread(name = "talk-turn") { turn(said) }
                 }
@@ -143,12 +159,15 @@ class Talk(
             if (running) offline()
         } finally {
             // Only the turn that muted the mic gives it back; one for a dropped cough says nothing.
+            val wasCut = cut
             if (ear.turnOver(heard) && running) {
+                cut = false
                 lastHeard = SystemClock.elapsedRealtime()
                 if (Talks.ui.value.phase != TalkUi.Phase.OFFLINE) Talks.set { it.copy(phase = TalkUi.Phase.LISTENING, doing = null) }
                 if (endAfterAnswer) {
                     stop("thanks")
-                } else if (mode == WatchSettings.Mode.TAP) {
+                } else if (mode == WatchSettings.Mode.TAP && !wasCut) {
+                    // Cut off by a tap, the owner is about to say something else: listen for it.
                     stop("answered")
                 }
             }
@@ -161,7 +180,7 @@ class Talk(
             val outcome = try {
                 once(heard)
             } catch (e: IOException) {
-                if (!running || heard.isDropped) return
+                if (!running || heard.isDropped || cut) return
                 if (++tries < TRIES) {
                     box.lookAgain()
                     continue
@@ -212,6 +231,7 @@ class Talk(
         } ?: return Outcome.DONE
         when (head.status) {
             200 -> Unit
+            // The watch gave up on the upload (a cough it dropped): nothing was asked.
             204 -> return Outcome.DONE
             // That talk is over on the box; this speech begins a new one.
             410 -> {
@@ -238,6 +258,7 @@ class Talk(
 
     private fun note(text: String): Outcome {
         Talks.add(TalkUi.Kind.NOTE, text)
+        Talks.set { it.copy(miss = TalkUi.Miss.NO_ANSWER) }
         return Outcome.DONE
     }
 
@@ -247,7 +268,7 @@ class Talk(
         var said: String? = null
         var whole = false
         try {
-            while (running) {
+            while (running && !cut) {
                 when (val r = reader.next() ?: break) {
                     is Jt2.Heard -> {
                         Talks.add(TalkUi.Kind.YOU, r.text)
@@ -272,18 +293,25 @@ class Talk(
                     }
                     is Jt2.End -> {
                         whole = true
-                        if (r.code == Jt2.END_FAILED && said == null) Talks.add(TalkUi.Kind.NOTE, r.why.ifBlank { "Something went wrong on the box." })
+                        if (r.code == Jt2.END_NOTHING) Talks.set { it.copy(miss = TalkUi.Miss.NOT_CAUGHT) }
+                        if (r.code == Jt2.END_FAILED && said == null) {
+                            Talks.add(TalkUi.Kind.NOTE, r.why.ifBlank { "Something went wrong on the box." })
+                            Talks.set { it.copy(miss = TalkUi.Miss.NO_ANSWER) }
+                        }
                     }
                     is Jt2.Alive, is Jt2.StepDone, is Jt2.Ids, is Jt2.Spoken -> Unit
                 }
             }
-            voice.finish()
+            if (cut) voice.cut() else voice.finish()
         } catch (e: IOException) {
             runCatching { voice.cut() }
-            if (!running) return
+            if (!running || cut) return
         }
         // A cut-off answer is still in the Watch chat; the next turn carries the talk on anew.
-        if (!whole && running) Talks.add(TalkUi.Kind.NOTE, "Lost the line. Say it again, or read it in the app.")
+        if (!whole && running && !cut) {
+            Talks.add(TalkUi.Kind.NOTE, "Lost the line. Say it again, or read it in the app.")
+            Talks.set { it.copy(miss = TalkUi.Miss.NO_ANSWER) }
+        }
     }
 
     /** What the box cannot see of the talk: how the owner was heard against the room, and whether
@@ -313,7 +341,7 @@ class Talk(
     }
 
     private fun offline() {
-        Talks.set { it.copy(phase = TalkUi.Phase.OFFLINE) }
+        Talks.set { it.copy(phase = TalkUi.Phase.OFFLINE, miss = TalkUi.Miss.NO_ANSWER) }
         Talks.add(TalkUi.Kind.NOTE, "I can't reach the box right now. Try again near your phone or on Wi-Fi.")
     }
 
