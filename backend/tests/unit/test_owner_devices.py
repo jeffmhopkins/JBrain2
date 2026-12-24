@@ -13,11 +13,13 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from jbrain import box_updates
 from jbrain.api import client_ip
 from jbrain.api import owner_devices as owner_devices_api
 from jbrain.auth import service as auth_service
@@ -779,10 +781,12 @@ def test_the_owner_holds_the_apps_own_updates(
         files.write(f"{kept}.apk", body)
         files.write(f"{kept}.json", json.dumps(dataclasses.asdict(release)).encode())
 
-    # Only the owner may hold them.
-    assert client.put("/api/owner-devices/app/held", json={"held": True}).status_code == 401
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
-    assert client.put("/api/owner-devices/app/held", json={"held": True}).json() == {"held": True}
+    # On by default: the apps update themselves.
+    assert client.get("/api/owner-devices/app").json()["held"] is False
+    for target in ("phone", "watch"):
+        got = client.put("/api/ops/updates/auto", json={"target": target, "on": False})
+        assert got.status_code == 200
     assert client.get("/api/owner-devices/app").json()["held"] is True
     client.cookies.clear()
     got = client.get("/api/owner-devices/app/watch", headers=_site(PHONE))
@@ -791,9 +795,22 @@ def test_the_owner_holds_the_apps_own_updates(
     got = client.get("/api/owner-devices/app/jbrain-watch.apk", headers=_site(PHONE))
     assert got.content == b"wear"
 
+    # Update now lets both go for a day, switches aside.
+    client.app.state.supervisor_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+        transport=httpx.MockTransport(lambda r: httpx.Response(202, json={"updater": "u"})),
+        base_url="http://supervisor",
+    )
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
-    assert client.put("/api/owner-devices/app/held", json={"held": False}).json() == {"held": False}
+    got = client.post("/api/ops/updates/now")
+    assert got.status_code == 202, got.text
+    assert got.json() == {"server": "started"}
     assert client.get("/api/owner-devices/app").json()["held"] is False
+    client.cookies.clear()
+    assert client.get("/api/owner-devices/app/watch", headers=_site(PHONE)).json()["held"] is False
+    # The watch's own check says what it runs; the box keeps it for Ops → Updates.
+    client.get("/api/owner-devices/app/watch?have=159", headers=_site(PHONE))
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    assert asyncio.run(box_updates.seen_version(store, "watch")) == 159
 
 
 def test_the_watch_app_goes_to_enrolled_devices_alone(

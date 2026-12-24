@@ -36,7 +36,7 @@ object WatchUpdater {
         val now = System.currentTimeMillis()
         thread(name = "update-check") {
             runCatching {
-                val answer = WatchBox.of(app).call("GET", SelfUpdate.OFFERED)
+                val answer = WatchBox.of(app).call("GET", SelfUpdate.offeredPath(BuildConfig.VERSION_CODE))
                 val found = SelfUpdate.offered(answer.status, answer.body)
                 offered = found
                 val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())
@@ -68,7 +68,7 @@ object WatchUpdater {
         // The owner's own tap is already fetching one.
         if (SelfUpdate.shown.value == SelfUpdate.Shown.Getting) return
         runCatching {
-            val answer = WatchBox.of(app).call("GET", SelfUpdate.OFFERED)
+            val answer = WatchBox.of(app).call("GET", SelfUpdate.offeredPath(BuildConfig.VERSION_CODE))
             val found = SelfUpdate.offered(answer.status, answer.body)
             offered = found
             val next = SelfUpdate.next(found, BuildConfig.VERSION_CODE, app.packageManager.canRequestPackageInstalls())

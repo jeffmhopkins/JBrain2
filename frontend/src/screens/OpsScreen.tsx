@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { useStitchedTail, useTailWindow } from "../agent/useStitchedTail";
 import {
   ApiError,
+  type BoxUpdates,
   type ContainerStatus,
   type GrowbotStatus,
   type HostSettings,
@@ -12,6 +13,7 @@ import {
   type OpsMetrics,
   type PanelStatusOut,
   type UpdateStatus,
+  type UpdateTarget,
   api,
 } from "../api/client";
 import { Dialog } from "../components/Dialog";
@@ -305,8 +307,154 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/** The version of the Android app this page is open in, or null in a browser. */
+function appVersion(): number | null {
+  const found = / JBrainOwner\/(\d+)/.exec(navigator.userAgent);
+  return found ? Number(found[1]) : null;
+}
+
+const TARGETS: { id: UpdateTarget; name: string; icon: string; auto: string }[] = [
+  { id: "server", name: "Server", icon: "server", auto: "Update the server by itself" },
+  { id: "phone", name: "Android app", icon: "phone", auto: "Update the Android app by itself" },
+  { id: "watch", name: "Pixel Watch", icon: "watch", auto: "Update the watch by itself" },
+];
+
+function TargetIcon({ kind }: { kind: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
+      {kind === "server" && (
+        <>
+          <rect x="4" y="4" width="16" height="7" rx="2" />
+          <rect x="4" y="13" width="16" height="7" rx="2" />
+          <path d="M8 7.5h.01M8 16.5h.01" />
+        </>
+      )}
+      {kind === "phone" && (
+        <>
+          <rect x="7" y="3" width="10" height="18" rx="2.5" />
+          <path d="M11 18h2" />
+        </>
+      )}
+      {kind === "watch" && (
+        <>
+          <circle cx="12" cy="12" r="5.5" />
+          <path d="M9 6.8 9.6 3h4.8l.6 3.8M9 17.2l.6 3.8h4.8l.6-3.8M12 10v2l1.3 1" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** "Dec 24, 11:42 AM" for an ISO time; the raw text for anything else (an unknown build time). */
+function builtLabel(iso: string): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  return new Date(t).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Each row's two lines: what is new for it, and the versions behind that (owner 2026-12-24:
+ *  "maybe also just show versions of things too"). */
+function targetLines(
+  id: UpdateTarget,
+  u: BoxUpdates,
+  running: boolean,
+): { text: string; tone: "new" | "ok" | ""; versions: string } {
+  if (id === "server") {
+    const s = u.server;
+    const known = s.describe !== "unknown" ? s.describe : s.sha.slice(0, 7);
+    const built = Number.isNaN(Date.parse(s.built)) ? "" : ` · built ${builtLabel(s.built)}`;
+    const versions = known === "unknown" ? "Version not known" : `Running ${known}${built}`;
+    if (running) return { text: "Updating…", tone: "new", versions };
+    if (s.behind === null) return { text: "Pulls the latest main", tone: "", versions };
+    if (s.behind === 0) return { text: "Up to date", tone: "ok", versions };
+    return { text: `${s.behind} new on main`, tone: "new", versions };
+  }
+  const box = u[id].version;
+  // Open in the phone app, the page knows the phone's version better than the box's last report.
+  const mine = (id === "phone" ? appVersion() : null) ?? u[id].running;
+  const versions = [
+    mine !== null ? `Running ${mine}` : "Running version not reported yet",
+    box !== null ? `box has ${box}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (box === null) return { text: "The box has none yet", tone: "", versions };
+  if (mine !== null && mine >= box) return { text: "Up to date", tone: "ok", versions };
+  if (mine !== null) return { text: `Version ${box} ready`, tone: "new", versions };
+  return { text: `Version ${box} on the box`, tone: "", versions };
+}
+
+/** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): each with its Auto
+ *  switch, read from and saved to the box. A row whose save fails flips back. */
+function UpdateTargets({ running }: { running: boolean }) {
+  const [u, setU] = useState<BoxUpdates | null | "failed">(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .boxUpdates()
+      .then((got) => live && setU(got))
+      .catch(() => live && setU("failed"));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (u === "failed") {
+    return <p className="ops-updates-note">The box didn't say what's new. Open Ops again.</p>;
+  }
+  if (u === null) return null;
+  const flip = async (id: UpdateTarget) => {
+    const on = !u[id].auto;
+    setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: on } } : p));
+    try {
+      await api.setAutoUpdate(id, on);
+    } catch {
+      setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: !on } } : p));
+    }
+  };
+  return (
+    <div className="ops-updates">
+      {TARGETS.map((t) => {
+        const line = targetLines(t.id, u, running);
+        return (
+          <div key={t.id} className="ops-updates-row">
+            <span className="ops-updates-ico">
+              <TargetIcon kind={t.icon} />
+            </span>
+            <span className="ops-updates-main">
+              <span className="ops-updates-name">{t.name}</span>
+              <span className={`ops-updates-line${line.tone ? ` ${line.tone}` : ""}`}>
+                {line.text}
+              </span>
+              <span className="ops-updates-versions">{line.versions}</span>
+            </span>
+            <span className="ops-updates-auto">
+              <button
+                type="button"
+                role="switch"
+                aria-label={t.auto}
+                aria-checked={u[t.id].auto}
+                className={`settings-switch${u[t.id].auto ? " on" : ""}`}
+                onClick={() => void flip(t.id)}
+              >
+                <span className="knob" />
+              </button>
+              <small>Auto</small>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
+  const [refused, setRefused] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   // One status read at a time: a read that hangs while the stack restarts must not let
   // a pile of later ones land out of order and rewind the log.
@@ -440,14 +588,15 @@ function UpdateControl() {
 
   async function start() {
     generation.current += 1;
+    setRefused(null);
     try {
-      await api.opsUpdateStart();
+      // The box's update, and the apps told to install what they find (a running one is joined).
+      await api.updateNow();
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409)) {
-        setPhase({ step: "idle" });
-        return;
-      }
-      // 409: an update is already running — just attach to it.
+      // The owner has no shell to find out why (CLAUDE.md #10): the box's own reason, on the card.
+      setRefused(err instanceof ApiError ? err.message : "The box didn't answer. Try again.");
+      setPhase({ step: "idle" });
+      return;
     }
     // Again after the POST: a read that began during it may still describe the last run.
     generation.current += 1;
@@ -461,34 +610,42 @@ function UpdateControl() {
 
   return (
     <div className="ops-update-row">
+      <h2 className="ops-updates-title">Updates</h2>
+      <UpdateTargets running={phase.step === "running"} />
       {phase.step === "idle" && (
-        <div className="ops-update-bar">
-          <span className="ops-update-dot" />
-          <span className="ops-update-text">
-            <b>Server update</b> — latest on <code>main</code>
-          </span>
-          <button
-            type="button"
-            className="ops-update-btn"
-            onClick={() => setPhase({ step: "confirm" })}
-          >
-            Update
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ops-update-now"
+          onClick={() => setPhase({ step: "confirm" })}
+        >
+          Update now
+          <small>The server, then the phone and the watch</small>
+        </button>
       )}
       {phase.step === "confirm" && (
-        <div className="ops-update-bar">
-          <span className="ops-update-dot" />
-          <span className="ops-update-text">pulls latest main, rebuilds, restarts</span>
-          <button
-            type="button"
-            className="ops-update-btn danger"
-            onClick={() => void start()}
-            onBlur={() => setPhase({ step: "idle" })}
-          >
-            Tap again to update
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ops-update-now danger"
+          onClick={() => void start()}
+          onBlur={() => setPhase({ step: "idle" })}
+        >
+          Tap again to update
+          <small>Pulls the latest main, rebuilds, restarts</small>
+        </button>
+      )}
+      {refused !== null && phase.step === "idle" && <p className="ops-error">{refused}</p>}
+      {(phase.step === "idle" || phase.step === "confirm") && (
+        <p className="ops-updates-note">
+          Update now does all three, whatever the switches say. A switch on means that one also
+          updates by itself: the server at 5 AM when main has changed, the phone when you leave the
+          app, the watch on its charger.
+        </p>
+      )}
+      {phase.step !== "idle" && phase.step !== "confirm" && (
+        <p className="ops-updates-note">
+          The phone installs its new version when you leave the app, the watch on its charger or
+          from the line on its screen.
+        </p>
       )}
       {phase.step === "running" && (
         <p className="muted">{phase.unreachable ? "Stack restarting — hold on…" : "Updating…"}</p>
@@ -1910,7 +2067,7 @@ export function OpsScreen({
         </button>
       )}
 
-      <section className="ops-card ops-update-card" aria-label="Server update">
+      <section className="ops-card ops-update-card" aria-label="Updates">
         <UpdateControl />
       </section>
 

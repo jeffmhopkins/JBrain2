@@ -484,7 +484,7 @@ describe("OpsScreen", () => {
     expect(vitals).toHaveTextContent("load 0.55 · 0.64 · 0.62 · up 5h 40m");
     // An older supervisor sends no CPU reading: no CPU tile, rather than a 0%.
     expect(vitals).not.toHaveTextContent(/CPU/);
-    expect(screen.getAllByRole("button", { name: "Update" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Update now/ })).toHaveLength(1);
     // Gufo is the only engine: the retired llama.cpp rebuild switches are gone from the PWA.
     expect(screen.queryByRole("switch", { name: /Track newest llama.cpp/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Fast Qwen loads/ })).toBeNull();
@@ -816,9 +816,9 @@ describe("OpsScreen", () => {
     let started = false;
     let updatePolls = 0;
     serve((path, init) => {
-      if (path === "/api/ops/update" && init?.method === "POST") {
+      if (path === "/api/ops/updates/now" && init?.method === "POST") {
         started = true;
-        return json({ updater: "u1" }, 202);
+        return json({ server: "started" }, 202);
       }
       if (path === "/api/ops/update/status") {
         if (!started) return json({ state: "none", exit_code: null, log_tail: "" });
@@ -832,8 +832,8 @@ describe("OpsScreen", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<OpsScreen />);
-      fireEvent.click(await screen.findByRole("button", { name: "Update" }));
-      fireEvent.click(screen.getByRole("button", { name: "Tap again to update" }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
 
       expect(await screen.findByText("Updating…")).toBeInTheDocument();
       await act(() => vi.advanceTimersByTimeAsync(3000));
@@ -845,6 +845,83 @@ describe("OpsScreen", () => {
     }
   });
 
+  it("shows the box, the phone and the watch, each with a switch saved to the box", async () => {
+    const puts: unknown[] = [];
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome/155 JBrainOwner/150");
+    serve((path, init) => {
+      if (path === "/api/ops/updates")
+        return json({
+          server: {
+            sha: "abc1234",
+            describe: "v0.4-120-gabc1234",
+            built: "2026-12-24T15:00:00Z",
+            behind: 6,
+            auto: false,
+          },
+          phone: { version: 152, running: 149, auto: true },
+          watch: { version: 163, running: 159, auto: true },
+          wanted: false,
+        });
+      if (path === "/api/ops/updates/auto") {
+        puts.push(JSON.parse(String(init?.body)));
+        return json({});
+      }
+      return null;
+    });
+    render(<OpsScreen />);
+    const card = await screen.findByRole("region", { name: "Updates" });
+    expect(await within(card).findByText("6 new on main")).toBeInTheDocument();
+    expect(within(card).getByText(/^Running v0\.4-120-gabc1234 · built /)).toBeInTheDocument();
+    // In the phone app the page's own version wins over the box's last report.
+    expect(within(card).getByText("Version 152 ready")).toBeInTheDocument();
+    expect(within(card).getByText("Running 150 · box has 152")).toBeInTheDocument();
+    expect(within(card).getByText("Version 163 ready")).toBeInTheDocument();
+    expect(within(card).getByText("Running 159 · box has 163")).toBeInTheDocument();
+    const server = within(card).getByRole("switch", { name: "Update the server by itself" });
+    expect(server).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(server);
+    await waitFor(() => expect(server).toHaveAttribute("aria-checked", "true"));
+    expect(puts).toEqual([{ target: "server", on: true }]);
+  });
+
+  it("a switch the box would not save flips back", async () => {
+    serve((path) => {
+      if (path === "/api/ops/updates")
+        return json({
+          server: { sha: "unknown", describe: "unknown", built: "unknown", behind: 0, auto: false },
+          phone: { version: null, running: null, auto: true },
+          watch: { version: null, running: null, auto: true },
+          wanted: false,
+        });
+      if (path === "/api/ops/updates/auto") return json({ detail: "no" }, 500);
+      return null;
+    });
+    render(<OpsScreen />);
+    const card = await screen.findByRole("region", { name: "Updates" });
+    expect(await within(card).findByText("Up to date")).toBeInTheDocument();
+    expect(within(card).getAllByText("The box has none yet")).toHaveLength(2);
+    expect(within(card).getByText("Version not known")).toBeInTheDocument();
+    expect(within(card).getAllByText("Running version not reported yet")).toHaveLength(2);
+    const watch = within(card).getByRole("switch", { name: "Update the watch by itself" });
+    fireEvent.click(watch);
+    await waitFor(() => expect(watch).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("says why the box refused Update now", async () => {
+    serve((path, init) =>
+      path === "/api/ops/updates/now" && init?.method === "POST"
+        ? json({ detail: "a disk cleanup is running; try again shortly" }, 409)
+        : null,
+    );
+    render(<OpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
+    expect(
+      await screen.findByText("a disk cleanup is running; try again shortly"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Update now/ })).toBeInTheDocument();
+  });
+
   it("reopening the app attaches to an update already running", async () => {
     serve((path) =>
       path === "/api/ops/update/status"
@@ -854,7 +931,7 @@ describe("OpsScreen", () => {
     render(<OpsScreen />);
     expect(await screen.findByText("Updating…")).toBeInTheDocument();
     expect(screen.getByText("[update] building images")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Update now/ })).toBeNull();
   });
 
   it("opening the app while the stack restarts keeps asking until it attaches", async () => {
@@ -893,11 +970,11 @@ describe("OpsScreen", () => {
     const { unmount } = render(<OpsScreen />);
     expect(await screen.findByText("Update failed — see log.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     unmount();
 
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     expect(screen.queryByText("Update failed — see log.")).toBeNull();
   });
 
@@ -913,7 +990,7 @@ describe("OpsScreen", () => {
         : null,
     );
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Update now/ })).toBeInTheDocument();
     expect(screen.queryByText("Update complete.")).toBeNull();
   });
 
