@@ -33,7 +33,13 @@ import org.json.JSONObject
  * and the phone answers with its own. Links elsewhere open in the browser. */
 // RequiresFeature: [supported] is asked before one is made.
 @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
-class BoxWebView(val web: WebView, private val app: App, private val host: Host) {
+class BoxWebView(
+    val web: WebView,
+    private val app: App,
+    private val host: Host,
+    /** The power button's sheet, the one page that may read the screenshot. */
+    private val assistant: Boolean = false,
+) {
     interface Host : PageBridge.Host {
         fun lost()
         fun died()
@@ -222,7 +228,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             // Signing out ends the session without an error, and the page's own sign-in can't
             // work on this site.
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
-            if (request.url.path == AssistShot.PATH) return AssistShot.response()
+            if (request.url.path == AssistShot.PATH) return if (assistant) AssistShot.response() else AssistShot.missing()
             if (request.url.path != StartPage.PATH) return null
             return WebResourceResponse(
                 "text/html", "utf-8", 200, "OK",

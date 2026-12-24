@@ -118,6 +118,10 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         })
         // A tap waiting for the app is the app's, not the sheet's.
         if (!assistant) tapped = Tapped.take()
+        shotOf = AssistShot.generation
+        // Until the page draws the sheet the window is see-through yet takes every touch: a tap
+        // then closes it rather than leave the phone looking frozen while the box answers.
+        if (assistant) root.setOnClickListener { if (box?.web?.parent !== root) finish() }
         if (assistant && locked()) unlockThen(::open) else open()
     }
 
@@ -151,7 +155,12 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         scanner.close()
-        if (assistant) AssistShot.clear() else updater.stop()
+        if (assistant) {
+            AssistShot.clear(shotOf)
+            stopWatchingScreen()
+        } else {
+            updater.stop()
+        }
         box?.close()
         super.onDestroy()
     }
@@ -325,7 +334,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         localNetwork { page().start() }
     }
 
-    private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this).also {
+    private fun page(): BoxWebView = box ?: BoxWebView(WebView(this), app, this, assistant).also {
         if (assistant) it.web.setBackgroundColor(Color.TRANSPARENT)
         box = it
     }
@@ -474,6 +483,16 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     // --- The assist sheet ---
 
     private var unlocking = false
+    private var shotOf = 0L
+
+    // The screen going off during Android's unlock may never call back, which would leave the
+    // sheet allowed over the lock screen.
+    private var screenOff: android.content.BroadcastReceiver? = null
+
+    private fun stopWatchingScreen() {
+        screenOff?.let(::unregisterReceiver)
+        screenOff = null
+    }
 
     private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
@@ -482,11 +501,15 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun unlockThen(then: () -> Unit) {
         unlocking = true
         setShowWhenLocked(true)
+        screenOff = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) = finish()
+        }.also { registerReceiver(it, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED) }
         getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
             this,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
                     unlocking = false
+                    stopWatchingScreen()
                     setShowWhenLocked(false)
                     if (!isFinishing) then()
                 }

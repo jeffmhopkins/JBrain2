@@ -4,5 +4,4 @@
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:sessionService="com.jbrain.app.assist.AssistSessionService"
     android:recognitionService="com.jbrain.app.assist.AssistRecognizer"
-    android:supportsAssist="true"
-    android:supportsLaunchVoiceAssistFromKeyguard="true" />
+    android:supportsAssist="true" />

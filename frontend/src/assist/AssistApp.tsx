@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
 import { api } from "../api/client";
+import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import { DictationStrip } from "../components/DictationStrip";
 import { ExpandIcon, MicIcon, PencilIcon, SendIcon, StopIcon, XIcon } from "../components/icons";
 import { MarkupSheet } from "../markup/MarkupSheet";
@@ -62,6 +63,13 @@ export function AssistApp(): ReactNode {
   // The turn runs on at the box when the stream is cut, so Stop also ends it there.
   const runRef = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const pictures = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      for (const url of pictures.current) URL.revokeObjectURL(url);
+    },
+    [],
+  );
 
   useEffect(() => {
     document.documentElement.classList.add("assist-root");
@@ -73,7 +81,8 @@ export function AssistApp(): ReactNode {
     fetch(SHOT_URL, { cache: "no-store" })
       .then(async (r) => (r.ok ? r.blob() : null))
       .then((blob) => {
-        if (live && blob && blob.size > 0) {
+        // A box answering the path with its own page would otherwise be attached as a picture.
+        if (live && blob && blob.size > 0 && blob.type.startsWith("image/")) {
           setShot(new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" }));
         }
       })
@@ -108,7 +117,8 @@ export function AssistApp(): ReactNode {
     listen();
   }, [listen, supported]);
 
-  useBackGesture(marking ? 1 : 0, () => setMarking(false));
+  // Mark up registers itself as a layer; with none open, back closes the sheet (the app's side).
+  useBackGesture(useModalLayerCount(), closeTopModalLayer);
 
   const send = useCallback(async () => {
     const words = textRef.current.trim();
@@ -119,6 +129,7 @@ export function AssistApp(): ReactNode {
     setError("");
     setText("");
     const pictureUrl = picture ? URL.createObjectURL(picture) : undefined;
+    if (pictureUrl) pictures.current.push(pictureUrl);
     setTurns((t) => [
       ...t,
       { role: "user", text: words, ...(pictureUrl ? { picture: pictureUrl } : {}) },
@@ -149,13 +160,21 @@ export function AssistApp(): ReactNode {
         }
       }
     } catch {
-      if (controller.signal.aborted) {
-        // Stopped: what was said stays in the chat, as it does in the app.
-      } else if (runRef.current === null) {
+      if (runRef.current === null) {
+        // The turn never reached jerv, stopped or failed: take it back, so a retry sends the
+        // screen again.
+        if (pictureUrl) URL.revokeObjectURL(pictureUrl);
         // The turn never reached jerv: take it back, so a retry sends the screen again.
         setTurns((t) => t.slice(0, -2));
         setText(words);
-        setError("Couldn’t reach jerv. Try again.");
+        if (!controller.signal.aborted) setError("Couldn’t reach jerv. Try again.");
+      } else if (controller.signal.aborted) {
+        // Stopped: what was said stays in the chat, as it does in the app.
+        setTurns((t) => {
+          const last = t[t.length - 1];
+          if (!last || last.role !== "assistant" || last.text) return t;
+          return [...t.slice(0, -1), { ...last, text: "Stopped." }];
+        });
       } else {
         setError("The answer was cut off. Open the chat in JBrain to see how it went.");
       }

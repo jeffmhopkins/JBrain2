@@ -47,7 +47,8 @@ list) and the Keystore key (`DeviceKey`).
   answers from memory (404 when there is none), and calls `window.__jbrainAssist.open(chatId)` to carry on in the app
   (only a chat id, checked against the notification tap grammar) or `.close()`. On the lock screen the sheet first asks
   Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
-  when it leaves the screen, so each hold starts fresh. No wake word: Android keeps always-on listening for its
+  when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
+  replaces it. No wake word: Android keeps always-on listening for its
   preinstalled assistant.
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.

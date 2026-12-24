@@ -25,7 +25,9 @@ function serveShot(ok: boolean) {
     "fetch",
     vi.fn(async (url: string) => {
       expect(url).toBe(SHOT_URL);
-      return ok ? new Response(shotBytes, { status: 200 }) : new Response("", { status: 404 });
+      return ok
+        ? new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })
+        : new Response("", { status: 404 });
     }),
   );
 }
@@ -148,6 +150,45 @@ describe("AssistApp", () => {
     expect(api.cancelChatRun).toHaveBeenCalledWith("r9");
     await act(async () => release());
     expect(screen.queryByText(/Couldn’t reach jerv/)).not.toBeInTheDocument();
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
+    expect(screen.getByText("Long one")).toBeInTheDocument();
+  });
+
+  it("takes back a turn stopped before it reached jerv, keeping the screen to send", async () => {
+    serveShot(true);
+    let upload: (v: { id: string }) => void = () => undefined;
+    vi.mocked(api.uploadChatAttachment).mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          upload = done as (v: { id: string }) => void;
+        }) as never,
+    );
+    vi.mocked(api.chat).mockImplementationOnce(async function* (_b, signal) {
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+      yield { type: "done", stop_reason: "end" } as ChatEvent;
+    });
+    render(<AssistApp />);
+    await screen.findByRole("button", { name: "Mark up your screen" });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Wait" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await act(async () => upload({ id: "a1" }));
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("Wait"));
+    expect(screen.getByRole("button", { name: "Mark up your screen" })).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t reach jerv/)).not.toBeInTheDocument();
+  });
+
+  it("ignores a page the box answered in place of the screen", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }),
+      ),
+    );
+    render(<AssistApp />);
+    await act(async () => undefined);
+    expect(screen.queryByRole("button", { name: "Mark up your screen" })).not.toBeInTheDocument();
   });
 
   it("says so and keeps the words when jerv can't be reached", async () => {

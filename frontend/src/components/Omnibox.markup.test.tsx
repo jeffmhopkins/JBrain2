@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeTopModalLayer } from "../backLayers";
 import { Omnibox } from "./Omnibox";
 
 beforeEach(() => {
@@ -47,5 +48,16 @@ describe("Omnibox Mark up", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove pic.png" })).toBeInTheDocument();
+  });
+
+  it("closes on back, before anything under it", () => {
+    stage(new File(["p"], "pic.png", { type: "image/png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark up pic.png" }));
+    act(() => {
+      expect(closeTopModalLayer()).toBe(true);
+    });
+    expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove pic.png" })).toBeInTheDocument();
+    expect(closeTopModalLayer()).toBe(false);
   });
 });

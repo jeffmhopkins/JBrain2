@@ -41,7 +41,10 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         if (!waiting) return
         waiting = false
         main.removeCallbacks(giveUp)
-        startAssistantActivity(Intent(context, AssistActivity::class.java))
+        // A second hold while a sheet is up replaces it rather than stacking another under it.
+        startAssistantActivity(
+            Intent(context, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
         hide()
     }
 

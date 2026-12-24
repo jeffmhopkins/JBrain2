@@ -64,6 +64,25 @@ class AssistTest {
     }
 
     @Test
+    fun `a sheet closing late leaves the next hold's shot alone`() {
+        AssistShot.hold(byteArrayOf(1))
+        val first = AssistShot.generation
+        // The next hold: its session clears, then holds its own.
+        AssistShot.clear()
+        AssistShot.hold(byteArrayOf(2))
+        AssistShot.clear(first)
+        assertArrayEquals(byteArrayOf(2), AssistShot.take())
+        AssistShot.clear(AssistShot.generation)
+        assertNull(AssistShot.take())
+    }
+
+    @Test
+    fun `only the sheet's page gets the shot`() {
+        AssistShot.hold(byteArrayOf(1))
+        assertEquals(404, AssistShot.missing().statusCode)
+    }
+
+    @Test
     fun `a full screen is shrunk to 1600 on its long side`() {
         AssistShot.hold(Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888))
         val bytes = AssistShot.take()!!

@@ -3,6 +3,7 @@
 
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackLayer } from "../backLayers";
 import { PickOne } from "../components/PickOne";
 import { CircleDashedIcon, CropIcon, PencilIcon, UndoIcon, XIcon } from "../components/icons";
 import {
@@ -43,6 +44,8 @@ export function MarkupSheet({
   onDone: (file: File) => void;
   onCancel: () => void;
 }): ReactNode {
+  // Back closes Mark up, never the screen under it (and with it the staged picture).
+  useBackLayer(onCancel);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [tool, setTool] = useState<Tool>("circle");

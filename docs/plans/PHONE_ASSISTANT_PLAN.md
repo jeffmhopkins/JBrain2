@@ -37,7 +37,11 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
   any picture staged in the app's own composer (`Omnibox`).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
-  nothing until it has; cancelled, it closes. Android gives no screenshot on the lock screen.
+  nothing until it has; cancelled, or the screen going off meanwhile, it closes.
+- **One sheet at a time.** A second hold replaces the sheet (`CLEAR_TASK`), and a sheet closing
+  late clears only its own hold's screenshot (`AssistShot.generation`). Only the sheet's WebView
+  answers `/__assist/shot.jpg`; the app's own answers 404, so the path never reaches the box.
+  Until the page has drawn, a tap anywhere closes the see-through window. Android gives no screenshot on the lock screen.
 
 ## Waves
 
@@ -48,8 +52,8 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   the lock screen. Not started; the owner decides whether it is wanted.
 - **C ◻️ Seen on the phone.** Still to try on the owner's Pixel: the power-button hold and corner
   swipe reaching JBrain, the screenshot arriving within the session's 1.2 s wait, the mic
-  starting with no tap, the camera picker from the sheet (it leaves the activity, which closes
-  it), and *Open in JBrain* landing in the app's existing task. Fix what that shows.
+  starting with no tap, the camera picker from the sheet (the sheet stays open while a picker is
+  up), and *Open in JBrain* landing in the app's existing task. Fix what that shows.
 
 ## Security
 

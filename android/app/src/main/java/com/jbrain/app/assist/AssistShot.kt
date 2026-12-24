@@ -20,7 +20,13 @@ object AssistShot {
 
     @Volatile private var held: Pair<ByteArray, Long>? = null
 
+    /** Which hold the shot belongs to: a sheet closing late must not clear the next hold's. */
+    @Volatile var generation = 0L
+        private set
+
+    @Synchronized
     fun hold(jpeg: ByteArray) {
+        generation++
         held = jpeg to clock()
     }
 
@@ -36,16 +42,29 @@ object AssistShot {
         return bytes
     }
 
+    @Synchronized
     fun clear() {
+        generation++
         held = null
+    }
+
+    /** Clears the shot only if it is still the one of [of]. */
+    @Synchronized
+    fun clear(of: Long) {
+        if (generation == of) clear()
     }
 
     /** What the WebView answers for [PATH]. Not cached: the next hold is another screen. */
     fun response(): WebResourceResponse {
         val headers = mapOf("Cache-Control" to "no-store")
-        val bytes = take() ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, ByteArrayInputStream(ByteArray(0)))
+        val bytes = take() ?: return missing()
         return WebResourceResponse("image/jpeg", null, 200, "OK", headers, ByteArrayInputStream(bytes))
     }
+
+    /** Answered by every page but the sheet's, so the path never reaches the box either. */
+    fun missing() = WebResourceResponse(
+        "text/plain", "utf-8", 404, "Not Found", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)),
+    )
 
     private fun jpeg(bitmap: Bitmap): ByteArray {
         val long = maxOf(bitmap.width, bitmap.height)
