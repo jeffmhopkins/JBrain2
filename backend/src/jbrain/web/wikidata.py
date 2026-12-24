@@ -33,7 +33,8 @@ log = structlog.get_logger()
 _TIMEOUT = 15.0
 _DEFAULT_LIMIT = 3  # top entities surfaced per name — enough to disambiguate, cheap to fetch
 _MAX_ALIASES = 12  # cap the alias list surfaced per entity (some public figures have dozens)
-_UA = "JBrain2 research (jeff.m.hopkins@gmail.com)"
+# A plain client name with no contact in it: a contact would name the owner on every call.
+_UA = "JBrain2 research"
 
 # Repeat-search cache, mirroring CourtListenerClient: a research fan re-queries the same name
 # across rounds. A short in-process TTL folds those repeats. In-process + per-key — adequate at

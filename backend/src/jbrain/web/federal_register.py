@@ -27,7 +27,8 @@ log = structlog.get_logger()
 
 _TIMEOUT = 15.0
 _DEFAULT_LIMIT = 10
-_UA = "JBrain2 research (jeff.m.hopkins@gmail.com)"
+# A plain client name with no contact in it: a contact would name the owner on every call.
+_UA = "JBrain2 research"
 
 # Repeat-search cache, mirroring CourtListenerClient (see there for the rationale).
 _CACHE_TTL_S = 900.0  # 15 min
