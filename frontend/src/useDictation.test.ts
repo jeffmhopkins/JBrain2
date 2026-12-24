@@ -128,6 +128,44 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("paused");
   });
 
+  it("sends nothing heard while paused, even a phrase still going when resume is tapped", async () => {
+    dictate.mockResolvedValue("room talk");
+    const { hook, onText } = await listen();
+    act(() => hook.result.current.pause());
+    play("voice", 800);
+    act(() => hook.result.current.resume());
+    play("quiet", 900);
+    await settle();
+    expect(dictate).not.toHaveBeenCalled();
+    expect(onText).not.toHaveBeenCalled();
+  });
+
+  it("settles the phrase in progress before a tapped send goes", async () => {
+    let answer: (t: string) => void = () => {};
+    dictate.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    const { hook, onText } = await listen();
+    play("voice", 400);
+    let settled = false;
+    act(() => {
+      void hook.result.current.settle().then(() => {
+        settled = true;
+      });
+    });
+    await settle();
+    expect(dictate).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    await act(async () => answer("buy milk"));
+    await settle();
+    expect(onText).toHaveBeenCalledWith("buy milk");
+    expect(settled).toBe(true);
+    expect(hook.result.current.state).toBe("listening");
+  });
+
   it("drops what was said while paused when Stop ends it", async () => {
     const { hook } = await listen();
     act(() => hook.result.current.pause());

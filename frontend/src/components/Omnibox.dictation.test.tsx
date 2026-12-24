@@ -12,6 +12,7 @@ const fake = {
   stop: vi.fn(),
   pause: vi.fn(),
   resume: vi.fn(),
+  settle: vi.fn(() => Promise.resolve()),
 };
 vi.mock("../useDictation", () => ({
   useDictation: (h: typeof fake.handlers): Dictation => {
@@ -26,6 +27,7 @@ vi.mock("../useDictation", () => ({
       stop: fake.stop,
       pause: fake.pause,
       resume: fake.resume,
+      settle: fake.settle,
       dismissError: vi.fn(),
     };
   },
@@ -79,7 +81,7 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onConversation).not.toHaveBeenCalled();
   });
 
-  it("keeps Send where it was once listening latches, the mic beside it", () => {
+  it("keeps Send where it was once listening latches, the mic beside it", async () => {
     const onConversation = vi.fn();
     const view = render(box({ onConversation }));
     fake.start.mockImplementation(() => {
@@ -98,9 +100,30 @@ describe("Omnibox hold-to-dictate", () => {
     expect(mic.nextElementSibling).toBe(send);
     hear("What about lungwort?");
     act(() => vi.advanceTimersByTime(500));
-    fireEvent.click(send);
+    await act(async () => fireEvent.click(send));
     expect(onConversation).toHaveBeenCalledWith("What about lungwort?", []);
     expect(fake.stop).not.toHaveBeenCalled();
+  });
+
+  it("waits for the words still being written before a tapped Send goes", async () => {
+    fake.state = "listening";
+    let land: () => void = () => {};
+    fake.settle.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          land = () => {
+            fake.handlers?.onText("buy milk");
+            r();
+          };
+        }),
+    );
+    const onConversation = vi.fn();
+    render(box({ onConversation }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onConversation).not.toHaveBeenCalled();
+    await act(async () => land());
+    expect(onConversation).toHaveBeenCalledWith("buy milk", []);
+    expect(composer().value).toBe("");
   });
 
   it("does not abort jerv's turn when a held Stop is released after listening latches", () => {
@@ -241,13 +264,15 @@ describe("Omnibox hold-to-dictate", () => {
     expect(fake.stop).toHaveBeenCalled();
   });
 
-  it("queues a tapped send while jerv answers, and sends when the turn ends", () => {
+  it("queues a tapped send while jerv answers, and sends when the turn ends", async () => {
     fake.state = "listening";
     const onConversation = vi.fn();
     const onStop = vi.fn();
     const { rerender } = render(box({ busy: true, onStop, onConversation }));
     hear("Does it spread?");
-    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" })),
+    );
     expect(onConversation).not.toHaveBeenCalled();
     expect(screen.getByText(/Queued · sends when jerv finishes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
@@ -257,12 +282,14 @@ describe("Omnibox hold-to-dictate", () => {
     expect(screen.queryByText(/Queued/)).not.toBeInTheDocument();
   });
 
-  it("unqueues on ✕ and keeps the text", () => {
+  it("unqueues on ✕ and keeps the text", async () => {
     fake.state = "listening";
     const onConversation = vi.fn();
     const { rerender } = render(box({ busy: true, onStop: vi.fn(), onConversation }));
     hear("Does it spread?");
-    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" })),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Unqueue" }));
     rerender(box({ busy: false, onStop: vi.fn(), onConversation }));
     expect(onConversation).not.toHaveBeenCalled();

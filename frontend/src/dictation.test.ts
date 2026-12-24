@@ -19,14 +19,14 @@ function feed(c: PhraseCutter, ...parts: Float32Array[]): Phrase[] {
   return parts.flatMap((p) => c.push(p));
 }
 describe("PhraseCutter", () => {
-  it("cuts a phrase at a pause and counts the quiet before it", () => {
+  it("cuts a phrase at a pause, starting just before the voice", () => {
     const c = new PhraseCutter();
     const out = feed(c, silence(3_500), voice(500), silence(1_000));
     expect(out).toHaveLength(1);
     const [p] = out as [Phrase];
-    // The phrase carries a little pre-roll, so its quiet is the silence less that.
-    expect(p.quietBeforeMs).toBeGreaterThanOrEqual(3_100);
-    expect(p.quietBeforeMs).toBeLessThanOrEqual(3_500);
+    // The phrase carries a little pre-roll, so it starts a touch before the voice does.
+    expect(p.startMs).toBeGreaterThanOrEqual(3_100);
+    expect(p.startMs).toBeLessThanOrEqual(3_500);
     expect(p.endMs - p.startMs).toBeGreaterThanOrEqual(500);
   });
 
@@ -35,13 +35,13 @@ describe("PhraseCutter", () => {
     expect(feed(c, voice(300), silence(300), voice(300), silence(1_000))).toHaveLength(1);
   });
 
-  it("splits two phrases a second apart, the second's quiet counted from the first's end", () => {
+  it("splits two phrases a second apart", () => {
     const c = new PhraseCutter();
     const out = feed(c, voice(400), silence(1_000), voice(400), silence(1_000));
     expect(out).toHaveLength(2);
-    const second = out[1] as Phrase;
-    expect(second.quietBeforeMs).toBeGreaterThan(600);
-    expect(second.quietBeforeMs).toBeLessThan(1_000);
+    const [first, second] = out as [Phrase, Phrase];
+    expect(second.startMs - first.endMs).toBeGreaterThan(600);
+    expect(second.startMs - first.endMs).toBeLessThan(1_000);
   });
 
   it("drops a click too short to be a word", () => {

@@ -32,6 +32,9 @@ export interface Dictation {
   stop: () => void;
   pause: () => void;
   resume: () => void;
+  /** Resolves once every word said so far is in the box, the phrase still being spoken
+   *  included, so a tapped Send carries the last words instead of leaving them for the next. */
+  settle: () => Promise<void>;
   dismissError: () => void;
 }
 
@@ -76,6 +79,8 @@ export function useDictation(handlers: Handlers): Dictation {
   const mounted = useRef(true);
   // Audio time of the last pause, for idle-off.
   const pausedAt = useRef(0);
+  // `settle` callers, released when the queue next runs dry.
+  const settlers = useRef<(() => void)[]>([]);
   // Wall-clock time of the last audio chunk, for the stall watch.
   const lastTick = useRef(0);
 
@@ -106,6 +111,7 @@ export function useDictation(handlers: Handlers): Dictation {
       const words = (queue.current.shift() as Slot).text?.trim();
       if (words) hand.current.onText(words);
     }
+    if (queue.current.length === 0) for (const done of settlers.current.splice(0)) done();
   }
 
   function hear(phrase: Phrase) {
@@ -237,8 +243,22 @@ export function useDictation(handlers: Handlers): Dictation {
   const resume = useCallback(() => {
     if (stateRef.current !== "paused") return;
     pausedAt.current = 0;
+    // A phrase the room began while paused would otherwise close after the tap and carry
+    // all of that paused talk to the box.
+    cutter.current?.flush();
     setState("listening");
   }, [setState]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hear reads only refs
+  const settle = useCallback(() => {
+    const c = cutter.current;
+    const last = stateRef.current === "listening" ? c?.flush() : null;
+    if (last) hear(last);
+    if (queue.current.length === 0) return Promise.resolve();
+    return new Promise<void>((done) => {
+      settlers.current.push(done);
+    });
+  }, []);
 
   // An error shown while listening goes after a few seconds; with the mic off it stays until
   // dismissed or the next start, since nothing else would say why listening ended.
@@ -270,6 +290,7 @@ export function useDictation(handlers: Handlers): Dictation {
     stop,
     pause,
     resume,
+    settle,
     dismissError: () => setError(""),
   };
 }

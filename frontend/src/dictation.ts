@@ -46,8 +46,6 @@ export interface Phrase {
   pcm: Int16Array;
   startMs: number;
   endMs: number;
-  /** Silence before it: since the last phrase ended, or since listening began. */
-  quietBeforeMs: number;
 }
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
@@ -81,11 +79,6 @@ export class PhraseCutter {
   /** Audio time heard so far, from `startMs`. */
   get nowMs(): number {
     return this.clock;
-  }
-
-  /** When the last phrase that held speech ended (or listening began). */
-  get lastEndMs(): number {
-    return this.lastEnd;
   }
 
   /** Voiced time in the phrase being heard now; 0 between phrases. */
@@ -160,7 +153,6 @@ export class PhraseCutter {
   private close(now: number): Phrase | null {
     const frames = this.phrase ?? [];
     const start = this.phraseStart;
-    const quietBeforeMs = Math.max(0, start - this.lastEnd);
     const voicedMs = this.voicedMs;
     this.phrase = null;
     this.voicedMs = 0;
@@ -169,7 +161,7 @@ export class PhraseCutter {
     // is counted from the last word, which is what a person means by "a pause".
     const endMs = Math.min(now, this.lastVoice + FRAME_MS);
     this.lastEnd = endMs;
-    return { pcm: toPcm16(frames), startMs: start, endMs, quietBeforeMs };
+    return { pcm: toPcm16(frames), startMs: start, endMs };
   }
 }
 

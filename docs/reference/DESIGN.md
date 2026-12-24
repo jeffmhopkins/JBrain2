@@ -2126,7 +2126,8 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 - **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
   level meter, *Listening* (with *· writing…* while a phrase is out at the box) and a *Stop*
   link that ends listening. Send stays in its slot (owner, 2026-12-24: *"include a send button
-  in the original spot"*), so a tap still sends and listening carries on; a filled steel mic
+  in the original spot"*), so a tap still sends and listening carries on (the send waits for
+  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
   appears just to its left (to the left of Stop while a turn streams) as listening's switch.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
@@ -2139,7 +2140,8 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
-  mic to resume*, Stop); nothing heard while paused is sent anywhere. Another tap resumes.
+  mic to resume*, Stop); nothing heard while paused is sent anywhere, even a phrase still
+  going when resume is tapped. Another tap resumes.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
   dim to `--text-3`.

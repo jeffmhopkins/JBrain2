@@ -356,7 +356,9 @@ export function Omnibox({
   function send() {
     if (busy) {
       const words = textRef.current.trim();
-      if (nothingToSendRef.current) return;
+      // Words are checked on the ref: a settled send runs before the render that would
+      // update `nothingToSendRef` for the phrase that just landed.
+      if (words === "" && nothingToSendRef.current) return;
       const staged = files;
       if (!midTurnRef.current || !onMidTurn || (words === "" && staged.length === 0)) {
         // The running turn can't take this (a reminder's turn, the coder, answers alone): it
@@ -411,6 +413,13 @@ export function Omnibox({
   }
 
   sendRef.current = send;
+
+  // A tap on Send while the mic is on waits for the words still being said or written, then
+  // sends them all; before, the last phrase landed in the emptied box as the next turn's start.
+  function tapSend() {
+    if (dictation.state === "off" && dictation.writing === 0) send();
+    else void dictation.settle().then(() => sendRef.current());
+  }
 
   function stageFiles(list: FileList | null) {
     if (!list) return;
@@ -826,7 +835,7 @@ export function Omnibox({
                   }
                   aria-disabled={nothingToSend || undefined}
                   disabled={(busy && nothingToSend) || (nothingToSend && !dictation.supported)}
-                  {...hold.props(send)}
+                  {...hold.props(tapSend)}
                 >
                   <SendIcon size={24} />
                 </button>
