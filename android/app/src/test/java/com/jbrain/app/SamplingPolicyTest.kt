@@ -19,15 +19,16 @@ class SamplingPolicyTest {
         assertEquals(Motion.MOVING, p.motion)
         assertEquals(p.movingParams, params)
         assertEquals(5_000L, params.intervalMs)
-        assertEquals(8f, params.displacementM)
+        // No floor: a stopped phone keeps reporting, which is how it is seen to settle.
+        assertEquals(0f, params.displacementM)
     }
 
     @Test
     fun settlesToStationaryAfterHoldingStill() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        // Same spot two minutes later -> stationary, with the relaxed params.
-        val params = p.onFix(base.first, base.second, atMs = 120_000)
+        // Same spot five minutes later -> stationary, with the relaxed params.
+        val params = p.onFix(base.first, base.second, atMs = 300_000)
         assertEquals(Motion.STATIONARY, p.motion)
         assertEquals(p.stationaryParams, params)
         // Still a fix each heartbeat, however still: a distance floor would send none at all.
@@ -39,10 +40,10 @@ class SamplingPolicyTest {
     fun parkedJitterDoesNotFlapBackToMoving() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        p.onFix(base.first, base.second, atMs = 120_000) // -> STATIONARY
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         // A 10 m jitter (inside the 20 m still radius) keeps it stationary.
         val (jLat, jLon) = north(10.0)
-        p.onFix(jLat, jLon, atMs = 130_000)
+        p.onFix(jLat, jLon, atMs = 310_000)
         assertEquals(Motion.STATIONARY, p.motion)
     }
 
@@ -50,10 +51,10 @@ class SamplingPolicyTest {
     fun realMovementWakesItBackToMoving() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        p.onFix(base.first, base.second, atMs = 120_000) // -> STATIONARY
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         // A 50 m jump exceeds the 30 m enter-moving threshold.
         val (mLat, mLon) = north(50.0)
-        val params = p.onFix(mLat, mLon, atMs = 130_000)
+        val params = p.onFix(mLat, mLon, atMs = 310_000)
         assertEquals(Motion.MOVING, p.motion)
         assertEquals(p.movingParams, params)
     }
@@ -84,5 +85,93 @@ class SamplingPolicyTest {
             p.onFix(lat, lon, atMs = t)
         }
         assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun aStopAtALightDoesNotSettle() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        // Three minutes held still, longer than most lights: still dense.
+        for (t in 5_000L..180_000L step 5_000L) p.onFix(base.first, base.second, atMs = t)
+        assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun theMotionSensorWakesAStillPhoneAtOnce() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
+        assertEquals(p.movingParams, p.onMotion())
+        assertEquals(Motion.MOVING, p.motion)
+        // The next fix re-anchors where the phone now is: it stays moving until it has held
+        // still there for the full settle time, measured from that fix, not the old anchor.
+        val (lat, lon) = north(5.0)
+        assertEquals(p.movingParams, p.onFix(lat, lon, atMs = 305_000))
+        p.onFix(lat, lon, atMs = 600_000)
+        assertEquals(Motion.MOVING, p.motion)
+        p.onFix(lat, lon, atMs = 605_000)
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun aFalseWakeSettlesAfterOneSettleTime() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
+        p.onMotion() // walked across the room
+        // Fixes keep coming at the same spot; five minutes of them settle it again, for good.
+        for (t in 305_000L..605_000L step 5_000L) p.onFix(base.first, base.second, atMs = t)
+        assertEquals(Motion.STATIONARY, p.motion)
+        p.onFix(base.first, base.second, atMs = 1_505_000) // the next heartbeat
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun indoorScatterStillSettles() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 40.0)
+        // Fixes hopping 25-45 m about the spot, each ~40-60 m uncertain: within their own error,
+        // so five minutes of them settle it, and the same scatter doesn't wake it again.
+        val hops = listOf(25.0, -35.0, 45.0, -30.0)
+        for ((i, t) in (5_000L..305_000L step 5_000L).withIndex()) {
+            val (lat, lon) = north(hops[i % hops.size])
+            p.onFix(lat, lon, atMs = t, accuracyM = 40.0 + 20.0 * (i % 2))
+        }
+        assertEquals(Motion.STATIONARY, p.motion)
+        val (lat, lon) = north(-35.0)
+        p.onFix(lat, lon, atMs = 1_205_000, accuracyM = 45.0)
+        assertEquals(Motion.STATIONARY, p.motion)
+    }
+
+    @Test
+    fun aPreciseFixFarOffStillWakesIt() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 10.0)
+        p.onFix(base.first, base.second, atMs = 300_000, accuracyM = 10.0) // -> STATIONARY
+        val (lat, lon) = north(60.0)
+        p.onFix(lat, lon, atMs = 310_000, accuracyM = 10.0)
+        assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun aCoarseFirstFixDoesNotMakeAWalkLookStill() {
+        val p = SamplingPolicy()
+        p.onMotion()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 800.0) // a network fix
+        // Walking north at 1.4 m/s with good GPS: never still, however coarse the first anchor.
+        for (t in 5_000L..600_000L step 5_000L) {
+            val (lat, lon) = north(1.4 * t / 1000.0)
+            p.onFix(lat, lon, atMs = t, accuracyM = 5.0)
+            assertEquals(Motion.MOVING, p.motion)
+        }
+    }
+
+    @Test
+    fun aSharperFixMovesTheAnchorWithoutRestartingTheClock() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0, accuracyM = 50.0) // 45 m off the true spot
+        val (lat, lon) = north(45.0) // the true spot, sharp
+        for (t in 5_000L..300_000L step 5_000L) p.onFix(lat, lon, atMs = t, accuracyM = 5.0)
+        assertEquals(Motion.STATIONARY, p.motion)
     }
 }
