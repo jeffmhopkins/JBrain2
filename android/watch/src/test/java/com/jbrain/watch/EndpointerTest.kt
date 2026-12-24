@@ -94,4 +94,14 @@ class EndpointerTest {
         assertTrue(ep.peak > 4000 && ep.voicedMean > 4000)
         assertTrue(ep.roomLevel < 100 && ep.beginBar >= 180)
     }
+
+    @Test
+    fun `a room that gets louder mid-sentence ends it, rather than holding it for a minute`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(20) { voice() })
+        // A fan between the two bars: never silence, never a syllable.
+        val fan = ep.run(List(150) { voice(250.0) })
+        assertEquals(1, fan.count { it is Endpointer.Out.Ended })
+    }
 }

@@ -508,7 +508,7 @@ async def talk_report(request: Request, device: DeviceDep) -> Response:
     report = {
         k: min(int(v), REPORT_MAX)
         for k, v in request.query_params.items()
-        if k in REPORT_KEYS and v.isdigit() and len(v) <= 8
+        if k in REPORT_KEYS and v.isascii() and v.isdigit() and len(v) <= 8
     }
     why = request.query_params.get("why", "")
     log.info(

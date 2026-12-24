@@ -19,6 +19,7 @@ class Endpointer(
     private val preRollFrames: Int = 15,
     private val minSpeechFrames: Int = 6,
     private val maxFrames: Int = 55 * 50,
+    private val maxSoftFrames: Int = 100,
 ) {
     sealed interface Out {
         data object Quiet : Out
@@ -38,6 +39,7 @@ class Endpointer(
     private var speaking = false
     private var voiced = 0
     private var silent = 0
+    private var sinceStrong = 0
     private var length = 0
 
     /** For the talk's report: how often speech began, how often it was dropped as [Out.Ended.short],
@@ -64,15 +66,17 @@ class Endpointer(
         speaking = false
         voiced = 0
         silent = 0
+        sinceStrong = 0
         length = 0
     }
 
     fun feed(frame: ShortArray): Out {
         val rms = rms(frame)
         peak = maxOf(peak, rms)
-        val voice = rms > if (speaking) keepThreshold() else startThreshold()
+        val strong = rms > startThreshold()
+        val voice = strong || (speaking && rms > keepThreshold())
         learn(rms, voice)
-        if (voice) {
+        if (speaking && voice) {
             voicedSum += rms
             voicedCount++
         }
@@ -90,6 +94,7 @@ class Endpointer(
             return Out.Began(before.toList()).also { before.clear() }
         }
         length++
+        sinceStrong = if (strong) 0 else sinceStrong + 1
         if (voice) {
             voiced++
             silent = 0
@@ -97,7 +102,10 @@ class Endpointer(
             silent++
         }
         // The box takes a minute at most; a voice that long is a mic left in a noisy room.
-        if (silent >= endFrames || length >= maxFrames) {
+        // Speech has a syllable above the bar to begin every so often; a level that only holds the
+        // lower bar this long is the room stepping up (a fan turned on), which the floor, never
+        // learning on speech, would otherwise follow only once the minute is up.
+        if (silent >= endFrames || sinceStrong >= maxSoftFrames || length >= maxFrames) {
             val short = voiced < minSpeechFrames
             if (short) shorts++
             reset()
