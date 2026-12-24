@@ -2,12 +2,13 @@
 watch app (docs/plans/ANDROID_APP_PLAN.md design change 8; owner 2026-12-24: "I just want things
 to update when I say update ... things can be automatic at the same time").
 
-Three switches, one button. Update now always does all three: it starts the box's own update, and
-marks the apps as wanted for a day, so each installs the newest build it finds whatever its switch
-says. A switch on lets that one go by itself as well: the box at five in the morning when `main` has
-moved (after jmolt's night, so a restart never lands in it), the phone app when it leaves the
-screen, the watch on its charger. The apps learn which through `held` on the box's offer
-(`api/owner_devices.py`), which an app from before this reads too."""
+Three switches, one button. Off is off (owner 2026-12-24: "if the toggle is on it's on auto and if
+it's off it's off"): nothing updates a target whose switch is off, Update now included. Update now
+does the targets that are on: it starts the box's own update, and marks the apps as wanted for a
+day. While [ON_MEANS_BY_ITSELF], a switch on also lets that one go by itself: the box at five in the
+morning when `main` has moved (after jmolt's night, so a restart never lands in it), the phone app
+when it leaves the screen, the watch on its charger. The apps learn which through `held` on the
+box's offer (`api/owner_devices.py`), which an app from before this reads too."""
 
 import asyncio
 from collections.abc import Callable
@@ -50,6 +51,11 @@ COMPARE = "https://api.github.com/repos/jeffmhopkins/JBrain2/compare/{sha}...mai
 BEHIND_TTL_S = 600.0
 TICK_S = 600.0
 
+#: Whether a switch on means "updates by itself" as well as "is in Update now". Off (owner
+#: 2026-12-24, "Only when I tap Update now"): the apps install only for a day after an Update now,
+#: and the box never updates unasked; the nightly tick stays for a True.
+ON_MEANS_BY_ITSELF = False
+
 TARGETS = ("server", "phone", "watch")
 _KEYS = {
     "server": AUTO_UPDATE_SERVER_KEY,
@@ -59,13 +65,13 @@ _KEYS = {
 
 
 async def auto(store: SqlSettingsStore, target: str) -> bool:
-    """Whether [target] updates by itself. The box defaults off: restarting it unasked is new. The
-    apps default on, as they have since the switch came in, unless the older single hold is set."""
+    """Whether [target]'s switch is on: in Update now. All three default on, since a switch only
+    picks what the owner's own tap does; the apps not under the older single hold."""
     value = await store.get(_SYSTEM, _KEYS[target], None)
     if isinstance(value, bool):
         return value
     if target == "server":
-        return False
+        return True
     return await store.get(_SYSTEM, APP_UPDATES_HELD_KEY, False) is not True
 
 
@@ -87,8 +93,11 @@ def wanted_now(stamp: object, now: datetime) -> bool:
 
 
 async def held(store: SqlSettingsStore, target: str, now: datetime | None = None) -> bool:
-    """What the app's offer says: held unless its switch is on or the owner just said Update now."""
-    if await auto(store, target):
+    """What the app's offer says: held while its switch is off, whatever else was said; on, it goes
+    by itself, or (with [ON_MEANS_BY_ITSELF] off) for a day after an Update now."""
+    if not await auto(store, target):
+        return True
+    if ON_MEANS_BY_ITSELF:
         return False
     stamp = await store.get(_SYSTEM, APPS_UPDATE_WANTED_KEY, None)
     return not wanted_now(stamp, now or datetime.now(UTC))
@@ -201,7 +210,7 @@ async def server_tick(
     now: datetime,
 ) -> bool:
     """One look; True when it started an update."""
-    if not await auto(store, "server"):
+    if not ON_MEANS_BY_ITSELF or not await auto(store, "server"):
         return False
     local = local_now(await store.owner_timezone(_SYSTEM), now)
     if local.hour != SERVER_HOUR:

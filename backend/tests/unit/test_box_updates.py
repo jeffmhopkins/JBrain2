@@ -65,9 +65,9 @@ class _Supervisor:
         )
 
 
-def test_the_box_stays_manual_and_the_apps_go_by_themselves_by_default() -> None:
+def test_all_three_start_in_update_now() -> None:
     store: Any = FakeSettingsStore()
-    assert asyncio.run(box_updates.auto(store, "server")) is False
+    assert asyncio.run(box_updates.auto(store, "server")) is True
     assert asyncio.run(box_updates.auto(store, "phone")) is True
     assert asyncio.run(box_updates.auto(store, "watch")) is True
 
@@ -80,15 +80,36 @@ def test_the_older_single_hold_is_the_apps_default() -> None:
     assert asyncio.run(box_updates.auto(store, "watch")) is False
 
 
-def test_update_now_lets_the_apps_go_for_a_day() -> None:
+def test_off_is_off_even_after_an_update_now() -> None:
     store: Any = FakeSettingsStore()
+    asyncio.run(box_updates.want_apps(store, None, NOON))  # type: ignore[arg-type]
+    assert asyncio.run(box_updates.held(store, "watch", NOON)) is False
     asyncio.run(box_updates.set_auto(store, None, "watch", False))  # type: ignore[arg-type]
+    assert asyncio.run(box_updates.held(store, "watch", NOON + timedelta(hours=1))) is True
+
+
+def test_with_on_meaning_by_itself_too_an_app_goes_unasked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(box_updates, "ON_MEANS_BY_ITSELF", True)
+    store: Any = FakeSettingsStore()
+    assert asyncio.run(box_updates.held(store, "watch", NOON)) is False
+
+
+def test_an_app_installs_only_for_a_day_after_update_now() -> None:
+    # Owner 2026-12-24: "Only when I tap Update now".
+    store: Any = FakeSettingsStore()
     assert asyncio.run(box_updates.held(store, "watch", NOON)) is True
     asyncio.run(box_updates.want_apps(store, None, NOON))  # type: ignore[arg-type]
     assert asyncio.run(box_updates.held(store, "watch", NOON + timedelta(hours=23))) is False
     assert asyncio.run(box_updates.held(store, "watch", NOON + timedelta(hours=25))) is True
     # A clock set back is not a fresh Update now.
     assert asyncio.run(box_updates.held(store, "watch", NOON - timedelta(hours=1))) is True
+    # And the box never updates itself.
+    store.values[AUTO_UPDATE_SERVER_KEY] = True
+    sup = _Supervisor()
+    assert _tick(store, sup, 4, datetime(2026, 12, 24, 5, 5, tzinfo=UTC)) is False
+    assert sup.calls == []
 
 
 @pytest.mark.parametrize("stamp", [None, 7, "yesterday", "2026-12-24T17:00:00"])
@@ -140,9 +161,18 @@ def _tick(store: Any, sup: _Supervisor, ahead: int | None, now: datetime) -> boo
     return asyncio.run(go())
 
 
+@pytest.fixture
+def by_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The nightly update is kept for a switch that means "by itself" too."""
+    monkeypatch.setattr(box_updates, "ON_MEANS_BY_ITSELF", True)
+
+
+@pytest.mark.usefixtures("by_itself")
 def test_the_nightly_update_runs_only_with_its_switch_on() -> None:
     five_am_ny = datetime(2026, 12, 24, 10, 5, tzinfo=UTC)
-    store: Any = FakeSettingsStore(values={OWNER_TIMEZONE_KEY: "America/New_York"})
+    store: Any = FakeSettingsStore(
+        values={OWNER_TIMEZONE_KEY: "America/New_York", AUTO_UPDATE_SERVER_KEY: False}
+    )
     sup = _Supervisor()
     assert _tick(store, sup, 4, five_am_ny) is False
     store.values[AUTO_UPDATE_SERVER_KEY] = True
@@ -157,6 +187,7 @@ def test_the_nightly_update_runs_only_with_its_switch_on() -> None:
     assert sup.calls == ["POST /update"]
 
 
+@pytest.mark.usefixtures("by_itself")
 def test_a_nightly_update_refused_for_now_is_tried_again_in_the_hour() -> None:
     five_am_ny = datetime(2026, 12, 24, 10, 5, tzinfo=UTC)
     store: Any = FakeSettingsStore(
@@ -225,7 +256,7 @@ def test_the_card_reads_and_flips_each_switch(
             "describe": "unknown",
             "built": "unknown",
             "behind": None,
-            "auto": False,
+            "auto": True,
         },
         "phone": {"version": None, "running": None, "auto": True},
         "watch": {"version": None, "running": None, "auto": True},
@@ -234,12 +265,12 @@ def test_the_card_reads_and_flips_each_switch(
     # The phone's own check says what it runs.
     c.get("/api/owner-devices/app?have=150")
     assert c.get("/api/ops/updates").json()["phone"]["running"] == 150
-    assert c.put("/api/ops/updates/auto", json={"target": "server", "on": True}).status_code == 200
+    assert c.put("/api/ops/updates/auto", json={"target": "server", "on": False}).status_code == 200
     assert c.put("/api/ops/updates/auto", json={"target": "watch", "on": False}).status_code == 200
     assert c.put("/api/ops/updates/auto", json={"target": "box", "on": True}).status_code == 422
     got = c.get("/api/ops/updates").json()
     assert (got["server"]["auto"], got["phone"]["auto"], got["watch"]["auto"]) == (
-        True,
+        False,
         True,
         False,
     )
@@ -251,6 +282,7 @@ def test_update_now_starts_the_box_and_wants_the_apps(
     c, _, sup = client
     settings = c.app.state.settings  # type: ignore[attr-defined]
     settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    c.put("/api/ops/updates/auto", json={"target": "server", "on": True})
     got = c.post("/api/ops/updates/now")
     assert (got.status_code, got.json()) == (202, {"server": "started"})
     assert sup.calls == ["POST /update"]
@@ -262,6 +294,18 @@ def test_update_now_starts_the_box_and_wants_the_apps(
     assert c.post("/api/ops/updates/now").status_code == 502
 
 
+def test_update_now_leaves_a_server_switched_off_alone(
+    client: tuple[TestClient, FakeSettingsStore, _Supervisor], tmp_path: Any
+) -> None:
+    c, _, sup = client
+    settings = c.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    c.put("/api/ops/updates/auto", json={"target": "server", "on": False})
+    got = c.post("/api/ops/updates/now")
+    assert (got.status_code, got.json()) == (202, {"server": "off"})
+    assert sup.calls == []
+
+
 def test_update_now_leaves_a_box_on_the_latest_main_alone(
     client: tuple[TestClient, FakeSettingsStore, _Supervisor],
     tmp_path: Any,
@@ -270,6 +314,7 @@ def test_update_now_leaves_a_box_on_the_latest_main_alone(
     c, _, sup = client
     settings = c.app.state.settings  # type: ignore[attr-defined]
     settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    c.put("/api/ops/updates/auto", json={"target": "server", "on": True})
     asked: list[bool] = []
     count: list[int | None] = [0]
 
@@ -349,6 +394,7 @@ def test_a_refused_update_now_says_why_and_wants_no_app(
     c, store, sup = client
     settings = c.app.state.settings  # type: ignore[attr-defined]
     settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    c.put("/api/ops/updates/auto", json={"target": "server", "on": True})
     sup.status, sup.detail = 409, "a disk cleanup is running; try again shortly"
     got = c.post("/api/ops/updates/now")
     assert (got.status_code, got.json()["detail"]) == (409, sup.detail)
