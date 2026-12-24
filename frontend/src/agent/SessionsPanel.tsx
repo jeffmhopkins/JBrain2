@@ -164,6 +164,15 @@ function scopeToPreset(scope: string[]): string {
   return "custom";
 }
 
+// The chat origins the box starts on its own (backend `AgentSession.origin`). The owner's
+// own (pwa, panel) get no pill, and the Watch chat already wears its watch mark.
+const BOX_STARTED: Record<string, { label: string; hint: string }> = {
+  task: { label: "scheduled", hint: "started by a scheduled task" },
+  camera_alert: { label: "camera", hint: "started by a camera alert" },
+  tool_review: { label: "review", hint: "started by the nightly tool review" },
+  debug: { label: "debug", hint: "started over the debug API" },
+};
+
 const LAST_SCOPE_KEY = "jb.fb.lastScope";
 
 // The smart default: what the last chat read. First run has none, so the owner —
@@ -619,6 +628,7 @@ function SessionRow({
   }
 
   const scope = scopeKind(session.domain_scopes);
+  const madeBy = session.origin ? BOX_STARTED[session.origin] : undefined;
 
   return (
     <div className="session-wrap">
@@ -757,11 +767,12 @@ function SessionRow({
                 </span>
               ) : (
                 <>
-                  {session.plan_status ? (
-                    // The plan badge — the same plan_status the composer pill and the
-                    // plan_card chip read; a flag enum the theme colors, never a color.
-                    <span className={`stat plan flag-${session.plan_status}`}>
-                      {session.plan_status === "not_approved" ? "plan?" : "plan"}
+                  {madeBy ? (
+                    // A chat the box began, not the owner: say who, so a scheduled run reads
+                    // apart from his own chats (owner 2026-12-24, replacing the plan badge,
+                    // which the composer pill already carries).
+                    <span className="stat made-by" title={madeBy.hint}>
+                      {madeBy.label}
                     </span>
                   ) : null}
                   {session.staged_count ? (

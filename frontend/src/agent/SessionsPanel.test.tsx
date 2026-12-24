@@ -683,6 +683,27 @@ describe("SessionsPanel", () => {
     expect(screen.getByText("1 staged")).toBeInTheDocument();
   });
 
+  it("pills a chat a scheduled task started, not the owner's own or a plan", () => {
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ id: "t", title: "Morning news", origin: "task", plan_status: "approved" }),
+          session({ id: "o", title: "Mine", origin: "pwa", plan_status: "approved" }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("scheduled")).toHaveLength(1);
+    expect(screen.queryByText("plan")).not.toBeInTheDocument();
+  });
+
   it("a chat with timers going shows the soonest countdown in place of its turn count", () => {
     const at = new Date(Date.now() + 56 * 60_000 + 10_000).toISOString();
     render(

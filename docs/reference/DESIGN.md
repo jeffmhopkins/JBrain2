@@ -4214,10 +4214,12 @@ approved | in_work | null`) drives two always-visible twins of the chip: the **c
 plan pill** (`.plan-pill.flag-*`, beside the model pill — now a **button** that opens the
 `PlanSheet`, reading the **live derived state** so it flips to **"plan complete"** instead of
 stalling on "working to plan"; the in_work dot pulses) so the owner sees the plan state and can
-pop it open without scrolling, and the **Chats-picker plan badge** (`.stat.plan.flag-*`, beside
-the staged badge on the session row). Both are the same flag enum the theme colors, never a
-model color; the after-turn session reload keeps them fresh, and an in-card action
-optimistically refreshes them.
+pop it open without scrolling. It is the flag enum the theme colors, never a model color; the
+after-turn session reload keeps it fresh, and an in-card action optimistically refreshes it.
+The Chats row no longer carries a plan badge (owner 2026-12-24); its pill slot instead says
+who started a chat the box began (`.stat.made-by`, from `SessionOut.origin`: task →
+"scheduled", camera_alert → "camera", tool_review → "review", debug → "debug"; the owner's own
+chats and the Watch chat get none).
 
 ### `pronunciation_picker` tool-view
 

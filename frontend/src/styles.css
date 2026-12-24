@@ -24199,29 +24199,12 @@ span.atx-w {
   }
 }
 
-/* The Chats-picker plan badge — the same plan_status on the session row, beside the
-   staged badge (scoped like .stat.staged). */
-.fb-shell .stat.plan {
+/* The Chats-row "who started it" pill (scheduled, camera, review, debug) on chats the box
+   began rather than the owner (scoped like .stat.staged). */
+.fb-shell .stat.made-by {
   font-size: calc(11px * var(--font-scale));
   padding: calc(3px * var(--font-scale)) calc(9px * var(--font-scale));
   border-radius: 999px;
-  color: var(--text-3);
-  background: var(--surface-2);
-}
-.fb-shell .stat.plan.flag-not_approved {
-  color: var(--amber);
-  background: var(--amber-tint);
-}
-.fb-shell .stat.plan.flag-approved,
-.fb-shell .stat.plan.flag-in_work {
-  color: var(--green);
-  background: var(--green-tint);
-}
-.fb-shell .stat.plan.flag-await_owner {
-  color: var(--violet);
-  background: var(--violet-tint);
-}
-.fb-shell .stat.plan.flag-complete {
   color: var(--steel);
   background: var(--steel-tint);
 }
