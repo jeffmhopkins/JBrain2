@@ -243,10 +243,10 @@ interface Props {
 
 // Five actions (rename · share · scope · archive · delete) at 48px each, scaled with the
 // text-size setting like the buttons themselves, so the row opens exactly as far as the rail
-// is wide at every scale instead of leaving a gap beside it. A Watch chat has two (share ·
-// clear): the box names it by its day and fixes its scope, and one a day needs no archive.
+// is wide at every scale instead of leaving a gap beside it. A Watch chat has one, clear: the box
+// names it by its day and fixes its scope, one a day needs no archive, and it is not shared.
 const RAIL_BUTTONS = 5;
-const WATCH_RAIL_BUTTONS = 2;
+const WATCH_RAIL_BUTTONS = 1;
 function railWidth(buttons: number): number {
   return Math.round((buttons * 48 * getFontScale()) / 100);
 }
@@ -637,18 +637,7 @@ function SessionRow({
   return (
     <div className="session-wrap">
       {!renaming && offset < 0 && watch && (
-        <div className={`session-rail ${isArchived ? "rail-3" : "rail-2"}`}>
-          <button
-            type="button"
-            className="rail-btn rail-share"
-            onClick={() => {
-              onRailChange(false);
-              onShare(session);
-            }}
-          >
-            <LinkIcon size={18} />
-            share
-          </button>
+        <div className={`session-rail ${isArchived ? "rail-2" : "rail-1"}`}>
           {isArchived && (
             <button
               type="button"

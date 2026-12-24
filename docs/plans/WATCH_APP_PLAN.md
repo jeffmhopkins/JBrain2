@@ -108,8 +108,8 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   **not caught** when the box heard no words, **no answer** when it was not reached, refused, or the
   line dropped), cleared when the owner speaks again; and a tap while JBrain thinks or speaks cuts
   that reply and listens at once (in tap to talk too), the answer still whole in the Watch chat.
-  In the phone's Chats, a Watch chat's swipe rail is **share** and **clear** (tap again to confirm),
-  not rename, scope or archive: the box names it by its day and fixes its scope. Clearing deletes the
+  In the phone's Chats, a Watch chat's swipe rail is **clear** alone (tap again to confirm), not
+  rename, share, scope or archive: the box names it by its day and fixes its scope. Clearing deletes the
   day's record, and the next talk starts it afresh. A day's chat begun before the day names (titled
   just "Watch") takes the day's name at its next talk; a name the owner gave is kept.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
