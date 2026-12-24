@@ -1801,7 +1801,14 @@ def test_a_long_clip_says_who_spoke_when(run: _Running) -> None:
         _Fake.voiceturns_reply = bad
         resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
         assert json.loads(resp.read())["gb_voice"] == "maybe a woman's voice", bad
-    # A /voiceturns that fails falls back to the whole clip's print.
+    # A model that is missing is missing for the one print too: no second call.
+    _Fake.voiceprint_reply = _printed()
+    _Fake.voiceturns_reply = (503, b"voiceprints unavailable")
+    printed = len([s for s in _Fake.seen if s["path"] == "/voiceprint"])
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "maybe a woman's voice"
+    assert len([s for s in _Fake.seen if s["path"] == "/voiceprint"]) == printed
+    # A /voiceturns whose split broke falls back to the whole clip's print.
     _Fake.voiceturns_reply = (503, b"voice turns failed")
     _Fake.voiceprint_reply = _printed()
     _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')

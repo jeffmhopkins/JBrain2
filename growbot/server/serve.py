@@ -3075,9 +3075,12 @@ class GrowBot:
         )
         parsed = _voice_turns(up.body) if up.status == 200 else None
         if parsed is None:
-            # A speech service from before /voiceturns, or one that couldn't split this clip:
-            # the whole clip's one print still names the main speaker.
-            return self.voice(clip)
+            # A speech service from before /voiceturns, or one whose split broke on this clip:
+            # the whole clip's one print still names the main speaker. Not after a timeout, a
+            # missing model or too little voice, which `/voiceprint` would answer the same, a
+            # second wait on a box already behind.
+            broke = up.status == 503 and up.body.startswith(b"voice turns failed")
+            return self.voice(clip) if up.status in (200, 404) or broke else Known(checked=False)
         prints, kinds, turns = parsed
         if len(prints) == 1:
             return self._match(prints[0])

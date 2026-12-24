@@ -111,8 +111,8 @@ the box with no terminal.
   each word in a voice, and `gb_voice` names who said what: *2 voices took turns: Quorra's
   voice, one you know: "hi Dave"; then voice A, one you don't know, maybe a child's: "can we
   play"* (six runs at most, 60 characters of each). Words that all fall in one voice say that
-  voice alone, as before; a `/voiceturns` that is missing (an older speech service) or fails
-  falls back to the one print.
+  voice alone, as before; a `/voiceturns` that is missing (an older speech service) or broke
+  on the clip falls back to the one print (not a timeout, which it would only repeat).
   "Voice A" holds only within its clip. **Measured** (LibriSpeech dev-clean-2 adults and
   speechocean762 children under 13, mixed into clips, 25 of each, on the box's model):
 
