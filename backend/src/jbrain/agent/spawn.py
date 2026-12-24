@@ -779,7 +779,7 @@ class SpawnService:
         # after it, so an unrelated helper of a later turn with the same label is not taken.
         root_label, _n = _chain_of(named.title)
         chain = [k for k in earlier if k.title == root_label or _chain_of(k.title)[0] == root_label]
-        if named.id == ref.strip():
+        if isinstance(ref, str) and named.id == ref.strip():
             chain = [named]
             for k in earlier[earlier.index(named) + 1 :]:
                 if k.title == root_label:
