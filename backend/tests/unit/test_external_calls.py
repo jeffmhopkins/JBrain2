@@ -62,7 +62,7 @@ def test_which_hosts_are_outside_services(host: str, service: str | None) -> Non
         # A name, a repo, a place or a slug never survives, lowercase or not.
         ("/page/Jeff_Hopkins", "grokipedia", "/page/…"),
         ("/page/john_smith", "grokipedia", "/page/…"),
-        ("/repos/torvalds/linux/issues/12", "github", "/repos/…"),
+        ("/repos/torvalds/linux/issues/12", "github", "/…"),
         ("/gridpoints/TBW/56,98", "nws", "/gridpoints/…"),
         ("/api/v1/agents/dave/follow", "moltbook", "/api/v1/agents/…"),
         ("/Secret_Word", "feeds.npr.org", "/*"),
@@ -148,24 +148,51 @@ async def test_a_page_read_for_the_owner_is_not_recorded_but_a_known_api_is(
         await client.get("https://some-blog.example.org/a-post")
         await client.get("https://some-blog.example.org./a-post")  # a trailing dot too
         await client.get("https://github.com/someone/their-repo")  # a known site, still reading
-        await client.get("https://www.moltbook.com/api/v1/posts")
-    assert [r["service"] for r in wired] == ["moltbook"]
+        await client.get("https://www.moltbook.com/u/some_agent")  # a page, not the API
+    async with httpx.AsyncClient(transport=external_calls.mark_api(_FakePinned())) as client:
+        await client.get("https://www.moltbook.com/api/v1/posts")  # the Moltbook client's own
+    assert [(r["service"], r["path"]) for r in wired] == [("moltbook", "/api/v1/posts")]
 
 
-async def test_a_transport_marked_browsing_is_not_recorded(
+async def test_a_transport_marked_untracked_is_not_recorded(
     wired: list[dict[str, Any]],
 ) -> None:
-    transport = external_calls.mark_browsing(httpx.MockTransport(_ok))
+    transport = external_calls.mark_untracked(httpx.MockTransport(_ok))
     async with httpx.AsyncClient(transport=transport) as client:
         await client.get("https://some-blog.example.org/a-post")
         await client.get("https://api.github.com/repos/x/y")
     assert wired == []
 
 
-def test_the_coder_fetcher_is_browsing() -> None:
+def test_the_coder_fetcher_is_untracked() -> None:
     from jbrain.coder.web_tools import egress_transport
 
-    assert external_calls._is_browsing(egress_transport())  # noqa: SLF001
+    assert external_calls._untracked(egress_transport())  # noqa: SLF001
+
+
+async def test_close_waits_for_a_write_under_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    written: list[int] = []
+    started = asyncio.Event()
+
+    async def slow_flush() -> None:
+        with external_calls._lock:  # noqa: SLF001
+            n = len(external_calls._pending)  # noqa: SLF001
+            external_calls._pending.clear()  # noqa: SLF001
+        if n:
+            started.set()
+            await asyncio.sleep(0.05)
+        written.append(n)
+
+    external_calls.reset()
+    monkeypatch.setattr(external_calls, "_FLUSH_AFTER_SECONDS", 0.01)
+    monkeypatch.setattr(external_calls, "flush", slow_flush)
+    external_calls.configure(cast(Any, object()), source="api")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_ok)) as client:
+        await client.get("https://api.tavily.com/search")
+    await started.wait()  # the batch has left the buffer and is being written
+    await external_calls.close()
+    assert sum(written) == 1  # not cancelled half-way
+    assert external_calls._maker is None  # noqa: SLF001
 
 
 async def test_rows_that_arrive_during_a_write_are_written_too(
@@ -211,7 +238,7 @@ async def test_a_sync_call_from_a_thread_reaches_the_writer(
     thread.start()
     await asyncio.to_thread(thread.join)
     await asyncio.sleep(0)  # the row is handed to this loop with call_soon_threadsafe
-    assert [(r["service"], r["path"]) for r in wired] == [("github", "/repos/…")]
+    assert [(r["service"], r["path"]) for r in wired] == [("github", "/…")]
 
 
 async def test_nothing_is_recorded_before_the_writer_is_wired() -> None:

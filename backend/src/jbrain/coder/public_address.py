@@ -20,6 +20,8 @@ from typing import Final
 
 import httpx
 
+from jbrain import external_calls
+
 log = logging.getLogger(__name__)
 
 TRACE_URL: Final = "https://cloudflare.com/cdn-cgi/trace"
@@ -45,7 +47,9 @@ def parse_trace(text: str) -> str | None:
 
 
 async def fetch_trace() -> str:
-    async with httpx.AsyncClient(proxy=EGRESS_PROXY, timeout=10.0) as client:
+    # Untracked: a once-a-minute probe of the egress path, not use of an outside service.
+    transport = external_calls.mark_untracked(httpx.AsyncHTTPTransport(proxy=EGRESS_PROXY))
+    async with httpx.AsyncClient(transport=transport, timeout=10.0) as client:
         resp = await client.get(TRACE_URL)
         resp.raise_for_status()
         return resp.text

@@ -3004,8 +3004,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         box_events.reset()
         model_calls.reset()
         # The last couple of seconds of outside calls are still buffered; land them first.
-        await external_calls.flush()
-        external_calls.reset()
+        await external_calls.close()
         await engine.dispose()
 
     app = FastAPI(title="JBrain", lifespan=lifespan)

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from jbrain import external_calls
 from jbrain.coder import bookkeeping, public_address
 from jbrain.coder.public_address import PublicAddress, parse_trace
 from jbrain.coder.registry import (
@@ -179,7 +180,11 @@ async def test_fetch_trace_goes_through_coder_egress(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(public_address.httpx, "AsyncClient", _Client)
     assert await public_address.fetch_trace() == "ip=8.8.8.8\n"
-    assert seen["proxy"] == "http://coder-egress:3128"
+    transport = seen["transport"]
+    # Through coder-egress, and left out of the outside-call record (it is a probe).
+    proxy = transport._pool._proxy_url
+    assert (proxy.host, proxy.port) == (b"coder-egress", 3128)
+    assert external_calls._untracked(transport)
     assert seen["url"] == "https://cloudflare.com/cdn-cgi/trace"
 
 

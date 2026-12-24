@@ -19,10 +19,11 @@ What it skips:
 - Hosts inside the box or the home network (a service name with no dot, `*.internal`,
   `*.local`, private addresses): those are the box talking to itself, not an outside service.
 - A page fetched for the owner: anything through the pinned direct-fetch transport
-  (`web_fetch`, favicons, captions) or a transport marked with `mark_browsing` (the Coder
-  fetcher's egress proxy). That is reading, and listing every site read would be a browsing
-  history, not API telemetry, even when the site is GitHub. Only the API clients that reuse
-  the pinned transport (`_API_ON_PINNED`) are still recorded through it.
+  (`web_fetch`, favicons, captions) or a transport marked with `mark_untracked` (the Coder
+  fetcher's egress proxy, and its once-a-minute public-address probe). That is reading, and
+  listing every site read would be a browsing history, not API telemetry, even when the site
+  is GitHub. An API client that reuses the pinned transport marks its own with `mark_api`
+  (Moltbook), so its calls count while a Moltbook page the owner reads does not.
 
 Narration, never part of the work: rows are buffered and written in batches on a background
 task the call never awaits, and every failure is swallowed. A database hiccup can cost a row,
@@ -105,14 +106,14 @@ _PATH_DEPTH: dict[str, int] = {
     "gmail": 5,  # /gmail/v1/users/me/messages
     "open-meteo": 2,  # /v1/forecast
     "moltbook": 3,  # /api/v1/posts
+    # The first segment of a github.com / codeload / raw path is an account.
+    "github": 0,
 }
 # A segment kept as written: a lowercase word or an API version. Anything else (a number, an id,
 # a capitalized name, a file name) is masked even inside the kept depth.
 _PLAIN_SEGMENT = re.compile(r"^(?:[a-z][a-z_-]{0,31}|v\d{1,2})$")
-# API clients that share the pinned transport with the page fetcher (it is the safe way out),
-# whose calls are still API use rather than reading.
-_API_ON_PINNED = frozenset({"moltbook"})
-_BROWSING_MARK = "_jbrain_browsing"
+_UNTRACKED_MARK = "_jbrain_untracked"
+_API_MARK = "_jbrain_api"
 
 _CTX = SessionContext(principal_id="external-calls", principal_kind="owner")
 _FLUSH_AFTER_SECONDS = 2.0
@@ -127,6 +128,7 @@ _loop: asyncio.AbstractEventLoop | None = None
 _pending: list[dict[str, Any]] = []
 _lock = threading.Lock()
 _flush_task: asyncio.Task[None] | None = None
+_sleeping = False
 _dropped = 0
 _installed = False
 
@@ -163,19 +165,30 @@ def path_shape(path: str, service: str = "") -> str:
     if not segments:
         return "/"
     depth = _PATH_DEPTH.get(service, 1)
-    kept = "/" + "/".join(s if _PLAIN_SEGMENT.match(s) else "*" for s in segments[:depth])
+    kept = "".join("/" + (s if _PLAIN_SEGMENT.match(s) else "*") for s in segments[:depth])
     return kept + ("/…" if len(segments) > depth else "")
 
 
-def mark_browsing(transport: _T) -> _T:
-    """Mark a transport as one that fetches pages for the owner, so its calls are never
-    recorded (the pinned transport is browsing already)."""
-    setattr(transport, _BROWSING_MARK, True)
+def mark_untracked(transport: _T) -> _T:
+    """Mark a transport whose calls are never recorded: one that fetches pages for the owner
+    (the pinned transport is that already), or a probe that is not API use."""
+    setattr(transport, _UNTRACKED_MARK, True)
     return transport
 
 
-def _is_browsing(transport: object) -> bool:
-    return isinstance(transport, PinnedTransport) or bool(getattr(transport, _BROWSING_MARK, False))
+def mark_api(transport: _T) -> _T:
+    """Mark a transport as an API client's own, so its calls are recorded even through the
+    pinned transport the page fetcher also uses."""
+    setattr(transport, _API_MARK, True)
+    return transport
+
+
+def _untracked(transport: object) -> bool:
+    if getattr(transport, _API_MARK, False):
+        return False
+    return isinstance(transport, PinnedTransport) or bool(
+        getattr(transport, _UNTRACKED_MARK, False)
+    )
 
 
 def configure(maker: async_sessionmaker[AsyncSession], *, source: str) -> None:
@@ -233,9 +246,7 @@ def _service_of(client: httpx.AsyncClient | httpx.Client, request: httpx.Request
     service = service_for(request.url.host)
     if service is None:
         return None
-    if _is_browsing(getattr(client, "_transport", None)) and service not in _API_ON_PINNED:
-        return None
-    return service
+    return None if _untracked(getattr(client, "_transport", None)) else service
 
 
 def _enqueue(row: dict[str, Any]) -> None:
@@ -276,12 +287,30 @@ _INSERT = """
 async def _flush_later() -> None:
     # Loops while rows keep arriving: a row added during a write would otherwise wait for
     # the next outside call to start a timer, which after a burst may be never.
+    global _sleeping
     while True:
-        await asyncio.sleep(_FLUSH_AFTER_SECONDS)
+        _sleeping = True
+        try:
+            await asyncio.sleep(_FLUSH_AFTER_SECONDS)
+        finally:
+            _sleeping = False
         await flush()
         with _lock:
             if not _pending:
                 return
+
+
+async def close() -> None:
+    """Land everything and unwire, for a process shutting down: a write already under way is
+    awaited, not cancelled (its rows have left the buffer), then the rest is written."""
+    task = _flush_task
+    if task is not None and not task.done():
+        if _sleeping:
+            task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task
+    await flush()
+    reset()
 
 
 async def flush() -> None:

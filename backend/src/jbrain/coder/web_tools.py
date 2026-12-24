@@ -203,9 +203,9 @@ def media_type(content_type: str) -> str:
 
 def egress_transport() -> httpx.AsyncHTTPTransport:
     """The only transport the Coder fetcher has: every request, plain or TLS, goes to
-    coder-egress as a proxy, which resolves and dials the target itself. Marked as browsing:
-    the pages a Coder session reads are not outside-API telemetry (jbrain.external_calls)."""
-    return external_calls.mark_browsing(httpx.AsyncHTTPTransport(proxy=EGRESS_PROXY, retries=0))
+    coder-egress as a proxy, which resolves and dials the target itself. Untracked: the pages
+    a Coder session reads are not outside-API telemetry (jbrain.external_calls)."""
+    return external_calls.mark_untracked(httpx.AsyncHTTPTransport(proxy=EGRESS_PROXY, retries=0))
 
 
 @dataclass(frozen=True)
