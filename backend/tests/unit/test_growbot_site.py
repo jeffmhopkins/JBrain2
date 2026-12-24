@@ -863,8 +863,8 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
         " pendingUser=null, MUTED=false, _live={scratch:{lastDream:{t:5}}};"
         "function _dsStart(o){ seen.push(window.__gbBoxArt&&window.__gbBoxArt.pic); starts.push(o);"
         " return true; }"
-        "function park(t,ldt){ _gbPendStage={o:'o',dr:1,wk:2,wl:'w',sc:[],lang:'en',pic:'P',"
-        "shape:{grid:false,n:1},ldt:ldt===undefined?5:ldt,t:t}; }"
+        "function park(t,ldt,gate){ _gbPendStage={o:'o',dr:1,wk:2,wl:'w',sc:[],lang:'en',pic:'P',"
+        "shape:{grid:false,n:1},ldt:ldt===undefined?5:ldt,t:t,gate:gate!==false}; }"
     )
     run = (
         "var now=Date.now(), out=[];"
@@ -875,6 +875,8 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
         "park(now,4); out.push(gbBoxPendStage(now), _gbPendStage);"
         "park(now); out.push(gbBoxStageGo('live'), _gbPendStage, seen[1]);"
         "out.push(gbBoxStageGo('next'), seen[2]==null, starts.length, logs);"
+        "park(now,5,false); out.push(gbBoxPendStage(now), _gbPendStage);"
+        "park(now,4); out.push(gbBoxStageGo('other'), seen[3]==null, _gbPendStage);"
         "console.log(JSON.stringify(out));"
     )
     out = subprocess.run(
@@ -886,7 +888,10 @@ def test_a_dream_the_box_painted_is_shown_as_he_tells_it() -> None:
     # Too old, or no longer his last dream: dropped, never told.
     assert got[7:11] == [False, None, False, None]
     # A dream told at landing takes what was kept, and the next one is armed with nothing.
-    assert got[11:] == [True, None, "P", True, True, 3, ["dream_pic_late"]]
+    assert got[11:18] == [True, None, "P", True, True, 3, ["dream_pic_late"]]
+    # One already told plainly at landing is never told again; another dream's kept picture
+    # never paints the one being told.
+    assert got[18:] == [False, None, True, True, None]
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:

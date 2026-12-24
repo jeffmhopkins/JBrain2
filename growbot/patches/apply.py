@@ -6005,14 +6005,18 @@ PATCHES += EARLY_PATCHES
 # its request synchronously. A canned dream mostly lands on a fresh open, behind the wake screen,
 # where a dream is never told; so it is kept (_gbPendStage) and told with its picture once the
 # greeting is out and nothing else is going on, for ten minutes and while it is still his last.
+# Only one that landed there: one told plainly at landing (paused, a person's words waiting, the
+# stage not loaded yet) is never told a second time.
 _GB_LAND_PIC_JS = r"""var _gbPendStage=null;
 function gbBoxStageGo(o,dr,wk,wl,sc,lang){ var p=_gbPendStage, r=false; _gbPendStage=null;
-  if(p) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
+  var ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(p&&ld&&ld.t===p.ldt) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
   try{ r=_dsStart(o,dr,wk,wl,sc,lang); }finally{ window.__gbBoxArt=null; } return r; }
 function gbBoxPendStage(now){ var p=_gbPendStage, ld=_live&&_live.scratch&&_live.scratch.lastDream;
   if(!p) return false;
-  if(now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
+  if(!p.gate||now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
   if(typeof _dsL==="undefined"||!_dsL||inFlight||dreaming||paused||_ds||pendingUser||MUTED) return false;
+  if((typeof _motion!=="undefined"&&_motion)||(typeof seekGoal!=="undefined"&&seekGoal)||(typeof actOn!=="undefined"&&actOn)||(typeof _speechBusy==="function"&&_speechBusy())) return false;
   try{ logEv("dream_pic_late",{s:Math.round((now-p.t)/1000)}); }catch(e){}
   return gbBoxStageGo(p.o,p.dr,p.wk,p.wl,p.sc,p.lang)===true; }
 function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
@@ -6161,7 +6165,8 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }'
         " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
         " _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,"
-        "shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now()}; } }catch(_gbl){}",
+        "shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now(),"
+        "gate:typeof woke!==\"undefined\"&&!woke&&!pendingUser}; } }catch(_gbl){}",
         1,
     ),
 ]

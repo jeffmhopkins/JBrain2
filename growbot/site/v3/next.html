@@ -2826,12 +2826,14 @@ function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;   // cleared first: a 
 var DREAM_PIC_MAX=60000;
 var _gbPendStage=null;
 function gbBoxStageGo(o,dr,wk,wl,sc,lang){ var p=_gbPendStage, r=false; _gbPendStage=null;
-  if(p) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
+  var ld=_live&&_live.scratch&&_live.scratch.lastDream;
+  if(p&&ld&&ld.t===p.ldt) window.__gbBoxArt={pic:p.pic,shape:p.shape,t:Date.now()};
   try{ r=_dsStart(o,dr,wk,wl,sc,lang); }finally{ window.__gbBoxArt=null; } return r; }
 function gbBoxPendStage(now){ var p=_gbPendStage, ld=_live&&_live.scratch&&_live.scratch.lastDream;
   if(!p) return false;
-  if(now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
+  if(!p.gate||now-p.t>600000||!ld||ld.t!==p.ldt){ _gbPendStage=null; return false; }
   if(typeof _dsL==="undefined"||!_dsL||inFlight||dreaming||paused||_ds||pendingUser||MUTED) return false;
+  if((typeof _motion!=="undefined"&&_motion)||(typeof seekGoal!=="undefined"&&seekGoal)||(typeof actOn!=="undefined"&&actOn)||(typeof _speechBusy==="function"&&_speechBusy())) return false;
   try{ logEv("dream_pic_late",{s:Math.round((now-p.t)/1000)}); }catch(e){}
   return gbBoxStageGo(p.o,p.dr,p.wk,p.wl,p.sc,p.lang)===true; }
 function gbBoxArtFetch(u,o){ var a=window.__gbBoxArt, b=null; window.__gbBoxArt=null;
@@ -15516,7 +15518,7 @@ function dream(force){
       if(!/[.!?…]["»]?\s*$/.test(_dr)){ var _c1=lastSentenceEnd(_dr); _dr=_c1>0?_dr.slice(0,_c1).trim():""; }
       if(!/[.!?…]["»]?\s*$/.test(_wk)){ var _c2=lastSentenceEnd(_wk); _wk=_c2>0?_wk.slice(0,_c2).trim():""; } } }catch(_te){}
     var wl=(_dr&&_wk)?(_dr+" … "+_wk):(_wk||_dr||"…I feel a little more me.");
-    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now()}; } }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
+    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o){ gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); _gbPendStage={o:o,dr:_dr,wk:_wk,wl:wl,sc:_sc,lang:_dreamLang,pic:_gbBoxLand.pic,shape:_gbBoxLand.shape,ldt:_live.scratch.lastDream.t,t:Date.now(),gate:typeof woke!=="undefined"&&!woke&&!pendingUser}; } }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
     callsSinceDream=0; lastDreamT=Date.now(); dreamFails=0; lastActT=Date.now(); _live.scratch.csd=0; _live.scratch.pt=Math.max(0,(+_live.scratch.pt||0)-_dreamPt0); _live.scratch.dreamAt=Date.now(); _live.scratch.dp=0; try{ var _dL=(_live.log||[]), _dLast=_dL.length?_dL[_dL.length-1]:null; _live.scratch.dreamLogT=_dLast?_dLast.t:0; _live.scratch.dreamLogH=_dLast?h8(String(_dLast.txt||"")):""; try{ delete _live.scratch.dreamLogN; }catch(_dn){} _dreamSkipLogged=false; }catch(e){} saveSoul(_live); renderLive(); renderIdentity(); doBurst("dream");   // [P5] dream landed → reset cooldown + failure count; second bloom marks the wake
     try{ flushLog(false,"dream"); }catch(_e){}   // ARCHIVE (0721): reason:"dream" → /api/journal writes an immutable sessions-archive/ copy (post-dream identity peek included) — v3 dreams finally reach the sweep-exempt lane like v2's
     try{ soulSnap3("dream"); }catch(_e){}   // SOUL HISTORY (0721): the dream just rewrote identity — snapshot the new self (deduped)
