@@ -130,6 +130,10 @@ earlier talks above it under a line with their time (`TalkUi`, kept in `talks.tx
   through the tunnel over the phone's Bluetooth. `BoxPath` then picks home `:8443` or the tunnel, as on the phone,
   for each turn, and every line is bound to its network. Wi-Fi that hasn't come after 15 s offers the watch's own Add
   network screen. The local-network and mic permissions are asked for on the watch.
+- **Pairing by itself.** The watch app has the phone app's id (`com.jbrain.app`; its code keeps the
+  `com.jbrain.watch` namespace), so the two can talk over the watch's Bluetooth link: with no pairing the watch's
+  `AutoPair` asks, the phone's `WatchPairListener` gets a code from the box and sends it (`PairTalk`), the watch
+  joins and sends its key's words, and the phone confirms the new device when the box's words match.
 - **Pairing.** The watch has no camera. The phone app's Add a watch runs `content write --uri content://com.jbrain.watch.handover/qr`
   over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`), and `HandoverDrop`, which takes writes from the debugging shell alone,
   puts them in the app's private files (gone after the box's five-minute window). A code handed over comes before any

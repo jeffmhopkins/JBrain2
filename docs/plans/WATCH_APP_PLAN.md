@@ -68,6 +68,15 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
   cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
   in speech down to 5 dB, and the watch reports each talk's levels and playback to the box log.
+  **One app, pairing by itself (owner, 2026-12-24).** The watch app now has the phone app's id
+  (`com.jbrain.app`, its code still `com.jbrain.watch`), so the two talk over the watch's Bluetooth
+  link (the Wear Data Layer, `play-services-wearable`). A watch with no pairing asks the phone
+  (`/jbrain/pair/ask`); the phone, if it is itself paired and confirmed, gets a code from
+  `/enroll/show` and sends it with the box's home address; the watch joins exactly as with a
+  handed-over code, sends its key's six words, and the phone confirms the one new device only when
+  the box's words for it match. No Join tap and no words to read. Add a watch removes the old
+  `com.jbrain.watch` app and, updating, opens the new one, which then pairs by itself; the walk's
+  own Join still works as before.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
@@ -183,6 +192,7 @@ The watch listens, plays and holds its own connection to the box. The box does t
 | Delay | A web look-up or hand-off adds a full model call on top of the \~2 s target | Own voice role with a warm slot and primed prompt, background work paused, time and reminders as reply fields; stream everything; speak the first clause early as GrowBot does; log each turn’s wait by road, like GrowBot’s `voice_wait` |
 | Post-quantum TLS on the watch | The box’s owner site takes only X25519MLKEM768, and the watch’s own TLS may not offer it, as on the phone | Bundle the same Conscrypt the phone app uses (PR 2717) and check the handshake on the watch first |
 | Pairing without a camera | Phones pair by scanning the QR, and the box hands out only a picture of it | The box also returns the QR’s contents to the phone app, which passes them on as a private file; the six-word check and the box’s signature stay the same; the watch enrolls bound to home Wi-Fi |
+| Pairing by itself over Bluetooth | A watch that asks gets a pairing code from the owner's phone with no one tapping (owner, 2026-12-24: "auto pairing and joining") | The watch app has the phone app's id (`com.jbrain.app`; the box signs both with one key), and the Wear Data Layer carries a message only between that same app on both ends, signed by the same key: only our app on a watch connected to the owner's phone can ask, and only his phone app answers (`PairTalk`, `AutoPair`, `WatchPairListener`). The code is checked against the owner CA as a handed-over one is, and the phone lets the new device in only when the box's words for its key are the ones the watch sent |
 | The code exposed during the hand-over | Kadb 2.1.1 exposes no peer certificate, so only the watch’s host is pinned: an active attacker on the home Wi-Fi can relay the six-digit pairing to the real watch and then take the one-time code handed over at its own address, and join with it | The six-word check and the owner’s confirm are the gate: the phone says to confirm only if the watch shows those exact words, and anything that joined but is not confirmed is never let in. A real pin would need the paired peer’s key, which Kadb does not expose |
 | The mic is cut when the app is not on screen | Wear OS 7, which the watch runs now, limits background mic and audio to services started while you use the app | The talk runs in a mic service started from the open app, so a wrist-down mid-talk keeps going |
 

@@ -6,7 +6,14 @@ package com.jbrain.app.watch
  * the talking. */
 object WatchLink {
     /** The watch app (android/watch), as the box signs it. */
-    const val PACKAGE = "com.jbrain.watch"
+    /** The watch app shares the phone app's id so the two can talk over the watch's Bluetooth link
+     * (`watch/AutoPair.kt`); its code keeps the `com.jbrain.watch` namespace. */
+    const val PACKAGE = "com.jbrain.app"
+
+    /** The watch app's id before it took the phone's (2026-12-24): taken off the watch once the new
+     * one is on, so two JBrain apps are never left side by side. */
+    const val OLD_PACKAGE = "com.jbrain.watch"
+    const val REMOVE_OLD = "pm uninstall $OLD_PACKAGE"
 
     /** Wireless debugging's two services: one to pair once, one to connect after. */
     const val PAIRING_SERVICE = "_adb-tls-pairing._tcp"
@@ -69,12 +76,12 @@ object WatchLink {
     /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run over
      * shell v2 with the contents on its standard input, never on the command line, they land
      * in a file only the watch app can read (its `HandoverDrop`). */
-    const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
-    const val HAND_OVER_ADDRESS = "content write --uri content://$PACKAGE.handover/address"
+    const val HAND_OVER = "content write --uri content://com.jbrain.watch.handover/qr"
+    const val HAND_OVER_ADDRESS = "content write --uri content://com.jbrain.watch.handover/address"
     /** A watch added again keeps its old pairing through an install over itself; wiped first, it
      * joins with the new code instead of opening on the old box key's talk screen. It also takes the
      * Keystore key, so the old pairing is spent on the watch as well as replaced on the box. */
     const val CLEAR = "pm clear $PACKAGE"
 
-    const val OPEN_WATCH_APP = "am start -n $PACKAGE/.MainActivity"
+    const val OPEN_WATCH_APP = "am start -n $PACKAGE/com.jbrain.watch.MainActivity"
 }

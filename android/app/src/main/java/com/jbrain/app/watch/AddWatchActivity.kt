@@ -311,7 +311,11 @@ class AddWatchActivity : Activity() {
                 val version = WatchLink.version(watch.shell(WatchLink.ASK_VERSION).output)
                 if (version != offered.version) throw AddWatch.WrongVersion("the watch has version $version, not ${offered.version}")
                 watch.shell(WatchLink.GRANT_INSTALL)
-                WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
+                val granted = WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
+                runCatching { watch.shell(WatchLink.REMOVE_OLD) }
+                // Opened, it pairs itself with this phone (AutoPair) when it has no pairing yet.
+                if (walk.mode == AddWatch.Mode.UPDATE) runCatching { watch.shell(WatchLink.OPEN_WATCH_APP) }
+                granted
             }
             trail.note("watch.installed", "version" to offered.version, "self_update" to granted)
             settle(asOf) { it.installed(granted) }

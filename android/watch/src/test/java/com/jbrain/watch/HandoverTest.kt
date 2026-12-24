@@ -43,8 +43,20 @@ class HandoverTest {
         val phone = File("../app/src/main/java/com/jbrain/app/watch/WatchLink.kt").readText()
         val authority = Regex("android:authorities=\"([^\"]+)\"").find(manifest)!!.groupValues[1]
         assertEquals("com.jbrain.watch.handover", authority)
-        assertTrue(phone.contains("content://\$PACKAGE.handover/qr"))
-        assertTrue(phone.contains("PACKAGE = \"com.jbrain.watch\""))
+        assertTrue(phone.contains("content://com.jbrain.watch.handover/qr"))
+        assertTrue(phone.contains("PACKAGE = \"com.jbrain.app\""))
+    }
+
+    @Test
+    fun `the watch app has the phone app's id, which their Bluetooth link needs`() {
+        val id = Regex("applicationId = \"([^\"]+)\"")
+        val watch = id.find(File("build.gradle.kts").readText())!!.groupValues[1]
+        val phone = id.find(File("../app/build.gradle.kts").readText())!!.groupValues[1]
+        assertEquals(phone, watch)
+        // Both listen for the pairing's paths alone.
+        val paths = Regex("android:pathPrefix=\"([^\"]+)\"")
+        assertEquals(listOf("/jbrain/pair"), paths.findAll(File("src/main/AndroidManifest.xml").readText()).map { it.groupValues[1] }.toList())
+        assertEquals(listOf("/jbrain/pair"), paths.findAll(File("../app/src/main/AndroidManifest.xml").readText()).map { it.groupValues[1] }.toList())
     }
 
     @Test

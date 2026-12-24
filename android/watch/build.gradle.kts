@@ -12,7 +12,10 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.jbrain.watch"
+        // The phone app's own id: the Wear Data Layer carries messages only between one app on both
+        // ends, signed by the same key (the box signs both), which is what lets the watch pair by
+        // itself (AutoPair.kt). The code keeps its own namespace.
+        applicationId = "com.jbrain.app"
         // Wear OS 7 (Android 17), which the owner's Pixel Watch 3 has run since June 2026: the plan
         // builds for it alone, so the local-network permission and the while-in-use mic rules are
         // always the ones that apply.
@@ -59,6 +62,10 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 
 dependencies {
     implementation(project(":boxlink"))
+    // Its Bluetooth link to the phone app, for pairing with no walk (AutoPair.kt).
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // Play services brings an old Fragment, whose permission results bypass activity-compose's.
+    implementation("androidx.fragment:fragment:1.9.2")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
