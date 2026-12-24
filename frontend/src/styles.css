@@ -11926,6 +11926,10 @@ button.small {
   flex-wrap: nowrap;
   border-top: 1px solid var(--border);
   padding-top: calc(6px * var(--font-scale));
+  /* Controls, not words: a selection over the reply must not pick up "Thought for 9s" or
+     "Worked · 1 step" (owner, 2026-12-24). */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .fb-shell .fb-act-foot.bare .fb-activity {
   border-top: none;

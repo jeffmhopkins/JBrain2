@@ -168,9 +168,31 @@ const LONG_PRESS_MS = 500;
 // The nearest conversation bubble an owned selection endpoint sits in (`.bubble`
 // covers a `.me` user bubble and an `.ai` agent turn alike). A text node reports no
 // `closest`, so climb to its parent element first.
+// The open Thought / Worked body counts as its own scope, so Select all inside a trace
+// stays in the trace and Select all on the reply leaves the trace out.
 function closestBubble(node: Node | null): HTMLElement | null {
   const el = node instanceof Element ? node : (node?.parentElement ?? null);
-  return (el?.closest(".bubble") as HTMLElement | null) ?? null;
+  return (el?.closest(".fb-act-body, .bubble") as HTMLElement | null) ?? null;
+}
+
+/** Selects a clamp scope: a reply bubble up to (not into) its Thought / Worked foot, which
+ * is always the bubble's tail; anything else whole. */
+export function selectScope(sel: Selection, scope: HTMLElement): void {
+  const foot = scope.classList.contains("bubble") ? scope.querySelector(".fb-act-foot") : null;
+  if (!foot) {
+    sel.selectAllChildren(scope);
+    return;
+  }
+  const range = document.createRange();
+  range.setStart(scope, 0);
+  range.setEndBefore(foot);
+  // A bubble that is nothing but its foot (the one after a closing picture) keeps it.
+  if (range.toString().trim() === "") {
+    sel.selectAllChildren(scope);
+    return;
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 /** What to do with a selection change inside the conversation: forget the origin
@@ -544,7 +566,7 @@ export function AgentTranscript({
       if (decision.kind === "clamp") {
         clamping = true;
         try {
-          sel.selectAllChildren(decision.bubble);
+          selectScope(sel, decision.bubble);
         } finally {
           clamping = false;
         }
