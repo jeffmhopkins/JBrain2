@@ -15,11 +15,6 @@ class WatchSettings(context: Context) {
         get() = Mode.of(prefs.getString("mode", null))
         set(value) = prefs.edit().putString("mode", value.name).apply()
 
-    /** The last thing JBrain said, for the tile. */
-    var lastReply: String?
-        get() = prefs.getString("reply", null)
-        set(value) = prefs.edit().putString("reply", value?.take(REPLY_MAX)).apply()
-
     /** How a talk listens. [TAP]: one thing said per tap, the mic off once it is answered. [LISTEN]:
      * listening on after each answer until the quiet, "thanks" or a tap. */
     enum class Mode {
@@ -30,9 +25,5 @@ class WatchSettings(context: Context) {
         companion object {
             fun of(name: String?): Mode = entries.firstOrNull { it.name == name } ?: LISTEN
         }
-    }
-
-    private companion object {
-        const val REPLY_MAX = 200
     }
 }

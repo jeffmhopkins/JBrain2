@@ -12,7 +12,7 @@ import structlog
 from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, external_calls, model_calls
+from jbrain import box_events, box_updates, external_calls, model_calls
 from jbrain.access_log import hide_secret_params
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
@@ -205,6 +205,7 @@ from jbrain.api import (
     search,
     sessions,
     tiles,
+    updates,
     videos,
     watch_talk,
     wiki,
@@ -2322,6 +2323,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings_store=app.state.settings_store,
             )
         )
+        # The box updating itself at five when its Ops → Updates switch is on (box_updates).
+        box_updates_task = asyncio.create_task(
+            box_updates.run_loop(
+                app.state.settings_store,
+                lambda: getattr(app.state, "supervisor_client", None),
+                sha=settings.git_sha,
+                token=settings.supervisor_token,
+            )
+        )
         # jmolt's nightly autonomous run (docs/plans/JMOLT_PLAN.md): a dedicated loop that,
         # in the owner-local small-hours window, launches one jmolt turn onto a single-flight
         # DETACHED lane with a 1-hour watchdog — never awaited inline, so a long run can't
@@ -2913,6 +2923,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
+        box_updates_task.cancel()
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()
@@ -3268,6 +3279,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notes.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")
+    # Before nothing: /ops/updates is its own prefix, no ops route shadows it.
+    app.include_router(updates.router, prefix="/api")
     app.include_router(owntracks.router, prefix="/api")
     app.include_router(pairing.router, prefix="/api")
     app.include_router(plans.router, prefix="/api")

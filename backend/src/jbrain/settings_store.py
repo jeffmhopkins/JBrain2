@@ -40,10 +40,20 @@ _log = logging.getLogger(__name__)
 # Changed only from home.
 OWNER_ENROLL_SUBNET_KEY = "owner_enroll_subnet"
 
-# Settings → Devices's switch that stops the phone and watch apps installing a new build by
-# themselves (docs/plans/ANDROID_APP_PLAN.md, design change 8): for a build that is bad until a fix
-# lands. A tap on Update still installs. Absent = off, the apps update themselves.
+# Ops → Updates (jbrain.box_updates): whether each of the box, the phone app and the watch app
+# updates by itself, plain bools. The box's absent = off; an app's absent = the older single hold
+# below, read only for that default (it was Settings → Devices's one switch for both apps).
+AUTO_UPDATE_SERVER_KEY = "auto_update_server"
+AUTO_UPDATE_PHONE_KEY = "auto_update_phone"
+AUTO_UPDATE_WATCH_KEY = "auto_update_watch"
 APP_UPDATES_HELD_KEY = "app_updates_held"
+# When the owner last pressed Update now (ISO): the apps install whatever they find for a day after.
+APPS_UPDATE_WANTED_KEY = "apps_update_wanted"
+# The owner-local date the box last updated itself, so a restart in its hour never asks twice.
+AUTO_UPDATE_SERVER_LAST_KEY = "auto_update_server_last"
+# The version each app last said it runs ({"version", "at"}), sent with its update check, for
+# Ops → Updates to show beside the box's build. One key an app, so two checks never race one write.
+APP_VERSION_SEEN_KEYS = {"phone": "app_version_seen_phone", "watch": "app_version_seen_watch"}
 
 ImageAnalysisMode = Literal["full", "ocr"]
 IMAGE_ANALYSIS_MODES: tuple[ImageAnalysisMode, ...] = ("full", "ocr")

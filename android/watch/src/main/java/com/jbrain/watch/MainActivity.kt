@@ -4,9 +4,11 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
@@ -34,11 +36,20 @@ class MainActivity : ComponentActivity() {
         data object NeedsMic : Shown
         data object Locked : Shown
         data object Settings : Shown
+        data object History : Shown
     }
 
     private val settings by lazy { WatchSettings(this) }
     private var voiceOn by mutableStateOf(true)
-    private var listenMode by mutableStateOf(WatchSettings.Mode.LISTEN)
+
+    /** The setting, and a pause of it that lasts as long as this screen does. */
+    private var choice by mutableStateOf(ListenChoice(WatchSettings.Mode.LISTEN))
+    private val listenMode get() = choice.now
+
+    /** How many lines the talks held when the screen was made: the answers since are this opening's. */
+    private var seen by mutableStateOf(0)
+    private var volume by mutableStateOf(0)
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
 
     private var shown by mutableStateOf<Shown>(Shown.Unpaired)
 
@@ -55,7 +66,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Talks.load(Talks.file(this))
         voiceOn = settings.voice
-        listenMode = settings.mode
+        choice = ListenChoice(settings.mode)
+        seen = Talks.ui.value.added
         setContent {
             val ui by Talks.ui.collectAsState()
             val update by SelfUpdate.shown.collectAsState()
@@ -66,48 +78,59 @@ class MainActivity : ComponentActivity() {
                     shown = Shown.Talk
                 }
             }
-            when (val s = shown) {
-                Shown.Talk -> TalkScreen(
-                    ui,
-                    update,
-                    listenMode,
-                    onTap = ::tapped,
-                    onAddNetwork = ::addNetwork,
-                    onMode = ::switchMode,
-                    onSettings = { shown = Shown.Settings },
-                ) {
-                    WatchUpdater.install(this)
-                }
-                Shown.Settings -> SettingsScreen(
-                    voiceOn,
-                    listenMode,
-                    onVoice = { voiceOn = it; settings.voice = it },
-                    onMode = ::switchMode,
-                ) { shown = Shown.Talk }
-                Shown.Unpaired -> when (val p = pairing) {
-                    AutoPair.State.Idle, AutoPair.State.Asking -> Message("Pairing…", "Asking your phone for a code. Keep it nearby, on home Wi-Fi.")
-                    AutoPair.State.Joining -> Message("Joining…", "Making this watch's own key with your box.")
-                    AutoPair.State.Waiting -> Message("Almost there", "Your phone is letting this watch in.")
-                    AutoPair.State.Done -> Message("Paired", "")
-                    is AutoPair.State.Failed -> Message("Not paired yet", p.why, "Try again", problem = true) {
-                        AutoPair.forget()
-                        autoPair()
+            BackHandler(enabled = shown == Shown.Settings || shown == Shown.History, onBack = ::backToTalk)
+            WatchTheme {
+                when (val s = shown) {
+                    Shown.Talk -> TalkScreen(
+                        ui,
+                        update,
+                        choice,
+                        seen,
+                        onTap = ::tapped,
+                        onModeButton = ::modeButton,
+                        onAddNetwork = ::addNetwork,
+                        onHistory = { leaveTalk(Shown.History) },
+                        onSettings = { leaveTalk(Shown.Settings) },
+                    ) {
+                        WatchUpdater.install(this)
                     }
+                    Shown.History -> HistoryScreen(ui.lines, onBack = ::backToTalk)
+                    Shown.Settings -> SettingsScreen(
+                        voiceOn,
+                        choice.setting,
+                        volume,
+                        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                        ui.road,
+                        onVoice = { voiceOn = it; settings.voice = it },
+                        onMode = ::switchMode,
+                        onVolume = ::turnVolume,
+                        onBack = ::backToTalk,
+                    )
+                    Shown.Unpaired -> when (val p = pairing) {
+                        AutoPair.State.Idle, AutoPair.State.Asking -> Message("Pairing…", "Connecting to your phone. Keep it nearby, on home Wi-Fi.")
+                        AutoPair.State.Joining -> Message("Joining…", "Making this watch's own key with your box.")
+                        AutoPair.State.Waiting -> Message("Almost there", "Your phone is letting this watch in.")
+                        AutoPair.State.Done -> Message("Paired", "")
+                        is AutoPair.State.Failed -> Message("Not paired yet", p.why, "Try again", problem = true) {
+                            AutoPair.forget()
+                            autoPair()
+                        }
+                    }
+                    Shown.CanJoin -> Message(
+                        "Join your box",
+                        "Your phone passed this watch a pairing code. Tap Join, then check the words shown here against the phone's. Joining works on home Wi-Fi.",
+                        "Join",
+                    ) { join() }
+                    Shown.Joining -> Message("Joining…", "Asking the box for this watch's own key.")
+                    is Shown.Words -> Words(s.words) {
+                        box.pairing.wordsSeen = true
+                        shown = Shown.Talk
+                        startTalk()
+                    }
+                    is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
+                    Shown.NeedsMic -> Message("JBrain needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
+                    Shown.Locked -> Message("Locked", "Unlock the watch to talk to JBrain.", "Talk") { startTalk() }
                 }
-                Shown.CanJoin -> Message(
-                    "Join your box",
-                    "Your phone passed this watch a pairing code. Tap Join, then check the words shown here against the phone's. Joining works on home Wi-Fi.",
-                    "Join",
-                ) { join() }
-                Shown.Joining -> Message("Joining…", "Asking the box for this watch's own key.")
-                is Shown.Words -> Words(s.words) {
-                    box.pairing.wordsSeen = true
-                    shown = Shown.Talk
-                    startTalk()
-                }
-                is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
-                Shown.NeedsMic -> Message("JBrain needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
-                Shown.Locked -> Message("Locked", "Unlock the watch to talk to JBrain.", "Talk") { startTalk() }
             }
             // A talk keeps the screen on: the owner reads the answer as it comes, and the watch's own
             // timeout dimmed it mid-reply.
@@ -127,6 +150,12 @@ class MainActivity : ComponentActivity() {
         }
         // A screen rebuilt (turned, or the process back) is not a new tap on the tile.
         route(talkNow = savedInstanceState == null && marked(intent), Launch.mode(intent.getStringExtra(Launch.MODE)))
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Come back to after a while away, the screen shows the brain, not an old answer.
+        if (Talks.ui.value.phase == TalkUi.Phase.IDLE) seen = Talks.ui.value.added
     }
 
     override fun onResume() {
@@ -174,10 +203,23 @@ class MainActivity : ComponentActivity() {
             Handover.live(filesDir) != null -> Shown.CanJoin
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
             pairing.paired -> Shown.Talk.also {
-                if (talkNow && !TalkService.talking) ask(mic = true) { startTalk(mode) }
+                if (talkNow) opened(mode)
+                if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk)
             }
             else -> Shown.Unpaired.also { autoPair() }
         }
+    }
+
+    /** A tile button's word on how to listen ([ListenChoice.opened]), taken before the talk is asked
+     * for, so a lock or a permission prompt on the way does not lose it. A talk already going is told
+     * of auto listen; "Tap to talk" leaves one alone, since that would close a mic it is hearing with. */
+    private fun opened(by: WatchSettings.Mode?) {
+        val live = TalkService.talking
+        if (live && by != WatchSettings.Mode.LISTEN) return
+        val next = choice.opened(by)
+        if (next.setting != choice.setting) settings.mode = next.setting
+        choice = next
+        if (live) TalkService.switchTo(listenMode)
     }
 
     /** The phone is asked for a code, once the local network the join needs is allowed. */
@@ -188,35 +230,75 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun tapped() = if (TalkService.talking) TalkService.stop(this) else ask(mic = true, then = ::startTalk)
-
-    private fun switchMode(mode: WatchSettings.Mode) {
-        listenMode = mode
-        settings.mode = mode
-        TalkService.switchTo(mode)
-        if (mode == WatchSettings.Mode.LISTEN) listenNow()
+    private fun tapped() {
+        when {
+            TalkService.interrupt() -> Unit
+            TalkService.talking -> TalkService.stop(this)
+            else -> ask(mic = true, then = ::startTalk)
+        }
     }
 
-    private fun startTalk() = startTalk(null)
+    /** The Settings switch. The open talk is told only on the talk screen: behind Settings it is
+     * left to end with its answer, and [backToTalk] takes it from there. */
+    private fun switchMode(mode: WatchSettings.Mode) = choose(choice.set(mode))
+
+    private fun modeButton() = choose(choice.button())
+
+    private fun choose(next: ListenChoice) {
+        val was = choice
+        choice = next
+        if (next.setting != was.setting) settings.mode = next.setting
+        if (shown != Shown.Talk) return
+        when {
+            next.auto -> {
+                TalkService.switchTo(WatchSettings.Mode.LISTEN)
+                listenNow()
+            }
+            // A pause: an open mic with nothing asked is closed, a thing being said or an answer on
+            // its way is let finish ([Talk.switchTo]).
+            else -> TalkService.switchTo(WatchSettings.Mode.TAP)
+        }
+    }
+
+    /** To History or Settings, where a mic left open would listen unseen: closed if it is open now,
+     * and not to open again after an answer on its way ([Talk.switchTo] does both). */
+    private fun leaveTalk(to: Shown) {
+        TalkService.switchTo(WatchSettings.Mode.TAP)
+        if (to == Shown.Settings) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        shown = to
+    }
+
+    private fun backToTalk() {
+        shown = Shown.Talk
+        // A talk still answering was told to end with its answer ([leaveTalk]): told again what it is.
+        TalkService.switchTo(listenMode)
+        if (choice.auto) listenNow()
+    }
+
+    private fun turnVolume(up: Boolean) {
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
 
     /** Without asking: a screen opening must not put a permission prompt up by itself. */
     private fun listenNow(again: Boolean = false) {
         if (shown == Shown.Talk && box.pairing.paired && !TalkService.talking && !keyguard.isDeviceLocked &&
             has(Manifest.permission.RECORD_AUDIO)
         ) {
-            TalkService.start(this, again = again)
+            TalkService.start(this, listenMode, again)
         }
     }
 
     private fun onScreenNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 
-    /** [mode] from a tile button for this talk alone; null follows the setting. */
-    private fun startTalk(mode: WatchSettings.Mode?) {
+    private fun startTalk() {
         when {
             keyguard.isDeviceLocked -> shown = Shown.Locked
             else -> {
                 shown = Shown.Talk
-                TalkService.start(this, mode)
+                // Paused, the setting still says auto: the talk is told what it is to be.
+                TalkService.start(this, listenMode)
             }
         }
     }

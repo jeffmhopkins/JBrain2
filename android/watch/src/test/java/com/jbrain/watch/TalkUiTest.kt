@@ -42,4 +42,14 @@ class TalkUiTest {
         assertEquals(TalkUi.MAX_LINES, Talks.ui.value.lines.size)
         assertEquals(before + 1, Talks.ui.value.added)
     }
+
+    @Test
+    fun `a talk begun again, carried on or not, no longer shows the last one's miss`() {
+        Talks.set { TalkUi(miss = TalkUi.Miss.NO_ANSWER) }
+        Talks.begin("Thu 10:05 AM")
+        assertEquals(null, Talks.ui.value.miss)
+        Talks.set { it.copy(miss = TalkUi.Miss.NOT_CAUGHT) }
+        Talks.begin("Thu 10:06 AM", divider = false)
+        assertEquals(null, Talks.ui.value.miss)
+    }
 }

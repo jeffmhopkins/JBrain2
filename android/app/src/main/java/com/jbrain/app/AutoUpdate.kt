@@ -132,7 +132,8 @@ object AutoUpdate {
         thread(name = "auto-update") {
             val trail = Trail.of(app)
             try {
-                val (status, body) = app.box.call("GET", OFFERED)
+                // `have` tells the box what this phone runs, for Ops → Updates.
+                val (status, body) = app.box.call("GET", "$OFFERED?have=${BuildConfig.VERSION_CODE}")
                 val offered = offered(status, body)
                 val next = next(
                     offered,

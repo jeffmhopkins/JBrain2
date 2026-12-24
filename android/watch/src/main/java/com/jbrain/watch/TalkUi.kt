@@ -13,6 +13,8 @@ data class TalkUi(
     val doing: String? = null,
     val lines: List<Line> = emptyList(),
     val level: Float = 0f,
+    /** How the last thing said came to nothing, for the screen to say so until the owner speaks again. */
+    val miss: Miss? = null,
     /** Wi-Fi never came: the watch's own Add network screen is offered. */
     val addNetwork: Boolean = false,
     /** The box would not have this watch: its words are to be checked in Settings → Devices. */
@@ -21,6 +23,10 @@ data class TalkUi(
     val added: Int = 0,
 ) {
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING, OFFLINE }
+
+    /** [NOT_CAUGHT]: the box heard no words in it. [NO_ANSWER]: the box was not reached, refused, or
+     * the line dropped before the answer was whole. */
+    enum class Miss { NOT_CAUGHT, NO_ANSWER }
 
     /** [DIVIDER] parts one talk from the one before it, its text the time the new one began. */
     enum class Kind { YOU, JERV, REMINDER, HANDOFF, NOTE, DIVIDER }

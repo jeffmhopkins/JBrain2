@@ -49,7 +49,7 @@ across a room are F2's field checks.
    case. Between 0.25 and the floor it is a maybe.
 3. **The line.** One text part is added after that message's own parts: *"the faces in your
    newest look: Jeff's face, one you know; a face that may be Quorra's (their photo is the next
-   picture) (told apart by the face alone, so not certain)"*. A maybe's newest photo follows it as a
+   picture) (the box's guess from the face alone, often wrong: a hunch, not a fact; if it matters, ask)"*. A maybe's newest photo follows it as a
    picture, which is the robot "requesting the profile picture to compare": the box hands it
    over exactly when the face alone can't settle it, and the vision model, now told whom to
    compare, judges the two side by side. Nothing ahead of that message changes, so the cached
@@ -69,17 +69,19 @@ maybe, and every person's score), so matching can be checked with no terminal.
 
 ## 2b. Testing it live (F1b)
 
-*Test recognition* on the Voices tab has a camera (mock
-`docs/mocks/voice-id/d-test-face-and-voice.html`, the owner's pick **B**, *who's here*). Turned
-on, it shows the live preview, and a frame (640 px, `frontend/src/faceCam.ts`) goes to the
-owner route `POST /api/growbot/faces/identify` every half second on its own (the owner: *"half
-second is perfect"*), one in flight, so a slower box only spaces them out. Each face is boxed on
-the preview (green named, amber dashed a maybe, grey a stranger; the front camera mirrored, and
-its boxes with it). Under it, *who's here* lists every person marked *seen*, *heard*, *seen +
-heard*, *maybe seen* or *not here*, with their face and voice scores; a face holds for 1.5 s
-after its last frame and a voice for 4 s, and a face or voice it doesn't know gets a row of its
-own. With the camera off the sheet is the voice-only test as before. The camera goes off by
-itself after five minutes, as the mic does; nothing is kept.
+*Test recognition* on the Voices tab tests face and voice together (mock
+`docs/mocks/voice-id/d-test-face-and-voice.html`, the owner's pick **B**, *who's here*, made one
+screen with one *Start testing* button at the owner's ask). It opens the camera and the mic at
+once. A frame (640 px, `frontend/src/faceCam.ts`, read from the on-page preview, since a phone may
+never paint frames into a video that isn't on the page) goes to the owner route
+`POST /api/growbot/faces/identify` every half second on its own (the owner: *"half second is
+perfect"*), one in flight, so a slower box only spaces them out. Each face is boxed on a small
+preview (green named, amber dashed a maybe, grey a stranger; the front camera mirrored, and its
+boxes with it). Under it, *who's here* gives every person one line, marked *seen*, *heard*,
+*seen + heard*, *maybe seen* or *not here* with their face and voice scores; a face holds for
+1.5 s after its last frame and a voice for 4 s, and a face or voice it doesn't know gets a line
+of its own. A camera that gives no picture says so within five seconds; both go off by
+themselves after five minutes; nothing is kept.
 
 ## 3. Waves
 

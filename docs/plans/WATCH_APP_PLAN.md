@@ -68,6 +68,23 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
   cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
   in speech down to 5 dB, and the watch reports each talk's levels and playback to the box log.
+  **The screens redone (owner, 2026-12-24: "rebuild the whole user interface", around "a large brain
+  logo for touch to talk"; mock E in `../mocks/watch-app/`, approved the same day).** The brain is most
+  of the talk screen and is the button, with the state in words under it. Each state differs in shape
+  as well as colour: an outline at rest, a solid disc in a ring that grows with the voice while the mic
+  is open, amber sparks thinking, green and small while the answer fills the screen, grey under a pause
+  badge, a broken rose ring offline, a whole rose one when the box never answered. One button along the
+  bottom edge is named by what it does: **Auto listen**, **Pause** (auto listen held off for tap to
+  talk for as long as the screen lives; the setting is left alone) and **Resume**. The tile's buttons
+  go through the same choice (`ListenChoice.kt`), so the screen always says what the open talk is.
+  The answer is on the screen whole the moment it comes, read from its top, the crown turning
+  it; under auto listen it stays up
+  beside the open mic until the next thing is said. A scroll down has **History** (every talk kept) and **Settings** (spoken replies, auto listen,
+  volume), each left by a swipe from the left edge, and neither leaves a mic open behind it. The watch
+  buzzes as the mic opens and closes. The pairing screens carry their one button on the bottom edge.
+  The tile is the logo over two buttons, a mic for **Tap to talk** and a loop for **Auto listen**, and
+  no longer shows the last reply. Sizes are in dp for a 192 to 228 dp face (`Face.kt` holds the rules,
+  `ScreensTest` lays every screen out on Android 17). Not built: an ambient (dimmed) face.
   **One app, pairing by itself (owner, 2026-12-24).** The watch app now has the phone app's id
   (`com.jbrain.app`, its code still `com.jbrain.watch`), so the two talk over the watch's Bluetooth
   link (the Wear Data Layer, `play-services-wearable`). A watch with no pairing asks the phone
@@ -87,6 +104,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   With spoken replies on, a media volume of zero is lifted half way (the box's log showed every
   reply played to the end at volume 0). The launcher icon is the phone's adaptive icon, which fills
   the Wear launcher's circle; a plain drawable is shrunk inside a white ring.
+  For the redesigned screen, the talk now says how a thing said came to nothing (`TalkUi.miss`:
+  **not caught** when the box heard no words, **no answer** when it was not reached, refused, or the
+  line dropped), cleared when the owner speaks again; and a tap while JBrain thinks or speaks cuts
+  that reply and listens at once (in tap to talk too), the answer still whole in the Watch chat.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
@@ -158,7 +179,7 @@ The watch can’t install a file you hand it the way a phone can, so the phone a
 2. In the phone app, Settings → Devices → Add a watch. On the watch tap Pair new device and type the six-digit code it shows into the phone. The phone app finds the ports itself.
 3. The phone app installs the watch app it got from the box and lets it install its own updates from then on. Pairing is once; after a restart or a Wi-Fi change wireless debugging needs reconnecting, which only matters for the fallback below.
 4. The watch has no camera, so the phone app pairs it. The box gives the phone app the pairing QR’s contents (returned beside the picture that Settings → Devices gets today), and the phone app passes them to the watch over the same wireless-debugging link, as a file only the watch app can read, never on a command line. The watch, with the box’s owner certificate built in like the phone app, makes its key and enrolls itself bound to home Wi-Fi, and you compare the six words on the watch with Settings → Devices, as for a phone.
-5. After that, each Ops → Update makes a new watch build too. The watch fetches it from the box itself and, on its charger, installs it with nobody tapping (`UpdateJob.kt`, every six hours, never mid-talk; owner 2026-12-24: no updating the apps by hand). Opened, it still offers the tap. Settings → Devices's Apps update by themselves switch holds it, as it does the phone app (`docs/plans/ANDROID_APP_PLAN.md` design change 8).
+5. After that, each Ops → Update makes a new watch build too. The watch fetches it from the box itself and, on its charger, installs it with nobody tapping (`UpdateJob.kt`, every six hours, never mid-talk; owner 2026-12-24: no updating the apps by hand). Opened, it still offers the tap. Its Auto switch in Ops → Updates holds it, and Update now lets it go, as for the phone app (`docs/plans/ANDROID_APP_PLAN.md` design change 8).
 
 If Wear OS refuses the watch’s own installs, step 5 falls back to turning Wireless debugging on for each update; the phone app reconnects and installs it. No Android doc promises the self-install works on Wear OS, so it is the first thing to test on your watch.
 
