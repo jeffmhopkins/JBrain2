@@ -75,7 +75,12 @@ export function ticks(v: View): { t: number; label: string }[] {
     const t = d.getTime();
     if (t >= v.from) out.push({ t, label: tickLabel(d, step) });
     if (step >= DAY) d.setDate(d.getDate() + step / DAY);
-    else d.setTime(t + step);
+    else {
+      // On the wall clock, so a 23-hour day still marks Noon; a fall-back hour that would
+      // repeat a time steps on in absolute time instead.
+      d.setMinutes(d.getMinutes() + step / MINUTE);
+      if (d.getTime() <= t) d.setTime(t + step);
+    }
   }
   return out;
 }
@@ -102,7 +107,7 @@ type Gesture =
   | { kind: "none" }
   | { kind: "scrub" }
   | { kind: "press"; x: number; view: View; moved: boolean }
-  | { kind: "pinch"; d0: number; view: View; anchor: number; mid0: number };
+  | { kind: "pinch"; ids: [number, number]; d0: number; view: View; anchor: number; mid0: number };
 
 export function TimeBar({
   start,
@@ -160,36 +165,44 @@ export function TimeBar({
 
   // The wheel (a mouse, or a trackpad's pinch, which arrives as a ctrl-wheel) zooms and its
   // sideways part scrolls. Non-passive, so the page doesn't scroll or zoom with it.
-  const latest = useRef({ view, start, end });
-  latest.current = { view, start, end };
+  const latest = useRef({ start, end });
+  latest.current = { start, end };
   useEffect(() => {
     const el = track.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      const { view: v, start: lo, end: hi } = latest.current;
+      const { start: lo, end: hi } = latest.current;
       e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const w = r.width || 1;
+      // Updaters, so a burst of wheel events in one frame adds up instead of each one
+      // starting from the same stale view.
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        const w = el.getBoundingClientRect().width || 1;
-        setView(panView(v, lo, hi, (e.deltaX / w) * (v.to - v.from)));
+        setView((v) => panView(v, lo, hi, (e.deltaX / w) * (v.to - v.from)));
         return;
       }
-      const r = el.getBoundingClientRect();
-      const anchor = v.from + ((e.clientX - r.left) / (r.width || 1)) * (v.to - v.from);
-      setView(zoomView(v, lo, hi, anchor, Math.exp(-e.deltaY / 200)));
+      const frac = (e.clientX - r.left) / w;
+      setView((v) =>
+        zoomView(v, lo, hi, v.from + frac * (v.to - v.from), Math.exp(-e.deltaY / 200)),
+      );
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   function down(e: ReactPointerEvent<HTMLDivElement>): void {
+    // Only the main mouse button: a right-click's menu can swallow its pointerup.
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     track.current?.setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, e.clientX);
     const xs = [...pointers.current.values()];
-    if (xs.length === 2) {
+    if (xs.length === 2 && gesture.current.kind !== "pinch") {
       const [a = 0, b = 0] = xs;
+      const [ia = 0, ib = 0] = [...pointers.current.keys()];
       const mid = (a + b) / 2;
       gesture.current = {
         kind: "pinch",
+        ids: [ia, ib],
         d0: Math.max(1, Math.abs(a - b)),
         view,
         anchor: timeAt(mid),
@@ -205,9 +218,15 @@ export function TimeBar({
 
   function move(e: ReactPointerEvent<HTMLDivElement>): void {
     if (!pointers.current.has(e.pointerId)) return;
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      up(e, true);
+      return;
+    }
     pointers.current.set(e.pointerId, e.clientX);
     const g = gesture.current;
-    if (g.kind === "scrub") pick(timeAt(e.clientX));
+    // Held to the visible bar: past its edge the time would leave the view, the view would
+    // follow it, and the next move would push it further, running away from the finger.
+    if (g.kind === "scrub") pick(Math.max(view.from, Math.min(timeAt(e.clientX), view.to)));
     else if (g.kind === "press") {
       const dx = e.clientX - g.x;
       if (!g.moved && Math.abs(dx) < TAP_SLOP_PX) return;
@@ -215,7 +234,8 @@ export function TimeBar({
       // The bar follows the finger: dragging right shows earlier times.
       setView(panView(g.view, start, end, (-dx / width()) * (g.view.to - g.view.from)));
     } else if (g.kind === "pinch") {
-      const [a = 0, b = 0] = [...pointers.current.values()];
+      const a = pointers.current.get(g.ids[0]) ?? 0;
+      const b = pointers.current.get(g.ids[1]) ?? 0;
       const mid = (a + b) / 2;
       const zoomed = zoomView(g.view, start, end, g.anchor, Math.abs(a - b) / g.d0);
       const zspan = zoomed.to - zoomed.from;
@@ -228,7 +248,9 @@ export function TimeBar({
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (!cancelled && g.kind === "press" && !g.moved) pick(timeAt(e.clientX, g.view));
-    // Lifting one finger of a pinch ends the gesture; the other doesn't start a scroll.
+    // A third finger lifting leaves the pinch going; one of the pinch's own ends it, and
+    // the finger left behind doesn't start a scroll.
+    if (g.kind === "pinch" && !g.ids.includes(e.pointerId)) return;
     gesture.current = { kind: "none" };
   }
 
@@ -278,22 +300,21 @@ export function TimeBar({
             );
           })}
         </div>
-        {handleAt >= 0 && handleAt <= 100 && (
-          <div
-            className="lr-tb-handle"
-            role="slider"
-            tabIndex={0}
-            aria-label={label}
-            aria-valuemin={start}
-            aria-valuemax={Math.min(limit, end)}
-            aria-valuenow={value}
-            aria-valuetext={valueText}
-            style={{ left: `${handleAt}%` }}
-            onKeyDown={key}
-          >
-            <i />
-          </div>
-        )}
+        <div
+          className={`lr-tb-handle${handleAt < 0 || handleAt > 100 ? " lr-tb-away" : ""}`}
+          role="slider"
+          tabIndex={0}
+          aria-label={label}
+          aria-valuemin={start}
+          aria-valuemax={Math.min(limit, end)}
+          aria-valuenow={value}
+          aria-valuetext={valueText}
+          // Scrolled off the bar it waits at the edge, dimmed, so it stays reachable.
+          style={{ left: `${Math.max(0, Math.min(100, handleAt))}%` }}
+          onKeyDown={key}
+        >
+          <i />
+        </div>
       </div>
       <div className="lr-tb-axis" aria-hidden="true">
         {ticks(view).map((k) => {

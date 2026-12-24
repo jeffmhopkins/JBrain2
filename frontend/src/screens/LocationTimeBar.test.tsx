@@ -122,6 +122,33 @@ describe("TimeBar", () => {
     expect(screen.queryByRole("button", { name: "Zoom out" })).toBeNull();
   });
 
+  it("holds a dragged handle to the bar's edge instead of running off", () => {
+    render(<Harness />);
+    const bar = layOut();
+    fireEvent.wheel(bar, { deltaY: -400, clientX: 500 });
+    const handle = screen.getByRole("slider");
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 500 });
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 1400 });
+    const first = value();
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 1450 });
+    // At the edge of the view, and the next move past it doesn't push it further.
+    expect(value()).toBe(first);
+    expect(first).toBeLessThan(T0 + 20 * HOUR);
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 1450 });
+  });
+
+  it("keeps a pinch going when a third finger lifts", () => {
+    render(<Harness />);
+    const bar = layOut();
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 450 });
+    fireEvent.pointerDown(bar, { pointerId: 2, clientX: 550 });
+    fireEvent.pointerDown(bar, { pointerId: 3, clientX: 900 });
+    fireEvent.pointerUp(bar, { pointerId: 3, clientX: 900 });
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 300 });
+    fireEvent.pointerMove(bar, { pointerId: 2, clientX: 700 });
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+  });
+
   it("zooms with the wheel and steps with the keys", () => {
     render(<Harness />);
     const bar = layOut();

@@ -263,8 +263,8 @@ class SqlDeviceRepo:
         return True
 
     async def delete(self, ctx: SessionContext, device_id: str) -> bool:
-        """Owner-only hard delete: drops the device subject and everything that
-        cascades on it — its fixes, geofence state, and pairing codes. The key
+        """Owner-only hard delete: drops the device subject, its fixes, and everything
+        that cascades on it — geofence state and pairing codes. The key
         principals (no ON DELETE CASCADE) are removed first, and any graph
         entity bound to the subject is unlinked so the FK clears. False when the id
         isn't a device."""
@@ -273,6 +273,14 @@ class SqlDeviceRepo:
                 return False
             await session.execute(
                 text("UPDATE app.entities SET subject_id = NULL WHERE subject_id = :sid"),
+                {"sid": device_id},
+            )
+            # The fixes would cascade with the subject, but each one also names the key
+            # that sent it (`location_fixes.principal_id`, no cascade), so the keys can't
+            # go first while they stand: the owner's Delete failed on every tracker that
+            # had ever sent a fix (2026-12-24).
+            await session.execute(
+                text("DELETE FROM app.location_fixes WHERE subject_id = :sid"),
                 {"sid": device_id},
             )
             await session.execute(

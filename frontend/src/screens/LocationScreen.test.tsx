@@ -711,7 +711,9 @@ describe("LocationScreen, older trackers", () => {
     await waitFor(() => expect(d.revokeDevice).toHaveBeenCalledWith("old"));
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Tap again" }));
+    // The confirm says what goes with it.
+    expect(screen.getByText(/also deletes its 8,386 fixes, for good/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to delete" }));
     await waitFor(() => expect(d.deleteDevice).toHaveBeenCalledWith("old"));
 
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -719,6 +721,25 @@ describe("LocationScreen, older trackers", () => {
     fireEvent.change(input, { target: { value: "Spare phone" } });
     fireEvent.blur(input);
     await waitFor(() => expect(d.renameDevice).toHaveBeenCalledWith("old", "Spare phone"));
+  });
+});
+
+describe("LocationScreen, a tracker that won't delete", () => {
+  it("says so instead of doing nothing", async () => {
+    const d = deps({
+      listDevices: vi.fn(async () => [
+        device(),
+        device({ id: "old", label: "Old tracker", source: "owntracks", app: null, revoked: true }),
+      ]),
+      deleteDevice: vi.fn(async () => Promise.reject(new Error("409"))),
+    });
+    render(<LocationScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Location sharing: Sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Older trackers/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to delete" }));
+    expect(await screen.findByText("couldn't delete it. Try again.")).toBeInTheDocument();
+    expect(screen.getByText("Old tracker")).toBeInTheDocument();
   });
 });
 
@@ -814,6 +835,69 @@ describe("LocationScreen, map options and places", () => {
     tapBar(T0 + 480 * MIN, from, NOW);
     expect(lastDot()).toMatchObject({ lat: expect.closeTo(40.01, 2) });
     expect(screen.getByText(/· Driving$/)).toBeInTheDocument();
+  });
+
+  it("saves a held stop as a new place, with the pin on the stop", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(<LocationScreen deps={d} />);
+    const stop = await screen.findByRole("button", { name: /12 Market St/ });
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(stop, { pointerId: 1, clientX: 10, clientY: 10 });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.pointerUp(stop, { pointerId: 1, clientX: 10, clientY: 10 });
+      // The click after a long press doesn't also pick the stop.
+      fireEvent.click(stop);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByText("Add place")).toBeInTheDocument();
+    expect(pinMap.start).toEqual({ lat: expect.closeTo(41, 4), lon: expect.closeTo(-75, 4) });
+    expect(stop).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("a held stop at a saved place opens that place, keeping its own size", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /Office/ }));
+    expect(screen.getByText("Edit Office")).toBeInTheDocument();
+    // Office is 100 m, none of the four sizes: it shows as is, so a rename can't resize it.
+    expect(screen.getByRole("button", { name: /As is/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByLabelText("Place name"), { target: { value: "Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save place" }));
+    await waitFor(() =>
+      expect(d.filePlaceNote).toHaveBeenCalledWith({
+        name: "Work",
+        lat: 40.02,
+        lon: -74,
+        radiusM: 100,
+      }),
+    );
+  });
+
+  it("an area place keeps its spot and says saving makes it a circle", async () => {
+    const area: PlaceGeofence = {
+      place_entity_id: "p",
+      name: "Park",
+      enabled: true,
+      center: null,
+      radius_m: null,
+      polygon: [
+        { lat: 40.1, lon: -74.1 },
+        { lat: 40.1, lon: -74.2 },
+        { lat: 40.2, lon: -74.2 },
+        { lat: 40.2, lon: -74.1 },
+      ],
+    };
+    render(<LocationScreen deps={deps({ listPlaces: vi.fn(async () => [area]) })} />);
+    await screen.findByRole("slider", { name: "Time of day" });
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Park/ }));
+    expect(pinMap.start).toEqual({ lat: expect.closeTo(40.15, 6), lon: expect.closeTo(-74.15, 6) });
+    expect(screen.getByText(/turns it into a circle/)).toBeInTheDocument();
   });
 
   it("switches the map between the trail and the heat map", async () => {

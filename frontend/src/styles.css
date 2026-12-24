@@ -22475,6 +22475,9 @@ button.auto-sect[aria-expanded="true"] > svg {
   cursor: ew-resize;
   outline: none;
 }
+.lr-tb-handle.lr-tb-away i {
+  opacity: 0.35;
+}
 .lr-tb-handle i {
   width: 8px;
   height: 32px;

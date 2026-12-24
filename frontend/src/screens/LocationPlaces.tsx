@@ -86,10 +86,24 @@ const SIZES: { key: string; label: string; m: number }[] = [
   { key: "xl", label: "Huge", m: 800 },
 ];
 
-function nearestSize(m: number): string {
-  let best = SIZES[1] ?? { key: "m", m: 150 };
-  for (const s of SIZES) if (Math.abs(s.m - m) < Math.abs(best.m - m)) best = s;
-  return best.key;
+/** The sizes to offer: the four, plus the place's own radius when it is none of them, so
+ * renaming a place never quietly resizes it. */
+function sizesFor(radiusM: number | null): { key: string; label: string; m: number }[] {
+  if (radiusM === null || SIZES.some((s) => s.m === Math.round(radiusM))) return SIZES;
+  return [...SIZES, { key: "now", label: "As is", m: Math.round(radiusM) }];
+}
+
+function sizeKey(radiusM: number | null): string {
+  if (radiusM === null) return "m";
+  return SIZES.find((s) => s.m === Math.round(radiusM))?.key ?? "now";
+}
+
+/** Where to put the pin for a place drawn as an area: the middle of its corners. */
+function middleOf(points: LatLon[]): LatLon | null {
+  if (points.length === 0) return null;
+  const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
+  const lon = points.reduce((a, p) => a + p.lon, 0) / points.length;
+  return { lat, lon };
 }
 
 /** Six decimals is about 10 cm: plenty, and the note stays readable. */
@@ -103,7 +117,7 @@ export function PlaceEditor({
   onFile,
 }: {
   place: PlaceGeofence | null;
-  /** Where a new place's pin starts: the phone's latest fix on screen. */
+  /** Where a new place's pin starts: a long-pressed stop, else the newest fix on screen. */
   start: LatLon | null;
   /** Where the owner is right now, or null when it can't be told. */
   locate: () => Promise<LatLon | null>;
@@ -111,14 +125,19 @@ export function PlaceEditor({
   onFile: (p: PlaceNoteInput) => Promise<void>;
 }) {
   const [name, setName] = useState(place?.name ?? "");
-  const [at, setAt] = useState<LatLon | null>(place?.center ?? start);
-  const [size, setSize] = useState(nearestSize(place?.radius_m ?? 150));
+  // An existing place keeps its own spot; only a new one starts at `start`.
+  const area = place !== null && !place.center && (place.polygon?.length ?? 0) > 0;
+  const [at, setAt] = useState<LatLon | null>(
+    place ? (place.center ?? middleOf(place.polygon ?? [])) : start,
+  );
+  const sizes = sizesFor(place?.radius_m ?? null);
+  const [size, setSize] = useState(sizeKey(place?.radius_m ?? null));
   const [locating, setLocating] = useState(false);
   const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [filed, setFiled] = useState(false);
   const [failed, setFailed] = useState(false);
-  const radiusM = SIZES.find((s) => s.key === size)?.m ?? 150;
+  const radiusM = sizes.find((s) => s.key === size)?.m ?? 150;
 
   const box = useRef<HTMLDivElement>(null);
   const pinMap = useRef<PinMapHandle | null>(null);
@@ -206,10 +225,15 @@ export function PlaceEditor({
         <p className="loc-sheet-error">couldn't tell where you are. Drag the pin instead.</p>
       )}
       {!at && <p className="loc-sheet-note">Tap the map to drop the pin.</p>}
+      {area && (
+        <p className="loc-sheet-note">
+          This place is drawn as an area. Saving it here turns it into a circle around the pin.
+        </p>
+      )}
       <span className="lr-lab">Size</span>
       <PickOne
         label="Size"
-        options={SIZES.map((s) => ({ key: s.key, label: s.label, sub: `${s.m} m` }))}
+        options={sizes.map((s) => ({ key: s.key, label: s.label, sub: `${s.m} m` }))}
         value={size}
         onPick={setSize}
       />

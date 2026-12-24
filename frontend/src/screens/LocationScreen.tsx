@@ -53,6 +53,7 @@ import {
   dayWindow,
   fromApi,
   isDrive,
+  placeAt,
   positionAt,
   stayName,
   summarize,
@@ -87,7 +88,16 @@ declare global {
   }
 }
 
+/** The browser's own timeout doesn't count a permission prompt left open, so this one
+ * does: past it, the phone's fix answers instead. */
+const LOCATE_MS = 12_000;
+
 function browserLocation(): Promise<LatLon | null> {
+  const giveUp = new Promise<null>((resolve) => setTimeout(() => resolve(null), LOCATE_MS));
+  return Promise.race([giveUp, askBrowser()]);
+}
+
+function askBrowser(): Promise<LatLon | null> {
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       resolve(null);
@@ -195,7 +205,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [sel, setSel] = useState<number | null>(null);
   const [names, setNames] = useState<Map<string, string>>(() => new Map());
   const [sheet, setSheet] = useState<"share" | "layers" | "places" | "trackers" | null>(null);
-  const [editing, setEditing] = useState<PlaceGeofence | "new" | null>(null);
+  const [editing, setEditing] = useState<PlaceGeofence | "new" | { stop: LatLon } | null>(null);
   const [tileScheme, setTileScheme] = useState<TileScheme>(() => readTileScheme());
   const [showPlaces, setShowPlaces] = useState(true);
   // Trail or heat, picked in the Map sheet (owner 2026-12-24). Each span opens on its own
@@ -467,6 +477,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
               setSel(null);
             }}
             onPick={pickVisit}
+            onSaveStay={(stay) => {
+              // A stop already inside a saved place opens that place; any other starts a
+              // new one with the pin on the stop.
+              const known = places.find((p) => p.name === placeAt(stay.lat, stay.lon, places));
+              setEditing(known ?? { stop: { lat: stay.lat, lon: stay.lon } });
+            }}
           />
         ) : (
           <SpanView
@@ -573,8 +589,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       )}
       {editing && (
         <PlaceEditor
-          place={editing === "new" ? null : editing}
-          start={lastFixAt(fixes)}
+          place={editing === "new" || "stop" in editing ? null : editing}
+          start={editing !== "new" && "stop" in editing ? editing.stop : lastFixAt(fixes)}
           locate={() => locateMe(d, phoneId)}
           onClose={() => setEditing(null)}
           onFile={d.filePlaceNote}
@@ -626,6 +642,7 @@ function DayView({
   onDay,
   onScrub,
   onPick,
+  onSaveStay,
 }: {
   day: Date;
   now: number;
@@ -637,6 +654,7 @@ function DayView({
   onDay: (d: Date) => void;
   onScrub: (t: number) => void;
   onPick: (i: number) => void;
+  onSaveStay: (stay: Stay) => void;
 }) {
   const today = new Date(now);
   const strip = Array.from({ length: 7 }, (_, i) => {
@@ -715,6 +733,7 @@ function DayView({
                 dayStart={dayStart}
                 on={sel === i}
                 onPick={() => onPick(i)}
+                onSave={onSaveStay}
               />
             ))}
           </div>
@@ -732,6 +751,7 @@ function VisitRow({
   dayStart,
   on,
   onPick,
+  onSave,
 }: {
   v: Visit;
   first: boolean;
@@ -740,7 +760,12 @@ function VisitRow({
   dayStart: number;
   on: boolean;
   onPick: () => void;
+  /** A long press on a stop: save it as a place. */
+  onSave: (stay: Stay) => void;
 }) {
+  const press = useLongPress(() => {
+    if (v.kind === "stay") onSave(v);
+  });
   if (v.kind === "trip") {
     return (
       <button
@@ -768,7 +793,11 @@ function VisitRow({
       type="button"
       className={`lr-visit${on ? " on" : ""}${ongoing ? " now" : ""}`}
       aria-pressed={on}
-      onClick={onPick}
+      title="Press and hold to save it as a place"
+      {...press.handlers}
+      onClick={() => {
+        if (!press.consumed()) onPick();
+      }}
     >
       <span className="lr-rail" aria-hidden="true">
         <i style={first ? { visibility: "hidden" } : undefined} />
@@ -784,6 +813,60 @@ function VisitRow({
       <span className="lr-vdur">{duration(v.end - v.start)}</span>
     </button>
   );
+}
+
+/** How long a press is held before it counts as a long press. */
+const LONG_PRESS_MS = 500;
+
+/** A press held still for LONG_PRESS_MS (or a right-click / the system's long-press menu)
+ * runs `onLong`, and the click that follows it is swallowed. */
+function useLongPress(onLong: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const fired = useRef(false);
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    start.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const fire = () => {
+    cancel();
+    fired.current = true;
+    onLong();
+  };
+  return {
+    consumed: () => {
+      const was = fired.current;
+      fired.current = false;
+      return was;
+    },
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        fired.current = false;
+        start.current = { x: e.clientX, y: e.clientY };
+        timer.current = setTimeout(fire, LONG_PRESS_MS);
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const s = start.current;
+        // A finger that moves is scrolling the list, not holding a stop.
+        if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) cancel();
+      },
+      onPointerUp: cancel,
+      onPointerCancel: cancel,
+      onPointerLeave: cancel,
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault();
+        if (!fired.current) fire();
+      },
+    },
+  };
 }
 
 // --- Week / Month ---------------------------------------------------------
@@ -1197,9 +1280,18 @@ function TrackerRow({
     if (renaming) input.current?.focus();
   }, [renaming]);
 
-  async function act(fn: () => Promise<void>): Promise<void> {
+  const [failed, setFailed] = useState<string | null>(null);
+
+  // A failure says so (owner 2026-12-24: Delete armed, then did nothing, silently).
+  async function act(fn: () => Promise<void>, what: string): Promise<void> {
     setArming(null);
-    await fn().catch(() => undefined);
+    setFailed(null);
+    try {
+      await fn();
+    } catch {
+      setFailed(`couldn't ${what}. Try again.`);
+      return;
+    }
     onChanged();
   }
 
@@ -1219,7 +1311,7 @@ function TrackerRow({
             setRenaming(false);
             const label = draft.trim();
             if (label && label !== device.label)
-              void act(() => deps.renameDevice(device.id, label));
+              void act(() => deps.renameDevice(device.id, label), "rename it");
           }}
         />
       ) : (
@@ -1246,7 +1338,7 @@ function TrackerRow({
             className="lr-btn"
             onClick={() =>
               arming === "revoke"
-                ? void act(() => deps.revokeDevice(device.id))
+                ? void act(() => deps.revokeDevice(device.id), "revoke it")
                 : setArming("revoke")
             }
           >
@@ -1257,12 +1349,22 @@ function TrackerRow({
           type="button"
           className="lr-btn lr-danger"
           onClick={() =>
-            arming === "delete" ? void act(() => deps.deleteDevice(device.id)) : setArming("delete")
+            arming === "delete"
+              ? void act(() => deps.deleteDevice(device.id), "delete it")
+              : setArming("delete")
           }
         >
-          {arming === "delete" ? "Tap again" : "Delete"}
+          {arming === "delete" ? "Tap again to delete" : "Delete"}
         </button>
       </div>
+      {arming === "delete" && (
+        <p className="loc-sheet-note">
+          {device.fix_count > 0
+            ? `This also deletes its ${device.fix_count.toLocaleString()} ${device.fix_count === 1 ? "fix" : "fixes"}, for good.`
+            : "This can't be undone."}
+        </p>
+      )}
+      {failed && <p className="loc-sheet-error">{failed}</p>}
     </div>
   );
 }
