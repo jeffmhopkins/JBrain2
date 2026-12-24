@@ -112,6 +112,10 @@
   /* Easing lives here, not in upstream's P: P carries only eye and smile, and its numbers feed
      other code, so the shapes this file adds are eased beside it rather than written into it. */
   var cur = null, lastEmo = "", talk = 0, startle = 0, blush = 0, lastTouch = 0;
+  /* How far into sleep the face is, 0-1: eased, so falling asleep dims over a second or two and
+     waking brightens a little faster (owner, 2026-12-24: dreaming, the face should dim out and
+     make it way more obvious that it's sleeping). */
+  var nap = 0, NAP_DIM = 0.72;
   var pup = { x: 0, y: 0 }, gaze = { x: 0, y: 0 }, lastT = 0;
   /* Where the camera last saw a face, -1..1 on the screen (growbot-eyes.js). Kept only briefly:
      a face that left the frame lets the eyes settle back instead of staring at where it was.
@@ -295,16 +299,23 @@
 
   function disc(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
 
-  function zees(c, d, x, y) {
-    if (!d.dreaming) return;
-    c.fillStyle = "#cfc3ff";
+  /* Each face says where its z's rise from; they are drawn after the sleep wash (draw), so the
+     one thing still bright on a sleeping face is that it is asleep. */
+  var zAt = null;
+  function zees(c, d, x, y) { zAt = { x: x, y: y }; }
+  function drawZees(c, t, x, y, a) {
+    x = Math.min(x, LW - 140);
+    c.fillStyle = "#e4dcff";
+    c.shadowColor = "rgba(190,170,255,.8)";
+    c.shadowBlur = 10;
     for (var i = 0; i < 3; i++) {
-      var k = ((d.t / 1400 + i / 3) % 1 + 1) % 1;
-      c.globalAlpha = Math.sin(k * Math.PI);
-      c.font = (12 + i * 6) + "px 'Press Start 2P', ui-monospace, monospace";
-      c.fillText("z", x + i * 22 + k * 10, y - i * 26 - k * 30);
+      var k = ((t / 1600 + i / 3) % 1 + 1) % 1;
+      c.globalAlpha = a * Math.sin(k * Math.PI);
+      c.font = (24 + i * 12) + "px 'Press Start 2P', ui-monospace, monospace";
+      c.fillText("z", x + i * 32 + k * 14, y - i * 40 - k * 40);
     }
     c.globalAlpha = 1;
+    c.shadowBlur = 0;
   }
 
   /* The panels' eye (firmware/main/face.c draw_eye): white rounded rect, pupil and catchlight,
@@ -695,7 +706,8 @@
 
   /* One frame. `s` is what upstream's drawFace computed for its own eyes: t, emotion, eye
      (P.eye), smile, energy, blink, paused, dreaming, think, orbit, looking, gx/gy (the glance
-     at a touch, -1..1), shake, talking, glow. W/H are CSS px; cx already carries the DPR. */
+     at a touch, -1..1), shake, talking, glow, and the box's asleep (dreaming, or let go to
+     sleep and drifting off). W/H are CSS px; cx already carries the DPR. */
   function draw(c, W, H, s) {
     hush();
     var sp = spec(s.emotion), k, side;
@@ -726,7 +738,7 @@
        the emotion, so openness only nudges it, and the states that override it do so here. */
     var open = 0.75 + 0.25 * Math.min(1.3, s.eye) + Math.max(-0.15, Math.min(0.15, (s.energy - 0.4) * 0.3));
     if (s.paused) open = 0.35 + 0.08 * Math.sin(s.t / 900);
-    if (s.dreaming || s.blink) open = 0.04;
+    if (s.dreaming || s.asleep || s.blink) open = 0.04;
     if (s.think && !s.blink) open = Math.max(open, 0.6);
     if (s.looking && !s.blink) open = 0.42 + 0.04 * Math.sin(s.t / 500);
 
@@ -748,7 +760,7 @@
     var wander = s.think || s.looking ? Math.sin(s.t / 1600) * 0.7 : 0;
     /* A touch is the person asking for its attention, so its glance outranks the face it is
        watching; asleep or resting it watches nobody (owner, 2026-11-12: the eyes follow you). */
-    var watching = Date.now() - seen.at < SEEN_MS && !s.dreaming && !s.paused;
+    var watching = Date.now() - seen.at < SEEN_MS && !s.dreaming && !s.asleep && !s.paused;
     var look = s.gx || s.gy || !watching ? { x: s.gx, y: s.gy } : { x: seen.x, y: seen.y };
     var aim = s.think || s.looking ? { x: wander, y: 0 } : look;
     aim.x = Math.max(-1.2, Math.min(1.2, aim.x + lean * 1.6));
@@ -757,13 +769,13 @@
     pup.y += (aim.y - pup.y) * ease;
     gaze.x += (look.x + wander * 0.4 - gaze.x) * ease;
     gaze.y += (look.y - gaze.y) * ease;
-    var bob = (s.paused || s.dreaming ? 6 * Math.sin(s.t / 900) : 3 * Math.sin(s.t / 1300)) + Math.sin(s.t * 0.05) * s.shake * 8;
+    var bob = (s.paused || s.dreaming || s.asleep ? 6 * Math.sin(s.t / 900) : 3 * Math.sin(s.t / 1300)) + Math.sin(s.t * 0.05) * s.shake * 8;
     var d = {
       t: s.t, open: open, lids: cur, pupil: pup,
       gaze: { x: gaze.x + Math.sin(s.t * 0.045) * s.shake * 0.6, y: gaze.y }, think: s.think,
-      dreaming: s.dreaming, talking: talking, talk: talk, smile: s.smile, mouth: sp.mouth, emotion: s.emotion,
+      dreaming: s.dreaming || s.asleep, talking: talking, talk: talk, smile: s.smile, mouth: sp.mouth, emotion: s.emotion,
       /* upstream's VAD is on from the person's first word to their last */
-      hearing: window.vadOn === true && !s.dreaming,
+      hearing: window.vadOn === true && !s.dreaming && !s.asleep,
       tilt: cur.tilt - lean * 180 / Math.PI * 0.45, sway: lean, crest: cur.crest, startle: startle, blush: blush,
       /* The lantern has no body, so a chosen colour is its eyes' colour; unchosen, the mood's. */
       glow: face === "lantern" && custom ? BODY : s.glow,
@@ -784,12 +796,29 @@
       c.fillRect(0, 0, W, H);
       c.restore();
     }
+    var asleep = !!(s.asleep || s.dreaming);
+    nap += ((asleep ? 1 : 0) - nap) * (1 - Math.exp(-dt / (asleep ? 900 : 450)));
+    if (nap < 0.002) nap = 0;
+    zAt = null;
     c.save();
     c.translate((W - LW * z) / 2, H * 0.02 - 40 * z);
     c.scale(z, z);
     c.imageSmoothingEnabled = true;
     FACES[face](c, d);
     c.restore();
+    if (nap > 0) {
+      c.save();
+      c.fillStyle = "rgba(2,3,10," + (NAP_DIM * nap).toFixed(3) + ")";
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+    if (asleep && zAt) {
+      c.save();
+      c.translate((W - LW * z) / 2, H * 0.02 - 40 * z);
+      c.scale(z, z);
+      drawZees(c, s.t, zAt.x, zAt.y, Math.min(1, nap * 1.5));
+      c.restore();
+    }
   }
 
   window.gbFace = {

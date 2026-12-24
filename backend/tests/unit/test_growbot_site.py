@@ -8107,14 +8107,149 @@ def test_after_goodnight_the_ear_is_off_until_the_dream_starts() -> None:
     assert got["dreamStart"] is True and got["after"] is False and got["lapsed"] is False
     assert ["heard_drop", {"why": "asleep"}] in got["logs"]
     # Wired where heard words become a turn, and where the dream waits on the mic.
-    assert "_gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf" in page
+    assert "_gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbEarShut" in page
     assert "gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta);" in page
-    assert "if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf" in page
+    assert "if(txt&&!_gbDead[p.id]&&!(typeof gbEarShut" in page
     assert "vadOn&&!(typeof gbSleepAllowed" in page
     assert "if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)" in page
     # A sound he would name and answer is not a turn either while he goes to sleep.
     react = page.index("function _earReact(")
-    assert page.index("gbSleepDeaf()) return 0;", react) < page.index("think(", react)
+    assert page.index("gbEarShut()) return 0;", react) < page.index("think(", react)
     # The stop word still reaches the body first: gbEStop runs at heardText's top.
     top = page.index("function heardText(")
-    assert page.index("window.gbEStop(txt)", top) < page.index("if(typeof gbSleepDeaf", top)
+    assert page.index("window.gbEStop(txt)", top) < page.index("if(typeof gbEarShut", top)
+
+
+def test_asleep_or_paused_the_ear_is_shut() -> None:
+    """Owner, 2026-12-24: while he sleeps he is not listening, and the same while paused: no
+    audio transcribed. Dreaming, the leave to sleep, a pause and the wake screen all shut the
+    ear; awake it is open again with nothing to undo."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("var _gbDeafT=0") : page.index("var _humanT=0;")]
+    script = (
+        "var window={},paused=false,dreaming=false,r={awake:gbEarShut()};"
+        "dreaming=true;r.dream=[gbEarShut(),gbAsleep()];dreaming=false;"
+        "paused=true;r.paused=[gbEarShut(),gbAsleep()];paused=false;"
+        "window._wakeGateUp=true;r.gate=gbEarShut();window._wakeGateUp=false;"
+        "gbSleepGrant();r.leave=[gbEarShut(),gbAsleep()];var _motion={};r.moving=gbEarShut();"
+        "_motion=null;window.gbFollow={active:function(){return true;}};r.following=gbEarShut();"
+        "window.gbFollow=null;_gbSleepOK=false;"
+        "r.after=[gbEarShut(),gbAsleep()];console.log(JSON.stringify(r));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{_SLEEP_HARNESS}\n{code}\n{script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    got = json.loads(out.stdout)
+    assert got["awake"] is False and got["gate"] is True
+    assert got["dream"] == [True, True] and got["leave"] == [True, True]
+    assert got["paused"] == [True, False]  # paused is deaf, but not asleep: the face only naps
+    assert got["after"] == [False, False]
+    # A body still moving inside the leave keeps the ear open, so "stop" can still stop it.
+    assert got["moving"] is False and got["following"] is False
+
+
+def _transcribe_in_node(setup: str) -> dict[str, Any]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("function transcribe(") : page.index("/* ---- 0827 STT PRIMARY RAMP")]
+    harness = (
+        "var window={},logs=[],sent=[],pieces=[],energyState='ok',_sttJm=null,_gbPieceNext=null,"
+        "_sttClip=null,_sttLane='pcm',_sttOvl=0,_sttSnap=null,_clipMax=0,_clipSum=0,_clipN=0,"
+        "_clipHot=0,_sttPitch=null,STT_GROQ=true,shut=false;"
+        "function logEv(k,d){ logs.push([k,d]); } function gbEarShut(){ return shut; }"
+        "function _gbPiece(p,t){ pieces.push(t); } function _languageRequest(){ return {}; }"
+        "function _sttPhase(){} function groqTranscribe(){ sent.push('groq'); }"
+        "function diTranscribe(){ sent.push('di'); }"
+    )
+    script = (
+        f"{setup}transcribe({{size:5000}},'audio/wav',1200);"
+        "console.log(JSON.stringify({sent:sent,logs:logs,pieces:pieces}));"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{harness}\n{code}\n{script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result: dict[str, Any] = json.loads(out.stdout)
+    return result
+
+
+def test_a_shut_ear_sends_nothing_to_the_transcriber() -> None:
+    """Every lane that reaches transcribe() while the ear is shut stops there, before any
+    upload (the rescue and hum lanes call it without a VAD clip); a live clip's piece is
+    finished empty, and the talk button, a deliberate press, still goes through."""
+    assert _transcribe_in_node("")["sent"] == ["groq"]
+    shut = _transcribe_in_node("shut=true;var paused=true;_gbPieceNext={id:1};")
+    assert shut["sent"] == [] and shut["pieces"] == [""]
+    assert ["stt_skip", {"why": "paused"}] in shut["logs"]
+    asleep = _transcribe_in_node("shut=true;var paused=false;")
+    assert asleep["sent"] == [] and ["stt_skip", {"why": "asleep"}] in asleep["logs"]
+    assert _transcribe_in_node("shut=true;var paused=true;_sttLane='talk';")["sent"] == ["groq"]
+    gate = _transcribe_in_node("shut=true;var paused=false;window._wakeGateUp=true;")
+    assert ["stt_skip", {"why": "gate"}] in gate["logs"]
+    # The open mic opens no clip while shut, and one already open is dropped, never sent.
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    tick = page[page.index("function vadTick(") : page.index("function vadStart(")]
+    assert '|| recording || (typeof gbEarShut==="function"&&gbEarShut());' in tick
+    assert '!recording && !(typeof gbEarShut==="function"&&gbEarShut()) && vadVoiceT' in tick
+    # Words already in flight are dropped where they land, and a refused clip is not named.
+    assert (
+        page.count('typeof gbEarShut==="function"&&(gbSleepDeaf()||gbEarShut())&&gbDeafDrop(') == 3
+    )
+    listen = page.index("function _listenMaybe(")
+    assert page.index("gbEarShut()) return;", listen) < page.index("_wavMs(wav)", listen)
+
+
+def _sleep_frames(states: list[bool], face: str = "lantern") -> list[str]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    js = (_SITE / "growbot-face.js").read_text(encoding="utf-8")
+    shim = f"var window={{addEventListener:function(){{}}}},location={{search:'?face={face}'}};"
+    run = f"""
+    var frames=[];
+    {json.dumps(states)}.forEach(function(asleep,i){{ log=[];
+      window.gbFace.draw(ctx(),360,740,{{t:1000+i*66,emotion:"calm",eye:1,smile:0.3,
+        energy:0.4,blink:false,paused:false,dreaming:false,asleep:asleep,think:false,orbit:0,
+        looking:false,gx:0,gy:0,touchT:0,shake:0,talking:false,glow:"#fff"}});
+      frames.push(log.join(";")); }});
+    console.log(JSON.stringify(frames));
+    """
+    out = subprocess.run(
+        [node, "-e", f"{_FAKE_CANVAS}{shim}\n{js}\n{run}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    frames: list[str] = json.loads(out.stdout)
+    return frames
+
+
+def _wash(frame: str) -> float:
+    m = re.search(r"fillStyle=rgba\(2,3,10,([0-9.]+)\)", frame)
+    return float(m.group(1)) if m else 0.0
+
+
+@pytest.mark.parametrize("face", ["lantern", "ostrich", "robot", "ember"])
+def test_a_sleeping_face_dims_and_its_zs_stay_bright(face: str) -> None:
+    """Owner, 2026-12-24: dreaming, the custom faces should dim out and make it way more
+    obvious that he is sleeping. Asleep, a dark wash eases in over the whole face and the z's
+    are drawn after it, so they stay bright; awake again, the wash eases back out."""
+    frames = _sleep_frames([False] * 3 + [True] * 60 + [False] * 60, face)
+    assert [_wash(f) for f in frames[:3]] == [0.0, 0.0, 0.0]
+    falling = [_wash(f) for f in frames[3:63]]
+    assert falling == sorted(falling) and 0 < falling[0] < 0.2 and falling[-1] > 0.65
+    deep = frames[62]
+    assert deep.index("fillRect(0.00,0.00,360.00,740.00)") < deep.index("fillText(string")
+    assert "fillText(string" not in frames[0]
+    waking = [_wash(f) for f in frames[63:]]
+    assert waking == sorted(waking, reverse=True) and waking[-1] == 0.0
