@@ -1,6 +1,6 @@
 # The house's DNS (AdGuard Home on the box)
 
-> **Status:** Living · **Last verified:** 2026-11-01
+> **Status:** Living · **Last verified:** 2026-12-24
 
 The box runs AdGuard Home as the `adguard` service. Every device whose lookups reach it
 gets ads and smart-TV telemetry blocked, and the box keeps a week's log of which device
@@ -78,8 +78,9 @@ Two limits no DNS blocker gets past:
 
 ## Reading it
 
-- **The PWA:** the **Home network** launcher tile. Blocking on or off (with a pause for 10
-  minutes, an hour, or until turned back on), every device ranked by how much of its recent
+- **The PWA:** blocking on, paused for 30 minutes, or off is **Server settings → Network →
+  Block ads and trackers**. The **Home network** launcher tile shows whether it is blocking,
+  every device ranked by how much of its recent
   traffic was blocked, and one device's names it tried to reach and its recent lookups. Tap
   a name to allow it or block it for every device (a TV menu that broke behind a list is
   fixed by allowing its name), and the pencil names a device. The blocked share is read

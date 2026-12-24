@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onReadAloudSettings } from "../agent/readAloudBus";
+import type { EngineEffortInfo, HomeNetSummary, LlmSettings, ReasoningEffort } from "../api/client";
 import { closeTopModalLayer } from "../backLayers";
+import { setEngineNavigator } from "../engineState";
 import { DEBUG_WARNING } from "./DebugAccessLine";
 import { ServerSettingsScreen } from "./ServerSettingsScreen";
 
@@ -291,6 +293,7 @@ describe("ServerSettingsScreen categories", () => {
     }
     for (const name of [
       "Updates",
+      "Engine & models",
       "Background work",
       "Voice & wall display",
       "Assistant",
@@ -1415,6 +1418,8 @@ describe("ServerSettingsScreen network", () => {
           return json({ url: "https://brain.example.com", env_url: "" });
         }
         if (path === "/api/owner-devices/enroll/subnet") return json({ subnet: "192.168.1.0/24" });
+        // A box with no house DNS: the row falls back to the share host.
+        if (path === "/api/home-network") return json({ detail: "no AdGuard" }, 503);
         return json({});
       }),
     );
@@ -1433,5 +1438,530 @@ describe("ServerSettingsScreen network", () => {
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
     expect(puts).toHaveLength(1);
     expect(row).toHaveTextContent("new.example.com");
+  });
+});
+
+// ---- Moved in by the settings sweep W2: each control's tests came with it -------------------
+
+function jsonRes(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+type Route = (
+  path: string,
+  method: string,
+  body: unknown,
+) => Response | undefined | Promise<Response | undefined>;
+
+/** A box that answers `route`, and `{}` for every read the screen makes that a test ignores. */
+function serveBox(route: Route) {
+  const calls: { path: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ path, method, body });
+      return (await route(path, method, body)) ?? jsonRes({});
+    }),
+  );
+  return calls;
+}
+
+describe("Updates: what Update now includes (from Ops → Updates)", () => {
+  function updates(server: boolean, phone: boolean, watch: boolean) {
+    return {
+      server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: server },
+      phone: { version: 152, running: 150, auto: phone },
+      watch: { version: 163, running: 163, auto: watch },
+      wanted: false,
+    };
+  }
+
+  it("shows each switch as the box has it and saves a pick to the box", async () => {
+    const calls = serveBox((path) => {
+      if (path === "/api/ops/updates") return jsonRes(updates(false, true, true));
+      return undefined;
+    });
+    render(<ServerSettingsScreen />);
+    const cat = screen.getByRole("button", { name: /^Updates/ });
+    await waitFor(() => expect(cat).toHaveTextContent("Phone and watch included"));
+    tap("Updates");
+    expect(row("Watch app")).toHaveTextContent("On");
+    tap("The box");
+    const box = within(screen.getByLabelText("The box in Update now"));
+    expect(box.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Off: Update now leaves the box alone.")).toBeInTheDocument();
+    fireEvent.click(box.getByRole("button", { name: "On" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "/api/ops/updates/auto",
+        method: "PUT",
+        body: { target: "server", on: true },
+      }),
+    );
+    expect(box.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    expect(cat).toHaveTextContent("All included");
+  });
+
+  it("puts a switch the box would not save back, and says so", async () => {
+    serveBox((path) => {
+      if (path === "/api/ops/updates") return jsonRes(updates(true, true, true));
+      if (path === "/api/ops/updates/auto") return jsonRes({ detail: "no" }, 500);
+      return undefined;
+    });
+    setup("Updates");
+    await waitFor(() => expect(row("Watch app")).toHaveTextContent("On"));
+    tap("Watch app");
+    const watch = within(screen.getByLabelText("Watch app in Update now"));
+    fireEvent.click(watch.getByRole("button", { name: "Off" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
+    expect(watch.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says so, and offers no pick, when the box can't say", async () => {
+    serveBox((path) =>
+      path === "/api/ops/updates" ? jsonRes({ detail: "down" }, 503) : undefined,
+    );
+    setup("Updates");
+    expect(
+      await screen.findByText(/The box didn't say what Update now includes/),
+    ).toBeInTheDocument();
+    tap("Phone app");
+    const phone = within(screen.getByLabelText("Phone app in Update now"));
+    expect(phone.getByRole("button", { name: "On" })).toBeDisabled();
+  });
+});
+
+describe("Engine & models (from Ops → Engine, Models and the Context sheet)", () => {
+  function fxInfo(over: Partial<EngineEffortInfo> = {}): EngineEffortInfo {
+    return {
+      label: "Gufo",
+      model_label: "Qwen3.8 Flash-Next",
+      active: true,
+      levels: ["none", "low", "medium", "high"],
+      model_default: "high",
+      level: null,
+      effective: "high",
+      ...over,
+    };
+  }
+
+  function llm(over: Partial<LlmSettings> = {}, info: EngineEffortInfo | null = fxInfo()) {
+    return {
+      providers: [],
+      reasoning_efforts: ["none", "low", "medium", "high"],
+      reasoning_default: "low",
+      tasks: [],
+      local_hosting_enabled: true,
+      local_models: [],
+      host_memory: null,
+      free_ram: { fraction: 0.15, default: 0.15, override: null },
+      auto_restore: true,
+      ...(info ? { engine_efforts: { gufo: info } } : {}),
+      ...over,
+    } as LlmSettings;
+  }
+
+  interface Opts {
+    refuse?: string;
+    writeGate?: Promise<void>;
+    failSettings?: boolean;
+  }
+
+  /** Serves the snapshot and applies each write the way the backend does, echoing it whole. */
+  function stubEngine(seed: LlmSettings, opts: Opts = {}) {
+    const info = seed.engine_efforts?.gufo;
+    const refused = () => jsonRes({ detail: opts.refuse }, 422);
+    return serveBox(async (path, method, body) => {
+      if (path === "/api/settings/llm") return jsonRes(seed);
+      if (path === "/api/settings/llm/engine-thinking/gufo" && info) {
+        if (opts.writeGate) await opts.writeGate;
+        if (opts.refuse) return refused();
+        const { level } = body as { level: ReasoningEffort | null };
+        info.level = level;
+        info.effective = level ?? info.model_default ?? null;
+        return jsonRes(seed);
+      }
+      if (path === "/api/settings/llm/engine-replay/gufo" && info) {
+        if (opts.refuse) return refused();
+        info.replay_reasoning = (body as { on: boolean }).on;
+        return jsonRes(seed);
+      }
+      if (path === "/api/settings/llm/free-ram-fraction") {
+        const { fraction } = body as { fraction: number | null };
+        seed.free_ram = {
+          fraction: fraction ?? seed.free_ram.default,
+          default: seed.free_ram.default,
+          override: fraction,
+        };
+        return jsonRes(seed);
+      }
+      if (path === "/api/settings/llm/auto-restore") {
+        seed.auto_restore = (body as { enabled: boolean }).enabled;
+        return jsonRes(seed);
+      }
+      if (path === "/api/settings" && method === "PUT" && opts.failSettings)
+        return jsonRes({ detail: "boom" }, 500);
+      return undefined;
+    });
+  }
+
+  const puts = (calls: { path: string; method: string; body: unknown }[], path: string) =>
+    calls.filter((c) => c.path === path && c.method === "PUT").map((c) => c.body);
+
+  function deferred() {
+    let release = () => {};
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  async function openThinking() {
+    setup("Engine & models");
+    await waitFor(() => expect(row("Thinking")).toBeInTheDocument());
+    tap("Thinking");
+    return within(screen.getByLabelText("Thinking"));
+  }
+
+  const pressed = (g: ReturnType<typeof within>) =>
+    g.getAllByRole("button").find((b: HTMLElement) => b.getAttribute("aria-pressed") === "true")
+      ?.textContent;
+
+  it("offers one Thinking level, the model's default first, for every task", async () => {
+    stubEngine(llm());
+    const t = await openThinking();
+    expect(t.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Default",
+      "Off",
+      "Light",
+      "Medium",
+    ]);
+    expect(pressed(t)).toBe("Default");
+    expect(
+      screen.getByText("Every task thinks as Qwen3.8 recommends. A chat's own pick still wins."),
+    ).toBeInTheDocument();
+  });
+
+  it("sets the one level and shows what the box stored", async () => {
+    const calls = stubEngine(llm());
+    const t = await openThinking();
+    fireEvent.click(t.getByRole("button", { name: "Light" }));
+    await waitFor(() => expect(pressed(t)).toBe("Light"));
+    expect(screen.getByText(/Every task thinks at light/)).toBeInTheDocument();
+    expect(row("Thinking")).toHaveTextContent("Light");
+    fireEvent.click(t.getByRole("button", { name: "Default" }));
+    await waitFor(() => expect(pressed(t)).toBe("Default"));
+    expect(puts(calls, "/api/settings/llm/engine-thinking/gufo")).toEqual([
+      { level: "low" },
+      { level: null },
+    ]);
+  });
+
+  it("locks the pick while its write is out", async () => {
+    const gate = deferred();
+    stubEngine(llm(), { writeGate: gate.promise });
+    const t = await openThinking();
+    fireEvent.click(t.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(t.getByRole("button", { name: "Medium" })).toBeDisabled());
+    gate.release();
+    await waitFor(() => expect(t.getByRole("button", { name: "Medium" })).toBeEnabled());
+    expect(pressed(t)).toBe("Off");
+  });
+
+  it("keeps showing a stored level the model no longer offers", async () => {
+    stubEngine(
+      llm(
+        {},
+        fxInfo({ levels: ["none", "low", "medium"], model_default: "medium", level: "high" }),
+      ),
+    );
+    const t = await openThinking();
+    expect(pressed(t)).toBe("High");
+  });
+
+  it("shows the box's refusal under the pick and keeps the level", async () => {
+    stubEngine(llm(), { refuse: "Gufo takes none, low; not 'high'" });
+    const t = await openThinking();
+    fireEvent.click(t.getByRole("button", { name: "Medium" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Gufo takes none, low");
+    expect(pressed(t)).toBe("Default");
+  });
+
+  it("says a level set while the engine isn't serving waits for it", async () => {
+    stubEngine(llm({}, fxInfo({ active: false })));
+    const t = await openThinking();
+    expect(screen.getByText(/Gufo isn't serving/)).toBeInTheDocument();
+    expect(t.getByRole("button", { name: "Light" })).toBeEnabled();
+  });
+
+  it("names the model the engine serves in the replay line", async () => {
+    stubEngine(
+      llm(
+        {},
+        fxInfo({
+          model_label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
+          replay_reasoning: true,
+          replay_supported: true,
+        }),
+      ),
+    );
+    await openThinking();
+    expect(
+      screen.getByText("Qwen4 35B-A3B Q8 engram sees its own reasoning from earlier steps."),
+    ).toBeInTheDocument();
+  });
+
+  it("says the engine's model when an older server names none", async () => {
+    stubEngine(
+      llm({}, fxInfo({ model_label: undefined, replay_reasoning: true, replay_supported: true })),
+    );
+    await openThinking();
+    expect(
+      screen.getByText("The engine's model sees its own reasoning from earlier steps."),
+    ).toBeInTheDocument();
+  });
+
+  it("turns Keep earlier thinking off and back on", async () => {
+    const calls = stubEngine(llm({}, fxInfo({ replay_reasoning: true, replay_supported: true })));
+    await openThinking();
+    const r = within(screen.getByLabelText("Keep earlier thinking"));
+    expect(pressed(r)).toBe("Replay on");
+    fireEvent.click(r.getByRole("button", { name: "Replay off" }));
+    await waitFor(() => expect(pressed(r)).toBe("Replay off"));
+    expect(screen.getByText(/without their thinking/)).toBeInTheDocument();
+    fireEvent.click(r.getByRole("button", { name: "Replay on" }));
+    await waitFor(() => expect(pressed(r)).toBe("Replay on"));
+    expect(puts(calls, "/api/settings/llm/engine-replay/gufo")).toEqual([
+      { on: false },
+      { on: true },
+    ]);
+  });
+
+  it("shows a refused replay write and keeps it as it was", async () => {
+    stubEngine(llm({}, fxInfo({ replay_reasoning: true, replay_supported: true })), {
+      refuse: "no levels for that engine",
+    });
+    await openThinking();
+    const r = within(screen.getByLabelText("Keep earlier thinking"));
+    fireEvent.click(r.getByRole("button", { name: "Replay off" }));
+    expect(await screen.findByText(/no levels for that engine/)).toBeInTheDocument();
+    expect(pressed(r)).toBe("Replay on");
+  });
+
+  it("locks replay where the template can't take it, and hides it for an older server", async () => {
+    stubEngine(llm({}, fxInfo({ replay_reasoning: true, replay_supported: false })));
+    const { unmount } = render(<ServerSettingsScreen />);
+    tap("Engine & models");
+    await waitFor(() => expect(row("Thinking")).toBeInTheDocument());
+    tap("Thinking");
+    const r = within(screen.getByLabelText("Keep earlier thinking"));
+    expect(r.getByRole("button", { name: "Replay off" })).toBeDisabled();
+    expect(screen.getByText(/so this changes nothing/)).toBeInTheDocument();
+    unmount();
+    stubEngine(llm());
+    await openThinking();
+    expect(screen.queryByLabelText("Keep earlier thinking")).toBeNull();
+  });
+
+  it("has no Thinking line for an older server that sends no engine levels", async () => {
+    stubEngine(llm({}, null));
+    setup("Engine & models");
+    await waitFor(() => expect(row("Free memory to keep")).toBeInTheDocument());
+    expect(screen.queryByText("Thinking")).toBeNull();
+  });
+
+  it("saves the free memory to keep, and picking the default clears it", async () => {
+    const calls = stubEngine(llm());
+    setup("Engine & models");
+    await waitFor(() => expect(row("Free memory to keep")).toHaveTextContent("15%"));
+    tap("Free memory to keep");
+    const g = within(screen.getByLabelText("Free memory to keep"));
+    expect(g.getByRole("button", { name: /15%/ })).toHaveTextContent("default");
+    fireEvent.click(g.getByRole("button", { name: "25%" }));
+    await waitFor(() => expect(row("Free memory to keep")).toHaveTextContent("25%"));
+    fireEvent.click(g.getByRole("button", { name: /15%/ }));
+    await waitFor(() =>
+      expect(puts(calls, "/api/settings/llm/free-ram-fraction")).toEqual([
+        { fraction: 0.25 },
+        { fraction: null },
+      ]),
+    );
+  });
+
+  it("turns off bringing a moved-aside model back", async () => {
+    // The owner has no terminal, so "stop loading models on your own" has to be a control —
+    // it is the switch they reach for while diagnosing the box.
+    const calls = stubEngine(llm());
+    setup("Engine & models");
+    await waitFor(() => expect(row("Bring a moved-aside model back")).toHaveTextContent("On"));
+    tap("Bring a moved-aside model back");
+    fireEvent.click(
+      within(screen.getByLabelText("Bring a moved-aside model back")).getByRole("button", {
+        name: "Off",
+      }),
+    );
+    await screen.findByText(/loads again only when a turn needs it/);
+    expect(puts(calls, "/api/settings/llm/auto-restore")).toEqual([{ enabled: false }]);
+  });
+
+  it("hides the memory rules when on-box models are off", async () => {
+    stubEngine(llm({ local_hosting_enabled: false }));
+    setup("Engine & models");
+    await waitFor(() => expect(row("Thinking")).toBeInTheDocument());
+    expect(screen.queryByText("Free memory to keep")).toBeNull();
+    expect(screen.queryByText("Bring a moved-aside model back")).toBeNull();
+  });
+
+  it("sets both compaction levels for every chat, and Default stores 0", async () => {
+    const calls = stubEngine(llm());
+    setup("Engine & models");
+    await waitFor(() => expect(row("Compact long chats")).toHaveTextContent("Default · Default"));
+    tap("Compact long chats");
+    const force = screen.getByLabelText("Compact by itself at") as HTMLSelectElement;
+    fireEvent.change(force, { target: { value: String(768 * 1024) } });
+    expect(force.value).toBe(String(768 * 1024));
+    expect(row("Compact long chats")).toHaveTextContent("Default · 768k");
+    // Suggest offers nothing past the owner's own auto level.
+    const suggest = screen.getByLabelText("Suggest compacting at") as HTMLSelectElement;
+    expect(Math.max(...[...suggest.options].map((o) => Number(o.value)))).toBe(768 * 1024);
+    fireEvent.change(force, { target: { value: "0" } });
+    await waitFor(() =>
+      expect(puts(calls, "/api/settings")).toEqual([
+        { llm_compact_force_tokens: 768 * 1024 },
+        { llm_compact_force_tokens: 0 },
+      ]),
+    );
+  });
+
+  it("puts a compaction level back and says so when the box refuses it", async () => {
+    stubEngine(llm(), { failSettings: true });
+    setup("Engine & models");
+    await waitFor(() => expect(row("Compact long chats")).toHaveTextContent("Default · Default"));
+    tap("Compact long chats");
+    const force = screen.getByLabelText("Compact by itself at") as HTMLSelectElement;
+    fireEvent.change(force, { target: { value: String(768 * 1024) } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("didn't take that");
+    expect(force.value).toBe("0");
+  });
+
+  it("leaves switching the engine to Ops → Engine, one tap away", async () => {
+    const ops = vi.fn();
+    setEngineNavigator({ ops, models: vi.fn() });
+    try {
+      stubEngine(llm());
+      setup("Engine & models", "Engine");
+      fireEvent.click(screen.getByRole("button", { name: "Open Ops → Engine" }));
+      expect(ops).toHaveBeenCalledOnce();
+    } finally {
+      setEngineNavigator(null);
+    }
+  });
+});
+
+describe("Network → Protection (from Home network)", () => {
+  function summary(over: Partial<HomeNetSummary> = {}): HomeNetSummary {
+    return {
+      running: true,
+      protection_enabled: true,
+      resumes_in_s: 0,
+      dns_addresses: [],
+      version: "v0.107",
+      queries: 0,
+      blocked: 0,
+      devices: [],
+      top_blocked: [],
+      top_queried: [],
+      ...over,
+    };
+  }
+
+  it("pauses blocking for 30 minutes and shows it paused", async () => {
+    let now = summary();
+    const calls = serveBox((path, _method, body) => {
+      if (path === "/api/home-network") return jsonRes(now);
+      if (path === "/api/home-network/protection") {
+        now = summary({ protection_enabled: false, resumes_in_s: 1800 });
+        void body;
+        return jsonRes({ protection_enabled: false });
+      }
+      return undefined;
+    });
+    render(<ServerSettingsScreen />);
+    const cat = screen.getByRole("button", { name: /^Network/ });
+    await waitFor(() => expect(cat).toHaveTextContent("Ad blocking on"));
+    tap("Network");
+    tap("Block ads and trackers");
+    const g = within(screen.getByLabelText("Ad blocking"));
+    expect(g.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(g.getByRole("button", { name: "Pause 30 min" }));
+    await waitFor(() =>
+      expect(row("Block ads and trackers")).toHaveTextContent("Paused · back in 30 min"),
+    );
+    expect(calls).toContainEqual({
+      path: "/api/home-network/protection",
+      method: "POST",
+      body: { enabled: false, minutes: 30 },
+    });
+  });
+
+  it("turns blocking straight back on from a pause", async () => {
+    const calls = serveBox((path) => {
+      if (path === "/api/home-network")
+        return jsonRes(summary({ protection_enabled: false, resumes_in_s: 300 }));
+      if (path === "/api/home-network/protection") return jsonRes({ protection_enabled: true });
+      return undefined;
+    });
+    setup("Network");
+    await waitFor(() =>
+      expect(row("Block ads and trackers")).toHaveTextContent("Paused · back in 5 min"),
+    );
+    tap("Block ads and trackers");
+    fireEvent.click(
+      within(screen.getByLabelText("Ad blocking")).getByRole("button", { name: "On" }),
+    );
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "/api/home-network/protection",
+        method: "POST",
+        body: { enabled: true, minutes: 0 },
+      }),
+    );
+  });
+
+  it("says why it can't change while the house's DNS isn't answering", async () => {
+    serveBox((path) =>
+      path === "/api/home-network" ? jsonRes({ detail: "house DNS unreachable" }, 503) : undefined,
+    );
+    setup("Network");
+    await waitFor(() => expect(row("Block ads and trackers")).toHaveTextContent("Not answering"));
+    tap("Block ads and trackers");
+    expect(screen.getByText(/house DNS unreachable/)).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText("Ad blocking")).getByRole("button", { name: "Off" }),
+    ).toBeDisabled();
+  });
+
+  it("says so when the box won't change it", async () => {
+    serveBox((path) => {
+      if (path === "/api/home-network") return jsonRes(summary());
+      if (path === "/api/home-network/protection")
+        return jsonRes({ detail: "AdGuard said no" }, 502);
+      return undefined;
+    });
+    setup("Network");
+    await waitFor(() => expect(row("Block ads and trackers")).toHaveTextContent("On"));
+    tap("Block ads and trackers");
+    fireEvent.click(
+      within(screen.getByLabelText("Ad blocking")).getByRole("button", { name: "Off" }),
+    );
+    expect(
+      await screen.findByText(/Couldn't change blocking: AdGuard said no/),
+    ).toBeInTheDocument();
   });
 });

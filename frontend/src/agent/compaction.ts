@@ -12,7 +12,8 @@ export interface CompactLevels {
 
 const KB = 1024;
 
-/** The owner's own levels, set from the Context sheet (settings `llm_compact_*_tokens`);
+/** The owner's own levels, set in Server settings → Engine & models (settings
+ * `llm_compact_*_tokens`);
  * null keeps that level's default. */
 export interface CompactOverride {
   suggest?: number | null;

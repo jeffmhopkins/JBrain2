@@ -114,7 +114,7 @@ class SettingsOut(BaseModel):
     # Whether an update rebuilds our images on fresh base images about once a week.
     base_image_refresh: bool = BASE_IMAGE_REFRESH_DEFAULT
     # The owner's own chat compaction levels in tokens; None is the window's default. Set from
-    # the Context sheet, read by every jerv turn.
+    # Server settings → Engine & models, read by every jerv turn.
     llm_compact_suggest_tokens: int | None = None
     llm_compact_force_tokens: int | None = None
     # The owner's read-aloud respelling map {word: "say it like"} — applied as a whole-word text

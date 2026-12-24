@@ -848,7 +848,7 @@ async def run() -> None:
             models_dir=settings.local_models_dir,
             enabled=settings.local_llm_enabled,
             free_ram_fraction=settings.local_llm_free_ram_fraction,
-            # Same live floor override the api reads (Settings → LLM), so a change applies to
+            # Same live floor override the api reads (Server settings), so a change applies to
             # background jobs' model loads too — the worker is the second place this takes effect.
             fraction_loader=lambda: worker_settings_store.llm_local_free_ram_fraction(
                 queue.SYSTEM_CTX

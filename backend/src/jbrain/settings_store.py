@@ -40,9 +40,10 @@ _log = logging.getLogger(__name__)
 # Changed only from home.
 OWNER_ENROLL_SUBNET_KEY = "owner_enroll_subnet"
 
-# Ops → Updates (jbrain.box_updates): whether each of the box, the phone app and the watch app is
-# in Update now, plain bools, absent = on. New names: the old `auto_update_*` and `app_updates_held`
-# meant "by itself", and a saved off there must not now leave a target out of Update now.
+# Server settings → Updates (jbrain.box_updates): whether each of the box, the phone app and the
+# watch app is in Ops → Update now, plain bools, absent = on. New names: the old `auto_update_*`
+# and `app_updates_held` meant "by itself", and a saved off there must not now leave a target out
+# of Update now.
 AUTO_UPDATE_SERVER_KEY = "update_include_server"
 AUTO_UPDATE_PHONE_KEY = "update_include_phone"
 AUTO_UPDATE_WATCH_KEY = "update_include_watch"
@@ -534,10 +535,11 @@ IMAGE_KEEP_WARM_MAX = 24 * 3600
 # Every model is on until switched off. Applied live.
 GEN_MODELS_OFF_KEY = "gen_models_off"
 
-# The owner's own compaction levels for a chat, in tokens, set from the Context sheet (owner,
-# 2026-12-09): where Compact now is suggested and where a turn compacts by itself. Unset (or 0)
-# keeps the window's default (`history_replay.compact_levels`). The floor keeps a compaction's
-# trim level above the fixed prompt overhead, where the whole-prompt rule still applies.
+# The owner's own compaction levels for every chat, in tokens, set in Server settings → Engine &
+# models (owner, 2026-12-09; the Context sheet set them until the settings sweep W2): where
+# Compact now is suggested and where a turn compacts by itself. Unset (or 0) keeps the window's
+# default (`history_replay.compact_levels`). The floor keeps a compaction's trim level above the
+# fixed prompt overhead, where the whole-prompt rule still applies.
 LLM_COMPACT_SUGGEST_TOKENS_KEY = "llm_compact_suggest_tokens"
 LLM_COMPACT_FORCE_TOKENS_KEY = "llm_compact_force_tokens"
 LLM_COMPACT_LEVEL_MIN = 128 * 1024

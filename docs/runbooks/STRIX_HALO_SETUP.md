@@ -182,14 +182,13 @@ freeing the LLMs, or a code session giving the coder the box) is **remembered an
 end of turn**, so the box drifts back to its prior steady state instead of cold-loading on
 demand. This replaced the old all-or-nothing pin that co-resided ~91 GB with no headroom and
 drove kernel-reclaim hard-freezes (see "Stability — hard-freeze / OOM hardening" below); the
-budget is what makes it safe. The 15% floor is tunable **live from Settings → LLM → On-box
-memory** (the "Free-RAM headroom" control, 5–50%, read by the evictor in both the api and
+budget is what makes it safe. The 15% floor is tunable **live from Server settings → Engine &
+models → Free memory to keep** (5–30% presets, read by the evictor in both the api and
 worker on the next load with no restart) or, at deploy time, via `LOCAL_LLM_FREE_RAM_FRACTION`;
 the stored control value overrides the env default. Lower it to co-reside more (e.g. keep the
 Q8 vision model hot beside gpt-oss-120b) at a thinner margin; raise it for more freeze safety.
-Settings → LLM's Engine card sets the same rule (*Keep free before a load*). Since 2026-12-23
-there is no manual Stage or Load there: Gufo serves one model, and Change in the same card
-picks it. (There is no persisted keep-hot pin: models you use stay warm on their own via the
+Since 2026-12-23 there is no manual Stage or Load on the Models screen: Gufo serves one model,
+and Change on its Engine card picks it. (There is no persisted keep-hot pin: models you use stay warm on their own via the
 restore above.) The Models card's **On the box** tab carries a switch per installed model:
 switching one off takes it out of the router's roster without deleting the weights, so it
 flips back instantly (the box refuses to switch off the model it serves) — distinct from the
@@ -786,7 +785,8 @@ switch.
 
 ### Two things auto-load models, and the switch governs both
 
-Settings → LLM's automatic-reload switch has to be read as covering **two** independent paths,
+The automatic-reload switch (Server settings → Engine & models → *Bring a moved-aside model
+back*) has to be read as covering **two** independent paths,
 because for a long time it only covered one:
 
 | path | when it fires |
@@ -1323,7 +1323,8 @@ some cost to grounding accuracy on small text.
 
 ### Stopping the box loading models on its own
 
-**Settings → LLM → Auto-restore models** (under the memory meter). ON — the default and the
+**Server settings → Engine & models → Bring a moved-aside model back** (shown while on-box
+models are on). ON — the default and the
 long-standing behavior — means that after a displacement (an image render, a code session, a
 big one-off) the box puts the displaced models back once the turn ends, so it settles at its
 steady state rather than cold-loading next turn. OFF means it stops: a model comes back only
@@ -1673,7 +1674,7 @@ budget: as many stay hot as fit under the ≥15%-free floor — judged by the re
 ledger's admission arithmetic, with `/proc/meminfo` as its measured term and fallback — and
 a load evicts the fewest
 others needed to make room (so a text↔vision switch only cold-loads if both don't fit).
-Tune the headroom from **Settings → LLM → On-box memory** (live) or with
+Tune the headroom from **Server settings → Engine & models → Free memory to keep** (live) or with
 `LOCAL_LLM_FREE_RAM_FRACTION` (deploy default).
 
 ## Switching to ROCm (optional, faster)

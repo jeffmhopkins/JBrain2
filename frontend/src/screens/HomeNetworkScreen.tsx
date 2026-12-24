@@ -118,7 +118,6 @@ export function HomeNetworkScreen() {
   const [down, setDown] = useState<string | null>(null);
   const [openIp, setOpenIp] = useState<string | null>(null);
   const [name, setName] = useState<NameTarget | null>(null);
-  const [pausing, setPausing] = useState(false);
   const [notice, setNotice] = useState("");
   // Bumped after a rename so an open device re-reads its name.
   const [epoch, setEpoch] = useState(0);
@@ -156,23 +155,6 @@ export function HomeNetworkScreen() {
     const t = window.setTimeout(() => void load(), (Math.min(resumes, 60) + 1) * 1000);
     return () => window.clearTimeout(t);
   }, [resumes, load]);
-
-  async function setProtection(enabled: boolean, minutes = 0) {
-    setPausing(false);
-    try {
-      const on = await api.setHomeNetworkProtection(enabled, minutes);
-      setNotice(
-        on
-          ? "Blocking is back on"
-          : minutes
-            ? `Blocking paused for ${minutes === 60 ? "1 hour" : `${minutes} minutes`}`
-            : "Blocking paused",
-      );
-      await load();
-    } catch (e) {
-      setNotice(`Couldn't change blocking: ${errorText(e)}`);
-    }
-  }
 
   async function setRule(target: NameTarget, action: "block" | "allow" | "clear") {
     setName(null);
@@ -218,44 +200,9 @@ export function HomeNetworkScreen() {
             setNotice("");
             setOpenIp(ip);
           }}
-          onToggle={() =>
-            summary?.protection_enabled ? setPausing(true) : void setProtection(true)
-          }
         />
       )}
       {notice && <output className="hn-notice">{notice}</output>}
-      {pausing && (
-        <Sheet title="Pause blocking" onClose={() => setPausing(false)}>
-          <div className="hn-sheet">
-            <p className="hn-muted">
-              Every device, ads and trackers included, until it comes back on.
-            </p>
-            <div className="hn-acts">
-              <button
-                type="button"
-                className="hn-btn"
-                onClick={() => void setProtection(false, 10)}
-              >
-                For 10 minutes
-              </button>
-              <button
-                type="button"
-                className="hn-btn"
-                onClick={() => void setProtection(false, 60)}
-              >
-                For 1 hour
-              </button>
-              <button
-                type="button"
-                className="hn-btn danger"
-                onClick={() => void setProtection(false)}
-              >
-                Until I turn it back on
-              </button>
-            </div>
-          </div>
-        </Sheet>
-      )}
       {name && (
         <NameSheet target={name} rules={rules} onClose={() => setName(null)} onRule={setRule} />
       )}
@@ -276,12 +223,10 @@ function Overview({
   summary,
   down,
   onOpen,
-  onToggle,
 }: {
   summary: HomeNetSummary | null;
   down: string | null;
   onOpen: (ip: string) => void;
-  onToggle: () => void;
 }) {
   if (!summary && !down) return <p className="hn-empty">Loading…</p>;
   const state = summary ? networkState(summary) : "down";
@@ -326,18 +271,10 @@ function Overview({
                   : "Until you turn it back on"}
             </div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={on}
-            aria-label="Blocking"
-            className="hn-switch"
-            disabled={!!down}
-            onClick={onToggle}
-          >
-            <i />
-          </button>
         </div>
+        {/* Turning blocking off or pausing it is a standing choice for the whole house, so it
+            is Server settings → Network → Protection (settings sweep W2). */}
+        <p className="hn-faint hn-where">Pause or turn it off: Server settings → Network.</p>
         <div className="hn-stats">
           <div>
             <b>{fmt(queries)}</b>

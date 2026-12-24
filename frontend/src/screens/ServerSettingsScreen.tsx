@@ -33,13 +33,16 @@ import {
 import { isLiveToken } from "../debugAccess";
 import { publicOrigin } from "../publicOrigin";
 import { DEBUG_WARNING, DebugAccessLine } from "./DebugAccessLine";
+import { EngineLines, engineSummary, useEngineSettings, useEngineWord } from "./EngineSettings";
 import { ExternalLlmLine } from "./ExternalLlmLine";
-import { NetworkLines, shareHost, useNetwork } from "./NetworkSettings";
+import { NetworkLines, networkSummary, useNetwork } from "./NetworkSettings";
+import { AutoUpdateLines, autoSummary, useAutoUpdates } from "./UpdateSettings";
 import { VoiceLines, WALL_WARNING, useVoiceSettings, voiceSummary } from "./VoiceSettings";
 import { WebSearchLines, useWebSearch, webSummary } from "./WebSearchSettings";
 
 export type ServerCategory =
   | "updates"
+  | "engine"
   | "boxwork"
   | "voice"
   | "assistant"
@@ -119,8 +122,12 @@ export function ServerSettingsScreen({
   const web = useWebSearch();
   const jcontrol = useJControlAccess();
   const network = useNetwork();
+  const autoUpdates = useAutoUpdates();
+  const engine = useEngineSettings();
+  const engineWord = useEngineWord();
 
-  // Once, on open. `voice` is a new object each render, but what it applies are setters.
+  // Once, on open. `voice` and `engine` are new objects each render, but what they apply are
+  // setters.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above.
   useEffect(() => {
     let stale = false;
@@ -139,6 +146,7 @@ export function ServerSettingsScreen({
         });
         setBaseRefresh(s.base_image_refresh !== false);
         voice.apply(s);
+        engine.apply(s);
       })
       .catch(() => {
         // Unreachable box: show the defaults so the controls still work; a tap still saves.
@@ -150,6 +158,7 @@ export function ServerSettingsScreen({
         setKeepNew({ days: null, action: "archive" });
         setBaseRefresh(true);
         voice.applyDefaults();
+        engine.applyDefaults();
       });
     return () => {
       stale = true;
@@ -274,11 +283,14 @@ export function ServerSettingsScreen({
       <SettingsSection title="Running the box">
         <SettingsCategory
           title="Updates"
-          value={baseRefresh === null ? "" : `Weekly refresh ${baseRefresh ? "on" : "off"}`}
+          value={[autoSummary(autoUpdates), baseRefresh === false ? "Weekly refresh off" : ""]
+            .filter(Boolean)
+            .join(" · ")}
           open={open === "updates"}
           onToggle={() => toggle("updates")}
         >
-          <SettingsSub title="What Ops → Update does" sub="The next update applies a change." />
+          <AutoUpdateLines a={autoUpdates} />
+          <SettingsSub title="What an update does" sub="The next update applies a change." />
           <SettingLine
             id="refresh"
             title="Weekly security refresh"
@@ -298,6 +310,14 @@ export function ServerSettingsScreen({
               </p>
             )}
           </SettingLine>
+        </SettingsCategory>
+        <SettingsCategory
+          title="Engine & models"
+          value={engineSummary(engine, engineWord)}
+          open={open === "engine"}
+          onToggle={() => toggle("engine")}
+        >
+          <EngineLines e={engine} engineWord={engineWord} />
         </SettingsCategory>
         <SettingsCategory
           title="Background work"
@@ -471,7 +491,7 @@ export function ServerSettingsScreen({
       <SettingsSection title="Who can reach it">
         <SettingsCategory
           title="Network"
-          value={shareHost(network.publicUrl)}
+          value={networkSummary(network)}
           open={open === "network"}
           onToggle={() => toggle("network")}
         >

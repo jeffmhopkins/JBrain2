@@ -1,4 +1,4 @@
-"""The owner's own compaction levels, set from the Context sheet (owner, 2026-12-09).
+"""The owner's own compaction levels, set in Server settings → Engine & models (owner, 2026-12-09).
 
 Its own module so the settings store can hand one over without importing the replay code."""
 

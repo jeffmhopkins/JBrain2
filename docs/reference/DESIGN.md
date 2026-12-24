@@ -1086,10 +1086,10 @@ over the place"; "combine LLM and engine into one common GUI"; binding mock
 then AI usage (the mock's Code mode card went with jcode, CODER_SESSIONS_PLAN C5):
 
 - **Engine.** Ops → Engine's section, compact (the Engine row with *Change*, the Memory bar),
-  the served model's KV pool line, then **Thinking** and **Keep earlier thinking**, then
-  *Loading models*: **Keep free before a load** (a select; the default is marked and picking
-  it clears the override) and **Put models back after a turn** (a switch). The stale-gateway
-  warning sits here too.
+  the served model's KV pool line and the stale-gateway warning, then one pointer line:
+  *Thinking, free memory and putting models back: Server settings → Engine & models.* Those
+  three are owner-wide choices, so the settings sweep (W2) moved them there; what is per model
+  stays here.
 - **Images and music.** ComfyUI's state with Free / Stop / Start, the recommended set's
   Download while one is missing, and **Keep loaded after a render**.
 - **Models.** One list for every model, language, image and music alike, under **On the box
@@ -1105,7 +1105,8 @@ then AI usage (the mock's Code mode card went with jcode, CODER_SESSIONS_PLAN C5
   and per-task overrides, Stage / Load / Unload, *keep loaded* pins and the image detail
   floor per model. Gufo serves one model, so none of them changed what runs.
 
-**The engine's one thinking level** (first drawn 2026-10-03 as the Flash-Next reasoning card,
+**The engine's one thinking level** — set in Server settings → Engine & models → *Thinking*
+since the settings sweep W2, as a pick-one bar rather than a select (first drawn 2026-10-03 as the Flash-Next reasoning card,
 binding mock `docs/mocks/flash-reasoning/b-flash-card.html`; behavior
 `docs/archive/FLASH_NEXT_ENGINE_PLAN.md` §4c, Gufo-only since 2026-12-22,
 `docs/plans/GUFO_ONLY_ENGINE_PLAN.md`). While Gufo serves, every task runs on its one model at
@@ -1117,19 +1118,17 @@ LLM snapshot).
   Thinking default (*Qwen4's default*) and the Keep earlier thinking hint
   read the server's `model_label`, cut to its name and build (*Qwen4 35B-A3B Q8 engram*). An
   older server that sends none gets *the model's default*.
-- **One Thinking select.** The model's own recommended level (`model_default`) first, offered
+- **One Thinking pick.** *Default* (the model's own recommended level, `model_default`) first, offered
   once, then the other levels it honors (`levels`) by what they do: *Off* (none), *Light*
   (low), and *Medium* / *High* where a model takes more. The hint says what runs (*Every task
   thinks as Qwen4 recommends.*, or *Every task thinks at light. A chat's own pick still
-  wins.*). A stored level the model no longer takes stays listed so the select can show it;
+  wins.*). A stored level the model no longer takes stays listed so the pick can show it;
   the box runs the default meanwhile. While Gufo isn't serving, a note says the level applies
   the next time it does, and the level can still be set.
 - **No optimistic state.** Every write returns the whole snapshot. Only its `engine_efforts`
-  is taken. A select is locked while its own write is out. A refusal (422) shows under it.
-- **The live poll refreshes the levels too.** A read is dropped for the levels if any write
-  was sent or settled while it was out (a write epoch bumped on both), so a stale read cannot
-  put an old level back for a cycle.
-- **An older server** sends no `engine_efforts`: the Thinking rows and the links are absent.
+  is taken. A pick is locked while its own write is out, and a write's answer that an earlier
+  one overtook is dropped. A refusal (422) shows under it.
+- **An older server** sends no `engine_efforts`: the Thinking line is absent.
 
 **Ops Data card** (settled in a three-way review — inline card won over a
 backup-vault list and a guided transfer sheet): a "Data" section with two
@@ -1186,8 +1185,8 @@ worth of scrolling). The pattern the old Settings grid used:
   exists only while a service is down or degraded, names the services, and opens Services;
   the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
   and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
-  open it"); open, a row each for the server, the phone app and the watch (versions, an *Include* switch that only picks what Update now does, nothing updating by itself, and inside
-  the app *Install it now* and *Update the watch* for a build that didn't install itself) over the **one
+  open it"); open, a row each for the server, the phone app and the watch (what is new and the versions, or *Left out of Update now* for one switched off, and inside
+  the app *Install it now* and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
   Update now** (its caption names what it will do, *The server, then the phone and the watch*, and with every
   switch off it is disabled; tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
   server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
@@ -2037,7 +2036,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   `docs/mocks/context-sheet/`): a bottom sheet of the chat's live context, with no tabs
   (the *Disk cache* tab listed the retired llama.cpp engines' SSD files and went with them,
   `docs/plans/GUFO_ONLY_ENGINE_PLAN.md` W2). It names the model, engine and reasoning level,
-  then, above the tiles, the chat's compaction card. It reads `GET /sessions/{id}/context`
+  then, above the tiles, the chat's compaction card (where this chat stands, *Compact now* /
+  *Later*, and one line pointing at Server settings → Engine & models, where the two levels for
+  every chat are set since the settings sweep W2). It reads `GET /sessions/{id}/context`
   every 3 s; a cloud chat or an unreachable engine falls back to the chat's recorded
   per-slot fills (`context_slots`), listed as *Slots this chat used*. Work run by the worker
   process shows as other work, not this chat's. Gufo places no slot for a chat (owner
@@ -2302,14 +2303,25 @@ There is no Service settings screen: a service's own settings stay on its launch
   hide behind a collapsed row: the wall display showing chats, auto-approve plans on, the
   calendar feed on, JControl *Always allow*, a live debug key, a phone waiting to be let in. An opened line may add the
   longer warning box (`.sl-warnbox`).
-- **Server settings.** *Running the box*: Updates (weekly security refresh), Background work
+- **Server settings.** *Running the box*: Updates (*What Update now includes*: The box, Phone
+  app and Watch app On / Off, `PUT /api/ops/updates/auto`, moved from Ops → Updates in W2; then
+  the weekly security refresh), Engine & models (`screens/EngineSettings.tsx`: an *Engine* line
+  showing the engine tile's word with **Open Ops → Engine**, since switching is an operation with
+  live progress, smoke checks and a rollback and stays there; *Thinking* — Default and the
+  model's levels, with *Keep earlier thinking* Replay on / Replay off; *Free memory to keep* and
+  *Bring a moved-aside model back*, shown while on-box models are on; *Compact long chats* —
+  *Suggest compacting at* and *Compact by itself at*, Default or a level, for every chat; all
+  moved in W2 from the Models screen's Engine card and the chat's Context sheet), Background work
   (GrowBot goes first). *The assistant*: Voice & wall display (the voice, speed and pitch,
   effects, pronunciations; *Read answers aloud* On / Off is `brain_read_aloud`, which is both
   the play button on chat answers and the wall's speaking, and *Show chats on the wall*
   Off / Show is `brain_llm_stream` alone; neither pick moves the other flag), Assistant (keep new chats, shared pads, auto-approve
   plans, reading pictures, browser agent), Web search (SearXNG, Brave, Tavily, in the order
   tried), Connections (JControl access, Gmail, calendar feed). *Who can reach it*: Network
-  (links you share, home network, the box certificate), Access (debug tokens, External LLM).
+  (links you share, home network, the box certificate; *Protection* → *Block ads and trackers*
+  On / Pause 30 min / Off, moved in W2 from the Home network screen, disabled with the reason
+  while the house's DNS isn't answering; the closed row reads *Ad blocking on*), Access (debug
+  tokens, External LLM).
 - **Device settings.** *This phone*: theme and text size, the location tag and time zone, storage,
   notifications, signed in and the app build. *Your other devices*: Phones & watch, Cameras,
   Radios (each radio's role, and the owner's callsign), PCs (JControl pairing).
@@ -6493,9 +6505,11 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
 
 - **Its own launcher tile**, "Home network" (the shield), beside Cast.
 - **Status card first**: a dot and a word (*Blocking ads and trackers* / *Blocking paused*),
-  the blocking switch, and the week's lookups, blocked and share. Turning the switch off
-  opens a Sheet: *For 10 minutes*, *For 1 hour*, *Until I turn it back on* (rose). A timed
-  pause says *Back on by itself in N min*. Turning it on needs no sheet.
+  a timed pause's *Back on by itself in N min*, the week's lookups, blocked and share, and one
+  faint line: *Pause or turn it off: Server settings → Network.* Blocking for the whole house
+  is a standing choice, so the settings sweep (W2) moved the switch to Server settings →
+  Network → Protection (*On / Pause 30 min / Off*); the per-device and per-site rules stay
+  here.
 - **Devices · most tracking first**: kind tile (a TV is amber, so the TVs stand out), name, a
   rose meter of the blocked share, *N of M recent blocked · ip*, the share in rose, a
   chevron. The share is a sample of each device's latest lookups (AdGuard counts no blocks
