@@ -84,7 +84,8 @@ fun TalkScreen(
             Logo(ui.phase, Modifier.size(if (ui.phase == TalkUi.Phase.IDLE) 56.dp else 40.dp))
             val road = ui.road?.label ?: if (ui.phase == TalkUi.Phase.OFFLINE) "No Wi-Fi · phone not near" else null
             Text(
-                listOfNotNull(ui.label, road).joinToString(" · "),
+                // In auto listen a resting mic is opened by a tap, the same as the switch below says.
+                listOfNotNull(if (ui.phase == TalkUi.Phase.IDLE && mode == WatchSettings.Mode.LISTEN) "Tap to listen" else ui.label, road).joinToString(" · "),
                 color = Tokens.TEXT_3,
                 fontSize = 10.sp,
                 maxLines = 1,
@@ -93,7 +94,7 @@ fun TalkScreen(
             // The listening switch, on the screen itself: pause the always-on mic for tap to talk, or back.
             val listening = mode == WatchSettings.Mode.LISTEN
             Text(
-                if (listening) "Auto listen · tap to pause" else "Tap to talk · turn on auto",
+                if (listening) "Auto listen on · tap to pause" else "Tap to talk · turn on auto",
                 color = LogoMotion.STEEL,
                 fontSize = 10.sp,
                 maxLines = 1,

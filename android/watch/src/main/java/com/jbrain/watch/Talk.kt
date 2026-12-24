@@ -21,7 +21,7 @@ class Talk(
     mode: WatchSettings.Mode,
     private val voiceOn: Boolean,
     private val locked: () -> Boolean,
-    private val ended: (why: String, reply: String?) -> Unit,
+    private val ended: (why: String, reply: String?, heardAny: Boolean, mode: WatchSettings.Mode) -> Unit,
 ) {
     @Volatile private var mode = mode
     @Volatile private var switched = false
@@ -61,6 +61,7 @@ class Talk(
             Talks.add(TalkUi.Kind.NOTE, "The mic or speaker isn't free right now.")
             return finish("audio")
         }
+        if (voiceOn) runCatching { voice.makeAudible() }
         thread(name = "talk-mic") { listen() }
     }
 
@@ -340,7 +341,7 @@ class Talk(
             runCatching { voice.close() }
         }
         Talks.set { it.copy(phase = TalkUi.Phase.IDLE, level = 0f, doing = null, addNetwork = false) }
-        ended(why, lastReply)
+        ended(why, lastReply, sent > 0, mode)
     }
 
     private companion object {

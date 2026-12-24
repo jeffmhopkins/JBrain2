@@ -34,7 +34,8 @@ class TalkService : Service(), SensorEventListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
-            talk?.stop() ?: stopSelf()
+            talk?.stop()
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
         // Every start asked for with startForegroundService must be answered so, a second tap's too.
@@ -44,6 +45,8 @@ class TalkService : Service(), SensorEventListener {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         if (talk != null) return START_NOT_STICKY
+        // Only auto listen going again counts toward its rest; the owner opening or tapping starts over.
+        if (intent?.getBooleanExtra(AGAIN, false) != true) idleInARow = 0
         letGo()
         // A talk ends itself on quiet; the cap is the box's longest talk, should that ever fail.
         awake = getSystemService(PowerManager::class.java)
@@ -59,8 +62,9 @@ class TalkService : Service(), SensorEventListener {
             mode,
             settings.voice,
             keyguard::isDeviceLocked,
-        ) { _, reply ->
+        ) { why, reply, heardAny, endMode ->
             talk = null
+            idleInARow = if (heardAny) 0 else idleInARow + 1
             Talks.save(Talks.file(this))
             if (reply != null) {
                 settings.lastReply = reply
@@ -68,10 +72,15 @@ class TalkService : Service(), SensorEventListener {
             }
             letGo()
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // Only this start's stop: a next talk already asked for keeps the service it needs.
+            stopSelfResult(startId)
+            // Last, once this talk has let go of everything, so a talk the screen starts again is
+            // not torn down by this one's end.
+            lastEnd = Ended(why, heardAny, idleInARow, endMode)
         }
         // Before start: a talk that cannot begin ends inside start, and that end must find it here.
         talk = next
+        seenWorn = false
         sensors?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
@@ -80,9 +89,9 @@ class TalkService : Service(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT && event.values.firstOrNull() == OFF_BODY) {
-            talk?.stop("off wrist")
-        }
+        if (event.sensor.type != Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) return
+        if (event.values.firstOrNull() != OFF_BODY) seenWorn = true
+        else if (Talking.offWristEnds(seenWorn)) talk?.stop("off wrist")
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -130,16 +139,39 @@ class TalkService : Service(), SensorEventListener {
         val talking: Boolean get() = Talks.ui.value.phase != TalkUi.Phase.IDLE
 
         private const val MODE = "mode"
+        private const val AGAIN = "again"
 
         @Volatile private var live: Talk? = null
+
+        /** Talks in a row, up to now, that ended having heard nothing. */
+        @Volatile private var idleInARow = 0
+
+        @Volatile private var seenWorn = false
+
+        /** How the last talk ended, for the open screen's auto listen to decide whether to go again. */
+        data class Ended(val why: String, val heardAny: Boolean, val idleInARow: Int, val mode: WatchSettings.Mode)
+
+        /** Set by the talk screen while it is open; called off the main thread. */
+        @Volatile var onEnded: ((Ended) -> Unit)? = null
+
+        private var lastEnd: Ended? = null
+            set(value) {
+                field = value
+                value?.let { onEnded?.invoke(it) }
+            }
 
         /** The talk screen's switch, for the talk going on now (the setting holds it for the next). */
         fun switchTo(mode: WatchSettings.Mode) {
             live?.switchTo(mode)
         }
 
-        fun start(context: Context, mode: WatchSettings.Mode? = null) =
-            context.startForegroundService(Intent(context, TalkService::class.java).apply { mode?.let { putExtra(MODE, it.name) } })
+        fun start(context: Context, mode: WatchSettings.Mode? = null, again: Boolean = false) =
+            context.startForegroundService(
+                Intent(context, TalkService::class.java).apply {
+                    mode?.let { putExtra(MODE, it.name) }
+                    if (again) putExtra(AGAIN, true)
+                },
+            )
 
         fun stop(context: Context) {
             if (talking) context.startService(Intent(context, TalkService::class.java).setAction(STOP))

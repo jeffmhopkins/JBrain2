@@ -132,12 +132,25 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         WatchUpdater.onScreen = true
+        TalkService.onEnded = { end ->
+            // After the old talk's mic has closed (100 ms on), so the new one can have it.
+            window.decorView.postDelayed({
+                if (end.mode == WatchSettings.Mode.LISTEN && listenMode == WatchSettings.Mode.LISTEN &&
+                    Talking.listenAgain(end.why, end.heardAny, end.idleInARow, onScreen = onScreenNow())
+                ) {
+                    listenNow(again = true)
+                }
+            }, RELISTEN_AFTER_MS)
+        }
+        // Auto listen means the mic is live while the screen is open, not only after a tap.
+        if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
         // Off the talk's way: its own request, on a screen being opened, at most daily.
         if (box.pairing.paired && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
         if (box.pairing.paired) UpdateJob.book(this)
     }
 
     override fun onPause() {
+        TalkService.onEnded = null
         WatchUpdater.onScreen = false
         super.onPause()
     }
@@ -181,9 +194,21 @@ class MainActivity : ComponentActivity() {
         listenMode = mode
         settings.mode = mode
         TalkService.switchTo(mode)
+        if (mode == WatchSettings.Mode.LISTEN) listenNow()
     }
 
     private fun startTalk() = startTalk(null)
+
+    /** Without asking: a screen opening must not put a permission prompt up by itself. */
+    private fun listenNow(again: Boolean = false) {
+        if (shown == Shown.Talk && box.pairing.paired && !TalkService.talking && !keyguard.isDeviceLocked &&
+            has(Manifest.permission.RECORD_AUDIO)
+        ) {
+            TalkService.start(this, again = again)
+        }
+    }
+
+    private fun onScreenNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 
     /** [mode] from a tile button for this talk alone; null follows the setting. */
     private fun startTalk(mode: WatchSettings.Mode?) {
@@ -237,6 +262,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val RELISTEN_AFTER_MS = 400L
         /** From the Wear OS network guide. */
         const val ADD_NETWORK = "com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"
 
