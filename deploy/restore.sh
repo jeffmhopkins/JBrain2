@@ -194,4 +194,4 @@ fi
 
 echo "restore complete: $STAMP"
 # Revoking is a row in the database, so this holds with or without a key archive.
-echo "a phone revoked since this backup works again: check Settings -> Devices"
+echo "a phone revoked since this backup works again: check Device settings -> Phones & watch"

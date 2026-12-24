@@ -49,7 +49,7 @@ _PRIVATE_SUFFIXES = (".home.arpa", ".local", ".lan", ".internal", ".localdomain"
 
 NO_PUBLIC_ADDRESS = (
     "This box has no public address set, so a token made here would point Claude at an "
-    "address only your phone can reach. Set the public address in Settings → Devices, "
+    "address only your phone can reach. Set it in Server settings → Network → Links you share, "
     "then make the token again."
 )
 

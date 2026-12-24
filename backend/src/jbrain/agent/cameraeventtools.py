@@ -51,7 +51,7 @@ _STORE_OUTCOMES: dict[str, tuple[str, ...] | None] = {
 }
 
 NO_CAMERAS = (
-    "No cameras are set up yet. The owner adds one in Settings → Devices → Cameras"
+    "No cameras are set up yet. The owner adds one in Device settings → Cameras"
     " (its name, LAN address, user and password)."
 )
 

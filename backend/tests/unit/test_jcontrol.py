@@ -230,7 +230,7 @@ async def test_the_model_can_never_pair_or_forget(
 ) -> None:
     # A pair the model could start is one a web page or window title could talk it into.
     out = await _handler(secrets)({"action": action, "pc": "Evil PC"}, _ctx())
-    assert "Only the owner" in out and "Settings" in out
+    assert "Only the owner" in out and "Device settings → PCs" in out
     assert not fake.seen
 
 
@@ -527,7 +527,7 @@ async def test_a_body_past_the_cap_is_refused(
     assert "more than a screenshot" in out
 
 
-# ---- Settings → Connections → JControl (api/jcontrol.py) ----
+# ---- Server settings → Connections → JControl (api/jcontrol.py) ----
 
 
 def _request(secrets: FsInternalSecrets) -> Any:
@@ -663,7 +663,7 @@ async def test_off_refuses_every_action_without_asking_the_sidecar(
     handler = _handler(secrets, enabled=off)
     for action in ("status", "find", "pair", "look"):
         out = await handler({"action": action, "pc": "Desk PC", "tool": "screenshot"}, _ctx())
-        assert "turned off for Jerv in Settings" in out
+        assert "turned off for Jerv in Server settings → Connections" in out
     assert fake.seen == []
 
 

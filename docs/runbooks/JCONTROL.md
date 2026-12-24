@@ -67,7 +67,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   says that window has the focus (a click lands on whatever covers it), and returns that
   window again. A focus card runs out after 30 minutes, like a click card, since a closed
   window's id can be reused.
-- **Settings** (`backend/src/jbrain/api/jcontrol.py`, `frontend/src/components/JControlCard.tsx`).
+- **Settings** (`backend/src/jbrain/api/jcontrol.py`, `frontend/src/components/JControlSettings.tsx`).
   The owner's routes `GET /api/jcontrol` and `POST /api/jcontrol/{discover,pair,forget,update}`
   pass straight to the sidecar; none of them looks at a screen. `GET`/`PUT /api/jcontrol/access`
   is the switch, kept in the api's settings (`jcontrol_enabled`) so it flips with the sidecar

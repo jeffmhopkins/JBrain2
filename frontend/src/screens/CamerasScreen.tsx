@@ -813,7 +813,7 @@ function Wall({
 }) {
   const settings = (
     <button type="button" className="cam-settings-link" onClick={onOpenSettings}>
-      Add or change a camera in Settings → Devices → Cameras
+      Add or change a camera in Device settings → Cameras
     </button>
   );
   if (cameras === null) {

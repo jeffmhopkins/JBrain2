@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CastTv, type OwnerDevice, api } from "../api/client";
-import { publicOrigin, setPublicOrigin } from "../publicOrigin";
-import { DevicesSettings, POLL_MS, TestNotification, seenText } from "./DevicesSettings";
+import { setPublicOrigin } from "../publicOrigin";
+import { NotificationsLine, POLL_MS, PhonesAndWatch, seenText } from "./DevicesSettings";
 
 // What has to hold: a waiting phone is a banner whose two buttons confirm or revoke it, the
-// add-a-phone card counts down and shows the box's 409, a phone renames and revokes in two
-// taps, the two home-network saves say where to go on a 403, and the list is polled only
-// while something is about to change.
+// Add a phone line counts down and shows the box's 409, a phone's line renames and revokes it
+// in two taps, and the list is polled only while something is about to change. The home-network
+// saves moved to Server settings → Network (NetworkSettings.test.tsx).
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -129,24 +129,28 @@ function fakeBox(opts: Opts = {}) {
   return { state, calls };
 }
 
+/** The line's own button: a line opens in place before anything in it can be reached. */
+function row(title: string): HTMLElement {
+  const names = [...document.querySelectorAll(".sl-name")].filter((n) => n.textContent === title);
+  if (names.length !== 1) throw new Error(`${names.length} lines titled ${title}`);
+  return names[0]?.closest("button") as HTMLElement;
+}
+
+async function openLine(title: string) {
+  await waitFor(() => row(title));
+  fireEvent.click(row(title));
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   setPublicOrigin(null);
 });
 
-describe("DevicesSettings", () => {
-  it("offers the box's certificate as a same-origin download", async () => {
-    fakeBox({ devices: [phone({})] });
-    render(<DevicesSettings />);
-    const link = await screen.findByRole("link", { name: "Download the box's certificate" });
-    expect(link).toHaveAttribute("href", "/api/lan/root.crt");
-    expect(link).toHaveAttribute("download", "jbrain-box-root.crt");
-  });
-
+describe("PhonesAndWatch", () => {
   it("shows a waiting phone as a banner with its words, and Confirm confirms it", async () => {
     const { calls } = fakeBox({ devices: [phone({}), { ...PENDING }] });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     const banner = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
     expect(within(banner).getByText("quartz")).toBeInTheDocument();
     expect(within(banner).getByText(/can't reach your box until you confirm/)).toBeInTheDocument();
@@ -169,7 +173,7 @@ describe("DevicesSettings", () => {
   it("keeps one waiting phone's error out of the other's banner", async () => {
     const stranger = { ...PENDING, id: "p3", label: "Stranger" };
     fakeBox({ devices: [{ ...PENDING }, stranger], confirmStatus: 403 });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     const mine = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
     const other = screen.getByRole("region", { name: "Stranger wants in" });
     fireEvent.click(within(mine).getByRole("button", { name: "Confirm" }));
@@ -181,7 +185,7 @@ describe("DevicesSettings", () => {
 
   it("revokes a waiting phone on Not mine", async () => {
     const { calls } = fakeBox({ devices: [{ ...PENDING }] });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     const banner = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
     fireEvent.click(within(banner).getByRole("button", { name: "Not mine" }));
     await waitFor(() =>
@@ -194,7 +198,8 @@ describe("DevicesSettings", () => {
 
   it("shows the code here when there is no TV, and Stop takes it down", async () => {
     const { calls } = fakeBox();
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     fireEvent.click(await screen.findByRole("button", { name: SHOW }));
     expect(await screen.findByRole("img", { name: "Pairing code" })).toHaveAttribute(
       "src",
@@ -213,7 +218,8 @@ describe("DevicesSettings", () => {
 
   it("keeps Stop within reach when the box didn't hear it", async () => {
     fakeBox({ stopStatus: 502 });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     fireEvent.click(await screen.findByRole("button", { name: SHOW }));
     fireEvent.click(await screen.findByRole("button", { name: "Stop showing it" }));
     expect(await screen.findByText("Could not reach the box to take it down.")).toBeInTheDocument();
@@ -222,7 +228,8 @@ describe("DevicesSettings", () => {
 
   it("offers the TVs, skips one in use, and names the one showing the code", async () => {
     const { calls } = fakeBox({ tvs: [tv("t1", "Office TV", false), tv("t2", "Living Room TV")] });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     // The first TV that would take it is picked, not the first in the list.
     const living = await screen.findByRole("button", { name: "Living Room TV" });
     expect(living).toHaveAttribute("aria-pressed", "true");
@@ -244,7 +251,8 @@ describe("DevicesSettings", () => {
       tvs: [tv("t2", "Living Room TV", false)],
       devices: [PENDING],
     });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stop showing it" }));
     expect(await screen.findByRole("button", { name: SHOW })).toBeInTheDocument();
@@ -255,7 +263,8 @@ describe("DevicesSettings", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const opts: Opts = { upOn: "t2", tvs: [tv("t2", "Living Room TV", false)] };
     const { state } = fakeBox(opts);
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
     const lists = state.lists;
     opts.upOn = undefined;
@@ -267,7 +276,8 @@ describe("DevicesSettings", () => {
 
   it("says why when the box won't show the code", async () => {
     fakeBox({ armStatus: 409 });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     fireEvent.click(await screen.findByRole("button", { name: SHOW }));
     expect(await screen.findByText("That TV is in use: Netflix.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: SHOW })).toBeEnabled();
@@ -275,12 +285,13 @@ describe("DevicesSettings", () => {
 
   it("drops a phone nobody confirmed in time from the banners, and can remove it", async () => {
     const { calls } = fakeBox({ devices: [{ ...PENDING, lapsed: true }] });
-    render(<DevicesSettings />);
-    const lapsed = await screen.findByRole("list", { name: "Not confirmed in time" });
+    render(<PhonesAndWatch />);
+    await openLine("Pixel 9 Pro");
+    expect(row("Pixel 9 Pro")).toHaveTextContent("not confirmed");
     expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull();
-    fireEvent.click(within(lapsed).getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Revoked: Pixel 9 Pro")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Not confirmed in time" })).toBeNull();
+    expect(screen.queryByText("not confirmed")).toBeNull();
     expect(calls.some((c) => c.path === "/api/owner-devices/p2/revoke")).toBe(true);
   });
 
@@ -291,26 +302,29 @@ describe("DevicesSettings", () => {
         phone({ id: "old", label: "Old Pixel 6", revoked: true }),
       ],
     });
-    const { unmount } = render(<DevicesSettings />);
-    expect(await screen.findByText("last seen 2 min ago · via lan")).toBeInTheDocument();
+    const { unmount } = render(<PhonesAndWatch />);
+    await openLine("Pixel 9");
+    expect(row("Pixel 9")).toHaveTextContent("seen 2 min ago");
+    expect(screen.getByText("last seen 2 min ago · via lan")).toBeInTheDocument();
     expect(screen.getByText("connected")).toBeInTheDocument();
     expect(screen.getByText("Revoked: Old Pixel 6")).toBeInTheDocument();
     unmount();
     fakeBox({ devices: [] });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     expect(await screen.findByText("None yet.")).toBeInTheDocument();
   });
 
   it("renames a phone inline, refusing a blank name", async () => {
     const { calls } = fakeBox();
-    render(<DevicesSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    render(<PhonesAndWatch />);
+    await openLine("Pixel 9");
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     const input = screen.getByLabelText("Phone name");
     fireEvent.change(input, { target: { value: "  " } });
-    const row = input.closest("li") as HTMLElement;
-    expect(within(row).getByRole("button", { name: "Save" })).toBeDisabled();
+    const line = input.closest(".sl-line") as HTMLElement;
+    expect(within(line).getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "Quorra's Pixel" } });
-    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls).toContainEqual({
         method: "PATCH",
@@ -323,8 +337,9 @@ describe("DevicesSettings", () => {
 
   it("revokes a phone only on the second tap", async () => {
     const { calls } = fakeBox();
-    render(<DevicesSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    render(<PhonesAndWatch />);
+    await openLine("Pixel 9");
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
     expect(calls.some((c) => c.path.endsWith("/revoke"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Tap to confirm" }));
     await waitFor(() =>
@@ -335,77 +350,11 @@ describe("DevicesSettings", () => {
     expect(await screen.findByText("None yet.")).toBeInTheDocument();
   });
 
-  it("names the setup address when no public address is set", async () => {
-    fakeBox();
-    render(<DevicesSettings />);
-    expect(
-      await screen.findByText("Using https://env.example.net from the box's setup."),
-    ).toBeInTheDocument();
-  });
-
-  it("saves the public address and updates the link origin", async () => {
-    const { calls } = fakeBox();
-    render(<DevicesSettings />);
-    const input = await screen.findByLabelText("Public address");
-    fireEvent.change(input, { target: { value: "https://brain.example.com" } });
-    const card = input.closest("section") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Saved.")).toBeInTheDocument();
-    expect(calls).toContainEqual({
-      method: "PUT",
-      path: "/api/owner-devices/public-url",
-      body: { url: "https://brain.example.com" },
-    });
-    expect(publicOrigin()).toBe("https://brain.example.com");
-  });
-
-  it("shows the box's reason when the public address is changed from elsewhere", async () => {
-    fakeBox({ urlStatus: 403 });
-    render(<DevicesSettings />);
-    const input = await screen.findByLabelText("Public address");
-    const card = input.closest("section") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
-    expect(publicOrigin()).toBe(window.location.origin);
-  });
-
-  it("saves the home subnet, and shows a 403 and a 422 in its words", async () => {
-    const ok = fakeBox();
-    const { unmount } = render(<DevicesSettings />);
-    let input = await screen.findByLabelText("Home subnet");
-    await waitFor(() => expect(input).toHaveValue("192.168.1.0/24"));
-    fireEvent.change(input, { target: { value: "10.0.0.0/8" } });
-    let card = input.closest("section") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Saved.")).toBeInTheDocument();
-    expect(ok.calls).toContainEqual({
-      method: "PUT",
-      path: "/api/owner-devices/enroll/subnet",
-      body: { subnet: "10.0.0.0/8" },
-    });
-    unmount();
-
-    fakeBox({ subnetStatus: 403 });
-    const second = render(<DevicesSettings />);
-    input = await screen.findByLabelText("Home subnet");
-    card = input.closest("section") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
-    second.unmount();
-
-    fakeBox({ subnetStatus: 422 });
-    render(<DevicesSettings />);
-    input = await screen.findByLabelText("Home subnet");
-    card = input.closest("section") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("not a subnet")).toBeInTheDocument();
-  });
-
   it("polls the list while a phone waits, stops once it is confirmed, and cleans up", async () => {
     vi.useFakeTimers();
     const { state } = fakeBox({ devices: [{ ...PENDING }] });
     const flush = () => act(async () => vi.advanceTimersByTimeAsync(0));
-    const { unmount } = render(<DevicesSettings />);
+    const { unmount } = render(<PhonesAndWatch />);
     await flush();
     expect(state.lists).toBe(1);
     await act(async () => vi.advanceTimersByTimeAsync(POLL_MS));
@@ -425,9 +374,10 @@ describe("DevicesSettings", () => {
     vi.useFakeTimers();
     const { state } = fakeBox({ devices: [] });
     const flush = () => act(async () => vi.advanceTimersByTimeAsync(0));
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     await flush();
     expect(state.lists).toBe(1);
+    fireEvent.click(row("Add a phone"));
     fireEvent.click(screen.getByRole("button", { name: SHOW }));
     await flush();
     expect(screen.getByText("Scan it with the new app")).toBeInTheDocument();
@@ -441,7 +391,7 @@ describe("DevicesSettings", () => {
   it("does not poll when nothing is waiting", async () => {
     vi.useFakeTimers();
     const { state } = fakeBox();
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
     await act(async () => vi.advanceTimersByTimeAsync(POLL_MS * 3));
     expect(state.lists).toBe(1);
   });
@@ -470,7 +420,8 @@ describe("the Android app", () => {
 
   it("is offered in a browser, with its size", async () => {
     fakeBox({ app: { version: 7, size: 14_998_264 } });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     const link = await screen.findByRole("link", { name: "Get the Android app" });
     expect(link).toHaveAttribute("href", "/api/owner-devices/app/jbrain.apk");
     expect(link.parentElement).toHaveTextContent("Version 7 · 15 MB");
@@ -482,7 +433,8 @@ describe("the Android app", () => {
   it("leaves the app's updates to Ops inside the app", async () => {
     inApp(6);
     fakeBox({ app: { version: 7, size: 1 } });
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     await screen.findByRole("button", { name: "Show the code for 5 minutes" });
     expect(screen.queryByText("Android app")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Android app|Update/ })).not.toBeInTheDocument();
@@ -491,17 +443,19 @@ describe("the Android app", () => {
 
   it("opens Add a watch from inside the app only", async () => {
     fakeBox({ app: { version: 7, size: 1 } });
-    const { unmount } = render(<DevicesSettings />);
+    const { unmount } = render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     await screen.findByRole("link", { name: "Get the Android app" });
-    expect(screen.queryByRole("button", { name: "Add a watch" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Add a watch")).not.toBeInTheDocument();
     expect(screen.queryByText("Pixel Watch")).not.toBeInTheDocument();
     unmount();
     const open = vi.fn();
     window.__jbrainAddWatch = open;
     try {
       inApp(7);
-      render(<DevicesSettings />);
-      fireEvent.click(await screen.findByRole("button", { name: "Add a watch" }));
+      render(<PhonesAndWatch />);
+      await openLine("Add a watch");
+      fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
       window.__jbrainAddWatch = undefined;
@@ -514,7 +468,8 @@ describe("the Android app", () => {
     try {
       fakeBox({ app: { version: 7, size: 1 } });
       inApp(7);
-      render(<DevicesSettings />);
+      render(<PhonesAndWatch />);
+      await openLine("Add a watch");
       await screen.findByRole("button", { name: "Add a watch" });
       expect(screen.queryByRole("button", { name: /Update the watch/ })).not.toBeInTheDocument();
     } finally {
@@ -529,8 +484,9 @@ describe("the Android app", () => {
     try {
       fakeBox({ app: { version: 7, size: 1 } });
       inApp(7);
-      render(<DevicesSettings />);
-      fireEvent.click(await screen.findByRole("button", { name: "Add a watch" }));
+      render(<PhonesAndWatch />);
+      await openLine("Add a watch");
+      fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
       window.__jbrainWatchTest = undefined;
@@ -540,19 +496,21 @@ describe("the Android app", () => {
   it("keeps its place while the box is asked, and when it doesn't answer", async () => {
     fakeBox();
     vi.spyOn(api, "ownerApp").mockRejectedValue(new Error("offline"));
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    fireEvent.click(row("Add a phone"));
     expect(screen.getByText("Checking…")).toBeInTheDocument();
     expect(await screen.findByText(/The box didn't say/)).toBeInTheDocument();
   });
 
   it("says how to get one when the box has none", async () => {
     fakeBox();
-    render(<DevicesSettings />);
+    render(<PhonesAndWatch />);
+    await openLine("Add a phone");
     expect(await screen.findByText(/The box has none yet/)).toBeInTheDocument();
   });
 });
 
-describe("the test notification", () => {
+describe("When jerv answers", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("turns the answer notifications off and on", async () => {
@@ -560,7 +518,8 @@ describe("the test notification", () => {
     const set = vi
       .spyOn(api, "setNotificationSettings")
       .mockImplementation(async (b) => ({ replies: b.replies }));
-    render(<TestNotification />);
+    render(<NotificationsLine />);
+    fireEvent.click(row("When jerv answers"));
     const sw = screen.getByRole("switch", { name: "Notify when jerv answers" });
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
     fireEvent.click(sw);
@@ -575,7 +534,8 @@ describe("the test notification", () => {
       .mockResolvedValueOnce({ channel: "replies", listening: 1 })
       .mockResolvedValueOnce({ channel: "replies", listening: 0 })
       .mockRejectedValueOnce(new Error("down"));
-    render(<TestNotification />);
+    render(<NotificationsLine />);
+    fireEvent.click(row("When jerv answers"));
     const button = screen.getByRole("button", { name: "Send a test notification" });
     fireEvent.click(button);
     expect(await screen.findByText(/so it should pop up now/)).toBeInTheDocument();

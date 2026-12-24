@@ -208,7 +208,7 @@ def test_a_private_origin_is_refused_rather_than_handed_off(origin: str) -> None
     # an assistant off the network, so none is made.
     status, body, repo = _mint_with(_settings(debug_access_enabled=True), origin)
     assert status == 422
-    assert "Settings → Devices" in body["detail"]
+    assert "Server settings → Network" in body["detail"]
     assert asyncio.run(repo.list_capabilities()) == []
 
 

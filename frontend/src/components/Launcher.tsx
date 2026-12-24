@@ -51,9 +51,10 @@ import {
   PlusIcon,
   RadioIcon,
   SearchIcon,
-  SettingsIcon,
+  ServerIcon,
   ShieldCheckIcon,
   SigmaIcon,
+  SmartphoneIcon,
   SproutIcon,
   TargetIcon,
   UsersIcon,
@@ -66,7 +67,8 @@ export type LauncherTarget =
   | "ops"
   | "automations"
   | "data"
-  | "settings"
+  | "server-settings"
+  | "device-settings"
   | "llm-settings"
   | "search"
   | "research"
@@ -162,7 +164,10 @@ const TILES: Tile[] = [
   // The family's Bedrock server, lifted off Ops into its own screen the way Data was:
   // the waves after M1 (world slots, backups, remote play) all land there.
   { title: "Minecraft", icon: <CubeIcon size={24} />, target: "minecraft" },
-  { title: "Settings", icon: <SettingsIcon size={24} />, target: "settings" },
+  // Settings split by where a setting takes effect (DESIGN.md "Server settings and Device
+  // settings"): the box itself, or a thing in the owner's hand or on the desk.
+  { title: "Server settings", icon: <ServerIcon size={24} />, target: "server-settings" },
+  { title: "Device settings", icon: <SmartphoneIcon size={24} />, target: "device-settings" },
   { title: "LLM", icon: <BotIcon size={24} />, target: "llm-settings" },
   { title: "jmolt", icon: <MessageIcon size={24} />, target: "jmolt" },
 ];
@@ -256,12 +261,20 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 10;
 const KNOWN = new Set<string>(TILES.map((t) => t.target));
 
+// Tiles that became others: a saved layout naming the old one gets its successors in the
+// same slot, and hidden stays hidden, so neither new tile turns up somewhere unexpected.
+const RENAMED: Record<string, LauncherTarget[]> = {
+  settings: ["server-settings", "device-settings"],
+};
+
 function loadTargets(key: string): LauncherTarget[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(parsed)
-      ? parsed.filter((t): t is LauncherTarget => typeof t === "string" && KNOWN.has(t))
-      : [];
+    if (!Array.isArray(parsed)) return [];
+    const out = parsed
+      .flatMap((t) => (typeof t === "string" && RENAMED[t] ? RENAMED[t] : [t]))
+      .filter((t): t is LauncherTarget => typeof t === "string" && KNOWN.has(t));
+    return [...new Set(out)];
   } catch {
     return [];
   }

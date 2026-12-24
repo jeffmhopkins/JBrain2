@@ -625,6 +625,24 @@ describe("Launcher arranging", () => {
     expect(tiles).toEqual(["Ops", "Search", "Research"]);
   });
 
+  it("puts both settings tiles where a saved layout had the one Settings tile", () => {
+    localStorage.setItem("jb.launcher.order", JSON.stringify(["ops", "settings", "search"]));
+    render(<Launcher open onClose={() => {}} onNavigate={() => {}} />);
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    const tiles = names.filter((n) =>
+      ["Ops", "Server settings", "Device settings", "Search"].includes(n ?? ""),
+    );
+    expect(tiles).toEqual(["Ops", "Server settings", "Device settings", "Search"]);
+  });
+
+  it("keeps both settings tiles hidden where the one Settings tile was hidden", () => {
+    localStorage.setItem("jb.launcher.hidden", JSON.stringify(["settings"]));
+    render(<Launcher open onClose={() => {}} onNavigate={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Server settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Device settings" })).toBeNull();
+    expect(tile("Hidden 2")).toBeInTheDocument();
+  });
+
   it("Escape leaves edit mode before it closes the launcher", () => {
     const onClose = vi.fn();
     render(<Launcher open onClose={onClose} onNavigate={() => {}} />);

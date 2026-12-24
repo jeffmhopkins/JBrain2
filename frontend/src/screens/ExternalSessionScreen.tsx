@@ -1,7 +1,7 @@
 // The external-LLM session screen: a token-gated public endpoint that exposes the
 // on-box coder to a remote OpenAI-compatible client (grok build). Shows the endpoint URL
 // + how to wire it, the secret (only right after minting — never recoverable), live
-// token-usage stats, an on/off toggle, and delete. Opened from Settings → Access.
+// token-usage stats, an on/off toggle, and delete. Opened from Server settings → Access.
 
 import { useState } from "react";
 import { api } from "../api/client";

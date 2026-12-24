@@ -1,14 +1,42 @@
-// Settings → Connections → JControl. What matters is that the card can't mislead the owner
-// about a pairing: a PC waiting on Approve says so and the card keeps asking until it
-// answers, the squares shown are the ones the PC's prompt will show, and nothing here
-// can be pressed before the box has JControl at all.
+// JControl's two homes: Device settings → PCs (pairing) and Server settings → Connections (what
+// jerv may do). What matters is that neither can mislead the owner: a PC waiting on Approve
+// says so and the list keeps asking until it answers, the squares shown are the ones the PC's
+// prompt will show, nothing here can be pressed before the box has JControl at all, and the
+// riskiest access carries its warning.
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { JControlPc, JControlState } from "../jcontrol";
 import { binaryNote, pairingNote, swatch } from "../jcontrol";
-import { JControlCard, WAIT_LIMIT_MS, WAIT_POLL_MS } from "./JControlCard";
+import {
+  JControlAccessLine,
+  JControlPairing,
+  WAIT_LIMIT_MS,
+  WAIT_POLL_MS,
+  useJControlAccess,
+} from "./JControlSettings";
+
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const line = (title: string) =>
+  screen.getByRole("button", { name: new RegExp(`^${escapeRe(title)}`) });
+
+/** Device settings → PCs, with the line `open` opened. */
+async function pairing(open?: string) {
+  render(<JControlPairing />);
+  if (open)
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${escapeRe(open)}`) }));
+}
+
+function AccessHarness() {
+  return <JControlAccessLine j={useJControlAccess()} />;
+}
+
+/** Server settings → Connections → JControl, opened. */
+function access() {
+  render(<AccessHarness />);
+  fireEvent.click(line("JControl"));
+}
 
 function pc(over: Partial<JControlPc> = {}): JControlPc {
   return { pc: "Desk PC", running: true, exit_code: null, pairing: "paired", log: [], ...over };
@@ -31,13 +59,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("JControlCard", () => {
+describe("Device settings → PCs", () => {
   it("says what is installed and lists each PC with what its pairing means", async () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(
       state({ pcs: [pc({ log: [{ at: 1, line: "paired with Desk PC" }] })] }),
     );
-    render(<JControlCard />);
+    await pairing("JControl on the box");
     expect(await screen.findByText("JControl 0.1.5 is installed on the box.")).toBeInTheDocument();
+    expect(line("Desk PC")).toHaveTextContent("Paired");
+    fireEvent.click(line("Desk PC"));
     expect(screen.getByLabelText("Desk PC pairing")).toHaveTextContent(/^Paired/);
     expect(screen.getByText("paired with Desk PC")).toBeInTheDocument();
   });
@@ -46,8 +76,9 @@ describe("JControlCard", () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(
       state({ binary: { version: null, error: "no release has the headless build yet" } }),
     );
-    render(<JControlCard />);
+    await pairing("JControl on the box");
     expect(await screen.findByText(/no release has the headless build yet/)).toBeInTheDocument();
+    fireEvent.click(line("Pair a PC"));
     expect(screen.getByRole("button", { name: "Find PCs" })).toBeDisabled();
   });
 
@@ -58,13 +89,14 @@ describe("JControlCard", () => {
       said: "",
     });
     const pair = vi.spyOn(api, "pairJControlPc").mockResolvedValue(pc({ pairing: "waiting" }));
-    render(<JControlCard />);
-    fireEvent.click(await screen.findByRole("button", { name: "Find PCs" }));
+    await pairing("Pair a PC");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Find PCs" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Find PCs" }));
     expect(await screen.findByText(/fingerprint A1B2/)).toHaveTextContent("blue, orange");
     get.mockResolvedValue(state({ pcs: [pc({ pairing: "waiting" })] }));
     fireEvent.click(screen.getByRole("button", { name: "Pair Desk PC" }));
     await waitFor(() => expect(pair).toHaveBeenCalledWith("Desk PC"));
-    expect(await screen.findByLabelText("Desk PC pairing")).toHaveTextContent(/press Approve/);
+    await waitFor(() => expect(line("Desk PC")).toHaveTextContent("Waiting on Approve"));
     const offered = screen.getByRole("button", { name: "Pair Desk PC" });
     expect(offered).toHaveTextContent("Listed above");
     expect(offered).toBeDisabled();
@@ -73,9 +105,10 @@ describe("JControlCard", () => {
   it("says so when no PC is offering to pair", async () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(state());
     vi.spyOn(api, "findJControlPcs").mockResolvedValue({ pcs: [], said: "" });
-    render(<JControlCard />);
-    fireEvent.click(await screen.findByRole("button", { name: "Find PCs" }));
-    expect(await screen.findByText(/no PC is offering to pair/)).toBeInTheDocument();
+    await pairing("Pair a PC");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Find PCs" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Find PCs" }));
+    expect(await screen.findByText(/No PC is offering to pair/)).toBeInTheDocument();
   });
 
   it("keeps asking while a PC waits on Approve, and stops after JControl gives up", async () => {
@@ -83,7 +116,7 @@ describe("JControlCard", () => {
     const get = vi
       .spyOn(api, "getJControl")
       .mockResolvedValue(state({ pcs: [pc({ pairing: "waiting" })] }));
-    render(<JControlCard />);
+    await pairing("Desk PC");
     await screen.findByLabelText("Desk PC pairing");
     const first = get.mock.calls.length;
     await act(async () => {
@@ -106,16 +139,17 @@ describe("JControlCard", () => {
       .spyOn(api, "forgetJControlPc")
       .mockResolvedValue({ pc: "Desk PC", forgot: true });
     const update = vi.spyOn(api, "updateJControl").mockResolvedValue(state().binary);
-    render(<JControlCard />);
+    await pairing("Desk PC");
     fireEvent.click(await screen.findByRole("button", { name: "Forget Desk PC" }));
     await waitFor(() => expect(forget).toHaveBeenCalledWith("Desk PC"));
+    fireEvent.click(line("JControl on the box"));
     fireEvent.click(screen.getByRole("button", { name: "Check for a new JControl" }));
     await waitFor(() => expect(update).toHaveBeenCalled());
   });
 
   it("shows why when the box has no JControl sidecar", async () => {
     vi.spyOn(api, "getJControl").mockRejectedValue(new Error("There is no jcontrol sidecar."));
-    render(<JControlCard />);
+    await pairing();
     expect(await screen.findByRole("alert")).toHaveTextContent("no jcontrol sidecar");
   });
 });
@@ -126,13 +160,13 @@ describe("Jerv's access switch", () => {
     const set = vi
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: false, write: false, text: "ask" });
-    render(<JControlCard />);
+    access();
     const group = await screen.findByLabelText("Jerv's access to JControl");
     await waitFor(() => expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("On"));
     fireEvent.click(screen.getByRole("button", { name: "Off" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith({ enabled: false }));
     expect(await screen.findByText(/Your PCs stay paired/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Desk PC pairing")).toHaveTextContent(/^Paired/);
+    expect(line("JControl")).toHaveTextContent("Off");
   });
 
   it("still works with no sidecar on the box", async () => {
@@ -145,7 +179,7 @@ describe("Jerv's access switch", () => {
     const set = vi
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: true, write: false, text: "ask" });
-    render(<JControlCard />);
+    access();
     await screen.findByText(/Your PCs stay paired/);
     fireEvent.click(screen.getByRole("button", { name: "On" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith({ enabled: true }));
@@ -158,7 +192,7 @@ describe("read only or read and write", () => {
     const set = vi
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: true, write: true, text: "ask" });
-    render(<JControlCard />);
+    access();
     const group = await screen.findByLabelText("What Jerv may do on your PCs");
     await waitFor(() =>
       expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("Read only"),
@@ -176,7 +210,7 @@ describe("read only or read and write", () => {
       write: false,
       text: "ask",
     });
-    render(<JControlCard />);
+    access();
     await screen.findByText(/Your PCs stay paired/);
     expect(screen.getByRole("button", { name: "Read and write" })).toBeDisabled();
   });
@@ -214,22 +248,22 @@ describe("text and Windows-key shortcuts", () => {
     const set = vi
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: true, write: true, text: "allow" });
-    render(<JControlCard />);
+    access();
     const group = await screen.findByLabelText("Clicks, text and Windows-key shortcuts");
     await waitFor(() =>
       expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("Ask me first"),
     );
-    expect(
-      screen.getByText(/for 5 or 30 minutes, or for the rest of that chat/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/5 or 30 minutes, or the rest of that chat/)).toBeInTheDocument();
+    expect(line("JControl")).not.toHaveTextContent(/run a command/);
     fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith({ text: "allow" }));
     expect(await screen.findByText(/without asking/)).toBeInTheDocument();
+    // Always allow is the one access that warns, on the line itself.
+    expect(line("JControl")).toHaveTextContent(/could get it to run a command/);
   });
 
   it("is hidden while Jerv is read only", async () => {
-    vi.spyOn(api, "getJControl").mockResolvedValue(state());
-    render(<JControlCard />);
+    access();
     await screen.findByLabelText("What Jerv may do on your PCs");
     expect(screen.queryByLabelText("Clicks, text and Windows-key shortcuts")).toBeNull();
   });

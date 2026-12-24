@@ -907,7 +907,7 @@ echo "[update] building images (rev $JBRAIN_GIT_DESCRIBE)"
 if [ "$BASE_REFRESH" = no ]; then
   :
 elif [ "$BASE_REFRESH" = off ]; then
-  echo "[update] base-image refresh is OFF (Settings → Updates) — building on the cached bases"
+  echo "[update] base-image refresh is OFF (Server settings → Updates) — building on the cached bases"
 else
   echo "[update] base-image refresh due (every ${BASE_REFRESH_DAYS}d) — rebuilding on fresh bases"
   _now="$(date +%s)"

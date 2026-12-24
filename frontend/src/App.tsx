@@ -28,6 +28,7 @@ import { CastScreen } from "./screens/CastScreen";
 import { CoderScreen } from "./screens/CoderScreen";
 import { ControlScreen } from "./screens/ControlScreen";
 import { DataScreen } from "./screens/DataScreen";
+import { type DeviceCategory, DeviceSettingsScreen } from "./screens/DeviceSettingsScreen";
 import { DrillsScreen } from "./screens/DrillsScreen";
 import { EntityListScreen } from "./screens/EntityListScreen";
 import { EntityScreen } from "./screens/EntityScreen";
@@ -61,7 +62,7 @@ import { type ResearchKind, ResearchScreen } from "./screens/ResearchScreen";
 import { ReviewScreen } from "./screens/ReviewScreen";
 import { RunsScreen } from "./screens/RunsScreen";
 import { SearchScreen } from "./screens/SearchScreen";
-import { type SettingsCategory, SettingsScreen } from "./screens/SettingsScreen";
+import { type ServerCategory, ServerSettingsScreen } from "./screens/ServerSettingsScreen";
 import { TalkScreen } from "./screens/TalkScreen";
 import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
@@ -83,7 +84,8 @@ type Card =
   | "automations"
   | "tasks"
   | "data"
-  | "settings"
+  | "server-settings"
+  | "device-settings"
   | "llm-settings"
   | "search"
   | "research"
@@ -136,7 +138,8 @@ const SCREEN_TITLES: Record<
   ops: "Ops",
   vitals: "Box vitals",
   data: "Data",
-  settings: "Settings",
+  "server-settings": "Server settings",
+  "device-settings": "Device settings",
   "llm-settings": "LLM Settings",
   search: "Search",
   research: "Research Library",
@@ -203,8 +206,9 @@ export function App() {
   // A chat song card's track, opened on its page as the Music screen comes up.
   const [musicSong, setMusicSong] = useState<string | null>(null);
   const clearMusicSong = useCallback(() => setMusicSong(null), []);
-  // Settings opened by a screen's "change it in Settings" link opens on that category.
-  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | undefined>();
+  // A settings screen opened by another screen's link opens on that category.
+  const [serverCategory, setServerCategory] = useState<ServerCategory | undefined>();
+  const [deviceCategory, setDeviceCategory] = useState<DeviceCategory | undefined>();
   // jpanel's Flash tab recognized a Pico and handed it over: GrowBot opens on Add a robot.
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
@@ -402,7 +406,8 @@ export function App() {
   }
 
   function navigate(target: LauncherTarget) {
-    setSettingsCategory(undefined);
+    setServerCategory(undefined);
+    setDeviceCategory(undefined);
     // Picking a new card abandons any "return to the session's source card" intent.
     setSessionBackTo(null);
     // The launcher stays open beneath the card, so leaving the card lands back on the grid
@@ -703,7 +708,8 @@ export function App() {
   const tapSeq = useRef(0);
   function openFromNotification(target: OpenTarget) {
     const seq = ++tapSeq.current;
-    setSettingsCategory(undefined);
+    setServerCategory(undefined);
+    setDeviceCategory(undefined);
     setSessionBackTo(null);
     setRunsOpen(false);
     setNoteView(null);
@@ -730,6 +736,15 @@ export function App() {
     applyNav({ card: next, trail: [], launcher: false });
   }
   useNativeOpen(session.status === "in", openFromNotification);
+
+  // Gmail's Connect flow returns to /settings?gmail=…: it lands on Server settings →
+  // Connections, which reads the outcome off the address and clears it.
+  const signedIn = session.status === "in";
+  useEffect(() => {
+    if (!signedIn || !new URLSearchParams(window.location.search).has("gmail")) return;
+    setServerCategory("connections");
+    applyNavRef.current({ card: "server-settings", trail: [], launcher: false });
+  }, [signedIn]);
 
   // The engine banner under every top bar reads one shared store; the shell keeps it fed
   // (idle beat, fast while a switch runs) and tells it how to reach Ops and LLM Settings.
@@ -847,9 +862,12 @@ export function App() {
               {card === "vitals" && (
                 <VitalsScreen selectedTurnId={vitalsTurn} onSelectTurn={setVitalsTurn} />
               )}
-              {card === "settings" && (
-                <SettingsScreen
-                  initialCategory={settingsCategory}
+              {card === "server-settings" && (
+                <ServerSettingsScreen initialCategory={serverCategory} />
+              )}
+              {card === "device-settings" && (
+                <DeviceSettingsScreen
+                  initialCategory={deviceCategory}
                   deviceLabel={session.principal.label}
                   onLogout={() => void logout()}
                 />
@@ -874,8 +892,8 @@ export function App() {
                   }}
                   onOpenTasks={() => openCard("tasks")}
                   onOpenSettings={() => {
-                    setSettingsCategory("devices");
-                    openCard("settings");
+                    setDeviceCategory("cameras");
+                    openCard("device-settings");
                   }}
                 />
               )}

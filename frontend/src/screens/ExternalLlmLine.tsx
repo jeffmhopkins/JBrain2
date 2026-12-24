@@ -1,10 +1,11 @@
-// Settings → Access → External LLM: token-gated public endpoints that hand the on-box coder
+// Server settings → Access → External LLM: token-gated public endpoints that hand the on-box coder
 // to a client outside the app. It moved here when jcode, whose launcher it lived in, retired
 // (CODER_SESSIONS_PLAN C5). A new endpoint opens straight onto its screen, because that is
 // the one moment its secret can be shown.
 
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api/client";
+import { SettingLine } from "../components/SettingsList";
 import { ChevronRightIcon } from "../components/icons";
 import type { ExternalSession } from "../externalLlm";
 import { publicOrigin } from "../publicOrigin";
@@ -17,7 +18,7 @@ export function externalEndpointUrl(id: string): string {
   return `${publicOrigin()}/api/ext/llm/${id}`;
 }
 
-export function ExternalLlmCard(): ReactNode {
+export function ExternalLlmLine(): ReactNode {
   const [endpoints, setEndpoints] = useState<ExternalSession[] | null>(null);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,12 +64,14 @@ export function ExternalLlmCard(): ReactNode {
   const list = Array.isArray(endpoints) ? endpoints : [];
   return (
     <>
-      <section className="settings-card">
-        <h2 className="settings-label">External LLM</h2>
-        <p className="settings-meta">
-          A token-gated public endpoint that runs a remote coding client on your loaded coder model.
-          Revoke it anytime.
-        </p>
+      <SettingLine
+        id="external"
+        title="External LLM"
+        value={
+          endpoints === null ? "…" : list.length === 1 ? "1 endpoint" : `${list.length} endpoints`
+        }
+        hint="A public, token-gated endpoint for a coding client on your coder model. Revoke any time."
+      >
         <div className="debug-mint" aria-label="New external endpoint">
           <input
             value={label}
@@ -110,7 +113,7 @@ export function ExternalLlmCard(): ReactNode {
             ))}
           </ul>
         )}
-      </section>
+      </SettingLine>
 
       {open && (
         <ExternalSessionScreen

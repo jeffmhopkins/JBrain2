@@ -284,7 +284,7 @@ def test_put_normalizes_a_url_ified_client_id(
 def test_the_owners_public_url_wins_over_the_env(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
-    # Set in Settings → Devices (OWNER_TUNNEL_PLAN wave A5c), it replaces the host step.
+    # Set in Server settings → Network (OWNER_TUNNEL_PLAN wave A5c), it replaces the host step.
     test_client, _, store = client
     store.values["public_base_url"] = "https://brain.example.net"
     redirect = test_client.get("/api/settings/gmail").json()["redirect_uri"]

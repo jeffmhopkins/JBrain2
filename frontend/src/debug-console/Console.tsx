@@ -415,7 +415,7 @@ export function Console() {
           <p className="dbg-gate-hint">Connecting to {window.location.host}…</p>
         ) : (
           <p className="dbg-gate-hint">
-            Paste the debug token payload you minted in the PWA (Settings → Debug access).
+            Paste the debug token payload you minted in the PWA (Server settings → Access).
           </p>
         )}
         {connectError && <p className="dbg-error">{connectError}</p>}
@@ -505,7 +505,7 @@ export function Console() {
       {session !== "active" && (
         <div className={`dbg-banner dbg-banner-${session}`}>
           {session === "suspended"
-            ? "Token suspended — it no longer authenticates. Resume it from the PWA (Settings → Debug access) to use this console again."
+            ? "Token suspended — it no longer authenticates. Resume it from the PWA (Server settings → Access) to use this console again."
             : "Token revoked — this session is permanently closed. Mint a new token in the PWA to reconnect."}
         </div>
       )}

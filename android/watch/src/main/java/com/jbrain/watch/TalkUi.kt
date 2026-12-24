@@ -25,7 +25,7 @@ data class TalkUi(
     val miss: Miss? = null,
     /** Wi-Fi never came: the watch's own Add network screen is offered. */
     val addNetwork: Boolean = false,
-    /** The box would not have this watch: its words are to be checked in Settings → Devices. */
+    /** The box would not have this watch: its words are to be checked in Device settings → Phones & watch. */
     val notLetIn: Boolean = false,
     /** Counts every line added, so the screen follows a new one even once [lines] is at its cap. */
     val added: Int = 0,

@@ -56,7 +56,7 @@ def test_inside_the_last_day_it_warns_with_time_left_and_how_to_renew() -> None:
     e = token_expiry(_NOW + timedelta(hours=5, minutes=12, seconds=30), now=_NOW)
     assert e.warning is not None
     assert "expires in 5h 12m" in e.warning and "2026-11-15T17:12:30Z" in e.warning
-    assert "Settings → Debug access" in e.warning
+    assert "Server settings → Access → Debug access" in e.warning
     # Header values must be latin-1 encodable or the response fails to send.
     expiry_headers(e)[WARNING_HEADER].encode("latin-1")
 
@@ -104,7 +104,7 @@ def test_an_expired_token_401s_saying_when_it_expired(
     r = client.get("/api/debug/whoami", headers=_auth(key))
     assert r.status_code == 401
     assert r.json()["detail"].startswith("debug token expired at ")
-    assert "Settings → Debug access" in r.json()["detail"]
+    assert "Server settings → Access → Debug access" in r.json()["detail"]
     assert record.expires_at is not None
     assert datetime.fromisoformat(r.headers[EXPIRES_AT_HEADER]) == record.expires_at.replace(
         microsecond=0

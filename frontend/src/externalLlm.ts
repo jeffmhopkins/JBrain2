@@ -1,4 +1,4 @@
-// Types for the External LLM endpoints (Settings → Access). The shapes mirror the api's
+// Types for the External LLM endpoints (Server settings → Access). The shapes mirror the api's
 // `/api/jcode/external` routes; the path keeps its old name so live endpoints don't break.
 
 // An external-LLM session: a token-gated public endpoint exposing the on-box coder to a

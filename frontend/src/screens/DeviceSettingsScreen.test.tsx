@@ -1,0 +1,223 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getFontScale } from "../fontScale";
+import { isLocationCaptureEnabled } from "../location";
+import { getThemePref } from "../theme";
+import { DeviceSettingsScreen, WAITING_WARNING } from "./DeviceSettingsScreen";
+
+// What has to hold: every category opens in place, one at a time; the closed rows carry the
+// counts and the one warning (a phone waiting to be let in); this phone's picks persist on the
+// phone; the callsign saves upper-cased and only once changed; log out takes a second tap.
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const DEVICE = {
+  id: "p1",
+  label: "Pixel 9",
+  enrolled_at: "2026-10-01T00:00:00Z",
+  last_seen_at: null,
+  last_ingress: null,
+  revoked: false,
+  confirmed: true,
+  lapsed: false,
+  words: ["amber"],
+};
+
+function fakeBox(opts: { waiting?: boolean; timezone?: string } = {}) {
+  const puts: unknown[] = [];
+  const state = { callsign: "" };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/settings") {
+        if (method === "PUT") {
+          const body = JSON.parse(String(init?.body));
+          puts.push(body);
+          state.callsign = body.owner_callsign;
+        }
+        return json({ owner_timezone: opts.timezone ?? null, owner_callsign: state.callsign });
+      }
+      if (path === "/api/owner-devices") {
+        return json(
+          opts.waiting
+            ? [DEVICE, { ...DEVICE, id: "p2", label: "Pixel 9 Pro", confirmed: false }]
+            : [DEVICE],
+        );
+      }
+      if (path === "/api/sdr/radios") return json({ radios: [] });
+      if (path === "/api/jcontrol") return json({ pcs: [] });
+      return json({ detail: "unexpected" }, 500);
+    }),
+  );
+  return { puts };
+}
+
+function row(title: string): HTMLElement {
+  const names = [...document.querySelectorAll(".sl-name")].filter((n) => n.textContent === title);
+  if (names.length !== 1) throw new Error(`${names.length} rows titled ${title}`);
+  return names[0]?.closest("button") as HTMLElement;
+}
+
+function tap(title: string) {
+  fireEvent.click(row(title));
+}
+
+const logout = vi.fn();
+
+function setup(initial?: "phone" | "phones" | "cameras" | "radio" | "pcs") {
+  return render(
+    <DeviceSettingsScreen deviceLabel="Test device" onLogout={logout} initialCategory={initial} />,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  logout.mockReset();
+  localStorage.clear();
+});
+
+describe("DeviceSettingsScreen categories", () => {
+  it("opens with every category closed under its two headings", () => {
+    fakeBox();
+    setup();
+    expect(screen.getByRole("heading", { name: "This phone" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Your other devices/ })).toBeInTheDocument();
+    for (const title of ["This phone", "Phones & watch", "Cameras", "Radios", "PCs"]) {
+      expect(row(title)).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  it("opens a category in place, and only one at a time", () => {
+    fakeBox();
+    setup();
+    tap("This phone");
+    expect(row("This phone")).toHaveAttribute("aria-expanded", "true");
+    expect(row("Theme")).toBeInTheDocument();
+    tap("Radios");
+    expect(row("This phone")).toHaveAttribute("aria-expanded", "false");
+    expect([...document.querySelectorAll(".sl-name")].some((n) => n.textContent === "Theme")).toBe(
+      false,
+    );
+  });
+
+  it("opens on the category a link asked for", () => {
+    fakeBox();
+    setup("radio");
+    expect(row("Radios")).toHaveAttribute("aria-expanded", "true");
+    expect(row("Amateur callsign")).toBeInTheDocument();
+  });
+
+  it("counts phones on the closed row and warns there when one is waiting", async () => {
+    fakeBox();
+    const first = setup();
+    await waitFor(() => expect(row("Phones & watch")).toHaveTextContent("1 phone"));
+    expect(screen.queryByText(WAITING_WARNING)).toBeNull();
+    first.unmount();
+    fakeBox({ waiting: true });
+    setup();
+    expect(await screen.findByText(WAITING_WARNING)).toBeInTheDocument();
+    // The warning is for the closed row; open, the banner itself says it.
+    tap("Phones & watch");
+    expect(screen.queryByText(WAITING_WARNING)).toBeNull();
+    expect(await screen.findByRole("region", { name: "Pixel 9 Pro wants in" })).toBeInTheDocument();
+  });
+
+  it("counts radios and PCs on their closed rows", async () => {
+    fakeBox();
+    setup();
+    await waitFor(() => expect(row("Radios")).toHaveTextContent("0 radios"));
+    await waitFor(() => expect(row("PCs")).toHaveTextContent("0 paired"));
+  });
+});
+
+describe("DeviceSettingsScreen this phone", () => {
+  it("saves the theme and text size on this phone", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    fakeBox();
+    setup("phone");
+    tap("Theme");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Theme" })).getByRole("button", { name: "Dark+" }),
+    );
+    expect(getThemePref()).toBe("dark-bright");
+    expect(row("Theme")).toHaveTextContent("Dark+");
+    tap("Text size");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Text size" })).getByRole("button", {
+        name: "90%",
+      }),
+    );
+    expect(getFontScale()).toBe(90);
+    expect(row("Text size")).toHaveTextContent("90%");
+  });
+
+  it("tags notes with where you are by default, and remembers Off", () => {
+    fakeBox();
+    const first = setup("phone");
+    tap("Tag notes with where you are");
+    const group = within(screen.getByRole("group", { name: "Location tag" }));
+    expect(group.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(group.getByRole("button", { name: "Off" }));
+    expect(localStorage.getItem("jbrain.captureLocation")).toBe("off");
+    expect(isLocationCaptureEnabled()).toBe(false);
+    first.unmount();
+    setup("phone");
+    expect(row("Tag notes with where you are")).toHaveTextContent("Off");
+  });
+
+  it("shows the stored owner time zone", async () => {
+    fakeBox({ timezone: "America/New_York" });
+    setup("phone");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Time zone")).toHaveTextContent("America/New_York"),
+    );
+  });
+
+  it("logs out only on the second tap", () => {
+    fakeBox();
+    setup("phone");
+    expect(row("Signed in as")).toHaveTextContent("Test device");
+    tap("Signed in as");
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(logout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to confirm" }));
+    expect(logout).toHaveBeenCalledOnce();
+  });
+});
+
+describe("DeviceSettingsScreen amateur callsign", () => {
+  it("saves a callsign upper-cased", async () => {
+    const { puts } = fakeBox();
+    setup("radio");
+    tap("Amateur callsign");
+    const field = screen.getByLabelText("Callsign") as HTMLInputElement;
+    await waitFor(() => expect(row("Amateur callsign")).toHaveTextContent("Not set"));
+    fireEvent.change(field, { target: { value: "ke8xyz-9" } });
+    // Upper-cased as it is typed: it is how a callsign travels on the air, and seeing it that
+    // way is the confirmation the value is understood.
+    expect(field.value).toBe("KE8XYZ-9");
+    fireEvent.click(screen.getByRole("button", { name: "Save callsign" }));
+    await waitFor(() => expect(puts).toContainEqual({ owner_callsign: "KE8XYZ-9" }));
+    await waitFor(() => expect(row("Amateur callsign")).toHaveTextContent("KE8XYZ-9"));
+  });
+
+  it("cannot save until the value changes", async () => {
+    fakeBox();
+    setup("radio");
+    tap("Amateur callsign");
+    await waitFor(() => expect(row("Amateur callsign")).toHaveTextContent("Not set"));
+    // Unset and untouched: Save is inert rather than writing an empty value over an empty one.
+    expect(screen.getByRole("button", { name: "Save callsign" })).toBeDisabled();
+  });
+});
