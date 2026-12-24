@@ -172,8 +172,9 @@ async def app_build_waiting(
         sha256 = cast(dict[str, Any], resp.json())["sha256"]
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         return True
-    have = app_release.current(files, build)
-    return have is None or have.unsigned != sha256
+    # What `sync` checks: a description whose file was cut short is signed again.
+    have = await asyncio.to_thread(app_release.signed_apk, files, build)
+    return have is None or have[0].unsigned != sha256
 
 
 def due(local: datetime, last: object, behind_by: int | None) -> bool:

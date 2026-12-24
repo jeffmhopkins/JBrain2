@@ -306,7 +306,7 @@ def test_an_app_build_waits_on_the_release_until_the_box_signs_it(
     from jbrain.owner_tunnel import app_release
 
     kept: list[Any] = [None]
-    monkeypatch.setattr(app_release, "current", lambda _f, _b=None: kept[0])
+    monkeypatch.setattr(app_release, "signed_apk", lambda _f, _b=None: kept[0])
     answer: list[httpx.Response] = []
 
     async def run() -> bool:
@@ -317,7 +317,7 @@ def test_an_app_build_waits_on_the_release_until_the_box_signs_it(
 
     answer[:] = [httpx.Response(200, json={"version": 9, "sha256": "new"})]
     assert asyncio.run(run()) is True
-    kept[0] = type("R", (), {"unsigned": "new"})()
+    kept[0] = (type("R", (), {"unsigned": "new"})(), b"apk")
     assert asyncio.run(run()) is False
     # No such build on the release: nothing to sign. GitHub unsure or garbage: update.
     answer[:] = [httpx.Response(404)]

@@ -556,6 +556,7 @@ function UpdateControl() {
   const watching = useRef(false);
   const failedReads = useRef(0);
   const finishedAt = useRef<string | null>(null);
+  const openedFor = useRef<string | null>(null);
   // Kept beside localStorage so a dismiss holds for this session even where storage throws.
   const dismissedAt = useRef<string | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
@@ -614,7 +615,11 @@ function UpdateControl() {
     // The rows were read before the update; what it brought in is read again.
     if (watched) load();
     // A failure is not left behind a closed card: its log says why.
-    if (fresh && status.exit_code !== 0) setOpen(true);
+    // Once per result: a card closed over it stays closed on the next return to the app.
+    if (fresh && status.exit_code !== 0 && openedFor.current !== ended) {
+      openedFor.current = ended;
+      setOpen(true);
+    }
     setPhase((p) =>
       // An update this screen watched always shows its result; one found on opening
       // the app shows it only if it ended recently and was not dismissed already.
