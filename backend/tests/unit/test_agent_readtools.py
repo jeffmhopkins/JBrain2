@@ -1793,10 +1793,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
         # The owner's LAN pan/tilt cameras (LAN_CAMERAS_PLAN.md W1): a still, and a move.
+        # look v2 / move v3: the camera setup path named is Device settings → Cameras.
         "camera_look.tool": (
             "camera_look",
-            1,
-            "8b029116af2b8655c5804c61cc5c9f6090725cf149c07536389c7fe42e851c47",
+            2,
+            "a11738c8623799c73cd7e24fbd0806ef3c4a462ab6cad65b75f23e6550883979",
         ),
         # W3g: the motion the cameras recorded in a window, and a few of its stills.
         "camera_events.tool": (
@@ -1807,8 +1808,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
             "camera_move",
-            2,
-            "5646b75a980443d090a65fb030684eef20a137bcfba111e9800936910a534702",
+            3,
+            "0e251a3b3a8bb304a53117bb22b39587eb1b490db5b0bbe440fffbd3457af816",
         ),
         # DOOR_TALK_PLAN.md A1: speaking and hearing through a camera, on a timed card.
         "camera_say.tool": (
@@ -2142,10 +2143,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (agent/jcontroltools.py). v7: `tool` and `shot` spelled out per act, key_press vs
         # type_text, action="show", examples, and no blind retries (tool-use review Dec 7-13).
         # v8: trimmed (tool catalog T1); every gate and rule kept.
+        # v9: pairing is named at Device settings → PCs.
         "jcontrol.tool": (
             "jcontrol",
-            8,
-            "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
+            9,
+            "0950387c5496fab5176918d1ad7026c9b5f95c608425ebd0161e3824ce51d5e0",
         ),
         # jerv's own desktop browser on a Coder desktop session the owner gave it, on request
         # only (agent/desktoptools.py, docs/plans/JERV_DESKTOP_PLAN.md D1). v2: `start` makes

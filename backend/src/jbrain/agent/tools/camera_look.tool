@@ -1,6 +1,6 @@
 ---
 name: camera_look
-version: 1
+version: 2
 permission: web
 cost_class: standard
 params:

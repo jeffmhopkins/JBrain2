@@ -1,6 +1,6 @@
 ---
 name: jcontrol
-version: 8
+version: 9
 permission: web
 side_effecting: true
 params:

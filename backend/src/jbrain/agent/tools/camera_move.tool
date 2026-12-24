@@ -1,6 +1,6 @@
 ---
 name: camera_move
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: standard
