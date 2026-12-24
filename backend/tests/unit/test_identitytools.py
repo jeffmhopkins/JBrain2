@@ -95,7 +95,7 @@ async def test_resolve_harvests_aliases_occupation_and_identifiers() -> None:
     assert e.identifiers == (("National Provider Identifier", "1234567890"),)  # NPI pivot
     assert e.birth_year == 1970  # P569 harvested — the records identity gate's era signal
     assert e.url == "https://www.wikidata.org/wiki/Q1"
-    # A descriptive User-Agent (Wikidata's policy requires it) rides every call.
+    # A descriptive User-Agent (Wikidata's policy asks for one) rides every call.
     assert all("JBrain2 research" in r.headers["user-agent"] for r in client.seen)  # type: ignore[attr-defined]
 
 
@@ -107,10 +107,12 @@ async def test_resolve_without_birth_date_leaves_birth_year_none() -> None:
     assert ok is True and entities[0].birth_year is None
 
 
-async def test_resolve_sends_a_user_agent() -> None:
+async def test_resolve_sends_a_user_agent_that_names_nobody() -> None:
     client = _client(_SEARCH, _ENTITY, _LABELS)
     await client.resolve("Jane Roe")
-    assert "jeff.m.hopkins@gmail.com" in client.seen[0].headers["user-agent"]  # type: ignore[attr-defined]
+    ua = client.seen[0].headers["user-agent"]  # type: ignore[attr-defined]
+    assert ua == "JBrain2 research"
+    assert "@" not in ua
 
 
 async def test_resolve_unconfigured_returns_empty_ok_false() -> None:
