@@ -14806,8 +14806,8 @@ button.small {
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
 }
-/* The chat picker pins New chat + the Today/Older/Archived segments + search,
-   and scrolls only the row list beneath them. */
+/* The chat picker pins the Today/Older/Archived segments + search above, New chat
+   below (.panel-foot), and scrolls only the row list between them. */
 .fb-shell .panel-top {
   flex: none;
   padding: calc(12px * var(--font-scale)) calc(16px * var(--font-scale))
@@ -14828,6 +14828,15 @@ button.small {
     calc(20px * var(--font-scale));
   display: flex;
   flex-direction: column;
+}
+/* No safe-area term here: the dock (.panel.dock) already pads the home-indicator inset. */
+.fb-shell .panel-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: calc(10px * var(--font-scale)) calc(16px * var(--font-scale))
+    calc(12px * var(--font-scale));
+  border-top: 1px solid var(--border);
 }
 /* the segment's count pill (steel when its segment is active) */
 .fb-shell .chat-seg {

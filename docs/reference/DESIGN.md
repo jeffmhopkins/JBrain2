@@ -2428,7 +2428,7 @@ rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a c
 switch row in a card or sheet has one title colour and even padding. Server settings → Assistant → *Keep new chats* is the same
 choice, in the same `PickOne` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
-*Kept · N* row (pin icon) under ＋ New chat, shown once anything is kept: the shelf's grid of tiles, each
+*Kept · N* row (pin icon) at the top of the Chats panel, above the segments, shown once anything is kept: the shelf's grid of tiles, each
 named with its chat at the foot, opening the card or file with *Kept from <chat> · date* and a
 two-tap *Remove from Kept*; a kept picture opens in the `Lightbox` on a tap, to pinch-zoom. **Keep** (pin icon) sits in the artifact label bar after Source, teal when on
 (`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions in one list with no headings or footnote
@@ -2651,9 +2651,10 @@ footer chip row) didn't scale, so the picker is now:
   its `reads <scope>` label on the dot's `title`), the **title** (ellipsized), then
   **turns / a staged badge**, and a trailing chevron. **The preview and the visible
   scope chip are dropped** for density — the dot carries scope at a glance.
-- **New chat**, the segments, and the search field (shown once chats pass the
-  `SEARCH_THRESHOLD`) pin in a non-scrolling header; only the row list scrolls. Search
-  filters the rows and the count pills together.
+- The segments and the search field (shown once chats pass the `SEARCH_THRESHOLD`) pin in
+  a non-scrolling header, and **＋ New chat** pins in a non-scrolling foot (`.panel-foot`,
+  clear of the home indicator) in thumb reach (owner, 2026-12-24); only the row list
+  between them scrolls. Search filters the rows and the count pills together.
 - The **swipe-left rail** keeps the home-note paradigm but now carries **five**
   actions — **rename · share · scope · archive · delete** (`rail-5`, 48px each, scaled by
   the text size; the row opens by the rail's own scaled width, not the note rail's fixed

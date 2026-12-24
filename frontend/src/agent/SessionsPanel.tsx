@@ -409,9 +409,6 @@ export function SessionsPanel({
         <span className="sub">tap one, or start fresh</span>
       </div>
       <div className="panel-top">
-        <button type="button" className="row new-session" onClick={() => setPicking(true)}>
-          ＋ New chat
-        </button>
         {kept && kept.length > 0 && (
           <button
             type="button"
@@ -474,6 +471,13 @@ export function SessionsPanel({
                     : "Nothing here yet."}
           </div>
         )}
+      </div>
+
+      {/* Pinned under the list, in thumb reach, rather than above the tabs. */}
+      <div className="panel-foot">
+        <button type="button" className="row new-session" onClick={() => setPicking(true)}>
+          ＋ New chat
+        </button>
       </div>
 
       {picking && (
