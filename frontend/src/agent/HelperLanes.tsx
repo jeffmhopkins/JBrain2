@@ -147,6 +147,12 @@ function deskStamp(children: readonly SubagentChild[]): number {
   return n;
 }
 
+/** Who a desk file came from, in a word: jerv, "You", or the helper by its label. */
+function who(author: string | undefined, labels: ReadonlyMap<string, string>): string {
+  if (author === "owner") return "You";
+  return savedBy(author, labels).replace(/^(shared )?by /, "");
+}
+
 /** A file's age in the row's few characters: "now", "4m", "2h", "3d". */
 export function shortAgo(iso: string, now: number = Date.now()): string {
   const mins = Math.floor((now - new Date(iso).getTime()) / 60_000);
@@ -156,84 +162,77 @@ export function shortAgo(iso: string, now: number = Date.now()): string {
   return `${Math.floor(mins / 1440)}d`;
 }
 
-/** The crew's desk as one row under the lanes (owner's pick B2 of `docs/mocks/desk-display/`,
- * 2026-12-23, in place of a floating pill): the newest file and who saved it, a tap to read
- * it, and *+N ›* to the Desk sheet for the rest. Shown once anything is on the desk. */
-function DeskRow({
-  chatId,
-  crew,
-  moved,
+/** The desk file a trace step names, as the pad lists it ("desk/x.html"), or "". */
+function stepFile(arg: string): string {
+  const name = arg.replace(/^pad:/, "").replace(/^desk:/, "desk/");
+  return isDesk(name) ? name : "";
+}
+
+/** Where each desk file shows (owner 2026-12-24, pick A of `docs/mocks/helper-hooks/`, files
+ * "tabbed over to the helper it was shared to"): under the helper that owns it, which is the one
+ * that saved it or was handed it; a file jerv or the owner shared, under each helper that read
+ * it; one nobody has read yet, on jerv's own line after the crew. Each list is newest first. */
+export function deskPlaces(
+  files: readonly PadFile[],
+  crew: readonly SubagentChild[],
+): { byChild: Map<string, PadFile[]>; loose: PadFile[] } {
+  const ids = new Set(crew.map((c) => c.childId));
+  const readers = new Map<string, string[]>();
+  for (const c of crew)
+    for (const t of c.liveTrace ?? []) {
+      if (t.kind !== "tool" || !t.ok || t.name !== "pad_read") continue;
+      const name = stepFile(t.arg);
+      const got = readers.get(name) ?? [];
+      if (name && !got.includes(c.childId)) readers.set(name, [...got, c.childId]);
+    }
+  const byChild = new Map<string, PadFile[]>();
+  const loose: PadFile[] = [];
+  // ISO stamps from one clock sort as text; the pad lists by name.
+  const newest = files
+    .filter((f) => isDesk(f.name))
+    .sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
+  for (const f of newest) {
+    const owner = f.author?.split(":", 2)[1];
+    const under = owner && ids.has(owner) ? [owner] : (readers.get(f.name) ?? []);
+    if (under.length === 0) loose.push(f);
+    for (const id of under) byChild.set(id, [...(byChild.get(id) ?? []), f]);
+  }
+  return { byChild, loose };
+}
+
+// A helper's own hook shows this many of its files; the rest are one tap away in the sheet.
+const FILES_SHOWN = 2;
+
+/** One desk file on its hook: its name, who it came from when that is not the helper above,
+ * and its age; a tap reads it in the Desk sheet. */
+function DeskFile({
+  f,
+  from,
+  onOpen,
 }: {
-  chatId: string;
-  crew: readonly SubagentChild[];
-  moved: number;
+  f: PadFile;
+  from: string;
+  onOpen: (name: string) => void;
 }): ReactNode {
-  const children = crew;
-  const stamp = deskStamp(children) + moved;
-  const [files, reread] = usePadFiles(chatId, true, stamp);
-  // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
-  const [open, setOpen] = useState<string | null | undefined>(undefined);
-  // The row's age ("4m") goes stale once the turn stops repainting, so it re-renders each minute.
-  const [, setMinute] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => setMinute((m) => m + 1), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-  const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
-  const desk = files.filter((f) => isDesk(f.name));
-  // An open sheet stays while it is read, even once its last file is deleted from it.
-  if (desk.length === 0 && open === undefined) return null;
-  // ISO stamps from one clock sort as text; the pad lists by name, so the newest is picked here.
-  const newest = desk.reduce<PadFile | undefined>(
-    (best, f) => (!best || f.updated_at > best.updated_at ? f : best),
-    undefined,
-  );
-  const rest = desk.length - 1;
-  const who = (f: PadFile) =>
-    f.author === "owner" ? "You" : savedBy(f.author, labels).replace(/^by /, "");
+  const name = f.name.slice(DESK.length);
+  const age = shortAgo(f.updated_at);
   return (
-    <>
-      {newest && (
-        <div className="fb-hl-desk">
-          <button
-            type="button"
-            className="fb-hl-desk-new"
-            onClick={() => setOpen(newest.name)}
-            aria-label={`Desk: ${newest.name.slice(DESK.length)}, ${savedBy(newest.author, labels)}, ${shortAgo(newest.updated_at)}. Read it`}
-          >
-            <span className="fb-hl-desk-lbl" aria-hidden="true">
-              Desk
-            </span>
-            <span className="fb-hl-desk-ic" aria-hidden="true">
-              ▤
-            </span>
-            <span className="fb-hl-desk-nm">{newest.name.slice(DESK.length)}</span>
-            <span className="fb-hl-desk-by" aria-hidden="true">
-              {who(newest)} · {shortAgo(newest.updated_at)}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="fb-hl-desk-all"
-            onClick={() => setOpen(null)}
-            aria-label={`Desk, ${desk.length} file${desk.length === 1 ? "" : "s"}`}
-          >
-            {rest > 0 ? `+${rest} ›` : "›"}
-          </button>
-        </div>
-      )}
-      {open !== undefined && (
-        <DeskSheet
-          sessionId={chatId}
-          files={files}
-          labels={labels}
-          stamp={stamp}
-          initial={open}
-          onChanged={reread}
-          onClose={() => setOpen(undefined)}
-        />
-      )}
-    </>
+    <button
+      type="button"
+      className="fb-hl-fl"
+      onClick={() => onOpen(f.name)}
+      aria-label={`${name}${from ? `, from ${from}` : ""}, ${age}. Read it`}
+    >
+      <span className="fb-hl-hook" aria-hidden="true" />
+      <span className="fb-hl-fl-ic" aria-hidden="true">
+        ▤
+      </span>
+      <span className="fb-hl-fl-nm">{name}</span>
+      <span className="fb-hl-fl-by" aria-hidden="true">
+        {from && `from ${from} · `}
+        {age}
+      </span>
+    </button>
   );
 }
 
@@ -400,6 +399,19 @@ export function HelperLanes({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const children = fan.children;
+  const stamp = deskStamp(children) + deskMoved;
+  const [files, reread] = usePadFiles(chatId, Boolean(chatId), stamp);
+  // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
+  const [sheet, setSheet] = useState<string | null | undefined>(undefined);
+  // A file's age ("4m") goes stale once the turn stops repainting, so it re-renders each minute.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    if (!chatId) return;
+    const id = window.setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [chatId]);
+  const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
+  const { byChild, loose } = useMemo(() => deskPlaces(files, children), [files, children]);
   if (children.length === 0) return null;
   if (open)
     return (
@@ -411,6 +423,8 @@ export function HelperLanes({
       </div>
     );
   const live = children.filter((c) => c.status === "running").length;
+  const deskCount = files.filter((f) => isDesk(f.name)).length;
+  const first = loose[0];
   return (
     <section className="fb-hl" id={anchor} aria-label="Helpers">
       <output className="fb-hl-sr">
@@ -424,35 +438,103 @@ export function HelperLanes({
           const file = laneFile(c);
           const kind = builder ? "builder" : c.persona === "reviewer" ? "reviewer" : "helper";
           const state = c.status === "running" ? c.phase || "running" : c.status;
+          const mine = byChild.get(c.childId) ?? [];
+          const more = mine.length - FILES_SHOWN;
           return (
-            <button
-              key={c.childId}
-              type="button"
-              className={`fb-hl-lane ${c.status}${builder ? " bld" : ""}`}
-              onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
-              aria-label={`${c.label}, ${kind}, ${state}${file ? `, on ${file}` : ""}. ${onOpen ? "Open its chat" : "Show details"}`}
-            >
-              <span className="fb-hl-top">
-                {glyph(c)}
-                <span className="fb-hl-nm">{c.label}</span>
-              </span>
-              <span className={`fb-hl-role${builder ? " b" : ""}`} aria-hidden="true">
-                {kind}
-              </span>
-              {file && (
-                <span className="fb-hl-file" aria-hidden="true">
-                  {file}
+            <div key={c.childId} className="fb-hl-item">
+              <button
+                type="button"
+                className={`fb-hl-lane ${c.status}${builder ? " bld" : ""}`}
+                onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
+                aria-label={`${c.label}, ${kind}, ${state}${file ? `, on ${file}` : ""}. ${onOpen ? "Open its chat" : "Show details"}`}
+              >
+                <span className="fb-hl-hook" aria-hidden="true" />
+                <span className="fb-hl-body">
+                  <span className="fb-hl-top">
+                    {glyph(c)}
+                    <span className="fb-hl-nm">{c.label}</span>
+                    <span className={`fb-hl-role${builder ? " b" : ""}`} aria-hidden="true">
+                      {kind}
+                    </span>
+                    <span className="fb-hl-st" aria-hidden="true">
+                      {c.status === "running" ? "working" : c.status}
+                    </span>
+                  </span>
+                  {file && (
+                    <span className="fb-hl-file" aria-hidden="true">
+                      {file}
+                    </span>
+                  )}
+                  <span className="fb-hl-tx">{laneLine(c)}</span>
+                  <span className="fb-hl-pr" aria-hidden="true">
+                    <i style={{ width: `${progress(c)}%` }} />
+                  </span>
                 </span>
+              </button>
+              {mine.length > 0 && (
+                <div className="fb-hl-files">
+                  {mine.slice(0, FILES_SHOWN).map((f) => (
+                    <DeskFile
+                      key={f.name}
+                      f={f}
+                      from={f.author?.split(":", 2)[1] === c.childId ? "" : who(f.author, labels)}
+                      onOpen={setSheet}
+                    />
+                  ))}
+                  {more > 0 && (
+                    <button
+                      type="button"
+                      className="fb-hl-fl-more"
+                      onClick={() => setSheet(null)}
+                      aria-label={`${more} more of ${c.label}'s files. Open the desk`}
+                    >
+                      +{more} more ›
+                    </button>
+                  )}
+                </div>
               )}
-              <span className="fb-hl-tx">{laneLine(c)}</span>
-              <span className="fb-hl-pr" aria-hidden="true">
-                <i style={{ width: `${progress(c)}%` }} />
-              </span>
-            </button>
+            </div>
           );
         })}
       </div>
-      {chatId && <DeskRow chatId={chatId} crew={children} moved={deskMoved} />}
+      {first && (
+        <div className="fb-hl-desk">
+          <span className="fb-hl-hook" aria-hidden="true" />
+          <span className="fb-hl-desk-w">{who(first.author, labels)} shared</span>
+          <button
+            type="button"
+            className="fb-hl-desk-nm"
+            onClick={() => setSheet(first.name)}
+            aria-label={`${first.name.slice(DESK.length)}, shared by ${who(first.author, labels)}, ${shortAgo(first.updated_at)}. Read it`}
+          >
+            <span>{first.name.slice(DESK.length)}</span>
+          </button>
+          <span className="fb-hl-desk-by" aria-hidden="true">
+            · {shortAgo(first.updated_at)}
+          </span>
+          {loose.length > 1 && (
+            <button
+              type="button"
+              className="fb-hl-desk-all"
+              onClick={() => setSheet(null)}
+              aria-label={`Desk, ${deskCount} files`}
+            >
+              +{loose.length - 1} ›
+            </button>
+          )}
+        </div>
+      )}
+      {chatId && sheet !== undefined && (
+        <DeskSheet
+          sessionId={chatId}
+          files={files}
+          labels={labels}
+          stamp={stamp}
+          initial={sheet}
+          onChanged={reread}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
     </section>
   );
 }

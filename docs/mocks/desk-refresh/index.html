@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desk row options</title>
+<meta name="claude:search" content="An interactive phone mock-up of a chat app's helper desk row, with five design options to switch between. Tap a file to open it in a bottom sheet, tap the more button to see every file, and change how many files are on the desk and who shared the newest. Dark app-style mock-up, like a design review prototype.">
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--s2:#1e2024;--border:#26282c;--text:#e6e7e9;--t2:#9a9da3;--t3:#5c5f66;--steel:#7fa7c9;--steel-t:rgba(127,167,201,.13);--green:#8fbc9a;--green-t:rgba(143,188,154,.13);--violet:#a493c9;--violet-t:rgba(164,147,201,.16);--amber:#c9a36a;--amber-t:rgba(201,163,106,.13);--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:var(--text);font:15px/1.45 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.wrap{max-width:460px;margin:0 auto;padding:14px 12px 30px}
+h1{font-size:22px;line-height:1.1;margin:4px 2px 4px}
+.lede{color:var(--t2);font-size:13.5px;margin:0 2px 12px}
+.picks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:3px;position:sticky;top:6px;z-index:5}
+.picks button{min-height:44px;border-radius:9px;font-weight:600;color:var(--t2);font-size:15px}
+.picks button[aria-pressed=true]{background:var(--s2);color:var(--text);box-shadow:inset 0 0 0 1px var(--border)}
+.opt{margin:12px 2px 4px}.opt b{font-size:16px}.opt p{margin:3px 0 0;color:var(--t2);font-size:13px}
+.ctl{display:flex;flex-wrap:wrap;gap:6px;margin:10px 2px 12px}
+.ctl button{min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:999px;font-size:12.5px;color:var(--t2)}
+.ctl button[aria-pressed=true]{color:var(--text);border-color:var(--steel);background:var(--steel-t)}
+.phone{background:var(--bg);border:1px solid #222;border-radius:24px;overflow:hidden;position:relative;min-height:620px;display:flex;flex-direction:column}
+.top{padding:14px 16px 10px;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--border)}
+.top b{font-size:18px}.vit{font-size:11px;color:var(--steel);text-align:right}.vit span{color:var(--t3)}
+.body{flex:1;padding:10px 12px;display:flex;flex-direction:column;gap:9px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:10px}
+.hsm{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:0 12px;min-height:44px;font-size:13.5px;background:var(--s2)}
+.hsm .tx{flex:1}.hsm .j{color:var(--steel);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--steel)}
+.tk{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--t2);margin:8px 0 6px}
+.tk .p{border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 9px}
+.trace{background:#1b1c22;border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:11px;color:var(--t2);line-height:1.5}
+.lane{border:1px solid var(--border);border-radius:10px;padding:8px 9px;background:var(--s2);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+.lane h4{margin:0;font-size:13px;display:flex;gap:6px;align-items:center;font-weight:600}
+.g{display:inline-flex;gap:2px}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel);animation:b 1s infinite}.g i:nth-child(2){animation-delay:.15s}.g i:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.g i{animation:none}}
+.tag{align-self:flex-start;font-size:10px;font-weight:700;color:var(--violet);background:var(--violet-t);border-radius:4px;padding:0 4px;letter-spacing:.04em}
+.lane .ln{color:var(--t2);line-height:1.35}
+.bar{height:3px;background:var(--surface);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:14%;background:var(--steel)}
+.status{font-size:12px;color:var(--t2);padding:2px 4px;display:flex;align-items:center;gap:7px}.status b{color:var(--steel);font-weight:500}
+.composer{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:#141518;font-size:13px;color:var(--t3)}
+.composer .tabs{display:flex;border-bottom:1px solid var(--border)}.composer .tabs div{flex:1;text-align:center;padding:9px;color:var(--t2)}
+.composer .tabs .on{background:#2a2419;color:var(--text)}.composer .in{padding:12px 14px 16px}
+.ft{flex:none;width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;font-weight:700}
+.ft.html{background:var(--amber-t);color:var(--amber)}.ft.md{background:var(--steel-t);color:var(--steel)}.ft.csv{background:var(--green-t);color:var(--green)}
+.m3{color:var(--t3)}.who{color:var(--steel)}
+/* A */
+.att{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:54px;border:1px solid var(--border);border-radius:12px;background:var(--s2);width:100%;text-align:left}
+.att .t{flex:1;display:flex;flex-direction:column;gap:2px}
+.att .t b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att .t small{font-size:11.5px;color:var(--t3)}
+.pill{flex:none;font-size:12px;color:var(--t2);border:1px solid var(--border);border-radius:999px;padding:0 12px;min-height:36px}
+.rowA{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;background:var(--s2);padding-right:8px}
+.rowA .att{border:0;background:none}
+/* B */
+.stack{position:relative;margin-top:12px}
+.stack .sh{position:absolute;left:10px;right:10px;top:-7px;height:24px;border:1px solid #33363b;border-radius:12px;background:#1b1d21}
+.stack .sh2{left:22px;right:22px;top:-13px;background:#18191c}
+.stack .att{position:relative}
+.cnt{position:absolute;right:-4px;top:-14px;background:var(--steel);color:#0e0f11;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;z-index:2}
+/* C */
+.cap3{display:flex;align-items:center;gap:7px;min-height:44px;font-size:12.5px;color:var(--t2);padding:0 4px}
+.lnk{color:var(--text);text-decoration:underline;text-decoration-color:var(--t3);text-underline-offset:3px;min-height:44px;padding:0 2px}
+.cap3 .lnk{font-family:var(--mono);font-size:12px}
+.more{margin-left:auto;color:var(--steel);min-height:44px;padding:0 6px}
+/* D */
+.sh-h{display:flex;justify-content:space-between;margin:2px 2px 5px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+.sh-h span{font-weight:500;letter-spacing:0;text-transform:none}
+.strip{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:none}
+.tile{flex:none;width:128px;scroll-snap-align:start;border:1px solid var(--border);border-radius:10px;background:var(--s2);padding:8px;display:flex;flex-direction:column;gap:5px;position:relative;text-align:left}
+.tile b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile small{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .ft{width:28px;height:28px;font-size:9px}
+.tile.new{border-color:rgba(127,167,201,.5)}.tile.new:after{content:"";position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--steel)}
+/* E */
+.hook{display:flex;align-items:flex-start;gap:8px;margin:-9px 0 0 16px;font-size:13px;color:var(--t2)}
+.hook .crv{flex:none;width:12px;height:22px;border-left:1.5px solid var(--t3);border-bottom:1.5px solid var(--t3);border-bottom-left-radius:10px}
+.hook .w{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding-top:6px}
+.hook .lnk{min-height:32px}
+.hook .more{padding-top:0;min-height:36px;margin-top:2px}
+.flash{animation:fl 1.2s ease}
+@keyframes fl{0%{background:var(--steel-t)}100%{background:transparent}}
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(14,15,17,.6);display:none;align-items:flex-end;z-index:9}
+.scrim.on{display:flex}
+.sheet{width:100%;background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:8px 14px 18px;max-height:78%;overflow:auto}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--t3);margin:0 auto 10px}
+.sheet h3{margin:0 0 2px;font-size:16px}.sheet .sum{font-size:12px;color:var(--t3);margin-bottom:10px}
+.sheet .fr{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;border-top:1px solid var(--border);text-align:left;padding:4px 0}
+.sheet .fr .fx{flex:1;display:flex;flex-direction:column}.sheet .fr b{font-family:var(--mono);font-size:12.5px;font-weight:500}.sheet .fr small{font-size:11.5px;color:var(--t3)}
+.sheet pre{background:#1b1c22;border-radius:10px;padding:10px;font:11.5px/1.5 var(--mono);color:var(--t2);overflow-x:auto;margin:8px 0}
+.sheet .back{color:var(--steel);min-height:40px;padding:0}
+.close{float:right;color:var(--t2);min-height:36px;padding:0 4px}
+.note{font-size:12px;color:var(--t3);margin:12px 4px 0}
+</style></head><body>
+<div class="wrap">
+<h1>Desk row, five options</h1>
+<p class="lede">Pick a letter to switch designs. Tap a file to open it, or the more button to see the whole desk.</p>
+<div class="picks" id="picks"></div>
+<div class="opt" id="opt"></div>
+<div class="ctl" id="ctl"></div>
+<div class="phone" id="phone">
+ <div class="top"><b>News</b><div class="vit">59 t/s<br><span>98 %</span></div></div>
+ <div class="body">
+  <div class="card"><div class="hsm"><span class="dot"></span><span class="tx">1 helper working</span><span class="j">Live below ↓</span></div>
+  <div class="tk"><span class="p">Thinking…</span>Working · 68 steps</div>
+  <div class="trace">All scenes are rendering beautifully. Waiting on reviewer and draft rendering:<br>· Reading the helpers' results</div></div>
+  <div class="lane"><h4><span class="g"><i></i><i></i><i></i></span>page review</h4><span class="tag">HELPER</span><div class="ln">…3L6:[176.43,13.8], S4L1:[190.48,11.9]. Let me re-read: LINES has S3L1..S3L6, then S4L1…</div><div class="bar"><i></i></div></div>
+  <div id="desk"></div>
+  <div class="status"><span class="dot" style="width:5px;height:5px;background:var(--t3)"></span>Using <b>wait_subagents</b>… 16m 10s</div>
+ </div>
+ <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>
+ <div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-label="Desk"></div></div>
+</div>
+<p class="note">Sample files and text, for the mock-up only.</p>
+</div>
+<script>
+{
+const OPTS={
+ A:["Attachment card","A file-type tile, the name in plain bold, who and when under it, and +N more for the rest."],
+ B:["Stack of papers","The same card with sheets peeking out behind it and a count badge, like a pile on a desk."],
+ C:["One quiet line","No box, just a caption: On the desk, the file, who and when, then +N."],
+ D:["Swipeable tiles","Every file as a tile in a row you swipe sideways, newest first, with a dot on the new one."],
+ E:["Hook under the card","Your idea: a curved hook off the helper card pointing to one line, like jerv shared video.html."]
+};
+const ALL=[
+ {n:"video.html",k:"html",l:"</>",by:"jerv",age:"1m",lines:212,body:'<section class="scene" id="s3">\n  <h2>The truce clock</h2>\n  <canvas id="clock"></canvas>\n</section>'},
+ {n:"review-notes.md",k:"md",l:"MD",by:"page review",age:"4m",lines:38,body:"## Page review\n- S3L6 overlaps S4L1 by 0.3s\n- photo credit missing on scene 5"},
+ {n:"lines.csv",k:"csv",l:"CSV",by:"jerv",age:"9m",lines:64,body:"id,start,len\nS3L6,176.43,13.8\nS4L1,190.48,11.9"}
+];
+let st={opt:"E",count:3,helper:false,view:null};
+try{const s=JSON.parse(localStorage.getItem("deskopt")||"{}");if(OPTS[s.opt])st.opt=s.opt}catch(e){}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+function files(){
+ const f=ALL.slice(0,st.count).map(x=>({...x}));
+ if(st.helper){f[0]={...ALL[1],age:"now"};if(st.count>1)f[1]={...ALL[0]};}
+ return f;
+}
+const who=f=>f.by==="jerv"?"jerv":f.by;
+function desk(){
+ const f=files(),a=f[0],rest=f.length-1;
+ const more=rest?`+${rest} more`:"Desk";
+ const o=st.opt;
+ if(o==="A")return `<div class="rowA"><button class="att" data-open="0"><span class="ft ${a.k}">${esc(a.l)}</span><span class="t"><b>${esc(a.n)}</b><small><span class="who">${esc(who(a))}</span> · ${a.age} ago · ${a.lines} lines</small></span></button><button class="pill" data-all>${more}</button></div>`;
+ if(o==="B")return `<div class="stack">${rest>1?'<div class="sh sh2"></div>':''}${rest?'<div class="sh"></div><span class="cnt">'+f.length+'</span>':''}<button class="att" data-${rest?'all':'open="0"'}><span class="ft ${a.k}">${esc(a.l)}</span><span class="t"><b>${esc(a.n)}</b><small>Desk · <span class="who">${esc(who(a))}</span> · ${a.age} ago</small></span><span class="m3">›</span></button></div>`;
+ if(o==="C")return `<div class="cap3"><span class="m3">▤</span>On the desk:<button class="lnk" data-open="0">${esc(a.n)}</button><span class="m3">${esc(who(a))} · ${a.age}</span>${rest?`<button class="more" data-all>+${rest} ›</button>`:''}</div>`;
+ if(o==="D")return `<div class="sh-h">Desk<span>${f.length} file${f.length>1?'s':''}</span></div><div class="strip">${f.map((x,i)=>`<button class="tile${i?'':' new'}" data-open="${i}"><span class="ft ${x.k}">${esc(x.l)}</span><b>${esc(x.n)}</b><small>${esc(who(x))} · ${x.age}</small></button>`).join('')}</div>`;
+ return `<div class="hook"><span class="crv"></span><span class="w"><span>${esc(who(a))} shared</span><button class="lnk" data-open="0">${esc(a.n)}</button><span class="m3">· ${a.age}</span></span>${rest?`<button class="more" data-all>+${rest} ›</button>`:''}</div>`;
+}
+function sheet(){
+ const f=files(),s=$("sheet");
+ if(st.view===null){$("scrim").classList.remove("on");return}
+ $("scrim").classList.add("on");
+ if(st.view==="all"){
+  s.innerHTML=`<div class="grab"></div><button class="close" data-close>Close</button><h3>Desk</h3><div class="sum">${f.length} of 16 files</div>`+f.map((x,i)=>`<button class="fr" data-open="${i}"><span class="ft ${x.k}">${esc(x.l)}</span><span class="fx"><b>${esc(x.n)}</b><small>${x.by==="jerv"?"shared by jerv":"by "+esc(x.by)} · ${x.lines} lines · ${x.age}</small></span><span class="m3" style="flex:none">›</span></button>`).join('');
+ }else{
+  const x=f[st.view];
+  s.innerHTML=`<div class="grab"></div><button class="close" data-close>Close</button>${f.length>1?'<button class="back" data-all>‹ Desk</button>':''}<h3>${esc(x.n)}</h3><div class="sum">${x.by==="jerv"?"shared by jerv":"by "+esc(x.by)} · ${x.lines} lines · v1</div><pre>${esc(x.body)}</pre>`;
+ }
+}
+function render(){
+ $("picks").innerHTML=Object.keys(OPTS).map(k=>`<button aria-pressed="${k===st.opt}" data-pick="${k}">${k}</button>`).join('');
+ $("opt").innerHTML=`<b>${st.opt}. ${OPTS[st.opt][0]}</b><p>${OPTS[st.opt][1]}</p>`;
+ $("ctl").innerHTML=[1,3].map(n=>`<button aria-pressed="${st.count===n}" data-count="${n}">${n} file${n>1?'s':''}</button>`).join('')+`<button aria-pressed="${!st.helper}" data-helper="0">jerv shared</button><button aria-pressed="${st.helper}" data-helper="1">Helper shared</button>`;
+ $("desk").innerHTML=desk();
+ sheet();
+}
+document.addEventListener("click",e=>{
+ const b=e.target.closest("button");
+ if(!b){if(e.target.id==="scrim"){st.view=null;render()}return}
+ const d=b.dataset;
+ if(d.pick){st.opt=d.pick;try{localStorage.setItem("deskopt",JSON.stringify({opt:st.opt}))}catch(_){}}
+ else if(d.count){st.count=+d.count}
+ else if(d.helper){st.helper=d.helper==="1";render();const el=$("desk").firstElementChild;el&&el.classList.add("flash");return}
+ else if("open" in d){st.view=+d.open}
+ else if("all" in d){st.view="all"}
+ else if("close" in d){st.view=null}
+ else return;
+ render();
+});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&st.view!==null){st.view=null;render()}});
+render();
+}
+</script>
+</body></html>
