@@ -54,6 +54,20 @@ list) and the Keystore key (`DeviceKey`).
   when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
   replaces it. No wake word: Android keeps always-on listening for its
   preinstalled assistant.
+- **Voice typing and the keyboard.** The app is also an input method with one voice subtype (`dictate/DictateIme`,
+  `res/xml/dictate_method.xml`), so a typing keyboard's mic key (HeliBoard's, or any AOSP-based one) opens it: Android
+  hands the mic key to whichever enabled input method offers a "voice" subtype, so Google voice typing is turned off.
+  It listens as soon as it shows and cuts phrases at each pause with the composer's own rules (`dictate/Ear`, a port of
+  `frontend/src/dictation.ts`), and each phrase goes to `POST /api/dictate` on the app's signed-in line (`BoxSession.post`)
+  and lands at the cursor the way the composer places it. Password, number, phone and date fields send it straight back
+  to the typing keyboard, unheard. The box out of reach stops the mic; phrases not yet heard wait for Try again. Its
+  presets (Clean up, Shorten, More formal) send the selection, or the whole field, to `POST /api/keyboard/rewrite`
+  (`keyboard.rewrite` on the box's model) and replace it, with Undo while the rewrite is still behind the cursor.
+  Device settings → This phone → Phone keyboard calls `window.__jbrainKeyboard.open()`, which opens
+  `dictate/KeyboardActivity`: HeliBoard from its own GitHub releases, installed only if Android reports it signed by
+  HeliBoard's key (`HeliBoard.SIGNER_SHA256`, the one F-Droid pins); the steps to turn both keyboards on, pick HeliBoard
+  and free the mic key; and Google's swipe library from where HeliBoard's docs point, saved to Downloads only if it
+  matches the checksum HeliBoard's code expects, for the owner to load in HeliBoard (which has no internet permission).
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.
   It goes to `POST /api/app/logs` with the phone's key alone, so it still gets through when signing in is what fails,

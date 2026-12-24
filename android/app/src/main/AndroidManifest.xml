@@ -172,6 +172,13 @@
                 android:resource="@xml/dictate_method" />
         </service>
 
+        <!-- Phone keyboard setup (dictate/KeyboardActivity.kt): opened from Device settings by the page. -->
+        <activity
+            android:name=".dictate.KeyboardActivity"
+            android:exported="false"
+            android:label="@string/keyboard_title"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider
             android:name="androidx.core.content.FileProvider"

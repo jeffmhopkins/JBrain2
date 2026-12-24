@@ -13,8 +13,11 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.graphics.drawable.GradientDrawable
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -32,6 +35,10 @@ import org.json.JSONObject
  * ([Ear.Cutter]), has the box hear each one, and types the words at the cursor of whatever app is
  * open. The keyboard button, or a password or number field, goes straight back to the typing one.
  *
+ * Its presets (Clean up, Shorten, More formal) send the selection, or the whole field, to the
+ * box's model (`POST /api/keyboard/rewrite`) and put the answer in its place; Undo puts the
+ * original back while the rewrite is still just behind the cursor.
+ *
  * The box out of reach stops the mic rather than keep hearing what can't be typed: the phrases
  * not yet heard wait, in order, for Try again, and nothing else is kept. */
 class DictateIme : InputMethodService() {
@@ -39,6 +46,12 @@ class DictateIme : InputMethodService() {
 
     private val main = Handler(Looper.getMainLooper())
     private val sender = Executors.newSingleThreadExecutor()
+    private val asker = Executors.newSingleThreadExecutor()
+
+    /** The last rewrite, for Undo: what was there, and what replaced it. */
+    private class Rewrite(val original: String, val replacement: String)
+    private var lastRewrite: Rewrite? = null
+    @Volatile private var rewriting = false
     private val trail by lazy { Trail.of(this) }
 
     private lateinit var status: TextView
@@ -80,6 +93,37 @@ class DictateIme : InputMethodService() {
         }
         meter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         mic = button(R.drawable.ic_dictate_mic, getString(R.string.dictate_toggle)) { toggle() }
+        val chip = { label: String, tap: () -> Unit ->
+            android.widget.Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = label
+                isAllCaps = false
+                textSize = 14f
+                setTextColor(getColor(R.color.text))
+                minHeight = (40 * resources.displayMetrics.density).toInt()
+                minimumHeight = minHeight
+                background = GradientDrawable().apply {
+                    cornerRadius = 20 * resources.displayMetrics.density
+                    setColor(getColor(R.color.surface))
+                    setStroke((1 * resources.displayMetrics.density).toInt(), getColor(R.color.border))
+                }
+                setPadding(pad + pad / 2, 0, pad + pad / 2, 0)
+                setOnClickListener { tap() }
+            }
+        }
+        val presets = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val gap = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = pad / 2 }
+            addView(chip(getString(R.string.dictate_clean_up)) { rewrite("clean_up") }, gap)
+            addView(chip(getString(R.string.dictate_shorten)) { rewrite("shorten") }, gap)
+            addView(chip(getString(R.string.dictate_formal)) { rewrite("formal") }, gap)
+            addView(chip(getString(R.string.dictate_undo)) { undoRewrite() }, gap)
+        }
+        val presetRow = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(presets)
+            setPadding(0, pad / 2, 0, pad / 2)
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -95,6 +139,7 @@ class DictateIme : InputMethodService() {
             setPadding(pad, pad, pad, pad)
             addView(status)
             addView(meter)
+            addView(presetRow)
             addView(row)
             setOnClickListener { if (state == State.NO_MIC) askForMic() }
             status.setOnClickListener { if (state == State.NO_MIC) askForMic() else if (state == State.FAILED) retry() }
@@ -105,6 +150,7 @@ class DictateIme : InputMethodService() {
         super.onStartInputView(info, restarting)
         field = Field(info.packageName, info.fieldId)
         lastTyped = null
+        lastRewrite = null
         if (Ear.keepsOut(info.inputType)) {
             trail.note("dictate.kept_out", "class" to (info.inputType and android.text.InputType.TYPE_MASK_CLASS))
             backToKeyboard()
@@ -121,6 +167,7 @@ class DictateIme : InputMethodService() {
     override fun onDestroy() {
         stopMic()
         sender.shutdown()
+        asker.shutdown()
         super.onDestroy()
     }
 
@@ -261,6 +308,89 @@ class DictateIme : InputMethodService() {
         lastTyped = place.text
     }
 
+    /** The selection if there is one, else the whole field, rewritten by the box's model. */
+    private fun rewrite(preset: String) {
+        val ic = currentInputConnection ?: return
+        if (rewriting) return
+        if (Ear.keepsOut(currentInputEditorInfo?.inputType ?: 0)) return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val whole = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+        val text = selected.ifEmpty { whole.orEmpty() }
+        if (text.isBlank()) return note(R.string.dictate_rewrite_empty)
+        if (text.length > MAX_REWRITE) return note(R.string.dictate_rewrite_long)
+        // A phrase landing mid-rewrite would be lost under the replacement.
+        stopMic()
+        rewriting = true
+        note(R.string.dictate_rewriting)
+        val heardFor = field
+        val body = JSONObject().put("text", text).put("preset", preset).toString()
+        asker.execute {
+            val result = runCatching { (application as App).box.call("POST", REWRITE, body) }
+            main.post {
+                rewriting = false
+                val (code, answer) = result.getOrElse {
+                    trail.failed("dictate.rewrite_failed", it)
+                    return@post note(R.string.dictate_unreachable_rewrite)
+                }
+                val out = if (code == 200) runCatching { JSONObject(answer).getString("text") }.getOrNull() else null
+                if (out.isNullOrEmpty()) {
+                    trail.note("dictate.rewrite_refused", "status" to code)
+                    return@post note(R.string.dictate_rewrite_failed)
+                }
+                replace(text, out, wasSelection = selected.isNotEmpty(), heardFor)
+            }
+        }
+    }
+
+    private fun replace(original: String, out: String, wasSelection: Boolean, heardFor: Field) {
+        val ic = currentInputConnection ?: return
+        if (heardFor.pkg != field.pkg || heardFor.id != field.id) return
+        ic.beginBatchEdit()
+        if (!wasSelection) {
+            val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            // Changed while the box was thinking: replacing it all would throw that away.
+            if (now != original) {
+                ic.endBatchEdit()
+                return note(R.string.dictate_rewrite_moved)
+            }
+            ic.setSelection(0, original.length)
+        } else if (ic.getSelectedText(0)?.toString() != original) {
+            ic.endBatchEdit()
+            return note(R.string.dictate_rewrite_moved)
+        }
+        ic.commitText(out, 1)
+        ic.endBatchEdit()
+        lastRewrite = Rewrite(original, out)
+        lastTyped = null
+        trail.note("dictate.rewrote", "chars" to original.length)
+        note(R.string.dictate_rewritten)
+    }
+
+    private fun undoRewrite() {
+        val ic = currentInputConnection ?: return
+        val last = lastRewrite ?: return note(R.string.dictate_nothing_to_undo)
+        if (ic.getTextBeforeCursor(last.replacement.length, 0)?.toString() != last.replacement) {
+            lastRewrite = null
+            return note(R.string.dictate_undo_moved)
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(last.replacement.length, 0)
+        ic.commitText(last.original, 1)
+        ic.endBatchEdit()
+        lastRewrite = null
+        note(R.string.dictate_undone)
+    }
+
+    /** A line in the status for what just happened, until the next state change. */
+    private fun note(text: Int) {
+        if (state == State.LISTENING) state = State.PAUSED
+        why = getString(text)
+        if (::status.isInitialized) {
+            refresh()
+            status.text = why
+        }
+    }
+
     private fun delete() {
         val ic = currentInputConnection ?: return
         val last = lastTyped
@@ -316,6 +446,9 @@ class DictateIme : InputMethodService() {
 
     private companion object {
         const val PATH = "/api/dictate"
+        const val REWRITE = "/api/keyboard/rewrite"
+        // The box's own cap (keyboard/rewrite.py MAX_CHARS).
+        const val MAX_REWRITE = 4000
         // The box gives a phrase 20 s; a little more for the road there and back.
         const val TIMEOUT_MS = 25_000
         // Enough around the cursor to find the word it sits in and the spaces either side.

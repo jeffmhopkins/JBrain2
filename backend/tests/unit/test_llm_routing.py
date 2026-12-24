@@ -26,6 +26,7 @@ EXPECTED_TASKS = {
     "agent.script_repair",
     "browse.step",
     "door.reply",
+    "keyboard.rewrite",
     "agent.tool_review",
     "intake.materialize",
     "wiki.rewrite",

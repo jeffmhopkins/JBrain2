@@ -130,6 +130,8 @@ TASK_DEFAULTS: dict[str, str] = {
     # The door agent's reply to a visitor (doortalk/persona.py): a few words, fast. It follows
     # agent.turn in the small slot, so a visitor at the door never evicts the chat's prefix.
     "door.reply": DEFAULT_SPEC,
+    # The phone keyboard's Clean up / Shorten / More formal (keyboard/rewrite.py).
+    "keyboard.rewrite": DEFAULT_SPEC,
     # A stray foreign-script word in a streamed answer (agent/script_guard.py): one low-tier
     # one-shot names what the marked run meant. It follows agent.turn in the small slot, so the
     # repair runs on the model the owner is talking to and never evicts the chat's prefix.
@@ -204,6 +206,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "music.title": "low",
     "music.lyrics": "low",
     "door.reply": "low",
+    "keyboard.rewrite": "low",
     "agent.script_repair": "low",
     # One click per call: medium sent no level, so Flash-Next fell to its template's xhigh and
     # thought for up to a minute per click (BROWSER_AGENT_PLAN.md B1, 2026-10-05).
@@ -260,6 +263,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
         "music.title",
         "music.lyrics",
         "door.reply",
+        "keyboard.rewrite",
         "browse.step",
         "agent.script_repair",
         "agent.tool_review",
