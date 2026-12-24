@@ -85,9 +85,18 @@ the box with no terminal.
   again, and the lines it took stay. The first line drops the mock's "Dave": every persona
   shares the voices, so the line names none. The mock's optional face link is left out; the
   backend has none.
+  - *Test recognition* (Jeff, after trying the tab: *"a button that says test recognition …
+    a running thing so I can have multiple [people] … go and talk and it should kind of live
+    show who it is"*). A sheet that listens until stopped (or five minutes): `voiceLine.ts`'s
+    `ClipCutter` sends the last 3 s of audio every 1.5 s of talk, and a short phrase once it
+    ends, to `POST /api/growbot/voices/identify` (owner), one at a time with only the newest
+    waiting. The route answers what the debug identify does (the name, every voice's score)
+    plus `known` and the tagger's man / woman / child `guess`, run beside the print. Nothing is
+    kept and no voice is stamped heard. The sheet shows the answer live, the scores against the
+    0.45 floor, and the last five answers.
 - **V3 ◻️ — the field checks.** A real child's voice (does CED-tiny's *Child speech* win, and
   does a child taught from three lines get named), and a person across the room from the
-  robot's mic, scored with the debug identify route; then tune the floor, the margin or the
+  robot's mic, scored with *Test recognition* or the debug identify route; then tune the floor, the margin or the
   lines if they need it.
 
 ## 4. Decisions

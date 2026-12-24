@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from jbrain.api import growbot_voices
 from jbrain.api.deps import current_debug_principal, owner_only
+from jbrain.audio.tagger import Tag, TaggerUnavailable
 from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, VoiceprintUnavailable
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
@@ -29,6 +30,7 @@ from jbrain.growbot.voices import (
     best_match,
     clean_name,
     scores,
+    speaker_guess,
     unit,
 )
 from jbrain.storage import FsInternalSecrets
@@ -154,6 +156,16 @@ class _Prints:
         return self.answer
 
 
+class _Tagger:
+    def __init__(self) -> None:
+        self.answer: list[Tag] | Exception = []
+
+    async def tag(self, wav: bytes) -> list[Tag]:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
 def _app(tmp_path: Path) -> tuple[TestClient, _Store, _Prints, str]:
     app = FastAPI()
     app.include_router(growbot_voices.router, prefix="/api")
@@ -248,8 +260,46 @@ def test_a_debug_token_lists_voices_and_scores_a_clip(tmp_path: Path) -> None:
         "name": "Quorra",
         "seconds": 3.2,
         "scores": [{"name": "Quorra", "score": 0.7}, {"name": "Tamsin", "score": 0.3}],
+        "known": True,
+        "guess": "",
     }
     assert store.ctxs[-1].principal_id == "debug-console"
+
+
+def test_test_recognition_names_the_voice_or_guesses_and_keeps_nothing(tmp_path: Path) -> None:
+    client, store, prints, _ = _app(tmp_path)
+    tagger = _Tagger()
+    client.app.state.sound_tagger = tagger  # type: ignore[attr-defined]
+    url = "/api/growbot/voices/identify"
+    store.ranked = [Match(voice_id=_ID, name="Quorra", score=0.8)]
+    tagger.answer = [Tag("Speech", 0.9), Tag("Female speech", 0.2), Tag("Child speech", 0.1)]
+    got = client.post(url, content=_WAV).json()
+    assert got["name"] == "Quorra" and got["known"] is True and got["guess"] == "a woman"
+    assert store.ctxs[-1].principal_id == OWNER.id
+    # A voice it doesn't know still gets the guess; no voice taught yet compares with nobody.
+    store.ranked = [Match(voice_id=_ID, name="Quorra", score=0.2)]
+    tagger.answer = [Tag("Male speech", 0.1)]
+    got = client.post(url, content=_WAV).json()
+    assert (got["name"], got["known"], got["guess"]) == (None, True, "a man")
+    store.ranked = []
+    tagger.answer = TaggerUnavailable("down")
+    got = client.post(url, content=_WAV).json()
+    assert (got["name"], got["known"], got["guess"]) == (None, False, "")
+    assert store.samples == [] and store.heard_ids == []
+    assert client.post(url, content=b"OggS....").status_code == 400
+    prints.answer = TooShort("short")
+    assert client.post(url, content=_WAV).status_code == 422
+    prints.answer = VoiceprintUnavailable("down")
+    assert client.post(url, content=_WAV).status_code == 503
+    # A box with no tagger answers the voice alone.
+    client.app.state.sound_tagger = None  # type: ignore[attr-defined]
+    prints.answer = Print(vector=_axis(0), seconds=3.2)
+    assert client.post(url, content=_WAV).json()["guess"] == ""
+
+
+def test_the_guess_is_the_likeliest_speaker_label() -> None:
+    assert speaker_guess([("Child speech", 0.3), ("Male speech", 0.1)]) == "a child"
+    assert speaker_guess([("Speech", 0.9)]) == ""
 
 
 def test_a_box_without_voices_or_prints_says_so(tmp_path: Path) -> None:

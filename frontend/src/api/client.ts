@@ -5958,6 +5958,17 @@ export interface GrowbotVoice {
   last_heard_at: string | null;
 }
 
+/** *Test recognition*'s answer for one clip: the voice it is (name null: none), whether any
+ *  voice was there to compare, the tagger's "a man" / "a woman" / "a child" (or ""), and
+ *  every voice's score, best first. */
+export interface GrowbotVoiceHeard {
+  name: string | null;
+  known: boolean;
+  guess: string;
+  seconds: number;
+  scores: { name: string; score: number }[];
+}
+
 export type GrowbotMemoryKind = "person" | "object" | "handwriting" | "scene" | "place";
 
 /** One visual memory: 1–3 saved views of a person or thing, kept only on the box because
@@ -13825,7 +13836,17 @@ export const api = {
     return (await response.json()) as GrowbotVoice;
   },
 
-  /** Drops every sample of a voice, to teach it again from new lines. */
+  /** Who a few seconds of talk sound like, keeping nothing. ApiError 422: too little voice in
+   *  it; 503: the box can't make voiceprints now; 404: a box from before the test. */
+  async identifyGrowbotVoice(wav: Blob): Promise<GrowbotVoiceHeard> {
+    const response = await request("/api/growbot/voices/identify", {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
+    });
+    return (await response.json()) as GrowbotVoiceHeard;
+  },
+
   /** Drops a voice's prints but its newest `keepNewest`, which a re-record has just kept. */
   async clearGrowbotVoiceSamples(id: string, keepNewest = 0): Promise<GrowbotVoice> {
     const keep = keepNewest > 0 ? `?keep_newest=${keepNewest}` : "";

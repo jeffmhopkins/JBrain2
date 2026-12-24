@@ -659,6 +659,18 @@ way no longer holds the dream back; the first 30 s of the dream are covered too,
 already at the transcriber. Typing, the talk button, a tap and ▶ still reach him, and the stop
 word still stops his body (`SLEEP_EAR_PATCHES`).
 
+Asleep or paused, the ear is shut, not just deaf to what it hears (owner, 2026-12-24: "while
+it's sleeping ... it's not listening ... that goes for when it's paused"). While he dreams, holds
+the leave to sleep, is paused or sits behind the wake screen (`gbEarShut`), the open mic opens no
+clip, one already open is dropped rather than sent, and `transcribe()` refuses every lane that
+reaches it anyway (`stt_skip` `why: "asleep"|"paused"`), so no audio goes to the transcriber
+and nothing he hears wakes him; words already on their way are dropped where they land, after
+the stop word has had them. While his body is still moving inside the leave to sleep (a walk, a
+follow) the ear stays open so a spoken stop still stops it. The talk button is a deliberate press and still reaches him;
+waking or ▶ opens the ear again by itself. The face shows it too: asleep (`gbAsleep`: dreaming, or
+let go to sleep), a dark wash eases over the whole face and his z's are drawn bright on top, and
+it eases back out as he wakes (`EAR_SHUT_PATCHES`, `growbot-face.js`).
+
 | Route | Answer |
 | --- | --- |
 | `POST /api/box/dream` `{op: "later", persona, print, body}` | `{ok}`. The dream call to make in an hour, replacing one already waiting; capped at 256 KB, 400 for a body that is not a chat request, 409 `other` as the soul's, 503 past 64 waiting personas. |
@@ -813,7 +825,9 @@ cloud logs link, the old full panel and *Advanced*'s placeholders. `SCRUB_PATCHE
 behind `window.__gbBox`, which `growbot-box.js` sets, so the page without the shim keeps
 upstream's panel. What stays: the body, *follow my face*, the eye, the voice, low power and travel mode. The money-code badge, a
 saved credits tab and the full panel's key and credits tabs are closed off the same way, and
-*My thoughts* loses its cloud logs link.
+*My thoughts* loses its cloud logs link. Upstream's two "this browser may forget him" lines (the
+*save a backup* nudge, first after 5 turns inside an app's WebView and every 20 after, and the one-time storage
+line) are off on the box too, since the phone's storage is never the soul's only copy there.
 
 The rest went the same way (owner, 2026-11-12: *"remove all the stuff that doesn't apply to our
 implementation"*): *My thoughts* loses its soul download (the box keeps the soul; JBrain exports
