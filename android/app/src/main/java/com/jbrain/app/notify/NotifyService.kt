@@ -12,6 +12,7 @@ import com.jbrain.app.App
 import com.jbrain.app.AutoUpdate
 import com.jbrain.boxlink.BoxTls
 import com.jbrain.app.Trail
+import kotlin.concurrent.thread
 
 /** Keeps the phone listening to the box while the app is closed. The box is self-hosted and
  * has no push service to wake the phone, so a held connection is the only way a reply or an
@@ -66,6 +67,8 @@ class NotifyService : Service() {
                 trail.shipSoon()
                 // A box back from Ops → Update has its new build signed: the first answer after is the cue.
                 AutoUpdate.check(this, "stream")
+                // So is it for the numbers the box tunes this app by, kept for the next location run.
+                thread(name = "tuning") { app.tuning.refreshIfDue(System.currentTimeMillis()) { m, p -> app.box.call(m, p) } }
             },
             log = { event, fields -> trail.note(event, *fields.toList().toTypedArray()) },
         )

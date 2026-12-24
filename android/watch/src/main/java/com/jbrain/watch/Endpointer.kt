@@ -27,7 +27,7 @@ class Endpointer(
     private val minSpeechFrames: Int = 6,
     private val maxFrames: Int = 55 * 50,
     private val maxSoftFrames: Int = 100,
-    private val mic: WatchSettings.Mic = WatchSettings.Mic.MEDIUM,
+    private val mic: WatchSettings.Levels = WatchSettings.Mic.MEDIUM.levels,
 ) {
     sealed interface Out {
         data object Quiet : Out

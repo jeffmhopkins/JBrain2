@@ -171,11 +171,24 @@ any owner session can fetch it.
    be an approval on CI's publish job. Next, so that fewer builds are needed at
    all: the box sends the values that keep being tuned (location cadence, notification wording, the watch's
    timings), and the native app shrinks to a versioned bridge of phone abilities that the web app drives, with
-   Add a watch's screens moving to the web app. Not started; the owner decides.
+   Add a watch's screens moving to the web app (owner, same day: "Yeah that's fine"): the first is design change
+   10, the second is next.
 9. **No lock on the key yet.** The tunnel plan wanted a fingerprint or screen lock before the key can be used. The app
    does not ask: whoever holds the unlocked phone has the box until it is removed in Settings. A key that needs the
    owner's finger can't keep wave N's background connection alive, so an app lock over the screen is the likelier
    answer. The owner decides.
+
+10. **The box tunes the apps. Built.** The numbers that keep being tuned are sent by the box
+   (`backend/src/jbrain/device_tuning.py`): `GET /api/owner-devices/tuning/phone` on the phone's owner session and
+   `/tuning/watch` to an enrolled device over the owner site, each `{"values": {name: number or words}}`. The phone
+   asks on its notification stream's first answer, the watch when its screen opens, at most hourly, and each keeps
+   the last answer (boxlink `Tuning`/`TuningStore`). The phone's location service reads its cadence, stillness
+   rules, accuracy gate and upload timings from it (`LocationTuning`, fixed for one run of the service); a talk on the
+   watch reads the quiet that ends it, the words that end it, the pause hold and each Mic setting's speech bars
+   (`TalkTuning`). Every name is read with the app's own value built in and bounds of the app's own, so the box can
+   only tune an app within limits the app accepts, and an old box (or none) leaves it as built. A backend test keeps
+   the names the box sends and the names the apps read the same. Not tuned: notification wording already comes from
+   the box with each notification, and a channel's name and importance are fixed by Android once it exists.
 
 ## Android facts checked 2026-12-22 (developer.android.com)
 - targetSdk 37 needs the `ACCESS_LOCAL_NETWORK` runtime permission for any LAN connection, `.local` lookups included;
