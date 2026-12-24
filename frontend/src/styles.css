@@ -44262,9 +44262,7 @@ span.cm-link {
   min-width: 0;
 }
 
-.assist-ibtn,
-.assist-mic,
-.assist-send {
+.assist-ibtn {
   display: grid;
   place-items: center;
   width: 44px;
@@ -44275,16 +44273,6 @@ span.cm-link {
   background: none;
   color: var(--text-2);
   cursor: pointer;
-}
-
-.assist-mic,
-.assist-send {
-  background: var(--steel);
-  color: var(--bg);
-}
-
-.assist-mic:disabled {
-  opacity: 0.5;
 }
 
 .assist-turns {
@@ -44299,21 +44287,21 @@ span.cm-link {
 .assist-you {
   align-self: flex-end;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 82%;
-  padding: 8px 12px;
-  border-radius: var(--r-card) var(--r-card) 6px var(--r-card);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: var(--r-card);
   background: var(--surface-2);
+  line-height: 1.5;
 }
 
 .assist-you img {
-  width: 44px;
-  max-height: 96px;
+  max-width: 120px;
+  max-height: 160px;
+  border-radius: var(--r-input);
   object-fit: cover;
-  object-position: top;
-  border-radius: 6px;
-  border: 1px solid var(--border);
 }
 
 .assist-jerv {
@@ -44321,14 +44309,35 @@ span.cm-link {
 }
 
 .assist-wait,
-.assist-error {
+.assist-error,
+.assist-note,
+.assist-missed {
+  margin: 0;
   color: var(--text-3);
   font-size: var(--fs-secondary);
 }
 
 .assist-error {
   color: var(--warn-text);
-  margin: 0;
+}
+
+/* Why no screenshot came: the one with a fix carries the way to it. */
+.assist-missed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.assist-link {
+  flex: none;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--steel);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 .assist-actions {
@@ -44354,124 +44363,15 @@ span.cm-link {
   cursor: pointer;
 }
 
-.assist-btn:disabled {
-  color: var(--text-3);
-}
-
 .assist-pri {
   border-color: var(--steel);
   background: var(--steel);
   color: var(--bg);
 }
 
-.assist-comp {
-  padding: 10px 6px 4px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface-composer);
-}
-
-.assist-listen {
-  border-color: var(--steel);
-  box-shadow: 0 0 0 3px var(--steel-tint);
-}
-
-.assist-attach {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.assist-thumb {
-  position: relative;
-  width: 56px;
-  height: 112px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-2);
-  cursor: pointer;
-}
-
-.assist-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-}
-
-.assist-pen {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--steel);
-  color: var(--bg);
-}
-
-/* 44px to hit, a 24px dot to see, overhanging the thumbnail's corner. */
-.assist-unshot {
-  position: absolute;
-  top: -18px;
-  left: 30px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.assist-unshot::before {
-  content: "";
-  position: absolute;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--surface-2);
-}
-
-.assist-unshot svg {
-  position: relative;
-}
-
-.assist-chip {
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  background: var(--steel-tint);
-  color: var(--steel-text);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-}
-
-.assist-input {
-  width: 100%;
-  resize: none;
-  border: 0;
-  outline: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-}
-
-.assist-input::placeholder {
-  color: var(--text-3);
-}
-
-.assist-tools {
-  display: flex;
-  align-items: center;
+/* The app's own omnibox, edge to edge in the sheet as it sits at the foot of Home. */
+.assist-box {
+  margin: 0 -14px -14px;
 }
 
 /* ── Mark up (markup/MarkupSheet.tsx): a staged picture full screen, Circle / Crop / Draw. ── */

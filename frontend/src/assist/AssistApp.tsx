@@ -9,20 +9,29 @@ import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
 import { api } from "../api/client";
 import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
-import { DictationStrip } from "../components/DictationStrip";
-import { ExpandIcon, MicIcon, PencilIcon, SendIcon, StopIcon, XIcon } from "../components/icons";
-import { MarkupSheet } from "../markup/MarkupSheet";
+import { Omnibox } from "../components/Omnibox";
+import { ExpandIcon } from "../components/icons";
+import { freshCoords } from "../location";
+import { MODES, type SegState } from "../notes/modes";
+import { createIdbStore, flushOutbox } from "../notes/outbox";
+import type { SendInput } from "../notes/useNotes";
 import { useBackGesture } from "../useBackGesture";
-import { useDictation } from "../useDictation";
 
 export const ASSIST_PATH = "/assist";
 /** Served by the Android app from memory, never by the box: the screen as the hold found it. */
 export const SHOT_URL = "/__assist/shot.jpg";
 
+/** Why the app had no picture to give (AssistShot.kt): the owner's switch is off, the app on
+ * screen blocks capture, or the picture came too late. */
+export const SHOT_REASON = "X-Assist-Shot";
+type Missed = "off" | "none" | "late";
+
 declare global {
   interface Window {
     /** The Android app's side of the sheet (PageBridge.kt). Absent in a browser. */
-    __jbrainAssist?: { open: (chatId: string) => void; close: () => void } | undefined;
+    __jbrainAssist?:
+      | { open: (chatId: string) => void; close: () => void; settings: () => void }
+      | undefined;
   }
 }
 
@@ -31,7 +40,7 @@ export const isAssistPath = (): boolean => window.location.pathname === ASSIST_P
 interface Turn {
   role: "user" | "assistant";
   text: string;
-  /** The picture the turn carried, as an object URL. */
+  /** The first picture the turn carried, as an object URL. */
   picture?: string;
 }
 
@@ -58,18 +67,56 @@ async function cancelLive(chatId: string, tries = 3): Promise<void> {
   }
 }
 
+/** The app's own new chat for each conversation tab (useFullBrain's `newSessionBody`). */
+const ALL_DOMAINS = ["general", "health", "finance", "location"];
+function newChat(mode: "research" | "fullbrain") {
+  return mode === "fullbrain"
+    ? { domain_scopes: ALL_DOMAINS, agent: "curator", from_assistant: true }
+    : { domain_scopes: [], agent: "jerv", from_assistant: true };
+}
+
+const MISSED: Record<Missed, string> = {
+  // Pixels name the switch "Use screen and app data", others "Use screenshot".
+  off: "No screenshot: Android’s assistant settings don’t share the screen with JBrain.",
+  none: "No screenshot: the app on screen doesn’t allow one.",
+  late: "No screenshot: it didn’t arrive in time. Try the hold again.",
+};
+
+/** An Entry goes through the app's own outbox, so a note the sheet can't send yet is sent the
+ * next time the app is open, as one written there would be. */
+async function saveNote(input: SendInput): Promise<boolean> {
+  const store = createIdbStore();
+  await store.put({
+    client_id: crypto.randomUUID(),
+    domain: input.domain,
+    destination: input.destination,
+    body: input.body,
+    created_at: new Date().toISOString(),
+    tz_offset_minutes: -new Date().getTimezoneOffset(),
+    attachments: input.files.map((f) => ({
+      filename: f.name,
+      media_type: f.type || "application/octet-stream",
+      blob: f,
+    })),
+    ...(freshCoords() ?? {}),
+  });
+  const { remaining } = await flushOutbox(store).catch(() => ({ remaining: 1 }));
+  return remaining === 0;
+}
+
 export function AssistApp(): ReactNode {
-  const [shot, setShot] = useState<File | null>(null);
-  const [shotUrl, setShotUrl] = useState<string | null>(null);
-  const [marking, setMarking] = useState(false);
-  const [text, setText] = useState("");
+  // The app's own box, opening on Research as the app does; the mic is there but off.
+  const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
+  const [shot, setShot] = useState<File[] | undefined>(undefined);
+  // The words of a turn the box took and then dropped, handed back to the box for a retry.
+  const [retry, setRetry] = useState("");
+  const [missed, setMissed] = useState<Missed | null>(null);
   const [session, setSession] = useState<AgentSession | null>(null);
   const [title, setTitle] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const textRef = useRef(text);
-  textRef.current = text;
+  const [saved, setSaved] = useState("");
   const stopRef = useRef<AbortController | null>(null);
   // The turn runs on at the box when the stream is cut, so Stop also ends it there.
   const runRef = useRef<string | null>(null);
@@ -90,11 +137,16 @@ export function AssistApp(): ReactNode {
   useEffect(() => {
     let live = true;
     fetch(SHOT_URL, { cache: "no-store" })
-      .then(async (r) => (r.ok ? r.blob() : null))
+      .then(async (r) => {
+        if (r.ok) return r.blob();
+        const why = r.headers.get(SHOT_REASON);
+        if (live && (why === "off" || why === "none" || why === "late")) setMissed(why);
+        return null;
+      })
       .then((blob) => {
         // A box answering the path with its own page would otherwise be attached as a picture.
         if (live && blob && blob.size > 0 && blob.type.startsWith("image/")) {
-          setShot(new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" }));
+          setShot([new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" })]);
         }
       })
       .catch(() => undefined);
@@ -102,49 +154,42 @@ export function AssistApp(): ReactNode {
       live = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!shot) return setShotUrl(null);
-    const url = URL.createObjectURL(shot);
-    setShotUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [shot]);
-
-  const dictation = useDictation({
-    onText: (phrase) => {
-      const cur = textRef.current;
-      // Kept in the ref at once, so a Send waiting on `settle` reads the last words.
-      textRef.current = cur.trim() ? `${cur.trimEnd()} ${phrase}` : phrase;
-      setText(textRef.current);
-    },
-  });
-  const { start: listen, stop: stopListening, settle, supported } = dictation;
-
-  // The hold is the ask to talk: the mic is on before a word is said, as with any assistant.
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current || !supported) return;
-    started.current = true;
-    listen();
-  }, [listen, supported]);
+  const consumeDraft = useCallback(() => {
+    setShot(undefined);
+    setRetry("");
+  }, []);
 
   // Mark up registers itself as a layer; with none open, back closes the sheet (the app's side).
   useBackGesture(useModalLayerCount(), closeTopModalLayer);
 
-  const send = useCallback(async () => {
-    // A tap while still talking carries the phrase being spoken too.
-    if (dictation.state !== "off") await settle().catch(() => undefined);
-    const words = textRef.current.trim();
-    const picture = turns.length === 0 ? shot : null;
-    if (busy || (!words && !picture)) return;
-    stopListening();
+  const startFresh = () => {
+    setSession(null);
+    setTitle("");
+    setTurns([]);
+    setError("");
+  };
+
+  const changeSeg = (next: SegState) => {
+    // As in the app, a tap on the conversation tab already open starts a new chat.
+    if (!busy && next.mode === seg.mode && next.mode !== "entry") startFresh();
+    setSaved("");
+    setSeg(next);
+  };
+
+  const converse = (words: string, files: File[]): Promise<boolean> => {
+    const mode = seg.mode === "fullbrain" ? "fullbrain" : "research";
+    const body = newChat(mode);
+    // The other tab's chat is another agent's: a send there begins one of its own.
+    const current = session && session.agent === body.agent ? session : null;
+    if (!current && session) startFresh();
     setBusy(true);
     setError("");
-    setText("");
+    setSaved("");
+    const picture = files.find((f) => f.type.startsWith("image/"));
     const pictureUrl = picture ? URL.createObjectURL(picture) : undefined;
     if (pictureUrl) pictures.current.push(pictureUrl);
     setTurns((t) => [
-      ...t,
+      ...(current ? t : []),
       { role: "user", text: words, ...(pictureUrl ? { picture: pictureUrl } : {}) },
       { role: "assistant", text: "" },
     ]);
@@ -153,61 +198,82 @@ export function AssistApp(): ReactNode {
     // Once the POST is out the box has the words and runs the turn on its own, even before its
     // run id comes back: from then on the turn is kept, never taken back and sent twice.
     let posted = false;
-    let chatId: string | null = session?.id ?? null;
-    try {
-      const chat = session ?? (await api.createSession({ domain_scopes: [], agent: "jerv" }));
-      setSession(chat);
-      chatId = chat.id;
-      const ids = picture ? [(await api.uploadChatAttachment(chat.id, picture)).id] : [];
-      const body = {
-        session_id: chat.id,
-        message: words,
-        ...(ids.length ? { attachment_ids: ids } : {}),
-      };
-      if (controller.signal.aborted) throw new DOMException("stopped", "AbortError");
-      posted = true;
-      for await (const event of api.chat(body, controller.signal)) {
-        if (event.type === "run") {
-          runRef.current = event.run_id;
-        } else if (event.type === "text_delta") {
+    let resolve: (ok: boolean) => void = () => undefined;
+    const handed = new Promise<boolean>((done) => {
+      resolve = done;
+    });
+    void (async () => {
+      let chatId: string | null = current?.id ?? null;
+      try {
+        const chat = current ?? (await api.createSession(body));
+        setSession(chat);
+        chatId = chat.id;
+        const ids: string[] = [];
+        for (const file of files) ids.push((await api.uploadChatAttachment(chat.id, file)).id);
+        if (controller.signal.aborted) throw new DOMException("stopped", "AbortError");
+        posted = true;
+        resolve(true);
+        const turn = {
+          session_id: chat.id,
+          message: words,
+          ...(ids.length ? { attachment_ids: ids } : {}),
+        };
+        for await (const event of api.chat(turn, controller.signal)) {
+          if (event.type === "run") {
+            runRef.current = event.run_id;
+          } else if (event.type === "text_delta") {
+            setTurns((t) => {
+              const last = t[t.length - 1];
+              if (!last || last.role !== "assistant") return t;
+              return [...t.slice(0, -1), { ...last, text: last.text + event.text }];
+            });
+          } else if (event.type === "session_titled") {
+            setTitle(event.title);
+          }
+        }
+      } catch {
+        // No run id and not stopped means the box turned the POST down (or never got it): no
+        // turn started there either.
+        if (!posted || (runRef.current === null && !controller.signal.aborted)) {
+          // The turn never reached the box, stopped or failed: the box takes the words and
+          // files back, so a retry sends them again.
+          if (pictureUrl) URL.revokeObjectURL(pictureUrl);
+          setTurns((t) => t.slice(0, -2));
+          if (posted) {
+            setShot(files);
+            setRetry(words);
+          }
+          if (!controller.signal.aborted) setError("Couldn’t reach the box. Try again.");
+        } else if (controller.signal.aborted) {
+          // Stopped before its id came back: find the run to end it at the box all the same.
+          const id = chatId;
+          if (runRef.current === null && id) void cancelLive(id);
+          // Stopped: what was said stays in the chat, as it does in the app.
           setTurns((t) => {
             const last = t[t.length - 1];
-            if (!last || last.role !== "assistant") return t;
-            return [...t.slice(0, -1), { ...last, text: last.text + event.text }];
+            if (!last || last.role !== "assistant" || last.text) return t;
+            return [...t.slice(0, -1), { ...last, text: "Stopped." }];
           });
-        } else if (event.type === "session_titled") {
-          setTitle(event.title);
+        } else {
+          setError("The answer was cut off. Open the chat in JBrain to see how it went.");
         }
+      } finally {
+        resolve(false);
+        stopRef.current = null;
+        runRef.current = null;
+        setBusy(false);
       }
-    } catch {
-      // No run id and not stopped means the box turned the POST down (or never got it): no turn
-      // started there either.
-      if (!posted || (runRef.current === null && !controller.signal.aborted)) {
-        // The turn never reached jerv, stopped or failed: take it back, so a retry sends the
-        // screen again.
-        if (pictureUrl) URL.revokeObjectURL(pictureUrl);
-        setTurns((t) => t.slice(0, -2));
-        setText(words);
-        if (!controller.signal.aborted) setError("Couldn’t reach jerv. Try again.");
-      } else if (controller.signal.aborted) {
-        // Stopped before its id came back: find the run to end it at the box all the same.
-        const id = chatId;
-        if (runRef.current === null && id) void cancelLive(id);
-        // Stopped: what was said stays in the chat, as it does in the app.
-        setTurns((t) => {
-          const last = t[t.length - 1];
-          if (!last || last.role !== "assistant" || last.text) return t;
-          return [...t.slice(0, -1), { ...last, text: "Stopped." }];
-        });
-      } else {
-        setError("The answer was cut off. Open the chat in JBrain to see how it went.");
-      }
-    } finally {
-      stopRef.current = null;
-      runRef.current = null;
-      setBusy(false);
-    }
-  }, [busy, dictation.state, session, settle, shot, stopListening, turns.length]);
+    })();
+    return handed;
+  };
+
+  const capture = (input: SendInput) => {
+    setError("");
+    setSaved("Saving…");
+    void saveNote(input).then((sent) =>
+      setSaved(sent ? "Saved to your notes." : "Saved. It goes to the box once you’re online."),
+    );
+  };
 
   const stop = () => {
     const run = runRef.current;
@@ -221,9 +287,10 @@ export function AssistApp(): ReactNode {
     if (el) el.scrollTop = el.scrollHeight;
   }, [turns]);
 
-  const answered = turns.length > 0;
-  const canSend = text.trim() !== "" || (!answered && shot !== null);
-  const listening = dictation.state !== "off";
+  const conversing = seg.mode === "research" || seg.mode === "fullbrain";
+  const answered = conversing && turns.length > 0;
+  const name = seg.mode === "fullbrain" ? "Brain" : conversing ? "jerv" : MODES[seg.mode].label;
+  const bridge = typeof window !== "undefined" ? window.__jbrainAssist : undefined;
 
   return (
     <div className="assist">
@@ -231,10 +298,10 @@ export function AssistApp(): ReactNode {
       <section className={`assist-sheet${answered ? " assist-tall" : ""}`} aria-label="jerv">
         <div className="assist-handle" aria-hidden="true" />
         <header className="assist-head">
-          <b>jerv</b>
-          <span className="assist-sub">· {title || "new chat"}</span>
+          <b>{name}</b>
+          <span className="assist-sub">· {conversing ? title || "new chat" : "a new note"}</span>
           <span className="assist-grow" />
-          {session && (
+          {conversing && session && (
             <button
               type="button"
               className="assist-ibtn"
@@ -252,7 +319,7 @@ export function AssistApp(): ReactNode {
               turn.role === "user" ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
                 <div key={i} className="assist-you">
-                  {turn.picture && <img src={turn.picture} alt="Your screen" />}
+                  {turn.picture && <img src={turn.picture} alt="What you sent" />}
                   {turn.text && <span>{turn.text}</span>}
                 </div>
               ) : (
@@ -269,12 +336,10 @@ export function AssistApp(): ReactNode {
           </div>
         )}
         {error && <p className="assist-error">{error}</p>}
+        {saved && !conversing && <p className="assist-note">{saved}</p>}
 
         {answered && session && !busy && (
           <div className="assist-actions">
-            <button type="button" className="assist-btn" onClick={listen} disabled={listening}>
-              <MicIcon size={18} /> Keep talking
-            </button>
             <button
               type="button"
               className="assist-btn assist-pri"
@@ -285,92 +350,34 @@ export function AssistApp(): ReactNode {
           </div>
         )}
 
-        <div className={`assist-comp${listening ? " assist-listen" : ""}`}>
-          {!answered && shot && shotUrl && (
-            <div className="assist-attach">
-              <button
-                type="button"
-                className="assist-thumb"
-                onClick={() => setMarking(true)}
-                aria-label="Mark up your screen"
-              >
-                <img src={shotUrl} alt="" />
-                <span className="assist-pen">
-                  <PencilIcon size={12} />
-                </span>
+        {missed && !answered && (
+          <p className="assist-missed">
+            <span>{MISSED[missed]}</span>
+            {missed === "off" && bridge && (
+              <button type="button" className="assist-link" onClick={() => bridge.settings()}>
+                Settings
               </button>
-              <button
-                type="button"
-                className="assist-unshot"
-                onClick={() => setShot(null)}
-                aria-label="Don’t send your screen"
-              >
-                <XIcon size={12} />
-              </button>
-              <span className="assist-chip">Your screen</span>
-            </div>
-          )}
-          <DictationStrip dictation={dictation} />
-          <textarea
-            className="assist-input"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={
-              answered ? "Ask a follow-up…" : shot ? "Ask about this screen…" : "Ask jerv…"
-            }
-            aria-label="Message jerv"
-            rows={2}
+            )}
+          </p>
+        )}
+
+        <div className="assist-box">
+          <Omnibox
+            seg={seg}
+            onSegChange={changeSeg}
+            onSend={capture}
+            onConversation={converse}
+            busy={conversing && busy}
+            onStop={conversing ? stop : undefined}
+            contextSessionId={conversing ? (session?.id ?? null) : null}
+            onOpenLauncher={() => undefined}
+            draft={retry}
+            draftFiles={shot}
+            onConsumeDraft={consumeDraft}
+            micAlways
           />
-          <div className="assist-tools">
-            <span className="assist-grow" />
-            {!busy && canSend && (
-              <button
-                type="button"
-                className="assist-ibtn"
-                aria-label={listening ? "Stop listening" : "Talk"}
-                onClick={listening ? stopListening : listen}
-                disabled={!supported}
-              >
-                <MicIcon size={20} />
-              </button>
-            )}
-            {busy ? (
-              <button type="button" className="assist-send" aria-label="Stop" onClick={stop}>
-                <StopIcon size={20} />
-              </button>
-            ) : canSend ? (
-              <button
-                type="button"
-                className="assist-send"
-                aria-label="Send"
-                onClick={() => void send()}
-              >
-                <SendIcon size={20} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="assist-mic"
-                aria-label={listening ? "Stop listening" : "Talk"}
-                onClick={listening ? stopListening : listen}
-                disabled={!supported}
-              >
-                <MicIcon size={20} />
-              </button>
-            )}
-          </div>
         </div>
       </section>
-      {marking && shot && (
-        <MarkupSheet
-          file={shot}
-          onCancel={() => setMarking(false)}
-          onDone={(marked) => {
-            setShot(marked);
-            setMarking(false);
-          }}
-        />
-      )}
     </div>
   );
 }

@@ -119,6 +119,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         // A tap waiting for the app is the app's, not the sheet's.
         if (!assistant) tapped = Tapped.take()
         shotOf = AssistShot.generation
+        if (assistant) AssistShot.sheets++
         // Until the page draws the sheet the window is see-through yet takes every touch: a tap
         // then closes it rather than leave the phone looking frozen while the box answers.
         if (assistant) root.setOnClickListener { if (box?.web?.parent !== root) finish() }
@@ -156,6 +157,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         main.removeCallbacksAndMessages(null)
         scanner.close()
         if (assistant) {
+            AssistShot.sheets--
             AssistShot.clear(shotOf)
             stopWatchingScreen()
         } else {
@@ -553,6 +555,19 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun assistClose() {
         if (assistant) finish()
+    }
+
+    override fun assistSettings() {
+        if (!assistant) return
+        val tries = listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        for (action in tries) {
+            try {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return finish()
+            } catch (_: ActivityNotFoundException) {
+                // The next one, then nothing: the sheet's own words still say where it is.
+            }
+        }
     }
 
     override fun openOutside(uri: Uri) {

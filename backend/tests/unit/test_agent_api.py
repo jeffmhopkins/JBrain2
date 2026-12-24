@@ -81,6 +81,7 @@ class FakeAgentSessions:
         agent="curator",
         origin=None,
         searchable=False,
+        from_assistant=False,
     ):  # type: ignore[no-untyped-def]
         info = AgentSessionInfo(
             id=f"sess-{len(self._by_id) + 1}",
@@ -92,6 +93,7 @@ class FakeAgentSessions:
             last_active_at=NOW,
             agent=agent,
             origin=origin,
+            from_assistant=from_assistant,
         )
         info = replace(info, searchable=searchable and info.search_eligible)
         self.add(info)
@@ -2941,6 +2943,17 @@ def test_create_and_list_sessions(
     listed = client.get("/api/sessions")
     assert listed.status_code == 200
     assert [s["title"] for s in listed.json()] == ["labs"]
+
+
+def test_a_chat_from_the_power_button_sheet_is_marked(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    out = client.post("/api/sessions", json={"agent": "jerv", "from_assistant": True}).json()
+    assert out["from_assistant"] is True
+    # Still the owner's own app chat, so the panel lists it and later chats may search it.
+    assert sessions_store._by_id[out["id"]].origin == "pwa"
+    assert client.post("/api/sessions", json={"agent": "jerv"}).json()["from_assistant"] is False
 
 
 def test_sessions_require_owner(client: TestClient) -> None:

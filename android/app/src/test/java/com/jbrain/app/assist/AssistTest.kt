@@ -27,6 +27,7 @@ class AssistTest {
     @After
     fun reset() {
         AssistShot.clear()
+        AssistShot.sheets = 0
         AssistShot.clock = android.os.SystemClock::elapsedRealtime
     }
 
@@ -48,6 +49,28 @@ class AssistTest {
     @Test
     fun `no shot is a 404`() {
         assertEquals(404, AssistShot.response().statusCode)
+    }
+
+    @Test
+    fun `a missing shot says why, and a shot that came clears the reason`() {
+        ticking()
+        AssistShot.miss("off")
+        assertEquals("off", AssistShot.response().responseHeaders[AssistShot.REASON])
+        AssistShot.clear()
+        assertEquals("late", AssistShot.response().responseHeaders[AssistShot.REASON])
+        AssistShot.hold(byteArrayOf(9))
+        AssistShot.miss("late")
+        assertEquals(200, AssistShot.response().statusCode)
+    }
+
+    @Test
+    fun `the service worker is answered only while a sheet is open`() {
+        ticking()
+        AssistShot.hold(byteArrayOf(4))
+        assertEquals(404, AssistShot.forWorker().statusCode)
+        assertNull(AssistShot.forWorker().responseHeaders[AssistShot.REASON])
+        AssistShot.sheets = 1
+        assertEquals(200, AssistShot.forWorker().statusCode)
     }
 
     @Test

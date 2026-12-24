@@ -37,7 +37,12 @@ const { Omnibox } = await import("./Omnibox");
 const { HOLD_MS } = await import("./DictationStrip");
 
 function box(
-  props: { busy?: boolean; onStop?: () => void; onConversation?: ReturnType<typeof vi.fn> } = {},
+  props: {
+    busy?: boolean;
+    onStop?: () => void;
+    onConversation?: ReturnType<typeof vi.fn>;
+    micAlways?: boolean;
+  } = {},
 ) {
   return (
     <Omnibox
@@ -48,6 +53,7 @@ function box(
       onOpenLauncher={vi.fn()}
       busy={props.busy ?? false}
       onStop={props.onStop}
+      micAlways={props.micAlways ?? false}
     />
   );
 }
@@ -335,5 +341,17 @@ describe("Omnibox hold-to-dictate", () => {
     expect(screen.getByText(/Paused · not writing anything down/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Resume listening" }));
     expect(fake.resume).toHaveBeenCalled();
+  });
+
+  it("keeps an off mic in sight when asked, and a tap starts listening", () => {
+    const { rerender } = render(box());
+    expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
+    rerender(box({ micAlways: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    expect(fake.start).toHaveBeenCalledOnce();
+    fake.state = "listening";
+    rerender(box({ micAlways: true }));
+    expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause listening" })).toBeInTheDocument();
   });
 });

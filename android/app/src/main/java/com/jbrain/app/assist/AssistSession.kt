@@ -14,20 +14,31 @@ import android.service.voice.VoiceInteractionSession
 class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private val main = Handler(Looper.getMainLooper())
     private var waiting = false
-    private val giveUp = Runnable { open() }
+    private val giveUp = Runnable {
+        AssistShot.miss("late")
+        open()
+    }
+    private val trail get() = com.jbrain.app.Trail.of(context)
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         AssistShot.clear()
         waiting = true
-        // Without the owner's "Use screenshot" setting, or on the lock screen, none is coming.
-        if (showFlags and SHOW_WITH_SCREENSHOT == 0) return open()
+        val offered = showFlags and SHOW_WITH_SCREENSHOT != 0
+        trail.note("assist.show", "screenshot" to offered, "flags" to showFlags)
+        // With the switch that shares the screen off, or on the lock screen, none is coming.
+        if (!offered) {
+            AssistShot.miss("off")
+            return open()
+        }
         main.postDelayed(giveUp, WAIT_MS)
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
+        // Only that one came, never what it shows.
+        trail.note("assist.shot", "got" to (screenshot != null), "late" to !waiting)
         if (!waiting) return
-        screenshot?.let(AssistShot::hold)
+        if (screenshot != null) AssistShot.hold(screenshot) else AssistShot.miss("none")
         open()
     }
 
@@ -41,6 +52,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         if (!waiting) return
         waiting = false
         main.removeCallbacks(giveUp)
+        trail.shipSoon()
         // A second hold while a sheet is up replaces it rather than stacking another under it.
         startAssistantActivity(
             Intent(context, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),

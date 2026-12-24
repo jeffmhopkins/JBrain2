@@ -750,6 +750,26 @@ describe("SessionsPanel", () => {
     expect(screen.queryByText("plan")).not.toBeInTheDocument();
   });
 
+  it("pills a chat started from the phone's assistant, though the owner began it", () => {
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ id: "a", title: "This screen", origin: "pwa", from_assistant: true }),
+          session({ id: "o", title: "Mine", origin: "pwa" }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("assistant")).toHaveLength(1);
+  });
+
   it("a chat with timers going shows the soonest countdown in place of its turn count", () => {
     const at = new Date(Date.now() + 56 * 60_000 + 10_000).toISOString();
     render(
