@@ -83,6 +83,15 @@ describe("useMessageLongPress", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a mouse's held press to select text", () => {
+    vi.useFakeTimers();
+    const onOpen = vi.fn();
+    render(<Harness onOpen={onOpen} />);
+    fireEvent.pointerDown(screen.getByText(/hello/), { button: 0, pointerType: "mouse" });
+    act(() => vi.advanceTimersByTime(500));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("opens on a right-click and takes the native menu", () => {
     const onOpen = vi.fn();
     render(<Harness onOpen={onOpen} />);

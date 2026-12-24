@@ -241,6 +241,7 @@ class FakeTranscript:
         wire=None,
         outside=False,
         user_meta=None,
+        replaces=None,
     ):
         self.recorded.append(
             {
@@ -251,7 +252,8 @@ class FakeTranscript:
                 "tools": list(tools),
                 "reasoning": reasoning,
                 "wire": wire,
-                "user_meta": user_meta,
+                **({"user_meta": user_meta} if user_meta is not None else {}),
+                **({"replaces": replaces} if replaces is not None else {}),
             }
         )
         # Hand back a user-turn id so the endpoint can bind the turn's attachments.
@@ -276,15 +278,14 @@ class FakeTranscript:
     async def load(self, ctx, session_id, *, with_wire=False):  # type: ignore[no-untyped-def]
         return self.turns.get(session_id, [])
 
-    async def rewind_last_exchange(self, ctx, session_id, *, expect_text):  # type: ignore[no-untyped-def]
+    async def peek_last_exchange(self, ctx, session_id, *, expect_text):  # type: ignore[no-untyped-def]
         turns = self.turns.get(session_id, [])
         at = max((i for i, t in enumerate(turns) if t.role == "user"), default=None)
         if at is None or turns[at].content.strip() != expect_text.strip():
             return None
         gone = turns[at:]
-        self.turns[session_id] = turns[:at]
         calls = [{"name": s["name"], "args": s.get("args") or {}} for t in gone for s in t.tools]
-        return Rewound(old_text=gone[0].content, calls=calls)
+        return Rewound(old_text=gone[0].content, calls=calls, seq=gone[0].seq, meta=gone[0].meta)
 
     async def recent_image_turns(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return self.recent_image_turn_rows.get(session_id, [])
@@ -6485,6 +6486,68 @@ def test_an_edit_reruns_the_latest_message_and_says_what_already_ran(
     assert "> Add the litter box and the PDF one" in rerun
     assert texts[-1].endswith("Add the litter box and the shots PDF")
     assert transcript.recorded[-1]["user_meta"] == {"edited": True}
+    # The old exchange comes off only with the answer that replaces it.
+    assert transcript.recorded[-1]["replaces"] == 3
+
+
+def test_an_edit_carries_the_edited_messages_own_quotes(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    login(client, repo)
+    _menu_chat(sessions_store, transcript)
+    old = transcript.turns["sess-1"][2]
+    transcript.turns["sess-1"][2] = TurnRecord(
+        role="user",
+        content=old.content,
+        seq=3,
+        meta={
+            "refs": [
+                {
+                    "kind": "quote",
+                    "role": "assistant",
+                    "seq": 2,
+                    "at": None,
+                    "excerpt": "Food, water and her vet records.",
+                }
+            ]
+        },
+    )
+
+    client.post(
+        "/api/chat",
+        json={
+            "session_id": "sess-1",
+            "message": "Add the shots PDF",
+            "edit_of": "Add the litter box and the PDF one",
+        },
+    )
+
+    meta = transcript.recorded[-1]["user_meta"]
+    assert meta["edited"] is True
+    assert [r["seq"] for r in meta["refs"]] == [2]
+
+
+def test_a_note_thread_takes_no_rerun(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-n", "", "active", (), (), NOW, NOW, agent=NOTE_CONVERSE_AGENT)
+    )
+    transcript.turns["sess-n"] = [TurnRecord(role="user", content="hi", seq=1)]
+
+    r = client.post("/api/chat", json={"session_id": "sess-n", "message": "x", "edit_of": "hi"})
+
+    assert r.status_code == 422
+    assert transcript.recorded == []
 
 
 def test_an_edit_of_a_message_that_moved_on_is_refused(

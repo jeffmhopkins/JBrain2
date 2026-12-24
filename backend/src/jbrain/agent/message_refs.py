@@ -160,6 +160,22 @@ def rerun_block(rewound: Rewound) -> str:
     )
 
 
+def carried_refs(meta: dict[str, Any]) -> list[AskedRef]:
+    """An edited message's own stored references, asked again for its rerun: by seq, with the
+    stored excerpt standing in for the words."""
+    out: list[AskedRef] = []
+    for r in meta.get("refs") or []:
+        if not isinstance(r, dict) or r.get("kind") not in ("quote", "fix"):
+            continue
+        if r.get("role") not in ("user", "assistant") or not r.get("excerpt"):
+            continue
+        seq = r.get("seq")
+        out.append(
+            AskedRef(r["kind"], r["role"], str(r["excerpt"]), seq if isinstance(seq, int) else None)
+        )
+    return out
+
+
 def turn_meta(refs: Sequence[ResolvedRef], *, edited: bool) -> dict[str, Any] | None:
     """What the owner's turn keeps for the chat to draw its references again; None for none."""
     meta: dict[str, Any] = {}

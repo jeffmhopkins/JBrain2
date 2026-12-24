@@ -80,6 +80,7 @@ async def replayed_history(
     can_see_images: bool = False,
     can_see_video: bool = False,
     may_compact: bool = True,
+    before_seq: int | None = None,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
@@ -92,6 +93,10 @@ async def replayed_history(
     chat due for compaction: only a turn may move the boundary."""
     try:
         turns = await transcript.load(ctx, session_id, with_wire=True)
+        # An edit's rerun answers from the chat as it stood before the edited message, which
+        # stays stored until that answer is recorded in its place.
+        if before_seq is not None:
+            turns = [t for t in turns if t.seq < before_seq]
         floor = await sessions.replay_floor(ctx, session_id)
         moved = history_replay.advance_floor(
             turns,

@@ -309,12 +309,13 @@ export function HomeScreen({
   // so it starts speaking sentence-by-sentence without waiting for the whole answer,
   // then flushes on settle. `feed` ignores already-settled turns, so opening an old
   // chat (or arming auto-play after a turn finished) never re-speaks it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `fb.turnKey` is recreated each render; the messages it keys are the trigger.
   useEffect(() => {
     if (convMode === null || !readAloud.available || !readAloud.autoPlay) return;
     const msgs = fb.messages;
     const last = msgs[msgs.length - 1];
     if (!last || last.role !== "assistant" || !last.text) return;
-    readAloud.feed(String(msgs.length - 1), last.text, !last.streaming, sealedLength(last));
+    readAloud.feed(fb.turnKey(msgs.length - 1), last.text, !last.streaming, sealedLength(last));
   }, [fb.messages, convMode, readAloud.available, readAloud.autoPlay, readAloud.feed]);
 
   // A Tasks run (or a staged `owner_prefs` approval, which sits in a note conversation

@@ -2037,6 +2037,26 @@ describe("useFullBrain — the message menu", () => {
     expect(result.current.composerRefs).toHaveLength(0);
   });
 
+  it("leaves the composer's quotes for its own next message when an edit reruns", async () => {
+    const turn = answering();
+    const d = deps({ chat: turn.chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("first");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    act(() =>
+      result.current.addComposerRef({ kind: "quote", role: "assistant", text: "answer 1" }),
+    );
+    await act(async () => {
+      await result.current.editLast("first, fixed");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(turn.bodies[1]?.refs).toBeUndefined();
+    expect(result.current.composerRefs).toHaveLength(1);
+  });
+
   it("drops one reference by its place and keeps the rest", async () => {
     const d = deps();
     const { result } = renderHook(() => useFullBrain("fullbrain", d));
@@ -2071,6 +2091,8 @@ describe("useFullBrain — the message menu", () => {
       ["user", "where is the portal", true],
       ["assistant", "answer 2", false],
     ]);
+    // The rerun's answer is a new turn at an old place: its read-aloud key is not the old one's.
+    expect(result.current.turnKey(1)).not.toBe("1");
   });
 
   it("shows the chat as the box has it when an edit comes back 409", async () => {

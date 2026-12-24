@@ -139,8 +139,10 @@ async def test_chat_share_api_end_to_end(
         shared = page.json()
         assert shared["title"] == "SpaceX Pretrade"
         assert shared["agent"] == "curator"
-        # The same turn shape the owner's reopen replays.
-        assert shared["turns"] == owner_turns
+        # The same turn shape the owner's reopen replays, less what places a turn on the box:
+        # its seq (counted across every chat), its time and the message menu's marks.
+        assert all(t["seq"] > 0 and t["at"] for t in owner_turns)
+        assert shared["turns"] == [{**t, "seq": 0, "at": None, "meta": None} for t in owner_turns]
 
         # A turn the owner adds later shows on the visitor's next load.
         plan = [{"content": "look it up", "status": "completed", "priority": "medium"}]

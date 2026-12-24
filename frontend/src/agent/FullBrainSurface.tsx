@@ -657,8 +657,9 @@ export function AgentTranscript({
                 const next = fb.messages[i + 1];
                 return (
                   <TranscriptRow
-                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                    key={i}
+                    // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
+                    key={fb.turnKey(i)}
+                    turnKey={fb.turnKey(i)}
                     index={i}
                     message={m}
                     isLast={isLast}
@@ -857,7 +858,10 @@ const TranscriptRow = memo(function TranscriptRow({
   backs,
   onJump,
   editing,
+  turnKey,
 }: {
+  /** The row's read-aloud key (`FullBrain.turnKey`). */
+  turnKey: string;
   /** The position in the transcript, which doubles as the read-aloud turn key (append-only, so
    * it stays put for the turn's lifetime). */
   index: number;
@@ -947,9 +951,9 @@ const TranscriptRow = memo(function TranscriptRow({
                 audio={
                   readAloud && last
                     ? {
-                        playing: readAloud.playing === String(index),
+                        playing: readAloud.playing === turnKey,
                         autoPlay: readAloud.autoPlay,
-                        onToggle: () => readAloud.onToggle(String(index), m.text),
+                        onToggle: () => readAloud.onToggle(turnKey, m.text),
                         onToggleAuto: readAloud.onToggleAuto,
                       }
                     : undefined
@@ -1550,7 +1554,13 @@ function useMessageMenu(
             onSave: (text: string) => {
               const old = fb.messages[editIndex]?.text ?? "";
               setEditIndex(null);
-              void (fb.busy ? fb.correctLast(old, text) : fb.editLast(text));
+              // Words that could not go (a turn started meanwhile, the chat not loaded yet) come
+              // down to the composer rather than vanish with the editor.
+              const sent = fb.busy ? fb.correctLast(old, text) : fb.editLast(text);
+              void sent.then(
+                (ok) => ok || fb.fillComposer(text),
+                () => fb.fillComposer(text),
+              );
             },
           },
         }
@@ -1570,6 +1580,8 @@ function useMessageMenu(
           : "jerv";
     const when = ago(m.at);
     const inPlace = rerun && i === lastUser && (!fb.busy || fb.canMessageMidTurn);
+    // A Coder chat's sandbox keeps its own conversation: nothing in it can be quoted or edited.
+    const coder = agent === "coder";
     popover = (
       <MessageMenu
         open={menu}
@@ -1577,10 +1589,11 @@ function useMessageMenu(
         mine={mine}
         who={when ? `${name} · ${when}` : name}
         text={m.text}
-        canEdit={mine && !fb.helperRunning}
-        reading={readAloud ? readAloud.playing === String(i) : null}
+        canEdit={mine && !fb.helperRunning && !coder}
+        canQuote={!coder}
+        reading={readAloud ? readAloud.playing === fb.turnKey(i) : null}
         onRead={() => {
-          readAloud?.onToggle(String(i), m.text);
+          readAloud?.onToggle(fb.turnKey(i), m.text);
           close();
         }}
         onQuote={() => {

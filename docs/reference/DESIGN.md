@@ -2708,14 +2708,17 @@ it"*.
   draws the same hook above it; a tap jumps to the quoted message and flashes it, and under the
   quoted message a backlink ("↩ you quoted this · 1m") jumps back. Up to four at once.
 - **Edit on the latest message edits in place.** The bubble becomes a small editor (steel
-  border, Cancel / **Rerun**). Rerun takes that exchange off the chat (`rewind_last_exchange`)
-  and answers the new words in its place; jerv is told which tool calls the withdrawn answer
-  already made, so a note it saved is updated, not saved twice. The bubble then says
-  **edited**. While jerv is still answering, the editor reads "Change while jerv answers" and
+  border, Cancel / **Rerun**). Rerun answers the new words in place of that exchange, which
+  the box replaces once the new answer is saved (`ASSISTANT.md` "Quotes and edits"); jerv is
+  told which tool calls the withdrawn answer already made, so a note it saved is updated, not
+  saved twice. The bubble then says **edited**; words that could not go come down to the
+  composer. The rows after an edit get a new read-aloud key (`FullBrain.turnKey`), so the new
+  answer is spoken from its start. While jerv is still answering, the editor reads "Change while jerv answers" and
   **Send change** goes in as a mid-reply message naming the words it replaces.
 - **Edit on an older message corrects it.** Its words come down to the composer with a ✎ hook
   ("correcting your message · 5m"); the send rides as a `fix` reference, and the bubble keeps the
-  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction.
+  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction; a Coder
+  chat offers neither Quote nor Edit.
 
 ### Chat reminders strip (owner's pick C, 2026-12-19 — binding mock: `docs/mocks/reminder-strip/mock.html`, column C)
 

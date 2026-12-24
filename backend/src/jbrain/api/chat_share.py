@@ -92,7 +92,14 @@ async def view_chat_share(
         agent=chat.agent,
         last_active_at=chat.last_active_at,
         # A Coder turn's plan stays out, as jerv's plan card does ("Plan not included").
-        turns=[_withheld(turn_out(t).model_copy(update={"plan": None})) for t in chat.turns],
+        # A turn's seq counts the box's turns across every chat, and its time and the message
+        # menu's marks say more than the shared words do: a visitor gets none of them.
+        turns=[
+            _withheld(
+                turn_out(t).model_copy(update={"plan": None, "seq": 0, "at": None, "meta": None})
+            )
+            for t in chat.turns
+        ],
     )
 
 

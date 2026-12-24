@@ -65,7 +65,8 @@ export function useMessageLongPress(
     };
     const down = (e: PointerEvent) => {
       fired = false;
-      if (e.button > 0) return;
+      // A mouse has its right-click for the menu, and its held press for selecting text.
+      if (e.button > 0 || e.pointerType === "mouse") return;
       const bubble = target(e);
       if (!bubble) return;
       cancel();
@@ -160,6 +161,7 @@ export function MessageMenu({
   who,
   text,
   canEdit,
+  canQuote = true,
   reading,
   onRead,
   onQuote,
@@ -173,6 +175,7 @@ export function MessageMenu({
   who: string;
   text: string;
   canEdit: boolean;
+  canQuote?: boolean;
   /** Whether this message is being read aloud now; null when the chat has no voice. */
   reading: boolean | null;
   onRead: () => void;
@@ -253,10 +256,12 @@ export function MessageMenu({
             {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
             {copied ? "Copied" : "Copy"}
           </button>
-          <button type="button" role="menuitem" className="md-linkpop-btn" onClick={onQuote}>
-            <QuoteIcon />
-            Quote
-          </button>
+          {canQuote && (
+            <button type="button" role="menuitem" className="md-linkpop-btn" onClick={onQuote}>
+              <QuoteIcon />
+              Quote
+            </button>
+          )}
           {canEdit && (
             <button type="button" role="menuitem" className="md-linkpop-go" onClick={onEdit}>
               <PencilIcon size={14} />

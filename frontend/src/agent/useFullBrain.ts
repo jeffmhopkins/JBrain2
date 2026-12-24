@@ -33,6 +33,7 @@ import type {
   CoderMode,
   LiveMeter,
   LiveRun,
+  MessageRef,
   RunAnnouncement,
   SessionCreate,
   SessionPolicy,
@@ -79,6 +80,9 @@ export interface ActiveTurn {
 export const MAX_LIVE_TURNS = 4;
 const NO_FILES: File[] = [];
 const NO_REFS: ComposerRef[] = [];
+/** How the box's 409 for an edited message that is no longer the chat's last one begins
+ * (`api/agent.py` STALE_EDIT_DETAIL). */
+const STALE_EDIT = "your last message changed";
 /** One chat's in-flight turn: Stop aborts the stream and cancels the detached run by id
  * (null until the stream's synthetic `run` event, or the reattach lookup, names it). */
 interface LiveTurn {
@@ -605,6 +609,9 @@ export interface FullBrain {
   correctLast: (oldText: string, text: string) => Promise<boolean>;
   /** Put words in the open chat's composer (an older message's Edit), above what is typed. */
   fillComposer: (text: string) => void;
+  /** A transcript row's identity, for its React key and its read-aloud key. An edit reruns in
+   * place, so the rows after it are new turns at old positions; the key changes with it. */
+  turnKey: (index: number) => string;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -824,6 +831,8 @@ export function useFullBrain(
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, Record<string, string>>>({});
   // Per chat, so a quote picked in one chat never rides a send in another.
   const [refsBySession, setRefsBySession] = useState<Record<string, ComposerRef[]>>({});
+  // How many edits each chat has rerun, the generation `turnKey` carries.
+  const [editEpochs, setEditEpochs] = useState<Record<string, number>>({});
   // The open chat's id — the key the transcript loads against.
   const activeId = active?.id ?? null;
   // A proposal sheet belongs to the chat its chip is in: switching chats (a Tasks handoff,
@@ -1353,6 +1362,7 @@ export function useFullBrain(
       lateNote?: boolean;
       uploaded?: ChatAttachment[];
       editOf?: string;
+      editRefs?: MessageRef[];
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -1414,7 +1424,11 @@ export function useFullBrain(
     const answers = chatSearchAsk ? [] : answerList(asked, draft);
     // The composer's references ride the owner's own sends only, never a server-made one.
     const ownSend = !opts?.deferredOutcome && !opts?.proposalOutcome && !chatSearchAsk;
-    const menuRefs = ownSend && active ? (refsBySession[active.id] ?? []) : [];
+    // An edit leaves the composer's references for the composer's own next message: what the
+    // edited message itself quoted rides its rerun from the box's record (`editRefs` shows it).
+    const menuRefs =
+      ownSend && active && opts?.editOf === undefined ? (refsBySession[active.id] ?? []) : [];
+    const bubbleRefs = opts?.editOf !== undefined ? (opts.editRefs ?? []) : shownRefs(menuRefs);
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
     // the one-turn-per-chat guard or the concurrent-turn cap.
@@ -1508,7 +1522,7 @@ export function useFullBrain(
               ]),
               at: new Date(sentAt).toISOString(),
               ...(opts?.lateNote ? { lateNote: true } : {}),
-              ...(menuRefs.length ? { refs: shownRefs(menuRefs) } : {}),
+              ...(bubbleRefs.length ? { refs: bubbleRefs } : {}),
               ...(editOf !== undefined ? { edited: true } : {}),
             },
             streamingAssistant(sentAt),
@@ -1516,6 +1530,9 @@ export function useFullBrain(
     );
     if (menuRefs.length) {
       setRefsBySession(({ [turnSessionId]: _sent, ...rest }) => rest);
+    }
+    if (editOf !== undefined) {
+      setEditEpochs((prev) => ({ ...prev, [turnSessionId]: (prev[turnSessionId] ?? 0) + 1 }));
     }
     // Reuse the note-capture warm fix (only when capture is on and fresh) so the
     // location tool can answer from the phone's current spot.
@@ -1758,7 +1775,11 @@ export function useFullBrain(
         if (isForeground()) {
           try {
             const turns = await getTranscript(turnSessionId);
-            if (turns.length > baseline) {
+            // An edit's own exchange, not the old one it is still waiting to replace.
+            const landed =
+              body.edit_of === undefined ||
+              turns.findLast((t) => t.role === "user")?.content.trim() === body.message.trim();
+            if (turns.length > baseline && landed) {
               copyShown.current.delete(turnSessionId);
               setSessionMessages(turnSessionId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
               recovered = true;
@@ -1874,7 +1895,8 @@ export function useFullBrain(
       } else if (
         body.edit_of !== undefined &&
         err instanceof ApiError &&
-        err.status === 409 &&
+        // Not "a turn is already running", which the recovery below reattaches to.
+        (err.status === 422 || (err.status === 409 && err.message.startsWith(STALE_EDIT))) &&
         turn.runId === null
       ) {
         // The edited message is no longer the chat's last (another device moved on): nothing
@@ -2116,6 +2138,7 @@ export function useFullBrain(
     // The old message's files go with the new wording: the rewind hands them back unbound.
     return send(textRaw, {
       editOf: last.text,
+      ...(last.refs?.length ? { editRefs: last.refs } : {}),
       ...(last.attachments?.length ? { uploaded: last.attachments.filter((a) => !a.shelved) } : {}),
     });
   }
@@ -2474,6 +2497,11 @@ export function useFullBrain(
     editLast,
     correctLast: (oldText, text) =>
       sendMidTurn(text, [], [{ kind: "fix", role: "user", text: oldText }]),
+    // A chat never edited keeps the bare position, the key every other reader of it uses.
+    turnKey: (index) => {
+      const epoch = activeId !== null ? (editEpochs[activeId] ?? 0) : 0;
+      return epoch === 0 ? String(index) : `${epoch}:${index}`;
+    },
     fillComposer: (text) => {
       if (activeId !== null) handBackText(activeId, text);
     },
