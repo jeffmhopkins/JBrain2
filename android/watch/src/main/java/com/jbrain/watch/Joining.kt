@@ -6,7 +6,7 @@ import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.Enrollment
 
 /** The watch's own pairing, from the code the phone handed over: a new P-384 key in the Keystore
- * that signs only while the watch is unlocked, the enrollment the phone app makes after a scan
+ * (no screen lock needed: owner, 2026-12-24), the enrollment the phone app makes after a scan
  * ([BoxClient.pair], word for word the same), and the six words to compare in Settings → Devices. The box's pairing site is on the home network only, so
  * the request goes out over the watch's Wi-Fi, bound to it. */
 object Joining {
@@ -31,7 +31,7 @@ object Joining {
             // A watch added again: its old pairing is the box's to remove, and no use here once this
             // code is spent, so it goes before the new key is made rather than lingering beside it.
             box.pairing.forget()
-            val key = DeviceKey.createUnlockedOnly()
+            val key = DeviceKey.create()
             val client = BoxClient { url -> BoxClient.connect(url, wifi::openConnection) }
             val (paired, cert) = BoxClient.pair(client, qr, key, Build.MODEL, box.ownerCa)
             box.pairing.save(paired, cert, key, Handover.homeHost(qr), qr.away)

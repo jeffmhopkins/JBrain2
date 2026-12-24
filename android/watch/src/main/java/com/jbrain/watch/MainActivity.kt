@@ -32,7 +32,6 @@ class MainActivity : ComponentActivity() {
         data class Words(val words: List<String>) : Shown
         data class Problem(val text: String, val again: Boolean) : Shown
         data object NeedsMic : Shown
-        data object NoLock : Shown
         data object Locked : Shown
     }
 
@@ -68,12 +67,6 @@ class MainActivity : ComponentActivity() {
                 }
                 is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
                 Shown.NeedsMic -> Message("jerv needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
-                Shown.NoLock -> Message(
-                    "Set a screen lock",
-                    "This watch's key to your box works only while the watch is unlocked, so it needs a screen lock first.",
-                    "Try again",
-                    problem = true,
-                ) { route(talkNow = false) }
                 Shown.Locked -> Message("Locked", "Unlock the watch to talk to jerv.", "Talk") { startTalk() }
             }
             LaunchedEffect(ui.notLetIn) {
@@ -90,7 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Off the talk's way: its own request, on a screen being opened, at most daily.
-        if (box.pairing.paired && keyguard.isDeviceSecure && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
+        if (box.pairing.paired && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -110,7 +103,6 @@ class MainActivity : ComponentActivity() {
         val pairing = box.pairing
         shown = when {
             Handover.live(filesDir) != null -> Shown.CanJoin
-            pairing.paired && !keyguard.isDeviceSecure -> Shown.NoLock
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
             pairing.paired -> Shown.Talk.also { if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk) }
             else -> Shown.Unpaired
@@ -121,7 +113,6 @@ class MainActivity : ComponentActivity() {
 
     private fun startTalk() {
         when {
-            !keyguard.isDeviceSecure -> shown = Shown.NoLock
             keyguard.isDeviceLocked -> shown = Shown.Locked
             else -> {
                 shown = Shown.Talk
@@ -131,11 +122,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun join() {
-        // The key it makes is held to an unlocked watch, which means nothing on a watch with no lock.
-        if (!keyguard.isDeviceSecure) {
-            shown = Shown.Problem("Set a screen lock on the watch first: its key to your box works only while the watch is unlocked.", again = true)
-            return
-        }
         ask(mic = false) {
             if (!has(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
                 shown = Shown.Problem(LOCAL_NETWORK_DENIED, again = true)
