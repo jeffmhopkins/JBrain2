@@ -8,6 +8,7 @@ saves has the V1 shape, kept assets keep their names, and every failure is a sen
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -19,6 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx
 import numpy as np
 import pytest
 from PIL import Image
@@ -26,6 +28,7 @@ from PIL import Image
 from jbrain.agent import videoassettools as vat
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.narrationjobs import NarrationJobs
 from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
 from jbrain.api import panel_agent
@@ -231,6 +234,9 @@ class _Env:
     tts_url: str = "http://tts"
     drafts: _InChat = field(default_factory=_InChat)
     videos: _InChat = field(default_factory=_InChat)
+    narrations: NarrationJobs = field(default_factory=NarrationJobs)
+    # Set to hold every TTS call until released, so a background narration can be seen mid-way.
+    gate: asyncio.Event | None = None
 
     def tool(self):
         async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
@@ -240,6 +246,8 @@ class _Env:
             return self.analysis or _analysis()
 
         async def fetch(params: dict[str, str]) -> bytes:
+            if self.gate is not None:
+                await self.gate.wait()
             self.spoken.append(params)
             return _wav(1.0 + len(params["text"]) / 20)
 
@@ -260,6 +268,7 @@ class _Env:
             probe_clip=probe,
             drafts=cast(Any, self.drafts),
             videos=cast(Any, self.videos),
+            narrations=self.narrations,
         )["video_assets"]
 
     async def call(self, chat: str | None = CHAT, **arguments: Any) -> ToolOutput:
@@ -317,7 +326,7 @@ def test_tool_file_is_a_web_side_effecting_tool_with_no_enum() -> None:
     assert tf.spec.name == "video_assets"
     assert tf.spec.permission == "web" and tf.spec.side_effecting is True
     props = tf.spec.params["properties"]
-    assert set(props) == {"pictures", "clips", "audio", "narration", "keep"}
+    assert set(props) == {"pictures", "clips", "audio", "narration", "keep", "stop_narration"}
     assert '"enum"' not in json.dumps(tf.spec.params)
 
 
@@ -926,3 +935,125 @@ async def test_a_builder_gathers_only_its_crews_work_and_what_jerv_handed_it(env
     assert len(saved.manifest["pictures"]) == 3 and saved.manifest["track"] is not None
     # A handed-over upload is read in jerv's chat, where it was attached.
     assert CHAT in env.attachments.contexts
+
+
+# ---- long narration in the background ---------------------------------------------------------
+
+# Over BACKGROUND_SPEECH_S at 16 characters a second: 12 lines of 100 characters is 75 s.
+_LONG = [f"Line {i}: " + "word " * 19 for i in range(12)]
+
+
+async def _landed(env: _Env) -> None:
+    (pending,) = env.narrations.pending_for(uuid.UUID(CHAT))
+    await asyncio.wait_for(pending.ended.wait(), timeout=5)
+
+
+def test_predicted_speech_follows_length_and_the_owner_s_speed() -> None:
+    lines = ["x" * 160]
+    assert vat.predicted_speech_s(lines, None) == pytest.approx(10.0)
+    fast = panel_agent.Voice(params={"voice": "v", "speed": "2.0"}, lexicon={})
+    assert vat.predicted_speech_s(lines, fast) == pytest.approx(5.0)
+    odd = panel_agent.Voice(params={"voice": "v", "speed": "quick"}, lexicon={})
+    assert vat.predicted_speech_s(lines, odd) == pytest.approx(10.0)
+    assert vat.predicted_speech_s([], None) == 0.0
+    assert vat.predicted_speech_s(_LONG, None) > vat.BACKGROUND_SPEECH_S
+
+
+async def test_a_short_narration_still_speaks_inside_the_call(env: _Env) -> None:
+    out = await env.call(narration=[f"Line {i}." for i in range(40)])
+    assert out.startswith("Video assets saved")
+    assert env.narrations.pending_for(uuid.UUID(CHAT)) == []
+
+
+async def test_a_long_narration_returns_at_once_and_saves_when_it_lands(env: _Env) -> None:
+    _image(env, _jpeg(40, 30), IMG1)
+    env.gate = asyncio.Event()
+    out = await env.call(pictures=[IMG1], narration=_LONG)
+    assert out.startswith("Speaking 12 narration lines in the background: about 1 min")
+    assert out.result_brief == "Speaking 12 lines in the background"
+    assert env.assets.saved == []
+
+    status = await env.call()
+    assert status.startswith("The narration of 12 lines is still being spoken: 0 of 12 done")
+    refused = await env.call(narration=["One more."])
+    assert refused.startswith("Nothing was gathered:") and "stop_narration" in refused
+
+    env.gate.set()
+    await _landed(env)
+    m = env.manifest()
+    assert [p["name"] for p in m["pictures"]] == ["p1.jpg"]
+    assert [n["name"] for n in m["narration"]] == [f"n{i}.wav" for i in range(1, 13)]
+    assert all("suggested_start_s" in n for n in m["narration"])
+
+    handed = await env.call()
+    assert handed.startswith("Video assets saved")
+    assert handed.view is not None and len(handed.view.data["lines"]) == 12
+    # Handed over once: the next look reports the chat's assets as usual.
+    assert (await env.call()).startswith("This chat has video assets")
+
+
+async def test_the_wait_ends_with_a_sentence_saying_how_it_ended(env: _Env) -> None:
+    await env.call(narration=_LONG)
+    (pending,) = env.narrations.pending_for(uuid.UUID(CHAT))
+    await asyncio.wait_for(pending.ended.wait(), timeout=5)
+    assert "spoken and saved" in pending.outcome()
+
+
+async def test_stop_narration_drops_it_and_saves_nothing(env: _Env) -> None:
+    env.gate = asyncio.Event()
+    await env.call(narration=_LONG)
+    out = await env.call(stop_narration=True)
+    assert out.startswith("Stopped the narration")
+    assert env.assets.saved == [] and env.narrations.pending_for(uuid.UUID(CHAT)) == []
+    # Nothing is handed over later for a narration jerv itself dropped.
+    assert (await env.call()).startswith("Give video_assets something")
+    assert (await env.call(stop_narration=True)).startswith("No narration is being spoken")
+    assert (await env.call(stop_narration="maybe")) == "`stop_narration` must be true or false."
+
+
+async def test_a_background_narration_that_fails_says_so_once(env: _Env) -> None:
+    async def broken(_params: dict[str, str]) -> bytes:
+        raise httpx.ConnectError("down")
+
+    tool = vat.build_video_asset_handlers(
+        blobs=cast(Any, env.blobs),
+        maker=cast(Any, None),
+        attachments=cast(Any, env.attachments),
+        images=cast(Any, env.images),
+        music=cast(Any, env.music),
+        assets=cast(Any, env.assets),
+        settings_store=cast(Any, None),
+        tts_url="http://tts",
+        tts_fetch=broken,
+        narrations=env.narrations,
+    )["video_assets"]
+    ctx = cast(ToolContext, _Ctx())
+    await tool({"narration": _LONG}, ctx)
+    (pending,) = env.narrations.pending_for(uuid.UUID(CHAT))
+    await asyncio.wait_for(pending.ended.wait(), timeout=5)
+    assert "did not finish: The speech service failed" in pending.outcome()
+    assert env.assets.saved == []
+    _image(env, _jpeg(40, 30), IMG1)
+    out = await tool({"pictures": [IMG1]}, ctx)
+    assert out.startswith("An earlier narration did not finish: The speech service failed")
+    assert "Video assets saved" in out
+    assert not (await tool({"pictures": [IMG1]}, ctx)).startswith("An earlier")
+
+
+async def test_a_long_narration_is_refused_up_front_without_a_speech_service(env: _Env) -> None:
+    tool = vat.build_video_asset_handlers(
+        blobs=cast(Any, env.blobs),
+        maker=cast(Any, None),
+        attachments=cast(Any, env.attachments),
+        images=cast(Any, env.images),
+        music=cast(Any, env.music),
+        assets=cast(Any, env.assets),
+        settings_store=cast(Any, None),
+        tts_url="",
+        narrations=env.narrations,
+    )["video_assets"]
+    out = await tool({"narration": _LONG}, cast(ToolContext, _Ctx()))
+    assert out.startswith("This box has no speech service configured.")
+    assert env.narrations.pending_for(uuid.UUID(CHAT)) == []
+    over = await env.call(narration=["x" * 1001] * 2)
+    assert over == "A narration line is over 1000 characters."

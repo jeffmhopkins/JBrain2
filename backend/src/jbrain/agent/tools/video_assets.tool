@@ -1,6 +1,6 @@
 ---
 name: video_assets
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: standard
@@ -24,9 +24,12 @@ params:
       description: "The soundtrack: an audio attachment's id (MP3, WAV, M4A, OGG, FLAC; at most 100 MB) or a music_id from generate_music or make_loop. Its beats and bars are measured so cuts land on them."
     narration:
       type: array
-      description: "Lines to speak in the owner's read-aloud voice, one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration."
+      description: "Lines to speak in the owner's read-aloud voice, one clip per line, in order (up to 40). Only for a story, or when the owner asks for narration. Over about a minute of speech in all, they are spoken in the background."
       items:
         type: string
+    stop_narration:
+      type: boolean
+      description: "true: stop the narration this chat is speaking in the background and save nothing from that call, to gather again with a different script."
     keep:
       type: boolean
       description: "true (default): add to this chat's current assets, keeping their names. false: start a fresh set."
@@ -57,6 +60,13 @@ and check whether the render you are about to do already happened. Never ask the
 
 Then: `make_video` with `recipe: "slideshow"` for photos plus a track (it cuts on the bar by
 itself), another recipe, or `check_video` with your own page using these names.
+
+A long narration (over about a minute of speech) is spoken in the background, and the call
+answers at once that it has started; nothing from that call is saved until the last line lands.
+`wait` ends when it does. Then call this with nothing: it answers with the saved manifest and
+each line's length, which you need before you time a page. While it speaks, a call that gathers
+more is refused (it would build on a manifest about to be replaced), a call with nothing says
+how far it has got, and `stop_narration: true` drops it.
 
 A failure comes back as a sentence (an id that is not in this chat, a file of the wrong kind,
 something too big, audio that will not decode, no speech service): tell the owner plainly, or

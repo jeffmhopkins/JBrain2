@@ -85,6 +85,7 @@ from jbrain.agent.moltbookwritetools import build_moltbook_write_handlers
 from jbrain.agent.musicmaketools import build_music_make_handlers
 from jbrain.agent.musicmaketools import render_failure as music_failure
 from jbrain.agent.musicrenders import ChatMusicRenders
+from jbrain.agent.narrationjobs import NarrationJobs
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
 from jbrain.agent.portaltools import build_portal_handlers
@@ -1659,6 +1660,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # the registry drops all four otherwise.
         if app.state.video_render.enabled:
             video_assets_repo = VideoAssetsRepo()
+            # A long narration speaks beside the turn; the chat's `wait` ends when it lands.
+            app.state.narration_jobs = NarrationJobs()
             video_handlers |= build_video_asset_handlers(
                 blobs=app.state.blob_store,
                 maker=maker,
@@ -1670,6 +1673,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 tts_url=settings.brain_tts_url,
                 drafts=VideoDraftRepo(),
                 videos=app.state.generated_video_repo,
+                narrations=app.state.narration_jobs,
             )
             video_handlers |= build_video_make_handlers(
                 service=app.state.video_render,
@@ -2060,10 +2064,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,
-            # A render the chat started ends its `wait`, so jerv hears the track or video
-            # landed then rather than when the pause runs out.
+            # A render the chat started ends its `wait`, so jerv hears the track, video or
+            # narration landed then rather than when the pause runs out.
             wait_watches=[
                 video_watch(app.state.video_render),
+                *(
+                    [narrating.pending_for]
+                    if (narrating := getattr(app.state, "narration_jobs", None)) is not None
+                    else []
+                ),
                 *(
                     [music.pending_for]
                     if (music := getattr(app.state, "music_renders", None)) is not None
@@ -2898,6 +2907,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.video_render.close()
         if (music_renders := getattr(app.state, "music_renders", None)) is not None:
             await music_renders.close()
+        if (narration_jobs := getattr(app.state, "narration_jobs", None)) is not None:
+            await narration_jobs.close()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()
