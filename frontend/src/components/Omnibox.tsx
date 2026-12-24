@@ -590,9 +590,7 @@ export function Omnibox({
   return (
     <div className={floating ? "dock dock-float" : "dock"} ref={dockRef}>
       <div
-        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}${
-          dictation.state === "paused" ? " dictating-paused" : ""
-        }`}
+        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}`}
         style={boxStyle}
       >
         {modeRow && (

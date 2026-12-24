@@ -10,9 +10,8 @@ import type { AgentSession } from "../agent/types";
 import { ApiError, api } from "../api/client";
 import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import { Omnibox } from "../components/Omnibox";
-import { ExpandIcon } from "../components/icons";
 import { freshCoords, warmFix } from "../location";
-import { MODES, type SegState } from "../notes/modes";
+import type { SegState } from "../notes/modes";
 import { createIdbStore } from "../notes/outbox";
 import type { SendInput } from "../notes/useNotes";
 import { useBackGesture } from "../useBackGesture";
@@ -76,11 +75,13 @@ function newChat(mode: "research" | "fullbrain") {
     : { domain_scopes: [], agent: "jerv", from_assistant: true };
 }
 
+// Said in the box's own placeholder, the one place the owner wanted anything but the box
+// (owner, 2026-12-24: no tray, nothing around it). Gone at the first word typed.
 const MISSED: Record<Missed, string> = {
   // Pixels name the switch "Use screen and app data", others "Use screenshot".
-  off: "No screenshot: Android’s assistant settings don’t share the screen with JBrain.",
-  none: "No screenshot: the app on screen doesn’t allow one.",
-  late: "No screenshot: it didn’t arrive in time. Try the hold again.",
+  off: "No screenshot: Android didn’t share the screen. Ask anyway…",
+  none: "No screenshot: this app blocks them. Ask anyway…",
+  late: "No screenshot: it came too late. Ask anyway…",
 };
 
 type Saved = "sent" | "queued" | "failed";
@@ -148,7 +149,6 @@ export function AssistApp(): ReactNode {
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
   const [session, setSession] = useState<AgentSession | null>(null);
-  const [title, setTitle] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -205,7 +205,6 @@ export function AssistApp(): ReactNode {
   const startFresh = () => {
     setBackdrop(null);
     setSession(null);
-    setTitle("");
     setTurns([]);
     setError("");
   };
@@ -275,8 +274,6 @@ export function AssistApp(): ReactNode {
               if (!last || last.role !== "assistant") return t;
               return [...t.slice(0, -1), { ...last, text: last.text + event.text }];
             });
-          } else if (event.type === "session_titled") {
-            setTitle(event.title);
           }
         }
       } catch {
@@ -417,82 +414,50 @@ export function AssistApp(): ReactNode {
 
   const conversing = seg.mode === "research" || seg.mode === "fullbrain";
   const answered = conversing && turns.length > 0;
-  const name = seg.mode === "fullbrain" ? "Brain" : conversing ? "jerv" : MODES[seg.mode].label;
-  const bridge = typeof window !== "undefined" ? window.__jbrainAssist : undefined;
 
   return (
     <div className="assist">
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
-      <section
-        className={`assist-sheet${answered && !camera ? " assist-tall" : ""}${camera ? " assist-in-camera" : ""}`}
-        aria-label="jerv"
-      >
-        <div className="assist-handle" aria-hidden="true" />
-        <header className="assist-head">
-          <b>{name}</b>
-          <span className="assist-sub">· {conversing ? title || "new chat" : "a new note"}</span>
-          <span className="assist-grow" />
-          {conversing && session && (
-            <button
-              type="button"
-              className="assist-ibtn"
-              aria-label="Open in JBrain"
-              onClick={() => openChat(session.id)}
-            >
-              <ExpandIcon size={20} />
-            </button>
-          )}
-        </header>
-
+      <section className="assist-sheet" aria-label="jerv">
         {answered && !camera && (
-          <div className="assist-turns" ref={list}>
-            {turns.map((turn, i) =>
-              turn.role === "user" ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
-                <div key={i} className="assist-you">
-                  {turn.picture && <img src={turn.picture} alt="What you sent" />}
-                  {turn.text && <span>{turn.text}</span>}
-                </div>
-              ) : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
-                <div key={i} className="assist-jerv">
-                  {turn.text ? (
-                    <Markdown text={turn.text} streaming={busy && i === turns.length - 1} />
-                  ) : (
-                    <span className="assist-wait">Thinking…</span>
-                  )}
-                </div>
-              ),
+          <div className="assist-card">
+            <div className="assist-turns" ref={list}>
+              {turns.map((turn, i) =>
+                turn.role === "user" ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
+                  <div key={i} className="assist-you">
+                    {turn.picture && <img src={turn.picture} alt="What you sent" />}
+                    {turn.text && <span>{turn.text}</span>}
+                  </div>
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
+                  <div key={i} className="assist-jerv">
+                    {turn.text ? (
+                      <Markdown text={turn.text} streaming={busy && i === turns.length - 1} />
+                    ) : (
+                      <span className="assist-wait">Thinking…</span>
+                    )}
+                  </div>
+                ),
+              )}
+            </div>
+            {session && !busy && (
+              <div className="assist-actions">
+                <button
+                  type="button"
+                  className="assist-btn assist-pri"
+                  onClick={() => openChat(session.id)}
+                >
+                  Open in JBrain
+                </button>
+              </div>
             )}
           </div>
         )}
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}
-
-        {answered && session && !busy && !camera && (
-          <div className="assist-actions">
-            <button
-              type="button"
-              className="assist-btn assist-pri"
-              onClick={() => openChat(session.id)}
-            >
-              Open in JBrain
-            </button>
-          </div>
-        )}
-
-        {missed && !answered && !camera && (
-          <p className="assist-missed">
-            <span>{MISSED[missed]}</span>
-            {missed === "off" && bridge && (
-              <button type="button" className="assist-link" onClick={() => bridge.settings()}>
-                Settings
-              </button>
-            )}
-          </p>
-        )}
 
         {camera && (
           <div className="assist-shutter-row">
@@ -518,6 +483,7 @@ export function AssistApp(): ReactNode {
             draft={retry}
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
+            placeholder={missed && !answered && !camera ? MISSED[missed] : undefined}
             micAlways
             // Not while an answer comes: a send then waits for it, and would take its still later.
             onCamera={camera || busy ? undefined : openCamera}

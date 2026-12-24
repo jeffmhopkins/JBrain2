@@ -119,10 +119,8 @@ describe("AssistApp", () => {
       { session_id: "s1", message: "Remind me about this", attachment_ids: ["a1"] },
       expect.any(AbortSignal),
     );
-    expect(screen.getByText(/Winter concert/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument();
-    for (const b of screen.getAllByRole("button", { name: "Open in JBrain" })) fireEvent.click(b);
-    expect(open).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open in JBrain" }));
     expect(open).toHaveBeenCalledWith("s1");
   });
 
@@ -313,28 +311,25 @@ describe("AssistApp", () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it("says why there is no screenshot, with the way to the switch when it is off", async () => {
+  it("says why there is no screenshot in the box's own placeholder", async () => {
     serveShot(false, "off");
-    const settings = vi.fn();
-    window.__jbrainAssist = { open: vi.fn(), close: vi.fn(), settings };
     render(<AssistApp />);
-    await screen.findByText(/don’t share the screen/);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(settings).toHaveBeenCalled();
+    await waitFor(() => expect(composer().placeholder).toMatch(/Android didn’t share the screen/));
+    // Nothing is drawn around the box for it.
+    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   });
 
-  it("names an app that blocks the screenshot, with nothing to switch", async () => {
+  it("names an app that blocks the screenshot", async () => {
     serveShot(false, "none");
     render(<AssistApp />);
-    await screen.findByText(/doesn’t allow one/);
-    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    await waitFor(() => expect(composer().placeholder).toMatch(/this app blocks them/));
   });
 
   it("says nothing when there was no hold to take a screenshot from", async () => {
     serveShot(false);
     render(<AssistApp />);
     await act(async () => undefined);
-    expect(screen.queryByText(/No screenshot/)).not.toBeInTheDocument();
+    expect(composer().placeholder).not.toMatch(/No screenshot/);
   });
 
   it("keeps the words and the screen when the upload fails, so a retry sends both", async () => {

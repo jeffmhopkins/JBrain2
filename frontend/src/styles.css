@@ -1329,19 +1329,20 @@ button.chip-ask {
   z-index: -1;
 }
 
+/* Paused is quiet, not a warning (owner, 2026-12-24: no orange when dictation is paused): the
+   mic keeps its place as a hollow steel ring, and the box goes back to its plain edge. */
+.mic-btn.paused {
+  color: var(--steel-text);
+}
+
 .mic-btn.paused::before {
-  background: var(--amber);
-  box-shadow: 0 0 0 4px var(--amber-tint);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1.5px var(--steel);
 }
 
 .omnibox.dictating {
   border-color: var(--steel);
   box-shadow: 0 0 0 3px var(--steel-tint);
-}
-
-.omnibox.dictating-paused {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 3px var(--amber-tint);
 }
 
 .dictate-strip {
@@ -1373,7 +1374,11 @@ button.chip-ask {
 }
 
 .dictate-paused .dictate-sp {
-  color: var(--warn-text);
+  color: var(--text-2);
+}
+
+.dictate-paused .dictate-dot {
+  background: var(--text-3);
 }
 
 .dictate-error .dictate-sp,
@@ -44139,12 +44144,14 @@ span.cm-link {
   justify-content: flex-end;
 }
 
+/* No tray (owner, 2026-12-24): the app's floating box and the answer float straight over the
+   app underneath, in the same glass as Home's box. A tap anywhere else closes. */
 .assist-scrim {
   position: absolute;
   inset: 0;
   border: 0;
   padding: 0;
-  background: var(--scrim);
+  background: none;
   cursor: default;
 }
 
@@ -44152,24 +44159,50 @@ span.cm-link {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: calc(12px * var(--font-scale));
+  gap: calc(10px * var(--font-scale));
   max-height: 92dvh;
-  padding: 0 14px 14px;
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-  border-radius: var(--r-card) var(--r-card) 0 0;
+  padding: 0 calc(12px * var(--font-scale));
+  pointer-events: none;
 }
 
-.assist-tall {
-  min-height: 62dvh;
+.assist-sheet > * {
+  pointer-events: auto;
 }
 
-.assist-handle {
-  width: 36px;
-  height: 4px;
-  margin: 8px auto 0;
+/* Home's glass (.dock-float .omnibox), for the box and everything floating with it. */
+.assist-card,
+.assist-sheet > .assist-error,
+.assist-sheet > .assist-note,
+.assist-sheet > .assist-missed,
+.assist-box .omnibox {
+  background: color-mix(in srgb, var(--surface-composer) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+}
+
+.assist-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+  min-height: 0;
+  max-height: 70dvh;
+  padding: 4px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  box-shadow: var(--shadow-card);
+}
+
+.assist-sheet > .assist-error,
+.assist-sheet > .assist-note,
+.assist-sheet > .assist-missed {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
   border-radius: var(--r-pill);
-  background: var(--text-3);
+}
+
+.assist-sheet > .assist-missed {
+  padding-block: 0;
 }
 
 .assist-head {
@@ -44299,9 +44332,13 @@ span.cm-link {
   color: var(--bg);
 }
 
-/* The app's own omnibox, edge to edge in the sheet as it sits at the foot of Home. */
+/* The app's own omnibox, in Home's gutters (its dock carries them). */
 .assist-box {
-  margin: 0 -14px -14px;
+  margin: 0 calc(-12px * var(--font-scale));
+}
+
+.assist-box .dock {
+  background: none;
 }
 
 /* The camera (assist/AssistCamera.tsx, mock d-camera D1): the viewfinder fills the screen and
@@ -44360,22 +44397,6 @@ span.cm-link {
   background: color-mix(in srgb, #000 55%, transparent);
   color: #fff;
   font-size: var(--fs-secondary);
-}
-
-.assist-in-camera {
-  background: none;
-  border-top: 0;
-}
-
-.assist-in-camera .assist-handle,
-.assist-in-camera .assist-head {
-  display: none;
-}
-
-.assist-in-camera .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 70%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 
 .assist-shutter-row {

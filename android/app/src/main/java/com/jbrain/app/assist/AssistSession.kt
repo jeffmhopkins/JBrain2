@@ -22,15 +22,29 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        AssistShot.clear()
+        val again = args?.getBoolean(AGAIN) == true
+        if (!again) AssistShot.clear()
         waiting = true
         val offered = showFlags and SHOW_WITH_SCREENSHOT != 0
-        trail.note("assist.show", "screenshot" to offered, "flags" to showFlags)
-        // With the switch that shares the screen off, or on the lock screen, none is coming.
+        trail.note("assist.show", "screenshot" to offered, "flags" to showFlags, "again" to again)
         if (!offered) {
+            // The Pixel's power button opens the session with only its source flag, so Android never
+            // takes the screen, though "Use screen and app data" is on. A show the service asks for
+            // itself carries what it asks: once per hold, ask again for the screen. The owner's
+            // switch still decides; with it off the screen stays the phone's.
+            val service = AssistService.current
+            if (!again && service != null) {
+                val more = Bundle(args ?: Bundle()).apply { putBoolean(AGAIN, true) }
+                // Should the second show never come, the sheet still opens.
+                main.removeCallbacks(giveUp)
+                main.postDelayed(giveUp, WAIT_MS * 2)
+                return service.showSession(more, showFlags or SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+            }
+            // The switch is off, or this is the lock screen: none is coming.
             AssistShot.miss("off")
             return open()
         }
+        main.removeCallbacks(giveUp)
         main.postDelayed(giveUp, WAIT_MS)
     }
 
@@ -63,5 +77,8 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private companion object {
         // Usually a few hundred ms; past this the sheet opens without the screen rather than lag.
         const val WAIT_MS = 1_200L
+
+        // Marks the show the session asked for itself.
+        const val AGAIN = "jbrain.assist.again"
     }
 }
