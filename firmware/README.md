@@ -985,8 +985,10 @@ suites and the bench pass `-DJP_ROUND=1` instead).
   and moved into frame coordinates, so nothing past `touch.c` knows the glass is round.
 - **The box** knows it as `s3-amoled-175`: the panel asks for its manifest and settings with
   `?board=s3-amoled-175`, and the Flash tab offers it from `dist-round/`.
-- **Until wave R2 the microphone is silent** on this board: its mics are on an ES7210, which is
-  not driven yet.
+- **The microphones are on an ES7210**, sharing the I2S port with the ES8311, which is the
+  speaker alone there (`audio.c`'s `s_mic`, split the way Waveshare's 1.75 BSP splits it). The
+  capture reads MIC1, the mic gain slider sets the ES7210 (it tops out at 37.5 dB), and the
+  ES8311 ALC toggle does nothing on this board and reports `none-es7210`.
 
 Both builds share `version.txt`, so **a release rebuilds and copies both** (Building, below), and
 CI byte-compares `dist/` and `dist-round/` and both benches.

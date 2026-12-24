@@ -19,8 +19,8 @@ holds the plan.
   counts the share of lit pixels past it right now.
 - Touches map back to frame pixels the way `touch.c` does on the board. The margins either side
   of the frame are clamped to its edge there, and ignored here.
-- The microphone controls drive the scripted box. On the board itself, the microphones stay
-  silent until wave R2.
+- The microphone controls drive the scripted box. On the board, the capture comes from its
+  ES7210 (wave R2).
 
 ## Running it
 
