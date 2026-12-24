@@ -206,6 +206,16 @@ def _worked_plan(steps: list[dict[str, Any]], notes: dict[str, list[str]]) -> st
 
 # What a reopened child is shown of its earlier run: its whole summary, up to a long report.
 _REOPEN_SUMMARY_MAX = 6000
+# Where a kept brief's additions begin (the reopen quote, the plan, the handover line), so a
+# restart from an earlier turn is briefed from the first brief of its chain, never nested.
+_REOPEN_MARK = "\n\nYou worked this brief before"
+_HANDED_LINE = re.compile(r"\n\n\(Handed to you by jerv: [^\n]*\.\)")
+# A reopened child's label: its chain's first label and how many runs came before.
+_CHAIN_LABEL = re.compile(r"^(?P<root>.*) (?:recheck|restart) (?P<n>\d+)$")
+# How many of an earlier turn's helpers a refused `reopen` lists, newest kept.
+_EARLIER_LISTED = 12
+# Why a helper's run ended when the turn it ran in did: a Stop, a shutdown or the turn's clock.
+_CUT_SHORT = "its turn ended before it finished"
 
 
 @dataclass(frozen=True)
@@ -219,8 +229,43 @@ class _Reopen:
     n: int
 
 
-def _reopened(ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str:
-    """A `reopen` task as the ordinary task it stands for, or why it can't be one.
+def _reopen_task(
+    task: dict, root: _Reopen, summary: str, *, role: str, effort: str | None, earlier: bool
+) -> dict:
+    """The ordinary task a `reopen` stands for: its chain's first brief, what the latest run
+    handed back (quoted), and what jerv says changed."""
+    # Its own words, quoted: neither quote mark may close the quote early.
+    summary = summary.strip().replace("<<<", "‹‹‹").replace(">>>", "›››")
+    if len(summary) > _REOPEN_SUMMARY_MAX:
+        summary = summary[:_REOPEN_SUMMARY_MAX] + " [cut]"
+    when = "in an earlier turn of this chat" if earlier else "earlier this turn"
+    brief = (
+        f"{root.brief}{_REOPEN_MARK}, {when}. What you handed back last time (your own words,"
+        f" quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says since: {task['brief'].strip()}\n\n"
+        "Work it again from there: keep what still holds, say plainly what is now fixed, what"
+        " is still wrong, and anything new. If you were stopped before you finished, carry on"
+        " from where you got to rather than starting over."
+    )
+    word = "restart" if earlier else "recheck"
+    return {
+        **{k: v for k, v in task.items() if k not in ("reopen", "persona")},
+        "role": role,
+        "label": task.get("label") or f"{root.label} {word} {root.n}",
+        "brief": brief,
+        "effort": task.get("effort", effort),
+    }
+
+
+def _reopen_note(task: dict) -> str | None:
+    note = task.get("brief")
+    if not isinstance(note, str) or not note.strip():
+        return "a `reopen` task's brief says what changed since and what to check again."
+    return None
+
+
+def _reopened(ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str | None:
+    """A `reopen` task naming a child of this turn as the ordinary task it stands for, why it
+    can't be one, or None when it names no child of this turn (it may name an earlier one).
 
     A finished child of this turn starts again as a new child in the same role, its brief
     the first one of its chain plus what the latest run handed back and what jerv says
@@ -233,40 +278,35 @@ def _reopened(ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str:
     ref = task.get("reopen")
     cid = crew.resolve(ref) if crew is not None and isinstance(ref, str) else None
     if crew is None or cid is None:
-        roster = _roster(crew) if crew is not None else "none"
-        return f"`reopen` names a finished helper of this turn by id or label; they are: {roster}."
+        return None
     while cid in crew.successors:
         cid = crew.successors[cid]
     result, plan = crew.finished_result(cid), crew.plans.get(cid)
     if result is None or plan is None:
         return f"{crew.label(cid)} has not finished; send it direction with message_helper instead."
-    note = task.get("brief")
-    if not isinstance(note, str) or not note.strip():
-        return "a `reopen` task's brief says what changed since and what to check again."
+    if refused := _reopen_note(task):
+        return refused
     role = role_for(plan.persona).name
     if task.get("role") not in (None, role):
         return f"a reopened {crew.label(cid)} keeps its role, {role}."
     first = plan.reopen
     root = _Reopen(cid, first.label, first.brief, first.n + 1) if first else None
     root = root or _Reopen(cid, plan.label, plan.bare_brief or plan.brief_text, 1)
-    # Its own words, quoted: neither quote mark may close the quote early.
-    summary = result.summary.strip().replace("<<<", "‹‹‹").replace(">>>", "›››")
-    if len(summary) > _REOPEN_SUMMARY_MAX:
-        summary = summary[:_REOPEN_SUMMARY_MAX] + " [cut]"
-    brief = (
-        f"{root.brief}\n\nYou worked this brief before, earlier this turn. What you handed"
-        f" back last time (your own words, quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says"
-        f" since: {note.strip()}\n\nWork it again from there: keep what still holds, say"
-        " plainly what is now fixed, what is still wrong, and anything new."
-    )
-    again = {
-        **{k: v for k, v in task.items() if k not in ("reopen", "persona")},
-        "role": role,
-        "label": task.get("label") or f"{root.label} recheck {root.n}",
-        "brief": brief,
-        "effort": task.get("effort", plan.effort),
-    }
+    again = _reopen_task(task, root, result.summary, role=role, effort=plan.effort, earlier=False)
     return again, root
+
+
+def _first_brief(kept: str) -> str:
+    """The first brief of a chain, from the brief a child of an earlier turn was given: what a
+    reopen, a plan or a handover added is cut, since a restart is told of them afresh (its
+    plan comes again with the task, and an earlier turn's handover is no grant in this one)."""
+    brief = kept.split(_REOPEN_MARK, 1)[0].split(_PLAN_BRIEF, 1)[0]
+    return _HANDED_LINE.sub("", brief).strip()
+
+
+def _chain_of(label: str) -> tuple[str, int]:
+    m = _CHAIN_LABEL.match(label)
+    return (m["root"], int(m["n"])) if m else (label, 0)
 
 
 # The working word each persona shows while running (the live status word; a neutral
@@ -480,18 +520,25 @@ def _uncancel() -> None:
 
 
 def _partial(stats: HelperStats | None, reason: str) -> str:
-    """A stopped helper's result: why, then what it had written, else the end of its thinking.
+    """A stopped helper's result: why, then what it had written, else the end of its thinking,
+    then the tool calls it had made, so a restart need not repeat its searches and reads.
     Raw thinking quotes pages word for word, so it is cut short and kept on one line."""
     head = f"(stopped: {reason})"
     if stats is None:
         return head
     if stats.answer.strip():
-        return f"{head} Its answer so far:\n{stats.answer.strip()}"
-    if stats.reasoning_tail.strip():
-        return f"{head} It had not written an answer; the end of its thinking: " + clip(
+        text = f"{head} Its answer so far:\n{stats.answer.strip()}"
+    elif stats.reasoning_tail.strip():
+        text = f"{head} It had not written an answer; the end of its thinking: " + clip(
             stats.reasoning_tail[-NOTE_MAX:]
         )
-    return head + " It had not written anything yet."
+    else:
+        text = head + " It had not written anything yet."
+    if stats.trail:
+        text += "\n\nWhat it had already done, newest last:\n" + "\n".join(
+            f"- {t}" for t in stats.trail
+        )
+    return text
 
 
 def _refuse(reason: str) -> ToolOutput:
@@ -568,6 +615,8 @@ class SpawnService:
             reopen: _Reopen | None = None
             if task.get("reopen") is not None:
                 again = _reopened(ctx, task)
+                if again is None:
+                    again = await self._reopened_earlier(ctx, task)
                 if isinstance(again, str):
                     return _refuse(f"task {i}: {again}")
                 task, reopen = again
@@ -698,6 +747,54 @@ class SpawnService:
             view=_synthesis_view(results),
             result_brief=f"{len(results)} agent{'' if len(results) == 1 else 's'}",
         )
+
+    async def _reopened_earlier(self, ctx: ToolContext, task: dict) -> tuple[dict, _Reopen] | str:
+        """A `reopen` naming a helper of an earlier turn of this chat, finished or cut short
+        when its turn was stopped, as a new child briefed from its kept transcript: the first
+        brief of its chain and what its latest run handed back. Only this chat's own children
+        are reachable, so a restart can never brief a child with another chat's work."""
+        ref = task.get("reopen")
+        owner_ctx = SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")
+        here = set(ctx.crew.helpers) if ctx.crew is not None else set()
+        transcript = self._transcript
+        earlier: list[AgentSessionInfo] = []
+        if ctx.agent_session_id is not None and transcript is not None:
+            kids = await self._sessions.helpers(owner_ctx, ctx.agent_session_id)
+            earlier = [k for k in kids if k.id not in here and k.agent in SUBAGENT_PERSONAS]
+        named = None
+        if isinstance(ref, str):
+            want = ref.strip().casefold()
+            hits = [k for k in earlier if k.id == ref.strip() or k.title.casefold() == want]
+            named = hits[-1] if hits else None
+        if named is None or transcript is None:
+            now = _roster(ctx.crew) if ctx.crew is not None else "none"
+            before = ", ".join(f"{k.id} ({k.title})" for k in earlier[-_EARLIER_LISTED:])
+            return (
+                "`reopen` names a helper by id or label. This turn's: "
+                f"{now}. Earlier turns' of this chat: {before or 'none'}."
+            )
+        if refused := _reopen_note(task):
+            return refused
+        # Naming any run of a chain reaches its newest, as in one turn.
+        root_label, _n = _chain_of(named.title)
+        chain = [k for k in earlier if k.title == root_label or _chain_of(k.title)[0] == root_label]
+        latest = chain[-1] if chain else named
+        n = max((_chain_of(k.title)[1] for k in chain), default=0) + 1
+        role = role_for(latest.agent).name
+        if task.get("role") not in (None, role):
+            return f"a reopened {latest.title} keeps its role, {role}."
+        turns = await transcript.load(owner_ctx, latest.id)
+        asked = next((t.content for t in turns if t.role == "user" and t.content.strip()), "")
+        if not asked:
+            return (
+                f"{latest.title}'s brief was not kept (it was stopped before it began): start a"
+                " new helper with the brief instead."
+            )
+        answers = [t.content for t in turns if t.role == "assistant" and t.content.strip()]
+        summary = answers[-1] if answers else f"(stopped: {_CUT_SHORT}) It handed back nothing."
+        root = _Reopen(latest.id, root_label, _first_brief(asked), n)
+        again = _reopen_task(task, root, summary, role=role, effort=None, earlier=True)
+        return again, root
 
     async def _start_helpers(
         self, ctx: ToolContext, crew: HelperCrew, tree: TreeState, plans: list[_ChildPlan]
@@ -1180,7 +1277,9 @@ class SpawnService:
         link: HelperLink | None = None,
     ) -> _ChildResult:
         persona, label, brief_text = plan.persona, plan.label, plan.brief_text
-        stats = link.crew.stats(link.child_id) if link is not None else None
+        # A blocking fan's child keeps stats too: when its turn is stopped they are what its
+        # transcript keeps, for a restart in a later turn to carry on from.
+        stats = (link.crew.stats(link.child_id) if link is not None else None) or HelperStats()
         # persona is validated ∈ SUBAGENT_PERSONAS, so agent_for never falls back to
         # the KB-capable curator here.
         profile = agent_for(persona)
@@ -1319,8 +1418,7 @@ class SpawnService:
 
             def _on_step(step: int, _cost: int) -> None:
                 shown["step"], shown["activity"] = step, ""
-                if stats is not None:
-                    stats.steps = step
+                stats.steps = step
                 # Live per-step progress so the UI's budget meter + step count move while
                 # the child works (Wave S2 follow-up).
                 _emit(
@@ -1367,20 +1465,17 @@ class SpawnService:
                 )
 
             def _on_text(text: str) -> None:
-                if stats is not None:
-                    stats.on_text(text)
+                stats.on_text(text)
                 # Forward the child's live answer tokens onto the parent stream so the fan
                 # row shows it writing in real time (Wave S3 follow-up).
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="answer", text=text))
 
             def _on_reasoning(text: str) -> None:
-                if stats is not None:
-                    stats.on_reasoning(text)
+                stats.on_reasoning(text)
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="reasoning", text=text))
 
             def _on_usage(inp: int, out: int) -> None:
-                if stats is not None:
-                    stats.context_tokens = inp + out
+                stats.context_tokens = inp + out
                 # The child's live context fill, forwarded as the fan row's context meter
                 # (the non-streaming twin of the parent turn's usage event).
                 _emit(
@@ -1401,9 +1496,8 @@ class SpawnService:
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 shown["activity"] = ""
-                if stats is not None:
-                    stats.on_tool(name, _tool_arg(name, args))
-                    stats.renders = tree.renders_by.get(child.id, 0)
+                stats.on_tool(name, _tool_arg(name, args))
+                stats.renders = tree.renders_by.get(child.id, 0)
                 # Forward the child's tool step so the fan frame shows its work as a live
                 # "Worked" list (the query / url it used, like the main step rows), with the
                 # card it made, if any.
@@ -1472,8 +1566,14 @@ class SpawnService:
                 stop = link.crew.stop_requested(link.child_id) if link is not None else None
                 if stop is None:
                     # A parent cancel cascades into the fan; mark the run best-effort and
-                    # let the cancellation propagate (it must not be swallowed).
+                    # let the cancellation propagate (it must not be swallowed). What it had
+                    # is kept on its own transcript first, so jerv can restart it in a later
+                    # turn from where it got to (owner 2026-12-24: a Stop killed three image
+                    # helpers, and jerv had to start them again from nothing).
                     await _settle("error", "cancelled")
+                    await self._persist_child(
+                        owner_ctx, child.id, child_run, brief_text, _partial(stats, _CUT_SHORT)
+                    )
                     raise
                 # jerv (or the owner) stopped this one helper: the cancel was aimed at it
                 # alone, so it ends here with what it had, and the others keep going.

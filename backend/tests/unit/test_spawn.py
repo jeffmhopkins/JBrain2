@@ -52,6 +52,7 @@ def test_clamp_intersects_persona_with_parent() -> None:
 class _FakeSessions:
     def __init__(self) -> None:
         self.created: list[dict] = []
+        self.infos: list = []
 
     async def create(self, ctx, **kw):  # noqa: ANN001, ANN003
         self.created.append(kw)
@@ -59,7 +60,7 @@ class _FakeSessions:
 
         from jbrain.agent.session import AgentSessionInfo
 
-        return AgentSessionInfo(
+        info = AgentSessionInfo(
             id=f"sess-{len(self.created)}",
             title=kw.get("title", ""),
             status="active",
@@ -68,7 +69,13 @@ class _FakeSessions:
             created_at=datetime.now(UTC),
             last_active_at=datetime.now(UTC),
             agent=kw.get("agent", "curator"),
+            parent_session_id=kw.get("parent_session_id"),
         )
+        self.infos.append(info)
+        return info
+
+    async def helpers(self, ctx, session_id):  # noqa: ANN001
+        return [i for i in self.infos if i.parent_session_id == session_id]
 
 
 class _FakeRunLog:
@@ -169,6 +176,16 @@ class _FakeTranscript:
             }
         )
         return "turn-1"
+
+    async def load(self, ctx, session_id):  # noqa: ANN001
+        from jbrain.agent.transcript_store import TurnRecord
+
+        return [
+            TurnRecord(role=role, content=e[key])
+            for e in self.exchanges
+            if e["session_id"] == session_id
+            for role, key in (("user", "user_text"), ("assistant", "assistant_text"))
+        ]
 
 
 @pytest.fixture
@@ -1544,7 +1561,7 @@ async def test_a_quoted_summary_cannot_close_its_quote(service: SpawnService) ->
 @pytest.mark.parametrize(
     ("task", "why"),
     [
-        ({"reopen": "nobody", "brief": "x"}, "names a finished helper of this turn"),
+        ({"reopen": "nobody", "brief": "x"}, "names a helper by id or label"),
         ({"reopen": "Proof", "brief": " "}, "says what changed since"),
         ({"reopen": "Proof", "brief": "x", "role": "builder"}, "keeps its role, reviewer"),
     ],
@@ -1774,3 +1791,177 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     _FakeLoop.calls = []
     await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
     assert _FakeLoop.last_sees is told and _FakeLoop.calls  # a failed probe still runs it
+
+
+# --- restarting a helper of an earlier turn (owner 2026-12-24: a Stop killed three image
+# helpers, and jerv had to start the same three again from nothing) ----------------------
+
+
+class _CutLoop(_FakeLoop):
+    """A child that searches, starts writing, then waits until its turn is stopped."""
+
+    async def run(self, **kw):  # noqa: ANN003
+        _FakeLoop.calls.append(kw)
+        kw["on_tool"]("web_search", {"query": "lighthouse photos"}, True)
+        kw["on_text"]("Found two so far")
+        await asyncio.sleep(30)
+        raise AssertionError("the turn should have been stopped")  # pragma: no cover
+
+
+async def _cut_short(monkeypatch: pytest.MonkeyPatch, svc: SpawnService) -> str:
+    """One turn whose helper is still working when the turn is stopped; its child id."""
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
+    ctx = _crew_ctx()
+    await svc.spawn_fan(ctx, {"tasks": [{"brief": "find lighthouse photos", "label": "Photos"}]})
+    await asyncio.sleep(0)
+    assert ctx.crew is not None
+    (cid,) = ctx.crew.helpers
+    await ctx.crew.aclose()
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
+    return cid
+
+
+async def test_a_helper_cut_short_by_a_stopped_turn_keeps_what_it_had(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    svc = _beside()
+    cid = await _cut_short(monkeypatch, svc)
+    tx: _FakeTranscript = svc._transcript  # type: ignore[assignment]
+    (kept,) = tx.exchanges
+    assert kept["session_id"] == cid and kept["user_text"].startswith("find lighthouse photos")
+    assert kept["assistant_text"].startswith("(stopped: its turn ended before it finished)")
+    assert "Found two so far" in kept["assistant_text"]
+    assert "- web_search lighthouse photos" in kept["assistant_text"]
+    runlog: _FakeRunLog = svc._runlog  # type: ignore[assignment]
+    assert runlog.finished[-1]["stop_reason"] == "cancelled"
+
+
+async def test_a_blocking_fans_child_cut_short_keeps_what_it_had(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fan that blocks has no crew, so the child's own stats are what its transcript keeps."""
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
+    svc = SpawnService(
+        router=_FakeRouter(),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+    )
+    fan = asyncio.ensure_future(
+        svc.spawn_fan(_ctx(), {"tasks": [{"brief": "find photos", "label": "Photos"}]})
+    )
+    for _ in range(5):
+        await asyncio.sleep(0)
+    fan.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await fan
+    tx: _FakeTranscript = svc._transcript  # type: ignore[assignment]
+    assert "Found two so far" in tx.exchanges[0]["assistant_text"]
+
+
+async def test_a_helper_cut_short_restarts_in_the_next_turn_from_where_it_got_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    svc = _beside()
+    cid = await _cut_short(monkeypatch, svc)
+    _FakeLoop.calls = []
+    ctx = _crew_ctx()  # the next turn: a new crew, the same chat
+    out = await _fan(svc, ctx, [{"reopen": "photos", "brief": "carry on"}])
+    assert "refused" not in out.lower()
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert text.startswith("find lighthouse photos\n\nYou worked this brief before, in an earlier")
+    assert "Found two so far" in text and "- web_search lighthouse photos" in text
+    assert "What jerv says since: carry on" in text
+    assert "carry on from where you got to" in text
+    assert ctx.crew is not None
+    assert [h.label for h in ctx.crew.helpers.values()] == ["Photos restart 1"]
+    assert ctx.crew.successors == {cid: next(iter(ctx.crew.helpers))}
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "research"
+    assert sessions.created[-1]["parent_session_id"] == "parent-sess"
+
+
+async def test_a_finished_reviewer_of_an_earlier_turn_restarts_by_id_in_its_role(
+    service: SpawnService,
+) -> None:
+    svc = _beside()
+    cid = await _reviewed(svc, _crew_ctx())
+    _FakeLoop.calls = []
+    ctx = _crew_ctx()
+    await _fan(svc, ctx, [{"reopen": cid, "brief": "fixed the caption"}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert text.startswith("proofread the spread\n\nYou worked this brief before")
+    assert f"<<<\nsummary for {cid}\n>>>" in text
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "reviewer"
+    refused = await svc.spawn_fan(
+        _crew_ctx(), {"tasks": [{"reopen": cid, "brief": "x", "role": "builder"}]}
+    )
+    assert "keeps its role, reviewer" in refused
+
+
+async def test_restarting_an_earlier_chain_twice_reaches_its_newest_run_unnested(
+    service: SpawnService,
+) -> None:
+    svc = _beside()
+    first = await _reviewed(svc, _crew_ctx())
+    await _fan(svc, _crew_ctx(), [{"reopen": "Proof", "brief": "fixed the caption"}])
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    second = sessions.infos[-1].id
+    _FakeLoop.calls = []
+    ctx = _crew_ctx()
+    await _fan(svc, ctx, [{"reopen": "Proof", "brief": "fixed the footer"}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert f"summary for {second}" in text and f"summary for {first}" not in text
+    assert text.count("You worked this brief before") == 1
+    assert "fixed the caption" not in text
+    assert ctx.crew is not None
+    assert [h.label for h in ctx.crew.helpers.values()] == ["Proof restart 2"]
+
+
+async def test_a_restart_is_briefed_without_the_old_plan_or_handover(
+    service: SpawnService,
+) -> None:
+    """An earlier turn's plan and handover are no part of the restart: the plan comes again
+    with the task if jerv still wants it, and the pictures are handed over afresh."""
+    svc = _beside()
+    task = {
+        "role": "reviewer",
+        "brief": "proofread the spread",
+        "label": "Proof",
+        "plan": ["Read the title"],
+        "handover": [f"img:{_IMG}"],
+    }
+    await _fan(svc, _crew_ctx(), [task])
+    _FakeLoop.calls = []
+    await _fan(svc, _crew_ctx(), [{"reopen": "Proof", "brief": "look again"}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    head = text.split("You worked this brief before")[0]
+    assert head == "proofread the spread\n\n"
+    assert "Handed to you by jerv" not in text.split("What jerv says since")[1]
+
+
+async def test_a_restart_reaches_only_this_chats_own_helpers(service: SpawnService) -> None:
+    svc = _beside()
+    await _reviewed(svc, _crew_ctx())
+    elsewhere = replace(_crew_ctx(), agent_session_id="other-chat")
+    out = await svc.spawn_fan(elsewhere, {"tasks": [{"reopen": "Proof", "brief": "x"}]})
+    assert "refused" in out.lower() and "Earlier turns' of this chat: none" in out
+
+
+async def test_a_refused_restart_lists_the_earlier_helpers(service: SpawnService) -> None:
+    svc = _beside()
+    cid = await _reviewed(svc, _crew_ctx())
+    out = await svc.spawn_fan(_crew_ctx(), {"tasks": [{"reopen": "nobody", "brief": "x"}]})
+    assert f"Earlier turns' of this chat: {cid} (Proof)" in out
+
+
+async def test_a_helper_whose_brief_was_never_kept_is_refused(service: SpawnService) -> None:
+    """A helper of an earlier turn with no transcript (stopped before it began, or cut short
+    before restarts kept its work) cannot be briefed again from it."""
+    svc = _beside()
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    await sessions.create(None, title="Photos", agent="research", parent_session_id="parent-sess")
+    out = await svc.spawn_fan(_crew_ctx(), {"tasks": [{"reopen": "Photos", "brief": "go"}]})
+    assert "brief was not kept" in out
