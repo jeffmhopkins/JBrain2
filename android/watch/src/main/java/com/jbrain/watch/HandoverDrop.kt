@@ -19,8 +19,12 @@ class HandoverDrop : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (Binder.getCallingUid() != Process.SHELL_UID) throw SecurityException("only from the phone's debugging link")
-        if (uri.lastPathSegment != "qr" || 'w' !in mode) throw SecurityException("write qr only")
-        val file = Handover.file(context!!.filesDir)
+        if ('w' !in mode) throw SecurityException("write only")
+        val file = when (uri.lastPathSegment) {
+            "qr" -> Handover.file(context!!.filesDir)
+            "address" -> Handover.addressFile(context!!.filesDir)
+            else -> throw SecurityException("qr or address only")
+        }
         return ParcelFileDescriptor.open(
             file,
             ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE,

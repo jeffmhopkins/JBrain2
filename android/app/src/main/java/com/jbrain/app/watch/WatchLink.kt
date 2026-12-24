@@ -70,6 +70,7 @@ object WatchLink {
      * shell v2 with the contents on its standard input, never on the command line, they land
      * in a file only the watch app can read (its `HandoverDrop`). */
     const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
+    const val HAND_OVER_ADDRESS = "content write --uri content://$PACKAGE.handover/address"
     /** A watch added again keeps its old pairing through an install over itself; wiped first, it
      * joins with the new code instead of opening on the old box key's talk screen. It also takes the
      * Keystore key, so the old pairing is spent on the watch as well as replaced on the box. */

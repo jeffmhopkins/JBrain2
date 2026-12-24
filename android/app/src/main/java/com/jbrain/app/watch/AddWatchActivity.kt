@@ -354,7 +354,7 @@ class AddWatchActivity : Activity() {
                 // Clearing the app's data may take its ops with its permissions: the right to update
                 // itself is given back, as the install gave it.
                 watch.shell(WatchLink.GRANT_INSTALL)
-                WatchHandOver.handOver(watch, qr)
+                WatchHandOver.handOver(watch, qr, app.pairing.homeAddress)
             }
         } catch (e: WatchHandOver.Refused) {
             trail.failed("watch.handover_refused", e)
