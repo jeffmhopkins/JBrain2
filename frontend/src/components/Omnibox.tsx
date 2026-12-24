@@ -260,6 +260,14 @@ export function Omnibox({
   const heldPhrases = useRef<string[]>([]);
   // A spoken "send" while a turn still streams waits for it to end (a turn can't start mid-turn).
   const [queued, setQueued] = useState(false);
+  // The chat a send was queued in: only that chat's turn ending sends it.
+  const queuedChat = useRef<string | null | undefined>(undefined);
+  const chatRef = useRef(contextSessionId);
+  chatRef.current = contextSessionId;
+  function queue() {
+    queuedChat.current = chatRef.current;
+    setQueued(true);
+  }
   // What a spoken "clear" took, for its Undo.
   const [cleared, setCleared] = useState<string | null>(null);
   function flushHeld(ended = true) {
@@ -294,7 +302,7 @@ export function Omnibox({
       // may still be mid-word, so holding carries on for what follows.
       flushHeld(false);
       if (command === "send") {
-        if (busyRef.current && !midTurnRef.current) setQueued(true);
+        if (busyRef.current && !midTurnRef.current) queue();
         else sendRef.current();
       } else if (command === "clear" && textRef.current !== "") {
         setCleared(textRef.current);
@@ -319,13 +327,16 @@ export function Omnibox({
   // The box grows with what is typed, staged and banner'd, so the scroller needs its live height.
   usePublishHeight(dockRef, "--dock-h", floating);
 
-  // The queued send goes the moment the turn ends (or was stopped by Send now).
+  // The queued send goes the moment the turn ends (or was stopped by Send now). It belongs to
+  // the chat it was queued in: another chat opening (idle, most likely) drops it instead.
   useEffect(() => {
-    if (queued && !busy) {
+    if (!queued) return;
+    if (queuedChat.current !== contextSessionId) setQueued(false);
+    else if (!busy) {
       setQueued(false);
       sendRef.current();
     }
-  }, [queued, busy]);
+  }, [queued, busy, contextSessionId]);
 
   // Undo stays offered for ten seconds after a spoken "clear".
   useEffect(() => {
@@ -370,7 +381,7 @@ export function Omnibox({
       if (!midTurnRef.current || !onMidTurn || words === "") {
         // The running turn can't take this (a plan step, a reminder's turn, staged files, the
         // coder): it waits in the box and goes the moment the turn ends, never a Stop.
-        setQueued(true);
+        queue();
         return;
       }
       textRef.current = "";
@@ -379,7 +390,7 @@ export function Omnibox({
         if (ok) return;
         // The turn ended first: the words come back, queued to go the moment it settles.
         setText((cur) => (cur === "" ? words : `${words} ${cur}`));
-        setQueued(true);
+        queue();
       });
       return;
     }
@@ -533,7 +544,11 @@ export function Omnibox({
     if (!(had && showStop)) return;
     setStopSettling(true);
     const t = setTimeout(() => setStopSettling(false), STOP_SETTLE_MS);
-    return () => clearTimeout(t);
+    // Cut short (the turn ended, or words came back), it must not leave the next Stop dead.
+    return () => {
+      clearTimeout(t);
+      setStopSettling(false);
+    };
   }, [nothingToSend, showStop]);
   const boxStyle = { "--mode": meta.color, "--mode-tint": meta.tint } as CSSProperties;
   const ModeIcon = MODE_ICON[seg.mode];

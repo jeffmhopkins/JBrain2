@@ -491,6 +491,54 @@ describe("Omnibox", () => {
     }
   });
 
+  it("does not leave Stop dead when the turn ends while it settles", () => {
+    vi.useFakeTimers();
+    try {
+      const view = (busy: boolean) => (
+        <Omnibox
+          seg={{ row: "main", mode: "fullbrain" }}
+          onSegChange={vi.fn()}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          busy={busy}
+          onStop={vi.fn()}
+          onMidTurn={vi.fn(async () => true)}
+        />
+      );
+      const { rerender } = render(view(true));
+      fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go on" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
+      // The step ends inside the beat, and the next one starts on its own.
+      rerender(view(false));
+      rerender(view(true));
+      expect(screen.getByRole("button", { name: "Stop generating" })).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a queued send when another chat opens", () => {
+    const onConversation = vi.fn(async () => true);
+    const view = (busy: boolean, chat: string) => (
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={onConversation}
+        onOpenLauncher={vi.fn()}
+        busy={busy}
+        onStop={vi.fn()}
+        contextSessionId={chat}
+      />
+    );
+    const { rerender } = render(view(true, "a"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "later" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    rerender(view(false, "b"));
+    expect(onConversation).not.toHaveBeenCalled();
+  });
+
   it("renders the live context-usage meter from the usage prop", () => {
     render(
       <Omnibox
