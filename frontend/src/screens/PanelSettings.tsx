@@ -1,4 +1,4 @@
-// The desk panel's settings, on its card in jpanel → Panels, under Alarms
+// The desk panel's settings, on its line in Device settings → Desk panels, under Alarms
 // (docs/mocks/jpanel-c6/PwaPanelSettings.dc.html, approved by the owner 2026-10-13).
 //
 // THE PANEL IS THE SOURCE OF TRUTH. Every value here is what the panel last reported on its
@@ -356,7 +356,7 @@ export function PanelSettings({
     {
       key: "screen",
       title: "Screen and sound",
-      note: "10% is the floor for both. Microphone gain stays in the debug console.",
+      note: "10% is the floor for both. Microphone gain is under Shared by every panel.",
       rows: [
         slider("brightness", "Brightness"),
         slider("volume", "Speaker volume"),

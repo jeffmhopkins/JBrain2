@@ -5,7 +5,9 @@
 // and trips. Week and Month swap the trail for the heat map and where the time went.
 //
 // The phone is the JBrain Android app. It pairs in Device settings -> Phones & watch, so this screen no
-// longer mints pairing codes; older trackers fold into one row of the sharing sheet.
+// longer mints pairing codes; older trackers fold into one row of the sharing sheet, to replay
+// one. Renaming, revoking and deleting a tracker, and the map style, are in Device settings
+// (owner 2026-12-24: settings there, using a thing here).
 // Owner-eyes only, and the location domain stays on --steel.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,7 +45,6 @@ import {
   type TileScheme,
   createLocationMap,
   readTileScheme,
-  writeTileScheme,
 } from "./leafletMap";
 import {
   type Stay,
@@ -63,9 +64,6 @@ import { MAP_CREDIT } from "./tileScheme";
 
 export interface LocationDeps {
   listDevices: () => Promise<DeviceSummary[]>;
-  renameDevice: (id: string, label: string) => Promise<void>;
-  revokeDevice: (id: string) => Promise<void>;
-  deleteDevice: (id: string) => Promise<void>;
   listPlaces: () => Promise<PlaceGeofence[]>;
   listFixes: (subjectId: string, since: string, until: string) => Promise<LocationFix[]>;
   listVisits: (since: string, until: string) => Promise<LocationVisit[] | null>;
@@ -129,9 +127,6 @@ function nudgeTracker(d: LocationDeps): void {
 
 const LIVE: LocationDeps = {
   listDevices: api.listLocationDevices,
-  renameDevice: api.renameDevice,
-  revokeDevice: api.revokeDevice,
-  deleteDevice: api.deleteDevice,
   listPlaces: api.listLocationPlaces,
   listFixes: api.listLocationFixes,
   listVisits: api.listLocationVisits,
@@ -206,12 +201,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [names, setNames] = useState<Map<string, string>>(() => new Map());
   const [sheet, setSheet] = useState<"share" | "layers" | "places" | "trackers" | null>(null);
   const [editing, setEditing] = useState<PlaceGeofence | "new" | { stop: LatLon } | null>(null);
-  const [tileScheme, setTileScheme] = useState<TileScheme>(() => readTileScheme());
+  // Picked in Device settings → This phone → Map style; read as the screen opens.
+  const [tileScheme] = useState<TileScheme>(() => readTileScheme());
   const [showPlaces, setShowPlaces] = useState(true);
   // Trail or heat, picked in the Map sheet (owner 2026-12-24). Each span opens on its own
   // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
-  const [reload, setReload] = useState(0);
   // Saves the box hasn't shown yet (it reads the note first): without these a new place
   // only appeared after leaving and reopening the screen.
   const [waiting, setWaiting] = useState<Waiting[]>([]);
@@ -223,7 +218,6 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [frame, setFrame] = useState<{ lat: number; lon: number }[] | null>(null);
   const geocoded = useRef(new Set<string>());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` re-reads the trackers after one changes
   useEffect(() => {
     let stale = false;
     Promise.all([d.listDevices(), d.listPlaces()])
@@ -242,7 +236,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     return () => {
       stale = true;
     };
-  }, [d, reload]);
+  }, [d]);
 
   // Re-read only the places while a save is pending: a full reload would also re-fetch
   // the day and wipe the tapped stop and the scrubbed time every tick.
@@ -550,8 +544,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       {sheet === "trackers" && (
         <TrackersSheet
           devices={devices.filter((x) => x.id !== phone?.id)}
-          deps={d}
-          onChanged={() => setReload((n) => n + 1)}
+          now={d.now()}
           onReplay={(id) => {
             setFollowId(id);
             setSheet(null);
@@ -570,19 +563,6 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             ]}
             value={layer}
             onPick={setLayer}
-          />
-          <span className="lr-lab">Map style</span>
-          <PickOne
-            label="Map style"
-            options={[
-              { key: "dark" as TileScheme, label: "Dark" },
-              { key: "light" as TileScheme, label: "Light" },
-            ]}
-            value={tileScheme}
-            onPick={(s) => {
-              setTileScheme(s);
-              writeTileScheme(s);
-            }}
           />
           <div className="lr-row lr-switch-row">
             <span className="lr-grow">Show saved places</span>
@@ -1339,140 +1319,38 @@ function Check({ label, ok, yes, no }: { label: string; ok: boolean; yes: string
 
 function TrackersSheet({
   devices,
-  deps,
-  onChanged,
+  now,
   onReplay,
   onClose,
 }: {
   devices: DeviceSummary[];
-  deps: LocationDeps;
-  onChanged: () => void;
+  now: number;
   onReplay: (id: string) => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title="Older trackers" onClose={onClose}>
       <p className="loc-sheet-note">
-        Trackers from before the JBrain app. Replay one to see its own history on the map.
+        Trackers from before the JBrain app. Replay one to see its own history on the map. Renaming
+        and removing one is in Device settings → Location trackers.
       </p>
       {devices.map((x) => (
-        <TrackerRow
-          key={x.id}
-          device={x}
-          deps={deps}
-          onChanged={onChanged}
-          onReplay={() => onReplay(x.id)}
-        />
+        <div key={x.id} className="lr-card">
+          <span className="lr-vname">
+            {x.label}
+            {x.revoked && <span className="loc-badge">revoked</span>}
+          </span>
+          <span className="lr-vtime">{deviceStatus(x, now)}</span>
+          {x.fix_count > 0 && (
+            <div className="lr-actions">
+              <button type="button" className="lr-btn" onClick={() => onReplay(x.id)}>
+                Replay
+              </button>
+            </div>
+          )}
+        </div>
       ))}
     </Sheet>
-  );
-}
-
-function TrackerRow({
-  device,
-  deps,
-  onChanged,
-  onReplay,
-}: {
-  device: DeviceSummary;
-  deps: LocationDeps;
-  onChanged: () => void;
-  onReplay: () => void;
-}) {
-  const [arming, setArming] = useState<"revoke" | "delete" | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [draft, setDraft] = useState(device.label);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (renaming) input.current?.focus();
-  }, [renaming]);
-
-  const [failed, setFailed] = useState<string | null>(null);
-
-  // A failure says so (owner 2026-12-24: Delete armed, then did nothing, silently).
-  async function act(fn: () => Promise<void>, what: string): Promise<void> {
-    setArming(null);
-    setFailed(null);
-    try {
-      await fn();
-    } catch {
-      setFailed(`couldn't ${what}. Try again.`);
-      return;
-    }
-    onChanged();
-  }
-
-  return (
-    <div className="lr-card">
-      {renaming ? (
-        <input
-          ref={input}
-          aria-label="Tracker name"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") setRenaming(false);
-          }}
-          onBlur={() => {
-            setRenaming(false);
-            const label = draft.trim();
-            if (label && label !== device.label)
-              void act(() => deps.renameDevice(device.id, label), "rename it");
-          }}
-        />
-      ) : (
-        <span className="lr-vname">
-          {device.label}
-          {device.revoked && <span className="loc-badge">revoked</span>}
-        </span>
-      )}
-      <span className="lr-vtime">{deviceStatus(device, deps.now())}</span>
-      <div className="lr-actions">
-        {device.fix_count > 0 && (
-          <button type="button" className="lr-btn" onClick={onReplay}>
-            Replay
-          </button>
-        )}
-        {!device.revoked && (
-          <button type="button" className="lr-btn" onClick={() => setRenaming(true)}>
-            Rename
-          </button>
-        )}
-        {!device.revoked && (
-          <button
-            type="button"
-            className="lr-btn"
-            onClick={() =>
-              arming === "revoke"
-                ? void act(() => deps.revokeDevice(device.id), "revoke it")
-                : setArming("revoke")
-            }
-          >
-            {arming === "revoke" ? "Tap again" : "Revoke"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="lr-btn lr-danger"
-          onClick={() =>
-            arming === "delete"
-              ? void act(() => deps.deleteDevice(device.id), "delete it")
-              : setArming("delete")
-          }
-        >
-          {arming === "delete" ? "Tap again to delete" : "Delete"}
-        </button>
-      </div>
-      {arming === "delete" && (
-        <p className="loc-sheet-note">
-          {device.fix_count > 0
-            ? `This also deletes its ${device.fix_count.toLocaleString()} ${device.fix_count === 1 ? "fix" : "fixes"}, for good.`
-            : "This can't be undone."}
-        </p>
-      )}
-      {failed && <p className="loc-sheet-error">{failed}</p>}
-    </div>
   );
 }
 

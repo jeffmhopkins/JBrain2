@@ -2,7 +2,8 @@
 //
 // Three tabs, because one door for "the panels in my house" beats several that each do half:
 // Messages (one child's whole conversation — see `ConversationTab`), Panels (the units
-// themselves — name them, retire them) and Flash (the panel flasher, MOVED here rather than
+// themselves — how each is doing, and notices sent to the display; naming, retiring and
+// settings live in Device settings → Desk panels) and Flash (the panel flasher, MOVED here rather than
 // rebuilt — it was already its own surface, so it slots in whole).
 //
 // THERE WAS A FOURTH, and folding it back in is the point of the current shape. `Chats` held
@@ -15,7 +16,8 @@
 // there, under a swipe rail, beside a status line (last fix, battery, speed) a panel structurally
 // never produces. The owner could not find a revoke at all — "I don't see a way to revoke from
 // PWA" — and there was no rename anywhere, so a unit enrolled without a name answered to "the
-// other one" until somebody re-flashed it over USB. That is a terminal by another name.
+// other one" until somebody re-flashed it over USB. That is a terminal by another name. Both
+// now live in Device settings → Desk panels with the rest of a panel's setup (2026-12-24).
 //
 // The messaging half is asymmetric on purpose and the asymmetry is the product: the
 // panels send audio and are read to; the PWA sends TEXT and reads a transcript. A
@@ -26,16 +28,9 @@ import { EngineBanner } from "../components/EngineBanner";
 
 import {
   ApiError,
-  type EndpointSettings,
   type JpanelMessage,
   type JpanelPetChat,
   type JpanelThread,
-  PANEL_NAME_CHARS,
-  PANEL_NAME_MAX,
-  PET_NAME_CHARS,
-  PET_NAME_MAX,
-  type PanelAppearance,
-  type PanelForm,
   type PanelStatusOut,
   api,
   jpanelAudioUrl,
@@ -45,9 +40,7 @@ import { agoLabel, panelHealth, panelStateWords } from "../panelStatus";
 import { useForeground } from "../visibility";
 import { MAX_MESSAGE_MS, type Recorder, startRecording } from "../voiceMessage";
 import { EndpointsScreen } from "./EndpointsScreen";
-import { PanelAlarms } from "./PanelAlarms";
 import { type ComposerStart, PanelNoticeComposer, SentToPanel } from "./PanelNoticeComposer";
-import { PanelSettings } from "./PanelSettings";
 import { atLiveEnd, threadItems, threadPanels } from "./jpanelThread";
 import "./jpanel.css";
 
@@ -63,6 +56,9 @@ interface JpanelScreenProps {
   initialTab?: JpanelTab;
   /** The Flash tab found a Pico: GrowBot's Add a robot is the one door for robots. */
   onOpenGrowbot?: () => void;
+  /** Device settings → Desk panels, on one panel's line when a notice was turned away for a
+   *  switch there. */
+  onOpenSettings?: (deviceId?: string) => void;
 }
 
 /** Slow enough to be free on a phone, fast enough that "did they send me anything?"
@@ -390,46 +386,7 @@ function ConversationTab() {
 
   const [clearing, setClearing] = useState<string | null>(null);
   const [cleared, setCleared] = useState<Record<string, string>>({});
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renamed, setRenamed] = useState<Record<string, string>>({});
-
-  /* NAMING A PANEL, WHICH USED TO MEAN A CABLE.
-     A panel's name lives on the box, not in its firmware: `/flash` writes it onto the device
-     key it mints, and a unit enrolled without one calls itself "the other one" to its sibling
-     forever. Correcting that meant re-flashing over USB — a terminal by another name, which is
-     the thing CLAUDE.md #10 exists to stop. A prompt rather than an inline form because this
-     is done once per panel and never again. */
-  async function renamePanel(deviceId: string, current: string) {
-    if (renaming !== null) return;
-    const typed = window.prompt(
-      `What should ${current} be called? The panel draws it in a 5×7 font, so letters, digits, spaces, hyphens and full stops only.`,
-      current === "the other one" ? "" : current,
-    );
-    if (typed === null) return;
-    const name = typed.trim();
-    if (!name || name === current) return;
-    setRenaming(deviceId);
-    setSendError("");
-    try {
-      const done = await api.renameJpanelPanel(deviceId, name);
-      /* SAID OUT LOUD WHEN IT IS NOT ONE KEY, because it usually is not: every flash mints a
-         fresh device key and nothing retires the old one, so a panel flashed four times is
-         four principals carrying one label. They all move together — otherwise the roster
-         grows a second panel still called "the other one" that nothing can reach. */
-      setRenamed((r) => ({
-        ...r,
-        [deviceId]:
-          done.keys > 1
-            ? `Now ${done.name} — ${done.keys} device keys moved (every flash mints one).`
-            : `Now ${done.name}.`,
-      }));
-      await refresh();
-    } catch (e) {
-      setSendError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setRenaming(null);
-    }
-  }
+  // Naming a panel moved to Device settings → Desk panels with the rest of its setup.
 
   async function clearHistory(deviceId: string, name: string) {
     if (clearing !== null) return;
@@ -568,14 +525,6 @@ function ConversationTab() {
       <div className="jp-convo-head">
         <button
           type="button"
-          className="jp-rename"
-          disabled={renaming !== null}
-          onClick={() => void renamePanel(active.device_id, active.name)}
-        >
-          {renaming === active.device_id ? "Renaming…" : "Rename"}
-        </button>
-        <button
-          type="button"
           className="jp-clear"
           disabled={clearing !== null}
           onClick={() => void clearHistory(active.device_id, active.name)}
@@ -606,9 +555,6 @@ function ConversationTab() {
         <p className="jp-warn" role="alert">
           Not sent — {sendError}. Your words are still in the box below.
         </p>
-      )}
-      {renamed[active.device_id] && (
-        <output className="jp-cleared">{renamed[active.device_id]}</output>
       )}
       {cleared[active.device_id] && (
         /* `<output>`, not a `<p role="status">`: it carries the same implicit role and is the
@@ -801,20 +747,25 @@ function MessageBubble({
   );
 }
 
-/** THE PANELS THEMSELVES — name one, retire one.
+/** THE PANELS THEMSELVES — how each is doing, and what was sent to the display. Naming,
+ * retiring and setting one up moved to Device settings → Desk panels (owner, 2026-12-24).
  *
  * Read from the fleet route rather than a list of its own: that route already collapses a unit's
  * flashes into ONE row (`DISTINCT ON (label)`), which is the only reading under which "this
  * panel" means a thing on a wall rather than a key in a table. A second listing would have had
  * to re-derive that and would eventually have disagreed with the one in Ops.
  */
-function PanelsTab({ send }: { send?: { shared: boolean } | undefined }) {
+function PanelsTab({
+  send,
+  onOpenSettings,
+}: {
+  send?: { shared: boolean } | undefined;
+  onOpenSettings?: ((deviceId?: string) => void) | undefined;
+}) {
   const [panels, setPanels] = useState<PanelStatusOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
   const foreground = useForeground();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is a re-run trigger, not read here
   useEffect(() => {
     let cancelled = false;
     const read = async (): Promise<void> => {
@@ -845,7 +796,7 @@ function PanelsTab({ send }: { send?: { shared: boolean } | undefined }) {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [tick, foreground]);
+  }, [foreground]);
 
   if (error) return <p className="jp-empty">{error}</p>;
   if (panels === null) return <p className="jp-empty">Reading the panels…</p>;
@@ -858,435 +809,45 @@ function PanelsTab({ send }: { send?: { shared: boolean } | undefined }) {
 
   return (
     <div className="jp-panels">
-      <PanelAudio />
       {panels.map((p) => (
         <PanelRow
           key={p.device_id}
           panel={p}
-          onChanged={() => setTick((t) => t + 1)}
           // The deep link means the owner's display: the one panel that takes notices.
           send={p.device_id === sendTo ? send : undefined}
+          onOpenSettings={onOpenSettings}
         />
       ))}
-    </div>
-  );
-}
-
-/** How long "Saved." stays up. Long enough to be read by someone who was looking at the panel
- *  rather than the phone; short enough that it is gone before the next knob is touched, so it
- *  can never be read as confirming THAT one. It used to stay for the life of the screen. */
-const SAVED_MS = 4_000;
-
-/** THE KNOBS EVERY PANEL SHARES — volume, microphone gain, and the codec's AGC.
- *
- * ONE ROW ON THE BOX, not per panel, which is why this sits above the list rather than inside a
- * row. Until now it was reachable only from the debug console, which needs a token the owner has
- * to be handed — the same no-terminal gap (CLAUDE.md #10) that hid revoke on the Location screen.
- *
- * `mic_agc` is the reason this surface exists at all. The owner, after the first real voice
- * message came off a panel: *"we need the auto gain control from panel mic too, it was way too
- * quiet."* Both panels run the same gain and their last readings were a clipping 32767 and a
- * near-silent 814 — one constant cannot serve both. */
-function PanelAudio() {
-  const [cfg, setCfg] = useState<EndpointSettings | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const got = await api.endpointSettings();
-        if (!cancelled) setCfg(got);
-      } catch {
-        if (!cancelled) setError("Could not read the panel settings.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Cleared on a timer rather than left up, and the timer is restarted by each save — so the
-  // line always refers to the knob just turned. Cleared on unmount too: a `setSaved` after the
-  // tab is switched away is a React warning and a leak, for a message nobody will see.
-  useEffect(() => {
-    if (!saved) return;
-    const t = setTimeout(() => setSaved(false), SAVED_MS);
-    return () => clearTimeout(t);
-  }, [saved]);
-
-  async function save(next: EndpointSettings): Promise<void> {
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      // The box CLAMPS rather than rejects, so what comes back is the truth — show that rather
-      // than the number just typed, or a value silently capped reads as the control ignoring you.
-      setCfg(await api.setEndpointSettings(next));
-      setSaved(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save it.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (error !== null && cfg === null) return <p className="jp-unit-error">{error}</p>;
-  // A CARD-SHAPED HOLE, NOT NOTHING. This returned `null` while the settings were in flight, so
-  // the knobs appeared a beat after the panel list had already painted and shoved every row down
-  // the screen — under a thumb that was, by then, already moving towards one of them.
-  if (cfg === null) {
-    return (
-      <div className="jp-audio jp-audio-wait" aria-busy="true">
-        <h2>Every panel</h2>
-        <p className="jp-unit-hint">Reading the settings…</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="jp-audio">
-      <h2>Every panel</h2>
-      <label className="jp-slider">
-        <span>
-          Speaker volume <strong>{cfg.volume}</strong>
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={cfg.volume}
-          disabled={busy}
-          onChange={(e) => setCfg({ ...cfg, volume: Number(e.target.value) })}
-          onPointerUp={() => void save(cfg)}
-          onKeyUp={() => void save(cfg)}
-        />
-      </label>
-      <label className="jp-slider">
-        <span>
-          Microphone gain <strong>{cfg.mic_gain_db} dB</strong>
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={42}
-          value={cfg.mic_gain_db}
-          disabled={busy}
-          onChange={(e) => setCfg({ ...cfg, mic_gain_db: Number(e.target.value) })}
-          onPointerUp={() => void save(cfg)}
-          onKeyUp={() => void save(cfg)}
-        />
-      </label>
-      <label className="jp-slider">
-        <span>
-          Screen brightness <strong>{cfg.brightness}</strong>
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={255}
-          value={cfg.brightness}
-          disabled={busy}
-          onChange={(e) => setCfg({ ...cfg, brightness: Number(e.target.value) })}
-          onPointerUp={() => void save(cfg)}
-          onKeyUp={() => void save(cfg)}
-        />
-      </label>
-      {/* THE ONE THE OWNER ASKED FOR BY FINDING IT BROKEN. It was a hardcoded quarter, and a
-          quarter of 255 is 63 — which does not read as dim in a dark room, because a quarter of
-          a register is nowhere near a quarter of perceived brightness. Shown as the resulting
-          VALUE as well as the percentage, so the number being chosen is the one the panel will
-          actually use rather than an abstraction over it. */}
-      <label className="jp-slider">
-        <span>
-          Dimmed to <strong>{cfg.dim_percent}%</strong>{" "}
-          {/* One interpolated string rather than several nodes: this is the number that misled
-              us, and it should be greppable on screen and in a test as one piece of text. */}
-          {/* FLOOR, NOT ROUND, because the panel truncates: `screen_level()` does the same sum in C
-              integer arithmetic, so 255 at 25% is 63 there and rounding would show 64 here. A
-              control that reports a value the device never uses is worse than one that reports
-              nothing — this whole setting exists because a brightness number misled us once. */}
-          <em>{`(${Math.floor((cfg.brightness * cfg.dim_percent) / 100)} of ${cfg.brightness})`}</em>
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={cfg.dim_percent}
-          disabled={busy}
-          onChange={(e) => setCfg({ ...cfg, dim_percent: Number(e.target.value) })}
-          onPointerUp={() => void save(cfg)}
-          onKeyUp={() => void save(cfg)}
-        />
-      </label>
-      <label className="jp-check">
-        <input
-          type="checkbox"
-          checked={cfg.mic_agc}
-          disabled={busy}
-          onChange={(e) => void save({ ...cfg, mic_agc: e.target.checked })}
-        />
-        <span>
-          Automatic microphone gain
-          <em>
-            Lets the panel turn its own microphone up for a quiet voice and down for a loud one,
-            instead of one fixed setting for every child and every room. New &mdash; worth trying if
-            a panel sounds too quiet.
-          </em>
-        </span>
-      </label>
-      {saved && <p className="jp-unit-saved">Saved. Panels pick this up within 15 minutes.</p>}
-      {error !== null && <p className="jp-unit-error">{error}</p>}
-    </div>
-  );
-}
-
-/** THE PET ITSELF: what it is called, and which body it wears.
- *
- * `pet_name` is the WAKE WORD, so this is not a caption — it changes what a four-year-old says
- * to the thing on her wall. The panel's `vocab.c` has wanted this since it was written: *"a name
- * only a rebuild can change is a name they cannot change, and the two panels will want different
- * ones."* A rebuild is a cable, and the owner has no terminal.
- *
- * Both fields save together in one PUT, because they are one question — "what is this pet" —
- * and two saves would let the owner leave the panel half-changed while walking away from it. */
-function PetEditor({
-  panel,
-  onDone,
-}: {
-  panel: PanelStatusOut;
-  onDone: () => void;
-}) {
-  const [look, setLook] = useState<PanelAppearance | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Read before editing: opening on a default would overwrite a real setting the moment the
-  // owner pressed save without ever showing him what he was replacing.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const got = await api.panelAppearance(panel.device_id);
-        if (!cancelled) setLook(got);
-      } catch {
-        if (!cancelled) setError("Could not read this panel's pet.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [panel.device_id]);
-
-  if (error !== null && look === null) return <p className="jp-unit-error">{error}</p>;
-  if (look === null) return <p className="jp-unit-hint">Reading…</p>;
-
-  const trimmed = look.pet_name.trim();
-  // Empty is ALLOWED and means "leave it as the firmware shipped" — a blank name would otherwise
-  // leave a child saying something the panel cannot hear.
-  const nameOk = trimmed === "" || (trimmed.length <= PET_NAME_MAX && PET_NAME_CHARS.test(trimmed));
-
-  async function save(): Promise<void> {
-    if (!nameOk || busy || look === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.setPanelAppearance(panel.device_id, { ...look, pet_name: trimmed });
-      onDone();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save it.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="jp-unit-edit">
-      <label>
-        Its name
-        <input
-          value={look.pet_name}
-          maxLength={PET_NAME_MAX}
-          placeholder="fish"
-          onChange={(e) => setLook({ ...look, pet_name: e.target.value })}
-        />
-      </label>
-      {/* SAID OUT LOUD, NOT JUST WRITTEN. Worth stating plainly on the screen where it is
-          chosen: the owner is picking a word two four-year-olds have to be able to say and a
-          speech model has to be able to hear, and a name that reads well can still land badly. */}
       <p className="jp-unit-hint">
-        This is what they <strong>say</strong> to it — the panel listens for &ldquo;hey{" "}
-        {trimmed.toLowerCase() || "fish"}&rdquo;. Letters and spaces only, {PET_NAME_MAX} at most.
-        Leave it empty to keep the name it shipped with.
+        Names, pets, alarms and each panel&rsquo;s settings are in Device settings → Desk panels.
       </p>
-
-      <fieldset className="jp-form-pick">
-        <legend>Its body</legend>
-        {(["ostrich", "robot"] as PanelForm[]).map((f) => (
-          <label className="jp-radio" key={f}>
-            <input
-              type="radio"
-              name={`form-${panel.device_id}`}
-              checked={look.form === f}
-              onChange={() => setLook({ ...look, form: f })}
-            />
-            <span>{f === "ostrich" ? "Ostrich" : "Robot"}</span>
-          </label>
-        ))}
-      </fieldset>
-      {/* The gesture is not being taken away, and saying so stops this reading as a lock. */}
-      <p className="jp-unit-hint">
-        What it comes back as after a restart. Four taps and a hold on the panel still swaps the
-        body there and then.
-      </p>
-
-      <div className="jp-unit-actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!nameOk || busy}
-          onClick={() => void save()}
-        >
-          {busy ? "Saving…" : "Save"}
-        </button>
-        <button type="button" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
-      {error !== null && <p className="jp-unit-error">{error}</p>}
+      {onOpenSettings && (
+        <div className="jp-unit-actions">
+          <button type="button" onClick={() => onOpenSettings()}>
+            Open Desk panels settings
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-/** THE OWNER'S DESK PANEL REACHING THE REAL AGENTS. A display only: the box refuses a pet panel,
- *  and this switch is never drawn for one. On, the panel's talks run as the owner through the
- *  same Jerv (and Minecraft_Dave) as this app, into a "Desk panel" chat in each one's history. */
-function AgentAccessSwitch({ panel }: { panel: PanelStatusOut }) {
-  const [on, setOn] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const got = await api.panelAgentAccess(panel.device_id);
-        if (!cancelled) setOn(got.agent_access);
-      } catch {
-        if (!cancelled) setError("Could not read whether this panel reaches Jerv.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [panel.device_id]);
-
-  async function flip(next: boolean): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      setOn((await api.setPanelAgentAccess(panel.device_id, next)).agent_access);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not change it.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="jp-unit-agent">
-      <label className="jp-radio">
-        <input
-          type="checkbox"
-          checked={on === true}
-          disabled={on === null || busy}
-          onChange={(e) => void flip(e.target.checked)}
-        />
-        <span>Talks to the full Jerv and Dave</span>
-      </label>
-      <p className="jp-unit-hint">
-        Its spoken questions run as you, with every tool and memory, into a &ldquo;Desk panel&rdquo;
-        chat. Anything that needs your OK still waits for it here.
-      </p>
-      {error !== null && <p className="jp-unit-error">{error}</p>}
-    </div>
-  );
-}
-
-/** How long a revoke stays armed. It never disarmed at all: an owner who tapped "revoke",
- *  thought better of it and put the phone down left a panel one stray tap from being retired —
- *  and the next tap on that card, minutes later, would not have looked like a confirmation of
- *  anything. Long enough to read the label and mean it, short enough that walking away is a
- *  cancellation, which is what walking away ought to mean. */
-const ARMED_MS = 3_000;
-
-/** One unit: what it is, what it last said, and the things the owner can do to it. */
+/** One unit: what it is, what it last said, and for the display what was sent to it. Its name,
+ *  pet, alarms and settings are in Device settings → Desk panels. */
 function PanelRow({
   panel,
-  onChanged,
   send,
+  onOpenSettings,
 }: {
   panel: PanelStatusOut;
-  onChanged: () => void;
   /** Open the composer at once: the `/panel/send` deep link, its launcher shortcut, a share. */
   send?: { shared: boolean } | undefined;
+  onOpenSettings?: ((deviceId: string) => void) | undefined;
 }) {
   const [composer, setComposer] = useState<ComposerStart | null>(
     send ? { screen: "compose", shared: send.shared } : null,
   );
   const [sentTick, setSentTick] = useState(0);
-  const [showNotices, setShowNotices] = useState(0);
-  const [renaming, setRenaming] = useState(false);
-  const [editingPet, setEditingPet] = useState(false);
-  const [draft, setDraft] = useState(panel.name);
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), ARMED_MS);
-    return () => clearTimeout(t);
-  }, [armed]);
-
-  const trimmed = draft.trim();
-  // Checked here as well as on the box, so the owner finds out while still typing rather than
-  // after a round trip. The box is still the authority — this cannot be the only check.
-  const nameOk =
-    trimmed.length > 0 && trimmed.length <= PANEL_NAME_MAX && PANEL_NAME_CHARS.test(trimmed);
-
-  async function rename(): Promise<void> {
-    if (!nameOk || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.renamePanel(panel.device_id, trimmed);
-      setRenaming(false);
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not rename it.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revoke(): Promise<void> {
-    if (!armed) {
-      setArmed(true);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await api.revokePanel(panel.device_id);
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not revoke it.");
-      setBusy(false);
-      setArmed(false);
-    }
-  }
 
   const state = panelHealth(panel.age_s);
   // `late` earns amber and the two worse states earn rose, which is the fleet card's own reading
@@ -1322,7 +883,6 @@ function PanelRow({
         ) : null}
       </p>
 
-      {panel.role === "display" && <AgentAccessSwitch panel={panel} />}
       {panel.role === "display" && (
         <SentToPanel
           deviceId={panel.device_id}
@@ -1340,106 +900,10 @@ function PanelRow({
           onSent={() => setSentTick((t) => t + 1)}
           onSettings={() => {
             setComposer(null);
-            setShowNotices((n) => n + 1);
+            onOpenSettings?.(panel.device_id);
           }}
         />
       )}
-      {panel.role === "display" && <PanelAlarms deviceId={panel.device_id} />}
-      {panel.role === "display" && (
-        <PanelSettings deviceId={panel.device_id} showNotices={showNotices} />
-      )}
-
-      {renaming ? (
-        <div className="jp-unit-edit">
-          <label>
-            Call it
-            <input
-              // biome-ignore lint/a11y/noAutofocus: the owner tapped rename; the box is the next thing they want
-              autoFocus
-              value={draft}
-              maxLength={PANEL_NAME_MAX}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void rename();
-                if (e.key === "Escape") setRenaming(false);
-              }}
-            />
-          </label>
-          {/* The constraint is the PANEL'S FONT, two packages away: `font.c` has 5x7 cells for
-              A-Z, the digits, space, hyphen and full stop, and a character it does not have draws
-              as nothing — so an apostrophe would reach a four-year-old as a pop-up from someone
-              missing a letter. Said plainly rather than enforced silently. */}
-          <p className="jp-unit-hint">
-            Letters, digits, spaces, hyphens and full stops — {PANEL_NAME_MAX} at most. It is drawn
-            on the other panel&rsquo;s screen, which has no other characters.
-          </p>
-          <div className="jp-unit-actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={!nameOk || busy}
-              onClick={() => void rename()}
-            >
-              {busy ? "Saving…" : "Save"}
-            </button>
-            <button type="button" onClick={() => setRenaming(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : editingPet ? (
-        <PetEditor
-          panel={panel}
-          onDone={() => {
-            setEditingPet(false);
-            onChanged();
-          }}
-        />
-      ) : (
-        <div className="jp-unit-actions">
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(panel.name);
-              setArmed(false);
-              setRenaming(true);
-            }}
-          >
-            Rename
-          </button>
-          {/* THE PANEL'S NAME AND THE PET'S NAME ARE DIFFERENT THINGS, and the labels have to
-              carry that: "Rename" is which unit this is — the heading on the thread, what a
-              sibling's pop-up reads out — while this is the creature on the glass and the word
-              the twins say to it. Two buttons a finger apart doing near-identical-sounding
-              things is how the wrong one gets pressed. */}
-          <button
-            type="button"
-            onClick={() => {
-              setArmed(false);
-              setEditingPet(true);
-            }}
-          >
-            Its pet
-          </button>
-          {/* ROSE FROM THE START, not only once armed. It was styled exactly like the two beside
-              it, so the one irreversible control on the screen was the least distinguishable —
-              arming it changes the weight and the label, which is what the second tap needs. */}
-          <button
-            type="button"
-            className={armed ? "danger armed" : "danger"}
-            disabled={busy}
-            onClick={() => void revoke()}
-          >
-            {busy ? "Revoking…" : armed ? "Tap again to revoke" : "Revoke"}
-          </button>
-          {armed && !busy && (
-            <button type="button" onClick={() => setArmed(false)}>
-              Cancel
-            </button>
-          )}
-        </div>
-      )}
-      {error && <p className="jp-unit-error">{error}</p>}
     </div>
   );
 }
@@ -1449,6 +913,7 @@ export function JpanelScreen({
   initialTab = "messages",
   send,
   onOpenGrowbot,
+  onOpenSettings,
 }: JpanelScreenProps) {
   const [tab, setTab] = useState<JpanelTab>(send ? "panels" : initialTab);
 
@@ -1495,7 +960,7 @@ export function JpanelScreen({
       {/* Unmounted rather than hidden when another tab is up: Flash holds a USB console
           stream open, and Messages polls — neither should run behind a tab nobody is on. */}
       {tab === "messages" && <ConversationTab />}
-      {tab === "panels" && <PanelsTab send={send} />}
+      {tab === "panels" && <PanelsTab send={send} onOpenSettings={onOpenSettings} />}
       {tab === "flash" && <EndpointsScreen onOpenGrowbot={onOpenGrowbot} />}
     </div>
   );

@@ -2400,6 +2400,17 @@ fieldset.settings-field > legend {
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
 }
+/* From and to, side by side (a camera's quiet hours). */
+.sl-times {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+}
+.sl-times input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* A row of a list inside an opened setting (a pronunciation, a paired PC). */
 .sl-item {
   display: flex;

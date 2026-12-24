@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CameraSetting } from "../api/client";
-import { CameraLines, camerasSummary, useCameras } from "./CameraSettings";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type CameraSetting, type DetectionSettings, api } from "../api/client";
+import { CameraAlerts, CameraLines, camerasSummary, useCameras } from "./CameraSettings";
 
 function Cameras() {
   const c = useCameras();
@@ -216,5 +216,211 @@ describe("Device settings → Cameras", () => {
     // Folding the line away is how an add is abandoned.
     fireEvent.click(line(/^Add a camera/));
     expect(screen.queryByLabelText("Address")).toBeNull();
+  });
+});
+
+// A camera's alert basics, moved from its motion page (CameraMotion.test.tsx now asserts they are
+// gone there). Saved as that page saved them: the slider once it settles, the newest answer wins,
+// and a refusal falls back to what the box last confirmed.
+const SETTINGS: DetectionSettings = {
+  enabled: true,
+  sensitivity: 50,
+  quiet_hours: null,
+  quiet_mode: "jerv_decides",
+  repeat_s: 300,
+  daily_wake_cap: 20,
+  retention_days: 7,
+  keep_dropped_stills: true,
+  history_days: 30,
+  return_after_s: 120,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
+  cast_live: false,
+  cast_tvs: [],
+};
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  });
+}
+
+describe("Device settings → Cameras → a camera's alerts", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "motionSettings").mockResolvedValue({
+      camera_id: "porch",
+      settings: SETTINGS,
+      has_webhook: false,
+      detector_ready: true,
+    });
+    vi.spyOn(api, "saveMotionSettings").mockImplementation(async (_id, s) => ({
+      camera_id: "porch",
+      settings: s,
+      has_webhook: false,
+      detector_ready: true,
+    }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("sits on the camera's own line, beside its address", async () => {
+    fakeBox();
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "c1",
+      settings: SETTINGS,
+      has_webhook: false,
+      detector_ready: true,
+    });
+    render(<Cameras />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Porch/ }));
+    const alerts = await screen.findByRole("region", { name: "Alerts" });
+    expect(await within(alerts).findByRole("switch", { name: "Detection" })).toBeTruthy();
+    expect(api.motionSettings).toHaveBeenCalledWith("c1");
+  });
+
+  it("turns detection off at once", async () => {
+    render(<CameraAlerts cameraId="porch" />);
+    const on = await screen.findByRole("switch", { name: "Detection" });
+    expect(on.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(on);
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, enabled: false });
+    expect(on.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("turns quiet hours on with a default window and asks what they do", async () => {
+    render(<CameraAlerts cameraId="porch" />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Quiet hours" }));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ quiet_hours: { start: "23:00", end: "06:30" } }),
+    );
+    expect((screen.getByLabelText("Quiet from") as HTMLInputElement).value).toBe("23:00");
+    fireEvent.click(screen.getByText("Log only"));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ quiet_mode: "log_only" }),
+    );
+  });
+
+  it("saves the sensitivity once the slider settles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<CameraAlerts cameraId="porch" />);
+    const slider = await screen.findByRole("slider", { name: "Sensitivity" });
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.change(slider, { target: { value: "80" } });
+    expect(api.saveMotionSettings).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenCalledTimes(1);
+    expect(api.saveMotionSettings).toHaveBeenCalledWith(
+      "porch",
+      expect.objectContaining({ sensitivity: 80 }),
+    );
+  });
+
+  it("saves only the settled sensitivity on top of changes made while it settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<CameraAlerts cameraId="porch" />);
+    const slider = await screen.findByRole("slider", { name: "Sensitivity" });
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Quiet hours" }));
+    await flush();
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith("porch", {
+      ...SETTINGS,
+      sensitivity: 70,
+      quiet_hours: { start: "23:00", end: "06:30" },
+    });
+  });
+
+  it("saves a slider still settling when the line closes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { unmount } = render(<CameraAlerts cameraId="porch" />);
+    fireEvent.change(await screen.findByRole("slider", { name: "Sensitivity" }), {
+      target: { value: "30" },
+    });
+    unmount();
+    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, sensitivity: 30 });
+  });
+
+  it("shows the newest save's answer when an older one lands after it", async () => {
+    const answers: ((s: DetectionSettings) => void)[] = [];
+    vi.mocked(api.saveMotionSettings).mockImplementation(
+      (_id, s) =>
+        new Promise((done) => {
+          answers.push(() =>
+            done({ camera_id: "porch", settings: s, has_webhook: false, detector_ready: true }),
+          );
+        }),
+    );
+    render(<CameraAlerts cameraId="porch" />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Quiet hours" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    answers[1]?.(SETTINGS);
+    await flush();
+    answers[0]?.(SETTINGS);
+    await flush();
+    // The first save's answer (detection still on) must not undo the second's.
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+  });
+
+  it("falls back to what the box last confirmed when the newest save is refused", async () => {
+    const answers: { ok: (s: DetectionSettings) => void; no: (e: Error) => void }[] = [];
+    vi.mocked(api.saveMotionSettings).mockImplementation(
+      (_id, s) =>
+        new Promise((ok, no) => {
+          answers.push({
+            ok: () =>
+              ok({ camera_id: "porch", settings: s, has_webhook: false, detector_ready: true }),
+            no,
+          });
+        }),
+    );
+    render(<CameraAlerts cameraId="porch" />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Quiet hours" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    answers[0]?.ok(SETTINGS);
+    await flush();
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    answers[1]?.no(new Error("down"));
+    await flush();
+    expect(screen.getByText("Couldn't save: down")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("switch", { name: "Quiet hours" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+  });
+
+  it("says so when the settings can't be read", async () => {
+    vi.mocked(api.motionSettings).mockRejectedValue(new Error("motion detection is not running"));
+    render(<CameraAlerts cameraId="porch" />);
+    expect(
+      await screen.findByText(
+        "Couldn't read the detection settings: motion detection is not running",
+      ),
+    ).toBeTruthy();
   });
 });

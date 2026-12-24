@@ -97,13 +97,34 @@ interface GrowbotScreenProps {
   /** jpanel's Flash tab handed a Pico over: open straight on Add a robot. */
   openAdd?: boolean;
   onOpenAddConsumed?: () => void;
+  /** Device settings → GrowBots: who wears a robot and its legs' calibration. */
+  onOpenSettings?: () => void;
+}
+
+/** Where Legs was on the remote: calibration is a robot's setting, so it lives with the rest. */
+function LegsPointer({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button type="button" className="gb-li" onClick={onOpen}>
+      <span className="gb-tx">
+        <span className="gb-t1">Legs</span>
+        <span className="gb-t2">Calibration is in Device settings → GrowBots</span>
+      </span>
+      <span className="gb-chev" aria-hidden="true">
+        ›
+      </span>
+    </button>
+  );
 }
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps = {}) {
+export function GrowbotScreen({
+  openAdd,
+  onOpenAddConsumed,
+  onOpenSettings,
+}: GrowbotScreenProps = {}) {
   const [status, setStatus] = useState<GrowbotStatus | null>(null);
   const [overview, setOverview] = useState<GrowbotOverview | null>(null);
   const [thisPhone, setThisPhone] = useState<string | null>(storedThisPhone);
@@ -419,24 +440,6 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
     openTicket(what, `Opened ${name} in a new tab.`);
   }
 
-  /** Who wears robot `code`, picked from the body's side. */
-  async function ride(code: string, pid: string | null) {
-    const current = overview ? riderOf(overview, code) : null;
-    if ((current?.id ?? null) === pid) return;
-    const p = persona(pid);
-    if (p && !p.phone) {
-      launchHere(p.id, code);
-      return;
-    }
-    const at = ++asked.current;
-    try {
-      const said = take(await api.setGrowbotRider(code, pid), at);
-      if (!said) say(`Nothing moved — ${robotName(code, pl)} was already that way.`);
-    } catch (e) {
-      say(`${robotName(code, pl)} didn't change hands — ${message(e)}`);
-    }
-  }
-
   async function rekey(r: GrowbotRobot) {
     if (!arm(`rot:${r.code}`)) return;
     setRekeyError("");
@@ -704,7 +707,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
             onClick={() => setSheet({ kind: "robot", code: r.code })}
           >
             <span className="gb-tx">
-              <span className="gb-t1">Who wears {name}, and its key</span>
+              <span className="gb-t1">{name}'s key</span>
               <span className="gb-t2">Pairing code, New key, Revoke key</span>
             </span>
             <span className="gb-chev" aria-hidden="true">
@@ -713,47 +716,6 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
           </button>
         )}
       </section>
-    );
-  }
-
-  function riderPick(r: GrowbotRobot) {
-    if (r.revoked_at || !overview) return null;
-    const name = r.name || r.code;
-    const rider = riderOf(overview, r.code)?.id ?? null;
-    return (
-      <>
-        <fieldset className="gb-choices gb-rider-pick">
-          <legend>Who wears {name}</legend>
-          <label className={`gb-choice${rider === null ? " sel" : ""}`}>
-            <input
-              type="radio"
-              name={`gb-ride-${r.code}`}
-              checked={rider === null}
-              onChange={() => void ride(r.code, null)}
-            />
-            <span className="gb-tx">
-              Nobody
-              <em>{name} stands still.</em>
-            </span>
-          </label>
-          {personas.map((p) => (
-            <label key={p.id} className={`gb-choice${rider === p.id ? " sel" : ""}`}>
-              <input
-                type="radio"
-                name={`gb-ride-${r.code}`}
-                checked={rider === p.id}
-                onChange={() => void ride(r.code, p.id)}
-              />
-              <GrowbotAvatar p={p} pl={pl} small />
-              <span className="gb-tx">
-                {p.name}
-                <em>{p.phone ? onPhone(p.phone, pl) : "not open — opens on this phone"}</em>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <p className="gb-hint dim">The one it leaves carries on alone on its phone.</p>
-      </>
     );
   }
 
@@ -817,7 +779,13 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
             {bodyCard(r)}
             <GrowbotBodyControls
               robot={r}
-              move={(stop, legsRow) => <GrowbotMovePanel robot={r} onStop={stop} more={legsRow} />}
+              move={(stop) => (
+                <GrowbotMovePanel
+                  robot={r}
+                  onStop={stop}
+                  more={onOpenSettings && <LegsPointer onOpen={onOpenSettings} />}
+                />
+              )}
               onStop={() => stopCreature(r)}
             />
           </div>
@@ -1068,7 +1036,9 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
       {sheet?.kind === "robot" && robotSheetFor && (
         <Sheet title={robotSheetFor.name || robotSheetFor.code} onClose={() => setSheet(null)}>
           {robotKey(robotSheetFor)}
-          {riderPick(robotSheetFor)}
+          <p className="gb-hint dim">
+            Who wears {robotSheetFor.name || robotSheetFor.code} is in Device settings → GrowBots.
+          </p>
         </Sheet>
       )}
 
@@ -1090,7 +1060,7 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
             pickTab("body");
             void loadStatus();
             setSheet({ kind: "robot", code });
-            say(`Pick who wears ${robotName(code, pl)}.`);
+            say(`Pick who wears ${robotName(code, pl)} in Device settings → GrowBots.`);
           }}
           onClose={() => setSheet(null)}
         />

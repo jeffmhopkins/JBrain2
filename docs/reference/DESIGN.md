@@ -2099,7 +2099,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   stops it. A **long-press** arms **auto-play** (a violet loop-marked triangle — the
   third state): every new turn then speaks itself *as it streams in*, fed
   sentence-by-sentence so it starts talking without waiting for the whole answer;
-  long-press again to disarm. Auto-play is a device-local, persisted preference. The
+  long-press again to disarm. Auto-play is a device-local, persisted preference, also set from
+  Device settings → This phone → *Read answers out loud* (the same switch; each follows the
+  other). The
   **engine** is chosen in **Server settings → Voice & wall display** (`brain_read_aloud_engine`):
   **Kokoro** renders each sentence on the box in the chosen voice (`brain_answer_voice`,
   streamed back over the api's `/api/brain/tts` proxy and played back-to-back) and
@@ -2224,7 +2226,9 @@ arrange the grid themselves):
   a tap still opens one and, in edit mode, a **+** returns it to the slot it
   left. Taps don't navigate in edit mode. Order and hidden set are device-local
   (`jb.launcher.order`, `jb.launcher.hidden`) — a per-phone layout choice, not a
-  box setting; a tile added later appends to the end. Arranging owns the finger: while a
+  box setting; a tile added later appends to the end. Device settings → This phone →
+  *Launcher* shows the same layout (a hidden tile's **Show**, and the order back to the
+  default), and the grid follows a change made there. Arranging owns the finger: while a
   tile is held or edit mode is on, a downward drag carries the tile (Done and back leave
   edit mode; ✕ closes).
 - **Navigation is a tree; the chevron and the back gesture climb it** (owner,
@@ -2322,9 +2326,34 @@ There is no Service settings screen: a service's own settings stay on its launch
   On / Pause 30 min / Off, moved in W2 from the Home network screen, disabled with the reason
   while the house's DNS isn't answering; the closed row reads *Ad blocking on*), Access (debug
   tokens, External LLM).
-- **Device settings.** *This phone*: theme and text size, the location tag and time zone, storage,
-  notifications, signed in and the app build. *Your other devices*: Phones & watch, Cameras,
-  Radios (each radio's role, and the owner's callsign), PCs (JControl pairing).
+- **Device settings.** *This phone*: theme and text size; *Launcher* (*Hidden tiles* lists each
+  hidden tile with **Show**, *Tile order* Your own / Default with a two-tap **Back to the default
+  order**; hiding and dragging stay the launcher's long-press edit, which follows a change made
+  here); *Map style* Dark / Light for the Location map (moved in W2 from the Location map's
+  options); *Reading aloud* → *Read answers out loud* On / Off, the same switch on this phone as
+  a chat's auto-play control, which stays; the location tag and time zone, storage,
+  notifications, signed in and the app build. *Your other devices*, all moved in W2 unless
+  noted:
+  - **Phones & watch** and **Cameras** (W1). Each camera's line also opens to **Alerts**:
+    Detection on / off, *How touchy* (sensitivity, saved once the slider settles) and Quiet
+    hours with what they do, moved from its motion page; zones and the rest stay there, whose
+    top row now reads *Detection on / off* and opens this line.
+  - **Desk panels** (`screens/DeskPanels.tsx`), from jpanel → Panels. *Shared by every panel*:
+    Volume, Microphone (automatic gain and the fixed gain), Screen (brightness, and *Dimmed to*
+    with the resulting value), Debug overlay. *Each panel*: one line per unit, its value how long
+    since it reported, an amber *Not reporting since …* warning while it is silent; opened, the
+    display's reach into the real agents, its alarms and its own settings (the "Waiting for the
+    panel / On the panel" groups of `PanelSettings.tsx`), then Rename, Its pet and Revoke. A
+    notice the box turned away for a switch there opens this panel's line on Notices.
+  - **Radios** (each radio's role, and the owner's callsign; W1).
+  - **GrowBots** (`screens/DeviceGrowbots.tsx`), from the GrowBot screen: per robot, *Who wears
+    it* (a persona open on no phone is shown but disabled: opening one is the GrowBot screen's
+    Open) and *Legs*, the calibration with its Stop. Driving, personas, walks, flashing and keys
+    stay on GrowBot, whose remote lists a *Legs* row that opens this category.
+  - **PCs** (JControl pairing; W1).
+  - **Location trackers** (`screens/DeviceTrackers.tsx`), from the Location screen's Older
+    trackers sheet: Rename, Revoke and Delete, each a second tap where it removes something.
+    Replaying one, the map, history and sharing stay on Location.
 - Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows are `<button>`s with
   `aria-expanded`.
 
@@ -4597,8 +4626,7 @@ through. `LocationScreen` is now one screen, top to bottom:
 - **The map**, full width, sticky under the bar while the page scrolls. It takes all the
   height the controls and stays below it leave (owner 2026-12-23), never less than
   `max(240px, 38vh)`, so a quiet day is mostly map and a long day scrolls under it. Nothing
-  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*,
-  style Dark / Light, a
+  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*, a
   *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
   line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
   (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
@@ -4662,7 +4690,9 @@ The phone pairs in Device settings → Phones & watch, so the screen mints no pa
 
 The swipe-rail Phones tab and its re-pair codes (reference mocks
 `docs/mocks/phone-management/`) are gone with the JBrain app, which pairs in Device settings →
-Phones & watch. Older trackers are managed from the sharing sheet above.
+Phones & watch. Older trackers are replayed from the sharing sheet above; renaming, revoking and
+deleting one is Device settings → Location trackers (settings sweep W2). The map style is Device
+settings → This phone → Map style.
 
 ## jcode — code mode (retired 2026-12-23)
 
@@ -5143,15 +5173,17 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   - **The robot's card**: its name, its state in words beside the dot (on · seen 20 s ago /
     off · last seen 3 h ago / key revoked — can't connect), who wears it (*Sprout is wearing it,
     on Pixel 6a.* or *Nobody is wearing Fish — it stands still until a persona connects.*), then
-    one row, *Who wears Fish, and its key* (*Pairing code, New key, Revoke key*), that opens the
-    robot's sheet: the pairing code and the key's age, *New key* and *Revoke key* (rose at rest,
-    a second tap within 3 s, disarming on its own), then **Who wears Fish** as a radio list:
-    *Nobody* (*Fish stands still.*), then every persona with where it is. Picking a persona open
-    on a phone hands it the legs there; picking one that is not open opens it on this phone
-    wearing Fish (through the first-time note when it applies). *The one it leaves carries on
-    alone on its phone.* A revoke closes the sheet; a revoked body's card shows the facts and
-    *Reflash <name>* itself, and a rose banner says no persona can wear it until it is
-    reflashed. A robot just paired opens its sheet so its wearer can be picked.
+    one row, *Fish's key* (*Pairing code, New key, Revoke key*), that opens the robot's sheet:
+    the pairing code and the key's age, *New key* and *Revoke key* (rose at rest, a second tap
+    within 3 s, disarming on its own), and a line that *Who wears Fish* is in Device settings →
+    GrowBots. **Who wears Fish** moved there in the settings sweep (W2): a radio list of
+    *Nobody* (*Fish stands still.*) and every persona with where it is; picking one open on a
+    phone hands it the legs there, and the hand-over is said as it is here. A persona open on no
+    phone is shown but disabled there (*open it on the GrowBot screen, wearing Fish*): opening
+    one is this screen's launch sheet. A revoke closes the sheet; a revoked body's card shows
+    the facts and *Reflash <name>* itself, and a rose banner says no persona can wear it until
+    it is reflashed. A robot just paired opens its sheet and says to pick its wearer in Device
+    settings → GrowBots.
   - **Controls for <name>** (below), the remote.
   Then *Add a robot* (secondary), then **For GrowBot's developer**, a dashed disclosure closed
   by default (*Brain log · walks and spins*) holding *Share a brain log…* and the *Walks and
@@ -5394,8 +5426,9 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     *Camera setup*: *Measure 1 m* and *Flip frames*) and **Body test** (*A guided trial, with
     past runs and their logs*; the sheet: *Start a body test*, the live mirror of a run, then
     *Past runs* with their logs), both only with a skill set; each sheet repeats what the
-    creature answered. Then **Legs** (*Which leg, trim, direction and calibration*), whose sheet
-    (*Legs — <name>*) is upstream's tester leg check in its own three steps, each under a rule
+    creature answered. Then **Legs** (*Calibration is in Device settings → GrowBots*), which opens
+    that category: calibration moved there in the settings sweep (W2), as the robot's line's
+    *Legs*, upstream's tester leg check in its own three steps, each under a rule
     with a steel number disc: *1 · Which leg* (*Move left leg* / *Move right leg*, then the *Swap
     left and right* checkbox), *2 · Straighten* (a *Left trim* and *Right trim* row each: −,
     slider ±30°, +, the value; the legs stand at the new trim once the hand stops), *3 ·
@@ -5406,7 +5439,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     each phone's own), and a status line under it says what was done or why a move did not
     go. A robot that is off keeps its calibration editable but its moves and *Stop* disabled.
   One *Stop* stops the chip and the creature walking it together: the pad's middle, and the
-  Legs sheet's. The walk runs on the rider phone's motion sensors, so every move is disabled
+  one under Legs in Device settings. The walk runs on the rider phone's motion sensors, so every move is disabled
   until the robot is on (*Turn the robot on to move it.*) and a creature wearing it is open on
   screen (*Open a persona wearing it and keep the creature on screen. Its phone's motion
   sensors run the walk.*). The **Trained walks** sheet lists the walks on the box (each walk's name,
@@ -6580,10 +6613,11 @@ cameras so that probably works best"*), so every camera is on screen at once. St
   *Zones · Porch*, *Porch · 14:41*); back from Zones returns to Detection when opened from it.
   Watch zones are steel, ignore zones a gray hatch with a dashed edge, today's motion amber
   dots, a detection box amber with *Person 91%* on it, jerv violet.
-  - **Detection settings**: card rows in the Settings shape. *Detection* with a switch and
-    today's counts under it; *Where*: the watch view, *Go back after aiming* (1 min · 2 min · 10
-    min · Never as a `PickOne` bar), *Zones* (*2 watch · 1 ignore*, Edit); *How touchy*, a
-    Low–High slider; *Look for* and *Who hears about it* (jerv, Your phone), read from the watch
+  - **Detection settings**: card rows in the Settings shape. *Detection on* / *off* with a line
+    that on or off, how touchy and quiet hours are in Device settings → Cameras (the camera's
+    line → *Alerts*, moved there in the settings sweep W2; the row opens it), and today's counts
+    under it; *Where*: the watch view, *Go back after aiming* (1 min · 2 min · 10
+    min · Never as a `PickOne` bar), *Zones* (*2 watch · 1 ignore*, Edit); *Look for* and *Who hears about it* (jerv, Your phone), read from the watch
     zones and opening them; after *Look for*, *What sees it*: *Object model* with a switch and
     a line saying what it does or why it does nothing now (*Not answering: Ops → Update brings
     it* in amber); then *Packages at the door*: *Package alerts* with a switch and, once on,
@@ -6596,8 +6630,7 @@ cameras so that probably works best"*), so every camera is on screen at once. St
     on *Follow* chips (Person, Vehicle, Animal; the last can't be unpicked), *How it moves*
     (Smoothly · By saved views), *Follow for at most* (30 s · 1 min · 90 s · 3 min), *Back home*
     after out of sight for (5 s · 10 s · 30 s) and *Turn at most once every* (1 s · 2 s · 4 s),
-    each a `PickOne` bar, and a quiet line that the zones pause while it follows; *Quiet hours* (two times and a switch, then jerv decides · Log only
-    · As usual as a `PickOne` bar); *Limits* (same zone again, wake jerv at most, keep events,
+    each a `PickOne` bar, and a quiet line that the zones pause while it follows; *Limits* (same zone again, wake jerv at most, keep events,
     keep stills of dropped motion; each pick a `PickOne` bar, steel as `.cam-pick`); *The
     camera's own motion alarm* (a token shown once in mono with a copy button and the header to
     send; *New token* asks twice; Clear); then a rose *Turn off and clear today's events* that

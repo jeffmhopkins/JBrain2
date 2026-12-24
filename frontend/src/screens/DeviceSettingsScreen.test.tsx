@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getFontScale } from "../fontScale";
 import { isLocationCaptureEnabled } from "../location";
 import { getThemePref } from "../theme";
-import { DeviceSettingsScreen, WAITING_WARNING } from "./DeviceSettingsScreen";
+import { type DeviceCategory, DeviceSettingsScreen, WAITING_WARNING } from "./DeviceSettingsScreen";
+import { readTileScheme } from "./tileScheme";
 
 // What has to hold: every category opens in place, one at a time; the closed rows carry the
 // counts and the one warning (a phone waiting to be let in); this phone's picks persist on the
@@ -53,6 +54,9 @@ function fakeBox(opts: { waiting?: boolean; timezone?: string } = {}) {
       }
       if (path === "/api/sdr/radios") return json({ radios: [] });
       if (path === "/api/jcontrol") return json({ pcs: [] });
+      if (path === "/api/endpoint/status") return json({ panels: [] });
+      if (path === "/api/growbot/status") return json({ service: "up", connected: 0, robots: [] });
+      if (path === "/api/locations/devices") return json([]);
       return json({ detail: "unexpected" }, 500);
     }),
   );
@@ -71,7 +75,7 @@ function tap(title: string) {
 
 const logout = vi.fn();
 
-function setup(initial?: "phone" | "phones" | "cameras" | "radio" | "pcs") {
+function setup(initial?: DeviceCategory) {
   return render(
     <DeviceSettingsScreen deviceLabel="Test device" onLogout={logout} initialCategory={initial} />,
   );
@@ -89,7 +93,16 @@ describe("DeviceSettingsScreen categories", () => {
     setup();
     expect(screen.getByRole("heading", { name: "This phone" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^Your other devices/ })).toBeInTheDocument();
-    for (const title of ["This phone", "Phones & watch", "Cameras", "Radios", "PCs"]) {
+    for (const title of [
+      "This phone",
+      "Phones & watch",
+      "Cameras",
+      "Desk panels",
+      "Radios",
+      "GrowBots",
+      "PCs",
+      "Location trackers",
+    ]) {
       expect(row(title)).toHaveAttribute("aria-expanded", "false");
     }
   });
@@ -148,6 +161,14 @@ describe("DeviceSettingsScreen categories", () => {
     await waitFor(() => expect(row("Radios")).toHaveTextContent("0 radios"));
     await waitFor(() => expect(row("PCs")).toHaveTextContent("0 paired"));
   });
+
+  it("says none on the closed rows of panels, robots and trackers", async () => {
+    fakeBox();
+    setup();
+    await waitFor(() => expect(row("Desk panels")).toHaveTextContent("None"));
+    await waitFor(() => expect(row("GrowBots")).toHaveTextContent("None"));
+    await waitFor(() => expect(row("Location trackers")).toHaveTextContent("None"));
+  });
 });
 
 describe("DeviceSettingsScreen this phone", () => {
@@ -187,6 +208,60 @@ describe("DeviceSettingsScreen this phone", () => {
     first.unmount();
     setup("phone");
     expect(row("Tag notes with where you are")).toHaveTextContent("Off");
+  });
+
+  it("brings a hidden launcher tile back, and starts the tile order over on a second tap", () => {
+    fakeBox();
+    localStorage.setItem("jb.launcher.hidden", JSON.stringify(["coder", "rpg"]));
+    localStorage.setItem("jb.launcher.order", JSON.stringify(["ops", "search"]));
+    setup("phone");
+    expect(row("Hidden tiles")).toHaveTextContent("2 hidden");
+    tap("Hidden tiles");
+    fireEvent.click(screen.getByRole("button", { name: "Show Coder" }));
+    expect(JSON.parse(localStorage.getItem("jb.launcher.hidden") ?? "[]")).toEqual(["rpg"]);
+    expect(row("Hidden tiles")).toHaveTextContent("1 hidden");
+    expect(row("Tile order")).toHaveTextContent("Your own");
+    tap("Tile order");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the default order" }));
+    expect(localStorage.getItem("jb.launcher.order")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to reset" }));
+    expect(localStorage.getItem("jb.launcher.order")).toBeNull();
+    expect(row("Tile order")).toHaveTextContent("Default");
+    // Hidden stays hidden.
+    expect(JSON.parse(localStorage.getItem("jb.launcher.hidden") ?? "[]")).toEqual(["rpg"]);
+  });
+
+  it("picks the map style on this phone, for the Location map", () => {
+    fakeBox();
+    setup("phone");
+    expect(row("Map style")).toHaveTextContent("Dark");
+    tap("Map style");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Map style" })).getByRole("button", {
+        name: "Light",
+      }),
+    );
+    expect(readTileScheme()).toBe("light");
+    expect(row("Map style")).toHaveTextContent("Light");
+  });
+
+  it("reads answers out loud on this phone, the chat's own auto-play switch", () => {
+    fakeBox();
+    const heard: boolean[] = [];
+    const listen = (e: Event) => heard.push((e as CustomEvent<boolean>).detail);
+    window.addEventListener("jb-readaloud-autoplay", listen);
+    setup("phone");
+    expect(row("Read answers out loud")).toHaveTextContent("Off");
+    tap("Read answers out loud");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Read answers" })).getByRole("button", {
+        name: "On",
+      }),
+    );
+    expect(localStorage.getItem("readAloudAutoPlay")).toBe("1");
+    // A chat already open follows it.
+    expect(heard).toEqual([true]);
+    window.removeEventListener("jb-readaloud-autoplay", listen);
   });
 
   it("shows the stored owner time zone", async () => {

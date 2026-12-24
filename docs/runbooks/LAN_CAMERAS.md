@@ -38,9 +38,10 @@ you only look at in the PWA is not logged; a move you make there is.
 
 ## Motion alerts
 
-The box can tell you, or wake jerv, when something moves on a camera's watch view. Set it
-up in **Cameras**: a camera's **Detection** page holds its settings, and its zone editor draws
-the zones on the watch view.
+The box can tell you, or wake jerv, when something moves on a camera's watch view. Turn it on
+in **Device settings → Cameras**: a camera's line → **Alerts** holds *Detection* on or off, *How
+touchy* and *Quiet hours*. Everything else is in **Cameras**: a camera's **Detection** page holds
+the rest of its settings, and its zone editor draws the zones on the watch view.
 
 - **Off until switched on.** A camera's detection starts off. It needs a *watch view* (save
   one, or ask jerv to save "the gate as the watch view") and at least one *watch zone* drawn
@@ -53,8 +54,8 @@ the zones on the watch view.
 - **While a camera points elsewhere** (you or jerv aimed it), alerts pause, and it goes back
   to its watch view after the delay in its settings (2 minutes unless changed).
 - **Limits:** one alert per zone within the repeat time, at most so many jerv wakes a day
-  (then only logged until midnight), and quiet hours that either let jerv decide, only log,
-  or change nothing.
+  (then only logged until midnight), and quiet hours (Device settings → Cameras → the camera →
+  Alerts) that either let jerv decide, only log, or change nothing.
 - **When jerv is woken** it gets a turn in the **Camera alerts** chat with the still, and
   says whether to tell you; what it says goes to your phone, with any link taken out. On
   that turn jerv can only look again and read the picture: it can't move the camera, go

@@ -7296,6 +7296,15 @@ function mockRecordingState(): SdrRecordingState | null {
 // a joke" came back as "There is a joke. There is a joke."), so a fixture of tidy
 // sentences would validate a screen that does not exist. One row has no words at all,
 // which is what a panel pointed at a noisy room produces.
+let MOCK_ENDPOINT = {
+  volume: 60,
+  mic_gain_db: 24,
+  brightness: 200,
+  debug_overlay: false,
+  mic_agc: true,
+  dim_percent: 20,
+};
+
 // The mock's own sample alarms (PwaAlarms.dc.html's three), in the panel's encoding.
 const MOCK_ALARMS: { alarms: PanelAlarm[]; next: number; version: number; changedAt: number } = {
   alarms: [
@@ -9922,6 +9931,32 @@ export const mockFetch: typeof fetch = async (input, init) => {
           ]
         : [];
     return json({ ports, flasher: true, pico_boot: mockGb.usb === "boot" });
+  }
+  // --- the cameras' setup (Device settings → Cameras): the wall's two, as the box keeps them.
+  if (path === "/api/settings/cameras" && method === "GET") {
+    return json({
+      cameras: MOCK_CAMERAS.map((c, i) => ({
+        id: c.id,
+        name: c.name,
+        host: `192.168.1.${40 + i}`,
+        user: "root",
+        has_password: true,
+      })),
+    });
+  }
+  // --- the knobs every panel shares (Device settings → Desk panels). The box clamps, so does this.
+  if (path === "/api/endpoint/settings") {
+    if (method === "PUT" && init?.body) {
+      const b = JSON.parse(String(init.body)) as typeof MOCK_ENDPOINT;
+      MOCK_ENDPOINT = {
+        ...b,
+        volume: Math.max(0, Math.min(100, b.volume)),
+        mic_gain_db: Math.max(0, Math.min(42, b.mic_gain_db)),
+        brightness: Math.max(0, Math.min(255, b.brightness)),
+        dim_percent: Math.max(0, Math.min(100, b.dim_percent)),
+      };
+    }
+    return json(MOCK_ENDPOINT);
   }
   // --- the fleet. Two panels, and deliberately NOT both healthy: a fixture where everything
   // is fine validates a card that only ever renders the boring half, and the half that

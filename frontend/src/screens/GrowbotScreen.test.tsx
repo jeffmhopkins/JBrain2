@@ -226,11 +226,9 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** The robot's key and Who wears live in its sheet, behind the row on its card. */
+/** The robot's key lives in its sheet, behind the row on its card. */
 function openRobot(name = "Fish") {
-  fireEvent.click(
-    screen.getByRole("button", { name: new RegExp(`^Who wears ${name}, and its key`) }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}'s key`) }));
 }
 
 describe("GrowbotScreen tabs", () => {
@@ -259,7 +257,7 @@ describe("GrowbotScreen tabs", () => {
     expect(await screen.findByText("alone on Pixel 8")).toBeInTheDocument();
   });
 
-  it("shows the body with its state, who wears it, its key and who may wear it", async () => {
+  it("shows the body with its state, who wears it and its key", async () => {
     serve(UP);
     render(<GrowbotScreen />);
     fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
@@ -272,13 +270,11 @@ describe("GrowbotScreen tabs", () => {
     const sheet = screen.getByRole("dialog", { name: "Fish" });
     expect(within(sheet).getByText("gb-e3b6d8")).toBeInTheDocument();
     expect(within(sheet).getByText(/^made .*, only on Fish$/)).toBeInTheDocument();
-    const pick = within(sheet).getByRole("group", { name: "Who wears Fish" });
-    expect(within(pick).getByRole("radio", { name: /Sprout/ })).toBeChecked();
-    expect(within(pick).getByRole("radio", { name: /Nobody/ })).toHaveAccessibleName(
-      /Fish stands still\./,
-    );
-    expect(within(pick).getByText("not open — opens on this phone")).toBeInTheDocument();
-    expect(screen.getByText("The one it leaves carries on alone on its phone.")).toBeTruthy();
+    // Who wears it moved to Device settings → GrowBots (DeviceGrowbots.test.tsx).
+    expect(within(sheet).queryByRole("group", { name: "Who wears Fish" })).toBeNull();
+    expect(
+      within(sheet).getByText("Who wears Fish is in Device settings → GrowBots."),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add a robot" })).toBeInTheDocument();
   });
 
@@ -604,64 +600,17 @@ describe("GrowbotScreen launching", () => {
 });
 
 describe("GrowbotScreen who wears the body", () => {
-  it("hands the legs to a persona open on a phone, and says what moved", async () => {
-    localStorage.setItem(THIS_PHONE_KEY, ME);
-    const moved = overview();
-    moved.personas = moved.personas.map((p) =>
-      p.id === BOLT
-        ? { ...p, wearing: "gb-e3b6d8" }
-        : p.id === SPROUT
-          ? { ...p, wearing: null }
-          : p,
-    );
-    moved.body = [{ code: "gb-e3b6d8", persona: BOLT, since: iso(0) }];
-    const s = serve(UP, (path, init) =>
-      path === "/api/growbot/body/gb-e3b6d8" && init?.method === "PUT" ? json(moved) : null,
-    );
-    render(<GrowbotScreen />);
+  it("leaves the pick and Legs to Device settings, and points there", async () => {
+    serve(UP);
+    const onOpenSettings = vi.fn();
+    render(<GrowbotScreen onOpenSettings={onOpenSettings} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
-    openRobot();
-    fireEvent.click(screen.getByRole("radio", { name: /Captain Bolt/ }));
-    expect(
-      await screen.findByText(
-        "Captain Bolt is wearing Fish on this phone. Sprout let go of Fish and carries on alone on Pixel 6a.",
-      ),
-    ).toBeInTheDocument();
-    expect(s.calls.find((c) => c.method === "PUT")?.body).toEqual({ persona: BOLT });
-    // The banner stays until OK.
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
-    expect(screen.queryByText(/Captain Bolt is wearing Fish/)).toBeNull();
-  });
-
-  it("lets go of the body for Nobody", async () => {
-    const idle = overview();
-    idle.personas = idle.personas.map((p) => ({ ...p, wearing: null }));
-    idle.body = [{ code: "gb-e3b6d8", persona: null, since: iso(0) }];
-    const s = serve(UP, (path, init) =>
-      path === "/api/growbot/body/gb-e3b6d8" && init?.method === "PUT" ? json(idle) : null,
+    expect(screen.queryByRole("radio", { name: /Captain Bolt/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move left leg" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Legs Calibration is in Device settings/ }),
     );
-    render(<GrowbotScreen />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
-    openRobot();
-    fireEvent.click(screen.getByRole("radio", { name: /Nobody/ }));
-    expect(
-      await screen.findByText(
-        "Sprout let go of Fish and carries on alone on Pixel 6a. Fish stands still until a persona connects.",
-      ),
-    ).toBeInTheDocument();
-    expect(s.calls.find((c) => c.method === "PUT")?.body).toEqual({ persona: null });
-  });
-
-  it("opens a persona that isn't open on this phone, wearing the body", async () => {
-    localStorage.setItem(CERT_NOTED_KEY, "1");
-    fakeTab();
-    const s = serve(UP, ticketRoute);
-    render(<GrowbotScreen />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
-    openRobot();
-    fireEvent.click(screen.getByRole("radio", { name: /Quorra's buddy/ }));
-    await waitFor(() => expect(tickets(s)[0]?.body).toEqual({ persona: BUDDY, code: "gb-e3b6d8" }));
-    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
   it("shows a move made on another phone on the next look", async () => {
@@ -2126,51 +2075,6 @@ describe("GrowbotScreen after review", () => {
     expect(screen.getByText(/^Sprout is deleted/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
     expect(screen.queryByText(/was deleted, so its page closed/)).toBeNull();
-  });
-
-  it("drops a poll that set out before a rider change and landed after it", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem(THIS_PHONE_KEY, ME);
-    const moved = overview();
-    moved.personas = moved.personas.map((p) =>
-      p.id === BOLT
-        ? { ...p, wearing: "gb-e3b6d8" }
-        : p.id === SPROUT
-          ? { ...p, wearing: null }
-          : p,
-    );
-    moved.body = [{ code: "gb-e3b6d8", persona: BOLT, since: iso(0) }];
-    let reads = 0;
-    let release: (r: Response) => void = () => {};
-    serve(UP, (path, init) => {
-      if (path === "/api/growbot/body/gb-e3b6d8" && init?.method === "PUT") return json(moved);
-      if (path === "/api/growbot/personas" && (init?.method ?? "GET") === "GET") {
-        reads += 1;
-        if (reads === 2) {
-          return new Promise<Response>((done) => {
-            release = done;
-          });
-        }
-        return json(reads > 2 ? moved : overview());
-      }
-      return null;
-    });
-    render(<GrowbotScreen />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
-    openRobot();
-    await act(async () => {
-      vi.advanceTimersByTime(15_100);
-    });
-    await waitFor(() => expect(reads).toBe(2));
-    fireEvent.click(screen.getByRole("radio", { name: /Captain Bolt/ }));
-    expect(await screen.findByText(/^Captain Bolt is wearing Fish on this phone\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "OK" }));
-    await act(async () => {
-      release(json(overview()));
-      await Promise.resolve();
-    });
-    expect(screen.getByRole("radio", { name: /Captain Bolt/ })).toBeChecked();
-    expect(screen.queryByText(/^Sprout is wearing Fish/)).toBeNull();
   });
 
   it("says a persona deleted elsewhere was deleted, and leaves its page", async () => {

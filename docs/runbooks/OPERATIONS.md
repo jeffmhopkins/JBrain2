@@ -1,15 +1,17 @@
 # Location operations runbook
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 
 Operating phone location safely: revoking a phone, the encryption-at-rest compensating
 control, and what to back up. The in-database firewall (RLS) is covered in `ARCHITECTURE.md`.
 
 ## Revoking a phone
 
-Revoke a phone from the location screen's **Phones** tab. It tombstones the device principal
-(`principals.revoked_at`), so its next upload is refused; its past locations stay. **Delete** also
-erases its history.
+Revoke a phone or an older tracker from **Device settings → Location trackers** (its line →
+**Revoke**, then **Tap again**). It tombstones the device principal (`principals.revoked_at`), so
+its next upload is refused; its past locations stay. **Delete** (also a second tap) erases its
+history too. A phone added through the JBrain app is let in and revoked as a device in **Device
+settings → Phones & watch**.
 
 If the box runs the MQTT broker, `mqtt-auth` denies the next connect and the per-publish
 `mqtt-acl` re-check denies a revoked device even on its own namespace, so a connected phone is

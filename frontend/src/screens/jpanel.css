@@ -204,29 +204,6 @@
   cursor: default;
 }
 
-/* The same quiet weight as `.jp-clear` and for the same reason — a name is set once and then
-   never again — but without its `margin-left: auto`, so it sits beside the name it changes
-   while the destructive control stays out at the far edge. */
-.jp-rename {
-  margin-left: 8px;
-  border: 0;
-  background: none;
-  padding: 2px 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.jp-rename:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.jp-rename:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .jp-cleared {
   display: block; /* `<output>` is inline by default */
   margin: 0 0 8px;
@@ -458,28 +435,7 @@
 
 /* ===== The knobs every panel shares ===== */
 
-/* Above the list rather than inside a row, because these are ONE row on the box: a control that
-   looked per-panel while quietly changing both would be worse than no control. */
-.jp-audio {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface);
-}
-
-.jp-audio h2 {
-  margin: 0 0 12px;
-  font-size: var(--fs-title);
-  font-weight: 500;
-}
-
-/* While the settings are still in flight. A card-shaped hole rather than nothing: this used to
-   render `null`, so the whole knobs card popped into existence a beat after the panels below it
-   and pushed them down the screen under a thumb already moving. */
-.jp-audio-wait {
-  min-height: 180px;
-}
-
+/* The shared knobs' sliders, in Device settings → Desk panels. */
 .jp-slider {
   display: block;
   margin: 0 0 14px;

@@ -612,6 +612,7 @@ export function CamerasScreen({
             onZones={() => openPage({ kind: "zones", id: pageCam.id })}
             onNotice={setNotice}
             onSettings={(s) => setDetection((d) => ({ ...d, [pageCam.id]: s }))}
+            onOpenSettings={onOpenSettings}
           />
         ) : (
           <ZoneEditor

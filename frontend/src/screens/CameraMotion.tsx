@@ -49,7 +49,6 @@ import {
   MAX_ZONE_NAME,
   MAX_ZONE_POINTS,
   type Pt,
-  QUIET_MODES,
   REPEAT_CHOICES,
   RETENTION_CHOICES,
   RETURN_CHOICES,
@@ -302,7 +301,8 @@ function ZoneNames({ zones }: { zones: readonly CameraZone[] }) {
 
 // --- the detection settings page
 
-const DEFAULT_QUIET = { start: "23:00", end: "06:30" };
+const ALERTS_POINTER =
+  "On or off, how touchy and quiet hours are in Device settings → Cameras. Runs on the box; nothing leaves the house.";
 
 export function DetectionPage({
   camera,
@@ -310,6 +310,7 @@ export function DetectionPage({
   onZones,
   onNotice,
   onSettings,
+  onOpenSettings,
 }: {
   camera: CameraStatus;
   onBack: () => void;
@@ -317,6 +318,8 @@ export function DetectionPage({
   onNotice: (words: string) => void;
   /** The saved settings, so the wall's card agrees without reading them again. */
   onSettings: (s: DetectionSettings) => void;
+  /** Device settings → Cameras, where this camera's alert basics are. */
+  onOpenSettings?: (() => void) | undefined;
 }) {
   const [settings, setSettings] = useState<DetectionSettings | null>(null);
   const [hasHook, setHasHook] = useState(false);
@@ -338,9 +341,6 @@ export function DetectionPage({
   const shown = useRef<DetectionSettings | null>(null);
   const saveSeq = useRef(0);
   const confirmedSeq = useRef(0);
-  const slider = useRef<number | undefined>(undefined);
-  const pendingSlide = useRef<{ camera: string; sensitivity: number } | null>(null);
-  const flushSlideRef = useRef<() => void>(() => {});
   const id = camera.id;
 
   const show = useCallback((next: DetectionSettings | null) => {
@@ -378,9 +378,7 @@ export function DetectionPage({
       .catch(() => {});
     return () => {
       live = false;
-      // A slider still settling is saved, not lost, when the page closes or the camera
-      // changes; anything still in flight for this camera is no longer shown.
-      flushSlideRef.current();
+      // Anything still in flight for this camera is no longer shown.
       saveSeq.current += 1;
     };
   }, [id, show]);
@@ -448,25 +446,6 @@ export function DetectionPage({
       live = false;
     };
   }, [id, doorViewId]);
-
-  // The slider saves once it settles, not on every step of a drag, and then only its own
-  // value on top of whatever is shown by then: other changes may have landed meanwhile.
-  function flushSlide() {
-    window.clearTimeout(slider.current);
-    const pending = pendingSlide.current;
-    pendingSlide.current = null;
-    if (!pending || !shown.current) return;
-    void save({ ...shown.current, sensitivity: pending.sensitivity }, pending.camera);
-  }
-  flushSlideRef.current = flushSlide;
-
-  function slide(sensitivity: number) {
-    if (!shown.current) return;
-    show({ ...shown.current, sensitivity });
-    pendingSlide.current = { camera: id, sensitivity };
-    window.clearTimeout(slider.current);
-    slider.current = window.setTimeout(flushSlide, 600);
-  }
 
   async function mint() {
     setBusy(true);
@@ -540,13 +519,24 @@ export function DetectionPage({
       ) : (
         <>
           <section className="cam-card mo-list">
-            <div className="mo-row">
-              <span className="cam-grow">
-                <span className="mo-row-t">Detection</span>
-                <span className="mo-row-s">Runs on the box. Nothing leaves the house.</span>
-              </span>
-              <Switch on={s.enabled} label="Detection" onChange={(on) => patch({ enabled: on })} />
-            </div>
+            {/* Moved to Device settings → Cameras (owner 2026-12-24): what turns alerts on is a
+                camera's setting; this page keeps zones and the rest of how it watches. */}
+            {onOpenSettings ? (
+              <button type="button" className="mo-row" onClick={onOpenSettings}>
+                <span className="cam-grow">
+                  <span className="mo-row-t">Detection {s.enabled ? "on" : "off"}</span>
+                  <span className="mo-row-s">{ALERTS_POINTER}</span>
+                </span>
+                <ChevronRightIcon size={18} />
+              </button>
+            ) : (
+              <div className="mo-row">
+                <span className="cam-grow">
+                  <span className="mo-row-t">Detection {s.enabled ? "on" : "off"}</span>
+                  <span className="mo-row-s">{ALERTS_POINTER}</span>
+                </span>
+              </div>
+            )}
             {today && (
               <div className="mo-row mo-note-row">
                 <span className="mo-row-s">
@@ -587,27 +577,6 @@ export function DetectionPage({
               <span className="mo-val">Edit</span>
               <ChevronRightIcon size={18} />
             </button>
-          </section>
-
-          <h3 className="cam-sec">How touchy</h3>
-          <section className="cam-card mo-pad">
-            <div className="mo-slider">
-              <span className="cam-faint">Low</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={s.sensitivity}
-                aria-label="Sensitivity"
-                onChange={(e) => slide(Number(e.target.value))}
-              />
-              <span className="cam-faint">High</span>
-            </div>
-            <p className="mo-help">
-              Low ignores small or unsure things (leaves, headlights); high takes nearly anything.
-              {today ? ` ${today.motion} motion today at this setting.` : ""}
-            </p>
           </section>
 
           <h3 className="cam-sec">Look for</h3>
@@ -758,65 +727,6 @@ export function DetectionPage({
                   />
                 </div>
               </>
-            )}
-          </section>
-
-          <h3 className="cam-sec">Quiet hours</h3>
-          <section className="cam-card mo-list">
-            <div className="mo-row">
-              <span className="cam-grow mo-hours">
-                {s.quiet_hours ? (
-                  <>
-                    <input
-                      type="time"
-                      className="cam-input mo-time"
-                      aria-label="Quiet from"
-                      value={s.quiet_hours.start}
-                      onChange={(e) =>
-                        e.target.value &&
-                        patch({
-                          quiet_hours: {
-                            ...(s.quiet_hours ?? DEFAULT_QUIET),
-                            start: e.target.value,
-                          },
-                        })
-                      }
-                    />
-                    <span className="cam-faint">to</span>
-                    <input
-                      type="time"
-                      className="cam-input mo-time"
-                      aria-label="Quiet until"
-                      value={s.quiet_hours.end}
-                      onChange={(e) =>
-                        e.target.value &&
-                        patch({
-                          quiet_hours: { ...(s.quiet_hours ?? DEFAULT_QUIET), end: e.target.value },
-                        })
-                      }
-                    />
-                  </>
-                ) : (
-                  <span className="mo-row-t">None</span>
-                )}
-              </span>
-              <Switch
-                on={s.quiet_hours !== null}
-                label="Quiet hours"
-                onChange={(on) => patch({ quiet_hours: on ? DEFAULT_QUIET : null })}
-              />
-            </div>
-            {s.quiet_hours && (
-              <div className="mo-row mo-col">
-                <span className="mo-row-t">During them</span>
-                <Choices
-                  label="During quiet hours"
-                  value={s.quiet_mode}
-                  options={QUIET_MODES.map((q) => q.mode)}
-                  word={(m) => QUIET_MODES.find((q) => q.mode === m)?.label ?? m}
-                  onPick={(m) => patch({ quiet_mode: m })}
-                />
-              </div>
             )}
           </section>
 

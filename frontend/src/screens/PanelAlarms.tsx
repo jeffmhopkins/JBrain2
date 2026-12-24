@@ -1,4 +1,4 @@
-// The desk panel's alarms, on its card in jpanel → Panels (docs/mocks/jpanel-c6/PwaAlarms.dc.html).
+// The desk panel's alarms, on its line in Device settings → Desk panels (docs/mocks/jpanel-c6/PwaAlarms.dc.html).
 //
 // THE PWA IS WHERE ALARMS ARE MADE (owner decision, mocks README): time, repeat days, label and
 // sound are set here; the panel only switches them on and off. The panel keeps its own copy and
