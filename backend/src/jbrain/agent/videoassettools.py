@@ -21,6 +21,7 @@ lands, and the next call hands it over.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import statistics
 import uuid
@@ -351,8 +352,13 @@ def build_video_asset_handlers(
             stopped = await jobs.stop(chat)
             if stopped is None:
                 return "No narration is being spoken in this chat, so there was nothing to stop."
-            if stopped.state == "done":
-                return f"The narration had already been spoken and saved. {stopped.result}"
+            if isinstance(stopped.result, ToolOutput):
+                made = stopped.result
+                return ToolOutput(
+                    f"The narration had already been spoken and saved. {made}",
+                    result_brief=made.result_brief,
+                    view=made.view,
+                )
             return (
                 "Stopped the narration; nothing from that call was saved. Call video_assets"
                 " again with what to gather."
@@ -410,7 +416,8 @@ def build_video_asset_handlers(
                 _speakable(lines, tts_url, tts_fetch)
                 if (running := jobs.speaking(chat)) is not None:
                     # Another turn in this chat started one while this call was gathering.
-                    return f"Nothing was gathered: {where(running, jobs.seconds(running))}"
+                    status = where(running, jobs.seconds(running))
+                    return _with_failed(failed, f"Nothing was gathered: {status}")
                 return _with_failed(
                     failed, _in_background(chat, manifest, lines, voice, predicted, ctx)
                 )
@@ -459,10 +466,10 @@ def build_video_asset_handlers(
             # Once the lines are spoken the save finishes even if a stop lands now, so a row
             # that was written is never reported as dropped.
             saving = asyncio.ensure_future(_save(chat, manifest, said, True, ctx))
-            try:
-                return await asyncio.shield(saving)
-            except asyncio.CancelledError:
-                return await saving
+            while True:
+                # Each cancel (a second stop, shutdown) lands on the shield, never the save.
+                with contextlib.suppress(asyncio.CancelledError):
+                    return await asyncio.shield(saving)
 
         jobs.start(chat, run, lines=len(lines), predicted_s=predicted)
         n, minutes = len(lines), max(1, round(predicted / 60))

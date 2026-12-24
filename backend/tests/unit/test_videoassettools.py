@@ -1093,11 +1093,15 @@ async def test_a_stop_that_lands_during_the_save_keeps_what_was_saved(env: _Env)
     env.assets.save = slow_save  # type: ignore[method-assign]
     await env.call(narration=_LONG)
     await asyncio.wait_for(saving.wait(), timeout=5)
+    # Two stops close together: the second cancel must not cut the save either.
     stopping = asyncio.ensure_future(env.call(stop_narration=True))
+    again = asyncio.ensure_future(env.call(stop_narration=True))
     await asyncio.sleep(0)
     release.set()
     out = await stopping
     assert out.startswith("The narration had already been spoken and saved. Video assets saved")
+    assert out.view is not None and len(out.view.data["lines"]) == 12
+    assert "already been spoken and saved" in await again
     assert len(env.manifest()["narration"]) == 12
 
 
