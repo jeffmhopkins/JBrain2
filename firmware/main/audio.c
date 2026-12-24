@@ -128,6 +128,8 @@ static esp_codec_dev_handle_t s_codec;
    One standard-mode config serves both chips: the ES7210 with two mics selected is plain I2S,
    MIC1 on the left slot, which is the slot a mono read takes. */
 static esp_codec_dev_handle_t s_mic;
+/* Whole dB: the part's top step is 37.5, and the levels report is in integers. */
+#define ES7210_GAIN_MAX_DB 37
 /* Kept so the ALC can be read back from the audio task — see `alc_apply()`. */
 static const audio_codec_ctrl_if_t *s_ctrl;
 
@@ -250,15 +252,15 @@ bool audio_start(void)
     const audio_codec_ctrl_if_t *mic_ctrl = audio_codec_new_i2c_ctrl(&mic_i2c);
     es7210_codec_cfg_t mic_cfg = {
         .ctrl_if = mic_ctrl, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2};
+    /* A missing ES7210 costs the microphone, not the speaker: `s_mic` stays NULL and the task
+       reads silence, which is how R1 shipped, so messages still play. */
     const audio_codec_if_t *mic_dev = mic_ctrl != NULL ? es7210_codec_new(&mic_cfg) : NULL;
-    if (mic_dev == NULL) {
-        ESP_LOGE(TAG, "es7210 not found");
-        return false;
+    if (mic_dev != NULL) {
+        esp_codec_dev_cfg_t mic_dev_cfg = {
+            .dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = mic_dev, .data_if = data_if};
+        s_mic = esp_codec_dev_new(&mic_dev_cfg);
     }
-    esp_codec_dev_cfg_t mic_dev_cfg = {
-        .dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = mic_dev, .data_if = data_if};
-    s_mic = esp_codec_dev_new(&mic_dev_cfg);
-    if (s_mic == NULL) return false;
+    if (s_mic == NULL) ESP_LOGE(TAG, "es7210 not found: capture is silent");
 #else
     s_mic = s_codec;
 #endif
@@ -274,10 +276,10 @@ bool audio_start(void)
         s_codec = NULL;
         return false;
     }
-    if (s_mic != s_codec && esp_codec_dev_open(s_mic, &fs) != 0) {
-        ESP_LOGE(TAG, "mic codec open");
-        s_codec = NULL;
-        return false;
+    if (s_mic != NULL && s_mic != s_codec && esp_codec_dev_open(s_mic, &fs) != 0) {
+        ESP_LOGE(TAG, "es7210 open: capture is silent");
+        esp_codec_dev_delete(s_mic);
+        s_mic = NULL;
     }
     /* CHECKED, BECAUSE THE LOG LINE BELOW USED TO BE A CLAIM RATHER THAN A READING.
        It printed MIC_GAIN_DB — the number ASKED FOR — while the return value went on the
@@ -286,12 +288,13 @@ bool audio_start(void)
        unchecked setter lets you believe never happened. Same defect as "listening" meaning
        "a task started": a claim nothing could falsify. */
     const int vol_err = esp_codec_dev_set_out_vol(s_codec, VOLUME);
-    const int gain_err = esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_DB);
+    const int gain_err = s_mic != NULL ? esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_DB) : -1;
     if (vol_err != 0) ESP_LOGE(TAG, "set_out_vol(%d) refused: %d", VOLUME, vol_err);
     if (gain_err != 0) {
         ESP_LOGE(TAG, "set_in_gain(%.0f) refused: %d — falling back to %.0f dB", MIC_GAIN_DB,
                  gain_err, (double)MIC_GAIN_FALLBACK_DB);
-        const int retry = esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_FALLBACK_DB);
+        const int retry =
+            s_mic != NULL ? esp_codec_dev_set_in_gain(s_mic, MIC_GAIN_FALLBACK_DB) : -1;
         if (retry != 0) ESP_LOGE(TAG, "fallback gain refused too: %d — mic level is unknown",
                                  retry);
     }
@@ -514,6 +517,15 @@ static void audio_task(void *arg)
         /* THE READ IS THE CLOCK. It blocks for exactly one chunk and drains the DMA at the
            rate it fills, so this task needs no delay of its own and cannot fall behind the
            room. On failure it would spin, so that path delays instead. */
+        if (s_mic == NULL) {
+            /* No microphone (see `audio_start`): the same clock, and a silent chunk, so a
+               recording keeps its length and the meter reads zero rather than stale. */
+            vTaskDelay(pdMS_TO_TICKS(AUDIO_CHUNK_MS));
+            s_level = 0;
+            memset(s_chunk, 0, sizeof(s_chunk));
+            capture_keep(s_chunk, true);
+            continue;
+        }
         if (esp_codec_dev_read(s_mic, s_chunk, sizeof(s_chunk)) != 0) {
             vTaskDelay(pdMS_TO_TICKS(AUDIO_CHUNK_MS));
             continue;
@@ -590,14 +602,20 @@ static void apply_levels(void)
     s_levels_pending = false;
     if (s_codec == NULL) return;
     const int vol = s_want_volume;
-    const int gain = s_want_gain;
+    int gain = s_want_gain;
+#if JP_ROUND
+    /* The ES7210 tops out at 37.5 dB and quietly takes anything above it as that, so the value
+       reported is the one it applies, not the one asked for. */
+    if (gain > ES7210_GAIN_MAX_DB) gain = ES7210_GAIN_MAX_DB;
+#endif
     /* BOTH RETURNS READ, because the line below used to be a CLAIM rather than a reading —
        the exact defect this file's header documents catching at boot, reintroduced on the
        runtime path. And it matters MORE here: this is the path the owner drives from the box.
        They turn the volume down remotely, the part refuses the value, nothing changes, and
        every channel they can see agrees it worked. A `!` marks a refusal. */
     const int vr = (vol >= 0) ? esp_codec_dev_set_out_vol(s_codec, vol) : 0;
-    const int gr = (gain >= 0) ? esp_codec_dev_set_in_gain(s_mic, (float)gain) : 0;
+    const int gr =
+        (gain >= 0) ? (s_mic != NULL ? esp_codec_dev_set_in_gain(s_mic, (float)gain) : -1) : 0;
     snprintf(s_levels, sizeof(s_levels), "%d%s/%d%s", vol, vr == 0 ? "" : "!", gain,
              gr == 0 ? "" : "!");
     ESP_LOGI(TAG, "levels: out %d/100%s, in %d dB%s", vol, vr == 0 ? "" : " REFUSED", gain,

@@ -23,7 +23,7 @@ PA enable (46). What differs:
 | Panel reset | expander pins 0-2 | GPIO 39 |
 | Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40, both axes mirrored |
 | I2S MCLK | GPIO 16 | GPIO 42 |
-| Microphones | one, analogue into the ES8311 | two, on an ES7210 (TDM on DIN 10) |
+| Microphones | one, analogue into the ES8311 | two, on an ES7210 on DIN 10 (plain I2S with two mics selected) |
 | Expander | panel reset and enable lines | PWR sense on pin 4, others unknown |
 
 So the round board is the same firmware with a board switch (`firmware/main/board.h`,
@@ -57,7 +57,8 @@ who-menu and the pet all fit unmoved.
   as Waveshare's `esp32_s3_touch_amoled_1_75` BSP 3.0.2 does (`bsp_audio_codec_microphone_init`):
   one standard-mode config for both chips, MIC1 and MIC2 selected (plain I2S, not TDM), and
   MIC1, the left slot, read as the existing 16 kHz mono capture. The mic gain controls set the
-  ES7210 (3 dB steps to 37.5). The ES8311 ALC does not apply on this board and telemetry says
+  ES7210, which steps by 3 dB to 30 and then 34.5, 36 and 37.5; the panel clamps a higher
+  ask to 37 and reports that. A missing ES7210 leaves the capture silent and the speaker working. The ES8311 ALC does not apply on this board and telemetry says
   `none-es7210`. No echo cancellation yet: MIC2 or a playback reference would be the next step.
 - **R3 — proved on the board** ◻️. The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping

@@ -533,7 +533,8 @@ panel is a `device_key` precisely so a stolen one cannot reach them. The panel p
 
 Ceilings are clamped at the API and say so in the log: volume 85 (above the confirmed-good 70,
 below the vendor's 90, so a slipped digit cannot reach a child's ear), mic gain 42 (the
-ES8311's PGA truncates above it), brightness floor 10 (zero looks exactly like the blanking
+ES8311's PGA truncates above it; the round board's ES7210 stops at 37.5, and the panel reports
+the 37 it applies), brightness floor 10 (zero looks exactly like the blanking
 fault).
 
 ## The screen sleeps, and says so rather than looking broken
