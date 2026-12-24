@@ -1940,7 +1940,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "spawn_subagent.tool": (
             "spawn_subagent",
             19,
-            "HASH",
+            "d202acfceee075e476db46a0a10726dcbeaa52db97b63f33d2ef76b185b68174",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

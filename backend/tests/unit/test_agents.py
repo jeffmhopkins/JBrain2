@@ -877,7 +877,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         "jerv": (
             "agent-jerv-v127",
-            "HASH",
+            "7bf70c11e7fae250d3414974c0fed01c7eb5a94a54891b2f3b80e1cb58839f7b",
         ),
         "archivist": (
             "agent-archivist-v16",
