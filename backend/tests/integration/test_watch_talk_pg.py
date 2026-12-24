@@ -6,7 +6,6 @@ the talk began, so a turn whose stream was cut off is still part of it."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -103,27 +102,33 @@ async def test_a_new_day_starts_a_new_watch_chat(
     assert await watch_talk.watch_chat(request, owner) == today
 
 
-async def test_each_talk_is_marked_once_where_it_began(
+async def test_a_talk_s_first_turn_keeps_where_it_began(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
+    """The user turn's marker is written with the turn: the app's role may append turns, never
+    change them."""
+    from jbrain.agent.transcript_store import AgentTranscript
+
     owner = SessionContext(principal_id=await _owner_principal(maker), principal_kind="owner")
-    request = _request(maker)
-    sid = await watch_talk.watch_chat(request, owner)
-    await _say(maker, owner, sid, "an earlier talk", "its answer")
-    floor = await watch_talk._newest_seq(request, owner, sid)  # noqa: SLF001
-    await _say(maker, owner, sid, "what time is it", "It's 10 AM.", "and tomorrow", "Friday.")
-    began = datetime(2026, 12, 24, 15, 0, tzinfo=UTC)
-    for _ in range(2):  # after every turn of the talk; the first mark stands
-        await watch_talk.mark_talk(request, owner, sid, floor, began)
+    sid = await watch_talk.watch_chat(_request(maker), owner)
+    marker = {"talk_began": "2026-12-24T15:00:00+00:00"}
+    await AgentTranscript(maker).record_exchange(
+        owner,
+        session_id=sid,
+        run_id=None,
+        user_text="what time is it",
+        assistant_text="It's 10 AM.",
+        tools=[],
+        user_marker=marker,
+    )
     async with scoped_session(maker, owner) as s:
         rows = (
             await s.execute(
                 text(
-                    "SELECT content, continuation FROM app.agent_turns"
+                    "SELECT role, continuation FROM app.agent_turns"
                     " WHERE session_id = CAST(:sid AS uuid) ORDER BY seq"
                 ),
                 {"sid": sid},
             )
         ).all()
-    marked = [(r.content, r.continuation) for r in rows if r.continuation]
-    assert marked == [("what time is it", {"talk_began": "2026-12-24T15:00:00+00:00"})]
+    assert [(r.role, r.continuation) for r in rows] == [("user", marker), ("assistant", None)]

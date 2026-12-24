@@ -26,7 +26,7 @@ from typing import Annotated, Any, Generic, Literal, TypeVar, cast
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from jbrain import model_calls
 from jbrain.agent import (
@@ -398,6 +398,10 @@ class ChatRequest(BaseModel):
     # he said — the transcript and the PWA bubble show only his words — and the brevity the
     # panel needs rides SPOKEN_TURN_BLOCK in the volatile suffix, beside the clock.
     spoken: bool = False
+    # Kept on the owner's turn as its `continuation`, the divider the app draws above it: the
+    # watch's `{"talk_began": iso}` on a talk's first turn (`api/watch_talk.py`). Private, so
+    # only the box's own callers set it; no request body can.
+    _user_marker: dict[str, Any] | None = PrivateAttr(default=None)
 
     @property
     def owner_authored(self) -> bool:
@@ -759,6 +763,7 @@ async def _record_transcript(
     omit_user_turn: bool = False,
     wire: dict[str, Any] | None = None,
     shelved_ids: Sequence[str] = (),
+    user_marker: dict[str, Any] | None = None,
 ) -> None:
     """Persist the completed exchange so the session replays on reopen, then bind the
     turn's attachments to its USER turn row. The transcript is owner metadata (owner
@@ -796,6 +801,8 @@ async def _record_transcript(
             wire=wire,
             # A file the owner attached may hold anyone's words (agent/outside_text.py).
             outside=bool(attachment_ids or shelved_ids),
+            # Only where there is one, so every other turn records exactly as before.
+            **({"user_marker": user_marker} if user_marker else {}),
         )
         # The shelved files ride outside the per-turn cap: they cost the turn one line each.
         bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
@@ -2405,6 +2412,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     acc.reasoning_text,
                     omit_user_turn=answer_only,
                     shelved_ids=[a.id for a in shelved],
+                    user_marker=body._user_marker,  # noqa: SLF001 — set only by the box's callers
                     wire=await _wire_record(
                         request,
                         acc,
@@ -2525,6 +2533,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             acc.reasoning_text,
                             omit_user_turn=answer_only,
                             shelved_ids=[a.id for a in shelved],
+                            user_marker=body._user_marker,  # noqa: SLF001
                             wire=await _wire_record(
                                 request,
                                 acc,

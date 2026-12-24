@@ -150,6 +150,7 @@ class AgentTranscript:
         reasoning: str = "",
         wire: dict[str, Any] | None = None,
         outside: bool = False,
+        user_marker: dict[str, Any] | None = None,
     ) -> str:
         """Append the user turn then the assistant turn for one completed exchange.
         Returns the new USER turn's id so the caller can bind the turn's pre-uploaded
@@ -158,8 +159,14 @@ class AgentTranscript:
         sid = uuid.UUID(session_id)
         rid = uuid.UUID(run_id) if run_id is not None else None
         async with scoped_session(self._maker, ctx) as session:
+            # `user_marker`: the divider above the owner's turn (a watch talk's start).
             user_turn = AgentTurn(
-                session_id=sid, run_id=rid, role="user", content=user_text, tools=[]
+                session_id=sid,
+                run_id=rid,
+                role="user",
+                content=user_text,
+                tools=[],
+                continuation=user_marker,
             )
             session.add(user_turn)
             session.add(
