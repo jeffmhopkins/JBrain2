@@ -3152,6 +3152,25 @@ async def test_web_fetch_that_runs_past_its_deadline_gives_up_plainly(
     assert getattr(out, "failed", False) is True
 
 
+async def test_a_spoken_turn_s_fetch_gives_up_far_sooner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The watch waited 64 s on one bot-walled page climbing to the solver; a spoken turn's own
+    # ceiling hands the model back its search results instead.
+    from jbrain.agent import webtools
+
+    monkeypatch.setattr(webtools, "WEB_FETCH_DEADLINE_S", 5.0)
+    monkeypatch.setattr(webtools, "SPOKEN_FETCH_DEADLINE_S", 0.05)
+
+    async def hangs(url: str):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(5)
+
+    handlers = build_web_handlers(SearxngClient(""), WebFetcher(), youtube=hangs)
+    ctx = ToolContext(session=SessionContext(principal_kind="owner"), scopes=(), spoken_turn=True)
+    out = await handlers["web_fetch"]({"url": "https://youtu.be/abc"}, ctx)
+    assert "web_fetch gave up after 0.05 s" in str(out)
+
+
 async def test_a_fetch_that_timed_out_is_refused_again_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

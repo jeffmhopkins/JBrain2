@@ -104,6 +104,7 @@ from jbrain.llm import (
 )
 from jbrain.llm.errors import LlmStreamTruncatedError, LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
+from jbrain.llm.router import VOICE_TURN_TASK
 from jbrain.llm.slot_roles import (
     SlotPin,
     SlotRole,
@@ -528,6 +529,9 @@ class ToolContext:
     scopes: tuple[str, ...]
     timezone: str | None = None
     agent_session_id: str | None = None
+    # A spoken turn (the watch's jerv light): the owner is waiting on a voice, so a slow tool is
+    # held to a far shorter wait than a typed turn's (webtools.SPOKEN_FETCH_DEADLINE_S).
+    spoken_turn: bool = False
     # The per-conversation model pick (a "provider:model" spec, e.g. local:qwen3.8-27b-q4)
     # the omnibox chose for THIS conversation — the same value AgentLoop routes turns onto as
     # `spec_override` — or None for the resolved default. Threaded onto the ctx so a tool that
@@ -1593,6 +1597,7 @@ class AgentLoop:
         # spawns is clamped to it (docs/archive/SUBAGENT_SPAWNING_PLAN.md, the parent⊆child clamp).
         tool_ctx = ToolContext(
             session=session,
+            spoken_turn=self._task == VOICE_TURN_TASK,
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,
@@ -2016,6 +2021,7 @@ class AgentLoop:
             tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
+            spoken_turn=self._task == VOICE_TURN_TASK,
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,
@@ -2911,6 +2917,7 @@ class AgentLoop:
             tree.guard_here = here
         tool_ctx = ToolContext(
             session=session,
+            spoken_turn=self._task == VOICE_TURN_TASK,
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,

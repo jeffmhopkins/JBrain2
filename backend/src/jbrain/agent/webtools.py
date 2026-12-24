@@ -82,6 +82,10 @@ YoutubeFetch = Callable[[str], Awaitable[tuple[str, str] | None]]
 
 #: The most one web_fetch may take, every fallback tier included (see `web_fetch_tool`).
 WEB_FETCH_DEADLINE_S = 90.0
+# A spoken turn's ceiling: the owner is standing there waiting on a voice. A bot-walled page that
+# climbed to the challenge solver held a watch answer 64 s on one read (2026-12-24); past this
+# the model answers from the search results it already has.
+SPOKEN_FETCH_DEADLINE_S = 15.0
 
 
 def _fetch_key(url: str) -> str:
@@ -931,7 +935,8 @@ def build_web_handlers(
         # One ceiling over the whole read, whichever tiers it climbs: a bot-walled page can walk
         # direct → reader → solver → Tavily for minutes, and a turn that waits that long on one
         # page reads to the owner as stuck. A plain answer the model can act on beats the wait.
-        deadline = asyncio.timeout(WEB_FETCH_DEADLINE_S)
+        seconds = SPOKEN_FETCH_DEADLINE_S if ctx.spoken_turn else WEB_FETCH_DEADLINE_S
+        deadline = asyncio.timeout(seconds)
         try:
             async with deadline:
                 return await _web_fetch(arguments, ctx)
@@ -939,11 +944,11 @@ def build_web_handlers(
             if not deadline.expired():
                 raise  # some other timeout inside the read, not this ceiling
         url = str(arguments.get("url", "")).strip()
-        log.info("web_fetch.deadline", url=url, seconds=WEB_FETCH_DEADLINE_S)
+        log.info("web_fetch.deadline", url=url, seconds=seconds)
         # Remembered like any failed fetch, so a re-fetch this turn is refused at once.
         ctx.failed_fetches[_fetch_key(url)] = 0
         return ToolOutput(
-            f"web_fetch gave up after {WEB_FETCH_DEADLINE_S:g} s: {url} didn't load in time"
+            f"web_fetch gave up after {seconds:g} s: {url} didn't load in time"
             " (a slow site, or one that blocks automated readers). Don't fetch it again"
             " this turn; use web_search for another source, or say the page wouldn't load.",
             result_brief="timed out",

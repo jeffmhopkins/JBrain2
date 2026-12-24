@@ -199,6 +199,26 @@ async def test_answers_immediately_without_tools() -> None:
     assert result.steps == 1
 
 
+@pytest.mark.parametrize(("task", "spoken"), [("agent.voice_turn", True), ("agent.turn", False)])
+async def test_a_voice_turn_s_tools_know_it_is_spoken(task: str, spoken: bool) -> None:
+    # A spoken turn holds a slow fetch to a short wait (webtools.SPOKEN_FETCH_DEADLINE_S).
+    seen: list[bool] = []
+
+    async def looks(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.spoken_turn)
+        return "ok"
+
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (ToolCall("c1", "looks", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+        ]
+    )
+    router = LlmRouter({"local": fake}, {task: ("local", "test-model")})
+    await run(AgentLoop(router, registry_with(make_tool("looks", looks)), task=task))
+    assert seen == [spoken]
+
+
 async def test_hidden_tools_provider_removes_a_tool_from_the_offer() -> None:
     # A runtime outage (ComfyUI down) hides a tool for the turn: it never reaches the model.
     router, fake = router_with([LlmTurn("ok", (), "end_turn", LlmUsage(1, 1))])
