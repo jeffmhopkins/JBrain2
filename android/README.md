@@ -40,13 +40,16 @@ list) and the Keystore key (`DeviceKey`).
   assistant app), so holding the power button or the corner swipe opens a sheet over whatever app is showing
   (`assist/`). `AssistService` only makes the app eligible; Android also insists on a recognition service, so
   `AssistRecognizer` is a stub that refuses (the page's own dictation goes through the box). Each hold starts an
-  `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when "Use screenshot" is on, keeps it in
+  `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when its screen-sharing switch is on ("Use screen and app data" on a Pixel), keeps it in
   memory only (`AssistShot`: a JPEG at most 1600 px on its long side, gone after 5 minutes or when the sheet closes),
   and starts `AssistActivity`. That is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
-  answers from memory (404 when there is none), and calls `window.__jbrainAssist.open(chatId)` to carry on in the app
-  (only a chat id, checked against the notification tap grammar) or `.close()`. On the lock screen the sheet first asks
+  answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes
+  that fetch on from its own side, so a `ServiceWorkerClientCompat` answers it too, only while a sheet is open. The
+  page calls `window.__jbrainAssist.open(chatId)` to carry on in the app (only a chat id, checked against the
+  notification tap grammar), `.close()`, or `.settings()` for Android's assistant settings. Each hold leaves
+  `assist.show` / `assist.shot` lines in the Trail. On the lock screen the sheet first asks
   Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
   when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
   replaces it. No wake word: Android keeps always-on listening for its

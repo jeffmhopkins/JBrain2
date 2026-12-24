@@ -14,3 +14,8 @@ def test_session_out_carries_who_started_the_chat() -> None:
 
 def test_session_out_origin_is_null_for_old_rows() -> None:
     assert session_out(AgentSessionInfo("s", "t", "active", (), (), NOW, NOW)).origin is None
+
+
+def test_session_out_carries_the_power_button_mark() -> None:
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW, origin="pwa", from_assistant=True)
+    assert session_out(info).from_assistant is True

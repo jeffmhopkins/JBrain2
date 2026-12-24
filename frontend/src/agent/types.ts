@@ -780,6 +780,8 @@ export interface AgentSession {
   /** Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug):
    * the Chats row pills the ones the box began rather than the owner. */
   origin?: string | null;
+  /** Started from the phone's power-button sheet: the Chats row's "assistant" pill. */
+  from_assistant?: boolean;
   /** A live public share link points at this chat — the Chats row shows a link glyph. */
   shared?: boolean;
   /** Whether later chats may search this one, and whether they ever could: the switch and the
@@ -826,6 +828,8 @@ export interface SessionCreate {
   agent?: string;
   /** Whether later chats may search this one; omitted is yes. */
   searchable?: boolean;
+  /** Started from the phone's power-button sheet. */
+  from_assistant?: boolean;
 }
 
 export type PastChatAnswer = "once" | "chat" | "no";

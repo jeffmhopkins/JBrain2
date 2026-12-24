@@ -38,6 +38,9 @@ class PageBridge(
 
         /** The assist sheet is done with. */
         fun assistClose() = Unit
+
+        /** Android's assistant settings, where the switch that shares the screen is. */
+        fun assistSettings() = Unit
     }
 
     /** Where a file being saved goes. */
@@ -113,6 +116,7 @@ class PageBridge(
             }
             "assist_open" -> assistTarget(o.optString("chat"))?.let(host::assistOpen)
             "assist_close" -> host.assistClose()
+            "assist_settings" -> host.assistSettings()
             "location" -> trackLocation()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
@@ -158,6 +162,7 @@ class PageBridge(
               window.__jbrainAssist = {
                 open: (chat) => tell({ do: "assist_open", chat: String(chat) }),
                 close: () => tell({ do: "assist_close" }),
+                settings: () => tell({ do: "assist_settings" }),
               };
               const answer = () => new Promise((done, stop) => {
                 app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));

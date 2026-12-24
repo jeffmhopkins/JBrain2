@@ -184,6 +184,9 @@ interface OmniboxProps {
    * the artifact-upload mock's frame 4). Present: a video, a track or a big file picked here
    * asks first, with the shelf the default. Absent: every file goes with the message. */
   onShelve?: ((files: File[]) => void) | undefined;
+  /** Keep the mic beside Send while it is off too, a tap to start listening: the phone's
+   * assistant sheet, where the owner wanted it in sight but not live (owner 2026-12-24). */
+  micAlways?: boolean;
 }
 
 export function Omnibox({
@@ -220,6 +223,7 @@ export function Omnibox({
   header,
   footPill,
   onShelve,
+  micAlways = false,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -836,6 +840,19 @@ export function Omnibox({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <ClipIcon size={24} />
+                </button>
+              )}
+              {dictation.state === "off" && micAlways && dictation.supported && (
+                <button
+                  key="mic"
+                  type="button"
+                  // Plain, like the paperclip: the filled mic is for listening only.
+                  className="icon-btn"
+                  aria-label="Start listening"
+                  aria-pressed={false}
+                  onClick={() => dictation.start()}
+                >
+                  <MicIcon size={22} />
                 </button>
               )}
               {dictation.state !== "off" && (

@@ -25,6 +25,8 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.webkit.ProxyConfig
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -107,6 +109,16 @@ class BoxWebView(
             .setReverseBypassEnabled(true)
             .build()
         ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
+        // The web app's service worker passes the screenshot's fetch on from its own side, which
+        // the page's client never sees.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                    val shot = request.url.path == AssistShot.PATH && NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())
+                    return if (shot) AssistShot.forWorker() else null
+                }
+            })
+        }
     }
 
     /** Between asking for the app and its page arriving. The WebView's own URL can't tell: it names

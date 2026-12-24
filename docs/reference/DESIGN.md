@@ -2164,17 +2164,23 @@ whatever is on screen, not the app.
   `--scrim` the page draws; a tap on the scrim closes the sheet. The sheet is `--bg` with a
   hairline top border and a grab handle; its head says *jerv · new chat* (the chat's title once it
   has one) with an expand button to *Open in JBrain* once a chat exists.
-- **The composer starts full.** The snapshot sits in it as a 56 × 112 thumbnail with a steel pen
-  badge (a tap opens Mark up), a ✕ that overhangs its corner (44px to hit, a 24px dot to see) to
-  send no picture, and a *Your screen* chip in steel tint. The mic is already on: the composer
-  takes hold-to-dictate's steel edge and glow and its `DictationStrip`, and a tap on Send waits for the last phrase. The
-  placeholder says what the sheet will do: *Ask about this screen…*, *Ask jerv…* with no
-  picture, *Ask a follow-up…* after.
+- **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
+  Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
+  row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
+  staged in it as `screen.jpg`, with the box's own ✕ and *Mark up* chips. The mic sits beside
+  Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
+  steel mic only while it listens); holding Send dictates as it does everywhere.
+- **No snapshot says why,** in a `--text-3` line over the box: Android's settings don't share the
+  screen (with a steel *Settings* link to them), the app on screen doesn't allow one, or it came
+  too late. Nothing shows when the sheet was opened without a hold.
 - **The answer lands in the sheet,** which grows to at least 62% of the screen: the owner's
-  bubble (with the picture, small, cropped to its top), jerv's words as Markdown, *Thinking…*
-  until the first word. Tool cards are left to the full chat. Under the answer, *Keep talking*
-  (the mic again) and *Open in JBrain* (steel, the primary). A failure says *Couldn't reach jerv.
-  Try again.* in `--warn-text` and puts the words back; a cut-off answer points to the chat.
+  bubble (`--surface-2`, with the picture small), the reply as Markdown, *Thinking…* until the
+  first word. Tool cards are left to the full chat. Under the answer, *Open in JBrain* (steel).
+  A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
+  picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
+  notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
+- **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
+  *scheduled* and *debug*, though the owner began them.
 - **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
   top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
   first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
