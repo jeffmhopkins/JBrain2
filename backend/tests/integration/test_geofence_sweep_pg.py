@@ -180,10 +180,17 @@ async def test_sweep_picks_up_a_place_saved_before_its_note_was_read_right(
         ).scalar()
     assert radius == 300.0
 
+    # Leave no fence behind for the other sweep tests in this database.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text("UPDATE app.facts SET status = 'superseded' WHERE entity_id = :e"), {"e": eid}
+        )
+    await sweep_geofences(maker)
+
 
 async def test_sweep_heals_a_missed_enter_then_is_idempotent(maker: async_sessionmaker) -> None:
     await _owner(maker)
-    await _place_with_geofence_fact(maker)
+    eid = await _place_with_geofence_fact(maker)
     pid, sid = await _device(maker)
     await _fix(maker, pid, sid, minute=0)  # the device's latest fix is inside the fence
 
@@ -212,7 +219,14 @@ async def test_sweep_heals_a_missed_enter_then_is_idempotent(maker: async_sessio
         )
         state = (
             await session.execute(
-                text("SELECT state FROM app.geofence_state WHERE subject_id = :s"), {"s": sid}
+                # This place's state only: other tests' fences share the database, and the
+                # device is "outside" each of them.
+                text(
+                    "SELECT gs.state FROM app.geofence_state gs"
+                    " JOIN app.place_geofence pg ON pg.id = gs.place_geofence_id"
+                    " WHERE gs.subject_id = :s AND pg.place_entity_id = :e"
+                ),
+                {"s": sid, "e": eid},
             )
         ).scalar()
     assert list(events) == ["enter"]
