@@ -29,7 +29,7 @@
   var KEEP = 12000;               // characters of the book kept in the soul
   var LIVE_MS = 24 * 3600 * 1000;  // how long after reading the book stays in front of him
   var FRESH_MS = 3 * 3600 * 1000;  // a reading begun this long after the last starts a new book
-  var TICK_MS = 400;
+  var TICK_MS = 100;               // a line's end is seen within this, so the beat after it stays short
   var FIRST_MS = 1200;             // from the end of his "okay, let me read" to the first picture
   var NEXT_MS = 1500;              // from the last sentence of a picture to the next picture
   var EMPTY_MS = [3000, 3000, 4000, 5000, 6000, 8000];  // nothing new: look again, slower each time
@@ -331,6 +331,17 @@
 
   /* lastActT too: reading is the visit going on, so five minutes of it with nobody talking is
      not the idle that sends him to sleep. */
+  /* The box renders a whole line before it plays, so a line asked for only when the last one
+     ends is heard a render later: that wait was most of the beat between sentences (owner,
+     2026-12-24: "after every sentence there was a longer pause than I was expecting"). The next
+     line renders while this one plays, keyed as speak() will ask for it. */
+  function prefetch(line) {
+    var f = g("fishPrefetch"), sa = g("speakable"), ss = g("speakSafe");
+    if (!line || g("MUTED") || g("vtEngine") !== "fish" || typeof f !== "function" ||
+        typeof sa !== "function" || typeof ss !== "function") return;
+    try { f(sa(ss(line)), "calm"); } catch (e) {}
+  }
+
   function say(line, emo) {
     try { var el = root.document.getElementById("say"); if (el) el.textContent = line; } catch (e) {}
     try { if (typeof root.speak === "function") root.speak(line, emo || "calm"); } catch (e) {}
@@ -383,6 +394,7 @@
       var line = S.q.shift(), page = !!S.pageNext; S.pageNext = false;
       var spd = +g("vSpeed") || 1, est = Math.max(1500, line.length * 65);
       say(line);
+      prefetch(S.q[0]);
       // Muted, or an engine that never started (no voice on this phone): each line still gets
       // its time on the caption.
       S.mine = { line: line, vg: g("_voiceGen"), until: now + (!g("MUTED") && g("_voiceActive") ? 0 : est), page: page,
