@@ -15,8 +15,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ComposerRefRows } from "../agent/MessageMenu";
 import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
+import type { ComposerRef } from "../agent/messageRefs";
 import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
@@ -138,6 +140,10 @@ interface OmniboxProps {
   /** A calendar handoff's appointment, shown as a removable pill in the attach
    * area; its id rides the next Full Brain send so the agent resolves it. */
   apptRef?: AppointmentRef | null;
+  /** The message menu's quotes and correction for the next send, drawn as hook rows above the
+   * text; each one's × calls `onDropRef` with its place. */
+  composerRefs?: ComposerRef[] | undefined;
+  onDropRef?: ((index: number) => void) | undefined;
   onClearApptRef?: () => void;
   /** Full Brain only: a committed horizontal swipe across the box opens a lateral
    * panel (`dx` is the signed travel — right opens Sessions, left opens Artifacts).
@@ -217,6 +223,8 @@ export function Omnibox({
   onConsumeDraft,
   apptRef,
   onClearApptRef,
+  composerRefs,
+  onDropRef,
   onLateralSwipe,
   attachEnabled = true,
   onLongPressTab,
@@ -701,6 +709,7 @@ export function Omnibox({
             />
           )}
           <DictationStrip dictation={dictation} />
+          {composerRefs && onDropRef && <ComposerRefRows refs={composerRefs} onDrop={onDropRef} />}
 
           <textarea
             ref={inputRef}
@@ -716,7 +725,13 @@ export function Omnibox({
               setTimeout(() => flushHeld(), 0);
             }}
             onBlur={() => flushHeld()}
-            placeholder={placeholder ?? meta.placeholder}
+            placeholder={
+              composerRefs?.some((r) => r.kind === "fix")
+                ? "Fix it here, then send…"
+                : composerRefs?.length
+                  ? "Say something about it…"
+                  : (placeholder ?? meta.placeholder)
+            }
             value={text}
             onChange={(e) => setText(e.target.value)}
             aria-label="Composer"

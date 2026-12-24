@@ -74,6 +74,8 @@ function readOnlyChat(chat: SharedChat): FullBrain {
     helperRunning: false,
     canMessageMidTurn: false,
     sendMidTurn: async () => false,
+    turnKey: (index: number) => String(index),
+    composerRefs: [],
   } as unknown as FullBrain;
 }
 

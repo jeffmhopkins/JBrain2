@@ -540,6 +540,37 @@ export interface TranscriptTurn {
   /** A plan auto-continuation turn's place in its plan, or the reminder that started a reminder
    * turn, drawn as the divider above it. Null/absent for every turn the owner started. */
   continuation?: TurnMarker | null;
+  /** The turn's place in the chat: what a quote of it names it by. */
+  seq?: number;
+  /** When the turn was written (ISO 8601), for a quote's reference line. */
+  at?: string | null;
+  /** An owner turn's message-menu marks: what it quoted or corrected, and whether it replaced
+   * an edited message. Null/absent on every other turn. */
+  meta?: TurnMeta | null;
+}
+
+/** One earlier message an owner turn points back at, by the message menu's Quote or Edit. */
+export interface MessageRef {
+  /** `quote` names a message; `fix` is an older message of the owner's this one corrects. */
+  kind: "quote" | "fix";
+  role: "user" | "assistant";
+  /** The quoted turn's place in the chat; null when it could not be found. */
+  seq: number | null;
+  at: string | null;
+  excerpt: string;
+}
+
+export interface TurnMeta {
+  refs?: MessageRef[];
+  edited?: boolean;
+}
+
+/** A quote or correction as it rides a send: the message's words, and its seq when known. */
+export interface ChatRefIn {
+  kind: "quote" | "fix";
+  role: "user" | "assistant";
+  text: string;
+  seq?: number;
 }
 
 /** Which step an auto-continued plan turn set out to do, of how many the plan has. */
@@ -889,6 +920,10 @@ export interface ChatRequest {
   session_id: string;
   message: string;
   history?: ChatMessage[];
+  /** The message menu's quotes and correction, by reference. */
+  refs?: ChatRefIn[];
+  /** Edit and rerun: the owner's latest message as shown; that exchange comes off the chat. */
+  edit_of?: string;
   /** An appointment the owner is asking about (a calendar handoff). The id lets
    * the agent resolve the exact appointment; it never enters the transcript. */
   appointment_id?: string;

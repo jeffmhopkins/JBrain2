@@ -9,6 +9,7 @@ import type {
   ChatEvent,
   EntityRef,
   FactWrite,
+  MessageRef,
   PlanEntry,
   ProposalRef,
   RelayNote,
@@ -258,6 +259,15 @@ export interface TranscriptMessage {
   /** A user turn that was sent mid-turn but reached jerv only after that turn had ended,
    * so it started this one instead. Live-only. */
   lateNote?: boolean;
+  /** The turn's place in the chat (`seq`), once it is known: a reloaded turn's. A quote of
+   * a message sent this session rides its words instead, which the box matches. */
+  seq?: number;
+  /** When the turn was written (ISO 8601); a live turn's is its send time. */
+  at?: string;
+  /** What an owner message quotes or corrects (the message menu), drawn as hooks above it. */
+  refs?: MessageRef[];
+  /** The owner edited this message and it was answered again. */
+  edited?: boolean;
 }
 
 /** One message the owner sent while jerv was working. Times are ms since the epoch. */

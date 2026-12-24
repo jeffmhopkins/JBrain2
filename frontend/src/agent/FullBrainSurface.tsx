@@ -13,6 +13,7 @@ import {
   type CSSProperties,
   Fragment,
   type ReactNode,
+  createContext,
   memo,
   useCallback,
   useContext,
@@ -58,6 +59,14 @@ import {
   lanesAnchor,
 } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
+import {
+  Backlinks,
+  InlineEdit,
+  type MenuOpen,
+  MessageMenu,
+  RefHooks,
+  useMessageLongPress,
+} from "./MessageMenu";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { dropUnshownChats, useOpenChat } from "./PastChats";
@@ -94,6 +103,7 @@ import {
   markSpots,
   stripModelCitations,
 } from "./markdown";
+import { type BackRef, type MessageLinks, ago, messageLinks, steadyLinks } from "./messageRefs";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
 import { OpenChatContext, withoutChatLinks } from "./openChat";
 import { ShareModeContext } from "./shareMode";
@@ -280,6 +290,10 @@ interface Props {
         progress: ReportReadAloud["progress"];
       }
     | undefined;
+  /** The message menu (long-press a message: Copy, Quote, Edit, Read aloud), on the surfaces
+   * whose composer shows its quotes. `rerun`: Edit on the owner's latest message answers it
+   * again; off, every Edit is a correction sent as a new message. Absent: no menu. */
+  messageMenu?: { rerun: boolean } | undefined;
   /** The active plan's between-steps countdown, when one is armed: while jerv's approved
    * plan is working and the next auto-step is pending (not mid-turn), the status line above
    * the composer shows this where a settled turn shows nothing — an interruptible countdown to
@@ -349,6 +363,7 @@ export function AgentTranscript({
   readAloud,
   planWaiting,
   modelLoad,
+  messageMenu,
   noSessionText = "Choose a session to start asking about your brain.",
   emptyText = "Talk it out below — full tool access.",
 }: TranscriptProps): ReactNode {
@@ -632,6 +647,14 @@ export function AgentTranscript({
     onProposalEnacted,
   });
   const rowReadAloud = useStableReadAloud(readAloud);
+  const shareView = useContext(ShareModeContext);
+  const { links, jumpTo, editing, popover } = useMessageMenu(
+    fb,
+    chatEl,
+    messageMenu !== undefined && !shareView,
+    messageMenu?.rerun === true,
+    readAloud,
+  );
   const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
   useStreamFrameMeter(streaming, fb.messages.length, fb.active?.id);
   const skipOffScreen = useLaidOut(fb.active?.id, fb.messages.length) && streaming;
@@ -656,8 +679,9 @@ export function AgentTranscript({
                 const next = fb.messages[i + 1];
                 return (
                   <TranscriptRow
-                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                    key={i}
+                    // Append-only but for an edit's rerun, which `turnKey` marks with a new generation.
+                    key={fb.turnKey(i)}
+                    turnKey={fb.turnKey(i)}
                     index={i}
                     message={m}
                     isLast={isLast}
@@ -672,10 +696,15 @@ export function AgentTranscript({
                     noteDomainCode={threadDomain}
                     readAloud={rowReadAloud}
                     actions={actions}
+                    refTargets={links.targets[i]}
+                    backs={links.backs[i]}
+                    onJump={jumpTo}
+                    editing={editing?.index === i ? editing.row : null}
                   />
                 );
               })}
               {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+              {popover}
               {/* A working helper's chat takes no message; this is its one control. */}
               {fb.helperRunning && (
                 <button type="button" className="fb-helper-stop" onClick={fb.stop}>
@@ -847,10 +876,24 @@ const TranscriptRow = memo(function TranscriptRow({
   noteDomainCode,
   readAloud,
   actions,
+  refTargets,
+  backs,
+  onJump,
+  editing,
+  turnKey,
 }: {
+  /** The row's read-aloud key (`FullBrain.turnKey`). */
+  turnKey: string;
   /** The position in the transcript, which doubles as the read-aloud turn key (append-only, so
    * it stays put for the turn's lifetime). */
   index: number;
+  /** Where each message this one quotes sits in the chat (`messageLinks`). */
+  refTargets?: readonly number[] | undefined;
+  /** The later messages that quote this one. */
+  backs?: readonly BackRef[] | undefined;
+  onJump: (index: number) => void;
+  /** The owner is editing this message in place: the editor stands where its bubble was. */
+  editing?: EditingRow | null;
   message: TranscriptMessage;
   isLast: boolean;
   /** The owner's message right after this turn, which is what settles a question it asked. */
@@ -872,74 +915,99 @@ const TranscriptRow = memo(function TranscriptRow({
   // jerv's turn drawn in pieces around the mid-turn messages it read, each where it read it;
   // the last piece is the turn as the rest of this code knows it.
   const parts = isHelperTurn ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
+  if (editing)
+    return (
+      <>
+        {m.refs?.length ? <RefHooks refs={m.refs} targets={refTargets} onJump={onJump} /> : null}
+        <InlineEdit
+          initial={m.text}
+          midTurn={editing.midTurn}
+          onCancel={editing.onCancel}
+          onSave={editing.onSave}
+        />
+      </>
+    );
   return (
-    <CoderAskContext.Provider value={askCard}>
-      {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
-      {/* A helper's chat is its talk with jerv: the brief and jerv's words on jerv's side, its
+    <MsgIndexContext.Provider value={index}>
+      <CoderAskContext.Provider value={askCard}>
+        {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
+        {m.role === "user" && m.refs?.length ? (
+          <RefHooks refs={m.refs} targets={refTargets} onJump={onJump} />
+        ) : null}
+        {/* A helper's chat is its talk with jerv: the brief and jerv's words on jerv's side, its
           thinking, steps and questions on its own, then its answer as the turn's bubble
           (owner's pick A, docs/mocks/helper-chat/). */}
-      {isHelperTurn && <HelperWork message={m} />}
-      {parts.map((p, k) => {
-        const last = k === parts.length - 1;
-        const bubble =
-          last && isHelperBrief ? (
-            <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
-          ) : last && isHelperTurn && m.streaming && m.text === "" ? null : (
-            <Bubble
-              message={isHelperTurn ? helperAnswer(m) : p.message}
-              // Every piece numbers its citations across the whole turn.
-              whole={isHelperTurn ? undefined : m}
-              interrupted={!last}
-              // A turn that ended on `ask_owner` carries its question block. It is LIVE only
-              // while it is the last turn — a reply after it is what settles the set, live and
-              // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
-              // that reply's own Q/A rendering, so nothing the owner answered lives only in a
-              // component.
-              ask={last ? ask(m, isLast, replyText, answers, actions.setAnswer) : undefined}
-              noteDomainCode={noteDomainCode}
-              onOpenNote={actions.openNote}
-              onOpenEntity={actions.openEntity}
-              onOpenProposal={actions.openProposal}
-              onProposalEnacted={actions.proposalEnacted}
-              onProposalOutcome={actions.proposalOutcome}
-              onDeferredComplete={actions.deferredComplete}
-              onPlanChanged={actions.planChanged}
-              chatBusy={chatBusy}
-              onStop={actions.stop}
-              // Every session a turn links to (a helper's lane, the roster card's rows) is a
-              // child of this chat, so it opens with this chat to return to.
-              onOpenSession={actions.openSession}
-              chatId={chatId}
-              // The whole turn is read, whichever piece carries the control.
-              audio={
-                readAloud && last
-                  ? {
-                      playing: readAloud.playing === String(index),
-                      autoPlay: readAloud.autoPlay,
-                      onToggle: () => readAloud.onToggle(String(index), m.text),
-                      onToggleAuto: readAloud.onToggleAuto,
-                    }
-                  : undefined
-              }
-              // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-              // turn — the deep-research report — can play its own text under its own key.
-              readAloud={readAloud}
-            />
+        {isHelperTurn && <HelperWork message={m} />}
+        {parts.map((p, k) => {
+          const last = k === parts.length - 1;
+          const bubble =
+            last && isHelperBrief ? (
+              <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+            ) : last && isHelperTurn && m.streaming && m.text === "" ? null : (
+              <Bubble
+                message={isHelperTurn ? helperAnswer(m) : p.message}
+                // Every piece numbers its citations across the whole turn.
+                whole={isHelperTurn ? undefined : m}
+                interrupted={!last}
+                // A turn that ended on `ask_owner` carries its question block. It is LIVE only
+                // while it is the last turn — a reply after it is what settles the set, live and
+                // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
+                // that reply's own Q/A rendering, so nothing the owner answered lives only in a
+                // component.
+                ask={last ? ask(m, isLast, replyText, answers, actions.setAnswer) : undefined}
+                noteDomainCode={noteDomainCode}
+                onOpenNote={actions.openNote}
+                onOpenEntity={actions.openEntity}
+                onOpenProposal={actions.openProposal}
+                onProposalEnacted={actions.proposalEnacted}
+                onProposalOutcome={actions.proposalOutcome}
+                onDeferredComplete={actions.deferredComplete}
+                onPlanChanged={actions.planChanged}
+                chatBusy={chatBusy}
+                onStop={actions.stop}
+                // Every session a turn links to (a helper's lane, the roster card's rows) is a
+                // child of this chat, so it opens with this chat to return to.
+                onOpenSession={actions.openSession}
+                chatId={chatId}
+                // The whole turn is read, whichever piece carries the control.
+                audio={
+                  readAloud && last
+                    ? {
+                        playing: readAloud.playing === turnKey,
+                        autoPlay: readAloud.autoPlay,
+                        onToggle: () => readAloud.onToggle(turnKey, m.text),
+                        onToggleAuto: readAloud.onToggleAuto,
+                      }
+                    : undefined
+                }
+                // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                // turn — the deep-research report — can play its own text under its own key.
+                readAloud={readAloud}
+              />
+            );
+          return (
+            // Keyed by piece: when a split appears mid-turn, what was the whole bubble stays
+            // mounted as the first piece (its open disclosures, a playing card, the helpers'
+            // lanes), and the piece after mounts new.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
+            <Fragment key={k}>
+              {bubble}
+              {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+            </Fragment>
           );
-        return (
-          // Keyed by piece: when a split appears mid-turn, what was the whole bubble stays
-          // mounted as the first piece (its open disclosures, a playing card, the helpers'
-          // lanes), and the piece after mounts new.
-          // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
-          <Fragment key={k}>
-            {bubble}
-            {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
-          </Fragment>
-        );
-      })}
-    </CoderAskContext.Provider>
+        })}
+        {m.role === "user" && m.edited ? <span className="msg-edited">edited</span> : null}
+        {backs?.length ? <Backlinks links={backs} onJump={onJump} /> : null}
+      </CoderAskContext.Provider>
+    </MsgIndexContext.Provider>
   );
 });
+
+interface EditingRow {
+  midTurn: boolean;
+  onCancel: () => void;
+  onSave: (text: string) => void;
+}
 
 /** The whole home conversation surface: the transcript plus the two lateral panels
  * (Sessions right, Artifacts left) the omnibox's swipe shuttles, and the sheet a
@@ -953,6 +1021,7 @@ export function FullBrainSurface({
   readAloud,
   planWaiting,
   modelLoad,
+  messageMenu,
 }: Props): ReactNode {
   const { panel, setPanel } = fb;
   // A dock covers the omnibox, so a composer left focused would keep the keyboard up
@@ -987,6 +1056,7 @@ export function FullBrainSurface({
         readAloud={readAloud}
         planWaiting={planWaiting}
         modelLoad={modelLoad}
+        messageMenu={messageMenu}
       />
 
       <aside
@@ -1440,6 +1510,158 @@ function ask(
   };
 }
 
+const NO_LINKS: MessageLinks = { targets: [], backs: [] };
+const FLASH_MS = 1600;
+
+/** The message menu's state for one chat: which message's menu is open, which message is being
+ * edited in place, and the quote links between messages. */
+function useMessageMenu(
+  fb: FullBrain,
+  chat: HTMLElement | null,
+  on: boolean,
+  rerun: boolean,
+  readAloud: Props["readAloud"],
+): {
+  links: MessageLinks;
+  jumpTo: (index: number) => void;
+  editing: { index: number; row: EditingRow } | null;
+  popover: ReactNode;
+} {
+  const [menu, setMenu] = useState<MenuOpen | null>(null);
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const chatId = fb.active?.id;
+  // A menu or an editor belongs to the chat it opened in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chat id is the trigger.
+  useEffect(() => {
+    setMenu(null);
+    setEditIndex(null);
+  }, [chatId]);
+  const messagesRef = useRef(fb.messages);
+  messagesRef.current = fb.messages;
+  useMessageLongPress(
+    on ? chat : null,
+    useCallback((open: MenuOpen) => {
+      const m = messagesRef.current[open.index];
+      if (m && !m.streaming && m.text.trim() !== "") setMenu(open);
+    }, []),
+  );
+  const prevLinks = useRef<MessageLinks | null>(null);
+  const links = useMemo(() => {
+    if (!on) return NO_LINKS;
+    const next = steadyLinks(prevLinks.current, messageLinks(fb.messages));
+    prevLinks.current = next;
+    return next;
+  }, [on, fb.messages]);
+  const jumpTo = useCallback(
+    (index: number) => {
+      const el = chat?.querySelector<HTMLElement>(`[data-msg="${index}"]`);
+      if (!el) return;
+      const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+      el.classList.add("msg-flash");
+      setTimeout(() => el.classList.remove("msg-flash"), FLASH_MS);
+    },
+    [chat],
+  );
+  const close = useCallback(() => setMenu(null), []);
+  const lastUser = fb.messages.findLastIndex((m) => m.role === "user");
+  // The editor stays only while its message is still the latest of the owner's.
+  const editing =
+    editIndex !== null && editIndex === lastUser
+      ? {
+          index: editIndex,
+          row: {
+            midTurn: fb.busy,
+            onCancel: () => setEditIndex(null),
+            onSave: (text: string) => {
+              const old = fb.messages[editIndex]?.text ?? "";
+              setEditIndex(null);
+              // Words that could not go (a turn started meanwhile, the chat not loaded yet) come
+              // down to the composer rather than vanish with the editor.
+              const sent = fb.busy ? fb.correctLast(old, text) : fb.editLast(text);
+              void sent.then(
+                (ok) => ok || fb.fillComposer(text),
+                () => fb.fillComposer(text),
+              );
+            },
+          },
+        }
+      : null;
+  const m = menu ? fb.messages[menu.index] : undefined;
+  let popover: ReactNode = null;
+  if (menu && m && chat) {
+    const i = menu.index;
+    const mine = m.role === "user";
+    const agent = fb.active?.agent ?? "";
+    const name = mine
+      ? "You"
+      : agent === "curator"
+        ? "Curator"
+        : agent === "teacher"
+          ? "Teacher"
+          : "jerv";
+    const when = ago(m.at);
+    const inPlace = rerun && i === lastUser && (!fb.busy || fb.canMessageMidTurn);
+    // A Coder chat's sandbox keeps its own conversation: nothing in it can be quoted or edited.
+    const coder = agent === "coder";
+    popover = (
+      <MessageMenu
+        open={menu}
+        chat={chat}
+        mine={mine}
+        who={when ? `${name} · ${when}` : name}
+        text={m.text}
+        canEdit={mine && !fb.helperRunning && !coder}
+        canQuote={!coder}
+        reading={readAloud ? readAloud.playing === fb.turnKey(i) : null}
+        onRead={() => {
+          readAloud?.onToggle(fb.turnKey(i), m.text);
+          close();
+        }}
+        onQuote={() => {
+          fb.addComposerRef({
+            kind: "quote",
+            role: m.role,
+            text: m.text,
+            ...(m.seq !== undefined ? { seq: m.seq } : {}),
+            ...(m.at !== undefined ? { at: m.at } : {}),
+          });
+          close();
+          focusComposer();
+        }}
+        onEdit={() => {
+          close();
+          if (inPlace) {
+            setEditIndex(i);
+            return;
+          }
+          // An older message is corrected by a new one: its words come down to the composer to
+          // fix, with a hook naming the message they correct.
+          fb.addComposerRef({
+            kind: "fix",
+            role: "user",
+            text: m.text,
+            ...(m.seq !== undefined ? { seq: m.seq } : {}),
+            ...(m.at !== undefined ? { at: m.at } : {}),
+          });
+          fb.fillComposer(m.text);
+          focusComposer();
+        }}
+        onClose={close}
+      />
+    );
+  }
+  return { links, jumpTo, editing, popover };
+}
+
+function focusComposer(): void {
+  setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus(), 40);
+}
+
+// The transcript row a bubble belongs to, set on its element so the chat's one long-press
+// listener knows which message was held (`useMessageLongPress`).
+const MsgIndexContext = createContext<number | undefined>(undefined);
+
 function Bubble({
   message,
   onOpenNote,
@@ -1530,6 +1752,7 @@ function Bubble({
   // Read before the early returns below, so a bubble that renders nothing while it streams
   // and something once it settles calls the same hooks on both renders.
   const shared = useContext(ShareModeContext);
+  const msgIndex = useContext(MsgIndexContext);
   if (message.role === "user") {
     // A file shelved from the Artifacts tab rides this turn's row only so the shelf and jerv's
     // fold know when it arrived: it was never sent, so it is a quiet line above the bubble,
@@ -1616,7 +1839,7 @@ function Bubble({
       );
     }
     const bubble = (
-      <div className="bubble me">
+      <div className="bubble me" data-msg={msgIndex}>
         {attachments.length > 0 && (
           <div className="att-chips">
             {attachments.map((att) => (
@@ -2103,7 +2326,7 @@ function Bubble({
     return (
       <>
         {message.text.trim() !== "" && (
-          <div className="bubble ai">
+          <div className="bubble ai" data-msg={msgIndex}>
             <Markdown
               text={shownText}
               onCite={onCite}
@@ -2133,7 +2356,7 @@ function Bubble({
           </div>
         ))}
         {hasOtherReply && (
-          <div className="bubble ai">
+          <div className="bubble ai" data-msg={msgIndex}>
             {otherViews.map((v, i) => (
               <ToolView
                 // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
@@ -2281,7 +2504,7 @@ function Bubble({
           </div>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: bubbles append in answer order
-          <div className="bubble ai" key={`b-${i}`}>
+          <div className="bubble ai" key={`b-${i}`} data-msg={msgIndex}>
             {g.nodes}
             {i === groups.length - 1 && foot}
           </div>

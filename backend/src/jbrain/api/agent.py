@@ -35,6 +35,7 @@ from jbrain.agent import (
     history_replay,
     jcontroltools,
     jstreamtools,
+    message_refs,
     reply_fields,
 )
 from jbrain.agent.agents import (
@@ -85,7 +86,7 @@ from jbrain.agent.chat_search_pass import (
 from jbrain.agent.chat_title import start_title_job, title_chat
 from jbrain.agent.clock import now_block
 from jbrain.agent.compact_override import CompactOverride
-from jbrain.agent.continuation import maybe_schedule_continuation
+from jbrain.agent.continuation import TURN_STARTING_TTL_S, maybe_schedule_continuation
 from jbrain.agent.contracts import HistoryCompactedEvent, SessionTitledEvent
 from jbrain.agent.identity import me_block
 from jbrain.agent.inline_video import (
@@ -124,6 +125,7 @@ from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import (
     AgentTranscript,
+    Rewound,
     carry_image_cap,
 )
 from jbrain.agent.tree import TreeState
@@ -329,6 +331,16 @@ async def fill_reply_fields(
     )
 
 
+class ChatRefIn(BaseModel):
+    """An earlier message of this chat that the new one quotes or corrects, by reference
+    (agent/message_refs.py): its role and words, and its turn `seq` when the PWA has it."""
+
+    kind: Literal["quote", "fix"]
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=40_000)
+    seq: int | None = None
+
+
 class ChatRequest(BaseModel):
     session_id: str
     message: str
@@ -402,6 +414,12 @@ class ChatRequest(BaseModel):
     # watch's `{"talk_began": iso}` on a talk's first turn (`api/watch_talk.py`). Private, so
     # only the box's own callers set it; no request body can.
     _user_marker: dict[str, Any] | None = PrivateAttr(default=None)
+    # The message menu's references (agent/message_refs.py): earlier messages this one quotes,
+    # and at most one older message of the owner's it corrects.
+    refs: list[ChatRefIn] = Field(default_factory=list, max_length=message_refs.MAX_REFS)
+    # Edit and rerun: the owner's latest message as the PWA showed it. That exchange comes off
+    # the chat before this turn runs, so `message` answers in its place.
+    edit_of: str | None = Field(default=None, max_length=40_000)
 
     @property
     def owner_authored(self) -> bool:
@@ -764,6 +782,8 @@ async def _record_transcript(
     wire: dict[str, Any] | None = None,
     shelved_ids: Sequence[str] = (),
     user_marker: dict[str, Any] | None = None,
+    user_meta: dict[str, Any] | None = None,
+    replaces: int | None = None,
 ) -> None:
     """Persist the completed exchange so the session replays on reopen, then bind the
     turn's attachments to its USER turn row. The transcript is owner metadata (owner
@@ -790,6 +810,7 @@ async def _record_transcript(
                 outside=True,
             )
             return
+        edit: dict[str, Any] = {"replaces": replaces} if replaces is not None else {}
         user_turn_id = await transcript.record_exchange(
             owner_ctx,
             session_id=session.id,
@@ -803,6 +824,9 @@ async def _record_transcript(
             outside=bool(attachment_ids or shelved_ids),
             # Only where there is one, so every other turn records exactly as before.
             **({"user_marker": user_marker} if user_marker else {}),
+            **({"user_meta": user_meta} if user_meta else {}),
+            # An edit's rerun replaces the exchange it edited, in the same write.
+            **edit,
         )
         # The shelved files ride outside the per-turn cap: they cost the turn one line each.
         bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
@@ -1346,9 +1370,11 @@ async def _replayed_history(
     override: CompactOverride | None = None,
     can_see_images: bool = False,
     can_see_video: bool = False,
+    before_seq: int | None = None,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """`chat_replay.replayed_history` for this request: None falls back to the client's text
-    history. `pending_chars` is the owner's new message."""
+    history. `pending_chars` is the owner's new message; `before_seq` an edit's old message,
+    which the rerun's prompt stops short of."""
     return await chat_replay.replayed_history(
         get_agent_transcript(request),
         get_agent_sessions(request),
@@ -1362,6 +1388,7 @@ async def _replayed_history(
         override=override,
         can_see_images=can_see_images,
         can_see_video=can_see_video,
+        before_seq=before_seq,
     )
 
 
@@ -1371,6 +1398,9 @@ async def _coder_chat(
     """A Coder chat's turn, handed to the Coder runner: the same run machinery and the
     same stream, but the turn runs in the session's sandbox, takes none of jerv's turn
     slots, and never reaches the wall display or the speech sidecar."""
+    # The sandbox keeps its own conversation, which no edit can take back.
+    if body.edit_of is not None or body.refs:
+        raise HTTPException(status_code=422, detail="a Coder chat takes no quotes or edits")
     runner = getattr(request.app.state, "coder_runner", None)
     deps = getattr(request.app.state, "coder_deps", None)
     if runner is None or deps is None:
@@ -1432,6 +1462,44 @@ def _relay_take(
     return marking
 
 
+# The 409 detail a stale edit gets; the PWA tells it from "a turn is already running" by it.
+STALE_EDIT_DETAIL = "your last message changed since this chat loaded; reload it and edit again"
+
+
+async def _message_menu(
+    request: Request,
+    owner_ctx: SessionContext,
+    session: AgentSessionInfo,
+    body: ChatRequest,
+) -> tuple[Rewound | None, list[message_refs.ResolvedRef]]:
+    """An edit's rerun and the message's references (agent/message_refs.py). The edit only
+    peeks here: the old exchange comes off the chat when the rerun's answer is recorded, so a
+    turn that fails on the way leaves it standing. A 409 when the latest message is no longer
+    the one the PWA edited; a 422 in a chat whose turns cannot be taken back (a note's thread
+    files the owner's words to the note, a helper's chat is its parent's run)."""
+    transcript = get_agent_transcript(request)
+    session_id = str(session.id)
+    rewound: Rewound | None = None
+    if body.edit_of is not None and body.owner_authored:
+        if session.agent == NOTE_CONVERSE_AGENT or session.parent_session_id is not None:
+            raise HTTPException(status_code=422, detail="this chat's messages can't be rerun")
+        rewound = await transcript.peek_last_exchange(
+            owner_ctx, session_id, expect_text=body.edit_of
+        )
+        if rewound is None:
+            raise HTTPException(status_code=409, detail=STALE_EDIT_DETAIL)
+    asked = [message_refs.AskedRef(r.kind, r.role, r.text, r.seq) for r in body.refs]
+    # The edited message's own quotes ride its rerun, found again by their seq.
+    if rewound is not None and rewound.meta:
+        asked = [*message_refs.carried_refs(rewound.meta), *asked][: message_refs.MAX_REFS]
+    if not asked or not body.owner_authored:
+        return rewound, []
+    turns = await transcript.load(owner_ctx, session_id)
+    if rewound is not None:
+        turns = [t for t in turns if t.seq < rewound.seq]
+    return rewound, message_refs.resolve(turns, asked)
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     owner_ctx = ctx_for(principal)
@@ -1467,10 +1535,23 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # same plan step. Set with NO await after the guards above, so the check-and-mark is
     # atomic against the sweep (JERV_PLANNING_TOOL_PLAN.md). Popped once live_turns takes
     # over (below); a marker a failed setup leaks ages out via continuation.TURN_STARTING_TTL_S.
+    # An edit also waits out a turn still starting here (another device's, a plan step's): the
+    # old exchange it peeks at may not be the last one by the time its answer is recorded.
+    if body.edit_of is not None:
+        started = request.app.state.turn_starting.get(str(session.id))
+        if started is not None and time.monotonic() - started < TURN_STARTING_TTL_S:
+            raise HTTPException(
+                status_code=409, detail="a turn is already running for this session"
+            )
     turn_started = time.monotonic()
     request.app.state.turn_starting[str(session.id)] = turn_started
     # Here rather than at the engine: the setup below gives a background re-read time to let go.
     gufo_cache.owner_waiting()
+    try:
+        rewound, menu_refs = await _message_menu(request, owner_ctx, session, body)
+    except BaseException:
+        request.app.state.turn_starting.pop(str(session.id), None)
+        raise
 
     # What this turn may do about the owner's past chats. An approval is claimed only here, past
     # the guards, so a refused turn spends none; the pass itself is worked out from what the owner
@@ -1835,6 +1916,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             override=await _compact_override(request, owner_ctx),
             can_see_images=can_see_images,
             can_see_video=model_sees_video,
+            before_seq=rewound.seq if rewound is not None else None,
         )
         if session.agent == "jerv"
         else None
@@ -2117,12 +2199,23 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         pad_blocks = await _shared_pad_blocks(request, owner_ctx, shared_pads, owner_tz)
     except Exception:  # noqa: BLE001 — the pads stay reachable by tool; the brief is a courtesy
         log.warning("agent.shared_pad_block_failed", exc_info=True)
+    # What the message menu sent with it: the rerun's account of what the withdrawn answer
+    # did, then the quotes and correction. Recorded with the turn, like the plan.
+    menu_blocks: list[LlmMessage] = [
+        UserMessage(text=t)
+        for t in (
+            message_refs.rerun_block(rewound) if rewound is not None else None,
+            message_refs.ref_block(menu_refs),
+        )
+        if t
+    ]
     own_blocks = [
         *resume_blocks,
         *artifact_blocks,
         *report_blocks,
         *plan_blocks,
         *pad_blocks,
+        *menu_blocks,
         *volatile,
         conversation[-1],
     ]
@@ -2194,6 +2287,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # replayed as a bubble in his voice ("Enacted nothing … 0 approvals", owner 2026-12-23).
     # The card's own receipt says what happened; the answer stands after it.
     answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
+    user_meta = message_refs.turn_meta(menu_refs, edited=rewound is not None)
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
@@ -2413,6 +2507,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     omit_user_turn=answer_only,
                     shelved_ids=[a.id for a in shelved],
                     user_marker=body._user_marker,  # noqa: SLF001 — set only by the box's callers
+                    user_meta=user_meta,
+                    replaces=rewound.seq if rewound is not None else None,
                     wire=await _wire_record(
                         request,
                         acc,
@@ -2534,6 +2630,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             omit_user_turn=answer_only,
                             shelved_ids=[a.id for a in shelved],
                             user_marker=body._user_marker,  # noqa: SLF001
+                            user_meta=user_meta,
+                            replaces=rewound.seq if rewound is not None else None,
                             wire=await _wire_record(
                                 request,
                                 acc,

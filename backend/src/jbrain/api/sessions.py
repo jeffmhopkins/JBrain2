@@ -420,6 +420,12 @@ class TurnOut(BaseModel):
     # `{"reminder": words, "fire_at": iso}`, drawn as the divider above it; null for every
     # turn the owner started.
     continuation: dict[str, Any] | None = None
+    # The turn's place in the chat, what a quote names it by (agent/message_refs.py).
+    seq: int = 0
+    # When it was written (ISO 8601): the time a quote's reference line shows.
+    at: str | None = None
+    # An owner turn's message-menu marks: `{"refs": [...], "edited": true}`; null otherwise.
+    meta: dict[str, Any] | None = None
 
 
 _TRANSCRIPT = TypeAdapter(list[TurnOut])
@@ -1075,6 +1081,9 @@ def turn_out(t: TurnRecord) -> TurnOut:
         plan=t.plan,
         stop_reason=t.stop_reason,
         continuation=t.continuation,
+        seq=t.seq,
+        at=t.at,
+        meta=t.meta,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,
