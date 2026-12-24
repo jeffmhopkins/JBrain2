@@ -13,7 +13,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, and open Add a watch or Update the watch.
+ * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, open Add a watch or Update the watch, and open the phone keyboard's setup.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
@@ -41,6 +41,9 @@ class PageBridge(
 
         /** Android's assistant settings, where the switch that shares the screen is. */
         fun assistSettings() = Unit
+
+        /** Device settings → This phone → Phone keyboard: the keyboard's setup screen. */
+        fun keyboard() = Unit
     }
 
     /** Where a file being saved goes. */
@@ -120,6 +123,7 @@ class PageBridge(
             "location" -> trackLocation()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
+            "keyboard" -> host.keyboard()
             "unsaved" -> {
                 reset()
                 host.saved(false, name, keep)
@@ -226,6 +230,7 @@ class PageBridge(
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
               window.__jbrainUpdateWatch = () => tell({ do: "watch_update" });
+              window.__jbrainKeyboard = { open: () => tell({ do: "keyboard" }) };
               let last = Promise.resolve();
               window.__jbrainSave = (url, name, type, unnamed) => {
                 if (unnamed && named.url === url) name = named.name;

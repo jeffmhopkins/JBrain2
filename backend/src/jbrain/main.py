@@ -238,6 +238,7 @@ from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
 from jbrain.api import kept as kept_api
+from jbrain.api import keyboard as keyboard_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import minecraft as minecraft_api
@@ -3175,6 +3176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(engine_api.router, prefix="/api")
     app.include_router(jpanel_api.router, prefix="/api")
     app.include_router(dictate_api.router, prefix="/api")
+    app.include_router(keyboard_api.router, prefix="/api")
     app.include_router(client_frames_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One voice subtype: a typing keyboard's mic key (HeliBoard's, or any AOSP-based one) opens
+     whichever enabled input method offers a "voice" subtype, so this is what makes JBrain the
+     one it opens. Auxiliary, so it never comes up when the owner cycles keyboards. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:isDefault="false"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:icon="@drawable/ic_dictate_mic"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="voice"
+        android:isAuxiliary="true"
+        android:label="@string/dictate_label" />
+</input-method>

@@ -27,6 +27,12 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- The keyboard setup (dictate/KeyboardActivity.kt) reads whether HeliBoard is installed,
+         its signer, and opens it; package visibility hides it otherwise. -->
+    <queries>
+        <package android:name="helium314.keyboard" />
+    </queries>
+
     <!-- No backup: a pairing is useless without the key, which never leaves this phone. -->
     <application
         android:name=".App"
@@ -156,6 +162,28 @@
             android:taskAffinity="com.jbrain.app.assist"
             android:theme="@style/Theme.JBrain.Assist"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Voice typing for any app (dictate/DictateIme.kt): what a typing keyboard's mic key opens.
+             Bound only by the system. -->
+        <service
+            android:name=".dictate.DictateIme"
+            android:exported="true"
+            android:label="@string/dictate_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/dictate_method" />
+        </service>
+
+        <!-- Phone keyboard setup (dictate/KeyboardActivity.kt): opened from Device settings by the page. -->
+        <activity
+            android:name=".dictate.KeyboardActivity"
+            android:exported="false"
+            android:label="@string/keyboard_title"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider

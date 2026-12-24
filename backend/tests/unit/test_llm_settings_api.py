@@ -78,6 +78,7 @@ def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() 
         "agent.script_repair",
         "agent.tool_review",
         "door.reply",
+        "keyboard.rewrite",
     }
     # Nothing picked: every task runs on the box default, the first provisioned model.
     # Effort follows the task's reasoning bucket: the arbiters default high, the one-shots
