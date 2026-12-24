@@ -569,7 +569,8 @@ function SessionRow({
 
   const dragging = drag !== null && drag.axis === "h";
   const watch = session.agent === "jerv_light";
-  const width = railWidth(watch ? WATCH_RAIL_BUTTONS : RAIL_BUTTONS);
+  // An archived one (retention archives them too) keeps its way back out.
+  const width = railWidth(watch ? WATCH_RAIL_BUTTONS + (isArchived ? 1 : 0) : RAIL_BUTTONS);
   const offset = renaming ? 0 : dragging ? drag.offset : railOpen ? -width : 0;
 
   // stopPropagation so the row's swipe doesn't reach the shell's panel gestures.
@@ -626,7 +627,7 @@ function SessionRow({
   return (
     <div className="session-wrap">
       {!renaming && offset < 0 && watch && (
-        <div className="session-rail rail-2">
+        <div className={`session-rail ${isArchived ? "rail-3" : "rail-2"}`}>
           <button
             type="button"
             className="rail-btn rail-share"
@@ -638,6 +639,19 @@ function SessionRow({
             <LinkIcon size={18} />
             share
           </button>
+          {isArchived && (
+            <button
+              type="button"
+              className="rail-btn rail-archive"
+              onClick={() => {
+                onRailChange(false);
+                onUnarchive(session.id);
+              }}
+            >
+              <ArchiveGlyph />
+              unarchive
+            </button>
+          )}
           {/* Clearing deletes the day's record; the next talk on the watch starts it afresh. */}
           <button
             type="button"

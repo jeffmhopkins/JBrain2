@@ -636,6 +636,27 @@ describe("SessionsPanel", () => {
     expect(onDelete).toHaveBeenCalledWith("s1");
   });
 
+  it("an archived Watch chat swipes to unarchive too", () => {
+    const onUnarchive = vi.fn();
+    render(
+      <SessionsPanel
+        sessions={[session({ agent: "jerv_light", status: "archived" })]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={onUnarchive}
+        onRescope={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
+    swipeOpen();
+    fireEvent.click(screen.getByRole("button", { name: /unarchive/ }));
+    expect(onUnarchive).toHaveBeenCalledWith("s1");
+  });
+
   it("swipe-left → archive fires onArchive", () => {
     const onArchive = vi.fn();
     render(
