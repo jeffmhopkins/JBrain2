@@ -264,7 +264,7 @@ function buildOutputSchema(body) {
     '"burst":"sparkle|joy|pulse|ripple|shiver|rain|none — an optional bloom of light for a big feeling",' +
     '"travel":"OMIT almost always — on or off, ONLY when your person asks for travel mode (riding in a car, you off your body) or says the trip is over. On shuts your eyes and slows your face so the phone stays cool; you can still hear and talk. It stays until they ask again",' +
     '"follow":"OMIT unless your person asks you to follow them — then \\"me\\": your trained walk turns and walks after their face by itself, up to 5 minutes, until it loses them or you stop it. Sending it again while you follow changes nothing",' +
-    '"eye":"OMIT almost always — front or back, ONLY when your person asks you to look with your other camera: front is the screen side, facing them; back looks out the back of your head at the world. It stays until they ask again",' +
+    '"eye":"OMIT almost always — front or back, ONLY when your person asks you to look with your other camera: front is the screen side, facing them; back looks out the back of your head at the world. It stays until they ask again. You get a fresh look through it right after the switch, so in this reply just say you are switching and do not describe what you see yet",' +
     '"coat":"OMIT usually — a color word or hue number 0-360 to recolor YOURSELF (your head, crest and neck, the color people mean when they ask you to turn blue or be gold); it stays until asked again, and the word default goes back to your own steel blue",' +
     '"sky":"a color word or hue 0-360 that washes your starfield sky until you clear it with \\"\\"",' +
     '"sing":[{"hz":240,"ms":400}],' +

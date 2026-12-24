@@ -1151,10 +1151,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   refusal then climbed the recovery ladder (reader, the on-box solver, Tavily), 25 to 70 s a
   page, which is what ran the helpers out of time. So every direct fetch to a Wikimedia host
   now goes through one process-wide gate in the fetcher (`web/wikimedia_gate.py`, per hop in
-  `WebFetcher._send_one`): an identifying `JBrain2/<version> (<repo URL>)` User-Agent with no
-  browser headers, at most 2 concurrent `upload.wikimedia.org` downloads and 3 page reads
-  (the robot policy's ceilings, a slot held until the response is closed), request starts
-  spaced 0.35 s apart per lane, and the first 429 benching that lane for every caller until
+  `WebFetcher._send_one`): an honest `JBrain2/<version> httpx/<version>` User-Agent (no
+  contact, which would name the owner) with no browser headers, at most 2 concurrent
+  `upload.wikimedia.org` downloads and 3 page reads (the robot policy's ceilings, a slot
+  held until the response is closed), request starts spaced 0.35 s apart per lane, and the first 429 benching that lane for every caller until
   its Retry-After (30 s without one, clamped 5 to 900 s). A Wikimedia 429, sent or refused
   from the bench, is a `RateLimitedError`: final, so the ladder does not re-fetch it in a
   browser costume, and never put on the 24 h skip list, since the bench ends on its own. A
@@ -1690,9 +1690,27 @@ limited to four bird sites came back led by brown.edu and three news stories abo
 University, and two unfiltered pelican searches carried the same five off-topic rows. The
 cause was SearXNG's **Bing** engine, which from the box's IP searches only the query's first
 word ("brown"; "pelican brown lifespan" returns Pelican cases and coolers) and drops `site:`.
-Its rows blended with Startpage's and Mojeek's on-topic ones, so the answer looked healthy and
+Its rows blended with the other engines' on-topic ones, so the answer looked healthy and
 never fell through. Bing is now `disabled: true` in `deploy/searxng/settings.yml`; SearXNG's
 own fix (upstream PR #6671, in the pinned image) does not hold from a US address.
+
+**SearXNG's general pool is what upstream actually loads, and it asks Wikimedia honestly.**
+Loading `deploy/searxng/settings.yml` into SearXNG itself (2026-12-24) showed Startpage and
+Mojeek had never run: upstream marks both `inactive: true` because they put a proof-of-work
+CAPTCHA in front of automated clients, and an inactive engine is not loaded whatever
+`disabled` says. They are now `disabled: true` rather than solved — a site that sets a bot
+puzzle is saying no. The general pool is Brave, Qwant, Google CSE, Wikipedia and Wikidata, so
+the hosted tiers above carry more of the load than the old settings implied. The pin is
+SearXNG 2026.12.23, whose Wikipedia and Wikidata engines send `SearXNG/<version> <contact_url>`
+as their User-Agent (Wikimedia's policy; Wikipedia also drops the Chrome TLS fingerprint, while
+Wikidata's search request still carries it, so whether WDQS now answers is checked on the box
+in `web.search_engines_down`) and refuse to load without
+`general.contact_url`, which the settings set to SearXNG's own project URL, a generic contact
+that names nobody on this box. Wikidata had been refused (`access denied`) all week before the bump.
+Searching through a real browser instead was weighed the same day and turned down: Google,
+Bing, Brave, Mojeek and Startpage disallow `/search` to robots, DuckDuckGo's HTML page answered
+the fenced browser with a CAPTCHA in 4.5 s, and a browse run costs ~30 s against
+`web_search`'s ~1.2 s median.
 
 **A spent Tavily allowance is a state the owner sees, not a log line.** The box runs on Tavily's
 free plan, so the credits can run out mid-month. `jbrain.web.tavily_health.TavilyHealth`, shared

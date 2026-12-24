@@ -41,7 +41,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain import box_events, cache_verdict, media, model_calls
+from jbrain import box_events, cache_verdict, external_calls, media, model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
@@ -311,6 +311,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # /tool-usage` counts which tools each persona calls. Listed for the same reason.
             "tool_eval.run",
             "tool_usage.read",
+            # Every call to an outside service (`GET /external-calls`): Tavily, Brave, the
+            # weather APIs, Gmail, GitHub..., counted per service and per day for two months.
+            # Listed for the same reason as the rest.
+            "external_calls.read",
             # The Coder sandbox's runtime check and build-speed probe (`GET
             # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
             # and how much slower a real build runs under it; and the desktop probe (`POST
@@ -412,6 +416,24 @@ async def owner_ca(settings: SettingsDep, _p: DebugDep) -> OwnerCaOut:
         pem=cert.public_bytes(serialization.Encoding.PEM).decode(),
         pin=owner_keys.spki_pin(cert),
     )
+
+
+@router.get("/external-calls")
+async def external_calls_read(
+    request: Request,
+    _p: DebugDep,
+    hours: Annotated[int, Query(ge=1, le=24 * 62)] = 24,
+    service: Annotated[str, Query(max_length=100)] = "",
+    limit: Annotated[int, Query(ge=0, le=500)] = 50,
+) -> dict[str, Any]:
+    """How often the box called each outside service over the last `hours` (up to the two
+    months jbrain.external_calls keeps): calls, failures and how each ended, per service and
+    per UTC day, and the newest `limit` calls. `service` narrows it to one ("tavily"). The
+    rows hold no query, header or body, so nothing here carries a key or a search."""
+    request.state.debug_detail = f"external calls ({hours}h{', ' + service if service else ''})"
+    async with scoped_session(_maker(request), _OWNER_CTX) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        return await external_calls.summary(session, hours=hours, service=service, limit=limit)
 
 
 @router.get("/version/history")

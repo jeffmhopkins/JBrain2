@@ -1999,7 +1999,7 @@ class WebFetcher:
         content: bytes | None,
     ) -> httpx.Response:
         """One hop. A Wikimedia hop waits its turn in the box-wide gate (`wikimedia_gate`), goes
-        out under an identifying User-Agent, and holds its slot until the response is closed,
+        out under an honest User-Agent, and holds its slot until the response is closed,
         so the cap counts downloads, not just header round-trips. A 429 there benches the host
         for every caller and is final (`RateLimitedError`)."""
         lane = wikimedia_gate.lane_for(url)

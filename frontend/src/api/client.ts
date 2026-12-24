@@ -11459,12 +11459,18 @@ export const api = {
   /** Send jerv a message while its turn runs: it waits for jerv's next tool step and rides
    * in on that result. Null when the turn has ended or takes none (a 409), so the caller
    * sends it as the next message instead. */
-  async sendOwnerNote(runId: string, text: string): Promise<{ id: string; sentAt: number } | null> {
+  async sendOwnerNote(
+    runId: string,
+    text: string,
+    attachmentIds: string[] = [],
+  ): Promise<{ id: string; sentAt: number } | null> {
     try {
       const response = await request(`/api/chat/runs/${encodeURIComponent(runId)}/notes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(
+          attachmentIds.length ? { text, attachment_ids: attachmentIds } : { text },
+        ),
       });
       const body = (await response.json()) as { id: string; sent_at: number };
       return { id: body.id, sentAt: body.sent_at * 1000 };

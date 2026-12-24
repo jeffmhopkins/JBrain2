@@ -168,7 +168,11 @@ when the phone is off the body): `front` or `back`, heeded only on a turn that a
 the person said, since upstream retired a free `look` verb after the model flipped lenses
 constantly. The lens is upstream's `gb_eye` key, which the persona's settings record (§2b) keeps
 on the box; the owner picks it on the persona's *Manage* tab (*Camera*), and the change reaching
-the page as `gb-box-prefs` flips the camera where it stands.
+the page as `gb-box-prefs` flips the camera where it stands. A switch he makes on his person's ask is
+followed by a look through the new lens (owner, 2026-12-24: asked to use his rear camera and
+say what he saw, he said he was switching and went quiet): the new lens's first frame sends
+one event beat once that reply is done, unless a turn already went out through it
+(`EYE_LOOK_PATCHES`).
 
 ### 2b. Settings live on the box, and the PWA owns them
 

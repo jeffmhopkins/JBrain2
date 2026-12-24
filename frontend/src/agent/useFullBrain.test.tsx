@@ -1662,7 +1662,7 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
       ok = await result.current.sendMidTurn("skip Estero");
     });
     expect(ok).toBe(true);
-    expect(sendOwnerNote).toHaveBeenCalledWith("r1", "skip Estero");
+    expect(sendOwnerNote).toHaveBeenCalledWith("r1", "skip Estero", []);
     await waitFor(() =>
       expect(result.current.messages.at(-1)?.notes).toEqual([
         { id: "n1", text: "skip Estero", sentAt: 1000, local: true },
@@ -1673,6 +1673,50 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     expect(result.current.messages.at(-1)?.notes?.[0]?.readAt).toBe(2000);
     // Read, so nothing is sent again.
     expect(turn.bodies).toHaveLength(1);
+  });
+
+  it("uploads a mid-turn message's files first and names them on the note", async () => {
+    const turn = heldTurn("n1");
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("shelters near Mom?");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    const shot = new File(["x"], "shot.png", { type: "image/png" });
+    await act(async () => {
+      expect(await result.current.sendMidTurn("this fade", [shot])).toBe(true);
+    });
+    expect(d.uploadChatAttachment).toHaveBeenCalledWith("A", shot);
+    const [, , ids] = sendOwnerNote.mock.calls[0] as unknown as [string, string, string[]];
+    expect(ids).toHaveLength(1);
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.notes?.[0]?.files?.[0]?.filename).toBe("shot.png"),
+    );
+    await act(async () => turn.release());
+  });
+
+  it("sends an unread note's files with it as the next message, by id", async () => {
+    const turn = heldTurn(null);
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("shelters near Mom?");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    const shot = new File(["x"], "shot.png", { type: "image/png" });
+    await act(async () => {
+      await result.current.sendMidTurn("", [shot]);
+    });
+    await act(async () => turn.release());
+    await waitFor(() => expect(turn.bodies).toHaveLength(2));
+    expect(turn.bodies[1]?.attachment_ids).toHaveLength(1);
+    // Uploaded once, for the note: the next message names it rather than uploading again.
+    expect(d.uploadChatAttachment).toHaveBeenCalledTimes(1);
   });
 
   it("sends a message jerv never read as the next one once the turn ends", async () => {

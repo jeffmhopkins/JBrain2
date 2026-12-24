@@ -373,7 +373,7 @@ describe("Omnibox", () => {
     fireEvent.change(box, { target: { value: "skip Estero" } });
     expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
-    expect(onMidTurn).toHaveBeenCalledWith("skip Estero");
+    expect(onMidTurn).toHaveBeenCalledWith("skip Estero", []);
     expect(onConversation).not.toHaveBeenCalled();
     // The box empties, so Stop is back.
     expect(box).toHaveValue("");
@@ -435,8 +435,9 @@ describe("Omnibox", () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 
-  it("gives staged files Send, not Stop, while jerv works", () => {
+  it("sends staged files to jerv mid-turn with the words, not Stop", async () => {
     const onStop = vi.fn();
+    const onMidTurn = vi.fn(async () => true);
     const { container } = render(
       <Omnibox
         seg={{ row: "main", mode: "fullbrain" }}
@@ -446,16 +447,59 @@ describe("Omnibox", () => {
         onOpenLauncher={vi.fn()}
         busy
         onStop={onStop}
-        onMidTurn={vi.fn(async () => true)}
+        onMidTurn={onMidTurn}
       />,
     );
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
-    const file = new File(["x"], "a.txt", { type: "text/plain" });
+    const file = new File(["x"], "a.png", { type: "image/png" });
     fireEvent.change(input, { target: { files: [file] } });
+    // Files alone are a message too.
     expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Send when jerv finishes" }));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "this fade" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
     expect(onStop).not.toHaveBeenCalled();
+    expect(onMidTurn).toHaveBeenCalledWith("this fade", [file]);
+    expect(screen.queryByRole("button", { name: "Remove a.png" })).not.toBeInTheDocument();
+  });
+
+  it("puts a mid-turn message's files back when it could not go, and queues it", async () => {
+    const { container } = render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        busy
+        onStop={vi.fn()}
+        onMidTurn={vi.fn(async () => false)}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(["x"], "a.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
+    expect(await screen.findByRole("button", { name: "Remove a.png" })).toBeInTheDocument();
     expect(screen.getByText("Queued · sends when jerv finishes")).toBeInTheDocument();
+  });
+
+  it("stages files a Stop handed back, with their words", () => {
+    const file = new File(["x"], "back.png", { type: "image/png" });
+    const onConsumeDraft = vi.fn();
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        draftFiles={[file]}
+        onConsumeDraft={onConsumeDraft}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Remove back.png" })).toBeInTheDocument();
+    expect(onConsumeDraft).toHaveBeenCalled();
   });
 
   it("holds Stop off for a beat after a mid-turn send empties the box", () => {

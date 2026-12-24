@@ -42,6 +42,7 @@ from typing import Any
 import httpx
 import structlog
 
+from jbrain import external_calls
 from jbrain.web.fetch import BROWSER_HEADERS, _read_capped, guard_public_host
 from jbrain.web.netguard import pinned_transport
 
@@ -288,7 +289,9 @@ class MoltbookClient:
         try:
             async with httpx.AsyncClient(
                 timeout=_TIMEOUT,
-                transport=pinned_transport(self._transport),
+                # Its own API, so counted (jbrain.external_calls), unlike a Moltbook page
+                # web_fetch reads through the same pinned transport.
+                transport=external_calls.mark_api(pinned_transport(self._transport)),
                 follow_redirects=False,
             ) as client:
                 resp = await client.send(

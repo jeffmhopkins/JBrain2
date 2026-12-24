@@ -76,6 +76,7 @@ export interface ActiveTurn {
  * api/agent.py), mirrored so a fifth send is refused here instead of drawing a 429 the
  * recovery loop would sit on. */
 export const MAX_LIVE_TURNS = 4;
+const NO_FILES: File[] = [];
 /** One chat's in-flight turn: Stop aborts the stream and cancels the detached run by id
  * (null until the stream's synthetic `run` event, or the reattach lookup, names it). */
 interface LiveTurn {
@@ -309,7 +310,11 @@ export interface FullBrainDeps {
   stopChatHelper: (runId: string, childId: string) => Promise<void>;
   /** Send jerv a message mid-turn (`POST /chat/runs/{id}/notes`); null when the turn has
    * ended. Optional: a view without it queues the message for after the turn instead. */
-  sendOwnerNote?: (runId: string, text: string) => Promise<{ id: string; sentAt: number } | null>;
+  sendOwnerNote?: (
+    runId: string,
+    text: string,
+    attachmentIds?: string[],
+  ) => Promise<{ id: string; sentAt: number } | null>;
   /** Every turn of the owner's that starts or ends, wherever it was started — how an open chat
    * attaches to a run it did not start (the desk panel's spoken turn). Optional: a view
    * without it keeps the poll and visibility refresh alone. */
@@ -383,6 +388,7 @@ function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
       readAt: n.read_at * 1000,
       ...(tool.id ? { readOn: tool.id } : {}),
       ...(n.relay ? { relay: n.relay } : {}),
+      ...(n.files?.length ? { files: n.files } : {}),
     })),
   );
   return notes.length ? { notes } : {};
@@ -568,8 +574,9 @@ export interface FullBrain {
   /** The open chat's turn can take a message while it runs (`sendMidTurn`). */
   canMessageMidTurn: boolean;
   /** Send jerv a message while the open chat's turn runs: it rides in on jerv's next tool
-   * step. False when it could not go (the turn just ended), so the composer queues it. */
-  sendMidTurn: (text: string) => Promise<boolean>;
+   * step, with any `files` (uploaded first). False when it could not go (the turn just ended,
+   * an upload failed), so the composer keeps it and queues it. */
+  sendMidTurn: (text: string, files?: File[]) => Promise<boolean>;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -585,6 +592,8 @@ export interface FullBrain {
       coderMode?: CoderMode;
       /** Sent mid-turn but read too late: it starts this turn instead (the bubble says so). */
       lateNote?: boolean;
+      /** Files already uploaded to this chat (a late mid-turn note's), riding with `files`. */
+      uploaded?: ChatAttachment[];
     },
   ) => Promise<boolean>;
   /** A note thread's OPEN question set — the questions its last turn ended on (§3b I6),
@@ -601,6 +610,8 @@ export interface FullBrain {
    * to take back (the same seam a calendar handoff uses). "" whenever there is none, or
    * when the chat it belongs to is not the open one. */
   restoredText: string;
+  /** The files of a mid-turn message that came back to the box with `restoredText`. */
+  restoredFiles: File[];
   /** Why the server refused the open chat's last send outright (the POST itself answered
    * an error, so no turn ever ran): a Coder chat's "the session is not running", "a turn is
    * already running". Null otherwise; cleared by the next send. */
@@ -877,16 +888,27 @@ export function useFullBrain(
   // a calendar handoff does, while `answerDrafts` takes the tapped half. Session-scoped, so
   // a turn that gave up while the owner was reading another chat cannot seed that chat's
   // box with words meant for this one.
-  const [handedBack, setHandedBack] = useState<{ session: string; text: string } | null>(null);
+  const [handedBack, setHandedBack] = useState<{
+    session: string;
+    text: string;
+    files: File[];
+  } | null>(null);
+  // The files each mid-turn note of this device carried, kept so a note that comes back to
+  // the box (a Stop beat jerv to it) brings its files back too, not only its words.
+  const noteFiles = useRef(new Map<string, File[]>());
   const [refused, setRefused] = useState<{ session: string; text: string } | null>(null);
   // Stable: the omnibox's seeding effect keys on this identity (`HomeScreen`).
   const consumeRestoredText = useCallback(() => setHandedBack(null), []);
   // Words handed back to the box join any already waiting there for the same chat.
-  const handBackText = useCallback((session: string, text: string) => {
+  const handBackText = useCallback((session: string, text: string, files: File[] = []) => {
     setHandedBack((cur) =>
       cur && cur.session === session
-        ? { session, text: `${cur.text}\n\n${text}` }
-        : { session, text },
+        ? {
+            session,
+            text: [cur.text, text].filter((t) => t !== "").join("\n\n"),
+            files: [...cur.files, ...files],
+          }
+        : { session, text, files },
     );
   }, []);
   // Guards a single auto-create per mode entry against a fast double-fire.
@@ -1260,19 +1282,31 @@ export function useFullBrain(
     if (busy || activeId === null) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant" || last.streaming) return;
+    // A note jerv read needs its files no more: only an unread one can come back to the box.
+    for (const n of last.notes ?? []) if (n.readAt !== undefined) noteFiles.current.delete(n.id);
     const [, unread] = takeUnreadNotes(messages, { local: true });
     if (unread.length === 0) return;
     const session = activeId;
-    const text = unread.map((n) => n.text).join("\n\n");
+    const text = unread
+      .map((n) => n.text)
+      .filter((t) => t !== "")
+      .join("\n\n");
+    // Already on the box, so they ride the next message by id rather than as a new upload.
+    const uploaded = unread.flatMap((n) => n.files ?? []);
     setSessionMessages(session, (ms) => takeUnreadNotes(ms, { local: true })[0]);
+    const files = unread.flatMap((n) => noteFiles.current.get(n.id) ?? []);
+    for (const n of unread) noteFiles.current.delete(n.id);
+    const handBack = () => handBackText(session, text, files);
     if (last.stopReason === "stopped" || last.stopReason === "cancelled") {
-      handBackText(session, text);
+      handBack();
       return;
     }
     // Refused (a queued send took the chat first, or the box is at its cap): the words go
     // back to the box rather than nowhere.
-    const handBack = () => handBackText(session, text);
-    void send(text, { lateNote: true }).then((started) => started || handBack(), handBack);
+    void send(text, { lateNote: true, uploaded }).then(
+      (started) => started || handBack(),
+      handBack,
+    );
   }, [busy, activeId, messages]);
 
   async function send(
@@ -1285,6 +1319,7 @@ export function useFullBrain(
       chatSearchAsk?: string;
       coderMode?: CoderMode;
       lateNote?: boolean;
+      uploaded?: ChatAttachment[];
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -1323,6 +1358,7 @@ export function useFullBrain(
     }
     const text = textRaw.trim();
     const files = opts?.files ?? [];
+    const uploaded = opts?.uploaded ?? [];
     // The question block's answers ride THIS send (§3b I7): one send is one turn carrying
     // every answer plus whatever free text is in the box. Narrowed to the set that is
     // actually open, so a draft left over from a set the thread has moved past cannot
@@ -1338,7 +1374,14 @@ export function useFullBrain(
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
     // the one-turn-per-chat guard or the concurrent-turn cap.
-    if (!text && files.length === 0 && answers.length === 0 && !chatSearchAsk) return false;
+    if (
+      !text &&
+      files.length === 0 &&
+      uploaded.length === 0 &&
+      answers.length === 0 &&
+      !chatSearchAsk
+    )
+      return false;
     // No scope yet — surface the picker rather than chatting against nothing.
     if (!active) {
       setPanel("sessions");
@@ -1353,10 +1396,10 @@ export function useFullBrain(
     // chips render immediately on the user bubble. An upload failure aborts the
     // send WITHOUT touching the transcript — the omnibox keeps the typed text and
     // staged files so the owner can retry; nothing half-sent lands in the chat.
-    let attachments: ChatAttachment[] = [];
+    let attachments: ChatAttachment[] = [...uploaded];
     if (files.length > 0) {
       try {
-        attachments = [];
+        attachments = [...uploaded];
         for (const file of files) {
           attachments.push(await uploadChatAttachment(active.id, file));
         }
@@ -1738,7 +1781,7 @@ export function useFullBrain(
         // held it is gone, so without this the aside beside the answers is the one thing
         // the hand-back loses.
         if (neverLeft && body.message.trim() !== "") {
-          setHandedBack({ session: turnSessionId, text: body.message });
+          setHandedBack({ session: turnSessionId, text: body.message, files: [] });
         }
       }
     };
@@ -1938,33 +1981,56 @@ export function useFullBrain(
     turn.stopped = true;
   }
 
-  async function sendMidTurn(textRaw: string): Promise<boolean> {
+  async function sendMidTurn(textRaw: string, files: File[] = []): Promise<boolean> {
     const text = textRaw.trim();
     const sessionId = activeId;
     const turn = sessionId !== null ? turnsRef.current.get(sessionId) : undefined;
-    if (!text || sessionId === null || !turn?.runId || !sendOwnerNote) return false;
+    if ((!text && files.length === 0) || sessionId === null || !turn?.runId || !sendOwnerNote)
+      return false;
+    // The files go up first, as a send's do, so the note can name them; a failed upload keeps
+    // the whole message in the box (false), queued for when the turn ends.
+    const uploaded: ChatAttachment[] = [];
+    try {
+      for (const file of files) uploaded.push(await uploadChatAttachment(sessionId, file));
+    } catch {
+      return false;
+    }
     let sent: { id: string; sentAt: number } | null = null;
     try {
-      sent = await sendOwnerNote(turn.runId, text);
+      sent = await sendOwnerNote(
+        turn.runId,
+        text,
+        uploaded.map((a) => a.id),
+      );
     } catch {
       sent = null;
     }
+    const handBack = () => handBackText(sessionId, text, files);
     if (turn.stopped) {
       // Stop landed while it was on its way: it goes back to the box, like every unread word.
-      handBackText(sessionId, text);
+      handBack();
       return true;
     }
+    // Refused (the turn just ended, or took its last message): the box keeps it, files and
+    // all, and sends it the moment the turn settles.
     if (sent === null) return false;
     if (turnsRef.current.get(sessionId) !== turn) {
       // The turn settled before the answer came back, and another may have started: this
       // note was never read, so it goes on as its own message.
-      void send(text, { lateNote: true }).then(
-        (started) => started || handBackText(sessionId, text),
-        () => handBackText(sessionId, text),
+      void send(text, { lateNote: true, uploaded }).then(
+        (started) => started || handBack(),
+        handBack,
       );
       return true;
     }
-    const note = { id: sent.id, text, sentAt: sent.sentAt, local: true };
+    if (files.length) noteFiles.current.set(sent.id, files);
+    const note = {
+      id: sent.id,
+      text,
+      sentAt: sent.sentAt,
+      local: true,
+      ...(uploaded.length ? { files: uploaded } : {}),
+    };
     setSessionMessages(sessionId, (ms) => addWaitingNote(ms, note));
     return true;
   }
@@ -2323,6 +2389,8 @@ export function useFullBrain(
     answers,
     setAnswer,
     restoredText: handedBack !== null && handedBack.session === activeId ? handedBack.text : "",
+    restoredFiles:
+      handedBack !== null && handedBack.session === activeId ? handedBack.files : NO_FILES,
     refusal: refused !== null && refused.session === activeId ? refused.text : null,
     consumeRestoredText,
     modelOverride,

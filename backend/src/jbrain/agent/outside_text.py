@@ -67,4 +67,7 @@ def steps_read_outside(steps: Iterable[Mapping[str, Any]]) -> bool:
         notes = step.get("owner_notes") or ()
         if any(isinstance(n, Mapping) and n.get("relay") for n in notes):
             return True
+        # Or a file the owner attached to a mid-turn message: its text is outside text too.
+        if any(isinstance(n, Mapping) and n.get("files") for n in notes):
+            return True
     return False

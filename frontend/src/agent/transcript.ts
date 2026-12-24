@@ -273,6 +273,8 @@ export interface MidTurnNote {
   /** Sent from this device, so this device sends it on if jerv never reads it (another
    * device watching the same turn only shows it). */
   local?: boolean;
+  /** The files it carried to jerv, as chips on its bubble. */
+  files?: ChatAttachment[];
   /** Not the owner's: another chat's message or reply, read at this step. */
   relay?: RelayNote;
 }
@@ -376,7 +378,7 @@ function settledPart(m: TranscriptMessage): TranscriptMessage {
 /** Add a just-sent mid-turn message to the live turn, waiting to be read. */
 export function addWaitingNote(
   messages: TranscriptMessage[],
-  note: { id: string; text: string; sentAt: number; local?: boolean },
+  note: { id: string; text: string; sentAt: number; local?: boolean; files?: ChatAttachment[] },
 ): TranscriptMessage[] {
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant") return messages;
@@ -843,6 +845,7 @@ export function applyEvent(
           readAt: n.read_at * 1000,
           readOn: event.tool_call_id,
           ...(n.relay ? { relay: n.relay } : {}),
+          ...(n.files?.length ? { files: n.files } : {}),
         };
         const at = notes.findIndex((m) => m.id === n.id);
         if (at >= 0) notes[at] = read;

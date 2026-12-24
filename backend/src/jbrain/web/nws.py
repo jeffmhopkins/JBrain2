@@ -31,9 +31,10 @@ log = structlog.get_logger()
 
 _TIMEOUT = 15.0
 
-# NWS requires a descriptive User-Agent (no key, no account). Hardcoded client
-# constants, not owner setup (HURRICANE_TABS_PLAN.md §1).
-_USER_AGENT = "JBrain2-hurricane (+https://github.com/jeffmhopkins/JBrain2)"
+# NWS requires a descriptive User-Agent (no key, no account); a contact is optional and
+# would name the owner, so it is left out. Hardcoded client constants, not owner setup
+# (HURRICANE_TABS_PLAN.md §1).
+_USER_AGENT = "JBrain2-hurricane"
 _ACCEPT = "application/geo+json"
 _HEADERS = {"User-Agent": _USER_AGENT, "Accept": _ACCEPT}
 
