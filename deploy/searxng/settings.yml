@@ -5,6 +5,14 @@
 # internet. Set SEARXNG_SECRET in your .env before starting the profile.
 use_default_settings: true
 
+general:
+  # Wikimedia's User-Agent policy wants a bot to name itself and a way to reach its
+  # operator. Since 2026-12 SearXNG's wikipedia and wikidata engines send
+  # "SearXNG/<version> <contact_url>" without the browser fingerprint, and switch
+  # themselves OFF when this is empty, which would take the knowledge panel with them.
+  # Same identity as the fetcher's Wikimedia gate (backend/src/jbrain/web/wikimedia_gate.py).
+  contact_url: "https://github.com/jeffmhopkins/JBrain2"
+
 server:
   # The official image's entrypoint replaces this placeholder with $SEARXNG_SECRET
   # at boot (an in-place edit, so the bind mount must NOT be read-only). Set
@@ -37,8 +45,7 @@ outgoing:
 # cooldown can't blank a search. SearXNG blends + de-dupes results across every enabled
 # engine, so more sources = redundancy: when DuckDuckGo/Brave hit a 429 (`suspended_time`)
 # from a deep-research fan's volume, the others still answer — THIS (enabling the spread),
-# not the weight below, is what fixes the blanked-search failure. Mojeek runs its own
-# crawler, so it is the most throttle-resistant backup. `use_default_settings: true` merges
+# not the weight below, is what fixes the blanked-search failure. `use_default_settings: true` merges
 # this list onto the built-in engine defs BY NAME, so each entry only overrides the fields
 # below (the rest of the default definition stands). `weight: 0.6` de-emphasizes DDG's
 # results in the blended RANKING only — it does NOT reduce how often DDG is queried (it is
@@ -66,21 +73,24 @@ engines:
   # does not hold from a US IP. Re-enable only after a multi-word query answers on topic.
   - name: bing
     disabled: true
-  - name: mojeek
-    disabled: false
   - name: qwant
     disabled: false
+  # Mojeek and Startpage are OFF, and had never actually run: upstream marks both
+  # `inactive: true` (they now put a proof-of-work CAPTCHA in front of automated clients),
+  # and an inactive engine is not loaded at all, whatever `disabled` says. Measured
+  # 2026-12-24 by loading this file into SearXNG 2026.10.2 and 2026.12.23: neither was in the
+  # general pool. A site that asks bots to solve a puzzle is saying no; we don't solve it.
+  # Mojeek sells a search API if its index is wanted, which is the honest way in.
+  - name: mojeek
+    disabled: true
   - name: startpage
-    disabled: false
+    disabled: true
   # Best-effort infobox source for web_search's zero-click "direct answer" block
   # (SearchResult.infobox) — `wikipedia` supplies an article summary + thumbnail when it
-  # answers. The STRUCTURED `wikidata` source is deliberately NOT enabled: its engine runs a
-  # heavy property-label SPARQL query against query.wikidata.org at STARTUP, and this box's
-  # rate-limited residential IP can't complete it within the request timeout, so the engine
-  # fails to register and stalls every searxng boot (a ~6s init timeout, on repeat). The
-  # panel is therefore best-effort from wikipedia; the parsing/rendering surface whatever
-  # infobox SearXNG returns, so re-adding wikidata is a pure config flip if WDQS ever
-  # becomes reachable from here (a residential-proxy egress would do it).
+  # answers. `wikidata` is on by upstream default (leaving it out of this list never turned
+  # it off) and was refused by query.wikidata.org through 2026-12 while it sent a browser
+  # fingerprint; from 2026.12.23 both engines send SearXNG's own name and `contact_url`
+  # (above), which is what Wikimedia's User-Agent policy asks for.
   - name: wikipedia
     disabled: false
   # News-category engine for the `news_search` tool (SearxngClient.search_news queries

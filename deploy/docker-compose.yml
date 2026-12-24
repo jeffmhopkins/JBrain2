@@ -920,9 +920,11 @@ services:
   # with httpx, whose TLS/header fingerprint is what DuckDuckGo and Startpage captcha and
   # Brave/Qwant throttle; SearXNG #6620 moved to curl_cffi (Chrome's fingerprint). Bumping
   # this tag is how the box gets a newer SearXNG — compose pulls the new tag on update.
+  # 2026.12.23 also identifies itself to Wikipedia/Wikidata (no Chrome costume) and needs
+  # `general.contact_url` in deploy/searxng/settings.yml, or those two engines stay off.
   searxng:
     logging: *logbound
-    image: ${SEARXNG_IMAGE:-docker.io/searxng/searxng:2026.10.2-19ffbcd30}
+    image: ${SEARXNG_IMAGE:-docker.io/searxng/searxng:2026.12.23-83df62b08}
     restart: unless-stopped
     mem_limit: 512m
     environment:
