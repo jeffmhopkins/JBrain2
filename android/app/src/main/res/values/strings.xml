@@ -158,7 +158,7 @@
     <string name="watch_fix_phone_waiting">A phone was just added. Confirm it or turn it away in Settings → Devices, then try again.</string>
     <string name="watch_fix_no_code">The box couldn\'t make a code just now. Try again in a minute.</string>
     <string name="watch_fix_handover_refused">The watch didn\'t take the pairing code (%1$s). Wake it and tap Try again.</string>
-    <string name="watch_fix_not_joined">The watch didn\'t join. It must be on home Wi-Fi and have a screen lock; check what the watch says, then try again for a new code.</string>
+    <string name="watch_fix_not_joined">The watch didn\'t join. It must be on home Wi-Fi; check what the watch says, then try again for a new code.</string>
     <string name="watch_fix_not_waiting">The box isn\'t waiting for this watch any more: it waited too long, or it was removed. Tap Back and send a new code.</string>
     <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>
     <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the jerv tile on the watch and talk, then try again.</string>

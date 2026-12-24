@@ -64,7 +64,7 @@ class AddWatchTest {
         assertEquals("192.168.1.20", paired.host)
         assertEquals("192.168.1.20", paired.toUpdate().host)
         assertEquals("192.168.1.20", AddWatch.restore(AddWatch.save(paired)).host)
-        assertNull(paired.startOver().host)
+        assertEquals("192.168.1.20", paired.startOver().host)
         assertNull(AddWatch.restore(AddWatch.save(paired) + ("host" to "a b/c")).host)
     }
 
@@ -93,7 +93,7 @@ class AddWatchTest {
         assertEquals(false, update.selfUpdate)
         assertEquals("4b1c-id", update.watchId)
         assertTrue(update.through(3).done)
-        assertEquals(Walk(), update.startOver())
+        assertEquals(Walk(host = update.host), update.startOver())
     }
 
     @Test
@@ -231,5 +231,14 @@ class AddWatchTest {
         assertEquals("exit 1", WatchHandOver.why("  ", 1))
         assertEquals(4096L, WatchLink.size("4096\n"))
         assertNull(WatchLink.size("stat: No such file"))
+    }
+
+    @Test
+    fun `adding another keeps the address this phone paired with`() {
+        val paired = Walk().through(2).paired("192.168.1.20")
+        val again = paired.through(4).startOver()
+        assertEquals(Step.DEVELOPER, again.step)
+        assertEquals("192.168.1.20", again.host)
+        assertNull(again.watchId)
     }
 }

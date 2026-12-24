@@ -20,10 +20,15 @@ export interface PlaceNoteInput {
  * geofences by writing a note, never the mirror table — the analysis pipeline
  * extracts the `geofence` predicate and the projector mirrors it. Worded so the
  * coordinates + radius extract cleanly into the geofence schema. */
+/** The same wording jerv's save_place stages (backend `_place_note_body`): it names the
+ * Place and the `geofence` shape outright, so the extractor has nothing to guess. */
 export function placeNoteBody(p: PlaceNoteInput): string {
+  const r = Math.round(p.radiusM);
   return (
-    `Place geofence: ${p.name} is a circular geofence with a radius of ` +
-    `${p.radiusM} meters centered at latitude ${p.lat}, longitude ${p.lon}.`
+    `${p.name} is a saved place, a circular geofence centered at latitude ` +
+    `${p.lat.toFixed(6)}, longitude ${p.lon.toFixed(6)}, with a radius of ${r} meters. ` +
+    `Record it as a Place named "${p.name}" with a geofence whose center is that ` +
+    `latitude/longitude and whose radiusMeters is ${r}.`
   );
 }
 
@@ -35,12 +40,21 @@ export async function defaultFilePlaceNote(p: PlaceNoteInput): Promise<void> {
   });
 }
 
+/** A place just saved whose note the box hasn't turned into a place yet. */
+export interface WaitingPlace {
+  name: string;
+  /** Long enough that "in a minute" has clearly not happened. */
+  late: boolean;
+}
+
 export function PlacesSheet({
   places,
+  waiting = [],
   onClose,
   onEdit,
 }: {
   places: PlaceGeofence[];
+  waiting?: WaitingPlace[];
   onClose: () => void;
   onEdit: (place: PlaceGeofence | "new") => void;
 }) {
@@ -49,7 +63,7 @@ export function PlacesSheet({
       <p className="loc-sheet-note">
         A saved place names your stops and drives arrival reminders. Each one is kept as a note.
       </p>
-      {places.length === 0 ? (
+      {places.length === 0 && waiting.length === 0 ? (
         <p className="analysis-quiet">no places yet. Add one to name a stop.</p>
       ) : (
         <div className="loc-places-list">
@@ -67,6 +81,14 @@ export function PlacesSheet({
                 {p.center && p.radius_m !== null ? `${Math.round(p.radius_m)} m radius` : "area"}
               </span>
             </button>
+          ))}
+          {waiting.map((w) => (
+            <div key={`waiting-${w.name}`} className="loc-place-row loc-place-waiting">
+              <span className="loc-place-name">{w.name}</span>
+              <span className="loc-place-meta">
+                {w.late ? "Not read yet. Its note is in Notes." : "Reading it…"}
+              </span>
+            </div>
           ))}
         </div>
       )}
@@ -195,7 +217,8 @@ export function PlaceEditor({
     return (
       <Sheet title="Place saved" onClose={onClose}>
         <p className="loc-sheet-note">
-          {name.trim()} shows on the map in about a minute, once JBrain has read it.
+          {name.trim()} shows in Saved places and on the map once JBrain has read its note, usually
+          within a minute or two.
         </p>
         <div className="loc-sheet-actions">
           <button type="button" className="primary" onClick={onClose}>

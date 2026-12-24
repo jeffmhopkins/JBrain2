@@ -20,7 +20,7 @@ object WatchUpdater {
     @Volatile private var offered: SelfUpdate.Offered? = null
 
     /** Asks the box for a newer build when a day has passed since it last found none; quietly gives up
-     * (the box out of reach, or the watch locked, when its key signs nothing). */
+     * (the box out of reach, or the watch not let in). */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         if (!SelfUpdate.due(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST, 0), System.currentTimeMillis())) return

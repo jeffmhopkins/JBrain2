@@ -125,9 +125,9 @@ steel, thinks in amber, speaks in green and is rose offline, with the road under
   over wireless debugging with the QR's contents on standard input (`WatchLink.HAND_OVER`, `WatchHandOver`), and `HandoverDrop`, which takes writes from the debugging shell alone,
   puts them in the app's private files (gone after the box's five-minute window). A code handed over comes before any
   pairing the watch already has, which joining forgets. The watch then checks them against the
-  owner CA, makes its own P-384 key, one that signs only while the watch is unlocked, enrolls exactly as a phone does
-  over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. It refuses to join without a screen lock,
-  and a talk will not start while the watch is locked and stops when it locks or comes off the wrist.
+  owner CA, makes its own P-384 key (no screen lock needed), enrolls exactly as a phone does
+  over its home Wi-Fi (`Joining`, `BoxClient.pair`) and shows the six words. A talk stops when the
+  watch comes off the wrist, and, where the owner has set a screen lock, will not start while it is locked.
   The one-time code can be exposed during the hand-over to an active attacker on the home Wi-Fi: Kadb 2.1.1 exposes
   no peer certificate, so only the watch's host is pinned, and such an attacker can relay the six-digit pairing to the
   real watch and then take the code at its own address. The six-word check and the owner's confirm are the gate:

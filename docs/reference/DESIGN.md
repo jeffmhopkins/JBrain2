@@ -4508,7 +4508,7 @@ through. `LocationScreen` is now one screen, top to bottom:
   the day's **stops and trips** on a rail (a stop's name, its times and length; a trip's
   *Drive · 3.1 mi · 18 min*). Tapping one frames it on the map and moves the time there;
   a second tap shows the whole day again. Pressing and holding a stop (or right-clicking
-  it) opens *Add place* with the pin on that stop, or the saved place it already sits in. Stops come from `GET /api/locations/visits`
+  it) opens *Add place* with the pin on that stop, or the saved place it already sits in. A just-saved place shows in *Saved places* as *Reading it…* (and counts in the Map options total) while the screen re-reads the list every 15 s for five minutes, until the box lists it; after that it says its note is in Notes. The *Show saved places* switch sits in its own 44 px row with space above and below. Stops come from `GET /api/locations/visits`
   (5+ minutes within ~75 m, named by saved place, else street address); on a box without
   it the screen works them out from the fixes with the same rule and names unnamed stops
   from the box's geocoder.
