@@ -5,11 +5,19 @@ package com.jbrain.watch
  * JVM-unit-tested. */
 object Face {
     /** The brain button's look. Each differs in shape as well as colour: an outline at rest, a solid
-     * disc while the mic is open, a pause badge, a broken ring with no line to the box. [FAILED] is a
-     * thing said that the box never answered. */
-    enum class Look { IDLE, LISTENING, THINKING, SPEAKING, PAUSED, OFFLINE, FAILED }
+     * disc while the mic is open, a pause badge, a broken ring with no line to the box. [HEARING] is
+     * the open mic with a voice at it, a brighter disc in another colour, so the owner sees at once
+     * that he is heard; [WRAPPING] is that voice gone quiet, the disc already the amber of what comes
+     * next, so the end of what he said is answered as fast as its start. [FAILED] is a thing said that the box never answered. */
+    enum class Look { IDLE, LISTENING, HEARING, WRAPPING, THINKING, SPEAKING, PAUSED, OFFLINE, FAILED }
 
-    fun look(phase: TalkUi.Phase, paused: Boolean, miss: TalkUi.Miss? = null): Look = when (phase) {
+    fun look(
+        phase: TalkUi.Phase,
+        paused: Boolean,
+        miss: TalkUi.Miss? = null,
+        hearing: Boolean = false,
+        wrapping: Boolean = false,
+    ): Look = when (phase) {
         TalkUi.Phase.IDLE -> when {
             miss == TalkUi.Miss.NO_ANSWER -> Look.FAILED
             // Not caught is no fault to show in red: the brain waits as it does at rest.
@@ -17,21 +25,30 @@ object Face {
             paused -> Look.PAUSED
             else -> Look.IDLE
         }
-        TalkUi.Phase.LISTENING -> Look.LISTENING
+        TalkUi.Phase.LISTENING -> if (hearing) Look.HEARING else if (wrapping) Look.WRAPPING else Look.LISTENING
         TalkUi.Phase.THINKING -> Look.THINKING
         TalkUi.Phase.SPEAKING -> Look.SPEAKING
         TalkUi.Phase.OFFLINE -> Look.OFFLINE
     }
 
-    fun label(phase: TalkUi.Phase, paused: Boolean, miss: TalkUi.Miss? = null): String = when (phase) {
+    /** [transcribing] is the box still making words of what was said: its own stage, so the owner
+     * knows he was heard to the end before he knows what was heard. */
+    fun label(
+        phase: TalkUi.Phase,
+        paused: Boolean,
+        miss: TalkUi.Miss? = null,
+        hearing: Boolean = false,
+        transcribing: Boolean = false,
+        wrapping: Boolean = false,
+    ): String = when (phase) {
         TalkUi.Phase.IDLE -> when {
             miss == TalkUi.Miss.NO_ANSWER -> "No answer"
             miss == TalkUi.Miss.NOT_CAUGHT -> "Didn't catch that"
             paused -> "Paused"
             else -> "Tap to talk"
         }
-        TalkUi.Phase.LISTENING -> "Listening"
-        TalkUi.Phase.THINKING -> "Thinking"
+        TalkUi.Phase.LISTENING -> if (hearing) "Hearing you" else if (wrapping) "Got it" else "Listening"
+        TalkUi.Phase.THINKING -> if (transcribing) "Transcribing" else "Thinking"
         TalkUi.Phase.SPEAKING -> "Speaking"
         TalkUi.Phase.OFFLINE -> "Offline"
     }
@@ -46,10 +63,12 @@ object Face {
         // Auto listen opens the mic again by itself after a miss, so the miss is said here.
         TalkUi.Phase.LISTENING -> when {
             ui.miss == TalkUi.Miss.NOT_CAUGHT -> "Didn't catch that, go again"
-            auto -> "Go ahead"
-            else -> "Tap to cancel"
+            ui.wrapping -> "Go on, or I'll send it"
+            auto -> if (ui.hearing) "Stop when you're done" else "Go ahead"
+            else -> "Tap again to send"
         }
-        TalkUi.Phase.THINKING -> ui.doing ?: ui.lines.lastOrNull { it.kind == TalkUi.Kind.YOU }?.text
+        // The words it heard, as soon as the box has them, so a mishearing is seen before the answer.
+        TalkUi.Phase.THINKING -> ui.heard?.let { "\u201C$it\u201D" } ?: "Sending what you said"
         TalkUi.Phase.SPEAKING -> null
         TalkUi.Phase.OFFLINE -> ui.road?.label ?: "No Wi-Fi, phone not near"
     }
@@ -75,13 +94,30 @@ object Face {
      * [auto] listen that includes the mic it opens by itself (the small brain shows it); a mic the
      * owner opened with a tap gets the large brain. Not while the line is down or the thing said came
      * to nothing, when the large brain says so (the talk's own note is in History). */
-    fun showsReply(phase: TalkUi.Phase, reply: List<TalkUi.Line>, auto: Boolean, miss: TalkUi.Miss? = null): Boolean =
-        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.OFFLINE && (auto || phase != TalkUi.Phase.LISTENING)
+    fun showsReply(
+        phase: TalkUi.Phase,
+        reply: List<TalkUi.Line>,
+        auto: Boolean,
+        miss: TalkUi.Miss? = null,
+        transcribing: Boolean = false,
+    ): Boolean =
+        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.OFFLINE && (auto || phase != TalkUi.Phase.LISTENING) &&
+            // The next thing has been said: the old answer makes way before the box has its words.
+            !(phase == TalkUi.Phase.THINKING && transcribing)
 
     /** What a tap on the brain does, for a screen reader to say after the state. */
-    fun tapDoes(phase: TalkUi.Phase): String = when (phase) {
+    fun tapDoes(phase: TalkUi.Phase, auto: Boolean = true): String = when (phase) {
         TalkUi.Phase.IDLE -> "talk"
         TalkUi.Phase.THINKING, TalkUi.Phase.SPEAKING -> "cut in"
-        TalkUi.Phase.LISTENING, TalkUi.Phase.OFFLINE -> "stop"
+        TalkUi.Phase.LISTENING -> if (auto) "stop" else "send"
+        TalkUi.Phase.OFFLINE -> "stop"
     }
+
+    /** Which of the two scrolling things a turn of the crown moves: true for the answer under the
+     * small brain, false for the page it sits on. Down, the answer is read to its end and then the
+     * page goes on to History and Settings; up, the page comes back to its top first and then the
+     * answer scrolls back. Deciding by the way of the turn is what lets a read answer be scrolled
+     * back up: the page at its top has nowhere to go. */
+    fun crownTurnsAnswer(down: Boolean, compact: Boolean, pageAtTop: Boolean, answerHasMore: Boolean, answerAtTop: Boolean): Boolean =
+        compact && pageAtTop && if (down) answerHasMore else !answerAtTop
 }
