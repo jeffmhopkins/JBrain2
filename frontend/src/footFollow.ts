@@ -494,7 +494,11 @@ export function useFootFollow(
   content: unknown,
   stuck: RefObject<boolean> = { current: true },
   shift?: RefObject<HTMLElement | null>,
+  /** Sees each position the follow writes (`useStickToFoot`'s `followed`). */
+  onMove?: (el: HTMLElement, top: number) => void,
 ): void {
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
   const follower = useRef<FootFollower | null>(null);
   const shiftRef = useRef(shift);
   shiftRef.current = shift;
@@ -514,7 +518,7 @@ export function useFootFollow(
       follower.current = new FootFollower(
         el,
         () => (isLive.current ? liveEl.current.current : null),
-        undefined,
+        (top) => onMoveRef.current?.(el, top),
         // Checked every frame, so a reader who scrolls up mid-follow is let go at once. Not
         // `follow`: an ease under way when the stream settles still finishes at the foot.
         () => stuckRef.current.current !== false,
@@ -585,9 +589,15 @@ export function easeIntoView(end: HTMLElement | null): void {
 const LETGO_PX = 40;
 
 export function useStickToFoot(slack = 16): {
-  stick: RefObject<boolean>;
+  stick: { current: boolean };
   onScroll: (e: { currentTarget: HTMLElement }) => void;
+  /** For a follow that reports its own writes (`useFootFollow`'s `onMove`): once its moves are
+   *  known, any move up is the reader's and lets go at once. Under a finger the follow re-pins
+   *  every frame, so a drag never got a line clear of the foot between two of them and the box
+   *  stayed held to it while it streamed (owner 2026-12-24). */
+  followed: (el: HTMLElement, top: number) => void;
 } {
+  const reported = useRef(false);
   const stick = useRef(true);
   // Measured on one element: a pane remounted (a new phase's) starts its own count, or the
   // old pane's depth would read its first follow step as the reader going up.
@@ -599,8 +609,13 @@ export function useStickToFoot(slack = 16): {
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
     // Past a line from the foot: the follow itself can step up by under a line when the live
     // text's last line gets shorter (a cursor line replaced by output).
-    if (el.scrollTop < prev - 1 && fromFoot > Math.max(slack, LETGO_PX)) stick.current = false;
+    const letGo = reported.current ? 1 : Math.max(slack, LETGO_PX);
+    if (el.scrollTop < prev - 1 && fromFoot > letGo) stick.current = false;
     else if (fromFoot <= slack) stick.current = true;
   }).current;
-  return { stick, onScroll };
+  const followed = useRef((el: HTMLElement, top: number) => {
+    reported.current = true;
+    last.current = { el, top };
+  }).current;
+  return { stick, onScroll, followed };
 }

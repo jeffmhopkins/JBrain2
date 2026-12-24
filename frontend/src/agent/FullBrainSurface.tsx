@@ -2634,13 +2634,24 @@ function ActivityLine({
   );
   // Live tool rows land in the open trace after thinking ends too, so it follows them.
   const followTrace = streaming && open === "think";
+  // The reader scrolling up in the trace lets it go, and back down to its foot takes it up
+  // again: without it the trace was held to its foot while it streamed (owner, 2026-12-24).
+  const traceStick = useStickToFoot(16);
+  const stepsStick = useStickToFoot(16);
+  // A body opened again starts at its foot, wherever it was left. Before the follows below, so
+  // the commit that opens it is followed.
+  useLayoutEffect(() => {
+    if (open === "think") traceStick.stick.current = true;
+    if (open === "work") stepsStick.stick.current = true;
+  }, [open, traceStick.stick, stepsStick.stick]);
   useFootFollow(
     traceRef,
     traceLive,
     followTrace,
     `${reasoning.length}:${tools.length}:${draft?.chars}`,
-    undefined,
+    traceStick.stick,
     shiftRef,
+    traceStick.followed,
   );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
@@ -2651,7 +2662,15 @@ function ActivityLine({
     .map((t) => `${t.name}${t.result?.length ?? 0}${t.progress?.label ?? ""}`)
     .join("|");
   const noText = useRef<HTMLElement | null>(null);
-  useFootFollow(stepsRef, noText, followSteps, stepsKey);
+  useFootFollow(
+    stepsRef,
+    noText,
+    followSteps,
+    stepsKey,
+    stepsStick.stick,
+    undefined,
+    stepsStick.followed,
+  );
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map((t) => toolStep(t, streaming));
@@ -2782,6 +2801,7 @@ function ActivityLine({
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
+                  onScroll={traceStick.onScroll}
                   // Kept through a tool draft too: dropping it as the draft began shrank the
                   // trace a line under the follow.
                   data-stream-runway={followTrace ? "" : undefined}
@@ -2806,7 +2826,7 @@ function ActivityLine({
             )}
             {tools.length > 0 && (
               <div className={viewClass("work")} {...closedView}>
-                <div className="fb-steps" ref={stepsRef}>
+                <div className="fb-steps" ref={stepsRef} onScroll={stepsStick.onScroll}>
                   {stepItems.map((item) =>
                     item.kind === "step" ? (
                       <FadeIn key={item.step.id} fresh={rowFresh(item.step.id, item.step.id)}>

@@ -406,6 +406,27 @@ describe("useStickToFoot", () => {
     expect(result.current.stick.current).toBe(true);
   });
 
+  it("with the follow's writes reported, lets go on any move up the reader makes", () => {
+    const el = box(1000);
+    const { result } = renderHook(() => useStickToFoot(16));
+    const scroll = (top: number) => {
+      el.scrollTop = top;
+      result.current.onScroll({ currentTarget: el });
+    };
+    const follow = (top: number) => {
+      el.scrollTop = top;
+      result.current.followed(el, el.scrollTop);
+      result.current.onScroll({ currentTarget: el });
+    };
+    follow(700);
+    follow(690); // the follow itself stepping up under a line
+    expect(result.current.stick.current).toBe(true);
+    scroll(684); // a finger's first few pixels up, well inside a line of the foot
+    expect(result.current.stick.current).toBe(false);
+    scroll(695); // back down to the foot: held again
+    expect(result.current.stick.current).toBe(true);
+  });
+
   it("starts a remounted pane's count afresh", () => {
     const old = box(1000);
     const { result } = renderHook(() => useStickToFoot(16));
