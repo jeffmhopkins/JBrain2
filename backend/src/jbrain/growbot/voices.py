@@ -35,6 +35,17 @@ MAX_SAMPLES = 30
 MATCH_FLOOR = 0.45
 # Two voices this close to one clip (siblings, say) is a guess, so neither is named.
 MATCH_MARGIN = 0.05
+# Faces (docs/plans/FACE_ID_PLAN.md): SFace's prints from one photo each, set on LFW (60 people,
+# one photo to teach, five to test): every test face named its person, a person's own faces
+# scored 0.66 on average and 0.49 at the fifth percentile, and 99% of the scores against someone
+# else stayed under 0.29. 0.363 is OpenCV's own bar for SFace's cosine; 0.07% of strangers
+# cleared it. Between NEAR and the floor a face is a maybe, and the person's photo is shown
+# beside the look so the creature can judge it.
+FACE_DIM = 128
+FACE_FLOOR = 0.363
+FACE_NEAR = 0.25
+FACE_MARGIN = 0.05
+PHOTO_MAX_BYTES = 400_000
 
 
 # The tagger's three speaker labels, as the sidecar reads them (growbot/server/serve.py).
@@ -61,6 +72,7 @@ class Voice:
     seconds: float
     created_at: datetime
     last_heard_at: datetime | None
+    photo_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -85,9 +97,9 @@ def clean_name(raw: str) -> str:
     return name
 
 
-def unit(vector: Sequence[float]) -> list[float]:
+def unit(vector: Sequence[float], dim: int = DIM) -> list[float]:
     """The print scaled to unit length; refused when it is the wrong size or not finite."""
-    if len(vector) != DIM or not all(math.isfinite(x) for x in vector):
+    if len(vector) != dim or not all(math.isfinite(x) for x in vector):
         raise VoiceRefused("That isn't a voiceprint.")
     norm = math.sqrt(sum(x * x for x in vector))
     if norm == 0.0:
@@ -113,12 +125,37 @@ def scores(heard: Sequence[float], known: dict[tuple[str, str], list[list[float]
     return sorted(out, key=lambda m: -m.score)
 
 
-def best_match(ranked: list[Match]) -> Match | None:
-    if not ranked or ranked[0].score < MATCH_FLOOR:
+def best_match(
+    ranked: list[Match], floor: float = MATCH_FLOOR, margin: float = MATCH_MARGIN
+) -> Match | None:
+    if not ranked or ranked[0].score < floor:
         return None
-    if len(ranked) > 1 and ranked[0].score - ranked[1].score < MATCH_MARGIN:
+    if len(ranked) > 1 and ranked[0].score - ranked[1].score < margin:
         return None
     return ranked[0]
+
+
+def face_scores(seen: Sequence[float], known: dict[tuple[str, str], list[float]]) -> list[Match]:
+    """Every photo's face score for a face just seen, best first."""
+    vec = unit(seen, FACE_DIM)
+    out = [
+        Match(
+            voice_id=vid, name=name, score=round(sum(a * b for a, b in zip(vec, p, strict=True)), 4)
+        )
+        for (vid, name), p in known.items()
+    ]
+    return sorted(out, key=lambda m: -m.score)
+
+
+def best_face(ranked: list[Match]) -> Match | None:
+    return best_match(ranked, FACE_FLOOR, FACE_MARGIN)
+
+
+def near_face(ranked: list[Match]) -> Match | None:
+    """The closest photo when a face is a maybe: over NEAR, but not named."""
+    if not ranked or best_face(ranked) is not None:
+        return None
+    return ranked[0] if ranked[0].score >= FACE_NEAR else None
 
 
 class Voices(Protocol):
@@ -142,9 +179,19 @@ class Voices(Protocol):
 
     async def heard(self, ctx: SessionContext, name: str) -> None: ...
 
+    async def set_photo(
+        self, ctx: SessionContext, voice_id: str, jpeg: bytes, face: Sequence[float]
+    ) -> Voice | None: ...
+
+    async def clear_photo(self, ctx: SessionContext, voice_id: str) -> Voice | None: ...
+
+    async def photo(self, ctx: SessionContext, voice_id: str) -> bytes | None: ...
+
+    async def rank_faces(self, ctx: SessionContext, face: Sequence[float]) -> list[Match]: ...
+
 
 _LIST = (
-    "SELECT v.id::text AS id, v.name, v.created_at, v.last_heard_at,"
+    "SELECT v.id::text AS id, v.name, v.created_at, v.last_heard_at, v.photo_at,"
     " count(s.id) AS samples, coalesce(sum(s.seconds), 0) AS seconds"
     " FROM app.growbot_voices v LEFT JOIN app.growbot_voice_samples s ON s.voice_id = v.id"
 )
@@ -158,6 +205,7 @@ def _voice(r: Any) -> Voice:
         seconds=round(float(r["seconds"]), 1),
         created_at=r["created_at"],
         last_heard_at=r["last_heard_at"],
+        photo_at=r["photo_at"],
     )
 
 
@@ -312,3 +360,63 @@ class SqlVoices:
                 ),
                 {"n": name},
             )
+
+    async def set_photo(
+        self, ctx: SessionContext, voice_id: str, jpeg: bytes, face: Sequence[float]
+    ) -> Voice | None:
+        vec = unit(face, FACE_DIM)
+        if not jpeg or len(jpeg) > PHOTO_MAX_BYTES:
+            raise VoiceRefused("That photo is too big; take it again.")
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.growbot_voices SET photo = :j,"
+                    " face_print = CAST(:p AS real[]), photo_at = now()"
+                    " WHERE id = CAST(:id AS uuid) RETURNING id"
+                ),
+                {"j": jpeg, "p": vec, "id": voice_id},
+            )
+            if got.first() is None:
+                return None
+            return await self._one(session, voice_id)
+
+    async def clear_photo(self, ctx: SessionContext, voice_id: str) -> Voice | None:
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.growbot_voices SET photo = NULL, face_print = NULL,"
+                    " photo_at = NULL WHERE id = CAST(:id AS uuid) RETURNING id"
+                ),
+                {"id": voice_id},
+            )
+            if got.first() is None:
+                return None
+            return await self._one(session, voice_id)
+
+    async def photo(self, ctx: SessionContext, voice_id: str) -> bytes | None:
+        if not _is_uuid(voice_id):
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT photo FROM app.growbot_voices WHERE id = CAST(:id AS uuid)"),
+                {"id": voice_id},
+            )
+            row = got.first()
+            return bytes(row[0]) if row and row[0] is not None else None
+
+    async def rank_faces(self, ctx: SessionContext, face: Sequence[float]) -> list[Match]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT id::text AS id, name, face_print FROM app.growbot_voices"
+                    " WHERE face_print IS NOT NULL"
+                )
+            )
+            known = {
+                (r["id"], r["name"]): [float(x) for x in r["face_print"]] for r in got.mappings()
+            }
+        return face_scores(face, known)

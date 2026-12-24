@@ -3,10 +3,11 @@
  *  row each with how well they're known, a person's sheet to record more, start over, rename
  *  or delete, and the record sheet (GrowbotVoiceRecord) that teaches a new one. A voice
  *  belongs to the household, so the words say "every persona", never one persona's name. */
-import { useState } from "react";
-import { type GrowbotVoice, api } from "../api/client";
+import { useRef, useState } from "react";
+import { ApiError, type GrowbotVoice, api, growbotVoicePhotoUrl } from "../api/client";
 import { ago, day } from "../growbot";
 import type { StartLine, StartListen } from "../voiceLine";
+import { shrinkPhoto } from "../voicePhoto";
 import type { Say } from "./GrowbotPersonaSheets";
 import {
   GrowbotVoiceRecord,
@@ -55,6 +56,19 @@ function Pips({ n }: { n: number }) {
   );
 }
 
+/** The person's disc: their photo when they have one, else their initial. */
+export function VoiceFace({ v, className = "" }: { v: GrowbotVoice; className?: string }) {
+  return (
+    <span className={`gb-av gb-vo-av${v.samples < KNOWS_WELL ? " low" : ""} ${className}`}>
+      {v.photo_at ? (
+        <img className="gb-vo-photo" src={growbotVoicePhotoUrl(v.id, v.photo_at)} alt="" />
+      ) : (
+        v.name.charAt(0).toUpperCase()
+      )}
+    </span>
+  );
+}
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -72,6 +86,8 @@ interface Props {
   /** The mic, swapped in tests. */
   record?: StartLine | undefined;
   listen?: StartListen | undefined;
+  /** The photo shrinker, swapped in tests (jsdom has no canvas). */
+  shrink?: ((f: Blob) => Promise<Blob>) | undefined;
 }
 
 export function GrowbotVoices({
@@ -83,6 +99,7 @@ export function GrowbotVoices({
   say,
   record,
   listen,
+  shrink,
 }: Props) {
   const list = voices ?? [];
   const find = (id: string | undefined) => list.find((v) => v.id === id);
@@ -118,9 +135,7 @@ export function GrowbotVoices({
               aria-label={`${v.name} — ${plural(v.samples, "sample")}, ${wellWord(v.samples)}`}
               onClick={() => onSheet({ kind: "person", id: v.id })}
             >
-              <span className={`gb-av gb-vo-av${v.samples < KNOWS_WELL ? " low" : ""}`}>
-                {v.name.charAt(0).toUpperCase()}
-              </span>
+              <VoiceFace v={v} />
               <span className="gb-tx">
                 <span className="gb-t1">{v.name}</span>
                 <span className="gb-vo-sub">
@@ -139,7 +154,7 @@ export function GrowbotVoices({
       <VoiceKeepNote />
 
       {sheet?.kind === "person" && shown && (
-        <PersonSheet v={shown} onSheet={onSheet} reload={reload} say={say} />
+        <PersonSheet v={shown} onSheet={onSheet} reload={reload} say={say} shrink={shrink} />
       )}
       {sheet?.kind === "rename" && shown && (
         <RenameSheet v={shown} onSheet={onSheet} reload={reload} say={say} />
@@ -178,15 +193,48 @@ function PersonSheet({
   onSheet,
   reload,
   say,
+  shrink = shrinkPhoto,
 }: {
   v: GrowbotVoice;
   onSheet: (s: VoiceSheet) => void;
   reload: () => Promise<void>;
   say: Say;
+  shrink?: ((f: Blob) => Promise<Blob>) | undefined;
 }) {
   const { isArmed, arm } = useArm();
   const [error, setError] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const picker = useRef<HTMLInputElement | null>(null);
   const armed = isArmed("del");
+  const photoArmed = isArmed("photo");
+
+  async function setPhoto(file: File) {
+    setPhotoBusy(true);
+    setPhotoError("");
+    try {
+      await api.setGrowbotVoicePhoto(v.id, await shrink(file));
+      await reload();
+      say(`Every persona will know ${v.name}'s face.`);
+    } catch (e) {
+      const old = e instanceof ApiError && e.status === 404;
+      setPhotoError(old ? "This box can't keep photos yet — run Ops → Update." : message(e));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function removePhoto() {
+    if (!arm("photo")) return;
+    setPhotoError("");
+    try {
+      await api.clearGrowbotVoicePhoto(v.id);
+      await reload();
+      say(`${v.name}'s photo is gone; every persona forgot the face.`);
+    } catch (e) {
+      setPhotoError(`The photo wasn't removed — ${message(e)}`);
+    }
+  }
 
   async function remove() {
     if (!arm("del")) return;
@@ -202,6 +250,53 @@ function PersonSheet({
 
   return (
     <Sheet title={v.name} onClose={() => onSheet(null)}>
+      <div className="gb-vo-face">
+        <VoiceFace v={v} className="lg" />
+        <span className="gb-tx">
+          <span className="gb-t1">{v.photo_at ? "Their face" : "No photo yet"}</span>
+          <span className="gb-t2">
+            {v.photo_at
+              ? "Every persona knows this face when it sees it."
+              : "A photo of their face, close up, lets every persona know them on sight."}
+          </span>
+          <span className="gb-vo-face-acts">
+            <button
+              type="button"
+              className="gb-linkbtn"
+              disabled={photoBusy}
+              onClick={() => picker.current?.click()}
+            >
+              {photoBusy ? "Saving…" : v.photo_at ? "Change photo" : "Add a photo"}
+            </button>
+            {v.photo_at && !photoBusy && (
+              <button
+                type="button"
+                className={`gb-linkbtn danger${photoArmed ? " armed" : ""}`}
+                onClick={() => void removePhoto()}
+              >
+                {photoArmed ? "Tap again to remove" : "Remove"}
+              </button>
+            )}
+          </span>
+        </span>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          hidden
+          aria-label={`Photo of ${v.name}`}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void setPhoto(f);
+          }}
+        />
+      </div>
+      {photoError && (
+        <p className="gb-msg bad" role="alert">
+          {photoError}
+        </p>
+      )}
       <div className="gb-vo-well">
         <Pips n={v.samples} />
         <span className="gb-t2">

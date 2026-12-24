@@ -12,17 +12,22 @@
   `POST /api/growbot/voices/identify` is the tab's *Test recognition*: a few seconds of whoever
   is talking, answered with the voice it is (or none), every voice's score, and the man / woman
   / child guess the creature would hear for a voice it doesn't know. Nothing is kept or stamped.
+- Each person's profile photo (docs/plans/FACE_ID_PLAN.md): `PUT /api/growbot/voices/{id}/photo`
+  (a JPEG; refused without a face in it, and kept with the print of its largest face), `GET` for
+  the picture, `DELETE` to take it away. The creature's turns are matched against the prints in
+  the lane (`jbrain.growbot.faces`).
 - `debug_router` — a debug token: the list, and `POST /api/debug/growbot/voices/identify` (a WAV:
-  every voice's score for it), so matching can be checked on the box without a terminal.
+  every voice's score for it), and `POST /api/debug/growbot/faces/identify` (a picture: each
+face's score against every photo), so matching can be checked on the box without a terminal.
 """
 
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
@@ -38,9 +43,12 @@ from jbrain.growbot.voices import (
     Voice,
     VoiceRefused,
     Voices,
+    best_face,
     best_match,
+    near_face,
     speaker_guess,
 )
+from jbrain.vision.rapidocr import FacePrintsUnavailable, RapidOcrClient, face_prints
 
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
 router = APIRouter(prefix="/growbot", tags=["growbot"])
@@ -79,6 +87,8 @@ class VoiceOut(BaseModel):
     seconds: float
     created_at: datetime
     last_heard_at: datetime | None
+    # When its profile photo was set; null with none.
+    photo_at: datetime | None = None
 
 
 class ScoreOut(BaseModel):
@@ -111,6 +121,7 @@ def _out(v: Voice) -> VoiceOut:
         seconds=v.seconds,
         created_at=v.created_at,
         last_heard_at=v.last_heard_at,
+        photo_at=v.photo_at,
     )
 
 
@@ -263,6 +274,106 @@ async def _identify(request: Request, ctx: SessionContext, wav: bytes) -> Identi
 @router.post("/voices/identify")
 async def identify(request: Request, owner: OwnerDep) -> IdentifyOut:
     return await _identify(request, _owner(owner), await _clip(request))
+
+
+# A phone photo before the PWA shrinks it would be a few MB; the PWA sends 512 px.
+PHOTO_IN_MAX_BYTES = 4 * 1024 * 1024
+
+
+class FaceOut(BaseModel):
+    box: list[int]
+    name: str | None
+    maybe: str | None
+    scores: list[ScoreOut]
+
+
+class FacesOut(BaseModel):
+    faces: list[FaceOut]
+
+
+async def _picture(request: Request) -> bytes:
+    try:
+        declared = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0
+    if declared > PHOTO_IN_MAX_BYTES:
+        raise HTTPException(413, "That photo is too big.")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > PHOTO_IN_MAX_BYTES:
+            raise HTTPException(413, "That photo is too big.")
+    pic = bytes(buf)
+    if not pic.startswith(b"\xff\xd8"):
+        raise HTTPException(400, "Send the photo as a JPEG.")
+    return pic
+
+
+async def _faces_in(request: Request, pic: bytes) -> list[Any]:
+    client = getattr(request.app.state, "rapidocr", None)
+    if client is None:
+        raise HTTPException(503, "This box can't read faces.")
+    try:
+        return list(await face_prints(cast(RapidOcrClient, client), pic))
+    except FacePrintsUnavailable:
+        raise HTTPException(503, "The box can't read faces right now.") from None
+
+
+@router.put("/voices/{voice_id}/photo")
+async def set_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
+    pic = await _picture(request)
+    store = _store(request)
+    ctx = _owner(owner)
+    if not any(v.id == voice_id for v in await store.list(ctx)):
+        raise HTTPException(404, "no such voice")
+    faces = await _faces_in(request, pic)
+    if not faces:
+        raise HTTPException(
+            422, "There's no face in that photo the box can read. Take one close up, facing you."
+        )
+    try:
+        voice = await store.set_photo(ctx, voice_id, pic, faces[0].vector)
+    except VoiceRefused as exc:
+        raise HTTPException(413, str(exc)) from None
+    if voice is None:
+        raise HTTPException(404, "no such voice")
+    return _out(voice)
+
+
+@router.get("/voices/{voice_id}/photo")
+async def get_photo(request: Request, owner: OwnerDep, voice_id: str) -> Response:
+    pic = await _store(request).photo(_owner(owner), voice_id)
+    if pic is None:
+        raise HTTPException(404, "no photo")
+    # It names a person: never kept by a shared cache.
+    return Response(pic, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@router.delete("/voices/{voice_id}/photo")
+async def clear_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
+    voice = await _store(request).clear_photo(_owner(owner), voice_id)
+    if voice is None:
+        raise HTTPException(404, "no such voice")
+    return _out(voice)
+
+
+@debug_router.post("/faces/identify")
+async def debug_identify_faces(request: Request, _p: DebugDep) -> FacesOut:
+    pic = await _picture(request)
+    store = _store(request)
+    out: list[FaceOut] = []
+    for face in await _faces_in(request, pic):
+        ranked: list[Match] = await store.rank_faces(_DEBUG_OWNER, face.vector)
+        named, near = best_face(ranked), near_face(ranked)
+        out.append(
+            FaceOut(
+                box=list(face.box),
+                name=named.name if named else None,
+                maybe=near.name if near else None,
+                scores=[ScoreOut(name=m.name, score=m.score) for m in ranked],
+            )
+        )
+    return FacesOut(faces=out)
 
 
 @debug_router.get("/voices")

@@ -35,6 +35,13 @@ ADD --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2
     https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
     /app/models/face_detection_yunet.onnx
 
+# SFace (opencv_zoo, Apache-2.0), the face-print net behind /faces/prints: YuNet's landmarks
+# align each face and SFace turns it into 128 numbers, so the GrowBot can tell the family's
+# faces apart (docs/plans/FACE_ID_PLAN.md). The same LFS media URL as YuNet, for the same reason.
+ADD --checksum=sha256:0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 \
+    https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx \
+    /app/models/face_recognition_sface.onnx
+
 # Depth Anything V2 Small (Apache-2.0), the depth model behind /depth and the video
 # helpers' 2.5D parallax. Pinned to one Hugging Face revision and its checksum, so a moved
 # file fails the build instead of shipping a different net.

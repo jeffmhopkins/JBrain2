@@ -64,6 +64,15 @@ function serve(start: GrowbotVoice[], refuse: Record<number, [number, string]> =
       voices.push(v);
       return json(v);
     }
+    const ph = /^\/api\/growbot\/voices\/([^/]+)\/photo$/.exec(path);
+    if (ph) {
+      const who = voices.find((x) => x.id === ph[1]);
+      if (!who) return json({ detail: "no such voice" }, 404);
+      const no = refuse[-1];
+      if (method === "PUT" && no) return json({ detail: no[1] }, no[0]);
+      who.photo_at = method === "PUT" ? "2026-12-24T12:00:00Z" : null;
+      return json(who);
+    }
     const m = /^\/api\/growbot\/voices\/([^/]+)(\/samples)?$/.exec(path);
     const v = voices.find((x) => x.id === m?.[1]);
     if (!v) return json({ detail: "no such voice" }, 404);
@@ -129,6 +138,8 @@ function fakeMic() {
   return { mic, start, speak };
 }
 
+const shrink = async (f: Blob) => new Blob([`small ${await blobText(f)}`], { type: "image/jpeg" });
+
 function Harness({ record, initial }: { record?: StartLine; initial?: VoiceSheet }) {
   const [voices, setVoices] = useState<GrowbotVoice[] | null>(null);
   const [sheet, setSheet] = useState<VoiceSheet>(initial ?? null);
@@ -147,6 +158,7 @@ function Harness({ record, initial }: { record?: StartLine; initial?: VoiceSheet
         reload={reload}
         say={setSaid}
         record={record}
+        shrink={shrink}
       />
       <button type="button" onClick={() => setSheet({ kind: "record", mode: "add" })}>
         Add a person
@@ -225,6 +237,46 @@ describe("GrowbotVoices", () => {
     expect(box.calls.find((c) => c.method === "DELETE")?.path).toBe("/api/growbot/voices/v-quorra");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Quorra —/ })).toBeNull();
+  });
+
+  it("adds, shows and removes a person's photo, shrunk before it is sent", async () => {
+    const box = serve([voice({ photo_at: null })]);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
+    const sheet = screen.getByRole("dialog", { name: "Jeff" });
+    expect(sheet).toHaveTextContent("No photo yet");
+    const file = new File(["big photo"], "me.jpg", { type: "image/jpeg" });
+    fireEvent.change(within(sheet).getByLabelText("Photo of Jeff"), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(screen.getByTestId("said")).toHaveTextContent("Every persona will know Jeff's face."),
+    );
+    const put = box.calls.find((c) => c.method === "PUT");
+    expect(put?.path).toBe("/api/growbot/voices/v-jeff/photo");
+    expect(put?.type).toBe("image/jpeg");
+    expect(await blobText(put?.body)).toBe("small big photo");
+    await waitFor(() => expect(sheet.querySelector("img.gb-vo-photo")).not.toBeNull());
+    expect(sheet.querySelector("img.gb-vo-photo")?.getAttribute("src")).toContain(
+      "/api/growbot/voices/v-jeff/photo?at=",
+    );
+    expect(sheet).toHaveTextContent("Every persona knows this face when it sees it.");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    expect(box.calls.some((c) => c.method === "DELETE")).toBe(false);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Tap again to remove" }));
+    await waitFor(() => expect(sheet).toHaveTextContent("No photo yet"));
+    expect(box.calls.find((c) => c.method === "DELETE")?.path).toBe(
+      "/api/growbot/voices/v-jeff/photo",
+    );
+  });
+
+  it("shows the box's words for a photo with no face in it", async () => {
+    serve([voice({ photo_at: null })], { [-1]: [422, "There's no face in that photo."] });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Jeff —/ }));
+    const sheet = screen.getByRole("dialog", { name: "Jeff" });
+    const file = new File(["x"], "me.jpg", { type: "image/jpeg" });
+    fireEvent.change(within(sheet).getByLabelText("Photo of Jeff"), { target: { files: [file] } });
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("no face in that photo");
+    expect(sheet).toHaveTextContent("No photo yet");
   });
 
   it("renames, showing the box's refusal and saving nothing", async () => {

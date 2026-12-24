@@ -35,7 +35,7 @@ import json
 import logging
 import re
 import time
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -45,6 +45,9 @@ from jbrain import model_calls
 from jbrain.api.internal_auth import require_growbot
 from jbrain.db.session import SessionContext
 from jbrain.growbot.calls import CallLog, CallRecord, ReplyCollector, redact_images
+from jbrain.growbot.faces import Seen
+from jbrain.growbot.faces import annotate as annotate_faces
+from jbrain.growbot.voices import Match, Voices
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, gufo_cache, local_catalog
 from jbrain.llm.openai_compat import apply_local_reasoning
@@ -57,9 +60,10 @@ from jbrain.llm.openai_slot_fit import (
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import GROWBOT_ROLE, SlotCapError
 from jbrain.settings_store import GROWBOT_AWAKE_S
+from jbrain.vision.rapidocr import FacePrint, face_prints
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +75,11 @@ _CREATURE_PURPOSE = {
 }
 
 router = APIRouter(prefix="/growbot/llm/v1", dependencies=[Depends(require_growbot)])
+
+# The face step's whole budget: a warm pass is tens of milliseconds, a cold sidecar loads two
+# nets first, and past this the turn goes on without the faces rather than waiting.
+FACES_BUDGET_S: Final = 1.5
+_FACES_CTX = SessionContext(principal_kind="owner")
 
 # A cold swap to the creature's model adds tens of seconds before the first token.
 _TIMEOUT = httpx.Timeout(600.0)
@@ -292,6 +301,33 @@ def _server_error(message: str, code: str) -> dict[str, Any]:
     return {"error": {"message": message, "type": "server_error", "code": code}}
 
 
+async def _faces(request: Request, messages: list[Any]) -> tuple[list[Any], Seen | None]:
+    """The newest look's faces named (jbrain.growbot.faces), within FACES_BUDGET_S; any
+    failure, or a slow sidecar, leaves the turn as it came."""
+    state = request.app.state
+    store = getattr(state, "growbot_voices", None)
+    client = getattr(state, "rapidocr", None)
+    if store is None or client is None:
+        return messages, None
+    voices = cast("Voices", store)
+
+    async def prints(picture: bytes) -> Sequence[FacePrint]:
+        return await face_prints(client, picture)
+
+    async def rank(vector: Sequence[float]) -> list[Match]:
+        return await voices.rank_faces(_FACES_CTX, vector)
+
+    async def photo(voice_id: str) -> bytes | None:
+        return await voices.photo(_FACES_CTX, voice_id)
+
+    try:
+        async with asyncio.timeout(FACES_BUDGET_S):
+            return await annotate_faces(messages, prints=prints, rank=rank, photo=photo)
+    except Exception:  # noqa: BLE001 — a face is a nicety; it never fails a turn
+        log.info("growbot.faces_skipped", exc_info=True)
+        return messages, None
+
+
 @router.get("/models")
 async def list_models(request: Request) -> Response:
     """The creature's model (one, or none), with whether it can see images."""
@@ -363,6 +399,9 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     if unsafe is not None:
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
+    faces_seen = None
+    if not replay and request.headers.get("x-growbot-warm") != "1":
+        payload["messages"], faces_seen = await _faces(request, payload["messages"])
     _chars, images = prompt_chars(payload)
     if images and not local_catalog.supports_vision(served):
         return _openai_error(400, f"{served} cannot see images", "vision_not_supported")
@@ -406,6 +445,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         image_bytes=image_bytes,
         request={**logged, "reasoning_level": level, **({"replay": True} if replay else {})},
     )
+    if faces_seen is not None:
+        rec.request["faces"] = faces_seen.row()
     # The page reading a spoken turn ahead while the person talks (apply.py WARM_PATCHES): one
     # token nobody hears, logged apart so it never reads as the creature's own latency. A room
     # noise can start one too, so only a real turn holds the worker's background jobs.

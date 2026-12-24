@@ -199,3 +199,59 @@ async def depth_map(client: RapidOcrClient, data: bytes) -> bytes:
     while len(_DEPTH_CACHE) > _DEPTH_CACHE_MAX:
         _DEPTH_CACHE.popitem(last=False)
     return png
+
+
+class FacePrintsUnavailable(OcrServiceError):
+    """No face prints: the sidecar is unconfigured, lacks SFace or YuNet, or failed."""
+
+
+@dataclass(frozen=True)
+class FacePrint:
+    """One face in a picture: its box and YuNet score, and SFace's unit-length 128 numbers."""
+
+    box: tuple[int, int, int, int]
+    score: float
+    vector: tuple[float, ...]
+
+
+FACE_DIM = 128
+# A warm pass is ~20 ms a face; a cold one loads two nets first.
+_PRINTS_TIMEOUT = httpx.Timeout(15.0)
+
+
+async def face_prints(client: RapidOcrClient, data: bytes) -> tuple[FacePrint, ...]:
+    """Every face's print in one picture, largest first (docs/plans/FACE_ID_PLAN.md). An empty
+    tuple is a real "no face here"."""
+    base = client._base_url  # noqa: SLF001 - same module, one pinned base URL
+    if not base:
+        raise FacePrintsUnavailable("face prints are not configured on this instance")
+    try:
+        async with httpx.AsyncClient(timeout=_PRINTS_TIMEOUT, transport=client._transport) as http:  # noqa: SLF001
+            resp = await http.post(
+                f"{base}/faces/prints",
+                content=data,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+        resp.raise_for_status()
+        body = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise FacePrintsUnavailable(f"face prints failed: {type(exc).__name__}") from None
+    rows = body.get("faces") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        raise FacePrintsUnavailable("the face prints came back malformed")
+    out: list[FacePrint] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        box, vec = row.get("box"), row.get("print")
+        if not (isinstance(box, list) and len(box) == 4):
+            continue
+        if not (isinstance(vec, list) and len(vec) == FACE_DIM):
+            continue
+        try:
+            x1, y1, x2, y2 = (int(v) for v in box)
+            vector = tuple(float(v) for v in vec)
+        except (TypeError, ValueError):
+            continue
+        out.append(FacePrint((x1, y1, x2, y2), float(row.get("score") or 0.0), vector))
+    return tuple(out)
