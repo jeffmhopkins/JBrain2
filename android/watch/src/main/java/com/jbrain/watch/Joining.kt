@@ -30,10 +30,10 @@ object Joining {
         val qr = try {
             Handover.read(text, Enrollment.pin(box.ownerCa))
         } catch (e: Enrollment.Refused) {
-            file.delete()
+            Handover.spend(box.appFiles)
             throw e
         } ?: run {
-            file.delete()
+            Handover.spend(box.appFiles)
             throw Enrollment.Refused(Enrollment.Problem.NOT_OUR_BOX)
         }
         val wifi = box.net.awaitWifi(WIFI_MS) ?: run {
@@ -46,18 +46,20 @@ object Joining {
             // code is spent, so it goes before the new key is made rather than lingering beside it.
             box.pairing.forget()
             val key = DeviceKey.create()
-            val client = BoxClient.overLan(WatchNet.over(wifi))
+            val address = Handover.address(box.appFiles)
+            val client = BoxClient.overLan(WatchNet.over(wifi), address)
             val (paired, cert) = BoxClient.pair(client, qr, key, Build.MODEL, box.ownerCa)
             box.pairing.save(paired, cert, key, Handover.homeHost(qr), qr.away)
-            file.delete()
+            address?.let { box.pairing.lastAddress = it }
+            Handover.spend(box.appFiles)
             return paired.words
         } catch (e: Enrollment.Refused) {
             // One that never reached the box can be tried again; any other answer spent the code.
-            if (e.problem != Enrollment.Problem.UNREACHABLE) file.delete()
+            if (e.problem != Enrollment.Problem.UNREACHABLE) Handover.spend(box.appFiles)
             throw e
         } catch (e: Exception) {
             // Whether or not the box spent the code, it is not to be tried again from here.
-            file.delete()
+            Handover.spend(box.appFiles)
             throw e
         } finally {
             box.net.release()

@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 }
                 is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
                 Shown.NeedsMic -> Message("jerv needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
-                Shown.Locked -> Message("Locked", "Unlock the watch to talk to jerv.", "Talk") { startTalk() }
+                Shown.Locked -> Message("Locked", "Unlock the watch to talk to JBrain.", "Talk") { startTalk() }
             }
             LaunchedEffect(ui.notLetIn) {
                 if (ui.notLetIn) {

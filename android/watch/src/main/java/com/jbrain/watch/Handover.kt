@@ -18,13 +18,33 @@ object Handover {
 
     fun file(filesDir: File) = File(filesDir, FILE)
 
+    /** The box's IPv4 address at home, handed over beside the code by the phone, which has it. */
+    fun addressFile(filesDir: File) = File(filesDir, "handover-address")
+
+    /** That address, if it is one: a dotted IPv4 literal and nothing else, so it can never make the
+     * watch look a name up or dial anything but one host. */
+    fun address(filesDir: File): String? = addressFile(filesDir).takeIf { it.exists() }
+        ?.let { runCatching { it.readText().trim() }.getOrNull() }
+        ?.takeIf { isIpv4(it) && com.jbrain.boxlink.HomePath.isHomeAddress(it) }
+
+    fun isIpv4(text: String): Boolean {
+        val parts = text.split('.')
+        return parts.size == 4 && parts.all { p -> p.length in 1..3 && p.all(Char::isDigit) && p.toInt() <= 255 }
+    }
+
+    /** The code and its address, together. */
+    fun spend(filesDir: File) {
+        file(filesDir).delete()
+        addressFile(filesDir).delete()
+    }
+
     /** The code handed over, unless it has outlived the box's window, when it is deleted: a pairing
      * code is no thing to keep lying about once it can do nothing. */
     fun live(filesDir: File, nowMs: Long = System.currentTimeMillis()): File? {
         val file = file(filesDir)
         if (!file.exists()) return null
         if (stale(file.lastModified(), nowMs)) {
-            file.delete()
+            spend(filesDir)
             return null
         }
         return file

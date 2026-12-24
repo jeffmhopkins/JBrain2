@@ -51,9 +51,10 @@ class BoxClient(
          * name itself may take its IPv6 address, which the box's container network relays, so the box
          * can't see the call comes from home and refuses it as from elsewhere. The watch met exactly
          * that: "The code ran out" for a code just handed over (2026-12-24). */
-        fun overLan(lan: Lan): BoxClient = BoxClient(post = { url, body ->
+        fun overLan(lan: Lan, address: String? = null): BoxClient = BoxClient(post = { url, body ->
             val port = if (url.port > 0) url.port else 443
-            val home = HomePath(name = { url.host }, port = port)
+            // [address], the box's own IPv4 address as the phone had it, comes before any IPv6 the name has.
+            val home = HomePath(name = { url.host }, port = port, address = { address })
             // HomePath swallows a failed lookup; said here, it tells the owner the name is the trouble.
             if (home.candidates(lan).isEmpty()) throw java.net.UnknownHostException(url.host)
             val raw = home.dial(lan)

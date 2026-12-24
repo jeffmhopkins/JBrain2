@@ -14,7 +14,7 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 
-/** A tile that starts a talk: the logo and "Talk to jerv", one tap. Wear Widgets are the next step
+/** A tile that starts a talk: the logo and "Talk to JBrain", one tap. Wear Widgets are the next step
  * from tiles, and a tile still works where they are not, so version 1 has the tile. */
 class TalkTile : TileService() {
     // The image by resource id, which every tile renderer up to Wear OS 7 takes; protolayout's newer

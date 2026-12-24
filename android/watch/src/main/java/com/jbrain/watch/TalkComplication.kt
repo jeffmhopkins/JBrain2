@@ -42,7 +42,7 @@ class TalkComplication : SuspendingComplicationDataSourceService() {
                 SmallImageComplicationData.Builder(SmallImage.Builder(icon, SmallImageType.ICON).build(), said)
                     .setTapAction(tap).build()
             ComplicationType.SHORT_TEXT ->
-                ShortTextComplicationData.Builder(PlainComplicationText.Builder("jerv").build(), said)
+                ShortTextComplicationData.Builder(PlainComplicationText.Builder("JBrain").build(), said)
                     .setMonochromaticImage(MonochromaticImage.Builder(icon).build())
                     .setTapAction(tap).build()
             else -> null
