@@ -613,6 +613,18 @@ describe("GrowbotScreen who wears the body", () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
+  it("gives the robot's sheet, where Add a robot lands, a button to the pick", async () => {
+    serve(UP);
+    const onOpenSettings = vi.fn();
+    render(<GrowbotScreen onOpenSettings={onOpenSettings} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Body" }));
+    openRobot();
+    const sheet = screen.getByRole("dialog", { name: "Fish" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open Device settings → GrowBots" }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Fish" })).toBeNull();
+  });
+
   it("shows a move made on another phone on the next look", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     localStorage.setItem(THIS_PHONE_KEY, ME);

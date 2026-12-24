@@ -6,7 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type DeviceSummary, api } from "../api/client";
 import { SettingLine } from "../components/SettingsList";
-import { relativeTime } from "./LocationScreen";
+import { pickDevice, relativeTime } from "./LocationScreen";
 
 export function trackersSummary(devices: DeviceSummary[] | null): string {
   if (devices === null) return "";
@@ -72,10 +72,13 @@ export function DeviceTrackers({
       </div>
     );
   }
+  // The phone the Location screen follows was never revocable from its old tracker sheet:
+  // two taps on Delete here would erase the owner's whole location history.
+  const followed = pickDevice(devices);
   return (
     <>
       {devices.map((x) => (
-        <TrackerLine key={x.id} device={x} onChanged={onChanged} />
+        <TrackerLine key={x.id} device={x} followed={x.id === followed?.id} onChanged={onChanged} />
       ))}
       <div className="sl-nest-block">
         <p className="settings-meta">The map and history stay on the Location screen.</p>
@@ -86,9 +89,11 @@ export function DeviceTrackers({
 
 function TrackerLine({
   device,
+  followed,
   onChanged,
 }: {
   device: DeviceSummary;
+  followed: boolean;
   onChanged: () => void;
 }): ReactNode {
   const [arming, setArming] = useState<"revoke" | "delete" | null>(null);
@@ -161,7 +166,7 @@ function TrackerLine({
             Rename
           </button>
         )}
-        {!device.revoked && (
+        {!device.revoked && !followed && (
           <button
             type="button"
             onClick={() =>
@@ -173,18 +178,27 @@ function TrackerLine({
             {arming === "revoke" ? "Tap again" : "Revoke"}
           </button>
         )}
-        <button
-          type="button"
-          className="btn-destructive"
-          onClick={() =>
-            arming === "delete"
-              ? void act(() => api.deleteDevice(device.id), "delete it")
-              : setArming("delete")
-          }
-        >
-          {arming === "delete" ? "Tap again to delete" : "Delete"}
-        </button>
+        {!followed && (
+          <button
+            type="button"
+            className="btn-destructive"
+            onClick={() =>
+              arming === "delete"
+                ? void act(() => api.deleteDevice(device.id), "delete it")
+                : setArming("delete")
+            }
+          >
+            {arming === "delete" ? "Tap again to delete" : "Delete"}
+          </button>
+        )}
       </div>
+      {followed && (
+        <p className="settings-meta">
+          {device.source === "app"
+            ? "This is the phone the app tracks from; revoke it under Phones & watch."
+            : "The Location screen follows this tracker, so it can only be renamed here."}
+        </p>
+      )}
       {arming === "delete" && (
         <p className="settings-meta">
           {device.fix_count > 0

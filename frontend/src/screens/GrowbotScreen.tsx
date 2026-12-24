@@ -1039,6 +1039,18 @@ export function GrowbotScreen({
           <p className="gb-hint dim">
             Who wears {robotSheetFor.name || robotSheetFor.code} is in Device settings → GrowBots.
           </p>
+          {/* Add a robot lands here, so the pick it asks for is one tap away. */}
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                setSheet(null);
+                onOpenSettings();
+              }}
+            >
+              Open Device settings → GrowBots
+            </button>
+          )}
         </Sheet>
       )}
 

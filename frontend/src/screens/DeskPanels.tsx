@@ -86,12 +86,15 @@ export function DeskPanels({
   error,
   onChanged,
   noticesFor,
+  onNoticesShown,
 }: {
   panels: PanelStatusOut[] | null;
   error: string | null;
   onChanged: () => void;
   /** The panel whose Notices to open, as the composer's "turned away" link asks. */
   noticesFor?: string | undefined;
+  /** Spends that link once Notices is in view, so a fold and reopen doesn't scroll again. */
+  onNoticesShown?: (() => void) | undefined;
 }): ReactNode {
   return (
     <>
@@ -119,6 +122,7 @@ export function DeskPanels({
           panel={p}
           onChanged={onChanged}
           showNotices={noticesFor === p.device_id}
+          onNoticesShown={onNoticesShown}
         />
       ))}
     </>
@@ -323,10 +327,12 @@ function PanelLine({
   panel,
   onChanged,
   showNotices,
+  onNoticesShown,
 }: {
   panel: PanelStatusOut;
   onChanged: () => void;
   showNotices: boolean;
+  onNoticesShown?: (() => void) | undefined;
 }): ReactNode {
   const state = panelHealth(panel.age_s);
   return (
@@ -347,7 +353,11 @@ function PanelLine({
       {panel.role === "display" && <AgentAccessSwitch panel={panel} />}
       {panel.role === "display" && <PanelAlarms deviceId={panel.device_id} />}
       {panel.role === "display" && (
-        <PanelSettings deviceId={panel.device_id} showNotices={showNotices ? 1 : 0} />
+        <PanelSettings
+          deviceId={panel.device_id}
+          showNotices={showNotices ? 1 : 0}
+          onNoticesShown={onNoticesShown}
+        />
       )}
       <PanelActions panel={panel} onChanged={onChanged} />
     </SettingLine>

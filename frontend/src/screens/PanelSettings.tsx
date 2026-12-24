@@ -68,19 +68,25 @@ export function summary(group: Group, v: PanelSettingValues, colours: string[]):
 
 /** `showNotices` opens the Notices group and brings it into view each time it changes: a notice
  *  the box turned away for a switch here (notices off, night hours) sends the owner straight to
- *  that switch. */
+ *  that switch. `onNoticesShown` lets the deep link be spent, so a fold and reopen doesn't
+ *  scroll there again. */
 export function PanelSettings({
   deviceId,
   showNotices = 0,
-}: { deviceId: string; showNotices?: number }) {
+  onNoticesShown,
+}: { deviceId: string; showNotices?: number; onNoticesShown?: (() => void) | undefined }) {
   const [data, setData] = useState<PanelSettingsOut | null>(null);
   const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({});
   const section = useRef<HTMLElement>(null);
+  const loaded = data !== null;
   useEffect(() => {
     if (!showNotices) return;
     setOpen((o) => ({ ...o, notices: true }));
-    section.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-  }, [showNotices]);
+    // The loading placeholder has nothing to scroll to; the link waits for the real section.
+    if (!loaded || !section.current) return;
+    section.current.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    onNoticesShown?.();
+  }, [showNotices, onNoticesShown, loaded]);
   const [error, setError] = useState<string | null>(null);
   // What this screen asked for, and whether the panel has since reported it.
   const [asked, setAsked] = useState<PanelSettingValues>({});

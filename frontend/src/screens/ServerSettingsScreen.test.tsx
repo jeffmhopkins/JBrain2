@@ -1909,6 +1909,10 @@ describe("Engine & models (from Ops → Engine, Models and the Context sheet)", 
     await waitFor(() => expect(row("Compact long chats")).toHaveTextContent("Default · Default"));
     tap("Compact long chats");
     const force = screen.getByLabelText("Compact by itself at") as HTMLSelectElement;
+    // A long-window model's levels are on offer, up to the box's 4M ceiling.
+    const offered = [...force.options].map((o) => Number(o.value));
+    expect(offered).toEqual(expect.arrayContaining([1536, 2048, 3072, 4096].map((k) => k * 1024)));
+    expect(Math.max(...offered)).toBe(4096 * 1024);
     fireEvent.change(force, { target: { value: String(768 * 1024) } });
     expect(force.value).toBe(String(768 * 1024));
     expect(row("Compact long chats")).toHaveTextContent("Default · 768k");

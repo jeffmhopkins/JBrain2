@@ -175,6 +175,39 @@ describe("the Desk panels category", () => {
     expect(line("Jeff").querySelector("button")).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("scrolls to the deep-linked Notices once, not again on a fold and reopen", async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const rest = box();
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input) === "/api/endpoint/panels/panel-desk/settings"
+          ? json({
+              supported: true,
+              reported: { notif_accept: 1 },
+              reported_s: 40,
+              online: true,
+              pending: {},
+              version: 0,
+              zones: ["Chicago"],
+              night_colors: ["Red"],
+            })
+          : rest(input, init),
+      );
+      await renderPanels("panel-desk");
+      await waitFor(() => expect(scroll).toHaveBeenCalledOnce());
+      openLine("Jeff");
+      expect(screen.queryByRole("region", { name: "Panel settings" })).toBeNull();
+      openLine("Jeff");
+      expect(await screen.findByRole("region", { name: "Panel settings" })).toBeInTheDocument();
+      await waitFor(() => expect(within(line("Jeff")).getByText("Alarms")).toBeInTheDocument());
+      expect(scroll).toHaveBeenCalledOnce();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("turns the debug overlay on, keeping the other knobs as they were", async () => {
     const sent: Record<string, unknown>[] = [];
     fetchMock.mockImplementation(

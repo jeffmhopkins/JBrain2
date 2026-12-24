@@ -31,10 +31,11 @@ const freeRamPct = (f: number) => `${+(f * 100).toFixed(1)}%`;
 
 // The compaction levels on offer. A chat's own window caps them on the box (95% of it), and the
 // box keeps Suggest between the trim level and Compact by itself, so one list serves every chat.
-// The box takes 0 (the window's default) or 128k..4M.
-const COMPACT_PRESETS = [128, 192, 256, 320, 384, 448, 512, 640, 768, 896, 1024].map(
-  (k) => k * 1024,
-);
+// The box takes 0 (the window's default) or 128k..4M; the list runs to 4M, as the old per-chat
+// sheet ran to its window's top, so a long-window model is not capped at 1M here.
+const COMPACT_PRESETS = [
+  128, 192, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1536, 2048, 3072, 4096,
+].map((k) => k * 1024);
 
 type CompactLevel = "suggest" | "force";
 const COMPACT_FAILED = "The box didn't take that. Try again.";

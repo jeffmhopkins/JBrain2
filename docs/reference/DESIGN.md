@@ -2378,8 +2378,9 @@ There is no Service settings screen: a service's own settings stay on its launch
     stay on GrowBot, whose remote lists a *Legs* row that opens this category.
   - **PCs** (JControl pairing; W1).
   - **Location trackers** (`screens/DeviceTrackers.tsx`), from the Location screen's Older
-    trackers sheet: Rename, Revoke and Delete, each a second tap where it removes something.
-    Replaying one, the map, history and sharing stay on Location.
+    trackers sheet: Rename, Revoke and Delete, each a second tap where it removes something. The
+    tracker the Location screen follows (`pickDevice`, the app phone) is Rename-only, as that
+    sheet never listed it. Replaying one, the map, history and sharing stay on Location.
 - Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows are `<button>`s with
   `aria-expanded`.
 

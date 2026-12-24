@@ -11,7 +11,8 @@ Revoke a phone or an older tracker from **Device settings → Location trackers*
 **Revoke**, then **Tap again**). It tombstones the device principal (`principals.revoked_at`), so
 its next upload is refused; its past locations stay. **Delete** (also a second tap) erases its
 history too. A phone added through the JBrain app is let in and revoked as a device in **Device
-settings → Phones & watch**.
+settings → Phones & watch**; the tracker the Location screen follows (that phone, as a rule) is
+Rename-only under Location trackers, so two taps can't erase its whole history.
 
 If the box runs the MQTT broker, `mqtt-auth` denies the next connect and the per-publish
 `mqtt-acl` re-check denies a revoked device even on its own namespace, so a connected phone is

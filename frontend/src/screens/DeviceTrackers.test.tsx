@@ -100,8 +100,8 @@ describe("Device settings → Location trackers", () => {
     vi.spyOn(api, "revokeDevice").mockResolvedValue();
     const list = vi
       .spyOn(api, "listLocationDevices")
-      .mockResolvedValueOnce([OLD])
-      .mockResolvedValue([{ ...OLD, revoked: true }]);
+      .mockResolvedValueOnce([device(), OLD])
+      .mockResolvedValue([device(), { ...OLD, revoked: true }]);
     render(
       <DeviceSettingsScreen deviceLabel="Test" onLogout={() => {}} initialCategory="trackers" />,
     );
@@ -110,5 +110,17 @@ describe("Device settings → Location trackers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tap again" }));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("revoked")).toBeInTheDocument();
+  });
+
+  it("lets the phone the app tracks from be renamed, never revoked or deleted here", async () => {
+    // Two taps on Delete would erase its whole location history.
+    open([device(), OLD]);
+    await openLine("Pixel 10 Pro");
+    expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(
+      screen.getByText("This is the phone the app tracks from; revoke it under Phones & watch."),
+    ).toBeInTheDocument();
   });
 });

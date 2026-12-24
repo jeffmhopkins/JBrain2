@@ -103,6 +103,9 @@ export function DeviceSettingsScreen({
   const [radios, setRadios] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
   const panels = usePanels();
+  // The deep link to a panel's Notices is spent once shown (DeskPanels).
+  const [noticesFor, setNoticesFor] = useState(initialPanel);
+  const noticesShown = useCallback(() => setNoticesFor(undefined), []);
   const growbots = useGrowbots();
   const trackers = useTrackers();
   const live = useRef(true);
@@ -343,7 +346,8 @@ export function DeviceSettingsScreen({
             panels={panels.panels}
             error={panels.error}
             onChanged={() => void panels.read()}
-            noticesFor={initialPanel}
+            noticesFor={noticesFor}
+            onNoticesShown={noticesShown}
           />
         </SettingsCategory>
         <SettingsCategory
