@@ -18,7 +18,7 @@ import httpx
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, model_calls, ops_metrics, queue
+from jbrain import box_events, external_calls, model_calls, ops_metrics, queue
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis import purge
@@ -482,6 +482,7 @@ async def _maintain_metrics_safely(maker: async_sessionmaker[AsyncSession], *, b
         await ops_metrics.prune(maker, queue.SYSTEM_CTX)
         await box_events.prune(maker, queue.SYSTEM_CTX)
         await model_calls.prune(maker, queue.SYSTEM_CTX)
+        await external_calls.prune(maker, queue.SYSTEM_CTX)
     except Exception as exc:  # noqa: BLE001 - rollup/prune is best-effort maintenance
         log.warning("worker.metrics_maintain_error", error=repr(exc))
 
@@ -747,6 +748,7 @@ async def run() -> None:
     box_events.configure(maker, source="worker")
     model_calls.configure(maker, source="worker")
     await model_calls.settle_orphans()
+    external_calls.configure(maker, source="worker")
     blobs = FsBlobStore(settings.blob_dir)
     # Audio transcription is gated on the speech service being configured: no stt_url
     # leaves audio attachments un-enqueued (no chunks) rather than queuing a
@@ -1186,6 +1188,8 @@ async def run() -> None:
             reconcile_task.cancel()
         if supervisor_client is not None:
             await supervisor_client.aclose()
+        # Jobs make most of the outside calls; land the buffered ones before the engine goes.
+        await external_calls.close()
         await engine.dispose()
 
 

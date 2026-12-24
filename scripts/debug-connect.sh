@@ -46,6 +46,7 @@
 #      list unless --session continues one. Prints the answer and the tools it called; read
 #      the rounds from app.agent_turns with sql.)
 #   scripts/debug-connect.sh logs api --tail 100
+#   scripts/debug-connect.sh external-calls --hours 720 --service tavily   # outside API use, kept 62 days
 #   scripts/debug-connect.sh growbot-calls --minutes 30 --kind llm --full   # the creature's turns
 #   scripts/debug-connect.sh growbot-latency --minutes 120   # where a creature turn's time went
 #   scripts/debug-connect.sh growbot-brainlog --hours 3   # the brain log zip, saved here
@@ -704,6 +705,18 @@ except Exception: print("")')
     _call GET "/api/debug/logs/$svc?tail=$tail"
     ;;
 
+  external-calls) # [--hours N] [--service S] [--limit N] — calls to outside services (Tavily, Brave, ...)
+    q="hours=24"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --hours) q="${q/hours=24/hours=$2}"; shift 2 ;;
+        --service) q="$q&service=$2"; shift 2 ;;
+        --limit) q="$q&limit=$2"; shift 2 ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+    _call GET "/api/debug/external-calls?$q" | _pp
+    ;;
   growbot-calls) # [--minutes N] [--kind llm|stt|tts] [--limit N] [--full] — the creature's call log
     q="minutes=60"
     while [ $# -gt 0 ]; do
