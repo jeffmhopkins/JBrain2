@@ -18,6 +18,8 @@
 
 #include "touch.h"
 
+#include "board.h"
+
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -28,8 +30,25 @@ static const char *TAG = "touch";
 
 static void touch_task(void *arg);
 
+#if JP_ROUND
+/* THE ROUND BOARD'S CST9217, at 0x5A with its reset on GPIO 40. Its report is the CST9220's that
+ * Jeff's C6 panel reads (firmware-c6/components/svc_touch/include/tp_logic.h): register 0xD000,
+ * ten bytes, byte 6 == 0xAB when valid, the point count in byte 5, point 0's status in byte 0's
+ * low nibble (0x06 pressed) and two 12-bit axes. Waveshare's board file mirrors both axes
+ * (waveshare_boards 0.4.1, esp32_s3_touch_amoled_1_75/board_devices.yaml), and the point then
+ * moves into the 368x448 frame the glass shows at its offset (`board.h`), so everything past
+ * this file reads frame coordinates exactly as it does on the 1.8. Unmeasured on a board: the
+ * corner taps that settled the C6's mapping are the first thing to check on the first unit. */
+#include "driver/gpio.h"
+#include "face.h"
+#define CST_ADDR 0x5A
+#define CST_RST GPIO_NUM_40
+#define CST_REPORT_LEN 10
+#define CST_ACK 0xAB
+#else
 #define CST_ADDR 0x15
 #define REG_FINGERS 0x02
+#endif
 
 static i2c_master_dev_handle_t s_dev;
 static volatile bool s_down;
@@ -79,6 +98,16 @@ bool touch_start(void)
         ESP_LOGE(TAG, "add device: %s", esp_err_to_name(err));
         return false;
     }
+#if JP_ROUND
+    /* Low before it becomes an output, so the pulse is the first thing the pin does; the
+       driver's 10 ms low and 50 ms to boot, doubled for margin as the C6 has them. */
+    gpio_set_level(CST_RST, 0);
+    const gpio_config_t rst = {.pin_bit_mask = 1ULL << CST_RST, .mode = GPIO_MODE_OUTPUT};
+    gpio_config(&rst);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    gpio_set_level(CST_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(100));
+#endif
     s_taps = xQueueCreate(TAP_QUEUE, sizeof(tap_t));
     if (s_taps == NULL) {
         ESP_LOGE(TAG, "no tap queue — presses will be missed");
@@ -106,6 +135,23 @@ static bool sample(void)
        follows it. The count alone was all the whole-screen target needed; zones need where.
        Both high bytes carry flags in their top nibble, so only the low four bits are
        position. */
+#if JP_ROUND
+    static const uint8_t reg[2] = {0xD0, 0x00};
+    uint8_t buf[CST_REPORT_LEN] = {0};
+    if (i2c_master_transmit_receive(s_dev, reg, sizeof(reg), buf, sizeof(buf), 50) != ESP_OK) {
+        return false;
+    }
+    /* A report without its ack says nothing either way, so the finger stays as it was, for three
+       polls; past that it counts as lifted, so a chip that goes quiet cannot hold a press down
+       for ever (the C6's TP_HOLD_POLLS). */
+    static int quiet;
+    if (buf[6] != CST_ACK) {
+        if (++quiet >= 3) s_down = false;
+        return false;
+    }
+    quiet = 0;
+    const bool down = (buf[5] & 0x7F) != 0 && (buf[0] & 0x0F) == 0x06;
+#else
     const uint8_t reg = REG_FINGERS;
     uint8_t buf[5] = {0};
     if (i2c_master_transmit_receive(s_dev, &reg, 1, buf, sizeof(buf), 50) != ESP_OK) {
@@ -114,11 +160,22 @@ static bool sample(void)
         return false;
     }
     const bool down = buf[0] > 0;
+#endif
     const bool edge = down && !s_down;
     s_down = down;
     if (down) {
+#if JP_ROUND
+        const int gx = GLASS_ROUND_SIDE - 1 - ((buf[1] << 4) | (buf[3] >> 4));
+        const int gy = GLASS_ROUND_SIDE - 1 - ((buf[2] << 4) | (buf[3] & 0x0F));
+        /* Clamped onto the frame: the glass outside it is margin, and a coordinate below zero
+           reads downstream as no finger at all. */
+        int x = gx - GLASS_ROUND_OX, y = gy - GLASS_ROUND_OY;
+        x = x < 0 ? 0 : x >= FACE_W ? FACE_W - 1 : x;
+        y = y < 0 ? 0 : y >= FACE_H ? FACE_H - 1 : y;
+#else
         const int x = ((buf[1] & 0x0F) << 8) | buf[2];
         const int y = ((buf[3] & 0x0F) << 8) | buf[4];
+#endif
         /* THE EDGE LATCHES, THE LEVEL TRACKS. `s_x`/`s_y` are this press's origin and must not
            move under a hit test that asks after the finger has wandered; `s_cur_*` is the live
            point and is the only thing a swipe can be measured from. */

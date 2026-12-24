@@ -35,6 +35,8 @@
 #include "cue.h"
 #include "vocab.h"
 #include "wsproto.h"
+#include "board.h"
+#include "rim.h"
 
 static int checks;
 #define CHECK(c, msg)                                            \
@@ -6153,6 +6155,65 @@ static void test_row_runs_match_the_pixel_loops(void)
     CHECK(cases > 1500, "over the whole sweep");
 }
 
+
+/* ---- the round glass's rim bands (rim.c) ---- */
+
+/* Every corner of every turned band is on the round glass, and inside the frame the blit sends:
+   a band that crossed the rim would cut its own letters, which is the fault it exists to fix. */
+static void test_rim_bands_sit_inside_the_circle(void)
+{
+    const float R = GLASS_ROUND_SIDE / 2.0f;
+    for (int b = 0; b < RIM_BANDS; b++) {
+        const rim_geom_t *g = rim_geom((rim_band_t)b);
+        const float a = (float)g->rot_deg * (float)M_PI / 180.0f;
+        for (int k = 0; k < 4; k++) {
+            const float u = (k & 1 ? 0.5f : -0.5f) * (float)g->sw;
+            const float v = (k & 2 ? 0.5f : -0.5f) * (float)g->sh;
+            const float fx = (float)g->cx + u * cosf(a) - v * sinf(a);
+            const float fy = (float)g->cy + u * sinf(a) + v * cosf(a);
+            const float gx = fx + GLASS_ROUND_OX, gy = fy + GLASS_ROUND_OY;
+            CHECK(hypotf(gx - R, gy - R) <= R + 0.5f, "a rim band corner is on the round glass");
+            CHECK(fx > -1.0f && fx < FACE_W + 1.0f && fy > -1.0f && fy < FACE_H + 1.0f,
+                  "a rim band lands inside the frame");
+        }
+    }
+}
+
+/* The band draws where the glass shows it, not where the corner was, and black is transparent:
+   a pixel the band leaves dark keeps whatever the pet put there. */
+static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
+{
+    const uint16_t pet = 0x1234, ink = 0xFFFF;
+    for (int i = 0; i < FACE_W * FACE_H; i++) fb[i] = pet;
+    rim_text(fb, RIM_TOP_LEFT, 0, 16, 18, 2, "QUORRA", ink);
+    int lit = 0, in_corner = 0, kept = 0;
+    for (int y = 0; y < FACE_H; y++) {
+        for (int x = 0; x < FACE_W; x++) {
+            if (fb[y * FACE_W + x] == ink) {
+                lit++;
+                if (x < 12 && y < 12) in_corner++;
+            } else if (fb[y * FACE_W + x] == pet) {
+                kept++;
+            }
+        }
+    }
+    CHECK(lit > 100, "the name is drawn through the band");
+    CHECK(in_corner == 0, "nothing of it is left in the corner the circle hides");
+    CHECK(lit + kept == FACE_W * FACE_H, "the band's black never paints over the pet");
+    const rim_geom_t *g = rim_geom(RIM_TOP_LEFT);
+    CHECK(rim_hit(RIM_TOP_LEFT, 0, g->cx, g->cy, 0), "the band's centre is a hit");
+    CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
+}
+
+/* The other band, the one with two lines, lies the other way along the other side. */
+static void test_rim_bands_mirror_each_other(void)
+{
+    const rim_geom_t *l = rim_geom(RIM_TOP_LEFT), *r = rim_geom(RIM_TOP_RIGHT);
+    CHECK(l->rot_deg < 0 && r->rot_deg > 0, "the two bands turn opposite ways");
+    CHECK(l->cx < FACE_W / 2 && r->cx > FACE_W / 2, "left is left and right is right");
+    CHECK(l->cy < FACE_H / 4 && r->cy < FACE_H / 4, "both stay at the top");
+}
+
 int main(void)
 {
     fb = malloc((size_t)FACE_W * FACE_H * sizeof(uint16_t));
@@ -6356,6 +6417,9 @@ int main(void)
     test_the_font_can_spell_the_vocabulary();
     test_the_font_can_spell_what_the_screen_says();
     test_the_font_glyphs_are_distinct();
+    test_rim_bands_sit_inside_the_circle();
+    test_rim_text_moves_the_corner_and_keeps_the_pet();
+    test_rim_bands_mirror_each_other();
 
     free(fb);
     printf("ok — %d checks\n", checks);

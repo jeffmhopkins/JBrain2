@@ -4,7 +4,9 @@
 
 #include "confirm.h"
 #include "face.h"
+#include "board.h"
 #include "font.h"
+#include "rim.h"
 
 /* A filled rounded box. `display.c` has no drawing library and does not need one: the bubble
    is one rectangle and four corners, and the corners are the difference between a speech
@@ -77,21 +79,34 @@ static void draw_thinking(uint16_t *fb, int y0, int h, uint32_t now, bool failed
    arrived rather than copied: a second pulsing dot drawn by a second function is two things
    to keep in step, and the pulse rate IS the affordance — a recording indicator that breathed
    at a different speed would read as a different kind of thing entirely. */
-static void draw_indicator(uint16_t *fb, int y0, uint32_t now, uint16_t colour, const char *word)
+static void indicator_into(uint16_t *buf, int bw, int bh, int ox, int oy, uint32_t now,
+                           uint16_t colour, const char *word)
 {
     const int r = 13 + (int)((now / 140) % 4);
-    const int cx = FACE_W - 34, cy = y0 + 34;
+    const int cx = ox + FACE_W - 34, cy = oy + 34;
     for (int dy = -r; dy <= r; dy++) {
         for (int dx = -r; dx <= r; dx++) {
             if (dx * dx + dy * dy > r * r) continue;
             const int px = cx + dx, py = cy + dy;
-            if (px >= 0 && px < FACE_W && py >= 0 && py < FACE_H) {
-                fb[py * FACE_W + px] = colour;
-            }
+            if (px >= 0 && px < bw && py >= 0 && py < bh) buf[py * bw + px] = colour;
         }
     }
     const int w = font_text_w(word, LISTEN_SCALE);
-    font_draw(fb, FACE_W, FACE_H, FACE_W - 8 - w, cy + 22, LISTEN_SCALE, word, colour);
+    font_draw(buf, bw, bh, ox + FACE_W - 8 - w, cy + 22, LISTEN_SCALE, word, colour);
+}
+
+/* On the round glass the top-right corner is past the rim, so the dot and its word go through
+   the rim band and lie along it (`rim.h`). A word wider than the band (a long sibling's name)
+   loses its first letters there rather than spilling onto the pet. */
+static void draw_indicator(uint16_t *fb, int y0, uint32_t now, uint16_t colour, const char *word)
+{
+#if JP_ROUND
+    const rim_geom_t *g = rim_geom(RIM_TOP_RIGHT);
+    indicator_into(rim_begin(RIM_TOP_RIGHT), g->sw, g->sh, -g->sx, -g->sy, now, colour, word);
+    rim_end(fb, RIM_TOP_RIGHT, y0);
+#else
+    indicator_into(fb, FACE_W, FACE_H, 0, y0, now, colour, word);
+#endif
 }
 
 /* WHO IS ON THE OTHER END, AS A FACE, AT A QUARTER OF THE GLASS.

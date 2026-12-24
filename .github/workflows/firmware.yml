@@ -22,12 +22,14 @@ on:
       - "firmware/**"
       - "firmware-c6/**"
       - "docs/mocks/jpanel-s3/**"
+      - "docs/mocks/jpanel-round/**"
       - ".github/workflows/firmware.yml"
   pull_request:
     paths:
       - "firmware/**"
       - "firmware-c6/**"
       - "docs/mocks/jpanel-s3/**"
+      - "docs/mocks/jpanel-round/**"
       - ".github/workflows/firmware.yml"
   # GitHub starts no workflow runs for a pull request opened through an App, so a PR raised by
   # an assistant carries no checks at all — see the same note in ci.yml. A dispatch is the
@@ -76,6 +78,16 @@ jobs:
             echo "### docs/mocks/jpanel-s3/sim.wasm is not what this source builds" >> "$GITHUB_STEP_SUMMARY"
             echo 'Rebuild it: `firmware/mock/build.sh` (clang 18), then commit sim.wasm.' >> "$GITHUB_STEP_SUMMARY"
             echo "MISMATCH: docs/mocks/jpanel-s3/sim.wasm" >&2
+            exit 1
+          fi
+          # And the round 1.75's bench (`docs/mocks/jpanel-round/`), the same source with the
+          # round drawing (`JP_ROUND=1`), held to the same two rules.
+          JP_ROUND=1 firmware/mock/build.sh "$RUNNER_TEMP/sim-round.wasm"
+          node firmware/mock/smoke.mjs "$RUNNER_TEMP/sim-round.wasm"
+          if ! cmp -s "$RUNNER_TEMP/sim-round.wasm" docs/mocks/jpanel-round/sim.wasm; then
+            echo "### docs/mocks/jpanel-round/sim.wasm is not what this source builds" >> "$GITHUB_STEP_SUMMARY"
+            echo 'Rebuild it: `JP_ROUND=1 firmware/mock/build.sh` (clang 18), then commit sim.wasm.' >> "$GITHUB_STEP_SUMMARY"
+            echo "MISMATCH: docs/mocks/jpanel-round/sim.wasm" >&2
             exit 1
           fi
 
@@ -194,6 +206,49 @@ jobs:
           name: endpoint-firmware
           path: out/
           if-no-files-found: ignore
+
+      # THE ROUND 1.75 IS THE SAME SOURCE BUILT A SECOND WAY (`sdkconfig.round`, `main/board.h`),
+      # into its own build directory and its own `dist-round/`, which is what the box flashes and
+      # serves a round panel (`?board=s3-amoled-175`). Held to the same rule as the 1.8's: the
+      # committed images must be what this source builds.
+      - name: Build the round 1.75 image
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          path: firmware
+          command: 'idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" build'
+      - name: The committed round images must match this source
+        run: |
+          set -eu
+          mkdir -p out-round
+          cp firmware/build-round/jbrain-endpoint.bin out-round/
+          cp firmware/build-round/bootloader/bootloader.bin out-round/
+          cp firmware/build-round/partition_table/partition-table.bin out-round/
+          cp firmware/build-round/ota_data_initial.bin out-round/
+          for f in bootloader.bin partition-table.bin ota_data_initial.bin jbrain-endpoint.bin; do
+            if ! cmp -s "out-round/$f" "firmware/dist-round/$f"; then
+              {
+                echo "### firmware/dist-round/$f is not what this source builds"
+                echo
+                echo 'Rebuild and commit it:'
+                echo '```'
+                echo '. ~/esp-idf/export.sh && (cd firmware && idf.py -B build-round -D SDKCONFIG=build-round/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.round" build)'
+                echo 'scripts/firmware-dist.sh firmware-round'
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "MISMATCH: firmware/dist-round/$f" >&2
+              exit 1
+            fi
+          done
+          # The same models as the 1.8's, checked by content for the reason given above.
+          diff -u <(python3 scripts/srmodels-inventory.py firmware/dist-round/srmodels.bin) \
+                  <(python3 scripts/srmodels-inventory.py firmware/build-round/srmodels/srmodels.bin)
+          ( cd out-round && sha256sum ./*.bin | sed 's| \./| |' > SHA256SUMS )
+          grep -v ' srmodels.bin$' firmware/dist-round/SHA256SUMS > round-dist.sums
+          diff -u round-dist.sums out-round/SHA256SUMS
+          ( cd firmware/dist-round && grep ' srmodels.bin$' SHA256SUMS | sha256sum -c - )
+          echo "firmware/dist-round/ matches this build" >> "$GITHUB_STEP_SUMMARY"
 
   # JEFF'S C6 JPANEL — a separate project with its own committed images, held to the same
   # rule: `firmware-c6/dist/` is what the box flashes, so it must be what this source builds.

@@ -6131,8 +6131,9 @@ export interface EndpointFirmware {
   url: string;
 }
 
-/** A kind of panel the box can flash. The twins' panels are `s3-amoled-18`; the owner's own
- *  is `c6-amoled-216`. `ready` is "every image is on the box", not a checksum. */
+/** A kind of panel the box can flash. The twins' panels are `s3-amoled-18`, the round 1.75 is
+ *  `s3-amoled-175`, and the owner's own is `c6-amoled-216`. `ready` is "every image is on the
+ *  box", not a checksum. */
 export interface EndpointBoard {
   id: string;
   label: string;

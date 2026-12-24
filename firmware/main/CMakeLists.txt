@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "cfg.c" "net.c" "link.c" "wsproto.c" "ota.c" "tls_trust.c" "display.c" "overlay.c" "panel_sm.c" "face.c" "font.c" "emotion.c" "rig.c" "variants.c" "gesture.c" "orient.c" "screen.c" "poop.c" "tickle.c" "game.c" "jet.c" "cadence.c" "reach.c" "confirm.c" "ring.c" "calib.c" "caption.c" "cue.c" "vocab.c" "speech.c" "imu.c" "pmu.c" "mem.c" "touch.c" "audio.c" "stream.c" "talk.c" "jpanel.c" "jpanel_core.c" "nudge.c" "i2c_bus.c"
+    SRCS "main.c" "cfg.c" "net.c" "link.c" "wsproto.c" "ota.c" "tls_trust.c" "display.c" "overlay.c" "panel_sm.c" "face.c" "font.c" "emotion.c" "rig.c" "variants.c" "gesture.c" "orient.c" "screen.c" "poop.c" "tickle.c" "game.c" "jet.c" "cadence.c" "reach.c" "confirm.c" "ring.c" "calib.c" "caption.c" "cue.c" "vocab.c" "speech.c" "imu.c" "pmu.c" "mem.c" "touch.c" "rim.c" "audio.c" "stream.c" "talk.c" "jpanel.c" "jpanel_core.c" "nudge.c" "i2c_bus.c"
     INCLUDE_DIRS "."
     # See linker.lf: it exiles a 117 KB scratch buffer belonging to a model this
     # firmware never runs out of the internal RAM the Wi-Fi driver needs.
@@ -15,5 +15,5 @@ idf_component_register(
 # frame. These files are flash-resident (no IRAM_ATTR in any of them), so this spends flash, not
 # the internal RAM the recogniser needs. The project-wide level stays: IRAM code shares SRAM with
 # the internal heap.
-set_source_files_properties(face.c rig.c emotion.c font.c overlay.c confirm.c caption.c display.c
+set_source_files_properties(face.c rig.c emotion.c font.c overlay.c confirm.c caption.c display.c rim.c
                             PROPERTIES COMPILE_OPTIONS "-O2")

@@ -1,0 +1,4 @@
+# Layered over sdkconfig.defaults for the round ESP32-S3-Touch-AMOLED-1.75 build, which goes to
+# build-round/ and dist-round/ (README "The round board"). Everything else is the 1.8's: same
+# chip, same flash and PSRAM, same partition table.
+CONFIG_JP_BOARD_ROUND=y

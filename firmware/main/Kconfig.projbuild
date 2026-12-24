@@ -1,0 +1,11 @@
+menu "JBrain panel board"
+
+config JP_BOARD_ROUND
+    bool "Build for the round ESP32-S3-Touch-AMOLED-1.75"
+    default n
+    help
+        Off: the twins' ESP32-S3-Touch-AMOLED-1.8 (368x448). On: the round 1.75 (466x466), with
+        its own panel pins, touch chip and corner placement (main/board.h). Set by
+        sdkconfig.round, never by hand: the two builds go to different dist/ directories.
+
+endmenu

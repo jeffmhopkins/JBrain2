@@ -44,6 +44,8 @@ static int16_t mock_voice(bool dad, uint32_t i);
 #include "face.h"
 #include "font.h"
 #include "orient.h"
+#include "board.h"
+#include "rim.h"
 #include "overlay.h"
 #include "panel_sm.h"
 #include "rig.h"
@@ -747,7 +749,14 @@ static void frame(void)
     r_flinch *= 0.82f;
     if (r_flinch < 0.02f) r_flinch = 0.0f;
     face_draw(s_fb, 0, &r_fst);
-    if (!game_on(&r_game)) font_draw(s_fb, FACE_W, FACE_H, 16, 18, 2, MOCK_NAME, SWAP16(0x8410));
+    /* `display.c`'s label: through the rim band on the round build, as the panel draws it. */
+    if (!game_on(&r_game)) {
+#if JP_ROUND
+        rim_text(s_fb, RIM_TOP_LEFT, 0, 16, 18, 2, MOCK_NAME, SWAP16(0x8410));
+#else
+        font_draw(s_fb, FACE_W, FACE_H, 16, 18, 2, MOCK_NAME, SWAP16(0x8410));
+#endif
+    }
     if (dozing) {
         const uint32_t phase = (now / 700u) % 4u;
         char z[4] = {0};
