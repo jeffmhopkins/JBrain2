@@ -185,6 +185,12 @@ class AddWatchTest {
         assertEquals("192.168.1.20", opened.host)
         assertEquals(true, opened.selfUpdate)
 
+        val enrolled = Walk().through(4).joined("4b1c-id").through(2)
+        val again = AddWatch.opened(enrolled, update = false)
+        assertFalse(again.done)
+        assertEquals("4b1c-id", again.watchId)
+        assertFalse(AddWatch.opened(AddWatch.opened(enrolled.toUpdate().through(3), false), true).through(3).unpaired)
+
         val midAdd = Walk().through(4)
         assertEquals(midAdd, AddWatch.opened(midAdd, update = false))
         assertEquals(Mode.UPDATE, AddWatch.opened(midAdd, update = true).mode)

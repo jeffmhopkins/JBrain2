@@ -20,7 +20,7 @@ object AddWatch {
         NOT_ON_WIFI, NO_LOCAL_NETWORK, WATCH_NOT_FOUND,
         BAD_CODE, PAIRING_NOT_FOUND, PAIR_FAILED,
         NOT_PAIRED, WATCH_UNREACHABLE, NO_BUILD, BOX_UNREACHABLE, INSTALL_FAILED, OTHER_SIGNER,
-        PHONE_WAITING, NO_CODE, NOT_JOINED,
+        PHONE_WAITING, NO_CODE, NOT_JOINED, HANDOVER_REFUSED,
         NOT_WAITING, CONFIRM_FAILED,
         NOT_HEARD,
     }
@@ -80,8 +80,9 @@ object AddWatch {
             else -> this
         }
 
-        /** An update that put the app on a watch this phone never paired with the box: it is not
-         * talking to anyone yet, so its done screen offers [toPair] rather than calling it done. */
+        /** An update that put the app on a watch this phone has no record of pairing with the box.
+         * The record is the phone's own and can be lost (app data cleared), so the done screen only
+         * offers [toPair], whose hand-over wipes the watch app, and says so. */
         val unpaired: Boolean get() = mode == Mode.UPDATE && done && watchId == null
 
         /** On from an update to the pairing code, the install already done: Wi-Fi, pairing and the
@@ -134,11 +135,13 @@ object AddWatch {
     }
 
     /** What Settings → Devices's buttons open. Update the watch always updates. Add a watch picks up
-     * an add walk where it stopped, but never an update's: reopening the last update's done screen
+     * an add walk where it stopped, but never an update's or a finished one's, and keeps the watch it
+     * last joined, so a later update does not take an enrolled watch for an unpaired one: reopening the last update's done screen
      * left a watch with the app and no pairing, and no way on but Add another (owner, 2026-12-24). */
     fun opened(saved: Walk, update: Boolean): Walk = when {
         update -> saved.toUpdate()
-        saved.mode == Mode.UPDATE -> Walk(selfUpdate = saved.selfUpdate, host = saved.host)
+        // A finished walk too: the button says Add a watch, so it adds, not shows the last done screen.
+        saved.mode == Mode.UPDATE || saved.done -> Walk(selfUpdate = saved.selfUpdate, host = saved.host, watchId = saved.watchId)
         else -> saved
     }
 

@@ -254,6 +254,19 @@ class AddWatchActivity : Activity() {
             trail.failed("watch.box_failed", e)
             return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         }
+        // A watch that already has this build only needs pairing: no 30 MB round trip to put the same
+        // app on again (owner, 2026-12-24).
+        val already = runCatching {
+            Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+                if (WatchLink.version(watch.shell(WatchLink.ASK_VERSION).output) != offered.version) return@use null
+                watch.shell(WatchLink.GRANT_INSTALL)
+                WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
+            }
+        }.getOrNull()
+        if (already != null) {
+            trail.note("watch.already_installed", "version" to offered.version, "self_update" to already)
+            return settle(asOf) { it.installed(already) }
+        }
         val apk = File(cacheDir, "jbrain-watch.apk")
         try {
             link.send("GET", BoxAnswers.APK, readTimeoutMs = DOWNLOAD_MS).use { answer ->
@@ -336,6 +349,10 @@ class AddWatchActivity : Activity() {
                 watch.shell(WatchLink.GRANT_INSTALL)
                 WatchHandOver.handOver(watch, qr)
             }
+        } catch (e: WatchHandOver.Refused) {
+            trail.failed("watch.handover_refused", e)
+            failure = e.message.orEmpty().take(80)
+            return settle(asOf) { it.failed(Fix.HANDOVER_REFUSED) }
         } catch (e: Exception) {
             trail.failed("watch.handover_failed", e)
             return settle(asOf) { it.failed(Fix.WATCH_UNREACHABLE) }
@@ -505,6 +522,7 @@ class AddWatchActivity : Activity() {
         Fix.PHONE_WAITING -> getString(R.string.watch_fix_phone_waiting)
         Fix.NO_CODE -> getString(R.string.watch_fix_no_code)
         Fix.NOT_JOINED -> getString(R.string.watch_fix_not_joined)
+        Fix.HANDOVER_REFUSED -> getString(R.string.watch_fix_handover_refused, failure)
         Fix.NOT_WAITING -> getString(R.string.watch_fix_not_waiting)
         Fix.CONFIRM_FAILED -> getString(R.string.watch_fix_confirm_failed)
         Fix.NOT_HEARD -> getString(R.string.watch_fix_not_heard)

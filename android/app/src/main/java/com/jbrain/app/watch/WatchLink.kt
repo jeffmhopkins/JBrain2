@@ -60,8 +60,8 @@ object WatchLink {
     fun otherSigner(message: String?) =
         message != null && ("INSTALL_FAILED_UPDATE_INCOMPATIBLE" in message || "signatures do not match" in message)
 
-    /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run as an
-     * `exec:` service with the contents on its standard input, never on the command line, they land
+    /** Hands the watch app the pairing QR's contents (`qr_text` from `/enroll/show`): run over
+     * shell v2 with the contents on its standard input, never on the command line, they land
      * in a file only the watch app can read (its `HandoverDrop`). */
     const val HAND_OVER = "content write --uri content://$PACKAGE.handover/qr"
     /** A watch added again keeps its old pairing through an install over itself; wiped first, it

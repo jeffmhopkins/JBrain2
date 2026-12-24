@@ -547,6 +547,7 @@ describe("the Android app", () => {
     const { unmount } = render(<DevicesSettings />);
     await screen.findByRole("link", { name: "Get the Android app" });
     expect(screen.queryByRole("button", { name: "Add a watch" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Pixel Watch")).not.toBeInTheDocument();
     unmount();
     const open = vi.fn();
     window.__jbrainAddWatch = open;
@@ -554,6 +555,9 @@ describe("the Android app", () => {
       inApp(7);
       render(<DevicesSettings />);
       await screen.findByText("Up to date · version 7");
+      expect(
+        screen.queryByRole("button", { name: "Already added? Update the watch" }),
+      ).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {

@@ -7,11 +7,22 @@ import com.flyfishxu.kadb.Kadb
  * app opens on its Join screen. [AddWatchActivity]'s Send the code calls it. */
 object WatchHandOver {
     fun handOver(watch: Kadb, qrText: String) {
-        // On the stream's input, so the one-time code is never in the watch's process list.
-        watch.open("exec:${WatchLink.HAND_OVER}").use { line ->
-            line.sink.write(qrText.toByteArray())
-            line.sink.flush()
+        // On the command's input, so the one-time code is never in the watch's process list. Shell
+        // v2, not `exec:`: `content write` copies its input until end of file, and only v2 can say
+        // "end of input" and then hear the exit. Over `exec:` the stream had to close to end the
+        // input, which took the command down before it had started reading, so the watch opened
+        // with no code (owner, 2026-12-24).
+        val answer = watch.openShell(WatchLink.HAND_OVER).use { line ->
+            line.write(qrText.toByteArray())
+            line.closeStdin()
+            line.readAll()
+        }
+        if (answer.exitCode != 0 || answer.errorOutput.isNotBlank()) {
+            throw Refused(answer.errorOutput.ifBlank { answer.output }.trim().take(200).ifEmpty { "exit ${answer.exitCode}" })
         }
         watch.shell(WatchLink.OPEN_WATCH_APP)
     }
+
+    /** The watch would not take the code: `content write`'s own words. */
+    class Refused(message: String) : Exception(message)
 }
