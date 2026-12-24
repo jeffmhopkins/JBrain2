@@ -2065,6 +2065,27 @@ export interface ChatCameras {
   audio: boolean;
 }
 
+/** One TV in a chat's Settings tab (GET /api/cast/chat/{id}): whether Jerv casts to it here
+ * without a card. */
+export interface ChatTv {
+  id: string;
+  name: string;
+  /** Casts without a card here: always, or until `until`. */
+  on: boolean;
+  /** Switched on in this chat's Settings, with no end. */
+  always: boolean;
+  /** A card's "This chat" or a task run's window (epoch seconds); null with none. */
+  until: number | null;
+}
+
+export interface ChatTvs {
+  /** Every TV, those added later included. */
+  all: boolean;
+  tvs: ChatTv[];
+  /** False when the box couldn't read its TVs: `tvs` is then only those already on. */
+  reachable: boolean;
+}
+
 /** A camera live on TVs (GET /api/cameras/live-casts, LAN_CAMERAS_PLAN.md W3d): the TVs that
  * took it and when the box takes it down. */
 export interface CameraLiveCast {
@@ -8726,6 +8747,26 @@ export const api = {
     await request(`/api/cameras/${encodeURIComponent(cameraId)}/talk/release`, {
       method: "POST",
     });
+  },
+
+  async chatTvs(chatId: string): Promise<ChatTvs> {
+    const response = await request(`/api/cast/chat/${encodeURIComponent(chatId)}`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as ChatTvs;
+  },
+
+  /** Every TV, always, in one chat; off goes back to the TVs picked one by one. */
+  async switchChatAllTvs(chatId: string, on: boolean): Promise<void> {
+    await request(`/api/cast/chat/${encodeURIComponent(chatId)}/all`, jsonInit("PUT", { on }));
+  },
+
+  /** One TV, always, in one chat; off also takes back a card's "This chat" for it. */
+  async switchChatTv(chatId: string, tvId: string, on: boolean): Promise<void> {
+    await request(
+      `/api/cast/chat/${encodeURIComponent(chatId)}/tv/${encodeURIComponent(tvId)}`,
+      jsonInit("PUT", { on }),
+    );
   },
 
   /** From a cast approval card: Jerv may cast to that card's TV in its chat without asking. */

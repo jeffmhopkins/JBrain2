@@ -361,6 +361,10 @@ def test_the_routes_are_the_owners(box: Box) -> None:
     assert (
         box.client.post("/api/cast/send", json={"tv_ids": [IDLE], "title": "x"}).status_code == 401
     )
+    chat = "00000000-0000-4000-8000-0000000000aa"
+    assert box.client.get(f"/api/cast/chat/{chat}").status_code == 401
+    assert box.client.put(f"/api/cast/chat/{chat}/all", json={"on": True}).status_code == 401
+    assert box.client.put(f"/api/cast/chat/{chat}/tv/{IDLE}", json={"on": True}).status_code == 401
 
 
 def test_a_debug_token_casts_as_jbrain_test_and_reads_the_record(box: Box) -> None:

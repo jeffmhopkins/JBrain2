@@ -451,24 +451,21 @@ async def test_other_leaves_are_not_its_business(no_db: None) -> None:
 # ---- "This chat" ------------------------------------------------------------------------------
 
 
-class FakeStore:
+#: The fake store reads no session.
+NO_CTX: Any = None
+
+
+class FakeStore(SqlSettingsStore):
+    """The real grant logic over a dict instead of the settings table."""
+
     def __init__(self) -> None:
         self.values: dict[str, Any] = {}
 
-    async def get(self, _ctx: Any, key: str, default: Any = None) -> Any:
+    async def get(self, ctx: Any, key: str, default: Any = None) -> Any:
         return self.values.get(key, default)
 
-    async def upsert(self, _ctx: Any, key: str, value: Any) -> None:
+    async def upsert(self, ctx: Any, key: str, value: Any) -> None:
         self.values[key] = value
-
-    async def cast_granted(self, ctx: Any, chat_id: str | None, tv_id: str) -> bool:
-        return await SqlSettingsStore.cast_granted(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
-
-    async def grant_cast(self, ctx: Any, chat_id: str, tv_id: str) -> None:
-        await SqlSettingsStore.grant_cast(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
-
-    async def grant_casts(self, ctx: Any, chat_id: str, tv_ids: Any, seconds: Any = None) -> None:
-        await SqlSettingsStore.grant_casts(self, ctx, chat_id, tv_ids, seconds)  # type: ignore[arg-type]
 
 
 CARD_P = str(uuid.UUID(int=11))
@@ -517,17 +514,17 @@ async def test_this_chat_lets_that_chat_cast_to_that_tv_for_a_week(
     now = [1000.0]
     monkeypatch.setattr(store_mod.time, "time", lambda: now[0])
     store = FakeStore()
-    assert not await store.cast_granted(None, CHAT, PARENTS)
+    assert not await store.cast_granted(NO_CTX, CHAT, PARENTS)
     await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_P), _req(store), OWNER)
-    assert await store.cast_granted(None, CHAT, PARENTS)
-    assert not await store.cast_granted(None, CHAT, BIG)  # another TV asks again
-    assert not await store.cast_granted(None, "chat-2", PARENTS)  # another chat asks again
-    assert not await store.cast_granted(None, None, PARENTS)
+    assert await store.cast_granted(NO_CTX, CHAT, PARENTS)
+    assert not await store.cast_granted(NO_CTX, CHAT, BIG)  # another TV asks again
+    assert not await store.cast_granted(NO_CTX, "chat-2", PARENTS)  # another chat asks again
+    assert not await store.cast_granted(NO_CTX, None, PARENTS)
     now[0] += 6 * 24 * 3600
     await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
-    assert await store.cast_granted(None, CHAT, PARENTS)
+    assert await store.cast_granted(NO_CTX, CHAT, PARENTS)
     now[0] += 2 * 24 * 3600
-    assert not await store.cast_granted(None, CHAT, PARENTS)
+    assert not await store.cast_granted(NO_CTX, CHAT, PARENTS)
     await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
     assert store.values["cast_tv_grants"].keys() == {"chat-2"}  # expired, dropped
 
@@ -557,7 +554,7 @@ async def test_junk_grants_allow_nothing(stored: Any) -> None:
     store = FakeStore()
     if stored is not None:
         store.values["cast_tv_grants"] = stored
-    assert not await store.cast_granted(None, CHAT, PARENTS)
+    assert not await store.cast_granted(NO_CTX, CHAT, PARENTS)
     await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
     assert store.values["cast_tv_grants"].keys() == {"chat-2"}
 
@@ -1201,6 +1198,22 @@ async def test_a_camera_asks_on_a_card_even_for_a_tv_this_chat_may_cast_to(
     assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
     ((_, spec),) = proposals.staged
     assert spec.nodes[0].preview["seconds"] == C.LIVE_SECONDS_MAX
+
+
+async def test_a_camera_asks_on_a_card_even_with_all_tvs_on_in_this_chat(
+    kept: list[bytes],
+) -> None:
+    """The chat's Settings "All TVs" frees pictures and words, never a live camera."""
+    store = FakeStore()
+    store.values["cast_tv_always"] = {CHAT: {"all": True, "tvs": []}}
+    assert await store.cast_granted(NO_CTX, CHAT, BIG)
+    proposals, casts = FakeProposals(), FakeCasts()
+    granted: Any = store.cast_granted
+    tool = _tool(casts, grants=granted, proposals=proposals, cameras=_cams)
+    out = await tool({"tv": "Big TV", "camera": "Porch"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
+    out = await tool({"tv": "Big TV", "title": "Lunch"}, _ctx())
+    assert getattr(out, "proposal", None) is None and len(casts.sent) == 1
 
 
 def test_a_camera_card_says_how_the_tv_took_it() -> None:
