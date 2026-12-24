@@ -11,6 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -35,6 +39,9 @@ class LocationService : Service() {
     private val work = Executors.newSingleThreadExecutor()
     private val policy = SamplingPolicy()
     private lateinit var places: LocationManager
+    private lateinit var sensors: SensorManager
+    private var motionSensor: Sensor? = null
+    private var watchingMotion = false
     private lateinit var state: PrefsTrackState
     private lateinit var queue: FileFixQueue
     private lateinit var site: OwnerSite
@@ -47,6 +54,11 @@ class LocationService : Service() {
     private val listener = LocationListener(::onLocation)
     private val tick = Runnable { flushNow() }
     private val wake = Runnable { apply() }
+    private val moved = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) {
+            main.post { onMoved() }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,6 +66,9 @@ class LocationService : Service() {
         super.onCreate()
         val app = application as App
         places = getSystemService(LocationManager::class.java)
+        sensors = getSystemService(SensorManager::class.java)
+        // A wake-up sensor in the motion hub: it costs next to nothing to hold, and fires once.
+        motionSensor = sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
         state = PrefsTrackState(this)
         site = app.ownerSite
         work.execute { queue = FileFixQueue(File(filesDir, QUEUE)) }
@@ -136,6 +151,7 @@ class LocationService : Service() {
         try {
             places.requestLocationUpdates(provider, request, mainExecutor, listener)
             listening = params
+            if (params == policy.stationaryParams) watchMotion() else unwatchMotion()
         } catch (_: SecurityException) {
             stopSelf()
         } catch (_: IllegalArgumentException) {
@@ -145,8 +161,32 @@ class LocationService : Service() {
     }
 
     private fun stopListening() {
+        unwatchMotion()
         if (listening != null) places.removeUpdates(listener)
         listening = null
+    }
+
+    /** While still, the provider is asked for a fix only each heartbeat, so the motion sensor is
+     * what notices the phone set off. A phone without one wakes at its next fix, as before. */
+    private fun watchMotion() {
+        val sensor = motionSensor ?: return
+        if (watchingMotion) return
+        watchingMotion = sensors.requestTriggerSensor(moved, sensor)
+    }
+
+    private fun unwatchMotion() {
+        val sensor = motionSensor ?: return
+        if (!watchingMotion) return
+        sensors.cancelTriggerSensor(moved, sensor)
+        watchingMotion = false
+    }
+
+    private fun onMoved() {
+        // The trigger is one-shot: it has disarmed itself.
+        watchingMotion = false
+        if (!running || listening == null || !state.sharing.recording(System.currentTimeMillis())) return
+        Trail.of(this).note("location.moving", "why" to "motion")
+        listen(policy.onMotion())
     }
 
     private fun onLocation(fix: Location) {

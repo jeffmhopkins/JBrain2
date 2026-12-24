@@ -22,6 +22,12 @@ enum class Motion { MOVING, STATIONARY }
  * travel to wake to MOVING, and [stillAfterMs] held within [stillRadiusM] to settle
  * back to STATIONARY — so a parked phone's jitter never flaps the state.
  *
+ * A still phone hears from the provider only once a heartbeat, so a fix can't be what
+ * wakes it: a stop at a light that settled it would hide the next leg of the drive for a
+ * whole heartbeat (owner, 2026-12-24: three 7-minute straight lines on one trip, each
+ * after a two-minute stop). The caller watches the motion sensor while still and calls
+ * [onMotion]. [stillAfterMs] is longer than a red light, so a stop seldom settles at all.
+ *
  * Pure and framework-agnostic (no Android types), so it is JVM-unit-tested. Feed it
  * each ACCURACY-FILTERED fix; the returned params change only on a state transition,
  * which is the caller's cue to re-request location updates.
@@ -31,7 +37,7 @@ class SamplingPolicy(
     val stationaryParams: RequestParams = RequestParams(15 * 60 * 1000L, 0f),
     private val enterMovingM: Double = 30.0,
     private val stillRadiusM: Double = 20.0,
-    private val stillAfterMs: Long = 120_000L,
+    private val stillAfterMs: Long = 5 * 60_000L,
 ) {
     var motion: Motion = Motion.MOVING
         private set
@@ -70,6 +76,14 @@ class SamplingPolicy(
                 }
             }
         }
+        return params()
+    }
+
+    /** The motion sensor saw the phone start to move: dense again at once, re-anchored at the
+     * next fix, since the still anchor is where it no longer is. */
+    fun onMotion(): RequestParams {
+        motion = Motion.MOVING
+        hasAnchor = false
         return params()
     }
 

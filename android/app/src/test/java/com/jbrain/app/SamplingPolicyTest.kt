@@ -26,8 +26,8 @@ class SamplingPolicyTest {
     fun settlesToStationaryAfterHoldingStill() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        // Same spot two minutes later -> stationary, with the relaxed params.
-        val params = p.onFix(base.first, base.second, atMs = 120_000)
+        // Same spot five minutes later -> stationary, with the relaxed params.
+        val params = p.onFix(base.first, base.second, atMs = 300_000)
         assertEquals(Motion.STATIONARY, p.motion)
         assertEquals(p.stationaryParams, params)
         // Still a fix each heartbeat, however still: a distance floor would send none at all.
@@ -39,10 +39,10 @@ class SamplingPolicyTest {
     fun parkedJitterDoesNotFlapBackToMoving() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        p.onFix(base.first, base.second, atMs = 120_000) // -> STATIONARY
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         // A 10 m jitter (inside the 20 m still radius) keeps it stationary.
         val (jLat, jLon) = north(10.0)
-        p.onFix(jLat, jLon, atMs = 130_000)
+        p.onFix(jLat, jLon, atMs = 310_000)
         assertEquals(Motion.STATIONARY, p.motion)
     }
 
@@ -50,10 +50,10 @@ class SamplingPolicyTest {
     fun realMovementWakesItBackToMoving() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        p.onFix(base.first, base.second, atMs = 120_000) // -> STATIONARY
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
         // A 50 m jump exceeds the 30 m enter-moving threshold.
         val (mLat, mLon) = north(50.0)
-        val params = p.onFix(mLat, mLon, atMs = 130_000)
+        val params = p.onFix(mLat, mLon, atMs = 310_000)
         assertEquals(Motion.MOVING, p.motion)
         assertEquals(p.movingParams, params)
     }
@@ -83,6 +83,29 @@ class SamplingPolicyTest {
             val (lat, lon) = north(25.0 * step)
             p.onFix(lat, lon, atMs = t)
         }
+        assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun aStopAtALightDoesNotSettle() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        // Three minutes held still, longer than most lights: still dense.
+        for (t in 5_000L..180_000L step 5_000L) p.onFix(base.first, base.second, atMs = t)
+        assertEquals(Motion.MOVING, p.motion)
+    }
+
+    @Test
+    fun theMotionSensorWakesAStillPhoneAtOnce() {
+        val p = SamplingPolicy()
+        p.onFix(base.first, base.second, atMs = 0)
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
+        assertEquals(p.movingParams, p.onMotion())
+        assertEquals(Motion.MOVING, p.motion)
+        // The next fix re-anchors where the phone now is and keeps it moving, however close it is
+        // to the old still anchor.
+        val (lat, lon) = north(5.0)
+        assertEquals(p.movingParams, p.onFix(lat, lon, atMs = 305_000))
         assertEquals(Motion.MOVING, p.motion)
     }
 }
