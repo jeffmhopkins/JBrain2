@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 if (end.mode == WatchSettings.Mode.LISTEN && listenMode == WatchSettings.Mode.LISTEN &&
                     Talking.listenAgain(end.why, end.heardAny, end.idleInARow, onScreen = onScreenNow())
                 ) {
-                    listenNow()
+                    listenNow(again = true)
                 }
             }, RELISTEN_AFTER_MS)
         }
@@ -200,11 +200,11 @@ class MainActivity : ComponentActivity() {
     private fun startTalk() = startTalk(null)
 
     /** Without asking: a screen opening must not put a permission prompt up by itself. */
-    private fun listenNow() {
+    private fun listenNow(again: Boolean = false) {
         if (shown == Shown.Talk && box.pairing.paired && !TalkService.talking && !keyguard.isDeviceLocked &&
             has(Manifest.permission.RECORD_AUDIO)
         ) {
-            TalkService.start(this)
+            TalkService.start(this, again = again)
         }
     }
 
