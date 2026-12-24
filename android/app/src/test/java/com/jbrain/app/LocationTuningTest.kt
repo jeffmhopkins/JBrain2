@@ -30,4 +30,11 @@ class LocationTuningTest {
         // Five milliseconds would flood the box: not taken.
         assertEquals(60_000L, t.flushMs)
     }
+
+    @Test
+    fun `moving that is no faster than still is not taken`() {
+        val t = tuned("{\"location.moving_interval_ms\":120000,\"location.still_interval_ms\":60000}")
+        assertEquals(5_000L, t.movingIntervalMs)
+        assertEquals(15 * 60_000L, t.stillIntervalMs)
+    }
 }

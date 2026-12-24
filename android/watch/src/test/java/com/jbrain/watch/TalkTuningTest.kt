@@ -37,6 +37,15 @@ class TalkTuningTest {
         assertEquals(WatchSettings.Mic.LOW.begin, t.levels(WatchSettings.Mic.LOW).begin, 0.0)
         // The longest hold never falls under the plain one.
         assertEquals(100, t.holdMaxFrames)
+        // Keeping in speech harder than beginning it would cut the owner off: not taken.
+        val odd = tuned("{\"mic.medium.begin\":1.5,\"mic.medium.keep\":2.5,\"mic.medium.min_keep\":400}")
+        assertEquals(WatchSettings.Mic.MEDIUM.levels, odd.levels(WatchSettings.Mic.MEDIUM))
+    }
+
+    @Test
+    fun `an end word is taken as a talk hears it`() {
+        val t = tuned("{\"talk.thanks\":[\"That's all!\"]}")
+        assertTrue(Talking.isThanks("that's all", t.thanks))
     }
 
     @Test

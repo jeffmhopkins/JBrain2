@@ -11,20 +11,22 @@ import kotlin.concurrent.thread
  * built in here is used. Pure, so it is JVM-unit-tested. */
 class TalkTuning(t: Tuning = Tuning()) {
     val quietMs = t.long("talk.quiet_ms", Talking.QUIET_MS, 5_000, 120_000)
-    val thanks = t.words("talk.thanks", Talking.THANKS)
+    // Each as a talk hears it ("that's all" is "thats all"), or it could never match.
+    val thanks = t.words("talk.thanks", Talking.THANKS).map(Talking::plain).filter(String::isNotEmpty).toSet().ifEmpty { Talking.THANKS }
     val holdFrames = t.int("talk.hold_frames", Endpointer.HOLD_FRAMES, 10, 200)
     // Never below the plain hold, which it grows from.
     val holdMaxFrames = t.int("talk.hold_max_frames", Endpointer.HOLD_MAX_FRAMES, 10, 400).coerceAtLeast(holdFrames)
     private val levels = WatchSettings.Mic.entries.associateWith { mic ->
         val own = mic.levels
         val name = "mic.${mic.name.lowercase()}"
-        WatchSettings.Levels(
-            begin = t.double("$name.begin", own.begin, 1.05, 10.0),
-            keep = t.double("$name.keep", own.keep, 1.0, 10.0),
-            minBegin = t.double("$name.min_begin", own.minBegin, 10.0, 5_000.0),
-            minKeep = t.double("$name.min_keep", own.minKeep, 10.0, 5_000.0),
-            gain = t.int("$name.gain", own.gain, 1, 8),
-        )
+        val begin = t.double("$name.begin", own.begin, 1.05, 10.0)
+        val keep = t.double("$name.keep", own.keep, 1.1, 10.0)
+        val minBegin = t.double("$name.min_begin", own.minBegin, 10.0, 5_000.0)
+        val minKeep = t.double("$name.min_keep", own.minKeep, 10.0, 5_000.0)
+        // Staying in speech is never harder than beginning it; a pair the other way round is not taken.
+        val bars = if (keep <= begin) begin to keep else own.begin to own.keep
+        val mins = if (minKeep <= minBegin) minBegin to minKeep else own.minBegin to own.minKeep
+        WatchSettings.Levels(bars.first, bars.second, mins.first, mins.second, t.int("$name.gain", own.gain, 1, 8))
     }
 
     fun levels(mic: WatchSettings.Mic): WatchSettings.Levels = levels.getValue(mic)

@@ -29,10 +29,12 @@ object Talking {
 
     /** "Thanks" ends the talk once jerv has answered it. Only a thanks on its own: "thanks, and what
      * about tomorrow?" is a question. */
-    fun isThanks(heard: String, thanks: Set<String> = THANKS): Boolean {
+    fun isThanks(heard: String, thanks: Set<String> = THANKS): Boolean = plain(heard) in thanks
+
+    /** What is heard, as [THANKS] is written: lower case, no marks, no filler words. */
+    fun plain(heard: String): String {
         val words = heard.lowercase().replace(Regex("[^a-z' ]"), " ").replace("'", "").split(" ").filter(String::isNotBlank)
-        val plain = words.filterNot { it in FILLER }.joinToString(" ")
-        return plain in thanks
+        return words.filterNot { it in FILLER }.joinToString(" ")
     }
 
     private val FILLER = setOf("ok", "okay", "great", "jerv", "very", "much", "so", "a", "lot", "for", "now")
