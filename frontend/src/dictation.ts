@@ -5,17 +5,11 @@
  * the box's own speech-to-text (`POST /api/dictate`, Parakeet) as one short clip.
  * The words land a phrase at a time rather than word by word: the price of never sending the
  * owner's voice off the box, which a browser's built-in recognizer would (Chrome's goes to
- * Google). Cutting here also puts the silence that the spoken commands depend on in the one
- * place that measures it as it happens.
+ * Google).
  *
- * THE COMMANDS ARE A WORD SAID ALONE BETWEEN SILENCES (owner, 2026-12-19: *"3s blank audio,
- * 'send', 3s blank audio submitted my turn"*). A phrase whose whole text is the word, after
- * `COMMAND_QUIET_MS` of quiet, is the command; anything else is dictation, so "send it to Mom"
- * mid-sentence is only ever text. Send and clear also wait out the same quiet AFTER the word,
- * which makes the wait an undo: speak again, or tap Cancel, and nothing happens. Pause, resume
- * and stop (which ends listening; the owner's later ask) act at once, so the first words after
- * a resume are never lost. While paused only resume and stop are heard, and with no quiet
- * needed before them: nothing else is being written down for them to be confused with.
+ * NO SPOKEN COMMANDS (owner, 2026-12-24: *"delete the automatic commands … just
+ * transcription when the transcription button is on"*). Every word said while listening is
+ * text, "send" and "stop" included; the composer's buttons send, pause and resume.
  */
 
 import { PANEL_RATE } from "./voiceMessage";
@@ -30,19 +24,12 @@ export const MAX_PHRASE_MS = 30_000;
  *  enough that the gap between two words is not a pause. */
 export const PHRASE_END_MS = 700;
 
-/** The quiet around a spoken command (the owner's "3s blank audio"). */
-export const COMMAND_QUIET_MS = 3_000;
-
 /** Audio kept from before speech is detected, so the first consonant is not clipped off. */
 export const PREROLL_MS = 300;
 
 /** Listening turns itself off after this long with nothing said (or paused). A mic left on in
  *  a pocket is the failure this guards against. */
 export const IDLE_OFF_MS = 120_000;
-
-/** While paused, only a phrase this short is transcribed: "resume" is one word, and a longer
- *  phrase is the room's conversation, which there is no reason to send anywhere. */
-export const PAUSED_MAX_PHRASE_MS = 2_000;
 
 const FRAME = (RATE * 20) / 1000; // 20 ms analysis frames
 const FRAME_MS = 20;
@@ -54,27 +41,11 @@ const MIN_GATE = 0.01;
 // Past this much of one phrase, the floor starts following the level (see `frame`).
 const LONG_PHRASE_MS = 5_000;
 
-export type Command = "send" | "pause" | "resume" | "clear" | "stop";
-
-const COMMANDS: readonly Command[] = ["send", "pause", "resume", "clear", "stop"];
-
-/** The command a transcribed phrase is, if its whole text is one command word. Engines add
- *  capitals and a full stop ("Send."), so both are ignored. */
-export function parseCommand(text: string): Command | null {
-  const word = text
-    .toLowerCase()
-    .replace(/[^a-z]+/g, " ")
-    .trim();
-  return (COMMANDS as readonly string[]).includes(word) ? (word as Command) : null;
-}
-
 export interface Phrase {
   /** 16 kHz mono s16, the box's one audio format. */
   pcm: Int16Array;
   startMs: number;
   endMs: number;
-  /** Silence before it: since the last phrase ended, or since listening began. */
-  quietBeforeMs: number;
 }
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
@@ -108,11 +79,6 @@ export class PhraseCutter {
   /** Audio time heard so far, from `startMs`. */
   get nowMs(): number {
     return this.clock;
-  }
-
-  /** When the last phrase that held speech ended (or listening began). */
-  get lastEndMs(): number {
-    return this.lastEnd;
   }
 
   /** Voiced time in the phrase being heard now; 0 between phrases. */
@@ -187,7 +153,6 @@ export class PhraseCutter {
   private close(now: number): Phrase | null {
     const frames = this.phrase ?? [];
     const start = this.phraseStart;
-    const quietBeforeMs = Math.max(0, start - this.lastEnd);
     const voicedMs = this.voicedMs;
     this.phrase = null;
     this.voicedMs = 0;
@@ -196,7 +161,7 @@ export class PhraseCutter {
     // is counted from the last word, which is what a person means by "a pause".
     const endMs = Math.min(now, this.lastVoice + FRAME_MS);
     this.lastEnd = endMs;
-    return { pcm: toPcm16(frames), startMs: start, endMs, quietBeforeMs };
+    return { pcm: toPcm16(frames), startMs: start, endMs };
   }
 }
 
@@ -241,31 +206,6 @@ export class Downsampler {
 }
 
 export type DictationState = "off" | "listening" | "paused";
-
-/** What a phrase's words mean, given the state they were heard in. */
-export type Heard =
-  | { kind: "text"; text: string }
-  | { kind: "command"; command: Command }
-  | { kind: "ignore" };
-
-export function interpret(text: string, phrase: Phrase, state: DictationState): Heard {
-  const command = parseCommand(text);
-  if (state === "paused") {
-    return command === "resume" || command === "stop"
-      ? { kind: "command", command }
-      : { kind: "ignore" };
-  }
-  if (command && command !== "resume" && phrase.quietBeforeMs >= COMMAND_QUIET_MS) {
-    return { kind: "command", command };
-  }
-  const words = text.trim();
-  return words ? { kind: "text", text: words } : { kind: "ignore" };
-}
-
-/** Whether a phrase is worth sending to the box at all in this state. */
-export function worthHearing(phrase: Phrase, state: DictationState): boolean {
-  return state !== "paused" || phrase.endMs - phrase.startMs <= PAUSED_MAX_PHRASE_MS;
-}
 
 /** Where a phrase lands in the composer: at the cursor (owner, 2026-12-19: *"If cursor is in a
  *  word, transcription replaces it"*). A selection is replaced; a cursor strictly inside a word
