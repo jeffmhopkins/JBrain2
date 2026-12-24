@@ -68,6 +68,23 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
   cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
   in speech down to 5 dB, and the watch reports each talk's levels and playback to the box log.
+  **The screens redone (owner, 2026-12-24: "rebuild the whole user interface", around "a large brain
+  logo for touch to talk"; mock E in `../mocks/watch-app/`, approved the same day).** The brain is most
+  of the talk screen and is the button, with the state in words under it. Each state differs in shape
+  as well as colour: an outline at rest, a solid disc in a ring that grows with the voice while the mic
+  is open, amber sparks thinking, green and small while the answer fills the screen, grey under a pause
+  badge, a broken rose ring offline, a whole rose one when the box never answered. One button along the
+  bottom edge is named by what it does: **Auto listen**, **Pause** (auto listen held off for tap to
+  talk for as long as the screen lives; the setting is left alone) and **Resume**. The tile's buttons
+  go through the same choice (`ListenChoice.kt`), so the screen always says what the open talk is.
+  The answer is on the screen whole the moment it comes, read from its top, the crown turning
+  it; under auto listen it stays up
+  beside the open mic until the next thing is said. A scroll down has **History** (every talk kept) and **Settings** (spoken replies, auto listen,
+  volume), each left by a swipe from the left edge, and neither leaves a mic open behind it. The watch
+  buzzes as the mic opens and closes. The pairing screens carry their one button on the bottom edge.
+  The tile is the logo over two buttons, a mic for **Tap to talk** and a loop for **Auto listen**, and
+  no longer shows the last reply. Sizes are in dp for a 192 to 228 dp face (`Face.kt` holds the rules,
+  `ScreensTest` lays every screen out on Android 17). Not built: an ambient (dimmed) face.
   **One app, pairing by itself (owner, 2026-12-24).** The watch app now has the phone app's id
   (`com.jbrain.app`, its code still `com.jbrain.watch`), so the two talk over the watch's Bluetooth
   link (the Wear Data Layer, `play-services-wearable`). A watch with no pairing asks the phone

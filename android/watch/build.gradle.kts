@@ -45,6 +45,9 @@ android {
     // The box will sign it as it signs the phone app (wave 3), and refuses a file with a signing block.
     dependenciesInfo.includeInApk = false
 
+    // The screens are laid out by Android's own code in the JVM tests (ScreensTest).
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     // The box's own enrollment exchange, which the pairing hand-over tests read.
     sourceSets.getByName("test").resources.directories += "../boxlink/src/test/resources"
 }
@@ -79,5 +82,11 @@ dependencies {
     implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
+    // Newer than the phone app's: the first with Android 17, the only one this app's manifest allows.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // The Compose test rule brings an Espresso too old to send a tap on Android 17.
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.json:json:20240303")
 }

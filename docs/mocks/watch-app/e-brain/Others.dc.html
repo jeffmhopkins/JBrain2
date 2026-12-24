@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JBrain watch tile, icon and pairing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+button{font:inherit;border:0}
+</style>
+</helmet>
+<div style="width: 1000px; height: 770px; box-sizing: border-box; padding: 40px; background: #0e0f11; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<div style="display: flex; align-items: center; gap: 8px"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 34px; height: 34px; display: block; flex: none" fill="#7fa7c9" stroke="#7fa7c9" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg><span style="font-size: 17px; color: #e6e7e9">JBrain</span></div>
+<div style="display: flex; gap: 8px; margin-top: 8px">
+<button style="width: 104px; height: 100px; border-radius: 28px; background: #7fa7c9; color: #0e0f11; font-size: 16px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 34px; height: 34px" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Tap to talk</button>
+<button style="width: 104px; height: 100px; border-radius: 28px; background: #1e2024; color: #a9c6df; font-size: 16px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 34px; height: 34px" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.7L4 15.5M4 20v-4.5h4.5"/></svg>Auto listen</button>
+</div>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">Tile. Each button starts listening at once</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<div style="font-size: 15px; color: #9a9da3">Today</div>
+<div style="width: 250px; height: 62px; border-radius: 31px; background: #1e2024; display: flex; align-items: center; gap: 12px; padding: 0 8px; box-sizing: border-box; flex: none"><div style="width: 46px; height: 46px; border-radius: 50%; background: #e6e7e9; display: flex; align-items: center; justify-content: center; flex: none"><div style="width: 30px; height: 30px; border-radius: 50%; background: #000; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 8px; height: 8px; display: block; flex: none" fill="#7fa7c9" stroke="#7fa7c9" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div></div><span style="font-size: 18px; color: #e6e7e9">JBrain</span></div>
+<div style="font-size: 15px; color: #9a9da3">Fixed</div>
+<div style="width: 250px; height: 62px; border-radius: 31px; background: #1e2024; display: flex; align-items: center; gap: 12px; padding: 0 8px; box-sizing: border-box; flex: none"><div style="width: 46px; height: 46px; border-radius: 50%; background: #7fa7c9; display: flex; align-items: center; justify-content: center; flex: none"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 36px; height: 36px; display: block; flex: none" fill="#0e0f11" stroke="#0e0f11" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div><span style="font-size: 18px; color: #e6e7e9">JBrain</span></div>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">App icon in the watch launcher</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px">
+<div style="width: 104px; height: 104px; margin-top: 26px; border-radius: 50%; background: #c9a36a22; border: 2px solid #c9a36a; box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 72px; height: 72px; display: block; flex: none" fill="#c9a36a" stroke="#c9a36a" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div>
+<div style="font-size: 20px; font-weight: 600; color: #e6e7e9">Pairing</div>
+<div style="font-size: 16px; line-height: 1.25; color: #9a9da3; text-align: center; padding: 0 34px">Connecting to your phone</div>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">Pairing starts by itself, then opens Talk</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px">
+<div style="width: 104px; height: 104px; margin-top: 26px; border-radius: 50%; background: #cf8a8f22; border: 3px dashed #cf8a8f; box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 72px; height: 72px; display: block; flex: none" fill="#cf8a8f" stroke="#cf8a8f" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div>
+<div style="font-size: 20px; font-weight: 600; color: #e6e7e9">Not paired</div>
+<div style="font-size: 16px; line-height: 1.25; color: #9a9da3; text-align: center; padding: 0 34px">The phone did not answer</div>
+<button style="position: absolute; left: 0; right: 0; bottom: 0; height: 62px; background: #7fa7c9; color: #0e0f11; font-size: 17px; font-weight: 600; padding: 0 0 20px">Try again</button>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">When pairing fails</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px">
+<div style="width: 104px; height: 104px; margin-top: 26px; border-radius: 50%; background: #7fa7c922; border: 2px solid #7fa7c9; box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 72px; height: 72px; display: block; flex: none" fill="#7fa7c9" stroke="#7fa7c9" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div>
+<div style="font-size: 20px; font-weight: 600; color: #e6e7e9">Mic needed</div>
+<div style="font-size: 16px; line-height: 1.25; color: #9a9da3; text-align: center; padding: 0 34px">Allow the mic to talk</div>
+<button style="position: absolute; left: 0; right: 0; bottom: 0; height: 62px; background: #7fa7c9; color: #0e0f11; font-size: 17px; font-weight: 600; padding: 0 0 20px">Allow</button>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">First run, mic permission</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="width: 280px; height: 280px; border-radius: 50%; background: #000; border: 6px solid #26282c; box-sizing: border-box; overflow: hidden; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px">
+<div style="font-size: 44px; color: #9a9da3; margin-top: 30px">11:42</div>
+<div style="width: 96px; height: 96px; border-radius: 50%; border: 2px solid #5c5f66; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 64 64" aria-hidden="true" style="width: 66px; height: 66px; display: block; flex: none" fill="#9a9da3" stroke="#9a9da3" stroke-width="3.4" stroke-linecap="round"><path fill="none" d="M29,27 L22,15 M22,15 L17,9 M22,15 L26,8 M25,31 L13,25 M13,25 L7,21 M13,25 L9,29 M27,38 L16,46 M16,46 L10,50 M16,46 L15,54 M40,32 L54,32 M54,32 L59,27 M54,32 L59,37"/><g stroke="none"><circle cx="32" cy="32" r="8"/><circle cx="17" cy="9" r="2.4"/><circle cx="26" cy="8" r="2.4"/><circle cx="7" cy="21" r="2.4"/><circle cx="9" cy="29" r="2.4"/><circle cx="10" cy="50" r="2.4"/><circle cx="15" cy="54" r="2.4"/><circle cx="59" cy="27" r="2.7"/><circle cx="59" cy="37" r="2.7"/></g></svg></div>
+<div style="font-size: 16px; color: #9a9da3">Listening paused</div>
+</div>
+<div style="font-size: 15px; color: #9a9da3; text-align: center">Screen dimmed (ambient)</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":770}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
