@@ -2120,34 +2120,39 @@ local append with an amber "pending sync" chip until the outbox clears.
 ## Hold-to-dictate (owner 2026-12-19 — binding mock: `docs/mocks/hold-to-dictate/mock.html`)
 
 The one omnibox can be spoken into. *"If I hold down the send button, listen and transcribe
-turns on … 3s blank audio, 'send', 3s blank audio submitted my turn."*
+turns on."* The mock predates the 2026-12-24 change below: where its spoken commands, command
+hint and mic-in-the-send-slot disagree with this section, this section wins.
 
 - **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
   steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go. Send therefore stays live on an empty box wherever the browser can record
+  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
+  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold starts dictating the next turn.
+  a tap still stops, a hold turns dictating on or off.
 - **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box), and the
-  commands in `--text-3` micro. The send slot becomes a filled steel mic: a tap ends listening
-  and keeps the text. With a turn streaming too, Stop sits to its left.
+  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
+  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
+  in the original spot"*), so a tap still sends and listening carries on (the send waits for
+  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
+  appears just to its left (to the left of Stop while a turn streams) as listening's switch.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
   caret strictly inside a word is replaced (tap into a misheard word and say it again), a
   caret between words inserts with a space either side, and the caret moves after the phrase.
   Typing works throughout.
-- **Commands are a word alone between silences.** *send*, *pause*, *clear* and *stop* count
-  only as a whole phrase after ~3 s of quiet; *Send me a picture of a giraffe* is text.
-  *send* and *clear* then wait out ~3 s more, shown as a steel bar draining under the strip
-  (*Heard "send", sending…* · Cancel); speaking again or Cancel calls it off. *pause* turns the
-  box and mic amber (*Paused · not writing anything down*, *say "resume"*, Stop), and only
-  *resume* or *stop* is heard until then (a phrase over 2 s is not even sent). *stop* ends
-  listening at once. *clear* leaves a *Cleared · Undo* pill for 10 s.
-- **A spoken send mid-turn queues.** A steel pill *Queued · sends when jerv finishes* with
-  *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words dim to `--text-3`.
-- Listening turns itself off after two minutes with nothing said, and when the composer
-  unmounts.
+- **No spoken commands** (owner, 2026-12-24: *"delete the automatic commands … just
+  transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
+  are written down like any other word.
+- **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
+  included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
+  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
+  going when resume is tapped. Another tap resumes.
+- **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
+  finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
+  dim to `--text-3`.
+- Listening turns itself off after two minutes with nothing said (or two minutes paused), and
+  when the composer unmounts.
 
 ## Navigation: the card launcher (no bottom nav)
 
