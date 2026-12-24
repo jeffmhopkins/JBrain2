@@ -9,6 +9,7 @@ import {
   FullBrainSurface,
   renderProgress,
   resolveSelectionClamp,
+  selectScope,
   sendWhenFree,
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
@@ -5099,6 +5100,29 @@ describe("resolveSelectionClamp", () => {
     expect(resolveSelectionClamp(f.chat, f.panel, f.panel, false, f.userBubble)).toEqual({
       kind: "reset",
     });
+  });
+});
+
+describe("selectScope", () => {
+  it("selects a reply without its Thought / Worked foot", () => {
+    document.body.innerHTML = `
+      <div class="bubble ai"><p>the answer</p>
+        <div class="fb-act-foot"><div class="fb-activity">Thought for 9s Worked</div>
+          <div class="fb-act-body">the trace</div></div></div>`;
+    const sel = document.getSelection() as Selection;
+    selectScope(sel, document.querySelector(".bubble") as HTMLElement);
+    expect(sel.toString().trim()).toBe("the answer");
+    selectScope(sel, document.querySelector(".fb-act-body") as HTMLElement);
+    expect(sel.toString()).toBe("the trace");
+    document.body.innerHTML = "";
+  });
+
+  it("selects a bubble with no foot whole", () => {
+    document.body.innerHTML = `<div class="bubble me"><span>hi there</span></div>`;
+    const sel = document.getSelection() as Selection;
+    selectScope(sel, document.querySelector(".bubble") as HTMLElement);
+    expect(sel.toString()).toBe("hi there");
+    document.body.innerHTML = "";
   });
 });
 
