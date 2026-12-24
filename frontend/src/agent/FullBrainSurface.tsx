@@ -281,43 +281,6 @@ const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace
 // up and down a line at every wrap (owner 2026-12-19: "kept jumping up and down one line at a
 // time vs being fluidly at the bottom"), and a runway sized straight off the newest line moved
 // the chat a step with every word (owner 2026-12-20: "it kind of jitters").
-/** Keeps the foot pinned while the chat's bottom padding eases (the floating status line's
- * room opening or shutting). A padding change resizes neither the box nor any turn, so the
- * observers never see it: without this the line's room grew under a reader at the foot and
- * the newest turn ended up behind the line. A reader scrolled up is left where they are.
- * Returns the disposer. */
-export function followPaddingEase(
-  el: HTMLElement,
-  stuck: () => boolean,
-  follow: (el: HTMLElement) => void,
-): () => void {
-  let frame = 0;
-  const tick = () => {
-    if (stuck()) follow(el);
-    frame = requestAnimationFrame(tick);
-  };
-  const isPad = (e: TransitionEvent) => e.target === el && e.propertyName === "padding-bottom";
-  const start = (e: TransitionEvent) => {
-    if (!isPad(e) || frame) return;
-    frame = requestAnimationFrame(tick);
-  };
-  const stop = (e: TransitionEvent) => {
-    if (!isPad(e)) return;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    if (stuck()) follow(el);
-  };
-  el.addEventListener("transitionrun", start);
-  el.addEventListener("transitionend", stop);
-  el.addEventListener("transitioncancel", stop);
-  return () => {
-    cancelAnimationFrame(frame);
-    el.removeEventListener("transitionrun", start);
-    el.removeEventListener("transitionend", stop);
-    el.removeEventListener("transitioncancel", stop);
-  };
-}
-
 function liveAnswer(el: HTMLElement): HTMLElement | null {
   const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
     (md) => !md.closest(OWN_FOLLOW),
@@ -500,7 +463,6 @@ export function AgentTranscript({
   // whole left the view behind while its reveal ran on (owner, 2026-12-13). Any change
   // inside the box re-snaps, once per frame, while the reader is at the foot.
   const chatMutations = useRef<MutationObserver | null>(null);
-  const chatPaddingEase = useRef<(() => void) | null>(null);
   const attachChat = useCallback(
     (el: HTMLElement | null) => {
       chatRef.current = el;
@@ -535,10 +497,6 @@ export function AgentTranscript({
         mo.observe(el, { childList: true, subtree: true, characterData: true });
         chatMutations.current = mo;
       }
-      chatPaddingEase.current?.();
-      chatPaddingEase.current = el
-        ? followPaddingEase(el, () => stickRef.current, followFoot)
-        : null;
     },
     [followFoot],
   );

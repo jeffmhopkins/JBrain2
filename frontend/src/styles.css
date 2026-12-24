@@ -14535,8 +14535,9 @@ button.small {
    over the box's top, on its fade, where it sat in the flow before. The chat clears room for
    it only while it is up: reserved for good, it left an empty band between the last turn and
    the box whenever the line had faded (owner, 2026-12-24). The room eases open and shut
-   (`.fb-chat`'s padding transition), and the surface re-pins the foot each frame of it, so
-   the turn is pushed up and pulled back down with the line rather than covered by it. */
+   (`.fb-chat`'s padding transition); each frame shrinks or grows the chat's content box, which
+   the surface's ResizeObserver sees and re-pins on while the reader is at the foot, so the
+   turn is pushed up and pulled back down with the line rather than covered by it. */
 :has(> .dock-float):has(.fb-status) {
   --status-room: calc(32px * var(--font-scale));
 }
