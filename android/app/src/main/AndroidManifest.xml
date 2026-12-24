@@ -157,6 +157,21 @@
             android:theme="@style/Theme.JBrain.Assist"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Voice typing for any app (dictate/DictateIme.kt): what a typing keyboard's mic key opens.
+             Bound only by the system. -->
+        <service
+            android:name=".dictate.DictateIme"
+            android:exported="true"
+            android:label="@string/dictate_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/dictate_method" />
+        </service>
+
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider
             android:name="androidx.core.content.FileProvider"

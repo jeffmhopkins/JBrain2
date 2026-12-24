@@ -49,6 +49,22 @@ class BoxSession(
         throw IOException("session refused twice")
     }
 
+    /** A small binary upload (a dictated phrase), signing in again once if the session had lapsed. */
+    fun post(path: String, contentType: String, body: ByteArray, readTimeoutMs: Int = BoxLink.READ_MS): Pair<Int, String> {
+        repeat(2) {
+            val session = cookie()
+            val headers = mapOf("Cookie" to session, "Accept" to "application/json", "Content-Type" to contentType)
+            link.send("POST", path, headers, body, readTimeoutMs).use { answer ->
+                if (answer.status == 401) {
+                    lapsed(session)
+                    return@repeat
+                }
+                return answer.status to answer.body.readNBytes(MAX_ANSWER).decodeToString()
+            }
+        }
+        throw IOException("session refused twice")
+    }
+
     /** A GET whose answer is read as it comes (the app's own update, megabytes long), signing in
      * again once if the session had lapsed. The caller closes it. */
     fun open(path: String, accept: String, readTimeoutMs: Int = BoxLink.READ_MS): BoxLink.Response {

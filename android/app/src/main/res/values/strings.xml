@@ -165,4 +165,20 @@
     <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the JBrain tile on the watch and talk, then try again.</string>
     <string name="assist_label">JBrain</string>
     <string name="assist_lost">Can\'t reach your box right now.</string>
+    <string name="dictate_label">JBrain voice typing</string>
+    <string name="dictate_toggle">Listen or pause</string>
+    <string name="dictate_keyboard">Back to the keyboard</string>
+    <string name="dictate_delete">Delete</string>
+    <string name="dictate_enter">Enter</string>
+    <string name="dictate_listening">Listening…</string>
+    <string name="dictate_hearing">Writing it down…</string>
+    <string name="dictate_paused">Paused. Tap the mic to talk.</string>
+    <string name="dictate_no_mic">JBrain can\'t use the microphone. Tap here, then allow it under Permissions.</string>
+    <string name="dictate_unpaired">This phone isn\'t paired. Open JBrain to pair it.</string>
+    <string name="dictate_unreachable">Can\'t reach your box. What you said is kept: tap here to try again.</string>
+    <string name="dictate_refused">Your box didn\'t let this phone in. Open JBrain to sign in again.</string>
+    <string name="dictate_no_stt">Speech recognition isn\'t set up on your box.</string>
+    <string name="dictate_failed">Your box couldn\'t hear that. Tap here to try again.</string>
+    <string name="dictate_retrying">Trying again…</string>
+    <string name="dictate_mic_busy">Another app is using the microphone.</string>
 </resources>
