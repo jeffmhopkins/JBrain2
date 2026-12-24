@@ -22,6 +22,7 @@ import structlog
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import (
     APP_UPDATES_HELD_KEY,
+    APP_VERSIONS_SEEN_KEY,
     APPS_UPDATE_WANTED_KEY,
     AUTO_UPDATE_PHONE_KEY,
     AUTO_UPDATE_SERVER_KEY,
@@ -41,7 +42,8 @@ WANTED_FOR = timedelta(hours=24)
 SERVER_HOUR = 5
 
 #: The box's own repository, which its update pulls (`deploy/update-inner.sh`).
-COMPARE = "https://api.github.com/repos/jeffmhopkins/JBrain2/compare/{sha}...main"
+# One commit a page: only the count is read, and a box far behind would otherwise fetch them all.
+COMPARE = "https://api.github.com/repos/jeffmhopkins/JBrain2/compare/{sha}...main?per_page=1"
 #: GitHub's answer is cached this long: the card is opened often, and GitHub limits anonymous asks.
 BEHIND_TTL_S = 600.0
 TICK_S = 600.0
@@ -92,6 +94,28 @@ async def held(store: SqlSettingsStore, target: str, now: datetime | None = None
 
 async def want_apps(store: SqlSettingsStore, ctx: SessionContext, now: datetime) -> None:
     await store.upsert(ctx, APPS_UPDATE_WANTED_KEY, now.isoformat())
+
+
+async def saw_version(store: SqlSettingsStore, target: str, version: int, now: datetime) -> None:
+    """An app's update check said what it runs: kept for the card, written only when it changes."""
+    seen = await store.get(_SYSTEM, APP_VERSIONS_SEEN_KEY, None)
+    seen = cast(dict[str, Any], seen) if isinstance(seen, dict) else {}
+    last = seen.get(target)
+    if isinstance(last, dict) and cast(dict[str, Any], last).get("version") == version:
+        return
+    seen[target] = {"version": version, "at": now.isoformat()}
+    await store.upsert(_SYSTEM, APP_VERSIONS_SEEN_KEY, seen)
+
+
+async def seen_version(store: SqlSettingsStore, target: str) -> int | None:
+    seen = await store.get(_SYSTEM, APP_VERSIONS_SEEN_KEY, None)
+    if not isinstance(seen, dict):
+        return None
+    last = cast(dict[str, Any], seen).get(target)
+    if not isinstance(last, dict):
+        return None
+    version = cast(dict[str, Any], last).get("version")
+    return version if isinstance(version, int) else None
 
 
 @dataclass
@@ -170,7 +194,19 @@ async def server_tick(
     await store.upsert(_SYSTEM, AUTO_UPDATE_SERVER_LAST_KEY, today.isoformat())
     resp = await supervisor.post("/update", headers={"Authorization": f"Bearer {token}"})
     log.info("box_updates.server_auto", status=resp.status_code, behind=behind_by)
+    if resp.status_code == 409 and not already_running(resp):
+        # Refused for now (an engine switch, a disk cleanup): the hour's next tick tries again.
+        await store.upsert(_SYSTEM, AUTO_UPDATE_SERVER_LAST_KEY, None)
     return resp.status_code == 202
+
+
+def already_running(resp: httpx.Response) -> bool:
+    """The supervisor's 409 for an update under way, apart from its other refusals."""
+    try:
+        detail = cast(dict[str, Any], resp.json()).get("detail")
+    except (ValueError, AttributeError):
+        return False
+    return detail == "update already running"
 
 
 async def run_loop(

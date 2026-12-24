@@ -19,6 +19,7 @@ from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from jbrain import box_updates
 from jbrain.api import client_ip
 from jbrain.api import owner_devices as owner_devices_api
 from jbrain.auth import service as auth_service
@@ -806,6 +807,10 @@ def test_the_owner_holds_the_apps_own_updates(
     assert client.get("/api/owner-devices/app").json()["held"] is False
     client.cookies.clear()
     assert client.get("/api/owner-devices/app/watch", headers=_site(PHONE)).json()["held"] is False
+    # The watch's own check says what it runs; the box keeps it for Ops → Updates.
+    client.get("/api/owner-devices/app/watch?have=159", headers=_site(PHONE))
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    assert asyncio.run(box_updates.seen_version(store, "watch")) == 159
 
 
 def test_the_watch_app_goes_to_enrolled_devices_alone(

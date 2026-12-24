@@ -151,7 +151,10 @@ any owner session can fetch it.
    (`backend/src/jbrain/box_updates.py`, `/api/ops/updates`). Update now starts the box's update and marks the apps
    wanted for a day, so each installs what it finds whatever its switch says. The phone's and the watch's switches
    reach the apps as `held` on `GET /app` and `/app/watch` (off, and no Update now in the day); the box's, off by
-   default, has it update itself at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. A held build is still served to a
+   default, has it update itself at 5 AM owner time when GitHub says `main` has moved, after jmolt's night. Each row shows its versions too
+   (owner, same day): the box's running build, and for each app what it runs beside what the box offers. The apps
+   say what they run with their update check (`?have=` on `GET /app` and `/app/watch`, kept as `app_versions_seen`);
+   a build from before that shows as not reported until its next update. A held build is still served to a
    tap. The build that brings this in is the last one installed by hand. The trust this changes: a build on
    `android-latest` that the box signs now reaches both devices with no person in the loop, where before the owner
    tapped Update and Android's question. That question showed nothing the owner could check, so the gate was thin,

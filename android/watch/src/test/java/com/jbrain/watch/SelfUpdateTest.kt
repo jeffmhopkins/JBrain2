@@ -85,4 +85,9 @@ class SelfUpdateTest {
     fun `reads the box's hold`() {
         assertEquals(Offered(42, 9, held = true), SelfUpdate.offered(200, """{"version": 42, "size": 9, "held": true}"""))
     }
+
+    @Test
+    fun `tells the box which version asks`() {
+        assertEquals("/api/owner-devices/app/watch?have=163", SelfUpdate.offeredPath(163))
+    }
 }

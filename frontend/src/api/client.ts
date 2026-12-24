@@ -1823,10 +1823,12 @@ export interface MetricsHistory {
 export type UpdateTarget = "server" | "phone" | "watch";
 export interface BoxUpdates {
   /** `behind`: commits on main the box doesn't run yet, null when GitHub couldn't say. */
-  server: { sha: string; behind: number | null; auto: boolean };
-  /** `version`: the build the box offers, null before an update has made one. */
-  phone: { version: number | null; auto: boolean };
-  watch: { version: number | null; auto: boolean };
+  /** `describe`: `git describe` of the running build; `built`: when it was built. */
+  server: { sha: string; describe: string; built: string; behind: number | null; auto: boolean };
+  /** `version`: the build the box offers, null before an update has made one; `running`: what
+   *  the app last said it runs, null before it has. */
+  phone: { version: number | null; running: number | null; auto: boolean };
+  watch: { version: number | null; running: number | null; auto: boolean };
   /** An Update now in the last day: the apps install what they find, switches aside. */
   wanted: boolean;
 }

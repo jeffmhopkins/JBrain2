@@ -8,7 +8,7 @@ import hmac
 import io
 import ipaddress
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, cast
 
 import segno
@@ -172,10 +172,15 @@ class AppOut(BaseModel):
 
 
 @router.get("/app")
-async def app_offered(request: Request, _owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
+async def app_offered(
+    request: Request, _owner: OwnerDep, settings: SettingsDep, have: int | None = None
+) -> AppOut | None:
     """The Android app this box has signed, or null before an update has made one. Asked by the
     page and by the app itself, which installs a newer one by itself unless it is held: its switch
     in Ops → Updates off, and no Update now in the last day (`box_updates.held`)."""
+    # `have`: the version asking, which an app since 2026-12-24 sends with its update check.
+    if have is not None and have > 0:
+        await box_updates.saw_version(_store(request), "phone", have, datetime.now(UTC))
     release = app_release.current(_key_files(settings))
     if release is None:
         return None
@@ -221,12 +226,17 @@ async def app_download(_owner: OwnerDep, settings: SettingsDep) -> Response:
 
 
 @router.get("/app/watch")
-async def watch_app_offered(request: Request, settings: SettingsDep) -> AppOut | None:
+async def watch_app_offered(
+    request: Request, settings: SettingsDep, have: int | None = None
+) -> AppOut | None:
     """The watch app this box has signed, or null before an update has made one: asked by the watch,
     for its own updates, and by the phone app, to install it over wireless debugging
     (docs/plans/WATCH_APP_PLAN.md W3). Only an enrolled, confirmed device may ask, never a session:
     nothing but the two apps has a use for it."""
     _device_only(request)
+    # Only the watch's own check sends `have`; the phone asking for it to install sends none.
+    if have is not None and have > 0:
+        await box_updates.saw_version(_store(request), "watch", have, datetime.now(UTC))
     release = app_release.current(_key_files(settings), app_release.WATCH)
     if release is None:
         return None

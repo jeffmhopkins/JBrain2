@@ -17,6 +17,9 @@ object SelfUpdate {
     const val OFFERED = "/api/owner-devices/app/watch"
     const val APK = "/api/owner-devices/app/jbrain-watch.apk"
 
+    /** [OFFERED] with the version this watch runs, which the box shows in Ops → Updates. */
+    fun offeredPath(installed: Int) = "$OFFERED?have=$installed"
+
     /** Once a day is plenty: Ops → Update is the owner's, and rare. */
     const val EVERY_MS = 24 * 60 * 60_000L
 

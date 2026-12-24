@@ -44127,6 +44127,10 @@ span.cm-link {
 .ops-updates-line.ok {
   color: var(--ok-text);
 }
+.ops-updates-versions {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
 .ops-updates-auto {
   display: flex;
   flex-direction: column;

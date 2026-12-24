@@ -32,6 +32,9 @@ def _ctx(principal: PrincipalDep) -> SessionContext:
 
 class ServerOut(BaseModel):
     sha: str
+    #: `git describe` of the running build, and when it was built.
+    describe: str
+    built: str
     #: Commits on `main` this box doesn't run yet; null when GitHub couldn't say.
     behind: int | None
     auto: bool
@@ -40,6 +43,8 @@ class ServerOut(BaseModel):
 class AppOut(BaseModel):
     #: The build this box has signed and offers, or null before an update has made one.
     version: int | None
+    #: The version the app last said it runs, with its update check; null before it has.
+    running: int | None
     auto: bool
 
 
@@ -62,14 +67,20 @@ async def updates(request: Request, settings: SettingsDep) -> UpdatesOut:
     stamp = await store.get(SessionContext(principal_kind="owner"), APPS_UPDATE_WANTED_KEY, None)
     return UpdatesOut(
         server=ServerOut(
-            sha=settings.git_sha, behind=behind, auto=await box_updates.auto(store, "server")
+            sha=settings.git_sha,
+            describe=settings.git_describe,
+            built=settings.build_time,
+            behind=behind,
+            auto=await box_updates.auto(store, "server"),
         ),
         phone=AppOut(
             version=phone.version if phone else None,
+            running=await box_updates.seen_version(store, "phone"),
             auto=await box_updates.auto(store, "phone"),
         ),
         watch=AppOut(
             version=watch.version if watch else None,
+            running=await box_updates.seen_version(store, "watch"),
             auto=await box_updates.auto(store, "watch"),
         ),
         wanted=box_updates.wanted_now(stamp, datetime.now(UTC)),
@@ -97,13 +108,16 @@ async def update_now(request: Request, settings: SettingsDep, principal: Princip
     """The one Update: the box's own update, and the apps wanted for a day so each installs the
     newest build it finds, switch or not. The apps are wanted first: the box restarts mid-update."""
     refuse_while_switching(request, "update")
-    await box_updates.want_apps(_store(request), _ctx(principal), datetime.now(UTC))
     supervisor = cast(httpx.AsyncClient, request.app.state.supervisor_client)
     resp = await supervisor.post(
         "/update", headers={"Authorization": f"Bearer {settings.supervisor_token}"}
     )
-    if resp.status_code == 409:
-        return NowOut(server="running")
-    if resp.status_code != 202:
+    if resp.status_code == 409 and not box_updates.already_running(resp):
+        detail = cast(dict[str, object], resp.json()).get("detail", "the box is busy")
+        raise HTTPException(status_code=409, detail=str(detail))
+    if resp.status_code not in (202, 409):
         raise HTTPException(status_code=502, detail=f"supervisor: {resp.text[:300]}")
-    return NowOut(server="started")
+    # Only once the box's update is under way: a refused one must not push a held app's build.
+    # The restart comes later in the update script, so this write is never cut off by it.
+    await box_updates.want_apps(_store(request), _ctx(principal), datetime.now(UTC))
+    return NowOut(server="running" if resp.status_code == 409 else "started")

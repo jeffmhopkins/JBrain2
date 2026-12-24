@@ -851,9 +851,15 @@ describe("OpsScreen", () => {
     serve((path, init) => {
       if (path === "/api/ops/updates")
         return json({
-          server: { sha: "abc", behind: 6, auto: false },
-          phone: { version: 152, auto: true },
-          watch: { version: 163, auto: true },
+          server: {
+            sha: "abc1234",
+            describe: "v0.4-120-gabc1234",
+            built: "2026-12-24T15:00:00Z",
+            behind: 6,
+            auto: false,
+          },
+          phone: { version: 152, running: 149, auto: true },
+          watch: { version: 163, running: 159, auto: true },
           wanted: false,
         });
       if (path === "/api/ops/updates/auto") {
@@ -865,8 +871,12 @@ describe("OpsScreen", () => {
     render(<OpsScreen />);
     const card = await screen.findByRole("region", { name: "Updates" });
     expect(await within(card).findByText("6 new on main")).toBeInTheDocument();
-    expect(within(card).getByText("Version 152 ready · has 150")).toBeInTheDocument();
-    expect(within(card).getByText("Version 163 on the box")).toBeInTheDocument();
+    expect(within(card).getByText(/^Running v0\.4-120-gabc1234 · built /)).toBeInTheDocument();
+    // In the phone app the page's own version wins over the box's last report.
+    expect(within(card).getByText("Version 152 ready")).toBeInTheDocument();
+    expect(within(card).getByText("Running 150 · box has 152")).toBeInTheDocument();
+    expect(within(card).getByText("Version 163 ready")).toBeInTheDocument();
+    expect(within(card).getByText("Running 159 · box has 163")).toBeInTheDocument();
     const server = within(card).getByRole("switch", { name: "Update the server by itself" });
     expect(server).toHaveAttribute("aria-checked", "false");
     fireEvent.click(server);
@@ -878,9 +888,9 @@ describe("OpsScreen", () => {
     serve((path) => {
       if (path === "/api/ops/updates")
         return json({
-          server: { sha: "abc", behind: 0, auto: false },
-          phone: { version: null, auto: true },
-          watch: { version: null, auto: true },
+          server: { sha: "unknown", describe: "unknown", built: "unknown", behind: 0, auto: false },
+          phone: { version: null, running: null, auto: true },
+          watch: { version: null, running: null, auto: true },
           wanted: false,
         });
       if (path === "/api/ops/updates/auto") return json({ detail: "no" }, 500);
@@ -890,9 +900,26 @@ describe("OpsScreen", () => {
     const card = await screen.findByRole("region", { name: "Updates" });
     expect(await within(card).findByText("Up to date")).toBeInTheDocument();
     expect(within(card).getAllByText("The box has none yet")).toHaveLength(2);
+    expect(within(card).getByText("Version not known")).toBeInTheDocument();
+    expect(within(card).getAllByText("Running version not reported yet")).toHaveLength(2);
     const watch = within(card).getByRole("switch", { name: "Update the watch by itself" });
     fireEvent.click(watch);
     await waitFor(() => expect(watch).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("says why the box refused Update now", async () => {
+    serve((path, init) =>
+      path === "/api/ops/updates/now" && init?.method === "POST"
+        ? json({ detail: "a disk cleanup is running; try again shortly" }, 409)
+        : null,
+    );
+    render(<OpsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Update now/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Tap again to update/ }));
+    expect(
+      await screen.findByText("a disk cleanup is running; try again shortly"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Update now/ })).toBeInTheDocument();
   });
 
   it("reopening the app attaches to an update already running", async () => {

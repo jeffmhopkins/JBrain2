@@ -345,55 +345,81 @@ function TargetIcon({ kind }: { kind: string }) {
   );
 }
 
-/** Each row's line: what is new for it, in the words the owner reads at a glance. */
-function targetLine(
+/** "Dec 24, 11:42 AM" for an ISO time; the raw text for anything else (an unknown build time). */
+function builtLabel(iso: string): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  return new Date(t).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Each row's two lines: what is new for it, and the versions behind that (owner 2026-12-24:
+ *  "maybe also just show versions of things too"). */
+function targetLines(
   id: UpdateTarget,
   u: BoxUpdates,
   running: boolean,
-): { text: string; tone: "new" | "ok" | "" } {
+): { text: string; tone: "new" | "ok" | ""; versions: string } {
   if (id === "server") {
-    if (running) return { text: "Updating…", tone: "new" };
-    const n = u.server.behind;
-    if (n === null) return { text: "Pulls the latest main", tone: "" };
-    if (n === 0) return { text: "Up to date", tone: "ok" };
-    return { text: `${n} new on main`, tone: "new" };
+    const s = u.server;
+    const known = s.describe !== "unknown" ? s.describe : s.sha.slice(0, 7);
+    const versions =
+      known === "unknown" ? "Version not known" : `Running ${known} · built ${builtLabel(s.built)}`;
+    if (running) return { text: "Updating…", tone: "new", versions };
+    if (s.behind === null) return { text: "Pulls the latest main", tone: "", versions };
+    if (s.behind === 0) return { text: "Up to date", tone: "ok", versions };
+    return { text: `${s.behind} new on main`, tone: "new", versions };
   }
-  const version = u[id].version;
-  if (version === null) return { text: "The box has none yet", tone: "" };
-  const mine = id === "phone" ? appVersion() : null;
-  if (mine !== null && mine >= version) return { text: `Up to date · version ${mine}`, tone: "ok" };
-  if (mine !== null) return { text: `Version ${version} ready · has ${mine}`, tone: "new" };
-  return { text: `Version ${version} on the box`, tone: "" };
+  const box = u[id].version;
+  // Open in the phone app, the page knows the phone's version better than the box's last report.
+  const mine = (id === "phone" ? appVersion() : null) ?? u[id].running;
+  const versions = [
+    mine !== null ? `Running ${mine}` : "Running version not reported yet",
+    box !== null ? `box has ${box}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  if (box === null) return { text: "The box has none yet", tone: "", versions };
+  if (mine !== null && mine >= box) return { text: "Up to date", tone: "ok", versions };
+  if (mine !== null) return { text: `Version ${box} ready`, tone: "new", versions };
+  return { text: `Version ${box} on the box`, tone: "", versions };
 }
 
 /** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): each with its Auto
  *  switch, read from and saved to the box. A row whose save fails flips back. */
 function UpdateTargets({ running }: { running: boolean }) {
-  const [u, setU] = useState<BoxUpdates | null>(null);
+  const [u, setU] = useState<BoxUpdates | null | "failed">(null);
   useEffect(() => {
     let live = true;
     api
       .boxUpdates()
       .then((got) => live && setU(got))
-      .catch(() => undefined);
+      .catch(() => live && setU("failed"));
     return () => {
       live = false;
     };
   }, []);
+  if (u === "failed") {
+    return <p className="ops-updates-note">The box didn't say what's new. Open Ops again.</p>;
+  }
   if (u === null) return null;
   const flip = async (id: UpdateTarget) => {
     const on = !u[id].auto;
-    setU((p) => (p ? { ...p, [id]: { ...p[id], auto: on } } : p));
+    setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: on } } : p));
     try {
       await api.setAutoUpdate(id, on);
     } catch {
-      setU((p) => (p ? { ...p, [id]: { ...p[id], auto: !on } } : p));
+      setU((p) => (p && p !== "failed" ? { ...p, [id]: { ...p[id], auto: !on } } : p));
     }
   };
   return (
     <div className="ops-updates">
       {TARGETS.map((t) => {
-        const line = targetLine(t.id, u, running);
+        const line = targetLines(t.id, u, running);
         return (
           <div key={t.id} className="ops-updates-row">
             <span className="ops-updates-ico">
@@ -404,6 +430,7 @@ function UpdateTargets({ running }: { running: boolean }) {
               <span className={`ops-updates-line${line.tone ? ` ${line.tone}` : ""}`}>
                 {line.text}
               </span>
+              <span className="ops-updates-versions">{line.versions}</span>
             </span>
             <span className="ops-updates-auto">
               <button
@@ -427,6 +454,7 @@ function UpdateTargets({ running }: { running: boolean }) {
 
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
+  const [refused, setRefused] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   // One status read at a time: a read that hangs while the stack restarts must not let
   // a pile of later ones land out of order and rewind the log.
@@ -560,10 +588,13 @@ function UpdateControl() {
 
   async function start() {
     generation.current += 1;
+    setRefused(null);
     try {
       // The box's update, and the apps told to install what they find (a running one is joined).
       await api.updateNow();
-    } catch {
+    } catch (err) {
+      // The owner has no shell to find out why (CLAUDE.md #10): the box's own reason, on the card.
+      setRefused(err instanceof ApiError ? err.message : "The box didn't answer. Try again.");
       setPhase({ step: "idle" });
       return;
     }
@@ -602,6 +633,7 @@ function UpdateControl() {
           <small>Pulls the latest main, rebuilds, restarts</small>
         </button>
       )}
+      {refused !== null && phase.step === "idle" && <p className="ops-error">{refused}</p>}
       {(phase.step === "idle" || phase.step === "confirm") && (
         <p className="ops-updates-note">
           Update now does all three, whatever the switches say. A switch on means that one also
