@@ -17,13 +17,15 @@ data class TalkUi(
     val addNetwork: Boolean = false,
     /** The box would not have this watch: its words are to be checked in Settings → Devices. */
     val notLetIn: Boolean = false,
+    /** Counts every line added, so the screen follows a new one even once [lines] is at its cap. */
+    val added: Int = 0,
 ) {
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING, OFFLINE }
 
-    enum class Kind { YOU, JERV, REMINDER, HANDOFF, NOTE }
+    /** [DIVIDER] parts one talk from the one before it, its text the time the new one began. */
+    enum class Kind { YOU, JERV, REMINDER, HANDOFF, NOTE, DIVIDER }
 
-    /** [shown] is how much of a JERV line the voice has said, in thousandths. */
-    data class Line(val kind: Kind, val text: String, val shown: Int = 1000)
+    data class Line(val kind: Kind, val text: String)
 
     val label: String
         get() = when (phase) {
@@ -35,8 +37,37 @@ data class TalkUi(
         }
 
     companion object {
-        /** A talk's captions, never more than this: the screen is small and a talk is short. */
-        const val MAX_LINES = 40
+        /** The talks kept to scroll back through, at most this many lines: the screen is small and
+         * the whole of it is in the Watch chat on the phone. */
+        const val MAX_LINES = 150
+
+        /** The lines as kept between launches: one per line, kind then text, a newline in the text
+         * escaped. Pure, so JVM-unit-tested. */
+        fun encode(lines: List<Line>): String = lines.joinToString("\n") { line ->
+            line.kind.name + "\t" + line.text.replace("\\", "\\\\").replace("\n", "\\n")
+        }
+
+        fun decode(text: String): List<Line> = text.lineSequence().mapNotNull { row ->
+            val (kind, rest) = row.split('\t', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            val k = Kind.entries.firstOrNull { it.name == kind } ?: return@mapNotNull null
+            Line(k, unescape(rest))
+        }.toList().takeLast(MAX_LINES)
+
+        private fun unescape(s: String): String {
+            val out = StringBuilder(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '\\' && i + 1 < s.length) {
+                    out.append(if (s[i + 1] == 'n') '\n' else s[i + 1])
+                    i += 2
+                } else {
+                    out.append(c)
+                    i++
+                }
+            }
+            return out.toString()
+        }
     }
 }
 
@@ -46,16 +77,35 @@ object Talks {
 
     fun set(change: (TalkUi) -> TalkUi) = state.update(change)
 
-    fun add(kind: TalkUi.Kind, text: String, shown: Int = 1000) = set {
-        it.copy(lines = (it.lines + TalkUi.Line(kind, text, shown)).takeLast(TalkUi.MAX_LINES))
+    fun add(kind: TalkUi.Kind, text: String) = set {
+        it.copy(lines = (it.lines + TalkUi.Line(kind, text)).takeLast(TalkUi.MAX_LINES), added = it.added + 1)
     }
 
-    /** How much of jerv's newest line has been said. */
-    fun said(thousandths: Int) = set { ui ->
-        val at = ui.lines.indexOfLast { it.kind == TalkUi.Kind.JERV }
-        if (at < 0) ui else ui.copy(lines = ui.lines.toMutableList().also { it[at] = it[at].copy(shown = thousandths) })
+    /** A new talk goes on under the ones before, past a line with the time it began, so the owner
+     * can scroll back through them. */
+    fun begin(time: String, divider: Boolean = true) = state.update { ui ->
+        if (!divider) return@update TalkUi(phase = TalkUi.Phase.LISTENING, lines = ui.lines, added = ui.added)
+        val lines = if (ui.lines.isEmpty() || ui.lines.last().kind == TalkUi.Kind.DIVIDER) {
+            ui.lines.dropLastWhile { it.kind == TalkUi.Kind.DIVIDER }
+        } else {
+            ui.lines
+        }
+        TalkUi(
+            phase = TalkUi.Phase.LISTENING,
+            lines = (lines + TalkUi.Line(TalkUi.Kind.DIVIDER, time)).takeLast(TalkUi.MAX_LINES),
+            added = ui.added + 1,
+        )
     }
 
-    /** A new talk starts with a clean screen. */
-    fun begin() = state.update { TalkUi(phase = TalkUi.Phase.LISTENING) }
+    fun file(context: android.content.Context) = java.io.File(context.filesDir, "talks.txt")
+
+    /** The talks kept on the watch, in the app's own files, so a relaunch still scrolls back. */
+    fun load(file: java.io.File) {
+        val lines = runCatching { TalkUi.decode(file.readText()) }.getOrNull() ?: return
+        set { if (it.lines.isEmpty()) it.copy(lines = lines) else it }
+    }
+
+    fun save(file: java.io.File) {
+        runCatching { file.writeText(TalkUi.encode(ui.value.lines)) }
+    }
 }

@@ -69,6 +69,32 @@ describe("SessionsPanel", () => {
     vi.restoreAllMocks();
   });
 
+  it("marks the watch's day chat with a watch, not a scope dot", () => {
+    render(
+      <SessionsPanel
+        sessions={[
+          session({
+            id: "w",
+            title: "Watch - Dec 24, 2026",
+            agent: "jerv_light",
+            domain_scopes: [],
+          }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Watch - Dec 24, 2026")).toBeInTheDocument();
+    expect(screen.getByLabelText("Watch chat")).toBeInTheDocument();
+    expect(document.querySelector(".session-tap .dot")).toBeNull();
+  });
+
   it("lists chats with their read-scope as a tinted dot (calm domain labels)", () => {
     render(
       <SessionsPanel

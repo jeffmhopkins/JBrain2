@@ -22,7 +22,11 @@ import android.os.PowerManager
  * owner's wrist: it ends when the watch locks, and when the off-body sensor (where the watch has
  * one) says it came off, before Wear OS's own wrist lock has caught up. */
 class TalkService : Service(), SensorEventListener {
-    @Volatile private var talk: Talk? = null
+    private var talk: Talk?
+        get() = live
+        set(value) {
+            live = value
+        }
     @Volatile private var awake: PowerManager.WakeLock? = null
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
 
@@ -46,8 +50,22 @@ class TalkService : Service(), SensorEventListener {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jbrain:talk")
             .apply { acquire(TALK_MAX_MS) }
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val next = Talk(WatchBox.of(this), getSystemService(android.media.AudioManager::class.java), keyguard::isDeviceLocked) { _ ->
+        val settings = WatchSettings(this)
+        // The tile's two buttons name the mode for this talk; anything else follows the setting.
+        val mode = intent?.getStringExtra(MODE)?.let(WatchSettings.Mode::of) ?: settings.mode
+        val next = Talk(
+            WatchBox.of(this),
+            getSystemService(android.media.AudioManager::class.java),
+            mode,
+            settings.voice,
+            keyguard::isDeviceLocked,
+        ) { _, reply ->
             talk = null
+            Talks.save(Talks.file(this))
+            if (reply != null) {
+                settings.lastReply = reply
+                TalkTile.refresh(this)
+            }
             letGo()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -83,7 +101,7 @@ class TalkService : Service(), SensorEventListener {
 
     private fun note(): Notification {
         val system = getSystemService(NotificationManager::class.java)
-        system.createNotificationChannel(NotificationChannel(CHANNEL, "Talking to jerv", NotificationManager.IMPORTANCE_LOW))
+        system.createNotificationChannel(NotificationChannel(CHANNEL, "Talking to JBrain", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this,
             0,
@@ -92,7 +110,7 @@ class TalkService : Service(), SensorEventListener {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.jbrain_logo)
-            .setContentTitle("Talking to jerv")
+            .setContentTitle("Talking to JBrain")
             .setContentText("Tap to see it")
             .setContentIntent(open)
             .setOngoing(true)
@@ -111,7 +129,17 @@ class TalkService : Service(), SensorEventListener {
 
         val talking: Boolean get() = Talks.ui.value.phase != TalkUi.Phase.IDLE
 
-        fun start(context: Context) = context.startForegroundService(Intent(context, TalkService::class.java))
+        private const val MODE = "mode"
+
+        @Volatile private var live: Talk? = null
+
+        /** The talk screen's switch, for the talk going on now (the setting holds it for the next). */
+        fun switchTo(mode: WatchSettings.Mode) {
+            live?.switchTo(mode)
+        }
+
+        fun start(context: Context, mode: WatchSettings.Mode? = null) =
+            context.startForegroundService(Intent(context, TalkService::class.java).apply { mode?.let { putExtra(MODE, it.name) } })
 
         fun stop(context: Context) {
             if (talking) context.startService(Intent(context, TalkService::class.java).setAction(STOP))

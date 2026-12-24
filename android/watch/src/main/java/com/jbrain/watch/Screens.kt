@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -32,7 +34,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 
 /** The colours of the app's own design system (frontend/src/styles/tokens.css, dark), as mock D uses them. */
@@ -50,10 +55,23 @@ object Tokens {
 /** Mock D's watch: the logo at the top with the state and the road under it, the talk scrolling up
  * beneath, a tap anywhere to end it (or, idle, to begin one). */
 @Composable
-fun TalkScreen(ui: TalkUi, update: SelfUpdate.Shown, onTap: () -> Unit, onAddNetwork: () -> Unit, onUpdate: () -> Unit) {
-    val list = rememberLazyListState()
-    LaunchedEffect(ui.lines.size, ui.lines.lastOrNull()?.shown) {
-        if (ui.lines.isNotEmpty()) list.animateScrollToItem(ui.lines.size - 1)
+fun TalkScreen(
+    ui: TalkUi,
+    update: SelfUpdate.Shown,
+    mode: WatchSettings.Mode,
+    onTap: () -> Unit,
+    onAddNetwork: () -> Unit,
+    onMode: (WatchSettings.Mode) -> Unit,
+    onSettings: () -> Unit,
+    onUpdate: () -> Unit,
+) {
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(ui.lines.size - 1, 0))
+    val crown = remember { FocusRequester() }
+    LaunchedEffect(Unit) { crown.requestFocus() }
+    // A new line follows the talk down, unless the owner has scrolled back to read an older one.
+    LaunchedEffect(ui.added) {
+        val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (ui.lines.isNotEmpty() && last >= ui.lines.size - 3) list.animateScrollToItem(ui.lines.size - 1)
     }
     Box(
         Modifier
@@ -72,11 +90,25 @@ fun TalkScreen(ui: TalkUi, update: SelfUpdate.Shown, onTap: () -> Unit, onAddNet
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 36.dp),
             )
+            // The listening switch, on the screen itself: pause the always-on mic for tap to talk, or back.
+            val listening = mode == WatchSettings.Mode.LISTEN
+            Text(
+                if (listening) "Auto listen · tap to pause" else "Tap to talk · turn on auto",
+                color = LogoMotion.STEEL,
+                fontSize = 10.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .background(Tokens.SURFACE_2, RoundedCornerShape(50))
+                    .clickable { onMode(if (listening) WatchSettings.Mode.TAP else WatchSettings.Mode.LISTEN) }
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
             LazyColumn(
                 state = list,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = list), focusRequester = crown)
                     .padding(horizontal = 30.dp)
                     .fadeTop(),
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
@@ -99,6 +131,17 @@ fun TalkScreen(ui: TalkUi, update: SelfUpdate.Shown, onTap: () -> Unit, onAddNet
                         }
                     }
                 }
+                if (ui.phase == TalkUi.Phase.IDLE) {
+                    item {
+                        Text(
+                            "Settings",
+                            color = Tokens.TEXT_3,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().clickable(onClick = onSettings).padding(6.dp),
+                        )
+                    }
+                }
                 item { Spacer(Modifier.height(8.dp)) }
             }
             Meter(if (ui.phase == TalkUi.Phase.LISTENING) ui.level else 0f)
@@ -111,7 +154,12 @@ fun TalkScreen(ui: TalkUi, update: SelfUpdate.Shown, onTap: () -> Unit, onAddNet
 private fun Caption(line: TalkUi.Line) {
     when (line.kind) {
         TalkUi.Kind.YOU -> Text(line.text, color = Tokens.TEXT_2, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
-        TalkUi.Kind.JERV -> Text(Talking.shown(line.text, line.shown), color = Tokens.TEXT, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+        TalkUi.Kind.JERV -> Text(line.text, color = Tokens.TEXT, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+        TalkUi.Kind.DIVIDER -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Box(Modifier.weight(1f).height(1.dp).background(Tokens.TEXT_3.copy(alpha = 0.4f)))
+            Text(line.text, color = Tokens.TEXT_3, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(Tokens.TEXT_3.copy(alpha = 0.4f)))
+        }
         TalkUi.Kind.NOTE -> Text(line.text, color = Tokens.TEXT_2, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
         TalkUi.Kind.REMINDER -> Chip(line.text, LogoMotion.AMBER, Tokens.AMBER_TINT)
         TalkUi.Kind.HANDOFF -> Chip(line.text, Tokens.VIOLET, Tokens.VIOLET_TINT)
@@ -151,6 +199,41 @@ private fun Meter(level: Float) {
 private fun Modifier.fadeTop() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black), blendMode = BlendMode.DstIn)
+}
+
+/** The watch's own settings: the voice, and how a talk listens. */
+@Composable
+fun SettingsScreen(voice: Boolean, mode: WatchSettings.Mode, onVoice: (Boolean) -> Unit, onMode: (WatchSettings.Mode) -> Unit, onDone: () -> Unit) {
+    val list = rememberLazyListState()
+    val crown = remember { FocusRequester() }
+    LaunchedEffect(Unit) { crown.requestFocus() }
+    LazyColumn(
+        state = list,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = list), focusRequester = crown)
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        item { Spacer(Modifier.height(20.dp)) }
+        item { Text("Settings", color = Tokens.TEXT, fontSize = 15.sp) }
+        item {
+            SwitchButton(checked = voice, onCheckedChange = onVoice, modifier = Modifier.fillMaxWidth(), label = { Text("Spoken replies") })
+        }
+        item {
+            SwitchButton(
+                checked = mode == WatchSettings.Mode.LISTEN,
+                onCheckedChange = { onMode(if (it) WatchSettings.Mode.LISTEN else WatchSettings.Mode.TAP) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Keep listening") },
+                secondaryLabel = { Text(if (mode == WatchSettings.Mode.LISTEN) "After each reply" else "Tap for each question") },
+            )
+        }
+        item { Button(onClick = onDone) { Text("Done") } }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
 }
 
 /** A screen of the pairing: the logo, a title, a line, and one button at most. */

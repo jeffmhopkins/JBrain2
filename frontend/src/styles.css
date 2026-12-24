@@ -15123,6 +15123,17 @@ button.small {
   background: var(--green);
   box-shadow: 0 0 0 3px var(--green-tint);
 }
+/* The watch's day chat wears a watch in the dot's lane, steel like a general chat's dot. */
+.fb-shell .session-tap .watch-mark {
+  flex: none;
+  display: inline-flex;
+  width: 13px;
+  margin: 0 -2.5px;
+  color: var(--steel);
+}
+.fb-shell .session-tap .watch-mark.live {
+  color: var(--green);
+}
 /* The live-activity glyph stands in for the leading dot while a turn streams. It
    anchors the 8px dot lane but sizes to its contents (the dots/spark run a touch
    wider) so it never clips; only the one active row's title nudges, harmlessly.

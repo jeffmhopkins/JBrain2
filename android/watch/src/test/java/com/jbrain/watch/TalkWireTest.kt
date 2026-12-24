@@ -92,4 +92,10 @@ class TalkWireTest {
             TalkWire.reportPath("off wrist & more", linkedMapOf("began" to 5L, "played_ms" to -3L)),
         )
     }
+
+    @Test
+    fun `spoken replies off asks the box for the words alone`() {
+        assertTrue(String(TalkWire.head("abc", voice = false)).startsWith("POST /api/watch/talk?talk=abc&steps=1&voice=0 "))
+        assertTrue(String(TalkWire.head(null)).startsWith("POST /api/watch/talk?steps=1 "))
+    }
 }

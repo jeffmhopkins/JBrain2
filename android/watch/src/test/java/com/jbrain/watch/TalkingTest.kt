@@ -28,18 +28,6 @@ class TalkingTest {
     }
 
     @Test
-    fun `the captions keep up with the voice, a whole word at a time`() {
-        val text = "It is ten in the morning."
-        assertEquals("", Talking.shown(text, 0))
-        assertEquals("It is ten", Talking.shown(text, 300))
-        assertEquals(text, Talking.shown(text, 1000))
-        assertEquals(500, Talking.spokenSoFar(0, 1000, 100, 50))
-        assertEquals(700, Talking.spokenSoFar(400, 1000, 100, 50))
-        assertEquals(1000, Talking.spokenSoFar(400, 1000, 100, 500))
-        assertEquals(1000, Talking.spokenSoFar(400, 1000, 0, 0))
-    }
-
-    @Test
     fun `the road is named for the screen`() {
         assertEquals(Talking.Road.HOME, Talking.Road.of("home", overWifi = true))
         assertEquals(Talking.Road.TUNNEL, Talking.Road.of("tunnel", overWifi = true))

@@ -26,7 +26,7 @@ import {
 import { type ModelLoad, api, faviconUrl } from "../api/client";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
-import { ClockIcon } from "../components/icons";
+import { ClockIcon, WatchIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
@@ -1033,6 +1033,7 @@ export function ProposalSheet({
 
 /** The divider above a turn the owner did not start: a plan step or a reminder going off. */
 export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
+  if ("talk_began" in marker) return <WatchTalkDivider began={marker.talk_began} />;
   if ("relay" in marker) return <RelayBubble marker={marker} />;
   if ("relay_reply" in marker) return <ReplyBubble marker={marker} />;
   if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
@@ -1044,6 +1045,20 @@ export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
     <ReminderDivider marker={marker} />
   ) : (
     <PlanContinueDivider continuation={marker} />
+  );
+}
+
+/** The hairline above the first thing said in each talk of a Watch chat, with when it began. */
+export function WatchTalkDivider({ began }: { began: string }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-watch-talk">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-plan-continue-mark" aria-hidden="true">
+          <WatchIcon size={11} />
+        </span>
+        Talk on the watch · {clock(began, Date.now())}
+      </span>
+    </div>
   );
 }
 

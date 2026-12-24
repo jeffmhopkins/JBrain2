@@ -170,6 +170,11 @@ describe("the way back", () => {
     expect(read).toHaveBeenCalled();
   });
 
+  it("draws a line where each talk on the watch began", () => {
+    render(<TurnDivider marker={{ talk_began: "2026-12-24T15:00:00Z" }} />);
+    expect(screen.getByText(/Talk on the watch ·/)).toBeTruthy();
+  });
+
   it("draws a reply that started a turn as the other chat's", () => {
     render(
       <TurnDivider

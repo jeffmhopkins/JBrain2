@@ -25,7 +25,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   JT2 stream back, the talk kept on the box under `X-Talk-Id` so a turn on a new connection
   carries it on; `DELETE /api/watch/talk/<id>` ends it, and `POST /api/watch/talk/report` logs the watch's own numbers for the talk (levels, drops, voice played). Each turn runs as jerv light on
   `agent.voice_turn` at `VOICE_TURN_EFFORT` (`chat` picks both from the persona) into one
-  rolling "Watch" chat (origin `watch`, migration 0375), and holds the worker's background work
+  "Watch" chat a day, titled by the day (origin `watch`, migration 0375; each talk marked where it began), and holds the worker's background work
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
   at once. **Built third: the reply fields, a watch reminder's turn and the QR contents.**
   `[[time]]`, `[[calc: …]]` and `[[remind: when | line]]` in jerv light's reply, filled in by the
@@ -57,6 +57,17 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   low-latency off-body sensor (where the watch has one) says it came off the wrist. A lost watch is
   cut off by **Revoke** on its row in Settings → Devices. A Wear Widget waits until a tile is not enough. The phone's half of the hand-over is one call
   (`WatchHandOver`) for W3's walkthrough to make.
+  **After the first real talks (owner, 2026-12-24).** The answer shows whole as soon as it comes (the
+  phone shows it at once; captions paced to the voice read as a trickle), the voice plays at media
+  volume on the built-in speaker, the screen stays on through a talk, and the talks stay on the watch
+  to scroll back through by touch or the crown (150 lines, kept in the app's files), each under a line
+  with its time. The watch's own **Settings** (from the idle screen): spoken replies on or off
+  (`voice=0`), and **Keep listening** on (listening after each reply, as before) or off (**tap to
+  talk**: one question per tap, the talk left open on the box for 18 s so the next tap carries it
+  on). A switch under the status line pauses auto listening for tap to talk, or back. The tile shows
+  the last reply and two buttons, **Tap to talk** and **Listen**, each opening its talk at once (a tile
+  cannot hold the mic). The speech detector begins at 10 dB over the room (at least 180 RMS) and stays
+  in speech down to 5 dB, and the watch reports each talk's levels and playback to the box log.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's
