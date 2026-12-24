@@ -1,5 +1,6 @@
 package com.jbrain.watch
 
+import android.media.AudioManager
 import android.os.SystemClock
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -16,6 +17,7 @@ import kotlin.concurrent.thread
  * [ended] once it is over, for the service to go. */
 class Talk(
     private val box: WatchBox,
+    private val audio: AudioManager,
     private val locked: () -> Boolean,
     private val ended: (why: String) -> Unit,
 ) {
@@ -29,6 +31,8 @@ class Talk(
     private val endpointer = Endpointer()
     private val ear = Ear()
     private lateinit var voice: Voice
+    private var startedAt = 0L
+    @Volatile private var sent = 0
 
     fun start() {
         if (locked()) {
@@ -39,7 +43,8 @@ class Talk(
         Talks.begin()
         box.net.ask()
         lastHeard = SystemClock.elapsedRealtime()
-        voice = Voice()
+        startedAt = SystemClock.elapsedRealtime()
+        voice = Voice(audio)
         if (!voice.ready) {
             Talks.add(TalkUi.Kind.NOTE, "The mic or speaker isn't free right now.")
             return finish("audio")
@@ -89,6 +94,7 @@ class Talk(
                 is Endpointer.Out.Ended -> {
                     lastHeard = now
                     // Muted until the turn is over, unless it is over already (no road at all).
+                    if (!out.short) sent++
                     if (ear.ended(out.short)) Talks.set { it.copy(phase = TalkUi.Phase.THINKING, doing = null) }
                 }
             }
@@ -256,6 +262,32 @@ class Talk(
         if (!whole && running) Talks.add(TalkUi.Kind.NOTE, "Lost the line. Say it again, or read it in the app.")
     }
 
+    /** What the box cannot see of the talk: how the owner was heard against the room, and whether
+     * the answers' voice was played. Logged on the box as `watch.talk_report`. */
+    private fun report(why: String): String {
+        runCatching { voice.cut() }
+        val ms = { bytes: Long -> bytes * 1000 / (Endpointer.RATE * 2) }
+        return TalkWire.reportPath(
+            why,
+            linkedMapOf(
+                "ms" to SystemClock.elapsedRealtime() - startedAt,
+                "began" to endpointer.began.toLong(),
+                "sent" to sent.toLong(),
+                "short" to endpointer.shorts.toLong(),
+                "floor" to endpointer.roomLevel.toLong(),
+                "threshold" to endpointer.beginBar.toLong(),
+                "peak" to endpointer.peak.toLong(),
+                "voiced" to endpointer.voicedMean.toLong(),
+                "received_ms" to ms(voice.receivedBytes),
+                "played_ms" to voice.playedFrames * 1000 / Endpointer.RATE,
+                "volume" to runCatching { voice.volume.toLong() }.getOrDefault(0L),
+                "volume_max" to runCatching { voice.volumeMax.toLong() }.getOrDefault(0L),
+                "out" to voice.routedTo.toLong(),
+                "errors" to voice.errors.toLong(),
+            ),
+        )
+    }
+
     private fun offline() {
         Talks.set { it.copy(phase = TalkUi.Phase.OFFLINE) }
         Talks.add(TalkUi.Kind.NOTE, "I can't reach the box right now. Try again near your phone or on Wi-Fi.")
@@ -268,8 +300,10 @@ class Talk(
         ear.close()
         val id = talkId
         talkId = null
+        val report = if (::voice.isInitialized) report(why) else null
         thread(name = "talk-end") {
             id?.let(TalkWire::endPath)?.let { path -> runCatching { box.call("DELETE", path) } }
+            report?.let { path -> runCatching { box.call("POST", path) } }
             // Unless a new talk began meanwhile, which goes on with the same Wi-Fi.
             if (!TalkService.talking) box.net.release()
         }

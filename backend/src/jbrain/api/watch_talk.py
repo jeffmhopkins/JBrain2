@@ -12,7 +12,8 @@ sends only speech, so the box trims nothing. The answer is the desk panel's JT2 
 through every quiet stretch, a REMINDER chip for each reminder the reply set, the ANSWER, then
 SPOKEN and PCM a sentence at a time, END), with
 the talk's id in `X-Talk-Id` and whether this turn carried on an earlier one in
-`X-Talk-Resumed`. `DELETE /api/watch/talk/<id>` ends a talk (the tap, "thanks", the quiet).
+`X-Talk-Resumed`. `DELETE /api/watch/talk/<id>` ends a talk (the tap, "thanks", the quiet), and
+`POST /api/watch/talk/report` logs the watch's own numbers for it (REPORT_KEYS).
 
 A TALK IS KEPT ON THE BOX, under its id, so a turn on a new connection carries on the same talk:
 the move from the phone's Bluetooth to Wi-Fi, or a dropped network. Each turn's history is read
@@ -470,6 +471,53 @@ async def talk_turn(
             "X-Talk-Resumed": "1" if resumed else "0",
         },
     )
+
+
+#: What the watch says of a talk once it ends, all whole numbers: how loud the owner was against
+#: the room and what its speech detector dropped, and whether the answers' voice was played and at
+#: what volume. The box has no ear on the watch, so this is how a talk that "doesn't hear me" or
+#: "never speaks" is told apart from a slow box; a key outside this set is ignored.
+REPORT_KEYS: Final = frozenset(
+    {
+        "ms",  # how long the talk lasted
+        "began",  # times speech began
+        "sent",  # utterances sent to the box
+        "short",  # dropped as a cough or a knock
+        "floor",  # the room's level (RMS) when it ended
+        "threshold",  # the level speech had to pass to begin
+        "peak",  # the loudest frame heard (RMS)
+        "voiced",  # the mean level of the frames counted as speech
+        "received_ms",  # the answers' voice that came from the box
+        "played_ms",  # how much of it the speaker played
+        "volume",  # the media volume, of
+        "volume_max",
+        "out",  # the speaker's AudioDeviceInfo type, 0 when none was routed
+        "errors",  # speaker writes that failed
+    }
+)
+REPORT_MAX: Final = 10_000_000
+
+
+@router.post("/talk/report", status_code=204)
+async def talk_report(request: Request, device: DeviceDep) -> Response:
+    """The watch's own account of a talk (REPORT_KEYS), logged as `watch.talk_report`. A talk
+    whose every utterance was dropped never reaches the box otherwise, so this is sent even
+    when no turn was taken. Only numbers are kept, so nothing heard can ride it."""
+    if "origin" in request.headers or "sec-fetch-site" in request.headers:
+        raise HTTPException(status_code=403, detail="not the watch")
+    report = {
+        k: min(int(v), REPORT_MAX)
+        for k, v in request.query_params.items()
+        if k in REPORT_KEYS and v.isascii() and v.isdigit() and len(v) <= 8
+    }
+    why = request.query_params.get("why", "")
+    log.info(
+        "watch.talk_report",
+        device=device.id,
+        why=why if why.isalpha() and len(why) <= 16 else "",
+        **report,
+    )
+    return Response(status_code=204)
 
 
 @router.delete("/talk/{talk_id}", status_code=204)

@@ -70,4 +70,38 @@ class EndpointerTest {
         ep.feed(voice())
         assertTrue(ep.level > 0.5f)
     }
+
+    @Test
+    fun `a sentence said softly, at arm's length, is heard whole`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        // About 250 RMS, dipping to 140 between syllables: under the old single bar of 400, never heard.
+        val sentence = List(60) { if (it % 4 == 3) voice(200.0) else voice(350.0) }
+        val out = ep.run(sentence + List(45) { hiss() })
+        assertEquals(1, out.count { it is Endpointer.Out.Began })
+        // The soft dips stay inside it: one utterance, long enough to send.
+        assertEquals(listOf(Endpointer.Out.Ended(short = false)), out.filterIsInstance<Endpointer.Out.Ended>())
+    }
+
+    @Test
+    fun `the report counts what began and what was dropped`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(4) { voice() } + List(45) { hiss() })
+        ep.run(List(30) { voice() } + List(45) { hiss() })
+        assertEquals(2, ep.began)
+        assertEquals(1, ep.shorts)
+        assertTrue(ep.peak > 4000 && ep.voicedMean > 4000)
+        assertTrue(ep.roomLevel < 100 && ep.beginBar >= 180)
+    }
+
+    @Test
+    fun `a room that gets louder mid-sentence ends it, rather than holding it for a minute`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(20) { voice() })
+        // A fan between the two bars: never silence, never a syllable.
+        val fan = ep.run(List(150) { voice(250.0) })
+        assertEquals(1, fan.count { it is Endpointer.Out.Ended })
+    }
 }

@@ -357,3 +357,38 @@ def test_a_reminder_the_reply_set_comes_as_a_chip_before_the_answer(
     assert struct.unpack("<Q", chip[:8])[0] == int(at.timestamp())
     assert chip[8:].decode() == "6:00 PM · call Mum"
     assert kinds.index(panel_stream.REMINDER) == kinds.index(panel_stream.ANSWER) - 1
+
+
+# ---- the watch's report ----------------------------------------------------------------------
+
+
+def test_the_watch_reports_a_talk_as_numbers_only(
+    box: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged: list[dict[str, Any]] = []
+    monkeypatch.setattr(watch_talk.log, "info", lambda event, **kw: logged.append(kw))
+    sent = box.client.post(
+        "/api/watch/talk/report?began=5&short=3&peak=812&played_ms=0&why=quiet"
+        "&heard=hello&volume=-1&floor=123456789",
+        headers=_site(WATCH),
+    )
+    assert sent.status_code == 204
+    # Nothing outside the known numbers is kept: no words, no negative, no runaway value.
+    assert logged == [
+        {
+            "device": box.watch_id,
+            "why": "quiet",
+            "began": 5,
+            "short": 3,
+            "peak": 812,
+            "played_ms": 0,
+        }
+    ]
+
+
+def test_only_the_watch_can_report(box: SimpleNamespace) -> None:
+    assert box.client.post("/api/watch/talk/report?began=1").status_code == 403
+    page = box.client.post(
+        "/api/watch/talk/report?began=1", headers={**_site(WATCH), "origin": "https://x"}
+    )
+    assert page.status_code == 403

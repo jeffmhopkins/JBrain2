@@ -84,5 +84,12 @@ class TalkWireTest {
         assertEquals(204, TalkWire.answer(input) { true }?.status)
         assertNull(TalkWire.answer("".byteInputStream()) { false })
     }
-}
 
+    @Test
+    fun `the report carries numbers and a one-word reason only`() {
+        assertEquals(
+            "/api/watch/talk/report?why=offwristmore&began=5&played_ms=0",
+            TalkWire.reportPath("off wrist & more", linkedMapOf("began" to 5L, "played_ms" to -3L)),
+        )
+    }
+}

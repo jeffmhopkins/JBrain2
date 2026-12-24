@@ -23,7 +23,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   `docs/reference/ASSISTANT.md` "Ways into a turn"). `POST /api/watch/talk?talk=<id>` per turn:
   the speech up as raw 16 kHz mono s16le (`audio/L16;rate=16000;channels=1`), the desk panel's
   JT2 stream back, the talk kept on the box under `X-Talk-Id` so a turn on a new connection
-  carries it on; `DELETE /api/watch/talk/<id>` ends it. Each turn runs as jerv light on
+  carries it on; `DELETE /api/watch/talk/<id>` ends it, and `POST /api/watch/talk/report` logs the watch's own numbers for the talk (levels, drops, voice played). Each turn runs as jerv light on
   `agent.voice_turn` at `VOICE_TURN_EFFORT` (`chat` picks both from the persona) into one
   rolling "Watch" chat (origin `watch`, migration 0375), and holds the worker's background work
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks

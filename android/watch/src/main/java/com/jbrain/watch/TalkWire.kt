@@ -32,6 +32,12 @@ object TalkWire {
 
     fun endPath(talkId: String): String? = validId(talkId)?.let { "$PATH/$it" }
 
+    /** The talk's report (the box's `REPORT_KEYS`): whole numbers only, so nothing heard rides it,
+     * and [why] kept to letters as the box keeps it. */
+    fun reportPath(why: String, numbers: Map<String, Long>): String =
+        "$PATH/report?why=" + why.filter(Char::isLetter).take(16) +
+            numbers.entries.joinToString("") { (k, v) -> "&$k=${v.coerceAtLeast(0)}" }
+
     fun chunk(data: ByteArray): ByteArray =
         "${Integer.toHexString(data.size)}\r\n".toByteArray() + data + CRLF
 
