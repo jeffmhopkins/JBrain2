@@ -177,6 +177,23 @@ class EndpointerTest {
         assertEquals(Endpointer.HOLD_FRAMES, ep.holdFrames)
     }
 
+    // In a talk every answered turn goes through reset: the longer hold must not stay for good.
+    @Test
+    fun `a hold grown by a cut-off thought eases again once turns are answered`() {
+        val ep = Endpointer()
+        ep.run(List(50) { hiss() })
+        ep.run(List(30) { voice() } + List(Endpointer.HOLD_FRAMES + 1) { hiss() })
+        ep.run(List(10) { hiss() } + List(30) { voice() } + List(Endpointer.HOLD_MAX_FRAMES) { hiss() })
+        assertEquals(Endpointer.HOLD_FRAMES + 35, ep.holdFrames)
+        ep.reset()
+        assertEquals(Endpointer.HOLD_FRAMES + 18, ep.holdFrames)
+        ep.run(List(30) { voice() } + List(Endpointer.HOLD_MAX_FRAMES) { hiss() })
+        ep.reset()
+        ep.run(List(30) { voice() } + List(Endpointer.HOLD_MAX_FRAMES) { hiss() })
+        ep.reset()
+        assertEquals(Endpointer.HOLD_FRAMES, ep.holdFrames)
+    }
+
     // The owner's Low, Medium and High: Low is the watch up to version 181, which wanted the wrist
     // at his face; each step up hears him from further off, and none begins on the room alone.
     @Test

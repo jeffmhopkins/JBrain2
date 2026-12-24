@@ -257,7 +257,8 @@ class MainActivity : ComponentActivity() {
     /** Tap to talk held down: the talk begins under the finger, and lifting it sends ([released]).
      * Only from rest and only in tap to talk; auto listen ends what is said by itself. */
     private fun held() {
-        if (TalkService.talking || listenMode != WatchSettings.Mode.TAP) return
+        // Anywhere else a slow press is still a press: it does what a tap does.
+        if (TalkService.talking || listenMode != WatchSettings.Mode.TAP) return tapped()
         holding = true
         ask(mic = true, then = ::startTalk)
     }

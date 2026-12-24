@@ -46,6 +46,13 @@ class Talk(
     @Volatile private var sendAsked = false
     private var voicedAt = 0L
 
+    /** Mic thread only: speech heard while jerv thinks, not yet enough to be more of the question. */
+    private var adding: MutableList<ShortArray>? = null
+    private var addingVoiced = 0
+
+    /** Mic thread only: what is being said began as an answered question carried on. */
+    private var carriedOn = false
+
     /** The turn jerv has begun to answer: past that, speech is no longer more of the question. */
     @Volatile private var answering: Utterance? = null
 
@@ -136,16 +143,43 @@ class Talk(
                 Talks.set { it.copy(addNetwork = !it.addNetwork) }
             }
             val muted = ear.muted
-            // Muted for jerv's answer, but until it comes the owner may still be adding to what he
-            // said: the short pause that ended it keeps replies quick, and this takes in the rest.
-            if (muted && !canAddMore()) continue
+            if (muted && !canAddMore()) {
+                // Jerv is answering: what was half heard as more of the question is not.
+                if (adding != null) {
+                    adding = null
+                    endpointer.reset()
+                }
+                continue
+            }
             if (!muted && ear.takeFresh()) endpointer.reset()
             val heard = frame.copyOf()
             val out = endpointer.feed(heard)
             if (endpointer.voiceNow) voicedAt = now
             if (muted) {
-                if (out is Endpointer.Out.Began) more(out.held, now)
-            } else if (mode == WatchSettings.Mode.TAP || capturing) {
+                // Muted for jerv's answer, but until it comes the owner may still be adding to what
+                // he said: the short pause that ended it keeps replies quick, and this takes in the
+                // rest. Not at the first sound: a knock or a sleeve must not cost him his question,
+                // so the turn is cut only once this much more has been said.
+                when (out) {
+                    is Endpointer.Out.Began -> {
+                        adding = out.held.toMutableList()
+                        addingVoiced = 0
+                    }
+                    // The pause that would end it comes as speech too: only a voice counts.
+                    is Endpointer.Out.Speech -> adding?.let {
+                        it.add(out.frame)
+                        if (endpointer.voiceNow) addingVoiced++
+                    }
+                    is Endpointer.Out.Ended -> adding = null
+                    is Endpointer.Out.Quiet -> Unit
+                }
+                adding?.takeIf { addingVoiced >= ADD_FRAMES }?.let {
+                    adding = null
+                    more(it, now)
+                }
+            } else if (capturing || (mode == WatchSettings.Mode.TAP && !ear.hearing)) {
+                // Not over something auto listen is still hearing (a switch to tap mid-sentence):
+                // that is let finish by its own pause.
                 if (!byHand(heard, now)) break
             } else if (!bySound(out, now)) {
                 break
@@ -180,7 +214,11 @@ class Talk(
                     // Only real speech clears the last miss: a cough the endpointer drops does not.
                     if (Talks.ui.value.miss != null) Talks.set { it.copy(miss = null) }
                 }
-                if (ear.ended(out.short)) {
+                // More of a question is never a cough: the question it carries would go with it.
+                val short = out.short && !carriedOn
+                carriedOn = false
+                if (out.short && !short) sent++
+                if (ear.ended(short)) {
                     Talks.set { it.copy(phase = TalkUi.Phase.THINKING, doing = null, heard = null, hearing = false, wrapping = false) }
                 } else if (mode == WatchSettings.Mode.TAP && switched) {
                     // Switched to tap mid-speech, and it was only a cough: nothing to wait for.
@@ -197,6 +235,13 @@ class Talk(
      * length is sent whole. The line is dialed at the tap, while the owner speaks. False once the
      * talk is stopped. */
     private fun byHand(frame: ShortArray, now: Long): Boolean {
+        // Its turn is over already (no road to the box): nothing is left to record for.
+        if (capturing && !ear.hearing) {
+            capturing = false
+            sendAsked = false
+            stop("offline")
+            return false
+        }
         if (!capturing) {
             capturing = true
             lastHeard = now
@@ -208,7 +253,7 @@ class Talk(
         val frames = ear.heardFrames
         if (!sendAsked && frames < HAND_MAX_FRAMES) {
             // Left open with nobody speaking: the same 20 s that ends a quiet auto listen.
-            if (endpointer.began == 0 && voicedAt < lastHeard && Talking.quietTooLong(lastHeard, now)) {
+            if (voicedAt < lastHeard && Talking.quietTooLong(lastHeard, now)) {
                 stop("quiet")
                 return false
             }
@@ -230,18 +275,27 @@ class Talk(
 
     /** Only auto listen, and only until jerv has begun to answer the turn that holds the mic. */
     private fun canAddMore(): Boolean =
-        mode == WatchSettings.Mode.LISTEN && Talks.ui.value.phase == TalkUi.Phase.THINKING && ear.muting() !== answering
+        mode == WatchSettings.Mode.LISTEN && Talks.ui.value.phase == TalkUi.Phase.THINKING &&
+            // Not past what the box takes in one go.
+            ear.muting().let { it != null && it !== answering && it.size < ADD_UP_TO_FRAMES }
 
     /** The owner went on after his pause: the turn asking the first part is cut, as a tap would cut
      * it, and one that asks all of it begins. */
     private fun more(held: List<ShortArray>, now: Long) {
         val next = synchronized(ear) {
-            if (ear.muting() === answering) return
-            val (was, next) = ear.more(held) ?: return
-            cutTurn = was
-            next
+            val pair = if (ear.muting() === answering) null else ear.more(held)
+            if (pair == null) {
+                // The answer began as he spoke: this is not the owner's turn after all.
+                endpointer.reset()
+                return
+            }
+            cutTurn = pair.first
+            pair.second
         }
         lines.forEach { runCatching { it.close() } }
+        // Whatever the cut turn heard (a "thanks" ahead of the rest) is no longer the whole of it.
+        endAfterAnswer = false
+        carriedOn = true
         lastHeard = now
         sent--
         added++
@@ -409,8 +463,11 @@ class Talk(
                         Talks.add(TalkUi.Kind.JERV, r.text)
                     }
                     is Jt2.Pcm -> {
+                        // From the first sound the speaker makes, the mic hears jerv, not the owner.
                         answering = heard
-                        Talks.set { it.copy(phase = TalkUi.Phase.SPEAKING) }
+                        // Voice ahead of the answer is the box saying it is still looking: the
+                        // screen does not claim the answer has begun.
+                        if (said != null) Talks.set { it.copy(phase = TalkUi.Phase.SPEAKING) }
                         voice.say(r.bytes)
                     }
                     is Jt2.End -> {
@@ -516,6 +573,11 @@ class Talk(
          * under the minute the box takes. */
         const val HAND_MIN_FRAMES = 15
         const val HAND_MAX_FRAMES = 55 * 50
+
+        /** This much more said (0.24 s) is the owner going on, not a knock; and a question is added
+         * to only while it is under 40 s, the box taking a minute. */
+        const val ADD_FRAMES = 12
+        const val ADD_UP_TO_FRAMES = 40 * 50
 
         /** How long the voice's colour outlasts its last sound. */
         const val VOICE_SHOWN_MS = 300L

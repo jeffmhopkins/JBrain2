@@ -54,6 +54,8 @@ class Ear(private val utterance: () -> Utterance = ::Utterance) {
         dropHeard()
         val next = utterance()
         was.carryInto(next)
+        // After the copy: a turn still dialing for the first part must not send it.
+        was.drop()
         held.forEach(next::add)
         mutedBy = null
         heard = next

@@ -80,8 +80,10 @@ class Endpointer(
     var level = 0f
         private set
 
-    /** After jerv has spoken: nothing held, and what is said next is no quick restart. */
+    /** After jerv has spoken: nothing held, and what is said next is no quick restart. A pause that
+     * was answered was the right one, so the hold eases as it does after any clean turn. */
     fun reset() {
+        if (sinceEnd < Int.MAX_VALUE) hold = maxOf(endFrames, hold - HOLD_EASE_FRAMES)
         sinceEnd = Int.MAX_VALUE
         clear()
     }
