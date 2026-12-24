@@ -264,7 +264,9 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
 
 **Top bar** — wordmark (or back chevron + screen title) left; right cluster: the
 **vitals chart** (below). Height 56px. The chart is a readout that is also the *only*
-control in the cluster: it opens the vitals detail card. Nothing else there is
+control in the cluster: a tap opens the vitals detail card, and a double tap opens Ops
+(owner, 2026-12-24; the single tap waits out a ~260ms window so a double tap never
+flashes vitals on the way to Ops or leaves it on the back trail). Nothing else there is
 tappable, and the chart never became a launcher — the launcher stays on the omnibox
 swipe-up.
 
