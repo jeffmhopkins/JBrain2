@@ -19,9 +19,10 @@
 // never the only encoding (DESIGN.md), and the loud case still raises the status
 // banner. The full state is always in the aria-label, healthy included.
 
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 
 import { useTokenRate } from "../agent/tokenMeter";
+import { canOpenOps, openOpsCard } from "../engineState";
 import { latestVitals, perSecond, useGpuBusy } from "../hostVitals";
 import type { SyncStatus } from "../notes/useNotes";
 
@@ -43,6 +44,9 @@ const BOTTOM = 16.6;
  *  what conveys magnitude, and the trace conveys SHAPE. Same reasoning as the auto-fitted
  *  Ops sparklines (TimeSeriesPlot). */
 const TPS_MIN_SCALE = 10;
+/** How long a tap waits for a second one before it opens vitals. Short enough that the
+ *  single tap still feels immediate, long enough for a thumb's double tap. */
+const DOUBLE_TAP_MS = 260;
 /** GPU load that reads as "pinned" and turns the column amber. */
 const HOT_PERCENT = 85;
 
@@ -71,6 +75,7 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const { percent: gpu, state: gauge } = useGpuBusy();
   const streamed = useTokenRate();
   const [gpuHistory, tpsHistory, prefillHistory, outputHistory] = useVitalsHistory();
+  const onPress = useTapOrDoubleTap(onOpen);
   // The newest second of the prefill channel IS the current reading: it is the box-wide
   // meter's, carried on every frame, so the readout and the trace cannot disagree.
   const prefill = prefillHistory[prefillHistory.length - 1] ?? null;
@@ -170,7 +175,7 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
 
   if (onOpen) {
     return (
-      <button type="button" {...shared} onClick={onOpen} aria-label={`Box vitals. ${label}`}>
+      <button type="button" {...shared} onClick={onPress} aria-label={`Box vitals. ${label}`}>
         {chart}
       </button>
     );
@@ -180,6 +185,39 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
       {chart}
     </output>
   );
+}
+
+/** One tap opens vitals; two in quick succession open Ops instead (owner, 2026-12-24).
+ *  The single tap waits out the double-tap window rather than opening vitals at once and
+ *  swapping to Ops on the second: that would flash the vitals card and leave it on the
+ *  trail, so Back from Ops would land on a screen the owner never meant to visit. With no
+ *  route to Ops registered there is nothing to tell apart, and a tap opens at once. */
+function useTapOrDoubleTap(onOpen: (() => void) | undefined): () => void {
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  useEffect(
+    () => () => {
+      if (pending.current !== null) clearTimeout(pending.current);
+    },
+    [],
+  );
+  return () => {
+    if (!canOpenOps()) {
+      latest.current?.();
+      return;
+    }
+    if (pending.current !== null) {
+      clearTimeout(pending.current);
+      pending.current = null;
+      openOpsCard();
+      return;
+    }
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      latest.current?.();
+    }, DOUBLE_TAP_MS);
+  };
 }
 
 /** The token trace, with a break wherever the turn wasn't producing — a gap is the

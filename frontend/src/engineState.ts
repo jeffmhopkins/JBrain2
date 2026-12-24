@@ -256,6 +256,17 @@ export function clearEngineFocus(): void {
   if (snapshot.focus) set({ focus: false });
 }
 
+/** Whether the shell has registered a way to Ops. Off it (a screen mounted alone, as in its
+ *  tests) the vitals chart has no second gesture to wait for. */
+export function canOpenOps(): boolean {
+  return navigator_ !== null;
+}
+
+/** Plain Ops, landing on its own top page: the vitals chart's double tap. */
+export function openOpsCard(): void {
+  navigator_?.ops();
+}
+
 export function openOnBoxModels(): void {
   navigator_?.models();
 }
