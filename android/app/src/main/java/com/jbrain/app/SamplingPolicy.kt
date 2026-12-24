@@ -82,9 +82,10 @@ class SamplingPolicy(
             }
             // Held within the still radius: once long enough, settle to stationary.
             else -> {
-                // A sharper fix of the same spot becomes the anchor, keeping the still-timer: a
-                // coarse anchor marked precise would read the true spot as having moved away.
-                if (fixAccM < anchorAccM) {
+                // A sharper fix inside the anchor's own error becomes the anchor, keeping the
+                // still-timer: a coarse anchor marked precise would read the true spot as moved
+                // away. Each step is inside a shrinking error, so a walk can't creep it far.
+                if (fixAccM < anchorAccM && dist <= anchorAccM) {
                     anchorLat = lat
                     anchorLon = lon
                     anchorAccM = fixAccM
