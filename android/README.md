@@ -113,10 +113,13 @@ options → Revoke debugging authorizations) and turn Wireless debugging off; Up
 `watch/` is the Pixel Watch's spoken back-and-forth with jerv light (`docs/plans/WATCH_APP_PLAN.md` W2), Kotlin and
 Compose for Wear OS, Wear OS 7 (API 37) only. Its screen is mock D (`docs/mocks/watch-app/d-logo.html`): the JBrain
 logo (`Logo`, the favicon's shape; `res/drawable/jbrain_logo.xml` for the icon, complication and tile) listens in
-steel, thinks in amber, speaks in green and is rose offline, with the road under it and the talk as captions.
+steel, thinks in amber, speaks in green and is rose offline, with the road under it and the talk as captions,
+earlier talks above it under a line with their time (`TalkUi`, kept in `talks.txt`), scrolled by touch or the crown.
+`WatchSettings` holds the watch's own settings screen: spoken replies, and keep listening or tap to talk.
 
-- **A talk.** The `TalkComplication` on the watch face or the `TalkTile` starts one at once (by a per-install marker in
-  their launches, `Launch`; the launcher, or any other app, opens the screen and waits for a tap) in `TalkService`, a while-in-use foreground service for the mic and the speaker, so a lowered wrist keeps it
+- **A talk.** The `TalkComplication` on the watch face or one of the `TalkTile`'s two buttons (**Tap to talk**,
+  **Listen**; the tile also shows the last reply) starts one at once (by a per-install marker in
+  their launches, `Launch`, the button's mode beside it; the launcher, or any other app, opens the screen and waits for a tap) in `TalkService`, a while-in-use foreground service for the mic and the speaker, so a lowered wrist keeps it
   going. `Endpointer` finds speech on the watch by its loudness against the room it learns (an energy endpointer:
   Silero would bring ONNX Runtime's native code); only speech goes up. Each thing said is one
   `POST /api/watch/talk` (`TalkWire`: chunked 16 kHz PCM up, the JT2 stream back, read by `Jt2Reader`), sent as it is

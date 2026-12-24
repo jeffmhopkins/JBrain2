@@ -33,7 +33,12 @@ class MainActivity : ComponentActivity() {
         data class Problem(val text: String, val again: Boolean) : Shown
         data object NeedsMic : Shown
         data object Locked : Shown
+        data object Settings : Shown
     }
+
+    private val settings by lazy { WatchSettings(this) }
+    private var voiceOn by mutableStateOf(true)
+    private var listenMode by mutableStateOf(WatchSettings.Mode.LISTEN)
 
     private var shown by mutableStateOf<Shown>(Shown.Unpaired)
 
@@ -48,11 +53,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Talks.load(Talks.file(this))
+        voiceOn = settings.voice
+        listenMode = settings.mode
         setContent {
             val ui by Talks.ui.collectAsState()
             val update by SelfUpdate.shown.collectAsState()
             when (val s = shown) {
-                Shown.Talk -> TalkScreen(ui, update, onTap = ::tapped, onAddNetwork = ::addNetwork) { WatchUpdater.install(this) }
+                Shown.Talk -> TalkScreen(
+                    ui,
+                    update,
+                    listenMode,
+                    onTap = ::tapped,
+                    onAddNetwork = ::addNetwork,
+                    onMode = ::switchMode,
+                    onSettings = { shown = Shown.Settings },
+                ) {
+                    WatchUpdater.install(this)
+                }
+                Shown.Settings -> SettingsScreen(
+                    voiceOn,
+                    listenMode,
+                    onVoice = { voiceOn = it; settings.voice = it },
+                    onMode = ::switchMode,
+                ) { shown = Shown.Talk }
                 Shown.Unpaired -> Message("Pair from your phone", "In the JBrain app: Settings → Devices → Add a watch.")
                 Shown.CanJoin -> Message(
                     "Join your box",
@@ -86,7 +110,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // A screen rebuilt (turned, or the process back) is not a new tap on the tile.
-        route(talkNow = savedInstanceState == null && marked(intent))
+        route(talkNow = savedInstanceState == null && marked(intent), Launch.mode(intent.getStringExtra(Launch.MODE)))
     }
 
     override fun onResume() {
@@ -104,7 +128,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        route(talkNow = marked(intent))
+        route(talkNow = marked(intent), Launch.mode(intent.getStringExtra(Launch.MODE)))
     }
 
     // Recents replays the tile's old intent: that is not a new tap either.
@@ -115,24 +139,35 @@ class MainActivity : ComponentActivity() {
     /** Where to begin: a code just handed over (ahead of any old pairing, which joining replaces: the
      * phone sends one only to a watch being added), the words not yet looked at, the talk screen
      * (talking at once when [talkNow]), or the pairing. */
-    private fun route(talkNow: Boolean) {
+    private fun route(talkNow: Boolean, mode: WatchSettings.Mode?) {
         val pairing = box.pairing
         shown = when {
             Handover.live(filesDir) != null -> Shown.CanJoin
             pairing.paired && !pairing.wordsSeen -> Shown.Words(pairing.words)
-            pairing.paired -> Shown.Talk.also { if (talkNow && !TalkService.talking) ask(mic = true, then = ::startTalk) }
+            pairing.paired -> Shown.Talk.also {
+                if (talkNow && !TalkService.talking) ask(mic = true) { startTalk(mode) }
+            }
             else -> Shown.Unpaired
         }
     }
 
     private fun tapped() = if (TalkService.talking) TalkService.stop(this) else ask(mic = true, then = ::startTalk)
 
-    private fun startTalk() {
+    private fun switchMode(mode: WatchSettings.Mode) {
+        listenMode = mode
+        settings.mode = mode
+        TalkService.switchTo(mode)
+    }
+
+    private fun startTalk() = startTalk(null)
+
+    /** [mode] from a tile button for this talk alone; null follows the setting. */
+    private fun startTalk(mode: WatchSettings.Mode?) {
         when {
             keyguard.isDeviceLocked -> shown = Shown.Locked
             else -> {
                 shown = Shown.Talk
-                TalkService.start(this)
+                TalkService.start(this, mode)
             }
         }
     }

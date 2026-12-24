@@ -17,9 +17,10 @@ object TalkWire {
 
     fun validId(id: String?): String? = id?.takeIf(TALK_ID::matches)
 
-    /** The head of a turn, carrying on the talk [talkId] when there is one. */
-    fun head(talkId: String?): ByteArray {
-        val query = validId(talkId)?.let { "?talk=$it&steps=1" } ?: "?steps=1"
+    /** The head of a turn, carrying on the talk [talkId] when there is one; [voice] off asks the box
+     * for the words alone. */
+    fun head(talkId: String?, voice: Boolean = true): ByteArray {
+        val query = (validId(talkId)?.let { "?talk=$it&steps=1" } ?: "?steps=1") + if (voice) "" else "&voice=0"
         return (
             "POST $PATH$query HTTP/1.1\r\n" +
                 "Host: $OWNER_HOST\r\n" +

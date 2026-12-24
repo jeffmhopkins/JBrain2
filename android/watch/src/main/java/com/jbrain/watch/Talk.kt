@@ -18,9 +18,12 @@ import kotlin.concurrent.thread
 class Talk(
     private val box: WatchBox,
     private val audio: AudioManager,
+    mode: WatchSettings.Mode,
+    private val voiceOn: Boolean,
     private val locked: () -> Boolean,
-    private val ended: (why: String) -> Unit,
+    private val ended: (why: String, reply: String?) -> Unit,
 ) {
+    @Volatile private var mode = mode
     @Volatile private var running = false
     private val over = AtomicBoolean(false)
     /** Each turn's own line, so a turn that ends closes only its own; [stop] cuts them all. */
@@ -28,6 +31,7 @@ class Talk(
     @Volatile private var talkId: String? = null
     @Volatile private var lastHeard = 0L
     @Volatile private var endAfterAnswer = false
+    @Volatile private var lastReply: String? = null
     private val endpointer = Endpointer()
     private val ear = Ear()
     private lateinit var voice: Voice
@@ -40,7 +44,10 @@ class Talk(
             return finish("locked")
         }
         running = true
-        Talks.begin()
+        Talks.begin(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a")))
+        // A tap soon after the last answer carries that talk on, so the box still has what was said.
+        talkId = carried?.takeIf { SystemClock.elapsedRealtime() - it.second < CARRY_MS }?.first
+        carried = null
         box.net.ask()
         lastHeard = SystemClock.elapsedRealtime()
         startedAt = SystemClock.elapsedRealtime()
@@ -50,6 +57,13 @@ class Talk(
             return finish("audio")
         }
         thread(name = "talk-mic") { listen() }
+    }
+
+    /** The talk screen's own switch. To tap to talk while it is only listening: the mic goes off now,
+     * the talk kept on the box for the next tap; mid-turn, once that answer is over. */
+    fun switchTo(next: WatchSettings.Mode) {
+        mode = next
+        if (next == WatchSettings.Mode.TAP && running && !ear.muted) stop("answered")
     }
 
     /** A tap: the voice is cut and the talk ends. */
@@ -119,7 +133,11 @@ class Talk(
             if (ear.turnOver(heard) && running) {
                 lastHeard = SystemClock.elapsedRealtime()
                 if (Talks.ui.value.phase != TalkUi.Phase.OFFLINE) Talks.set { it.copy(phase = TalkUi.Phase.LISTENING, doing = null) }
-                if (endAfterAnswer) stop("thanks")
+                if (endAfterAnswer) {
+                    stop("thanks")
+                } else if (mode == WatchSettings.Mode.TAP) {
+                    stop("answered")
+                }
             }
         }
     }
@@ -167,7 +185,7 @@ class Talk(
         val input = tls.inputStream.buffered()
         val head = TalkWire.answer(input) {
             val out = BufferedOutputStream(tls.outputStream, 8 * 1024)
-            out.write(TalkWire.head(talkId))
+            out.write(TalkWire.head(talkId, voiceOn))
             val next = heard.reader()
             while (true) {
                 val pcm = next() ?: break
@@ -211,11 +229,9 @@ class Talk(
     }
 
     /** Follows the answer as it comes: the words heard, what jerv is doing, its reminders and its
-     * voice, the captions keeping up with the voice. */
+     * voice. */
     private fun answer(reader: Jt2Reader) {
         var said: String? = null
-        var group: Jt2.Spoken? = null
-        var played = 0L
         var whole = false
         try {
             while (running) {
@@ -231,25 +247,21 @@ class Talk(
                         Talks.set { it.copy(doing = r.label) }
                     }
                     is Jt2.Reminder -> Talks.add(TalkUi.Kind.REMINDER, "⏰ ${r.chip}")
+                    // The whole answer as soon as it comes, as the phone shows it: the voice follows.
                     is Jt2.Answer -> {
                         said = r.text
-                        Talks.add(TalkUi.Kind.JERV, r.text, if (r.speech) 0 else 1000)
-                    }
-                    is Jt2.Spoken -> {
-                        group = r
-                        played = 0
+                        lastReply = r.text
+                        Talks.add(TalkUi.Kind.JERV, r.text)
                     }
                     is Jt2.Pcm -> {
                         Talks.set { it.copy(phase = TalkUi.Phase.SPEAKING) }
                         voice.say(r.bytes)
-                        played += r.bytes.size
-                        group?.let { g -> Talks.said(Talking.spokenSoFar(g.from, g.to, g.bytes, played)) }
                     }
                     is Jt2.End -> {
                         whole = true
                         if (r.code == Jt2.END_FAILED && said == null) Talks.add(TalkUi.Kind.NOTE, r.why.ifBlank { "Something went wrong on the box." })
                     }
-                    is Jt2.Alive, is Jt2.StepDone, is Jt2.Ids -> Unit
+                    is Jt2.Alive, is Jt2.StepDone, is Jt2.Ids, is Jt2.Spoken -> Unit
                 }
             }
             voice.finish()
@@ -257,7 +269,6 @@ class Talk(
             runCatching { voice.cut() }
             if (!running) return
         }
-        Talks.said(1000)
         // A cut-off answer is still in the Watch chat; the next turn carries the talk on anew.
         if (!whole && running) Talks.add(TalkUi.Kind.NOTE, "Lost the line. Say it again, or read it in the app.")
     }
@@ -300,9 +311,12 @@ class Talk(
         ear.close()
         val id = talkId
         talkId = null
+        // Answered in tap mode: the talk is left open on the box for the next tap to carry on.
+        val carry = why == "answered" && id != null
+        if (carry) carried = id!! to SystemClock.elapsedRealtime()
         val report = if (::voice.isInitialized) report(why) else null
         thread(name = "talk-end") {
-            id?.let(TalkWire::endPath)?.let { path -> runCatching { box.call("DELETE", path) } }
+            if (!carry) id?.let(TalkWire::endPath)?.let { path -> runCatching { box.call("DELETE", path) } }
             report?.let { path -> runCatching { box.call("POST", path) } }
             // Unless a new talk began meanwhile, which goes on with the same Wi-Fi.
             if (!TalkService.talking) box.net.release()
@@ -314,11 +328,16 @@ class Talk(
             runCatching { voice.close() }
         }
         Talks.set { it.copy(phase = TalkUi.Phase.IDLE, level = 0f, doing = null, addNetwork = false) }
-        ended(why)
+        ended(why, lastReply)
     }
 
     private companion object {
         const val TRIES = 2
+
+        /** Under the 30 s the box keeps a talk after its last turn. */
+        const val CARRY_MS = 25_000L
+
+        @Volatile private var carried: Pair<String, Long>? = null
 
         /** The box says something at least every 8 s (ALIVE), so this much silence is a dead line. */
         const val READ_MS = 30_000

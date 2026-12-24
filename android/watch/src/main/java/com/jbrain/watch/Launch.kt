@@ -17,6 +17,11 @@ object Launch {
      * (extras are not part of a PendingIntent's identity), and tapping that would start a talk. */
     const val ACTION = "com.jbrain.watch.TALK"
 
+    /** Which of the tile's buttons opened it: tap to talk, or keep listening. */
+    const val MODE = "com.jbrain.watch.MODE"
+
+    fun mode(name: String?): WatchSettings.Mode? = WatchSettings.Mode.entries.firstOrNull { it.name == name }
+
     fun talkNow(marker: String?, token: String): Boolean =
         marker != null && token.isNotEmpty() && MessageDigest.isEqual(marker.toByteArray(), token.toByteArray())
 

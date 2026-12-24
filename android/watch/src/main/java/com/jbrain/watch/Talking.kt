@@ -26,24 +26,6 @@ object Talking {
         "thanks thats all", "thank you thats all", "thats all thanks", "thats all thank you",
     )
 
-    /** The words of [text] said so far, when [thousandths] of it has been spoken: the captions run
-     * with the voice, by the box's own SPOKEN marks rather than a guess at the time. */
-    fun shown(text: String, thousandths: Int): String {
-        if (thousandths >= 1000) return text
-        if (thousandths <= 0) return ""
-        val upTo = text.length.toLong() * thousandths / 1000
-        val end = text.indexOf(' ', upTo.toInt()).let { if (it < 0) text.length else it }
-        return text.substring(0, end)
-    }
-
-    /** How far through the answer the voice is, from the SPOKEN mark of the group playing and how
-     * much of that group's PCM has played. */
-    fun spokenSoFar(from: Int, to: Int, groupBytes: Long, playedBytes: Long): Int {
-        if (groupBytes <= 0) return to
-        val part = (playedBytes.coerceIn(0, groupBytes) * (to - from) / groupBytes).toInt()
-        return from + part
-    }
-
     /** Which road a turn took, as the screen names it. */
     enum class Road(val label: String) {
         HOME("Home Wi-Fi"),
