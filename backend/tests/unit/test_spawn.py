@@ -1781,9 +1781,9 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     [
         {"brief": "Read desk/video.html and list what breaks.", "label": "page review"},
         {"brief": "You are reviewing a video page. Read it at pad:desk/video.html.", "label": "P"},
-        {"brief": "Proofread the render you were handed.", "label": "Spread"},
+        {"brief": "Proofread desk/spread.html.", "label": "Spread"},
         {"brief": "Check desk/page.html for text overflow.", "label": "Page"},
-        {"brief": "Look over the canvas render for clipping.", "label": "Look"},
+        {"brief": "Looking over desk/page.html, list what clips.", "label": "Look"},
     ],
 )
 async def test_a_check_of_the_crews_work_with_no_role_is_refused_with_the_fix(
@@ -1803,6 +1803,8 @@ async def test_a_check_of_the_crews_work_with_no_role_is_refused_with_the_fix(
         {"brief": "Summarize the Wirecutter review of robot vacuums.", "label": "review"},
         {"brief": "Literature review: GLP-1 and muscle loss.", "label": "GLP-1"},
         {"brief": "Check the opening hours of the Louvre.", "label": "Hours"},
+        {"brief": "Review the Canvas API docs on MDN for a render loop.", "label": "Canvas"},
+        {"brief": "Check X1 prices. " + "x" * 200 + " I'll put them in desk/a.html.", "label": "X"},
     ],
 )
 async def test_a_named_role_or_a_web_brief_is_not_second_guessed(

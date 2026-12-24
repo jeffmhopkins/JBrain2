@@ -24,8 +24,8 @@ params:
               document, a long table, a script's output) on the desk and hand back its files.
               reviewer = check one piece of work (a canvas render or picture by `handover`,
               a desk file such as a page's source by name in the brief, or both) and report
-              what is wrong and where, changing nothing. Every review, proofread or check is
-              a reviewer, never a helper.
+              what is wrong and where, changing nothing. Every check of the crew's own
+              work (a render, a desk file) is a reviewer, never a helper.
           persona:
             type: string
             enum: [research, builder, reviewer]
@@ -125,8 +125,8 @@ over in the task's `handover`. To have something checked (proofread a render, co
 picture with its brief, check a page's source on the desk), start a reviewer (`role:
 reviewer`): hand it the picture, name the desk file, or both. It reports findings and changes
 nothing. A task with no role is a helper, which cannot do a check. A builder is for making.
-Never start one for a single figure, a document you could write in a step, or a lookup. At most two builders run at once and four a turn, and only when helpers
-run beside you.
+Never start one for a single figure, a document you could write in a step, or a lookup. At
+most two builders run at once and four a turn, and only when helpers run beside you.
 
 For a single straightforward lookup, just use `web_search`/`web_fetch` yourself: spawning
 has real cost. Keep fans small and focused; over-large or malformed fans are refused with an
