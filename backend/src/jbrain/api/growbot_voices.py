@@ -1,0 +1,223 @@
+"""The GrowBot's known voices (`jbrain.growbot.voices`, docs/plans/VOICE_ID_PLAN.md).
+
+- `internal_router` — the sidecar (`growbot.token`): `POST /internal/growbot/voices/match` names
+  the voice a turn's print is closest to, or none, and says whether any voice was there to
+  compare; `POST /internal/growbot/voices/heard` stamps a named voice heard, once the sidecar
+  knows the clip held words (a cough is matched too, and is not the person speaking).
+- `router` — the owner (`OwnerDep`): the Voices tab. `GET/POST /api/growbot/voices`, `PATCH` and
+  `DELETE /api/growbot/voices/{id}`, `POST /api/growbot/voices/{id}/samples` (a WAV of one line
+  read aloud, made into a print by the speech service and kept as only that), and `DELETE
+  /api/growbot/voices/{id}/samples` to start a voice over.
+- `debug_router` — a debug token: the list, and `POST /api/debug/growbot/voices/identify` (a WAV:
+  every voice's score for it), so matching can be checked on the box without a terminal.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import cast
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.api.internal_auth import require_growbot
+from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, VoiceprintUnavailable
+from jbrain.db.session import SessionContext
+from jbrain.growbot.voices import DIM, NAME_MAX, Match, Voice, VoiceRefused, Voices, best_match
+
+internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
+router = APIRouter(prefix="/growbot", tags=["growbot"])
+debug_router = APIRouter(prefix="/debug/growbot")
+
+_SYSTEM_OWNER = SessionContext(principal_kind="owner")
+_DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
+# The speech service's own cap on a clip.
+CLIP_MAX_BYTES = 4 * 1024 * 1024
+# A line read aloud is a few seconds; under this the print is mostly the room.
+SAMPLE_MIN_S = 1.5
+
+
+class MatchIn(BaseModel):
+    voiceprint: list[float] = Field(min_length=DIM, max_length=DIM)
+
+
+class MatchOut(BaseModel):
+    name: str | None
+    # False when no voice has prints yet: nobody was compared, so no one is a stranger.
+    known: bool
+
+
+class HeardIn(BaseModel):
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+
+
+class NameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=NAME_MAX * 2)
+
+
+class VoiceOut(BaseModel):
+    id: str
+    name: str
+    samples: int
+    seconds: float
+    created_at: datetime
+    last_heard_at: datetime | None
+
+
+class ScoreOut(BaseModel):
+    name: str
+    score: float
+
+
+class IdentifyOut(BaseModel):
+    name: str | None
+    seconds: float
+    scores: list[ScoreOut]
+
+
+def _store(request: Request) -> Voices:
+    store = getattr(request.app.state, "growbot_voices", None)
+    if store is None:
+        raise HTTPException(503, "Voices aren't kept on this box.")
+    return cast(Voices, store)
+
+
+def _out(v: Voice) -> VoiceOut:
+    return VoiceOut(
+        id=v.id,
+        name=v.name,
+        samples=v.samples,
+        seconds=v.seconds,
+        created_at=v.created_at,
+        last_heard_at=v.last_heard_at,
+    )
+
+
+def _owner(owner: OwnerDep) -> SessionContext:
+    return SessionContext(principal_id=owner.id, principal_kind="owner")
+
+
+async def _clip(request: Request) -> bytes:
+    try:
+        declared = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0
+    if declared > CLIP_MAX_BYTES:
+        raise HTTPException(413, "That recording is too long.")
+    # Read to the cap and no further: a chunked body names no length up front.
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > CLIP_MAX_BYTES:
+            raise HTTPException(413, "That recording is too long.")
+    wav = bytes(buf)
+    if not wav.startswith(b"RIFF"):
+        raise HTTPException(400, "Send the recording as a WAV.")
+    return wav
+
+
+async def _print(request: Request, wav: bytes) -> Print:
+    client = getattr(request.app.state, "voiceprints", None)
+    if client is None:
+        raise HTTPException(503, "This box can't make voiceprints.")
+    try:
+        return await cast(VoiceprintClient, client).voiceprint(wav)
+    except TooShort:
+        raise HTTPException(
+            422, "That was too short to learn a voice from. Read the whole line."
+        ) from None
+    except VoiceprintUnavailable:
+        raise HTTPException(503, "The speech service can't make voiceprints right now.") from None
+
+
+@internal_router.post("/voices/match")
+async def match(request: Request, body: MatchIn) -> MatchOut:
+    try:
+        ranked = await _store(request).rank(_SYSTEM_OWNER, body.voiceprint)
+    except VoiceRefused as exc:
+        raise HTTPException(422, str(exc)) from None
+    found = best_match(ranked)
+    return MatchOut(name=found.name if found else None, known=bool(ranked))
+
+
+@internal_router.post("/voices/heard")
+async def heard(request: Request, body: HeardIn) -> dict[str, bool]:
+    await _store(request).heard(_SYSTEM_OWNER, body.name)
+    return {"ok": True}
+
+
+@router.get("/voices")
+async def list_voices(request: Request, owner: OwnerDep) -> list[VoiceOut]:
+    return [_out(v) for v in await _store(request).list(_owner(owner))]
+
+
+@router.post("/voices")
+async def create_voice(request: Request, owner: OwnerDep, body: NameIn) -> VoiceOut:
+    try:
+        return _out(await _store(request).create(_owner(owner), body.name))
+    except VoiceRefused as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.patch("/voices/{voice_id}")
+async def rename_voice(request: Request, owner: OwnerDep, voice_id: str, body: NameIn) -> VoiceOut:
+    try:
+        voice = await _store(request).rename(_owner(owner), voice_id, body.name)
+    except VoiceRefused as exc:
+        raise HTTPException(409, str(exc)) from None
+    if voice is None:
+        raise HTTPException(404, "no such voice")
+    return _out(voice)
+
+
+@router.delete("/voices/{voice_id}")
+async def delete_voice(request: Request, owner: OwnerDep, voice_id: str) -> dict[str, bool]:
+    if not await _store(request).delete(_owner(owner), voice_id):
+        raise HTTPException(404, "no such voice")
+    return {"ok": True}
+
+
+@router.post("/voices/{voice_id}/samples")
+async def add_sample(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
+    wav = await _clip(request)
+    store = _store(request)
+    ctx = _owner(owner)
+    if not any(v.id == voice_id for v in await store.list(ctx)):
+        raise HTTPException(404, "no such voice")
+    got = await _print(request, wav)
+    if got.seconds < SAMPLE_MIN_S:
+        raise HTTPException(422, "That was too short to learn a voice from. Read the whole line.")
+    try:
+        voice = await store.add_sample(ctx, voice_id, got.vector, got.seconds)
+    except VoiceRefused as exc:
+        raise HTTPException(503, str(exc)) from None
+    if voice is None:
+        raise HTTPException(404, "no such voice")
+    return _out(voice)
+
+
+@router.delete("/voices/{voice_id}/samples")
+async def clear_samples(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOut:
+    voice = await _store(request).clear_samples(_owner(owner), voice_id)
+    if voice is None:
+        raise HTTPException(404, "no such voice")
+    return _out(voice)
+
+
+@debug_router.get("/voices")
+async def debug_list_voices(request: Request, _p: DebugDep) -> list[VoiceOut]:
+    return [_out(v) for v in await _store(request).list(_DEBUG_OWNER)]
+
+
+@debug_router.post("/voices/identify")
+async def debug_identify(request: Request, _p: DebugDep) -> IdentifyOut:
+    wav = await _clip(request)
+    got = await _print(request, wav)
+    ranked: list[Match] = await _store(request).rank(_DEBUG_OWNER, got.vector)
+    found = best_match(ranked)
+    return IdentifyOut(
+        name=found.name if found else None,
+        seconds=got.seconds,
+        scores=[ScoreOut(name=m.name, score=m.score) for m in ranked],
+    )

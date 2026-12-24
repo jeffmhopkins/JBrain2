@@ -1,0 +1,200 @@
+/* Design tokens — the only place colors, radii, and font sizes are defined.
+   Values are the binding tables in docs/reference/DESIGN.md. Dark is the default
+   (:root); light overrides via [data-theme="light"] set by src/theme.ts. */
+
+:root {
+  color-scheme: dark;
+
+  /* Neutrals */
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  /* The composer sits slightly below --surface so it reads as the floor. */
+  --surface-composer: #141518;
+  /* The floating omnibox's glass: dims what shows through in dark, lifts it in light. */
+  --glass-dim: 0.72;
+  /* Sheet/dialog scrim: --bg at 60% alpha (docs/reference/DESIGN.md "Modal system"). */
+  --scrim: rgba(14, 15, 17, 0.6);
+
+  /* Accents — identical across themes. Tints are 13% alpha of the accent. */
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+
+  /* Entity-type accents — extend the five above to cover the entity-type icon
+     discs, same muted register. Tinted at 16% via color-mix on the disc, so no
+     separate -tint tokens. See docs/reference/DESIGN.md "Entity-type accents". */
+  --periwinkle: #8f9fd0; /* Product */
+  --sage: #a8bd7e; /* Animal */
+  --terracotta: #d0917f; /* MedicalCondition */
+  --teal: #6fb6b1; /* MedicalProcedure */
+  --orchid: #c98ab4; /* Drug */
+  --slate: #9aa0a8; /* Thing — neutral fallback */
+
+  /* Semantic aliases */
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  /* The location domain's accent (the Phase-7 teal candidate, made binding by the
+     L3 GUI gate — Option B's inline trail/fence/start/gap markers ride this).
+     Shares the teal hue with the MedicalProcedure entity disc; this is the
+     domain-color name surfaces reference. See docs/reference/DESIGN.md. */
+  --location: #6fb6b1;
+  --location-tint: rgba(111, 182, 177, 0.13);
+
+  /* Box vitals lanes — the GPU graph's six features. The muted accents sat at one
+     lightness and chroma, so steel, green and teal ran together in a stacked column
+     (owner, 2026-12-15). These step brightness as well as hue (the owner's pick of three
+     mocks, `docs/mocks/vitals-lane-colors/`), so the four busiest lanes, chat, jobs,
+     images and music, are the furthest apart, and every pair, touching or not, clears the
+     color-blind and normal-vision separation checks. Light deepens each to clear 3:1 on
+     --bg and --surface. See DESIGN.md "Vitals lane colors". */
+  --lane-chat: #2f5fd0;
+  --lane-jobs: #c7e26b;
+  --lane-images: #e0469a;
+  --lane-music: #45d4e8;
+  --lane-games: #f0903c;
+  --lane-coder: #b07cf5;
+
+  /* Syntax highlighting — the closed token set every code listing colors with (chat code
+     blocks and the code_run view). Named by role so a listing never reaches for an accent
+     directly. Dark uses the accents as-is; light deepens them (below). See
+     docs/reference/DESIGN.md "Code blocks". */
+  --syn-keyword: var(--violet);
+  --syn-string: var(--green);
+  --syn-number: var(--amber);
+  --syn-func: var(--steel);
+  --syn-comment: var(--text-3);
+  --syn-type: var(--teal);
+  --syn-meta: var(--rose);
+
+  /* Accent-colored WORDS (button labels, badges, links, state words). Dark reads the pastel
+     as-is; light deepens it toward --text so the words clear 4.5:1 — the Syntax tokens'
+     pattern. Dots, tints and rules keep the pastel. See DESIGN.md "Minecraft server screen". */
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+
+  /* Type scale */
+  /* Type scale = DESIGN.md px values × the user's font-scale setting
+     (Settings → Text size, default 0.75). fontScale.ts sets --font-scale. */
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  /* Graph node labels float free on a busy canvas, so they keep a 12px floor
+     regardless of the text-size setting (the 0.75 default would shrink micro
+     to 9px); 100% nudges them up to 15px. */
+  --fs-graph-label: clamp(12px, calc(13px * var(--font-scale)), 15px);
+  --fs-head: calc(13px * var(--font-scale)); /* note-row metadata */
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale)); /* stream body, segments */
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-composer: calc(17px * var(--font-scale)); /* Phase 1 omnibox review */
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --fs-editor: calc(20px * var(--font-scale)); /* focused-writer edit page */
+  /* The conversation's reading size — an answer's prose AND the note it is about, which
+     must be the SAME size. They were not: the bubble carried a raw `15px` and turn 0
+     `--fs-secondary` (10.5px at the default), so on a system whose founding rule is that
+     notes are the sole source of truth, the machine's restatement rendered 43% larger
+     than the owner's own words. 20px is the step `--fs-editor` already uses for prose a
+     person reads at length. At the shipped 0.75 default it is 15px — exactly what the
+     raw value rendered, so nothing moves for anyone who has not touched the setting —
+     and it SCALES from there (13 / 15 / 18 / 20px across the four Text size steps),
+     which is the point: the raw px was the one thing in the chat that ignored the
+     control. At 100% the chat reads larger than `--fs-body`, which is intended — this is
+     prose read at length, like `--fs-editor` beside it. */
+  --fs-chat: calc(20px * var(--font-scale));
+
+  /* Shape */
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+
+  --shadow-card: none;
+
+  /* Map-only tokens (the Minecraft map; DESIGN.md "Minecraft map"). The void, the
+     explored-by veil, the glyph halo and the glyph ink are part of the PICTURE, so they stay
+     dark (ink light) in both themes; only the label plate follows the theme. */
+  --map-void: #141518;
+  --map-fog: #0b0c0e;
+  --map-halo: rgba(8, 9, 11, 0.9);
+  --map-plate: rgba(23, 24, 27, 0.9);
+  --map-ink: #f2f2f2;
+  --map-ink-on: #0e0f11;
+
+  /* Media-only tokens (camera stills; DESIGN.md "Media-only tokens"). A still is a photo,
+     so the box behind it and the chips laid over it stay dark in both themes. */
+  --media-bg: #000;
+  --media-chip: rgba(14, 15, 17, 0.72);
+  --media-chip-text: #e6e7e9;
+  --media-faint: #8a8e96;
+
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Predicate paths in the analysis surfaces render monospace. */
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --glass-dim: 1.06;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  /* The muted accents sit near 2:1 on the light code surface — fine for a chip, too faint
+     for reading code. Deepened toward --text, the hues stay recognisably the dark theme's. */
+  --syn-keyword: color-mix(in srgb, var(--violet) 62%, var(--text));
+  --syn-string: color-mix(in srgb, var(--green) 58%, var(--text));
+  --syn-number: color-mix(in srgb, var(--amber) 62%, var(--text));
+  --syn-func: color-mix(in srgb, var(--steel) 62%, var(--text));
+  --syn-comment: var(--text-2);
+  --syn-type: color-mix(in srgb, var(--teal) 58%, var(--text));
+  --syn-meta: color-mix(in srgb, var(--rose) 62%, var(--text));
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+  --lane-chat: #1946b5;
+  --lane-jobs: #81980f;
+  --lane-images: #94055e;
+  --lane-music: #018492;
+  --lane-games: #9b540b;
+  --lane-coder: #9560d6;
+  --map-void: #1e2024;
+  --map-halo: rgba(8, 9, 11, 0.85);
+  --map-plate: rgba(255, 255, 255, 0.92);
+}
+
+/* Dark variant with brighter hairlines. Inherits every dark neutral from
+   :root and only lifts --border so raised surfaces, rows, and dividers read
+   with stronger edges. See docs/reference/DESIGN.md "Theming". */
+[data-theme="dark-bright"] {
+  --border: #464a52;
+}

@@ -135,6 +135,8 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
     ("POST", "/internal/growbot/journal", {"sid": "nx-abc", "rows": []}, 200),
     # A body test chunk that names no run is refused by its model, never reaching the store.
     ("POST", "/internal/growbot/bodytests", {}, 422),
+    ("POST", "/internal/growbot/voices/match", {}, 422),
+    ("POST", "/internal/growbot/voices/heard", {}, 422),
     ("POST", "/internal/growbot/memories/list", {"persona": _PID, "phone": _PHONE}, 200),
     (
         "POST",

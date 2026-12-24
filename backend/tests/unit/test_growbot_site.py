@@ -5153,7 +5153,7 @@ def test_a_sound_behind_the_words_becomes_the_ears_newest_hearing() -> None:
     returns what else it heard as gb_sounds on the transcript; both transcribe lanes hand it to
     gbAlsoHeard before the words, so the turn they start carries it on the ear's context line."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    lane = '_sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),'
+    lane = '_sttPhase("done"); gbAlsoHeard(d); gbVoiceHeard(d); heardText((d&&d.text||"").trim(),'
     assert page.count(lane + "meta,d&&d.language);") == 2
     node = shutil.which("node")
     if node is None:
@@ -5180,6 +5180,38 @@ def test_a_sound_behind_the_words_becomes_the_ears_newest_hearing() -> None:
     # An older clip never replaces newer hearing, the namer's own rule.
     assert got["kept"] == "newer"
     assert got["logs"] == [["listen", {"trig": "words", "n": "piano, dog"}]]
+
+
+def test_whose_voice_the_words_were_in_rides_the_next_turn_for_a_minute() -> None:
+    """docs/plans/VOICE_ID_PLAN.md: the box returns who spoke as gb_voice; both transcribe lanes
+    hand it to gbVoiceHeard before the words, and the turn's sense lines say whose voice the last
+    words were in, with their age, for a minute and no longer. Words with no voice clear it, so
+    an old name never rides a new speaker's words."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    start = page.index("function gbVoiceHeard(d){")
+    heard = page[start : page.index("\n", start)]
+    start = page.index("  if(_gbSpeaker){")
+    line = page[start : page.index("\n", start)]
+    script = (
+        "var _gbSpeaker=null, logs=[]; function logEv(k,v){ logs.push([k,v]); }"
+        f"{heard}\n"
+        f"function sense(){{ var bits=[]; {line}\n return bits; }}"
+        "gbVoiceHeard({text:'hi', gb_voice:\" Quorra's voice, one you know \"});"
+        "var now=sense(); _gbSpeaker.t-=61000; var stale=sense();"
+        "gbVoiceHeard({text:'hello'}); var cleared=_gbSpeaker;"
+        "console.log(JSON.stringify({now:now,stale:stale,cleared:cleared,logs:logs}));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    got = json.loads(out.stdout)
+    assert got["now"] == [
+        "the voice in the last words you heard (0s ago): Quorra's voice, one you know"
+        " (told apart by its sound alone, so not certain)"
+    ]
+    assert got["stale"] == [] and got["cleared"] is None
+    assert got["logs"] == [["listen", {"trig": "voice", "n": "Quorra's voice, one you know"}]]
 
 
 def test_a_doubtful_name_folds_short_or_faint_into_its_own_doubt() -> None:

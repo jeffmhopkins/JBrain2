@@ -1,0 +1,181 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voices B · Teach from what Dave heard</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="growbot.css"><link rel="stylesheet" href="voice.css">
+<style>
+.vb-group { padding: 14px; }
+.vb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.vb-head .gb-t1 { flex: 1; font-size: var(--fs-note); }
+.vb-said { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--border); padding: 10px 0; min-height: 52px; }
+.vb-said:first-of-type { border-top: 0; }
+.vb-said .vm-quote { font-size: var(--fs-note); }
+.vb-group .gb-btn { width: 100%; margin-top: 6px; }
+.vb-check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); min-height: 48px; cursor: pointer; }
+.vb-check:first-of-type { border-top: 0; }
+.vb-check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.vb-check .vm-quote { font-size: var(--fs-note); }
+.vb-this { background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-input); padding: 12px; margin-bottom: 14px; }
+.vb-learn { border: 1px solid var(--border); border-radius: var(--r-input); padding: 0 12px; margin-bottom: 12px; }
+.vb-learn .row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); min-height: 52px; padding: 6px 0; }
+.vb-learn .row:first-child { border-top: 0; }
+.vb-learn .vm-quote { font-size: var(--fs-secondary); }
+.vb-learn .gb-btn { flex: none; min-height: 36px; padding: 0 10px; font-size: var(--fs-micro); }
+</style>
+</head><body class="page">
+<p class="dir">Voices B · Teach from what Dave heard</p>
+<p class="dirsub">Nobody records anything. Dave keeps the words (never the sound) of what an unknown voice said to him, grouped by which voice it sounded like, with his guess — <i>a child</i>, <i>a woman</i>, <i>a man</i>. Jeff taps one and says who it was (<i>That was Tamsin</i>); the other lines Dave thinks are the same voice come along, ticked, and the voiceprint is built from his own hearing, through his own mic. Known voices sit below, each with the lines it was learned from, so a wrong one can be taken out (<i>Not Quorra</i>). Try: tap a line, pick <i>Someone new</i>, save; tap Quorra; rename; delete.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · the Voices tab: what Dave heard, then who he knows.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same tab.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Who said this?</b> · Jeff names the child's voice Tamsin.</p><div class="phone" data-theme="dark" data-mock data-open="who"></div></div>
+  <div><p class="cap"><b>A person</b> · Quorra and the lines Dave learned her from.</p><div class="phone" data-theme="light" data-mock data-open="person"></div></div>
+</div>
+<script src="voice.js"></script>
+<script>
+VoiceMock.boot({
+  seed(st) {
+    st.people[0].learned = ['Morning Dave, what is the weather doing', 'Dave, go find the charger', 'Good job, buddy', 'Can you turn around for me'];
+    st.people[1].learned = ['Dave, say goodnight to everyone', 'Have you seen my keys anywhere', 'That is enough spinning for today', 'Tell me a joke, Dave'];
+  },
+  init(c) {
+    const { st, acts, icon, esc } = c;
+    let who = null;
+    const groups = () => {
+      const g = {};
+      st.heard.forEach((h) => { (g[h.voice] = g[h.voice] || []).push(h); });
+      return Object.values(g);
+    };
+    c.groups = groups;
+
+    acts.heard = (el) => whoSheet(st.heard.find((h) => h.id === el.dataset.v));
+    function whoSheet(h, pre) {
+      const same = st.heard.filter((x) => x.voice === h.voice && x.id !== h.id);
+      who = { h, pick: pre ? pre.pick : h.maybe || null, name: pre ? pre.name : '', ticked: new Set(same.map((x) => x.id)) };
+      c.openSheet('Who said this?', '', () => drawWho());
+    }
+    c.whoSheet = whoSheet;
+    function drawWho() {
+      const { h } = who;
+      const same = st.heard.filter((x) => x.voice === h.voice && x.id !== h.id);
+      const named = who.pick === 'new' ? who.name.trim() : who.pick ? c.person(who.pick).name : '';
+      const n = 1 + same.filter((x) => who.ticked.has(x.id)).length;
+      const maybe = h.maybe && c.person(h.maybe);
+      c.setSheet(`
+        <div class="vb-this"><p class="vm-quote">${esc(h.text)}</p>
+          <p class="gb-t2" style="margin:6px 0 0">${h.when} · to ${h.persona} · ${h.secs} s · sounded like ${h.guess}${maybe ? ` — a little like ${esc(maybe.name)}` : ''}</p></div>
+        <p class="vm-lab">That was…</p>
+        <div class="vm-pickrow">${st.people.map((p) => `<button class="vm-pick${who.pick === p.id ? ' on' : ''}" data-a="who-pick" data-v="${p.id}"><span class="gb-av">${esc(p.name[0])}</span>${esc(p.name)}</button>`).join('')}
+          <button class="vm-pick${who.pick === 'new' ? ' on' : ''}" data-a="who-pick" data-v="new">Someone new…</button></div>
+        ${who.pick === 'new' ? `<label class="gb-field" style="margin-top:12px">Their name<input class="input" data-i="who-name" value="${esc(who.name)}" placeholder="e.g. Tamsin" maxlength="40"></label>${c.faceChoices(who.face)}` : ''}
+        ${same.length ? `<p class="vm-lab" style="margin-top:16px">Dave thinks these are the same voice</p>
+          <div>${same.map((x) => `<label class="vb-check"><input type="checkbox" data-c="who-tick" value="${x.id}" ${who.ticked.has(x.id) ? 'checked' : ''}><span class="gb-tx"><span class="vm-quote">${esc(x.text)}</span><span class="gb-t2">${x.when}</span></span></label>`).join('')}</div>
+          <p class="gb-hint dim" style="margin-top:4px">Untick any that weren't them.</p>` : ''}
+        <p class="gb-hint" data-sum style="margin-top:12px">${named ? `Dave learns ${esc(named)}'s voice from ${c.plural(n, 'thing')} he heard${who.pick !== 'new' ? `, on top of ${c.plural(c.person(who.pick).samples, 'sample')}` : ''}.` : 'Pick who it was.'}${who.pick === 'new' && n < 3 ? ' One or two is a start; he keeps learning each time they talk.' : ''}</p>
+        <div class="gb-acts two"><button class="gb-btn" data-a="who-forget">Forget ${same.length && who.ticked.size ? 'these' : 'this'}</button><button class="gb-btn primary" data-a="who-save" ${named ? '' : 'disabled'}>${named ? `That was ${esc(named)}` : 'Save'}</button></div>
+        <p class="gb-hint dim" style="margin-top:10px">Forget is for a visitor or the TV — the words go, and Dave won't ask again.</p>`);
+    }
+    acts['who-pick'] = (el) => { if (who.pick === 'new') who.face = c.readFace(); who.pick = el.dataset.v; drawWho(); };
+    acts['who-name'] = (el) => {
+      who.name = el.value;
+      const nm = who.name.trim();
+      const b = c.sheetBody().querySelector('[data-a="who-save"]');
+      b.disabled = !nm; b.textContent = nm ? `That was ${nm}` : 'Save';
+      const same = st.heard.filter((x) => x.voice === who.h.voice && x.id !== who.h.id);
+      const n = 1 + same.filter((x) => who.ticked.has(x.id)).length;
+      c.sheetBody().querySelector('[data-sum]').textContent = nm ? `Dave learns ${nm}'s voice from ${c.plural(n, 'thing')} he heard.${n < 3 ? ' One or two is a start; he keeps learning each time they talk.' : ''}` : 'Pick who it was.';
+    };
+    acts['who-tick'] = (el) => { if (who.pick === 'new') who.face = c.readFace(); el.checked ? who.ticked.add(el.value) : who.ticked.delete(el.value); drawWho(); };
+    const taken = () => [who.h, ...st.heard.filter((x) => who.ticked.has(x.id))];
+    acts['who-save'] = () => {
+      const lines = taken();
+      let p;
+      if (who.pick === 'new') {
+        p = { id: c.newId(), name: who.name.trim(), samples: 0, last: who.h.when, since: 'Dec 24', week: 0, face: c.readFace(), learned: [] };
+        st.people.push(p);
+      } else p = c.person(who.pick);
+      p.samples += lines.length;
+      p.learned = [...lines.map((x) => x.text), ...(p.learned || [])];
+      const gone = new Set(lines.map((x) => x.id));
+      st.heard = st.heard.filter((x) => !gone.has(x.id));
+      c.closeSheet(); c.render();
+      c.toast(`That was ${esc(p.name)}. Dave learned from ${c.plural(lines.length, 'thing')} he heard and will say ${esc(p.name)}'s name next time.`);
+    };
+    acts['who-forget'] = () => {
+      const lines = taken();
+      const gone = new Set(lines.map((x) => x.id));
+      const before = st.heard.slice();
+      st.heard = st.heard.filter((x) => !gone.has(x.id));
+      c.closeSheet(); c.render();
+      c.toast(`Forgot ${c.plural(lines.length, 'line')}.`, () => { st.heard = before; c.render(); });
+    };
+
+    acts.person = (el) => personSheet(c.person(el.dataset.v));
+    function personSheet(p) {
+      const shown = (p.learned || []).slice(0, 4);
+      const more = p.samples - shown.length;
+      c.openSheet(p.name, `
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">${c.pips(p.samples)}<span class="gb-t2">${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)} · last heard ${p.last[0].toLowerCase() + p.last.slice(1)}</span></div>
+        <p class="vm-lab">Learned from what Dave heard</p>
+        <div class="vb-learn">${shown.map((t, i) => `<div class="row"><span class="gb-tx"><span class="vm-quote">${esc(t)}</span></span><button class="gb-btn" data-a="not-them" data-v="${p.id}" data-i2="${i}">Not ${esc(p.name)}</button></div>`).join('')}
+          ${more > 0 ? `<div class="row"><span class="gb-t2">and ${c.plural(more, 'older line')}</span></div>` : ''}</div>
+        <p class="gb-hint dim">If Dave keeps calling someone else ${esc(p.name)}, take the wrong line out here — he relearns from the rest.</p>
+        <div class="gb-acts two"><button class="gb-btn" data-a="rename" data-v="${p.id}">Rename</button><button class="gb-btn" data-a="link" data-v="${p.id}">${p.face ? 'Change face' : 'Link a face'}</button></div>
+        <div class="gb-acts col"><button class="gb-btn danger block" data-a="del" data-v="${p.id}">Delete ${esc(p.name)}'s voice</button></div>
+        <p class="gb-hint dim" style="margin-top:10px">Deleted, every persona forgets this voice; what they say next shows up under <i>Heard, not known</i> again.</p>`);
+    }
+    c.personSheet = personSheet;
+    acts['not-them'] = (el) => {
+      const p = c.person(el.dataset.v);
+      const t = p.learned.splice(+el.dataset.i2, 1)[0];
+      p.samples -= 1;
+      st.heard.unshift({ id: `h${Date.now()}`, text: t, when: 'Earlier', guess: 'someone', secs: 2.0, voice: `x${Date.now()}`, persona: 'Dave' });
+      c.render(); personSheet(p);
+      c.toast(`Taken out of ${esc(p.name)}'s voice. It's back under Heard, not known.`);
+    };
+    acts.rename = (el) => { const p = c.person(el.dataset.v); c.renameSheet(p, () => personSheet(p)); };
+    acts.link = (el) => {
+      const p = c.person(el.dataset.v);
+      c.openSheet(`${p.name}'s face`, `${c.faceChoices(p.face)}<div class="gb-acts two" style="margin-top:16px"><button class="gb-btn" data-a="person" data-v="${p.id}">Cancel</button><button class="gb-btn primary" data-a="link-save" data-v="${p.id}">Save</button></div>`);
+    };
+    acts['link-save'] = (el) => { const p = c.person(el.dataset.v); p.face = c.readFace(); c.render(); personSheet(p); c.toast('Saved.'); };
+    acts.del = (el) => {
+      const p = c.person(el.dataset.v);
+      c.arm(el, `Tap again — forget ${p.name}'s voice`, () => {
+        const at = st.people.indexOf(p);
+        st.people.splice(at, 1);
+        c.closeSheet(); c.render();
+        c.toast(`Dave forgot ${esc(p.name)}'s voice.`, () => { st.people.splice(at, 0, p); c.render(); });
+      });
+    };
+    c.drawWho = drawWho;
+    c.who = () => who;
+  },
+
+  body(c) {
+    const { st, esc } = c;
+    const gs = c.groups();
+    return `
+      <div class="gb-sec-h">Heard, not known${st.heard.length ? ` · ${st.heard.length}` : ''}<span class="r">tap to say who</span></div>
+      ${gs.length ? gs.map((g) => `<section class="gb-card vb-group">
+          <div class="vb-head"><span class="gb-t1">${g.length > 1 ? `One voice · ${c.plural(g.length, 'thing')}` : 'One thing'}</span><span class="gb-tag dim">sounds like ${g[0].guess}</span></div>
+          ${g.map((h) => `<button class="vb-said" data-a="heard" data-v="${h.id}"><span class="vm-quote">${esc(h.text)}</span><span class="gb-t2">${h.when} · to ${h.persona}</span></button>`).join('')}
+        </section>`).join('') : '<div class="gb-list"><div class="gb-li static"><span class="gb-tx"><span class="gb-t1">Every voice is known</span><span class="gb-t2">When someone new talks to a persona, what they said shows up here.</span></span></div></div>'}
+      <div class="gb-sec-h">Voices Dave knows · ${st.people.length}</div>
+      <div class="gb-list">${st.people.map((p) => `
+        <button class="gb-li" data-a="person" data-v="${p.id}">
+          <span class="gb-av vm-av-voice${p.samples < 5 ? ' low' : ''}">${esc(p.name[0])}</span>
+          <span class="gb-tx"><span class="gb-t1">${esc(p.name)}</span>
+            <span class="vm-sub">${c.pips(p.samples)}${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)}</span>
+            ${p.face ? `<span class="vm-sub">${c.faceLine(p)}</span>` : ''}</span>
+          <span class="gb-chev" aria-hidden="true">›</span></button>`).join('')}</div>
+      <p class="vm-keep">${c.icon('lock')}<span>Dave keeps the words an unknown voice said for 7 days, and its voiceprint — never the sound. Voiceprints name people, so they stay on the box; every persona shares them.</span></p>`;
+  },
+
+  open(c, what) {
+    if (what === 'who') {
+      c.whoSheet(c.st.heard[0], { pick: 'new', name: 'Tamsin' });
+      const w = c.who(); w.face = 'tamsin'; c.drawWho();
+    }
+    if (what === 'person') c.personSheet(c.person('quorra'));
+  },
+});
+</script>
+</body></html>

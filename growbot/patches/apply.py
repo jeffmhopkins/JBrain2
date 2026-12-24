@@ -3506,6 +3506,43 @@ EAR_TAG_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += EAR_TAG_PATCHES
 
+# Who is talking (docs/plans/VOICE_ID_PLAN.md). The box makes a voiceprint of each speech clip
+# beside Parakeet and names the family voice it matches, else guesses a man, a woman or a child
+# from the sound tags (serve.py `voice_words`), and returns it as `gb_voice`. The page keeps the
+# newest one with when the words came (`_gbSpeaker`; `_gbVoice` is the VAD's), and the turn's sense lines say whose voice the last
+# words were in, aged like every other hearing, for a minute (a typed turn inside it reads the
+# same line, with its age, as it reads the ear's): past that the creature is not told a voice it
+# can no longer be sure of, and words that come back with no voice clear it.
+VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function gbAlsoHeard(d){",
+        "var _gbSpeaker=null;\n"
+        "function gbVoiceHeard(d){ try{ var v=(d&&typeof d.gb_voice===\"string\")?"
+        "d.gb_voice.trim().slice(0,120):\"\"; _gbSpeaker=v?{t:Date.now(),txt:v}:null;"
+        " if(v) logEv(\"listen\",{trig:\"voice\",n:v}); }catch(e){} }\n"
+        "function gbAlsoHeard(d){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "gbAlsoHeard(d); heardText(",
+        "gbAlsoHeard(d); gbVoiceHeard(d); heardText(",
+        2,
+    ),
+    (
+        "v3/next.html",
+        "  if(_earHeard){ var _earAge=Date.now()-_earHeard.t;",
+        "  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000)"
+        " bits.push(\"the voice in the last words you heard (\"+Math.round(_spAge/1000)"
+        "+\"s ago): \""
+        "+_gbSpeaker.txt+\" (told apart by its sound alone, so not certain)\"); }\n"
+        "  if(_earHeard){ var _earAge=Date.now()-_earHeard.t;",
+        1,
+    ),
+]
+PATCHES += VOICE_ID_PATCHES
+
 # Upstream's Nov 12 page added a line about a robot's armed parts (an arm) after the prompt
 # was assembled: whether they are online changes turn to turn, so it rides the turn's own
 # message with the rest of the state, not the cached system message (SPEED_PATCHES).

@@ -1,0 +1,177 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Voices A · Record in a sheet</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="growbot.css"><link rel="stylesheet" href="voice.css">
+</head><body class="page">
+<p class="dir">Voices A · Record in a sheet</p>
+<p class="dirsub">A fourth GrowBot tab, <i>Voices</i>, since a voice belongs to the household, not to one persona. Each person is a row with how well Dave knows them (five pips and the sample count). <i>Add a person</i> opens a sheet: their name, an optional face to link, then three short lines they read aloud into this phone — a live level meter while the mic listens, a tick as each line is caught, <i>Again</i> to redo one, and <i>Save</i> once all three are in. Tapping a person opens their sheet: record more, start over, rename, link a face, delete (two taps). Try: add Tamsin, tap Quorra, rename, delete.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · the Voices tab as it opens.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same tab.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Recording</b> · Tamsin reads line 2; line 1 is caught.</p><div class="phone" data-theme="dark" data-mock data-open="record"></div></div>
+  <div><p class="cap"><b>A person</b> · Quorra's sheet, in light.</p><div class="phone" data-theme="light" data-mock data-open="person"></div></div>
+</div>
+<script src="voice.js"></script>
+<script>
+const LINES = [
+  "Hello Dave, it's me. I'm teaching you my voice.",
+  'The little robot walked across the kitchen floor.',
+  'Seven blue birds sat on the fence to sing.',
+];
+const NEED = 3.2; // seconds of speech a line needs before it is caught
+
+VoiceMock.boot({
+  init(c) {
+    const { st, acts, icon, esc } = c;
+    let rec = null; // the record sheet's state
+
+    acts.person = (el) => personSheet(c.person(el.dataset.v));
+    acts.add = () => recordSheet({ mode: 'add' });
+    const pickFace = acts.face;
+    acts.face = (el) => { pickFace(el); if (rec) rec.face = el.dataset.v || null; };
+
+    function personSheet(p) {
+      const f = p.face && c.faceOf(p.face);
+      c.openSheet(p.name, `
+        <div class="row" style="display:flex;align-items:center;gap:10px;margin-bottom:4px">${c.pips(p.samples)}<span class="gb-t2">${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)}</span></div>
+        <dl class="gb-facts">
+          <dt>Known since</dt><dd>${p.since}</dd>
+          <dt>Last heard</dt><dd>${p.last}</dd>
+          <dt>This week</dt><dd>Dave knew them ${c.plural(p.week, 'time')}</dd>
+          <dt>Face</dt><dd>${f ? `${esc(f.label)}, in ${esc(f.persona)}'s memories` : 'none linked'}</dd>
+        </dl>
+        ${p.samples < 8 ? `<p class="gb-msg warn" style="margin-top:12px">${p.samples} samples is a start, so Dave may mix ${esc(p.name)} up with someone. Three more lines help.</p>` : '<p class="gb-hint dim" style="margin-top:12px">Dave knows this voice well. Record more only if he starts mixing them up — after a cold, or as a child\'s voice changes.</p>'}
+        <div class="gb-acts col"><button class="gb-btn primary block" data-a="more" data-v="${p.id}">Record three more lines</button></div>
+        <div class="gb-acts two"><button class="gb-btn" data-a="redo" data-v="${p.id}">Start over</button><button class="gb-btn" data-a="rename" data-v="${p.id}">Rename</button></div>
+        <div class="gb-acts col"><button class="gb-btn" data-a="link" data-v="${p.id}">${f ? 'Change the linked face' : 'Link a face'}</button>
+          <button class="gb-btn danger block" data-a="del" data-v="${p.id}">Delete ${esc(p.name)}'s voice</button></div>
+        <p class="gb-hint dim" style="margin-top:12px">Deleting makes every persona forget this voice. It keeps any face; that's on the persona's Memories tab.</p>`);
+    }
+    acts.more = (el) => recordSheet({ mode: 'more', p: c.person(el.dataset.v) });
+    acts.redo = (el) => recordSheet({ mode: 'redo', p: c.person(el.dataset.v) });
+    acts.rename = (el) => { const p = c.person(el.dataset.v); c.renameSheet(p, () => personSheet(p)); };
+    acts.link = (el) => {
+      const p = c.person(el.dataset.v);
+      c.openSheet(`${p.name}'s face`, `${c.faceChoices(p.face)}<p class="gb-hint dim" style="margin-top:12px">Linked, a persona that sees this face and hears this voice knows they're one person.</p>
+        <div class="gb-acts two"><button class="gb-btn" data-a="person" data-v="${p.id}">Cancel</button><button class="gb-btn primary" data-a="link-save" data-v="${p.id}">Save</button></div>`);
+    };
+    acts['link-save'] = (el) => { const p = c.person(el.dataset.v); p.face = c.readFace(); c.render(); personSheet(p); c.toast(p.face ? `${esc(p.name)}'s voice and face are linked.` : `${esc(p.name)}'s voice has no face linked.`); };
+    acts.del = (el) => {
+      const p = c.person(el.dataset.v);
+      c.arm(el, `Tap again — forget ${p.name}'s voice`, () => {
+        const at = st.people.indexOf(p);
+        st.people.splice(at, 1);
+        c.closeSheet(); c.render();
+        c.toast(`Dave forgot ${esc(p.name)}'s voice.`, () => { st.people.splice(at, 0, p); c.render(); });
+      });
+    };
+
+    function recordSheet(o) {
+      rec = { ...o, name: o.p ? o.p.name : '', done: [false, false, false], cur: 0, on: false, secs: 0, keep: o.mode === 'more' ? 'add' : 'replace' };
+      const title = o.mode === 'add' ? 'Add a person' : o.mode === 'more' ? `More of ${o.p.name}'s voice` : `Re-record ${o.p.name}`;
+      c.openSheet(title, '', () => drawRec());
+    }
+    c.recordSheet = recordSheet;
+
+    function drawRec() {
+      const r = rec;
+      const nDone = r.done.filter(Boolean).length;
+      const who = r.name.trim() || 'they';
+      const ready = nDone === 3 && r.name.trim();
+      const status = r.on ? `Listening — ${Math.min(r.secs, NEED).toFixed(1)} of ${NEED} s` : nDone === 3 ? 'All three lines caught.' : `Tap the mic, then read line ${r.cur + 1}`;
+      c.setSheet(`
+        ${r.mode === 'add' ? `<label class="gb-field">Their name<input class="input" data-i="nm" value="${esc(r.name)}" placeholder="e.g. Tamsin" maxlength="40"></label>${c.faceChoices(r.face)}<div style="height:14px"></div>` : ''}
+        ${r.mode === 'redo' ? `<p class="gb-hint">Three new lines replace Dave's ${c.plural(r.p.samples, 'sample')} of ${esc(r.p.name)}. Until you save, he keeps the old ones.</p>` : ''}
+        ${r.mode === 'more' ? `<p class="gb-hint">Three more lines go with the ${c.plural(r.p.samples, 'sample')} Dave has.</p>` : ''}
+        <p class="vm-lab">Hand ${r.mode === 'add' ? 'them' : esc(r.p.name)} the phone. Read each line out loud, in an ordinary voice.</p>
+        ${LINES.map((l, i) => `<div class="vm-sent${r.done[i] ? ' done' : i === r.cur && nDone < 3 ? ' cur' : ''}">
+          <span class="n">${r.done[i] ? icon('check') : i + 1}</span>
+          <span class="tx"><span class="s">${esc(l)}</span>${r.done[i] ? `<span class="m">Caught · ${r.done[i].toFixed(1)} s of speech</span>` : ''}</span>
+          ${r.done[i] && !r.on ? `<button class="gb-linkbtn inline again" data-a="again" data-v="${i}">Again</button>` : ''}</div>`).join('')}
+        <div class="vm-rec">
+          <button class="vm-rec-b${r.on ? ' on' : ''}" data-a="mic" aria-label="${r.on ? 'Stop' : 'Record line ' + (r.cur + 1)}" ${nDone === 3 && !r.on ? 'disabled' : ''}>${icon(r.on ? 'stop' : 'mic')}</button>
+          <span class="gb-tx"><span class="vm-meter" data-meter></span><span class="gb-t2" data-status>${status}</span></span>
+        </div>
+        ${c.keepNote()}
+        <div class="gb-acts two"><button class="gb-btn" data-a="close">Cancel</button><button class="gb-btn primary" data-a="save" ${ready ? '' : 'disabled'}>Save voice</button></div>`);
+      const m = c.sheetBody().querySelector('[data-meter]');
+      if (r.on) {
+        c.meter(m, (v) => {
+          if (v > 0.15) r.secs += 0.08;
+          const s = c.sheetBody() && c.sheetBody().querySelector('[data-status]');
+          if (s) s.textContent = v > 0.15 ? `Listening — ${Math.min(r.secs, NEED).toFixed(1)} of ${NEED} s` : 'Listening — keep reading';
+          if (r.secs >= NEED) finishLine();
+        });
+      } else {
+        m.innerHTML = Array.from({ length: 28 }, () => '<i></i>').join('');
+      }
+    }
+    function finishLine() {
+      const r = rec;
+      c.clearTimers();
+      r.done[r.cur] = r.secs + 0.4;
+      r.on = false; r.secs = 0;
+      const nxt = r.done.findIndex((d) => !d);
+      r.cur = nxt < 0 ? r.cur : nxt;
+      drawRec();
+    }
+    acts.nm = (el) => {
+      rec.name = el.value;
+      const b = c.sheetBody().querySelector('[data-a="save"]');
+      const ready = rec.done.every(Boolean) && rec.name.trim();
+      b.disabled = !ready;
+    };
+    acts.mic = () => {
+      if (rec.mode === 'add') rec.face = c.readFace();
+      if (rec.on) { c.clearTimers(); rec.on = false; rec.secs = 0; drawRec(); return; }
+      rec.on = true; rec.secs = 0; drawRec();
+    };
+    acts.again = (el) => { if (rec.mode === 'add') rec.face = c.readFace(); rec.done[+el.dataset.v] = false; rec.cur = +el.dataset.v; drawRec(); };
+    acts.save = () => {
+      const r = rec;
+      if (r.mode === 'add') {
+        const p = { id: c.newId(), name: r.name.trim(), samples: 3, last: 'Just now', since: 'Dec 24', week: 0, face: c.readFace() };
+        st.people.push(p);
+        c.closeSheet(); c.render();
+        c.toast(`Dave knows ${esc(p.name)}'s voice now — 3 samples. The recordings are gone; only the voiceprint stays.`);
+      } else {
+        r.p.samples = r.mode === 'more' ? r.p.samples + 3 : 3;
+        c.render();
+        personSheet(r.p);
+        c.toast(r.mode === 'more' ? `${esc(r.p.name)}: ${r.p.samples} samples now.` : `${esc(r.p.name)}'s voice is re-recorded — 3 fresh samples.`);
+      }
+    };
+    c.drawRec = drawRec;
+    c.recState = () => rec;
+    c.personSheet = personSheet;
+  },
+
+  body(c) {
+    const { st, esc } = c;
+    const unknown = st.heard.length;
+    return `
+      <p class="gb-hint">Who's talking: when a voice here speaks, every persona knows who it is. A voice it doesn't know, it guesses — a man, a woman or a child.</p>
+      <div class="gb-list">${st.people.length ? st.people.map((p) => `
+        <button class="gb-li" data-a="person" data-v="${p.id}" aria-label="${esc(p.name)} — ${c.plural(p.samples, 'sample')}">
+          <span class="gb-av vm-av-voice${p.samples < 5 ? ' low' : ''}">${esc(p.name[0])}</span>
+          <span class="gb-tx"><span class="gb-t1">${esc(p.name)}</span>
+            <span class="vm-sub">${c.pips(p.samples)}${c.plural(p.samples, 'sample')} · ${c.wellWord(p.samples)}</span>
+            <span class="vm-sub">Last heard ${p.last[0].toLowerCase() + p.last.slice(1)}</span>${p.face ? `<span class="vm-sub">${c.faceLine(p)}</span>` : ''}</span>
+          <span class="gb-chev" aria-hidden="true">›</span></button>`).join('') : '<div class="gb-li static"><span class="gb-tx"><span class="gb-t1">No voices yet</span><span class="gb-t2">Add a person below. Until then every voice is a guess.</span></span></div>'}
+      </div>
+      ${unknown ? `<div class="gb-card"><div class="gb-sec-h" style="margin:0 0 8px">Voices it didn't know · this week</div>
+        <p class="gb-pv">A child 3 times, a woman once, a man once. Add them so Dave can greet them by name.</p></div>` : ''}
+      ${c.keepNote()}`;
+  },
+  foot: () => '<div class="gb-foot"><button class="gb-btn primary" data-a="add">Add a person</button></div>',
+
+  open(c, what) {
+    if (what === 'record') {
+      c.recordSheet({ mode: 'add' });
+      const r = c.recState();
+      r.name = 'Tamsin'; r.face = 'tamsin'; r.done[0] = 3.6; r.cur = 1; r.on = true; r.secs = 1.4;
+      c.drawRec();
+    }
+    if (what === 'person') c.personSheet(c.person('quorra'));
+  },
+});
+</script>
+</body></html>

@@ -81,6 +81,11 @@ class _Fake(BaseHTTPRequestHandler):
     llm_sleep = 0.0
     # The speech service's sound tagger: (status, body) for POST /tag.
     tag_reply: tuple[int, bytes] = (404, b"{}")
+    # The speech service's voiceprint and the api's match: (status, body) for each, and how
+    # long the match takes.
+    match_sleep = 0.0
+    voiceprint_reply: tuple[int, bytes] = (404, b"{}")
+    match_reply: tuple[int, bytes] = (200, b'{"name":null,"known":false}')
     # Who wears each robot: code -> (persona, phone). Nobody, unless a test says so.
     riders: dict[str, tuple[str, str]] = {}
     body_status = 200
@@ -284,6 +289,13 @@ class _Fake(BaseHTTPRequestHandler):
             self._reply(_Fake.stt_status, _Fake.stt_reply)
         elif self.path == "/tag":
             self._reply(*_Fake.tag_reply)
+        elif self.path == "/voiceprint":
+            self._reply(*_Fake.voiceprint_reply)
+        elif self.path == "/internal/growbot/voices/match":
+            time.sleep(_Fake.match_sleep)
+            self._reply(*_Fake.match_reply) if authed else self._reply(401, b"{}")
+        elif self.path == "/internal/growbot/voices/heard":
+            self._reply(200 if authed else 401, b'{"ok":true}')
         elif self.path == "/internal/growbot/calls":
             self._reply(204 if authed else 401, b"")
         elif self.path == "/internal/growbot/bodytests":
@@ -370,6 +382,9 @@ def fake() -> Iterator[str]:
     _Fake.stt_reply = b"{}"
     _Fake.stt_status = 200
     _Fake.tag_reply = (404, b"{}")
+    _Fake.voiceprint_reply = (404, b"{}")
+    _Fake.match_reply = (200, b'{"name":null,"known":false}')
+    _Fake.match_sleep = 0.0
     _Fake.tts_status = 200
     _Fake.lexicon_reply = (404, b"{}")
     _Fake.llm_status = 200
@@ -1568,6 +1583,106 @@ def test_stt_rewrites_the_upload_for_parakeet(
     assert parts["response_format"].data == b"verbose_json"
     assert parts["file"].data == audio
     assert parts["file"].filename == "speech.webm"
+
+
+def _printed() -> tuple[int, bytes]:
+    return 200, json.dumps({"voiceprint": [0.044] * 512, "seconds": 2.0}).encode()
+
+
+def _heard_posts() -> list[dict[str, Any]]:
+    return [s for s in _Fake.seen if s["path"] == "/internal/growbot/voices/heard"]
+
+
+def test_who_is_talking_rides_the_transcript(run: _Running) -> None:
+    """docs/plans/VOICE_ID_PLAN.md: the clip's voiceprint goes to the api beside Parakeet, and
+    a family voice comes back by name as gb_voice, the print never leaving the box's network."""
+    clip = _wav(2.0)
+    body, ctype = _multipart({"model": "w"}, clip)
+    _Fake.stt_reply = json.dumps({"text": "good morning Dave"}).encode()
+    _Fake.tag_reply = _tagged(("Speech", 0.9), ("Female speech", 0.2), ("Male speech", 0.1))
+    _Fake.voiceprint_reply = _printed()
+    _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    got = json.loads(resp.read())
+    assert got["text"] == "good morning Dave"
+    assert got["gb_voice"] == "Quorra's voice, one you know"
+    assert [s for s in _Fake.seen if s["path"] == "/voiceprint"][-1]["body"] == clip
+    match = [s for s in _Fake.seen if s["path"] == "/internal/growbot/voices/match"][-1]
+    assert match["auth"] == f"Bearer {_TOKEN}"
+    assert json.loads(match["body"]) == {"voiceprint": [0.044] * 512}
+    (row,) = _logged("stt")
+    assert row["detail"]["voice"] == "Quorra's voice, one you know"
+    # Words in a known voice stamp it heard, after the turn has its answer.
+    deadline = time.monotonic() + 3
+    while not _heard_posts() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    (stamp,) = _heard_posts()
+    assert json.loads(stamp["body"]) == {"name": "Quorra"}
+    assert stamp["auth"] == f"Bearer {_TOKEN}"
+
+    # A voice the api doesn't know is a stranger, with the tagger's guess when it has one.
+    _Fake.match_reply = (200, b'{"name":null,"known":true}')
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "a voice you don't know yet, maybe a woman's"
+    _Fake.tag_reply = _tagged(("Speech", 0.9))
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "a voice you don't know yet"
+    # Nobody taught yet, under a second of voice (422), no voiceprint model, or an api that
+    # can't answer: nobody was compared, so only the guess, never "don't know".
+    _Fake.tag_reply = _tagged(("Speech", 0.9), ("Child speech", 0.3))
+    for printed, matched in (
+        (_printed(), (200, b'{"name":null,"known":false}')),
+        ((422, b"no voiceprint"), (200, b'{"name":null,"known":true}')),
+        ((503, b"voiceprints unavailable"), (200, b'{"name":null,"known":true}')),
+        (_printed(), (500, b"{}")),
+    ):
+        _Fake.voiceprint_reply, _Fake.match_reply = printed, matched
+        resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+        assert json.loads(resp.read())["gb_voice"] == "maybe a child's voice", printed
+    _Fake.tag_reply = (404, b"{}")
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert "gb_voice" not in json.loads(resp.read())
+    # A print that isn't 512 finite numbers is never sent on.
+    matched = len([s for s in _Fake.seen if s["path"] == "/internal/growbot/voices/match"])
+    _Fake.voiceprint_reply = (200, json.dumps({"voiceprint": [0.1] * 3}).encode())
+    run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype}).read()
+    assert len([s for s in _Fake.seen if s["path"] == "/internal/growbot/voices/match"]) == matched
+    # No words: no turn for a voice to ride, and the cough stamps no one heard.
+    _Fake.voiceprint_reply = _printed()
+    _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')
+    _Fake.stt_reply = json.dumps({"text": "  "}).encode()
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert "gb_voice" not in json.loads(resp.read())
+    time.sleep(0.2)
+    assert len(_heard_posts()) == 1
+
+
+def test_a_slow_match_never_holds_the_words_up(run: _Running) -> None:
+    """The voice gets half a second past Parakeet; a slower api leaves the turn the guess."""
+    body, ctype = _multipart({"model": "w"}, _wav(2.0))
+    _Fake.stt_reply = json.dumps({"text": "hello"}).encode()
+    _Fake.tag_reply = _tagged(("Speech", 0.9), ("Male speech", 0.2))
+    _Fake.voiceprint_reply = _printed()
+    _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')
+    _Fake.match_sleep = 2.0
+    started = time.monotonic()
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "maybe a man's voice"
+    assert time.monotonic() - started < 1.5
+
+
+def test_the_speaker_guess_is_the_likeliest_of_the_three_labels(gb: types.ModuleType) -> None:
+    guess = gb.speaker_guess
+    assert guess([("Speech", 0.9), ("Male speech", 0.12), ("Female speech", 0.08)]) == "a man"
+    assert guess([("Female speech", 0.06), ("Speech", 0.9)]) == "a woman"
+    assert guess([("Child speech", 0.2), ("Female speech", 0.19)]) == "a child"
+    assert guess([("Speech", 0.9), ("Dog", 0.3)]) == ""
+    assert guess([]) == ""
+    known = gb.Known
+    words = gb.voice_words
+    assert words(known(checked=True, name="Tamsin"), []) == "Tamsin's voice, one you know"
+    assert words(None, [("Male speech", 0.2)]) == "maybe a man's voice"
+    assert words(None, []) == ""
 
 
 def _wav(seconds: float, rate: int = 16000) -> bytes:

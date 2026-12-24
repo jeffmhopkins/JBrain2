@@ -1,0 +1,118 @@
+/* Mock chrome shared by the three Voices mocks. tokens.css and growbot.css are the app's own,
+   copied verbatim (frontend/src/styles/tokens.css, frontend/src/screens/growbot.css); the
+   app-shell pieces the GrowBot screen sits in (top bar, segment row, sheet) are copied from
+   frontend/src/styles.css below. The mocks read at Text size 100% (--font-scale 1). */
+:root { --font-scale: 1; }
+* { box-sizing: border-box; }
+body.page { margin: 0; background: #050506; color: #e6e7e9; padding: 24px 20px 40px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.dir { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+.dirsub { color: #9a9da3; font-size: 15px; line-height: 1.5; margin: 0 0 22px; max-width: 1340px; }
+.frames { display: flex; flex-wrap: wrap; gap: 28px 24px; align-items: flex-start; }
+.cap { font-size: 14px; color: #9a9da3; margin: 0 0 8px; width: min(412px, calc(100vw - 40px)); line-height: 1.4; min-height: 40px; }
+.cap b { color: #e6e7e9; font-weight: 600; }
+
+/* The phone: a Pixel 10 Pro viewport, 412 x 915 CSS px. */
+.phone { width: min(412px, calc(100vw - 40px)); height: 915px; background: var(--bg); color: var(--text); border: 1px solid #33363c; border-radius: 36px; overflow: hidden; position: relative; display: flex; flex-direction: column; font: 400 var(--fs-body) / 1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.phone button { font: inherit; color: inherit; cursor: pointer; }
+.phone input { font: inherit; color: var(--text); }
+.sbar { height: 34px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font-size: 14px; font-weight: 500; }
+.sbar .r { display: flex; gap: 6px; align-items: center; }
+.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.sbar .ic { width: 15px; height: 15px; }
+
+/* styles.css: .top-bar, .back-btn, .screen-title, .top-bar-right */
+.top-bar { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 16px; flex: none; }
+.back-btn { background: none; border: none; padding: 8px 8px 8px 0; margin-left: -4px; display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.screen-title { font-size: var(--fs-title); font-weight: 500; }
+.top-bar-right { margin-left: auto; display: flex; align-items: center; color: var(--text-2); }
+/* A still of the vitals strip chart, so the bar reads as the app's. */
+.vit { display: flex; align-items: flex-end; gap: 2px; height: 22px; width: 76px; border-bottom: 1px solid var(--border); }
+.vit i { flex: 1; background: var(--text-3); border-radius: 1px 1px 0 0; }
+.vit-n { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--steel-text); margin-left: 8px; }
+
+/* styles.css: .seg-row, .seg, .seg-on, .seg-n */
+.seg-row { display: flex; border: 1px solid var(--border); border-radius: var(--r-seg); overflow: hidden; flex: none; }
+.seg { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0.85em 0; font-size: var(--fs-note); font-weight: 500; color: var(--text-2); background: transparent; border: none; border-radius: 0; white-space: nowrap; }
+.seg + .seg { border-left: 1px solid var(--border); }
+.seg-on { color: var(--text); font-weight: 600; background: var(--mode-tint, var(--accent-tint)); }
+.seg-n { font-size: calc(11px * var(--font-scale)); color: var(--text-3); background: var(--surface-2); border-radius: 999px; padding: 1px 7px; min-width: 18px; text-align: center; }
+.seg-on .seg-n { background: color-mix(in srgb, var(--mode, var(--accent)) 20%, transparent); color: var(--mode, var(--accent)); }
+/* Four tabs outgrow the phone at 100% text: sized by their words, as the persona page's are. */
+.gb-tabs .seg { flex: 1 0 auto; padding-inline: 10px; }
+
+.screen-body { flex: 1; overflow-y: auto; padding: 8px 16px 24px; scrollbar-width: none; }
+.screen-body::-webkit-scrollbar { display: none; }
+
+/* styles.css: .sheet-scrim, .sheet, .sheet-grab, .sheet-handle, .sheet-title — placed inside
+   the phone instead of the viewport. */
+.sheet-scrim { position: absolute; inset: 0; z-index: 80; background: var(--scrim); display: flex; flex-direction: column; justify-content: flex-end; }
+.sheet { position: static; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-bottom: none; border-radius: var(--r-card) var(--r-card) 0 0; padding: 0 16px 20px; width: 100%; margin: 0; max-height: calc(100% - 24px); overflow-y: auto; animation: vm-up 170ms ease-out; scrollbar-width: none; }
+.sheet::-webkit-scrollbar { display: none; }
+.sheet-grab { width: 100%; display: flex; justify-content: center; padding: 12px 0; background: none; border: none; }
+.sheet-handle { width: 32px; height: 4px; border-radius: var(--r-pill); background: var(--border); }
+.sheet-title { font-size: var(--fs-title); font-weight: 500; margin: 0 0 12px; }
+@keyframes vm-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.phone .gb-toast { position: absolute; bottom: 92px; z-index: 95; }
+.phone .gb-toast.low { bottom: 24px; }
+.phone .gb-toast[hidden] { display: none; }
+.input { display: block; width: 100%; margin-top: 6px; min-height: 44px; padding: 8px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+.input:focus { outline: 2px solid var(--steel); outline-offset: -1px; }
+
+/* ---- Voices: pieces the three directions share ---- */
+.vm-sub { font-size: var(--fs-micro); color: var(--text-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* How well Dave knows a voice: five pips, filled by samples (1-2: 1, 3-4: 2, 5-7: 3, 8-11: 4, 12+: 5). */
+.vm-pips { display: inline-flex; gap: 3px; align-items: center; }
+.vm-pips i { width: 10px; height: 4px; border-radius: 2px; background: var(--surface-2); border: 1px solid var(--border); }
+.vm-pips i.on { background: var(--green); border-color: transparent; }
+.vm-pips.low i.on { background: var(--amber); }
+.vm-face { display: inline-flex; align-items: center; gap: 4px; }
+.vm-face .ic { width: 13px; height: 13px; }
+.vm-av-voice { position: relative; }
+.vm-av-voice::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--green); border: 2px solid var(--surface); }
+.vm-av-voice.low::after { background: var(--amber); }
+.vm-av-voice.none::after { display: none; }
+.vm-quote { font-size: var(--fs-body); line-height: 1.45; margin: 0; color: var(--text); }
+.vm-quote::before { content: "\201C"; color: var(--text-3); }
+.vm-quote::after { content: "\201D"; color: var(--text-3); }
+
+/* The live level meter: bars that follow the voice, steel while it hears speech. */
+.vm-meter { display: flex; align-items: center; gap: 3px; height: 36px; }
+.vm-meter i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); transition: height 70ms linear; }
+.vm-meter.live i { background: var(--steel); }
+.vm-meter.quiet i { background: var(--text-3); }
+
+.vm-sent { border: 1px solid var(--border); border-radius: var(--r-input); padding: 12px; display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; background: var(--bg); }
+.vm-sent.cur { border-color: var(--accent); background: var(--accent-tint); }
+.vm-sent.done { background: transparent; }
+.vm-sent .n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-micro); font-weight: 600; background: var(--surface-2); color: var(--text-2); }
+.vm-sent.cur .n { background: var(--steel); color: var(--bg); }
+.vm-sent.done .n { background: var(--green-tint); color: var(--ok-text); }
+.vm-sent.done .n .ic { width: 15px; height: 15px; stroke-width: 2.4; }
+.vm-sent .tx { flex: 1; min-width: 0; }
+.vm-sent .s, .vm-sent .m { display: block; }
+.vm-sent .s { font-size: var(--fs-body); line-height: 1.4; }
+.vm-sent.done .s { color: var(--text-2); }
+.vm-sent .m { font-size: var(--fs-micro); color: var(--text-3); margin-top: 4px; }
+.vm-sent .again { margin-left: auto; }
+
+.vm-rec { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; }
+.vm-rec-b { flex: none; width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent-tint); display: grid; place-items: center; color: var(--steel-text); }
+.vm-rec-b .ic { width: 26px; height: 26px; }
+.vm-rec-b.on { background: var(--rose); border-color: var(--rose); color: var(--bg); animation: vm-pulse 1.2s ease-in-out infinite; }
+.vm-rec-b:disabled { border-color: var(--border); background: var(--surface-2); color: var(--text-3); animation: none; }
+.vm-rec .gb-tx { gap: 4px; }
+@keyframes vm-pulse { 50% { box-shadow: 0 0 0 8px var(--rose-tint); } }
+
+.vm-pickrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.vm-pick { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border); background: none; font-size: var(--fs-secondary); color: var(--text-2); display: inline-flex; align-items: center; gap: 8px; }
+.vm-pick.on { border-color: var(--accent); background: var(--accent-tint); color: var(--text); font-weight: 500; }
+.vm-pick .gb-av { width: 26px; height: 26px; font-size: var(--fs-micro); }
+
+.vm-lab { font-size: var(--fs-secondary); color: var(--text-2); margin: 0 0 8px; }
+.vm-keep { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-micro); color: var(--text-3); line-height: 1.45; }
+.vm-keep .ic { width: 15px; height: 15px; margin-top: 1px; }
+.gb-li.static { cursor: default; }
+.gb-li .gb-tx { gap: 4px; }
+
+@media (prefers-reduced-motion: reduce) { .phone *, .phone { animation: none !important; transition: none !important; } }

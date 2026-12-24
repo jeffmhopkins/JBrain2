@@ -159,6 +159,7 @@ from jbrain.api import (
     growbot_personas,
     growbot_policies,
     growbot_upstream,
+    growbot_voices,
     health,
     home_network,
     image_assist,
@@ -266,6 +267,7 @@ from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.audio.tagger import SoundTagger
 from jbrain.audio.tts import speak_wav
+from jbrain.audio.voiceprint import VoiceprintClient
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
@@ -335,6 +337,7 @@ from jbrain.growbot.upstream_site import FILE_DEADLINE_S as GROWBOT_SITE_FILE_DE
 from jbrain.growbot.upstream_site import MAX_FILE_BYTES as GROWBOT_SITE_MAX_BYTES
 from jbrain.growbot.upstream_site import SITE_BASE as GROWBOT_SITE_BASE
 from jbrain.growbot.upstream_site import SiteUnreadable, read_site_pin
+from jbrain.growbot.voices import SqlVoices
 from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
@@ -809,6 +812,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.growbot_calls = SqlCallLog(maker)
         app.state.growbot_journal = SqlJournal(maker)
         app.state.growbot_bodytests = SqlBodyTests(maker)
+        app.state.growbot_voices = SqlVoices(maker)
         app.state.growbot_personas = SqlPersonaRepo(
             maker, FsBlobStore(settings.blob_dir).namespace("growbot-memories")
         )
@@ -937,6 +941,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.sound_tagger = (
             SoundTagger(settings.brain_tts_url) if settings.brain_tts_url else None
+        )
+        app.state.voiceprints = (
+            VoiceprintClient(settings.brain_tts_url) if settings.brain_tts_url else None
         )
         app.state.camera_stt = (
             SttClient(settings.stt_url, timeout=120.0) if settings.stt_url else None
@@ -3104,6 +3111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_calls.debug_router, prefix="/api")
         app.include_router(growbot_brainlog.debug_router, prefix="/api")
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
+        app.include_router(growbot_voices.debug_router, prefix="/api")
         app.include_router(growbot_dream_art.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
@@ -3160,6 +3168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_flash.router, prefix="/api")
     app.include_router(growbot_brainlog.router, prefix="/api")
     app.include_router(growbot_bodytests.router, prefix="/api")
+    app.include_router(growbot_voices.router, prefix="/api")
     app.include_router(drills_api.router, prefix="/api")
     app.include_router(rpg_games_api.router, prefix="/api")
     app.include_router(rpg_pictures_api.router, prefix="/api")
@@ -3247,6 +3256,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_calls.internal_router, prefix="/internal")
     app.include_router(growbot_brainlog.internal_router, prefix="/internal")
     app.include_router(growbot_bodytests.internal_router, prefix="/internal")
+    app.include_router(growbot_voices.internal_router, prefix="/internal")
     # The worker's pre-load gateway-config re-stamp (internal network only, bearer-gated;
     # jbrain.llm.gateway_regen says why the worker cannot write the config itself).
     app.include_router(llm_internal.router, prefix="/internal")
