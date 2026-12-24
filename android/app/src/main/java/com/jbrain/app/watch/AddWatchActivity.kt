@@ -342,6 +342,7 @@ class AddWatchActivity : Activity() {
             trail.failed("watch.code_failed", e)
             return settle(asOf) { it.failed(Fix.BOX_UNREACHABLE) }
         }
+        forget(asOf)
         try {
             Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
                 watch.shell(WatchLink.CLEAR)
@@ -368,6 +369,17 @@ class AddWatchActivity : Activity() {
             return settle(asOf) { it.joined(found.id) }
         }
         settle(asOf) { it.failed(Fix.NOT_JOINED) }
+    }
+
+    /** Saved before the wipe, not after: the app can be closed mid-join. Only once the box has handed
+     * out a code, so a join that fails before it leaves an enrolled watch known. */
+    private fun forget(asOf: Int) {
+        val saved = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            if (asOf == turn && !isDestroyed) set(walk.wiped())
+            saved.countDown()
+        }
+        saved.await()
     }
 
     private fun devices(): List<BoxAnswers.Device>? {

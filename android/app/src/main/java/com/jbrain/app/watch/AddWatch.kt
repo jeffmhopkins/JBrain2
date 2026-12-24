@@ -44,9 +44,12 @@ object AddWatch {
         val step: Step get() = mode.steps[at]
         val count: Int get() = mode.steps.size
 
-        /** The step's own work is starting. Joining wipes the watch app before it hands over the code,
-         * so from then the watch it last joined is gone until this join ends. */
-        fun working() = copy(busy = true, fix = null, watchId = if (step == Step.JOIN) null else watchId)
+        /** The step's own work is starting. */
+        fun working() = copy(busy = true, fix = null)
+
+        /** Joining is about to wipe the watch app for the new code: the watch it last joined is gone
+         * from then, whether or not this join ends well. */
+        fun wiped() = copy(watchId = null)
 
         /** The step passed: on to the next, or done after the last. */
         fun passed() = if (at + 1 >= count) copy(done = true, busy = false, fix = null, welcomeBack = false)

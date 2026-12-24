@@ -216,10 +216,12 @@ class AddWatchTest {
         val enrolled = Walk().through(4).joined("0f6e8a2c-1d2b").through(2)
         val again = AddWatch.opened(AddWatch.restore(AddWatch.save(enrolled)), update = false)
         assertEquals("0f6e8a2c-1d2b", again.watchId)
-        val failedJoin = again.through(4).working().failed(Fix.NOT_JOINED)
+        val failedJoin = again.through(4).working().wiped().failed(Fix.NOT_JOINED)
         assertNull(failedJoin.watchId)
         assertTrue(failedJoin.toUpdate().through(3).unpaired)
-        assertEquals("0f6e8a2c-1d2b", again.through(2).working().watchId)
+        val noCode = again.through(4).working().failed(Fix.NO_CODE)
+        assertEquals("0f6e8a2c-1d2b", noCode.watchId)
+        assertFalse(noCode.toUpdate().through(3).unpaired)
     }
 
     @Test
