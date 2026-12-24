@@ -143,6 +143,9 @@ class SessionOut(BaseModel):
     # on the Tasks page: the Settings tab's Future tasks section (FUTURE_TASKS_PLAN §6).
     future_tasks_policy: Literal["ask", "yes", "never"] = "yes"
     future_tasks_listed: bool = True
+    # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
+    # null for old rows): the Chats row marks the ones the box began, not the owner.
+    origin: str | None = None
 
 
 def retention_due_at(info: AgentSessionInfo) -> datetime | None:
@@ -184,6 +187,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         search_eligible=info.search_eligible,
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
+        origin=info.origin,
     )
 
 
