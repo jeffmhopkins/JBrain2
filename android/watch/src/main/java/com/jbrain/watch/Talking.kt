@@ -26,6 +26,22 @@ object Talking {
         "thanks thats all", "thank you thats all", "thats all thanks", "thats all thank you",
     )
 
+    /** Auto listen opens the mic again after a talk that ran out on quiet, while the screen is open,
+     * so the owner can just speak. A talk that heard nothing still counts against [RELISTENS_IDLE]:
+     * past that many in a row it rests, and the screen's own timeout can turn it off. */
+    const val RELISTENS_IDLE = 3
+
+    fun listenAgain(why: String, heardAny: Boolean, idleInARow: Int, onScreen: Boolean): Boolean =
+        onScreen && why == "quiet" && (heardAny || idleInARow < RELISTENS_IDLE)
+
+    /** Off the wrist ends a talk only once the watch was seen worn in it: the sensor's first word on
+     * a watch held in the hand is "off", and that stopped every talk 35 ms in. */
+    fun offWristEnds(seenWorn: Boolean) = seenWorn
+
+    /** The voice is played at media volume; at zero a reply plays to the end and is never heard. A
+     * talk with spoken replies on lifts zero to half way, and leaves any level the owner chose. */
+    fun audibleVolume(volume: Int, max: Int): Int? = if (volume == 0 && max > 0) (max + 1) / 2 else null
+
     /** Which road a turn took, as the screen names it. */
     enum class Road(val label: String) {
         HOME("Home Wi-Fi"),

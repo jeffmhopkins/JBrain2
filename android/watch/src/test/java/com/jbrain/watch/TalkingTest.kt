@@ -41,4 +41,27 @@ class TalkingTest {
         assertTrue(Talking.isHandOff("pass_to_jerv"))
         assertFalse(Talking.isHandOff("web_search · pass_to_jerv"))
     }
+
+    @Test
+    fun `auto listen goes again after quiet while the screen is open, and rests after idle talks`() {
+        assertTrue(Talking.listenAgain("quiet", heardAny = true, idleInARow = 9, onScreen = true))
+        assertTrue(Talking.listenAgain("quiet", heardAny = false, idleInARow = 2, onScreen = true))
+        assertFalse(Talking.listenAgain("quiet", heardAny = false, idleInARow = Talking.RELISTENS_IDLE, onScreen = true))
+        assertFalse(Talking.listenAgain("quiet", heardAny = true, idleInARow = 0, onScreen = false))
+        assertFalse(Talking.listenAgain("tap", heardAny = true, idleInARow = 0, onScreen = true))
+        assertFalse(Talking.listenAgain("off wrist", heardAny = true, idleInARow = 0, onScreen = true))
+    }
+
+    @Test
+    fun `a watch never seen worn in the talk is not taken off it`() {
+        assertFalse(Talking.offWristEnds(seenWorn = false))
+        assertTrue(Talking.offWristEnds(seenWorn = true))
+    }
+
+    @Test
+    fun `a muted voice is lifted half way and any chosen level kept`() {
+        assertEquals(8, Talking.audibleVolume(0, 15))
+        assertEquals(null, Talking.audibleVolume(3, 15))
+        assertEquals(null, Talking.audibleVolume(0, 0))
+    }
 }

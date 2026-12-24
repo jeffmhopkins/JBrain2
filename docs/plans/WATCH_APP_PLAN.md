@@ -76,7 +76,17 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   handed-over code, sends its key's six words, and the phone confirms the one new device only when
   the box's words for it match. No Join tap and no words to read. Add a watch removes the old
   `com.jbrain.watch` app and, updating, opens the new one, which then pairs by itself; the walk's
-  own Join still works as before.
+  own Join still works as before. It removes the old app *before* installing: both claim the
+  handover provider's authority, and the installer refused the new one while the old was there
+  (`INSTALL_FAILED_CONFLICTING_PROVIDER`, which now names the fix if it is ever seen again).
+  **First talks on the one app (owner, 2026-12-24).** Auto listen opens the mic whenever the talk
+  screen is open, and again after a talk that ran out on quiet, resting after three in a row that
+  heard nothing so the screen can sleep; the status line says **Tap to listen** when the mic rests in
+  auto listen, so it never contradicts the switch. Off the wrist ends a talk only once the watch was
+  seen worn in it: held in the hand, its first reading is "off", which stopped every talk 35 ms in.
+  With spoken replies on, a media volume of zero is lifted half way (the box's log showed every
+  reply played to the end at volume 0). The launcher icon is the phone's adaptive icon, which fills
+  the Wear launcher's circle; a plain drawable is shrunk inside a white ring.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's

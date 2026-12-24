@@ -61,6 +61,10 @@ class Voice(private val audio: AudioManager) {
         private set
 
     val volume: Int get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+
+    fun makeAudible() {
+        Talking.audibleVolume(volume, volumeMax)?.let { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+    }
     val volumeMax: Int get() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
 
     /** The speaker the voice went to, as an AudioDeviceInfo type; 0 when it was routed nowhere. */

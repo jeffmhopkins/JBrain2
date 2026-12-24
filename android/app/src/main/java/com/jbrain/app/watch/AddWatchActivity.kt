@@ -299,6 +299,9 @@ class AddWatchActivity : Activity() {
         show(asOf, R.string.watch_install_putting, 60)
         try {
             val granted = Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+                // The old two-app watch build claims the same handover authority, so the installer
+                // refuses this one (INSTALL_FAILED_CONFLICTING_PROVIDER) while it is still there.
+                runCatching { watch.shell(WatchLink.REMOVE_OLD) }
                 try {
                     watch.install(apk, "-r")
                 } catch (e: Exception) {
@@ -312,7 +315,6 @@ class AddWatchActivity : Activity() {
                 if (version != offered.version) throw AddWatch.WrongVersion("the watch has version $version, not ${offered.version}")
                 watch.shell(WatchLink.GRANT_INSTALL)
                 val granted = WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
-                runCatching { watch.shell(WatchLink.REMOVE_OLD) }
                 // Opened, it pairs itself with this phone (AutoPair) when it has no pairing yet.
                 if (walk.mode == AddWatch.Mode.UPDATE) runCatching { watch.shell(WatchLink.OPEN_WATCH_APP) }
                 granted
@@ -541,6 +543,7 @@ class AddWatchActivity : Activity() {
         Fix.BOX_UNREACHABLE -> getString(R.string.watch_fix_box_unreachable)
         Fix.INSTALL_FAILED -> getString(R.string.watch_fix_install_failed, failure)
         Fix.OTHER_SIGNER -> getString(R.string.watch_fix_other_signer)
+        Fix.OLD_APP -> getString(R.string.watch_fix_old_app)
         Fix.PHONE_WAITING -> getString(R.string.watch_fix_phone_waiting)
         Fix.NO_CODE -> getString(R.string.watch_fix_no_code)
         Fix.NOT_JOINED -> getString(R.string.watch_fix_not_joined)

@@ -19,7 +19,7 @@ object AddWatch {
     enum class Fix {
         NOT_ON_WIFI, NO_LOCAL_NETWORK, WATCH_NOT_FOUND,
         BAD_CODE, PAIRING_NOT_FOUND, PAIR_FAILED,
-        NOT_PAIRED, WATCH_UNREACHABLE, NO_BUILD, BOX_UNREACHABLE, INSTALL_FAILED, OTHER_SIGNER,
+        NOT_PAIRED, WATCH_UNREACHABLE, NO_BUILD, BOX_UNREACHABLE, INSTALL_FAILED, OTHER_SIGNER, OLD_APP,
         PHONE_WAITING, NO_CODE, NOT_JOINED, HANDOVER_REFUSED,
         NOT_WAITING, CONFIRM_FAILED,
         NOT_HEARD,
@@ -167,6 +167,8 @@ object AddWatch {
         val message = e.message.orEmpty()
         return when {
             WatchLink.otherSigner(message) -> Fix.OTHER_SIGNER
+            // Left only when removing the old two-app build first did not take.
+            "INSTALL_FAILED_CONFLICTING_PROVIDER" in message -> Fix.OLD_APP
             e is WrongVersion || "INSTALL_FAILED_" in message -> Fix.INSTALL_FAILED
             message.contains("auth", ignoreCase = true) -> Fix.NOT_PAIRED
             e is java.io.IOException -> Fix.WATCH_UNREACHABLE

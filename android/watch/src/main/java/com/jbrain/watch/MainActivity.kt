@@ -132,12 +132,22 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         WatchUpdater.onScreen = true
+        TalkService.onEnded = { end ->
+            runOnUiThread {
+                if (listenMode == WatchSettings.Mode.LISTEN && Talking.listenAgain(end.why, end.heardAny, end.idleInARow, onScreen = onScreenNow())) {
+                    listenNow()
+                }
+            }
+        }
+        // Auto listen means the mic is live while the screen is open, not only after a tap.
+        if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
         // Off the talk's way: its own request, on a screen being opened, at most daily.
         if (box.pairing.paired && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
         if (box.pairing.paired) UpdateJob.book(this)
     }
 
     override fun onPause() {
+        TalkService.onEnded = null
         WatchUpdater.onScreen = false
         super.onPause()
     }
@@ -181,9 +191,21 @@ class MainActivity : ComponentActivity() {
         listenMode = mode
         settings.mode = mode
         TalkService.switchTo(mode)
+        if (mode == WatchSettings.Mode.LISTEN) listenNow()
     }
 
     private fun startTalk() = startTalk(null)
+
+    /** Without asking: a screen opening must not put a permission prompt up by itself. */
+    private fun listenNow() {
+        if (shown == Shown.Talk && box.pairing.paired && !TalkService.talking && !keyguard.isDeviceLocked &&
+            has(Manifest.permission.RECORD_AUDIO)
+        ) {
+            TalkService.start(this)
+        }
+    }
+
+    private fun onScreenNow() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
 
     /** [mode] from a tile button for this talk alone; null follows the setting. */
     private fun startTalk(mode: WatchSettings.Mode?) {

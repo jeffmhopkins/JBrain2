@@ -71,6 +71,7 @@ class AddWatchTest {
     @Test
     fun `an install that failed says why in the words that fit`() {
         assertEquals(Fix.OTHER_SIGNER, AddWatch.installFix(java.io.IOException("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: x]")))
+        assertEquals(Fix.OLD_APP, AddWatch.installFix(Exception("Install failed: Failure [INSTALL_FAILED_CONFLICTING_PROVIDER: Scanning Failed.: ]")))
         assertEquals(Fix.INSTALL_FAILED, AddWatch.installFix(java.io.IOException("Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]")))
         // The link worked; the watch has another build. Not "the watch didn't answer".
         assertEquals(Fix.INSTALL_FAILED, AddWatch.installFix(AddWatch.WrongVersion("the watch has version 3, not 4")))
