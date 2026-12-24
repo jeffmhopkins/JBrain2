@@ -478,6 +478,28 @@ describe("the Android app", () => {
     }
   });
 
+  it("walks the watch on this page where the app's bridge can", async () => {
+    const native = vi.fn();
+    window.__jbrainAddWatch = native;
+    window.__jbrainNative = {
+      version: 1,
+      capabilities: () => ["watch.v1"],
+      call: async () => ({ ok: true }),
+    };
+    try {
+      fakeBox({ app: { version: 7, size: 1 } });
+      inApp(7);
+      render(<PhonesAndWatch />);
+      await openLine("Add a watch");
+      fireEvent.click(screen.getByRole("button", { name: "Add a watch" }));
+      expect(await screen.findByText("Turn on developer options")).toBeInTheDocument();
+      expect(native).not.toHaveBeenCalled();
+    } finally {
+      window.__jbrainAddWatch = undefined;
+      window.__jbrainNative = undefined;
+    }
+  });
+
   it("opens an older app's watch test under the new name", async () => {
     const open = vi.fn();
     window.__jbrainWatchTest = open;

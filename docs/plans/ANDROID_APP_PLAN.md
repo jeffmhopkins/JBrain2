@@ -171,8 +171,7 @@ any owner session can fetch it.
    be an approval on CI's publish job. Next, so that fewer builds are needed at
    all: the box sends the values that keep being tuned (location cadence, notification wording, the watch's
    timings), and the native app shrinks to a versioned bridge of phone abilities that the web app drives, with
-   Add a watch's screens moving to the web app (owner, same day: "Yeah that's fine"): the first is design change
-   10, the second is next.
+   Add a watch's screens moving to the web app (owner, same day: "Yeah that's fine"): design changes 10 and 11.
 9. **No lock on the key yet.** The tunnel plan wanted a fingerprint or screen lock before the key can be used. The app
    does not ask: whoever holds the unlocked phone has the box until it is removed in Settings. A key that needs the
    owner's finger can't keep wave N's background connection alive, so an app lock over the screen is the likelier
@@ -189,6 +188,20 @@ any owner session can fetch it.
    only tune an app within limits the app accepts, and an old box (or none) leaves it as built. A backend test keeps
    the names the box sends and the names the apps read the same. Not tuned: notification wording already comes from
    the box with each notification, and a channel's name and importance are fixed by Android once it exists.
+
+11. **The web app walks the watch; the app has a versioned bridge. Built.** The phone app offers
+   `window.__jbrainNative` (`NativeBridge.kt`) to the box's own origin and main frame only, never to a guest page or
+   the power button's sheet: a `version`, `capabilities()` naming what this build can do, each with its own version,
+   and `call(name, args, onProgress)`. Its first capability, `watch.v1` (`watch/WatchBridge.kt`), does only the raw
+   watch steps: find the watch on the Wi-Fi, check it can be reached, pair with the six digits, install the box's
+   watch build (fetched over the phone's own key, never a file the page names), and hand over a pairing code the
+   page got from the box. Add a watch (Device settings → Phones & watch) and Update the watch (Ops → Updates) walk
+   it on the page (`frontend/src/watchWalk.ts`, `components/AddWatchSheet.tsx`), which also asks the box for the
+   code, watches for the watch to join, shows the words, confirms it and waits for its hello. So the walkthrough's
+   words, order and fixes now change with an Ops → Update. An app without the bridge still opens its native
+   screen, which shares the same steps (`watch/WatchWork.kt`). Which device is the watch stays the phone's: the host
+   the pairing proved, kept in the app; a typed address only supplies its port, and a device must say it is a watch
+   before it is wiped or has an app removed. A new ability is a new capability, so an older page never misreads it.
 
 ## Android facts checked 2026-12-22 (developer.android.com)
 - targetSdk 37 needs the `ACCESS_LOCAL_NETWORK` runtime permission for any LAN connection, `.local` lookups included;

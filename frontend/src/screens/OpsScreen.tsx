@@ -16,6 +16,7 @@ import {
   type UpdateTarget,
   api,
 } from "../api/client";
+import { AddWatchSheet } from "../components/AddWatchSheet";
 import { Dialog } from "../components/Dialog";
 import { LocalEngineSection, engineGlance } from "../components/LocalEngineCard";
 import { OpsCard } from "../components/OpsCard";
@@ -49,6 +50,7 @@ import { usePacedText } from "../pacedText";
 import { agoLabel, panelConcerns, panelFacts, panelHealth } from "../panelStatus";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
 import { isForeground, onForegroundSignals, useForeground, useForegroundRef } from "../visibility";
+import { watchBridge } from "../watchWalk";
 import { APP_URL, GETTING_MS } from "./DevicesSettings";
 import { PanelLook } from "./PanelLook";
 import { RunsScreen } from "./RunsScreen";
@@ -502,6 +504,29 @@ function PhoneInstall() {
 
 /** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): each with its Auto
  *  switch, read from and saved to the box. A row whose save fails flips back. */
+/** The watch's own pointer for a build it may not install itself (moved here from the old
+ *  Settings → Devices, owner 2026-12-24): walked on this page where the app's bridge can, else on
+ *  the app's own screen. */
+function UpdateWatch() {
+  const [walking, setWalking] = useState(false);
+  const bridge = watchBridge();
+  if (!bridge && typeof window.__jbrainUpdateWatch !== "function") return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="ops-updates-fallback"
+        onClick={() => (bridge ? setWalking(true) : window.__jbrainUpdateWatch?.())}
+      >
+        Update the watch
+      </button>
+      {walking && bridge && (
+        <AddWatchSheet bridge={bridge} update={true} onClose={() => setWalking(false)} />
+      )}
+    </>
+  );
+}
+
 function UpdateTargets({
   u,
   setU,
@@ -540,17 +565,7 @@ function UpdateTargets({
               </span>
               <span className="ops-updates-versions">{line.versions}</span>
               {t.id === "phone" && line.tone === "new" && appVersion() !== null && <PhoneInstall />}
-              {t.id === "watch" && typeof window.__jbrainUpdateWatch === "function" && (
-                // The watch's own pointer for a build it may not install itself (moved here
-                // from the old Settings → Devices, owner 2026-12-24).
-                <button
-                  type="button"
-                  className="ops-updates-fallback"
-                  onClick={() => window.__jbrainUpdateWatch?.()}
-                >
-                  Update the watch
-                </button>
-              )}
+              {t.id === "watch" && <UpdateWatch />}
             </span>
             <span className="ops-updates-auto">
               <button
