@@ -14829,12 +14829,13 @@ button.small {
   display: flex;
   flex-direction: column;
 }
+/* No safe-area term here: the dock (.panel.dock) already pads the home-indicator inset. */
 .fb-shell .panel-foot {
   flex: none;
   display: flex;
   flex-direction: column;
   padding: calc(10px * var(--font-scale)) calc(16px * var(--font-scale))
-    calc(12px * var(--font-scale) + env(safe-area-inset-bottom, 0px));
+    calc(12px * var(--font-scale));
   border-top: 1px solid var(--border);
 }
 /* the segment's count pill (steel when its segment is active) */
