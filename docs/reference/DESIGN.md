@@ -5061,7 +5061,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   *4 samples · getting there*, and *Last heard 2 h ago* or *Not heard yet*. Under the list the
   lock footnote: *No recording is kept — only the voiceprint, a row of numbers made from it.
   Voiceprints name people, so they stay on the box and every persona shares them.* The foot is
-  *Add a person* (primary).
+  *Test recognition* (secondary) and *Add a person* (primary).
   - *A person's sheet* (tapping the row): the pips and count, *Known since*, *Last heard* and
     *Learned from N s of speech*, an amber note under 10 samples (*4 samples is a start, so
     Quorra may be mixed up with someone. Three more lines help.*), then *Record three more
@@ -5078,6 +5078,15 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     box refuses shows the box's words on that line, in rose, and is read again, while the lines
     it took read *Saved*. Closing the sheet turns the mic off. The mock's face link is not built
     (the box keeps none).
+  - *Test recognition* (owner, 2026-12-24: *"a button that says test recognition … it should
+    kind of live show who it is"*): *Talk, or take turns talking. Every second or so it says
+    whose voice it heard, as the creature would. Nothing is kept.* A card for whose voice it is
+    now: the initial and the name in large type with *a voice it knows* and a green border, or
+    *Someone it doesn't know* with *maybe a man* and an amber border (*No voices taught yet*
+    when none are). Under it a bar per voice, its score beside it and a tick at the 0.45 floor,
+    the named voice's bar green. Then the record sheet's mic and meter (*Listening — talk, or
+    take turns talking*, *Hearing someone…*) and *Just before*: the last five answers with how
+    long ago. It listens until *Stop*, closing, or five minutes.
 - **Violet is the body** everywhere (the ring, the wearing choice, the tag, the hand-over
   banner), so it never reads as the steel primary. Color is never the only signal.
 - **Every move says what happened.** A launch or rider change that moves anything shows a

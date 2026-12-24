@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { type GrowbotVoice, api } from "../api/client";
 import { ago, day } from "../growbot";
-import type { StartLine } from "../voiceLine";
+import type { StartLine, StartListen } from "../voiceLine";
 import type { Say } from "./GrowbotPersonaSheets";
 import {
   GrowbotVoiceRecord,
@@ -15,6 +15,7 @@ import {
   plural,
   straightQuotes,
 } from "./GrowbotVoiceRecord";
+import { GrowbotVoiceTest } from "./GrowbotVoiceTest";
 import { Sheet } from "./Sheet";
 import { useArm } from "./growbotArm";
 
@@ -26,6 +27,7 @@ export type VoiceSheet =
   | { kind: "person"; id: string }
   | { kind: "rename"; id: string }
   | { kind: "record"; mode: RecordMode; id?: string }
+  | { kind: "test" }
   | null;
 
 export function wellWord(n: number): string {
@@ -69,9 +71,19 @@ interface Props {
   say: Say;
   /** The mic, swapped in tests. */
   record?: StartLine | undefined;
+  listen?: StartListen | undefined;
 }
 
-export function GrowbotVoices({ voices, error, sheet, onSheet, reload, say, record }: Props) {
+export function GrowbotVoices({
+  voices,
+  error,
+  sheet,
+  onSheet,
+  reload,
+  say,
+  record,
+  listen,
+}: Props) {
   const list = voices ?? [];
   const find = (id: string | undefined) => list.find((v) => v.id === id);
   const shown = sheet && "id" in sheet ? find(sheet.id) : undefined;
@@ -131,6 +143,15 @@ export function GrowbotVoices({ voices, error, sheet, onSheet, reload, say, reco
       )}
       {sheet?.kind === "rename" && shown && (
         <RenameSheet v={shown} onSheet={onSheet} reload={reload} say={say} />
+      )}
+      {sheet?.kind === "test" && (
+        <GrowbotVoiceTest
+          listen={listen}
+          onClose={() => {
+            onSheet(null);
+            void reload();
+          }}
+        />
       )}
       {sheet?.kind === "record" && (sheet.mode === "add" || shown) && (
         <GrowbotVoiceRecord

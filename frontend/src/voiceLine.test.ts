@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RATE } from "./dictation";
-import { SpeechCount, takeToWav } from "./voiceLine";
+import { CLIP_EVERY_S, CLIP_S, ClipCutter, SpeechCount, takeToWav } from "./voiceLine";
 
 // A line read to teach a voice: what the box is sent (a 16 kHz mono 16-bit WAV, levelled) and
 // the sheet's count of seconds of speech, which only a voice moves.
@@ -51,5 +51,52 @@ describe("SpeechCount", () => {
     c.push(tone(1, 0.3));
     expect(c.speech).toBeGreaterThan(1.9);
     expect(c.speech).toBeLessThan(3);
+  });
+});
+
+describe("ClipCutter", () => {
+  // Pushed as the mic hands chunks up, about a quarter second at a time.
+  function feed(c: ClipCutter, a: Float32Array) {
+    const out = [];
+    for (let at = 0; at < a.length; at += 4096) out.push(...c.push(a.subarray(at, at + 4096)));
+    return out;
+  }
+
+  it("sends the last few seconds every second and a half of talk, and nothing for the room", () => {
+    const c = new ClipCutter();
+    expect(feed(c, tone(2, 0.0005))).toEqual([]);
+    const clips = feed(c, tone(6, 0.3));
+    expect(c.talking).toBe(true);
+    // One every CLIP_EVERY_S, give or take the chunk the gate opened in.
+    expect(clips.length).toBeGreaterThanOrEqual(Math.floor(6 / CLIP_EVERY_S) - 1);
+    expect(clips.length).toBeLessThanOrEqual(Math.floor(6 / CLIP_EVERY_S));
+    for (const k of clips) {
+      expect(k.wav.size).toBeLessThanOrEqual(44 + CLIP_S * RATE * 2);
+      expect(k.speech).toBeLessThanOrEqual(CLIP_S);
+    }
+    expect(clips.at(-1)?.wav.size).toBe(44 + CLIP_S * RATE * 2);
+    expect(feed(c, tone(1, 0.0005))).toEqual([]);
+    expect(c.talking).toBe(false);
+  });
+
+  it("sends a short phrase once it ends, and a cough not at all", async () => {
+    const c = new ClipCutter();
+    feed(c, tone(1, 0.0005));
+    expect(feed(c, tone(0.3, 0.3))).toEqual([]);
+    expect(feed(c, tone(1, 0.0005))).toEqual([]);
+    expect(feed(c, tone(1.4, 0.3))).toEqual([]);
+    const ended = feed(c, tone(1, 0.0005));
+    expect(ended.length).toBe(1);
+    expect(ended[0]?.speech).toBeGreaterThan(1.2);
+    // The phrase itself, not the pause that closed it: most of the clip is the tone.
+    const v = new DataView(await read(ended[0]?.wav as Blob));
+    let peak = 0;
+    for (let i = 44; i < v.byteLength; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
+    let loud = 0;
+    let n = 0;
+    for (let i = 44; i < v.byteLength; i += 2, n++) {
+      if (Math.abs(v.getInt16(i, true)) > peak * 0.3) loud++;
+    }
+    expect(loud / n).toBeGreaterThan(0.55);
   });
 });
