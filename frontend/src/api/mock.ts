@@ -613,6 +613,7 @@ const mockGbVoices: GrowbotVoice[] = [
   },
 ];
 let mockGbVoiceSeq = 0;
+let mockGbHeardSeq = 0;
 const MOCK_VOICE_NAME = /^[\p{L}\p{N} '.-]{1,40}$/u;
 
 function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Response | null {
@@ -643,6 +644,21 @@ function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Re
     };
     mockGbVoices.push(v);
     return json(v);
+  }
+  if (path === "/api/growbot/voices/identify" && method === "POST") {
+    // Turns about between the household's voices and a stranger, as people taking turns would.
+    const turn = mockGbHeardSeq++ % 3;
+    const who = turn < 2 ? mockGbVoices[turn] : undefined;
+    const scores = mockGbVoices
+      .map((v) => ({ name: v.name, score: v === who ? 0.71 : 0.18 + 0.05 * (turn % 2) }))
+      .sort((a, b) => b.score - a.score);
+    return json({
+      name: who?.name ?? null,
+      known: mockGbVoices.length > 0,
+      guess: turn === 1 ? "a child" : "a man",
+      seconds: 2.8,
+      scores,
+    });
   }
   const m = /^\/api\/growbot\/voices\/([^/?]+)(\/samples)?(?:\?keep_newest=(\d+))?$/.exec(path);
   const v = m && mockGbVoices.find((x) => x.id === decodeURIComponent(m[1] ?? ""));

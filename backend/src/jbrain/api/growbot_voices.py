@@ -9,12 +9,16 @@
   read aloud, made into a print by the speech service and kept as only that), and `DELETE
   /api/growbot/voices/{id}/samples?keep_newest=N` to start a voice over (keeping the N lines a
   re-record has just uploaded).
+  `POST /api/growbot/voices/identify` is the tab's *Test recognition*: a few seconds of whoever
+  is talking, answered with the voice it is (or none), every voice's score, and the man / woman
+  / child guess the creature would hear for a voice it doesn't know. Nothing is kept or stamped.
 - `debug_router` — a debug token: the list, and `POST /api/debug/growbot/voices/identify` (a WAV:
   every voice's score for it), so matching can be checked on the box without a terminal.
 """
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from typing import Annotated, cast
 
@@ -23,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.internal_auth import require_growbot
+from jbrain.audio.tagger import SoundTagger, Tag, TaggerUnavailable
 from jbrain.audio.voiceprint import Print, TooShort, VoiceprintClient, VoiceprintUnavailable
 from jbrain.db.session import SessionContext
 from jbrain.growbot.voices import (
@@ -34,6 +39,7 @@ from jbrain.growbot.voices import (
     VoiceRefused,
     Voices,
     best_match,
+    speaker_guess,
 )
 
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
@@ -84,6 +90,10 @@ class IdentifyOut(BaseModel):
     name: str | None
     seconds: float
     scores: list[ScoreOut]
+    # False when no voice has prints yet, so the clip was compared with nobody.
+    known: bool = False
+    # The tagger's "a man" / "a woman" / "a child", or "" when it can't say.
+    guess: str = ""
 
 
 def _store(request: Request) -> Voices:
@@ -220,6 +230,41 @@ async def clear_samples(
     return _out(voice)
 
 
+async def _guess(request: Request, wav: bytes) -> str:
+    tagger = getattr(request.app.state, "sound_tagger", None)
+    if tagger is None:
+        return ""
+    try:
+        tags: list[Tag] = await cast(SoundTagger, tagger).tag(wav)
+    except TaggerUnavailable:
+        return ""
+    return speaker_guess([(t.label, t.score) for t in tags])
+
+
+async def _identify(request: Request, ctx: SessionContext, wav: bytes) -> IdentifyOut:
+    # The guess runs beside the print, as the sidecar runs them beside Parakeet.
+    guessing = asyncio.ensure_future(_guess(request, wav))
+    try:
+        got = await _print(request, wav)
+        ranked: list[Match] = await _store(request).rank(ctx, got.vector)
+    except BaseException:
+        guessing.cancel()
+        raise
+    found = best_match(ranked)
+    return IdentifyOut(
+        name=found.name if found else None,
+        seconds=got.seconds,
+        scores=[ScoreOut(name=m.name, score=m.score) for m in ranked],
+        known=bool(ranked),
+        guess=await guessing,
+    )
+
+
+@router.post("/voices/identify")
+async def identify(request: Request, owner: OwnerDep) -> IdentifyOut:
+    return await _identify(request, _owner(owner), await _clip(request))
+
+
 @debug_router.get("/voices")
 async def debug_list_voices(request: Request, _p: DebugDep) -> list[VoiceOut]:
     return [_out(v) for v in await _store(request).list(_DEBUG_OWNER)]
@@ -227,12 +272,4 @@ async def debug_list_voices(request: Request, _p: DebugDep) -> list[VoiceOut]:
 
 @debug_router.post("/voices/identify")
 async def debug_identify(request: Request, _p: DebugDep) -> IdentifyOut:
-    wav = await _clip(request)
-    got = await _print(request, wav)
-    ranked: list[Match] = await _store(request).rank(_DEBUG_OWNER, got.vector)
-    found = best_match(ranked)
-    return IdentifyOut(
-        name=found.name if found else None,
-        seconds=got.seconds,
-        scores=[ScoreOut(name=m.name, score=m.score) for m in ranked],
-    )
+    return await _identify(request, _DEBUG_OWNER, await _clip(request))

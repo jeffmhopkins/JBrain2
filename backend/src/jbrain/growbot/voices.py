@@ -37,6 +37,18 @@ MATCH_FLOOR = 0.45
 MATCH_MARGIN = 0.05
 
 
+# The tagger's three speaker labels, as the sidecar reads them (growbot/server/serve.py).
+TAG_SPEAKERS = (("Male speech", "a man"), ("Female speech", "a woman"), ("Child speech", "a child"))
+
+
+def speaker_guess(tags: Sequence[tuple[str, float]]) -> str:
+    """Who the tagger says is talking: the likeliest of its three speaker labels, or "". Its
+    scores are low even when right, so only which is likeliest counts."""
+    scores = dict(tags)
+    best = max(TAG_SPEAKERS, key=lambda pair: scores.get(pair[0], 0.0))
+    return best[1] if scores.get(best[0], 0.0) > 0.0 else ""
+
+
 class VoiceRefused(ValueError):
     """A name or print the box will not keep, said in words the PWA shows."""
 

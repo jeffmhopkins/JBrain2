@@ -982,6 +982,13 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
             <div className="gb-foot">
               <button
                 type="button"
+                className="gb-btn"
+                onClick={() => setVoiceSheet({ kind: "test" })}
+              >
+                Test recognition
+              </button>
+              <button
+                type="button"
                 className="gb-btn primary"
                 onClick={() => setVoiceSheet({ kind: "record", mode: "add" })}
               >

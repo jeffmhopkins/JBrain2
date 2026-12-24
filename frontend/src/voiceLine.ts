@@ -30,7 +30,12 @@ export interface LineRecorder {
 /** Each audio chunk: the level now (0..1) and seconds of speech so far. */
 export type LineTick = (level: number, speech: number) => void;
 
-export type StartLine = (onTick: LineTick, onLost: () => void) => Promise<LineRecorder>;
+export type StartLine = (
+  onTick: LineTick,
+  onLost: () => void,
+  /** Each chunk at 16 kHz, for a caller that keeps its own; the take is then left empty. */
+  onSamples?: (samples: Float32Array) => void,
+) => Promise<LineRecorder>;
 
 type Ctor = typeof AudioContext;
 
@@ -85,7 +90,7 @@ export class SpeechCount {
 }
 
 /** Ask for the mic and start a take. Rejects when the mic is refused; the caller says so. */
-export const startLine: StartLine = async (onTick, onLost) => {
+export const startLine: StartLine = async (onTick, onLost, onSamples) => {
   const Ctx = audioCtor();
   if (!Ctx) throw new Error("This browser can't record");
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -113,6 +118,11 @@ export const startLine: StartLine = async (onTick, onLost) => {
   tap.onaudioprocess = (ev) => {
     if (!open) return;
     const s = down.push(ev.inputBuffer.getChannelData(0));
+    if (onSamples) {
+      // A listener runs for minutes; it keeps its own few seconds, not the whole take.
+      onSamples(s);
+      return;
+    }
     chunks.push(s);
     count.push(s);
     onTick(count.level, count.speech);
@@ -144,4 +154,103 @@ export const startLine: StartLine = async (onTick, onLost) => {
       return { wav: takeToWav(chunks), speech: count.speech };
     },
   };
+};
+
+/** A clip of whoever is talking now, for *Test recognition*. */
+export interface HeardClip {
+  wav: Blob;
+  /** Seconds of speech the gate heard in it. */
+  speech: number;
+}
+
+export interface Listener {
+  /** Release the mic. */
+  stop: () => void;
+}
+
+/** Each audio chunk: the level now (0..1) and whether someone is talking. */
+export type ListenTick = (level: number, talking: boolean) => void;
+
+export type StartListen = (
+  onTick: ListenTick,
+  onClip: (clip: HeardClip) => void,
+  onLost: () => void,
+) => Promise<Listener>;
+
+/** The newest stretch of talk a clip holds: long enough to know a voice, short enough that when
+ *  the next person starts, the clip is theirs a moment later. */
+export const CLIP_S = 3;
+/** Talk heard before the first clip of a stretch is sent, and between clips while it goes on. */
+export const CLIP_EVERY_S = 1.5;
+
+/** Cuts a stream of 16 kHz samples into the clips *Test recognition* sends: every CLIP_EVERY_S
+ *  of talk, the last CLIP_S of audio; and when a phrase ends before its first clip, the phrase. */
+export class ClipCutter {
+  private readonly cutter = new PhraseCutter(0);
+  private ring: Float32Array[] = [];
+  private ringN = 0;
+  /** Talk (ms) in the current phrase when its last clip went. */
+  private sentAt = 0;
+  private sentInPhrase = false;
+
+  get level(): number {
+    return this.cutter.level;
+  }
+
+  get talking(): boolean {
+    return this.cutter.speakingForMs > 0;
+  }
+
+  push(samples: Float32Array): HeardClip[] {
+    this.ring.push(samples);
+    this.ringN += samples.length;
+    const keep = (CLIP_S + 1) * RATE;
+    while (this.ring.length > 1 && this.ringN - (this.ring[0]?.length ?? 0) >= keep) {
+      this.ringN -= this.ring.shift()?.length ?? 0;
+    }
+    const out: HeardClip[] = [];
+    for (const p of this.cutter.push(samples)) {
+      const ms = p.endMs - p.startMs;
+      if (!this.sentInPhrase && ms >= CLIP_EVERY_S * 1000) {
+        out.push(this.clip(Math.min(CLIP_S, ms / 1000 + 0.2), ms / 1000));
+      }
+      this.sentAt = 0;
+      this.sentInPhrase = false;
+    }
+    const talk = this.cutter.speakingForMs;
+    if (talk - this.sentAt >= CLIP_EVERY_S * 1000) {
+      this.sentAt = talk;
+      this.sentInPhrase = true;
+      out.push(this.clip(CLIP_S, Math.min(CLIP_S, talk / 1000)));
+    }
+    return out;
+  }
+
+  private clip(seconds: number, speech: number): HeardClip {
+    const want = Math.round(seconds * RATE);
+    const tail: Float32Array[] = [];
+    let n = 0;
+    for (let i = this.ring.length - 1; i >= 0 && n < want; i--) {
+      const c = this.ring[i] as Float32Array;
+      const take = c.length <= want - n ? c : c.subarray(c.length - (want - n));
+      tail.unshift(take);
+      n += take.length;
+    }
+    return { wav: takeToWav(tail), speech };
+  }
+}
+
+/** Ask for the mic and listen until stopped, handing up a clip of whoever is talking. */
+export const startListen: StartListen = async (onTick, onClip, onLost) => {
+  let cutter: ClipCutter | null = null;
+  const rec = await startLine(
+    () => undefined,
+    onLost,
+    (s) => {
+      cutter ??= new ClipCutter();
+      for (const c of cutter.push(s)) onClip(c);
+      onTick(cutter.level, cutter.talking);
+    },
+  );
+  return { stop: rec.cancel };
 };
