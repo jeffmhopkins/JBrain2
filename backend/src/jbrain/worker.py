@@ -1188,6 +1188,9 @@ async def run() -> None:
             reconcile_task.cancel()
         if supervisor_client is not None:
             await supervisor_client.aclose()
+        # Jobs make most of the outside calls; land the buffered ones before the engine goes.
+        await external_calls.flush()
+        external_calls.reset()
         await engine.dispose()
 
 

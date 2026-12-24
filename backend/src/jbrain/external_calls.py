@@ -10,16 +10,19 @@ or its SQL, so a question about an outside service is answered from the box itse
 It hooks `httpx`, the one HTTP client the backend uses (`install` wraps `Client.send` and
 `AsyncClient.send`), so a new integration is recorded the day it lands with no call site to
 remember. What it keeps is deliberately thin: the service, host, method, the path's SHAPE
-(numbers and ids masked, the query string never kept), the status, how long it took, and an
-error's class name. Never a header, a body, a query string or an error message, which are
-where keys and the owner's own searches live.
+(only its leading lowercase words, as deep as that service's fixed routes go; never a name,
+id, place or number), the status, how long it took, and an error's class name. Never a
+header, a body, a query string or an error message, which are where keys and the owner's own
+searches live.
 
 What it skips:
 - Hosts inside the box or the home network (a service name with no dot, `*.internal`,
   `*.local`, private addresses): those are the box talking to itself, not an outside service.
-- A page fetched for the owner through the pinned direct-fetch transport (`web_fetch`,
-  favicons, captions): that is browsing, and listing every site read would be a browsing
-  history, not API telemetry. A KNOWN service reached that way is still recorded.
+- A page fetched for the owner: anything through the pinned direct-fetch transport
+  (`web_fetch`, favicons, captions) or a transport marked with `mark_browsing` (the Coder
+  fetcher's egress proxy). That is reading, and listing every site read would be a browsing
+  history, not API telemetry, even when the site is GitHub. Only the API clients that reuse
+  the pinned transport (`_API_ON_PINNED`) are still recorded through it.
 
 Narration, never part of the work: rows are buffered and written in batches on a background
 task the call never awaits, and every failure is swallowed. A database hiccup can cost a row,
@@ -36,7 +39,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 import structlog
@@ -49,6 +52,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 log = structlog.get_logger()
+
+_T = TypeVar("_T")
 
 # A metered plan bills by the month, so a whole billing month must fit with room for the one
 # before it to compare against.
@@ -92,10 +97,22 @@ _SUFFIX_SERVICES: tuple[tuple[str, str], ...] = (("basemaps.cartocdn.com", "map-
 
 _INTERNAL_SUFFIXES = (".internal", ".local", ".lan", ".home.arpa", ".localhost")
 
-# A path segment kept as written: a word, or an API version. Anything else (a number, an id,
-# a file name, a search term in the path) is masked, so the shape groups and leaks nothing.
-_PLAIN_SEGMENT = re.compile(r"^(?:[A-Za-z][A-Za-z_-]{0,31}|v\d{1,2})$")
-_MAX_SEGMENTS = 6
+# How deep each service's path is kept: its fixed routes only, never the part where a name, a
+# repo, a place or a slug sits (`/page/<who>`, `/repos/<owner>`, `/gridpoints/<office>`). A
+# service missing here keeps one segment.
+_PATH_DEPTH: dict[str, int] = {
+    "brave": 5,  # /res/v1/web/search
+    "gmail": 5,  # /gmail/v1/users/me/messages
+    "open-meteo": 2,  # /v1/forecast
+    "moltbook": 3,  # /api/v1/posts
+}
+# A segment kept as written: a lowercase word or an API version. Anything else (a number, an id,
+# a capitalized name, a file name) is masked even inside the kept depth.
+_PLAIN_SEGMENT = re.compile(r"^(?:[a-z][a-z_-]{0,31}|v\d{1,2})$")
+# API clients that share the pinned transport with the page fetcher (it is the safe way out),
+# whose calls are still API use rather than reading.
+_API_ON_PINNED = frozenset({"moltbook"})
+_BROWSING_MARK = "_jbrain_browsing"
 
 _CTX = SessionContext(principal_id="external-calls", principal_kind="owner")
 _FLUSH_AFTER_SECONDS = 2.0
@@ -112,6 +129,10 @@ _lock = threading.Lock()
 _flush_task: asyncio.Task[None] | None = None
 _dropped = 0
 _installed = False
+
+
+def _host(request: httpx.Request) -> str:
+    return request.url.host.lower().rstrip(".")
 
 
 def service_for(host: str) -> str | None:
@@ -133,14 +154,28 @@ def service_for(host: str) -> str | None:
     return host
 
 
-def path_shape(path: str) -> str:
-    """The path with every segment that is not a plain word masked: `/v1/forecast` stays,
-    `/dark_all/12/1130/1700.png` reads `/dark_all/*/*/*`. The query string is never part of
-    `httpx.URL.path`, so it never reaches here."""
-    segments = [s for s in path.split("/") if s][:_MAX_SEGMENTS]
+def path_shape(path: str, service: str = "") -> str:
+    """The path cut to the service's fixed routes, any segment that is not a plain lowercase
+    word masked, and `/…` where more was cut: `/v1/forecast` stays, `/page/Jeff_Hopkins` reads
+    `/page/…`, `/dark_all/12/1130/1700.png` reads `/dark_all/…`. The query string is never
+    part of `httpx.URL.path`, so it never reaches here."""
+    segments = [s for s in path.split("/") if s]
     if not segments:
         return "/"
-    return "/" + "/".join(s if _PLAIN_SEGMENT.match(s) else "*" for s in segments)
+    depth = _PATH_DEPTH.get(service, 1)
+    kept = "/" + "/".join(s if _PLAIN_SEGMENT.match(s) else "*" for s in segments[:depth])
+    return kept + ("/…" if len(segments) > depth else "")
+
+
+def mark_browsing(transport: _T) -> _T:
+    """Mark a transport as one that fetches pages for the owner, so its calls are never
+    recorded (the pinned transport is browsing already)."""
+    setattr(transport, _BROWSING_MARK, True)
+    return transport
+
+
+def _is_browsing(transport: object) -> bool:
+    return isinstance(transport, PinnedTransport) or bool(getattr(transport, _BROWSING_MARK, False))
 
 
 def configure(maker: async_sessionmaker[AsyncSession], *, source: str) -> None:
@@ -181,9 +216,9 @@ def _row(
         "id": uuid.uuid4(),
         "at": started,
         "service": service,
-        "host": request.url.host.lower(),
+        "host": _host(request),
         "method": request.method,
-        "path": path_shape(request.url.path),
+        "path": path_shape(request.url.path, service),
         "status": status,
         "ok": error == "" and status is not None and status < 400,
         "error": error,
@@ -198,10 +233,7 @@ def _service_of(client: httpx.AsyncClient | httpx.Client, request: httpx.Request
     service = service_for(request.url.host)
     if service is None:
         return None
-    # The pinned transport is how a page is fetched FOR the owner; only a known API through it
-    # is telemetry, an arbitrary site is their reading.
-    pinned = isinstance(getattr(client, "_transport", None), PinnedTransport)
-    if pinned and service == request.url.host.lower():
+    if _is_browsing(getattr(client, "_transport", None)) and service not in _API_ON_PINNED:
         return None
     return service
 
@@ -242,8 +274,14 @@ _INSERT = """
 
 
 async def _flush_later() -> None:
-    await asyncio.sleep(_FLUSH_AFTER_SECONDS)
-    await flush()
+    # Loops while rows keep arriving: a row added during a write would otherwise wait for
+    # the next outside call to start a timer, which after a burst may be never.
+    while True:
+        await asyncio.sleep(_FLUSH_AFTER_SECONDS)
+        await flush()
+        with _lock:
+            if not _pending:
+                return
 
 
 async def flush() -> None:

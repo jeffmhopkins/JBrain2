@@ -52,19 +52,25 @@ def test_which_hosts_are_outside_services(host: str, service: str | None) -> Non
 
 
 @pytest.mark.parametrize(
-    ("path", "shape"),
+    ("path", "service", "shape"),
     [
-        ("/search", "/search"),
-        ("/res/v1/web/search", "/res/v1/web/search"),
-        ("/dark_all/12/1130/1700.png", "/dark_all/*/*/*"),
-        ("/gmail/v1/users/me/messages/18c2f9a1b2", "/gmail/v1/users/me/messages/*"),
-        ("/v1/search/alice%20smith", "/v1/search/*"),
-        ("/", "/"),
-        ("/a/b/c/d/e/f/g/h", "/a/b/c/d/e/f"),
+        ("/search", "tavily", "/search"),
+        ("/res/v1/web/search", "brave", "/res/v1/web/search"),
+        ("/v1/forecast", "open-meteo", "/v1/forecast"),
+        ("/dark_all/12/1130/1700.png", "map-tiles", "/dark_all/…"),
+        ("/gmail/v1/users/me/messages/18c2f9a1b2", "gmail", "/gmail/v1/users/me/messages/…"),
+        # A name, a repo, a place or a slug never survives, lowercase or not.
+        ("/page/Jeff_Hopkins", "grokipedia", "/page/…"),
+        ("/page/john_smith", "grokipedia", "/page/…"),
+        ("/repos/torvalds/linux/issues/12", "github", "/repos/…"),
+        ("/gridpoints/TBW/56,98", "nws", "/gridpoints/…"),
+        ("/api/v1/agents/dave/follow", "moltbook", "/api/v1/agents/…"),
+        ("/Secret_Word", "feeds.npr.org", "/*"),
+        ("/", "tavily", "/"),
     ],
 )
-def test_a_path_keeps_only_its_shape(path: str, shape: str) -> None:
-    assert external_calls.path_shape(path) == shape
+def test_a_path_keeps_only_its_shape(path: str, service: str, shape: str) -> None:
+    assert external_calls.path_shape(path, service) == shape
 
 
 def test_every_configured_outside_api_has_a_name() -> None:
@@ -119,7 +125,7 @@ async def test_a_failure_keeps_the_error_class_not_its_message(
         False,
         "ConnectError",
     )
-    assert row["path"] == "/points/*"
+    assert row["path"] == "/points/…"
     assert "SECRET" not in repr(row)
 
 
@@ -140,8 +146,58 @@ async def test_a_page_read_for_the_owner_is_not_recorded_but_a_known_api_is(
 ) -> None:
     async with httpx.AsyncClient(transport=_FakePinned()) as client:
         await client.get("https://some-blog.example.org/a-post")
+        await client.get("https://some-blog.example.org./a-post")  # a trailing dot too
+        await client.get("https://github.com/someone/their-repo")  # a known site, still reading
         await client.get("https://www.moltbook.com/api/v1/posts")
     assert [r["service"] for r in wired] == ["moltbook"]
+
+
+async def test_a_transport_marked_browsing_is_not_recorded(
+    wired: list[dict[str, Any]],
+) -> None:
+    transport = external_calls.mark_browsing(httpx.MockTransport(_ok))
+    async with httpx.AsyncClient(transport=transport) as client:
+        await client.get("https://some-blog.example.org/a-post")
+        await client.get("https://api.github.com/repos/x/y")
+    assert wired == []
+
+
+def test_the_coder_fetcher_is_browsing() -> None:
+    from jbrain.coder.web_tools import egress_transport
+
+    assert external_calls._is_browsing(egress_transport())  # noqa: SLF001
+
+
+async def test_rows_that_arrive_during_a_write_are_written_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written: list[int] = []
+    gate = asyncio.Event()
+
+    async def slow_flush() -> None:
+        with external_calls._lock:  # noqa: SLF001
+            n = len(external_calls._pending)  # noqa: SLF001
+            external_calls._pending.clear()  # noqa: SLF001
+        written.append(n)
+        gate.set()
+        await asyncio.sleep(0.05)
+
+    external_calls.reset()
+    monkeypatch.setattr(external_calls, "_FLUSH_AFTER_SECONDS", 0.01)
+    monkeypatch.setattr(external_calls, "flush", slow_flush)
+    external_calls.configure(cast(Any, object()), source="api")
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_ok)) as client:
+            await client.get("https://api.tavily.com/search")
+            await gate.wait()  # the first write is under way
+            await client.get("https://api.tavily.com/search")
+        for _ in range(100):
+            if sum(written) == 2:
+                break
+            await asyncio.sleep(0.01)
+        assert sum(written) == 2
+    finally:
+        external_calls.reset()
 
 
 async def test_a_sync_call_from_a_thread_reaches_the_writer(
@@ -155,7 +211,7 @@ async def test_a_sync_call_from_a_thread_reaches_the_writer(
     thread.start()
     await asyncio.to_thread(thread.join)
     await asyncio.sleep(0)  # the row is handed to this loop with call_soon_threadsafe
-    assert [(r["service"], r["path"]) for r in wired] == [("github", "/repos/x/y")]
+    assert [(r["service"], r["path"]) for r in wired] == [("github", "/repos/…")]
 
 
 async def test_nothing_is_recorded_before_the_writer_is_wired() -> None:
