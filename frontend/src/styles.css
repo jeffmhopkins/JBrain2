@@ -2390,15 +2390,6 @@ fieldset.settings-field > legend {
   line-height: 1.45;
   color: var(--text-2);
 }
-.sl-warnbox {
-  margin: 0;
-  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
-  border-radius: var(--r-seg);
-  background: var(--amber-tint);
-  color: var(--warn-text);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
-}
 /* A form inside an opened setting keeps the body's rhythm. */
 .sl-body-fields {
   display: flex;
@@ -3110,13 +3101,14 @@ fieldset.settings-field > legend {
 .settings-error {
   color: var(--danger);
 }
-.debug-warn {
+/* A standing caution, so the hint colour: amber is for something wrong now. */
+.debug-caution {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--warn-text);
+  color: var(--text-2);
 }
-.debug-warn svg {
+.debug-caution svg {
   flex: none;
   margin-top: 2px;
 }

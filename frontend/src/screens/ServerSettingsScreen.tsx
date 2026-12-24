@@ -14,16 +14,10 @@ import type {
   ImageAnalysisMode,
 } from "../api/client";
 import { api } from "../api/client";
-import {
-  JCONTROL_WARNING,
-  JControlAccessLine,
-  jcontrolUnasked,
-  useJControlAccess,
-} from "../components/JControlSettings";
+import { JControlAccessLine, useJControlAccess } from "../components/JControlSettings";
 import { PickOne, type PickOption } from "../components/PickOne";
 import {
   SettingLine,
-  SettingWarn,
   SettingsCategory,
   SettingsSection,
   SettingsSub,
@@ -32,28 +26,34 @@ import {
 } from "../components/SettingsList";
 import { isLiveToken } from "../debugAccess";
 import { publicOrigin } from "../publicOrigin";
-import { DEBUG_WARNING, DebugAccessLine } from "./DebugAccessLine";
+import { DebugAccessLine } from "./DebugAccessLine";
 import { EngineLines, engineSummary, useEngineSettings, useEngineWord } from "./EngineSettings";
 import { ExternalLlmLine } from "./ExternalLlmLine";
 import { NetworkLines, networkSummary, useNetwork } from "./NetworkSettings";
 import { AutoUpdateLines, autoSummary, useAutoUpdates } from "./UpdateSettings";
-import { VoiceLines, WALL_WARNING, useVoiceSettings, voiceSummary } from "./VoiceSettings";
+import {
+  VoiceLines,
+  WallLines,
+  useVoiceSettings,
+  voiceSummary,
+  wallSummary,
+} from "./VoiceSettings";
 import { WebSearchLines, useWebSearch, webSummary } from "./WebSearchSettings";
 
 export type ServerCategory =
   | "updates"
   | "engine"
-  | "boxwork"
   | "voice"
+  | "wall"
   | "assistant"
   | "web"
   | "connections"
   | "network"
   | "access";
 
-export const PLANS_WARNING = "A web page could talk it into new work with no tap from you.";
-export const CALENDAR_WARNING =
-  "Carries appointment titles from every area, health and finance too.";
+export const PLANS_CAUTION = "On: a web page could talk it into new work with no tap from you.";
+export const CALENDAR_CAUTION =
+  "Anyone with the link sees appointment titles from every area, health and finance included. Keep it private; Off cuts it at once.";
 
 const SAVE_FAILED = "Couldn't save that — check the connection to the box, then try again.";
 
@@ -318,15 +318,7 @@ export function ServerSettingsScreen({
           onToggle={() => toggle("engine")}
         >
           <EngineLines e={engine} engineWord={engineWord} />
-        </SettingsCategory>
-        <SettingsCategory
-          title="Background work"
-          value={
-            growbotPriority === null ? "" : growbotPriority ? "GrowBot goes first" : "Always on"
-          }
-          open={open === "boxwork"}
-          onToggle={() => toggle("boxwork")}
-        >
+          {/* Who gets the model first is a call about the engine, so it sits with it. */}
           <SettingsSub title="While GrowBot talks" />
           <SettingLine
             id="growbot"
@@ -350,13 +342,20 @@ export function ServerSettingsScreen({
         sub="How jerv talks, searches and reaches your accounts. It all runs on the box."
       >
         <SettingsCategory
-          title="Voice & wall display"
+          title="Voice"
           value={voiceSummary(voice)}
-          warnings={[voice.stream === true && WALL_WARNING]}
           open={open === "voice"}
           onToggle={() => toggle("voice")}
         >
           <VoiceLines v={voice} />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Wall display"
+          value={wallSummary(voice)}
+          open={open === "wall"}
+          onToggle={() => toggle("wall")}
+        >
+          <WallLines v={voice} />
         </SettingsCategory>
         <SettingsCategory
           title="Assistant"
@@ -365,7 +364,6 @@ export function ServerSettingsScreen({
               ? ""
               : `${keepNew.days === null ? "Forever" : retentionLabel(keepNew.days)} · plans ${plansAutoApprove ? "auto" : "ask"}`
           }
-          warnings={[plansAutoApprove === true && PLANS_WARNING]}
           open={open === "assistant"}
           onToggle={() => toggle("assistant")}
         >
@@ -419,7 +417,6 @@ export function ServerSettingsScreen({
             title="Auto-approve plans"
             value={onOffText(plansAutoApprove)}
             changed={plansAutoApprove === true}
-            warn={plansAutoApprove === true && PLANS_WARNING}
             hint="Off: each plan waits for your Approve tap. That tap is what stops a web page from starting new work."
           >
             <PickOne
@@ -428,6 +425,7 @@ export function ServerSettingsScreen({
               onPick={(k) => pickPlansAutoApprove(k === "on")}
               options={onOffOptions(plansAutoApprove === null)}
             />
+            {plansAutoApprove === true && <p className="sl-hint">{PLANS_CAUTION}</p>}
           </SettingLine>
           <SettingLine
             id="image"
@@ -472,10 +470,6 @@ export function ServerSettingsScreen({
         <SettingsCategory
           title="Connections"
           value={connections.length ? connections.join(" · ") : "None on"}
-          warnings={[
-            jcontrolUnasked(jcontrol.access) && JCONTROL_WARNING,
-            feed?.enabled && CALENDAR_WARNING,
-          ]}
           open={open === "connections"}
           onToggle={() => toggle("connections")}
           initialLine={gmailNotice ? "gmail" : undefined}
@@ -506,7 +500,6 @@ export function ServerSettingsScreen({
                 ? "No live keys"
                 : `${liveKeys} debug ${liveKeys === 1 ? "key" : "keys"} live`
           }
-          warnings={[liveKeys !== null && liveKeys > 0 && DEBUG_WARNING]}
           open={open === "access"}
           onToggle={() => toggle("access")}
         >
@@ -670,7 +663,6 @@ function CalendarFeedLine({
       title="Calendar feed"
       value={feed === null ? "…" : feed.enabled ? "Link on" : "Off"}
       changed={feed?.enabled === true}
-      warn={feed?.enabled === true && CALENDAR_WARNING}
     >
       <PickOne
         label="Calendar feed"
@@ -678,10 +670,7 @@ function CalendarFeedLine({
         onPick={(k) => (k === "on" ? generate() : disable())}
         options={onOffOptions(feed === null)}
       />
-      <SettingWarn>
-        Anyone with the link sees appointment titles from every area, health and finance included.
-        Keep it private; Off cuts it at once.
-      </SettingWarn>
+      <p className="sl-hint">{CALENDAR_CAUTION}</p>
       {feed?.enabled && url && (
         <>
           <input

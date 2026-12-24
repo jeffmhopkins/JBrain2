@@ -4,15 +4,26 @@ import { onReadAloudSettings } from "../agent/readAloudBus";
 import type { EngineEffortInfo, HomeNetSummary, LlmSettings, ReasoningEffort } from "../api/client";
 import { closeTopModalLayer } from "../backLayers";
 import { setEngineNavigator } from "../engineState";
-import { DEBUG_WARNING } from "./DebugAccessLine";
+import { DEBUG_CAUTION } from "./DebugAccessLine";
 import { ServerSettingsScreen } from "./ServerSettingsScreen";
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The category or setting row titled exactly `title` (its value and warning follow it). */
+/** The category or setting row titled exactly `title` (its value and warning follow it). The
+ *  Voice category holds a Voice line: with both showing, the line is the one meant. */
 function row(title: string): HTMLElement {
-  const names = [...document.querySelectorAll(".sl-name")].filter((n) => n.textContent === title);
+  let names = [...document.querySelectorAll(".sl-name")].filter((n) => n.textContent === title);
+  if (names.length > 1) names = names.filter((n) => n.closest(".sl-line"));
   if (names.length !== 1) throw new Error(`${names.length} rows titled ${title}`);
+  return names[0]?.closest("button") as HTMLElement;
+}
+
+/** The category row titled exactly `title`. */
+function cat(title: string): HTMLElement {
+  const names = [...document.querySelectorAll(".sl-cat > .sl-row .sl-name")].filter(
+    (n) => n.textContent === title,
+  );
+  if (names.length !== 1) throw new Error(`${names.length} categories titled ${title}`);
   return names[0]?.closest("button") as HTMLElement;
 }
 
@@ -38,6 +49,7 @@ function stubSettingsFetch(
     voices?: string[];
     lexicon?: Record<string, string>;
     failPut?: boolean;
+    g2p?: "misaki" | "espeak";
   } = {},
 ) {
   const state = {
@@ -81,12 +93,12 @@ function stubSettingsFetch(
         headers: { "Content-Type": "application/json" },
       });
     }
-    // The Pronunciations panel reads the read-aloud engine's health for its voice-engine chip.
+    // How to say a word reads the box's pronunciation (g2p) engine from the TTS health.
     if (path === "/api/brain/tts/health") {
       return new Response(
         JSON.stringify({
           kokoro_available: true,
-          g2p: "misaki",
+          g2p: opts.g2p ?? "misaki",
           lexicon_entries: Object.keys(state.lexicon).length,
           voice_count: 3,
         }),
@@ -303,8 +315,8 @@ describe("ServerSettingsScreen categories", () => {
     for (const name of [
       "Updates",
       "Engine & models",
-      "Background work",
-      "Voice & wall display",
+      "Voice",
+      "Wall display",
       "Assistant",
       "Web search",
       "Connections",
@@ -321,9 +333,14 @@ describe("ServerSettingsScreen categories", () => {
     render(<ServerSettingsScreen />);
     tap("Updates");
     expect(screen.getByRole("button", { name: /^Weekly security refresh/ })).toBeInTheDocument();
-    tap("Background work");
+    tap("Engine & models");
     expect(screen.queryByRole("button", { name: /^Weekly security refresh/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^GrowBot goes first/ })).toBeInTheDocument();
+  });
+
+  it("has no Background work category: GrowBot's priority sits with the engine", () => {
+    render(<ServerSettingsScreen />);
+    expect(screen.queryByRole("button", { name: /^Background work/ })).toBeNull();
   });
 
   it("opens on the category a link asked for", () => {
@@ -362,7 +379,7 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
   // the other flag.
   it("defaults both to Off and shows the wall without turning read-aloud on", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Show chats on the wall");
+    setup("Wall display", "Show chats on the wall");
     const group = within(screen.getByLabelText("Wall display"));
     await waitFor(() =>
       expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
@@ -376,20 +393,20 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
   it("keeps chat read-aloud on while the wall stays off", async () => {
     const { state, puts } = stubSettingsFetch();
     state.brainReadAloud = true;
-    setup("Voice & wall display", "Read answers aloud");
+    setup("Voice", "Read answers aloud");
     const read = within(screen.getByLabelText("Read answers aloud"));
     await waitFor(() =>
       expect(read.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
     );
-    // Stream off with read-aloud on is the ordinary state: the wall line reads Off, no warning.
-    const wall = screen.getByRole("button", { name: /^Show chats on the wall/ });
-    expect(wall).toHaveTextContent("Off");
-    expect(wall).not.toHaveTextContent(/screen with no login/);
+    // Stream off with read-aloud on is the ordinary state: the wall reads Off.
+    expect(row("Wall display")).toHaveTextContent("Off");
+    tap("Wall display");
     tap("Show chats on the wall");
     fireEvent.click(
       within(screen.getByLabelText("Wall display")).getByRole("button", { name: "Show" }),
     );
     await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
+    tap("Voice");
     tap("Read answers aloud");
     fireEvent.click(
       within(screen.getByLabelText("Read answers aloud")).getByRole("button", { name: "Off" }),
@@ -402,7 +419,7 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     const { puts } = stubSettingsFetch();
     const heard: unknown[] = [];
     const off = onReadAloudSettings((p) => heard.push(p));
-    setup("Voice & wall display", "Read answers aloud");
+    setup("Voice", "Read answers aloud");
     const read = within(screen.getByLabelText("Read answers aloud"));
     await waitFor(() =>
       expect(read.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
@@ -413,24 +430,37 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     off();
   });
 
-  it("warns on the line, and on the closed category, while the wall shows chats", async () => {
+  // The no-login caution is about a choice, not something wrong: plain hint text inside the
+  // opened line, never amber and never on a closed row (owner, 2026-12-24).
+  it("keeps the no-login caution inside the opened line, off every closed row", async () => {
     const { state } = stubSettingsFetch();
     state.brainStream = true;
     render(<ServerSettingsScreen />);
-    const category = screen.getByRole("button", { name: /^Voice & wall display/ });
-    await waitFor(() => expect(category).toHaveTextContent(/screen with no login/));
-    tap("Voice & wall display");
-    expect(category).not.toHaveTextContent(/screen with no login/);
-    expect(screen.getByRole("button", { name: /^Show chats on the wall/ })).toHaveTextContent(
-      /screen with no login/,
-    );
+    const category = row("Wall display");
+    await waitFor(() => expect(category).toHaveTextContent("Showing chats"));
+    expect(category).not.toHaveTextContent(/no login/);
+    tap("Wall display");
+    const line = row("Show chats on the wall");
+    expect(line).not.toHaveTextContent(/no login/);
+    tap("Show chats on the wall");
+    const caution = screen.getByText(/That screen has no login/);
+    expect(caution).toHaveClass("sl-hint");
+    expect(document.querySelector(".sl-warn")).toBeNull();
+  });
+
+  it("keeps read-aloud under Voice, apart from the wall", () => {
+    setup("Voice");
+    expect(screen.getByRole("button", { name: /^Read answers aloud/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Show chats on the wall/ })).toBeNull();
+    tap("Wall display");
+    expect(screen.queryByRole("button", { name: /^Read answers aloud/ })).toBeNull();
   });
 });
 
 describe("ServerSettingsScreen speech-to-text", () => {
   it("offers no engine choice: Parakeet is the box's only one", async () => {
     stubSettingsFetch("full");
-    setup("Voice & wall display");
+    setup("Voice");
     await screen.findByRole("button", { name: /^Voice engine/ });
     expect(screen.queryByText("Speech-to-text")).toBeNull();
     expect(screen.queryByRole("button", { name: "Whisper" })).toBeNull();
@@ -440,7 +470,7 @@ describe("ServerSettingsScreen speech-to-text", () => {
 describe("ServerSettingsScreen GrowBot priority toggle", () => {
   it("defaults to On and turns off on tap (PUTs growbot_priority: false)", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Background work", "GrowBot goes first");
+    setup("Engine & models", "GrowBot goes first");
     const group = within(screen.getByLabelText("GrowBot priority"));
     // The stub server omits the field, as an older box would: the switch shows the default.
     await waitFor(() =>
@@ -468,10 +498,13 @@ describe("ServerSettingsScreen auto-approve plans toggle", () => {
     );
     fireEvent.click(group.getByRole("button", { name: "On" }));
     await waitFor(() => expect(puts).toContainEqual({ plans_auto_approve: true }));
-    // On, the line carries its warning.
-    expect(screen.getByRole("button", { name: /^Auto-approve plans/ })).toHaveTextContent(
+    // On, the caution is plain hint text beside the switch, not amber on the row.
+    expect(await screen.findByText(/talk it into new work/)).toHaveClass("sl-hint");
+    expect(screen.getByRole("button", { name: /^Auto-approve plans/ })).not.toHaveTextContent(
       /talk it into new work/,
     );
+    tap("Assistant");
+    expect(cat("Assistant")).not.toHaveTextContent(/talk it into new work/);
   });
 });
 
@@ -698,7 +731,7 @@ describe("ServerSettingsScreen Brave Search panel", () => {
 describe("ServerSettingsScreen read-aloud voice", () => {
   it("defaults to the Kokoro engine, listing the box's Kokoro voices (no Piper button)", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Voice engine");
+    setup("Voice", "Voice engine");
     const models = within(await screen.findByLabelText("Voice engine"));
     await waitFor(() =>
       expect(models.getByRole("button", { name: "Kokoro" })).toHaveAttribute(
@@ -719,10 +752,8 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     fireEvent.change(select, { target: { value: "kokoro-am_michael" } });
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_voice: "kokoro-am_michael" }));
     // The closed category names the engine and the voice.
-    tap("Voice & wall display");
-    expect(screen.getByRole("button", { name: /^Voice & wall display/ })).toHaveTextContent(
-      "Kokoro · Michael",
-    );
+    tap("Voice");
+    expect(cat("Voice")).toHaveTextContent("Kokoro · Michael");
   });
 
   it("keeps a saved Kokoro voice selected on a box that doesn't list it", async () => {
@@ -732,7 +763,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
       answerVoice: "kokoro-af_sky",
       voices: ["kokoro-af_heart", "kokoro-am_michael"],
     });
-    setup("Voice & wall display", "Voice");
+    setup("Voice", "Voice");
     const sub = (await screen.findByLabelText("Kokoro voice")) as HTMLSelectElement;
     expect(sub.value).toBe("kokoro-af_sky");
     expect(within(sub).getByRole("option", { name: "Sky · American F" })).toBeInTheDocument();
@@ -743,7 +774,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     const seen: Array<Record<string, unknown>> = [];
     const off = onReadAloudSettings((p) => seen.push(p as Record<string, unknown>));
     stubSettingsFetch();
-    setup("Voice & wall display", "Voice");
+    setup("Voice", "Voice");
     const select = await screen.findByLabelText("Kokoro voice");
     fireEvent.change(select, { target: { value: "kokoro-am_michael" } });
     await waitFor(() => expect(seen).toContainEqual({ brain_answer_voice: "kokoro-am_michael" }));
@@ -752,7 +783,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("switches to the Native engine and drops the on-box voice picker", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Voice engine");
+    setup("Voice", "Voice engine");
     const models = within(await screen.findByLabelText("Voice engine"));
     await waitFor(() =>
       expect(models.getByRole("button", { name: "Kokoro" })).toHaveAttribute(
@@ -771,7 +802,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     const seen: Array<Record<string, unknown>> = [];
     const off = onReadAloudSettings((p) => seen.push(p as Record<string, unknown>));
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Voice effects");
+    setup("Voice", "Voice effects");
     const fx = within(await screen.findByLabelText("Voice character effects"));
     fireEvent.click(fx.getByRole("button", { name: "Chorus" }));
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_chorus: true }));
@@ -787,7 +818,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("commits the reading-speed slider on release", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Speed and pitch");
+    setup("Voice", "Speed and pitch");
     const slider = await screen.findByLabelText("Reading speed");
     fireEvent.change(slider, { target: { value: "1.5" } });
     fireEvent.pointerUp(slider);
@@ -796,7 +827,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("steps the pitch slider in quarter semitones and saves the fractional value", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Voice & wall display", "Speed and pitch");
+    setup("Voice", "Speed and pitch");
     const slider = await screen.findByLabelText("Pitch");
     expect(slider).toHaveAttribute("step", "0.25");
     fireEvent.change(slider, { target: { value: "-1.75" } });
@@ -807,7 +838,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("offers no chorus/robot on the Native engine (on-box-only effects)", async () => {
     stubSettingsFetch();
-    setup("Voice & wall display", "Voice engine");
+    setup("Voice", "Voice engine");
     const models = within(await screen.findByLabelText("Voice engine"));
     await waitFor(() =>
       expect(models.getByRole("button", { name: "Kokoro" })).toHaveAttribute(
@@ -828,7 +859,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     // The reported "settings often don't take": a transient PUT failure used to be swallowed, so
     // the toggle looked set but reverted on the next load. Now it must show an error AND snap back.
     stubSettingsFetch("full", { failPut: true });
-    setup("Voice & wall display", "Voice effects");
+    setup("Voice", "Voice effects");
     const fx = within(await screen.findByLabelText("Voice character effects"));
     const chorus = fx.getByRole("button", { name: "Chorus" });
     await waitFor(() => expect(chorus).toBeEnabled());
@@ -843,7 +874,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("plays a voice sample through the owner's effects (speed/chorus/robot ride along)", async () => {
     const { ttsUrls } = stubSettingsFetch();
-    setup("Voice & wall display", "Voice effects");
+    setup("Voice", "Voice effects");
     const fx = within(await screen.findByLabelText("Voice character effects"));
     await waitFor(() => expect(fx.getByRole("button", { name: "Chorus" })).toBeEnabled());
     fireEvent.click(fx.getByRole("button", { name: "Chorus" }));
@@ -859,7 +890,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
 
   it("opens the read-custom-text surface from the voice line", async () => {
     stubSettingsFetch();
-    setup("Voice & wall display", "Voice");
+    setup("Voice", "Voice");
     const open = await screen.findByRole("button", { name: "Read custom text" });
     fireEvent.click(open);
     // The overlay is mostly a text area, with Play + Export controls.
@@ -889,7 +920,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     vi.stubGlobal("Audio", FakeAudio);
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:x" });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
-    setup("Voice & wall display", "Voice");
+    setup("Voice", "Voice");
     const sample = await screen.findByRole("button", { name: "Play sample" });
     fireEvent.click(sample);
     await waitFor(() => expect(played).toHaveLength(1));
@@ -908,7 +939,7 @@ describe("ServerSettingsScreen read-aloud voice", () => {
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: () => "blob:x" });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
     stubSettingsFetch();
-    setup("Voice & wall display", "Voice");
+    setup("Voice", "Voice");
     fireEvent.click(await screen.findByRole("button", { name: "Play sample" }));
     expect(await screen.findByText("Couldn't play a sample.")).toBeInTheDocument();
     tap("Speed and pitch");
@@ -926,7 +957,7 @@ describe("ServerSettingsScreen pronunciations", () => {
     stubSettingsFetch("full", {
       lexicon: { Titusville: "Tight us ville", GIF: "jiff" },
     });
-    setup("Voice & wall display");
+    setup("Voice");
     const line = screen.getByRole("button", { name: /^How to say a word/ });
     await waitFor(() => expect(line).toHaveTextContent("2 words"));
     tap("How to say a word");
@@ -939,7 +970,7 @@ describe("ServerSettingsScreen pronunciations", () => {
 
   it("adds a word, PUTting the full map including the new entry", async () => {
     const { puts } = stubSettingsFetch("full", { lexicon: { GIF: "jiff" } });
-    setup("Voice & wall display");
+    setup("Voice");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^How to say a word/ })).toHaveTextContent(
         "1 word",
@@ -961,15 +992,28 @@ describe("ServerSettingsScreen pronunciations", () => {
     const { puts } = stubSettingsFetch("full", {
       lexicon: { GIF: "jiff", Titusville: "Tight us ville" },
     });
-    setup("Voice & wall display", "How to say a word");
+    setup("Voice", "How to say a word");
     fireEvent.click(await screen.findByRole("button", { name: "Remove Titusville" }));
     await waitFor(() => expect(puts).toContainEqual({ pronunciation_lexicon: { GIF: "jiff" } }));
   });
 
   it("shows the misaki engine line inside the opened line", async () => {
     stubSettingsFetch("full");
-    setup("Voice & wall display", "How to say a word");
-    expect(await screen.findByText(/Voice engine: misaki/)).toBeInTheDocument();
+    setup("Voice", "How to say a word");
+    expect(await screen.findByText(/Pronunciation engine: misaki/)).toBeInTheDocument();
+  });
+
+  // The word-to-sound step is not the Voice engine above it: under a Kokoro pick, "Voice
+  // engine: espeak" read as the wrong voice (owner, 2026-12-24).
+  it("names espeak as the pronunciation engine, never the voice engine", async () => {
+    stubSettingsFetch("full", { g2p: "espeak" });
+    setup("Voice", "How to say a word");
+    expect(
+      await screen.findByText(
+        /Pronunciation engine: espeak \(basic\) — your spellings still apply/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Voice engine: espeak/)).toBeNull();
   });
 });
 
@@ -1053,15 +1097,16 @@ describe("ServerSettingsScreen calendar feed", () => {
     expect(url.value).toContain("/api/feed/appointments.ics?token=secret-tok");
   });
 
-  it("carries its warning on the closed Connections row while the link is on", async () => {
+  it("keeps its caution inside the opened line, off the closed Connections row", async () => {
     stubFeed();
     setup("Connections", "Calendar feed");
     fireEvent.click(await screen.findByRole("button", { name: "On" }));
     await screen.findByLabelText("Calendar feed URL");
+    expect(screen.getByText(/health and finance included/)).toHaveClass("sl-hint");
+    expect(row("Calendar feed")).not.toHaveTextContent(/health and finance/);
     tap("Connections");
-    expect(screen.getByRole("button", { name: /^Connections/ })).toHaveTextContent(
-      /health and finance too/,
-    );
+    expect(cat("Connections")).toHaveTextContent("Calendar");
+    expect(cat("Connections")).not.toHaveTextContent(/health and finance/);
   });
 });
 
@@ -1147,7 +1192,7 @@ describe("ServerSettingsScreen debug access", () => {
     expect(await screen.findByText(/Server settings → Network/)).toBeInTheDocument();
   });
 
-  it("counts live keys on the closed Access row, and warns on the line", async () => {
+  it("counts live keys on the closed Access row, with the caution as a hint inside", async () => {
     stubDebug({ tokens: [tokenRow()] });
     render(<ServerSettingsScreen />);
     const access = screen.getByRole("button", { name: /^Access/ });
@@ -1155,14 +1200,19 @@ describe("ServerSettingsScreen debug access", () => {
     tap("Access");
     const line = screen.getByRole("button", { name: /^Debug access for Claude/ });
     await waitFor(() => expect(line).toHaveTextContent("1 live"));
-    expect(line).toHaveTextContent(/run prompts, read-only SQL and read logs/);
+    expect(line).not.toHaveTextContent(DEBUG_CAUTION);
+    tap("Debug access for Claude");
+    expect(await screen.findByText(DEBUG_CAUTION)).toHaveClass("sl-hint");
   });
 
-  it("warns on the closed Access row while a key is live", async () => {
+  // A live key is a choice the owner made, not something wrong: no amber on the closed row.
+  it("puts no caution on the closed Access row while a key is live", async () => {
     stubDebug({ tokens: [tokenRow()] });
     render(<ServerSettingsScreen />);
     const access = screen.getByRole("button", { name: /^Access/ });
-    await waitFor(() => expect(access).toHaveTextContent(DEBUG_WARNING));
+    await waitFor(() => expect(access).toHaveTextContent("1 debug key live"));
+    expect(access).not.toHaveTextContent(DEBUG_CAUTION);
+    expect(document.querySelector(".sl-warn")).toBeNull();
   });
 
   it("reads the live-key count again when Access folds", async () => {

@@ -4,6 +4,8 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+# frontend/ alone has no .git, so the revision the PWA shows as its App build comes in here.
+ARG JBRAIN_GIT_SHA=unknown
 RUN npm run build
 
 # Pinned to the version the tests run the Caddyfile against (.github/actions/setup-caddy):

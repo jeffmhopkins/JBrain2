@@ -2102,7 +2102,7 @@ local append with an amber "pending sync" chip until the outbox clears.
   long-press again to disarm. Auto-play is a device-local, persisted preference, also set from
   Device settings → This phone → *Read answers out loud* (the same switch; each follows the
   other). The
-  **engine** is chosen in **Server settings → Voice & wall display** (`brain_read_aloud_engine`):
+  **engine** is chosen in **Server settings → Voice** (`brain_read_aloud_engine`):
   **Kokoro** renders each sentence on the box in the chosen voice (`brain_answer_voice`,
   streamed back over the api's `/api/brain/tts` proxy and played back-to-back) and
   falls back to the device's native voice when the box is unreachable, has no Kokoro weights,
@@ -2304,7 +2304,8 @@ watching a camera) stays on its own launcher screen; setting it up and pairing i
 There is no Service settings screen: a service's own settings stay on its launcher screen.
 
 - **Category row.** Grouped under small uppercase section headings (`.sl-sec`, with an optional
-  muted sub-line), a row is the title, its current value muted on the right, and a chevron that
+  muted sub-line; a section whose heading would only repeat its lone category's name has none),
+  a row is the title, its current value muted on the right, and a chevron that
   turns when open. It opens **in place** — never a new page — and only one category is open at
   a time; opening another closes it. A deep link opens the screen on its category (Cameras'
   *Add or change a camera* → Device settings → Cameras; Gmail's OAuth return → Server settings
@@ -2315,11 +2316,14 @@ There is no Service settings screen: a service's own settings stay on its launch
   the category forgets it. A closed row's count re-reads as its category folds, and a return
   from an outside flow (Gmail's Connect) opens the line that shows its outcome. Long card
   paragraphs became that one hint: what it does and what to watch for stay, how it works goes.
-- **Warnings** are one amber line (`--warn-text`) under the title. A risky choice warns on its
-  line while it is on, and on the closed category row (the first warning in force), so it can't
-  hide behind a collapsed row: the wall display showing chats, auto-approve plans on, the
-  calendar feed on, JControl *Always allow*, a live debug key, a phone waiting to be let in. An opened line may add the
-  longer warning box (`.sl-warnbox`).
+- **Warnings are for something wrong now** (owner, 2026-12-24: "remove the yellow text if not
+  a real issue"): one amber line (`--warn-text`) under the title, on its line and on the closed
+  category row (the first in force), so it can't hide behind a collapsed row — a phone waiting
+  to be let in, a desk panel not reporting, a GrowBot whose key is revoked, two radios claiming
+  one job. A **standing caution about a chosen setting** is never amber and never on a closed
+  row: it is plain hint text (`.sl-hint`) inside the opened line, beside its control — the
+  wall display's no login, auto-approve plans on, the calendar feed's titles, JControl *Always
+  allow*, a live debug key. There is no warning box.
 - **Server settings.** *Running the box*: Updates (*What Update now includes*: The box, Phone
   app and Watch app On / Off, `PUT /api/ops/updates/auto`, moved from Ops → Updates in W2; then
   the weekly security refresh), Engine & models (`screens/EngineSettings.tsx`: an *Engine* line
@@ -2328,26 +2332,33 @@ There is no Service settings screen: a service's own settings stay on its launch
   model's levels, with *Keep earlier thinking* Replay on / Replay off; *Free memory to keep* and
   *Bring a moved-aside model back*, shown while on-box models are on; *Compact long chats* —
   *Suggest compacting at* and *Compact by itself at*, Default or a level, for every chat; all
-  moved in W2 from the Models screen's Engine card and the chat's Context sheet), Background work
-  (GrowBot goes first). *The assistant*: Voice & wall display (the voice, speed and pitch,
-  effects, pronunciations; *Read answers aloud* On / Off is `brain_read_aloud`, which is both
-  the play button on chat answers and the wall's speaking, and *Show chats on the wall*
-  Off / Show is `brain_llm_stream` alone; neither pick moves the other flag), Assistant (keep new chats, shared pads, auto-approve
+  moved in W2 from the Models screen's Engine card and the chat's Context sheet; then *While
+  GrowBot talks* → *GrowBot goes first*, which pauses background work for the model, so it sits
+  with the engine rather than a category of its own). *The assistant*: Voice (*Read answers
+  aloud* On / Off is `brain_read_aloud`, which is both the play button on chat answers and the
+  wall's speaking; the voice, speed and pitch, effects, pronunciations, whose hint names the
+  box's *Pronunciation engine* — misaki, or espeak (basic) — apart from the Voice engine), Wall
+  display (*Show chats on the wall* Off / Show is `brain_llm_stream` alone, with its no-login
+  caution as a hint; neither it nor read-aloud moves the other flag; owner, 2026-12-24: "wall
+  display needs to be separate from voice"), Assistant (keep new chats, shared pads, auto-approve
   plans, reading pictures, browser agent), Web search (SearXNG, Brave, Tavily, in the order
   tried), Connections (JControl access, Gmail, calendar feed). *Who can reach it*: Network
   (links you share, home network, the box certificate; *Protection* → *Block ads and trackers*
   On / Pause 30 min / Off, moved in W2 from the Home network screen, disabled with the reason
   while the house's DNS isn't answering; the closed row reads *Ad blocking on*), Access (debug
   tokens, External LLM).
-- **Device settings.** *This phone*: theme and text size; *Launcher* (*Hidden tiles* lists each
+- **Device settings.** *This phone* (a category under no heading of its own): theme and text size; *Launcher* (*Hidden tiles* lists each
   hidden tile with **Show**, *Tile order* Your own / Default with a two-tap **Back to the default
   order**; hiding and dragging stay the launcher's long-press edit, which follows a change made
   here); *Map style* Dark / Light for the Location map (moved in W2 from the Location map's
   options); *Reading aloud* → *Read answers out loud* On / Off, the same switch on this phone as
   a chat's auto-play control, which stays; the location tag and time zone, storage,
-  notifications, signed in and the app build. *Your other devices*, all moved in W2 unless
+  notifications, signed in and the app build (the commit the bundle was built from; the box's
+  proxy image passes it in as `JBRAIN_GIT_SHA`, since that build has no git, and a build with no
+  revision reads its build date, never *unknown*). *Your other devices*, all moved in W2 unless
   noted:
-  - **Phones & watch** and **Cameras** (W1). Each camera's line also opens to **Alerts**:
+  - **Phones & watch** and **Cameras** (W1). A camera list the box didn't answer for reads
+    *Couldn't read* with **Try again**, never *None*. Each camera's line also opens to **Alerts**:
     Detection on / off, *How touchy* (sensitivity, saved once the slider settles) and Quiet
     hours with what they do, moved from its motion page; zones and the rest stay there, whose
     top row now reads *Detection on / off* and opens this line.
@@ -2418,8 +2429,8 @@ Claude* line (`screens/DebugAccessLine.tsx`, its value the live count); the part
 inside it.
 
 - **Mint.** One line on what the key does, then the
-  warning as one amber line with the lock icon (*Reads health, finance and location data.
-  Treat it like a password.*). Under a hairline: the name input, then the lifetime as a
+  caution in the hint colour with the lock icon (*Reads health, finance and location data.
+  Treat it like a password.*), and while a key is live, what it can do until it ends. Under a hairline: the name input, then the lifetime as a
   `PickOne` bar (1h · 24h · 7d · 30d) with a steel-tint **Mint** beside it. A blank name
   mints as *Claude · Dec 22, 9:31 PM*, so a list of tokens reads apart.
 - **Tokens.** Head *On · N  Off · M* with a two-tap *Revoke all* (*Tap to revoke all*).

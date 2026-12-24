@@ -44,30 +44,42 @@ function asInput(d: Draft): CameraInput {
   return input;
 }
 
-/** The box's cameras, read once: Device settings shows the count on the closed row. */
+/** The box's cameras. Device settings shows the count on the closed row and reads it again as
+ *  the category folds. A read that fails says so: it used to land as an empty list, so a box
+ *  with cameras read "None" whenever the one read at screen open missed (owner, 2026-12-24). */
 export function useCameras() {
   const [cameras, setCameras] = useState<CameraSetting[] | null>(null);
-  useEffect(() => {
-    let live = true;
+  const [failed, setFailed] = useState(false);
+  const live = useRef(true);
+  const seq = useRef(0);
+  const read = useCallback(() => {
+    const n = ++seq.current;
     void api
       .getCameras()
       .then((list) => {
-        if (live) setCameras(list);
+        if (!live.current || n !== seq.current) return;
+        setCameras(list);
+        setFailed(false);
       })
       .catch(() => {
-        if (live) setCameras([]);
+        if (live.current && n === seq.current) setFailed(true);
       });
-    return () => {
-      live = false;
-    };
   }, []);
-  return { cameras, setCameras };
+  useEffect(() => {
+    live.current = true;
+    read();
+    return () => {
+      live.current = false;
+    };
+  }, [read]);
+  return { cameras, setCameras, failed, read };
 }
 
 export type Cameras = ReturnType<typeof useCameras>;
 
-export function camerasSummary(cameras: CameraSetting[] | null): string {
-  if (cameras === null) return "…";
+export function camerasSummary(cameras: CameraSetting[] | null, failed = false): string {
+  // A list read before still stands; only with none is a failed read the whole story.
+  if (cameras === null) return failed ? "Couldn't read" : "…";
   return cameras.length ? `${cameras.length} set up` : "None";
 }
 
@@ -201,7 +213,7 @@ function CameraForm({
 
 /** The Cameras category's body. */
 export function CameraLines({ c }: { c: Cameras }): ReactNode {
-  const { cameras, setCameras } = c;
+  const { cameras, setCameras, failed, read } = c;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A saved new camera gets its own line, so the Add form starts over blank.
@@ -249,6 +261,16 @@ export function CameraLines({ c }: { c: Cameras }): ReactNode {
   return (
     <>
       <SettingsSub title="Cameras jerv can look through" />
+      {failed && cameras === null && (
+        <div className="sl-nest-block">
+          <p className="settings-meta settings-error" role="alert">
+            Couldn't read the cameras from the box.{" "}
+            <button type="button" className="seg" onClick={read}>
+              Try again
+            </button>
+          </p>
+        </div>
+      )}
       {cameras?.map((cam) => (
         <SettingLine
           key={cam.id}

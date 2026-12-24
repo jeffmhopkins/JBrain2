@@ -33,6 +33,10 @@ services:
     build:
       context: ./src
       dockerfile: deploy/Dockerfile.proxy
+      # The PWA's App build stamp (Device settings): the build stage copies frontend/ with no
+      # .git, so it can't ask git itself.
+      args:
+        JBRAIN_GIT_SHA: ${JBRAIN_GIT_SHA:-unknown}
     restart: unless-stopped
     ports:
       - "80:80"

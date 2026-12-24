@@ -1,6 +1,7 @@
 // The settings rows open in place: what has to hold is that only one category, and within
-// it only one setting, is open at a time; that a closed category still says when a risky
-// choice inside it is on; and that every row is a real button that says whether it is open.
+// it only one setting, is open at a time; that a closed category still says when something
+// inside it is wrong now (amber is for that alone, never a caution about a choice); and that
+// every row is a real button that says whether it is open.
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -12,14 +13,14 @@ import {
   useOpenOne,
 } from "./SettingsList";
 
-function Screen({ planWarn = null as string | null }) {
+function Screen({ problem = null as string | null }) {
   const [open, toggle] = useOpenOne();
   return (
     <SettingsSection title="The assistant" sub="It all runs on the box.">
       <SettingsCategory
         title="Assistant"
         value="90 days"
-        warnings={[null, planWarn]}
+        warnings={[null, problem]}
         open={open === "assistant"}
         onToggle={() => toggle("assistant")}
       >
@@ -27,7 +28,7 @@ function Screen({ planWarn = null as string | null }) {
         <SettingLine id="keep" title="Keep new chats" value="90 days" hint="Counted from the end.">
           <button type="button">90 days pick</button>
         </SettingLine>
-        <SettingLine id="plans" title="Auto-approve plans" value="On" warn={planWarn}>
+        <SettingLine id="plans" title="Auto-approve plans" value="On" warn={problem}>
           <button type="button">On pick</button>
         </SettingLine>
       </SettingsCategory>
@@ -68,17 +69,17 @@ describe("SettingsCategory", () => {
     expect(row(/^SearXNG/)).toBeInTheDocument();
   });
 
-  it("shows its value, and a warning in force only while it is closed", () => {
-    render(<Screen planWarn="A web page could start work." />);
+  it("shows its value, and a problem in force only while it is closed", () => {
+    render(<Screen problem="The box couldn't save it." />);
     expect(row(/^Assistant/)).toHaveTextContent("90 days");
-    expect(row(/^Assistant/)).toHaveTextContent("A web page could start work.");
+    expect(row(/^Assistant/)).toHaveTextContent("The box couldn't save it.");
     fireEvent.click(row(/^Assistant/));
-    expect(row(/^Assistant/)).not.toHaveTextContent("A web page could start work.");
-    // Open, the warning sits on the setting it is about.
-    expect(row(/^Auto-approve plans/)).toHaveTextContent("A web page could start work.");
+    expect(row(/^Assistant/)).not.toHaveTextContent("The box couldn't save it.");
+    // Open, the problem sits on the setting it is about.
+    expect(row(/^Auto-approve plans/)).toHaveTextContent("The box couldn't save it.");
   });
 
-  it("carries no warning line when nothing risky is on", () => {
+  it("carries no warning line when nothing is wrong", () => {
     const { container } = render(<Screen />);
     expect(container.querySelector(".sl-warn")).toBeNull();
   });
@@ -134,5 +135,18 @@ describe("SettingLine", () => {
     expect(document.getElementById(id ?? "")).toContainElement(
       screen.getByRole("button", { name: "90 days pick" }),
     );
+  });
+});
+
+describe("SettingsSection", () => {
+  // "This phone" over a lone "This phone" category read twice (owner, 2026-12-24).
+  it("leaves out the heading when it has no title", () => {
+    render(
+      <SettingsSection>
+        <SettingLine id="theme" title="Theme" value="Dark" />
+      </SettingsSection>,
+    );
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(row(/^Theme/)).toBeInTheDocument();
   });
 });

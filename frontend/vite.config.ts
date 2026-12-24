@@ -1,19 +1,24 @@
 /// <reference types="vitest/config" />
 import { execSync } from "node:child_process";
+import { env } from "node:process";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 // Stamp the build so a running install can be traced back to an exact commit — the only
-// reliable way to tell which bundle a cached PWA is actually serving (shown in Settings).
-// Best-effort: a build with no git still gets a timestamp.
+// reliable way to tell which bundle a cached PWA is actually serving (Device settings → App
+// build). The box builds the PWA inside the proxy image from frontend/ alone, with no .git and
+// no git, so there the revision comes in as JBRAIN_GIT_SHA (a build arg update-inner.sh
+// stamps); a checkout falls back to asking git. Neither: empty, and the build time stands in.
 function gitSha(): string {
+  const stamped = (env.JBRAIN_GIT_SHA ?? "").trim();
+  if (/^[0-9a-f]{7,40}$/i.test(stamped)) return stamped.slice(0, 9);
   try {
     return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
       .toString()
       .trim();
   } catch {
-    return "unknown";
+    return "";
   }
 }
 const BUILD_SHA = gitSha();

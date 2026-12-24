@@ -254,12 +254,14 @@ describe("text and Windows-key shortcuts", () => {
       expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("Ask me first"),
     );
     expect(screen.getByText(/5 or 30 minutes, or the rest of that chat/)).toBeInTheDocument();
-    expect(line("JControl")).not.toHaveTextContent(/run a command/);
+    expect(screen.queryByText(/run a command/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
     await waitFor(() => expect(set).toHaveBeenCalledWith({ text: "allow" }));
     expect(await screen.findByText(/without asking/)).toBeInTheDocument();
-    // Always allow is the one access that warns, on the line itself.
-    expect(line("JControl")).toHaveTextContent(/could get it to run a command/);
+    // Always allow is the one access with a caution: plain hint text beside the pick, never
+    // amber on the row (owner, 2026-12-24).
+    expect(screen.getByText(/could get it to run a command/)).toHaveClass("sl-hint");
+    expect(line("JControl")).not.toHaveTextContent(/run a command/);
   });
 
   it("is hidden while Jerv is read only", async () => {

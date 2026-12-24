@@ -6,7 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { readAutoPlay, writeAutoPlay } from "../agent/useReadAloud";
 import { ApiError, api } from "../api/client";
-import { BUILD_SHA, BUILD_TIME } from "../buildInfo";
+import { BUILD_SHA, BUILD_TIME, buildLabel } from "../buildInfo";
 import { JControlPairing } from "../components/JControlSettings";
 import {
   hasOwnOrder,
@@ -137,6 +137,7 @@ export function DeviceSettingsScreen({
     else if (id === "radio") readRadios();
     else if (id === "pcs") readPcs();
     else if (id === "growbots") growbots.read();
+    else if (id === "cameras") cameras.read();
   });
   const readPanels = panels.read;
   const readGrowbots = growbots.read;
@@ -180,7 +181,7 @@ export function DeviceSettingsScreen({
 
   return (
     <main className="screen-body settings sl-screen">
-      <SettingsSection title="This phone">
+      <SettingsSection>
         <SettingsCategory
           title="This phone"
           value={kept === null ? THEME_LABEL[theme] : `${THEME_LABEL[theme]} · ${bytesText(kept)}`}
@@ -278,7 +279,7 @@ export function DeviceSettingsScreen({
           <SettingLine
             id="build"
             title="App build"
-            value={BUILD_SHA}
+            value={buildLabel(BUILD_SHA, BUILD_TIME)}
             hint={
               BUILD_TIME
                 ? `Built ${new Date(BUILD_TIME).toLocaleString()}. Shows which version this phone is really running.`
@@ -303,7 +304,7 @@ export function DeviceSettingsScreen({
         </SettingsCategory>
         <SettingsCategory
           title="Cameras"
-          value={camerasSummary(cameras.cameras)}
+          value={camerasSummary(cameras.cameras, cameras.failed)}
           open={open === "cameras"}
           onToggle={() => toggle("cameras")}
         >
@@ -542,7 +543,7 @@ function ReadAloudLine(): ReactNode {
       title="Read answers out loud"
       value={on ? "On" : "Off"}
       changed={on}
-      hint="On this phone only. The voice itself is in Server settings → Voice & wall display."
+      hint="On this phone only. The voice itself is in Server settings → Voice."
     >
       <PickOne
         label="Read answers"
