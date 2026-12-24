@@ -1,6 +1,6 @@
 # Voice ID: the GrowBot knows who is talking
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** V1✅ V2◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** V1✅ V2✅ V3◻️
 
 Jeff (2026-12-24): *"When Dave is getting audio to listen to from a person talking, we go
 through parakeet for speech to text. Does parakeet have some kind of tagging system to identify
@@ -27,7 +27,7 @@ clips, CAM++ named the reader of 130 of 130 test clips, a reader's own clips sco
 average and 99% of scores against someone else stayed under 0.43. On 1.5 s clips it still named
 129 of 130, but 17% of a reader's clips fell under a 0.5 floor. CED-tiny's likelier of man and
 woman was right on 167 of the 177 4 s clips where either scored (94%). Its *Child speech* has
-not been tried on a real child: that and a room mic at robot distance are V2's field checks.
+not been tried on a real child: that and a room mic at robot distance are V3's field checks.
 
 ## 2. How a turn learns who spoke (V1)
 
@@ -71,11 +71,24 @@ the box with no terminal.
   match and owner routes, the sidecar's `gb_voice`, the page's sense line. With no voices taught
   yet, every turn carries the guess alone. Names are letters, digits, spaces and ' - . only,
   since they are read into the creature's prompt.
-- **V2 ◻️ — the Voices tab (mock A).** A fourth GrowBot tab beside Personas, Body and Phones:
-  each person a row (samples, how well known, last heard), *Add a person* opens a sheet where
-  they read three lines into the phone with a live meter, and a person's sheet records more,
-  starts over, renames or deletes. The PWA encodes each line as 16 kHz WAV before upload. Then
-  the field checks: a real child, and a person across the room from the robot.
+- **V2 ✅ — the Voices tab (mock A).** A fourth GrowBot tab beside Personas, Body and Phones
+  (`frontend/src/components/GrowbotVoices.tsx`, its count on the tab): each person a row (five
+  pips at two samples each, *knows well* from 10 samples, *getting there* below, and when last
+  heard). *Add a person* opens the record sheet (`GrowbotVoiceRecord.tsx`): a name, then three
+  lines read into the phone, each with a live meter, a tick once caught (3.2 s of speech, or
+  whatever was heard by 15 s if at least 1.5 s), and *Again*; *Save voice* once all three are
+  in. A person's sheet has *Record three more lines*, *Start over* (the old samples stay until
+  Save), *Rename* and *Delete* (two taps). `frontend/src/voiceLine.ts` takes the mic down to
+  16 kHz mono with dictation's `Downsampler`, counts speech with its `PhraseCutter`, and makes
+  the 16-bit WAV with `wavFromPcm16`. The lines go up on Save, one sample each: a line the box
+  refuses (422 too short, 503 no voiceprints) shows the box's words on that line to read it
+  again, and the lines it took stay. The first line drops the mock's "Dave": every persona
+  shares the voices, so the line names none. The mock's optional face link is left out; the
+  backend has none.
+- **V3 ◻️ — the field checks.** A real child's voice (does CED-tiny's *Child speech* win, and
+  does a child taught from three lines get named), and a person across the room from the
+  robot's mic, scored with the debug identify route; then tune the floor, the margin or the
+  lines if they need it.
 
 ## 4. Decisions
 

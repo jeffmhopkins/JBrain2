@@ -4993,8 +4993,9 @@ soul, and it can live on a phone alone or wear the body.
 Built in wave G4c: the three tabs, the launch sheet, *Who wears*, the hand-over banners, *On
 another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *Manage*.
 
-- **Three tabs, one per job** (a segmented control under the top bar): **Personas** (with its
-  count), **Body**, **Phones**. Each tab keeps its own scroll.
+- **A tab per job** (a segmented control under the top bar): **Personas** (with its
+  count), **Body**, **Phones** and **Voices** (with its count). Each tab keeps its own scroll;
+  four tabs are each sized by their words so a label and its count never wrap.
 - **Personas.** One row per persona: an initial in a disc (a violet ring while it wears the
   body, a steel ring while it is open on this phone), its name, and where it is in words beside
   its dot (*on this phone · wearing Fish*, *alone on Pixel 6a*, *not open · last on this phone 2
@@ -5050,6 +5051,33 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   the certificate note and *Download the box's certificate*), and *Sign out every phone*
   (danger, armed: *Tap again to sign every phone out*), after which each persona stays on the
   box.
+- **Voices** (owner, 2026-12-24 — binding mock `docs/mocks/voice-id/a-record-sheet.html`,
+  direction A "record in a sheet"; rivals B and C in that set's README; plan
+  `docs/plans/VOICE_ID_PLAN.md` V2). The household's voices, shared by every persona, so the
+  words say *every persona* and never one persona's name. *Who's talking: when a voice here
+  speaks, every persona knows who it is. A voice it doesn't know, it guesses — a man, a woman or
+  a child.* Then one row per person: the initial in a disc with a green dot (amber until known
+  well), the name, five pips (two samples each) with *14 samples · knows well* (10 or more) or
+  *4 samples · getting there*, and *Last heard 2 h ago* or *Not heard yet*. Under the list the
+  lock footnote: *No recording is kept — only the voiceprint, a row of numbers made from it.
+  Voiceprints name people, so they stay on the box and every persona shares them.* The foot is
+  *Add a person* (primary).
+  - *A person's sheet* (tapping the row): the pips and count, *Known since*, *Last heard* and
+    *Learned from N s of speech*, an amber note under 10 samples (*4 samples is a start, so
+    Quorra may be mixed up with someone. Three more lines help.*), then *Record three more
+    lines* (primary), *Start over* and *Rename* side by side, and *Delete Quorra's voice*
+    (danger, armed: *Tap again — forget Quorra's voice*; toast *Every persona forgot Quorra's
+    voice.*, no Undo, since the prints are gone).
+  - *The record sheet* (*Add a person*, *More of Quorra's voice*, *Re-record Quorra*): *Their
+    name* when adding, then *Hand them the phone. Read each line out loud, in an ordinary
+    voice.* and three line cards. The one to read is steel; a caught one turns to a green tick
+    with *Caught · 3.3 s of speech* and an *Again* link. Under them the round mic (rose and
+    pulsing while it listens, *Stop*), a live 28-bar level meter, steel while it hears a voice,
+    and *Listening — 1.4 of 3.2 s*. A line is caught on its own at 3.2 s of speech; a stop with
+    under 1.5 s keeps nothing and says so. *Save voice* comes once all three are in; a line the
+    box refuses shows the box's words on that line, in rose, and is read again, while the lines
+    it took read *Saved*. Closing the sheet turns the mic off. The mock's face link is not built
+    (the box keeps none).
 - **Violet is the body** everywhere (the ring, the wearing choice, the tag, the hand-over
   banner), so it never reads as the steel primary. Color is never the only signal.
 - **Every move says what happened.** A launch or rider change that moves anything shows a
