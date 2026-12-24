@@ -16,6 +16,10 @@ class Ear(private val utterance: () -> Utterance = ::Utterance) {
     val muted: Boolean
         @Synchronized get() = mutedBy != null
 
+    /** The utterance whose turn holds the mic now, if any: a tap on its reply cuts that turn alone. */
+    @Synchronized
+    fun muting(): Utterance? = mutedBy
+
     /** The owner is speaking now: an utterance begun and not yet ended. */
     val hearing: Boolean
         @Synchronized get() = heard != null

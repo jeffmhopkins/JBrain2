@@ -165,6 +165,9 @@ class TalkService : Service(), SensorEventListener {
             live?.switchTo(mode)
         }
 
+        /** A tap while JBrain thinks or speaks: that reply is cut and the mic is the owner's again. */
+        fun interrupt(): Boolean = live?.interrupt() ?: false
+
         fun start(context: Context, mode: WatchSettings.Mode? = null, again: Boolean = false) =
             context.startForegroundService(
                 Intent(context, TalkService::class.java).apply {

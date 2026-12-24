@@ -87,6 +87,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   With spoken replies on, a media volume of zero is lifted half way (the box's log showed every
   reply played to the end at volume 0). The launcher icon is the phone's adaptive icon, which fills
   the Wear launcher's circle; a plain drawable is shrunk inside a white ring.
+  For the redesigned screen, the talk now says how a thing said came to nothing (`TalkUi.miss`:
+  **not caught** when the box heard no words, **no answer** when it was not reached, refused, or the
+  line dropped), cleared when the owner speaks again; and a tap while JBrain thinks or speaks cuts
+  that reply and listens at once (in tap to talk too), the answer still whole in the Watch chat.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's

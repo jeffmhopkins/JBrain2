@@ -188,7 +188,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun tapped() = if (TalkService.talking) TalkService.stop(this) else ask(mic = true, then = ::startTalk)
+    private fun tapped() {
+        when {
+            TalkService.interrupt() -> Unit
+            TalkService.talking -> TalkService.stop(this)
+            else -> ask(mic = true, then = ::startTalk)
+        }
+    }
 
     private fun switchMode(mode: WatchSettings.Mode) {
         listenMode = mode
