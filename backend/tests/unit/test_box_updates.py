@@ -262,6 +262,46 @@ def test_update_now_starts_the_box_and_wants_the_apps(
     assert c.post("/api/ops/updates/now").status_code == 502
 
 
+def test_update_now_leaves_a_box_on_the_latest_main_alone(
+    client: tuple[TestClient, FakeSettingsStore, _Supervisor],
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, _, sup = client
+    settings = c.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    asked: list[bool] = []
+    count: list[int | None] = [0]
+
+    async def behind(_gh: Any, _sha: str, *, now: float, fresh: bool = False) -> int | None:
+        asked.append(fresh)
+        return count[0]
+
+    monkeypatch.setattr(box_updates, "behind", behind)
+    got = c.post("/api/ops/updates/now")
+    # Asked afresh at the tap, nothing started, and the apps still told to look.
+    assert (got.status_code, got.json()) == (202, {"server": "current"})
+    assert (asked, sup.calls) == ([True], [])
+    assert c.get("/api/ops/updates").json()["wanted"] is True
+    # Main has moved, or GitHub can't say: the box updates.
+    for n in (3, None):
+        count[0] = n
+        assert c.post("/api/ops/updates/now").json() == {"server": "started"}
+    assert sup.calls == ["POST /update"] * 2
+
+
+def test_a_fresh_ask_skips_the_cached_count() -> None:
+    async def run() -> tuple[int | None, int | None]:
+        async with _github(6) as gh:
+            await box_updates.behind(gh, "abc", now=1000.0)
+        async with _github(0) as gh:
+            cached = await box_updates.behind(gh, "abc", now=1001.0)
+            fresh = await box_updates.behind(gh, "abc", now=1002.0, fresh=True)
+        return cached, fresh
+
+    assert asyncio.run(run()) == (6, 0)
+
+
 def test_a_refused_update_now_says_why_and_wants_no_app(
     client: tuple[TestClient, FakeSettingsStore, _Supervisor], tmp_path: Any
 ) -> None:

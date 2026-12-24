@@ -1182,8 +1182,12 @@ worth of scrolling). The same pattern as the Settings grid:
   average worded as threads running or waiting, never a percentage, plus uptime and
   Refresh); a **problem banner** that
   exists only while a service is down or degraded, names the services, and opens Services;
-  the **one Update** (tap, *Tap again to update*, the log, *Reload app* — the only update
-  control on the screen; it asks the box on every open and return to the foreground, so a
+  the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
+  and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
+  open it"); open, a row each for the server, the phone app and the watch (versions, an Auto switch, and inside
+  the app *Install it now* and *Update the watch* for a build that didn't install itself) over the **one
+  Update now** (tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
+  server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old
   shows once with *Dismiss*; the log streams in like a reply (owner 2026-12-22): each three-second read's tail is joined onto the last, its new lines let out a word at a time over about the wait for the next read (`pacedText.ts`), each word fading in at a tool's pace and the box following its end by the pixel, unless scrolled up); the **History** graphs with their range picker.
 - **Then a 3-wide tile grid** in the launcher's own tile styles: Services, Memory, Engine,
@@ -2250,8 +2254,10 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   **Not mine** (`btn-destructive`, revokes it). It can't reach the box until confirmed.
   It never asks for the owner key, which is shown once and not kept; the box's refusal shows
   inline (owner, 2026-12-22, binding mock `docs/mocks/android-pairing/`).
-- **Add a phone** opens with the **Android app** row (its version and size, **Get**, or **Update** inside an
-  older app, which reads *Downloading…* from the tap until the installer takes over) and, inside the app, the **Pixel Watch** row (a steel **Add a watch** button, and under its meta line a quiet *Already added? Update the watch* text button, so the update never takes the tap meant for adding; owner, 2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+- **Add a phone** opens, in a browser, with the **Android app** row (its version and size, **Get**; inside the app the
+  row is gone, since its updates live in Ops → Updates; owner 2026-12-24: "remove it then from the other screen") and, inside
+  the app, the **Pixel Watch** row (a steel **Add a watch** button; updating an added watch is in Ops → Updates; owner,
+  2026-12-24: "There's no add watch" beside a button reading Open), ruled off from the rest because installing comes before scanning, then picks where the pairing code shows (*Show it on*: each TV, one in use disabled
   with what is on it, or **This screen**; the first TV that would take it starts picked), then
   **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
   on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the

@@ -131,13 +131,16 @@ def behind_from(answer: object) -> int | None:
     return count if isinstance(count, int) and count >= 0 else None
 
 
-async def behind(client: httpx.AsyncClient, sha: str, *, now: float) -> int | None:
+async def behind(
+    client: httpx.AsyncClient, sha: str, *, now: float, fresh: bool = False
+) -> int | None:
     """Commits on `main` the box does not run yet; None when it can't tell (an unknown sha, GitHub
-    out of reach or limiting). Cached for [BEHIND_TTL_S]."""
+    out of reach or limiting). Cached for [BEHIND_TTL_S]; `fresh` asks again, for a tap that
+    must not trust a count from minutes ago."""
     global _behind
     if not sha or sha == "unknown":
         return None
-    if _behind is not None and _behind.sha == sha and now - _behind.at < BEHIND_TTL_S:
+    if not fresh and _behind is not None and _behind.sha == sha and now - _behind.at < BEHIND_TTL_S:
         return _behind.count
     count: int | None = None
     try:

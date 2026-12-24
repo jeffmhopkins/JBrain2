@@ -77,7 +77,7 @@ object SelfUpdate {
     fun line(s: Shown): Pair<String, Boolean>? = when (s) {
         Shown.None -> null
         is Shown.Ready -> "Update ready · tap to install" to true
-        is Shown.FromPhone -> "New version on your box. Update it from the phone: Settings → Devices → Update the watch." to false
+        is Shown.FromPhone -> "New version on your box. Update it from the phone: Ops → Updates → Update the watch." to false
         Shown.Getting -> "Getting the update…" to false
         Shown.Failed -> "The update didn't install. Tap to try again." to true
     }
