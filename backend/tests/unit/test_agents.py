@@ -888,9 +888,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "de780178291750662bb4faa448db0f5ebdb814e6613fd2dfe53275faa3a465cf",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
+        # v2: image_search, as a helper has it.
         "reviewer": (
-            "agent-reviewer-v1",
-            "13ecfd6cdb78b9c44c2112d85c7cc846176109432364dde394ad44744b93992f",
+            "agent-reviewer-v2",
+            "a680de7241e0956332e19f66150e0cf198391d62a85603ed86ae297d875ae971",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the
