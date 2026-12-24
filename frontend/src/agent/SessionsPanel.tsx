@@ -234,10 +234,12 @@ interface Props {
 
 // Five actions (rename · share · scope · archive · delete) at 48px each, scaled with the
 // text-size setting like the buttons themselves, so the row opens exactly as far as the rail
-// is wide at every scale instead of leaving a gap beside it.
+// is wide at every scale instead of leaving a gap beside it. A Watch chat has two (share ·
+// clear): the box names it by its day and fixes its scope, and one a day needs no archive.
 const RAIL_BUTTONS = 5;
-function railWidth(): number {
-  return Math.round((RAIL_BUTTONS * 48 * getFontScale()) / 100);
+const WATCH_RAIL_BUTTONS = 2;
+function railWidth(buttons: number): number {
+  return Math.round((buttons * 48 * getFontScale()) / 100);
 }
 
 export function SessionsPanel({
@@ -566,7 +568,8 @@ function SessionRow({
   }, [renaming]);
 
   const dragging = drag !== null && drag.axis === "h";
-  const width = railWidth();
+  const watch = session.agent === "jerv_light";
+  const width = railWidth(watch ? WATCH_RAIL_BUTTONS : RAIL_BUTTONS);
   const offset = renaming ? 0 : dragging ? drag.offset : railOpen ? -width : 0;
 
   // stopPropagation so the row's swipe doesn't reach the shell's panel gestures.
@@ -622,7 +625,44 @@ function SessionRow({
 
   return (
     <div className="session-wrap">
-      {!renaming && offset < 0 && (
+      {!renaming && offset < 0 && watch && (
+        <div className="session-rail rail-2">
+          <button
+            type="button"
+            className="rail-btn rail-share"
+            onClick={() => {
+              onRailChange(false);
+              onShare(session);
+            }}
+          >
+            <LinkIcon size={18} />
+            share
+          </button>
+          {/* Clearing deletes the day's record; the next talk on the watch starts it afresh. */}
+          <button
+            type="button"
+            className={`rail-btn rail-delete${confirming ? " rail-armed" : ""}`}
+            onClick={() => {
+              if (!confirming) {
+                setConfirming(true);
+                return;
+              }
+              onRailChange(false);
+              onDelete(session.id);
+            }}
+          >
+            {confirming ? (
+              "tap again"
+            ) : (
+              <>
+                <TrashIcon size={18} />
+                clear
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      {!renaming && offset < 0 && !watch && (
         <div className="session-rail rail-5">
           <button
             type="button"

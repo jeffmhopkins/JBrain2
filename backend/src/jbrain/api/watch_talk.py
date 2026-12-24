@@ -278,6 +278,10 @@ async def watch_chat(request: Request, owner: SessionContext) -> str:
         ):
             # A key rotation since files it under the principal his logins use now.
             await panel_agent.rehome(_maker(request), owner, saved)
+            # Begun before chats were named by their day, it still has the bare name: give it the
+            # day's. A name the owner gave it is kept.
+            if found.title == WATCH_CHAT_TITLE:
+                await sessions.rename(owner, saved, watch_chat_title(today))
             return saved
     made = await sessions.create(
         owner,
