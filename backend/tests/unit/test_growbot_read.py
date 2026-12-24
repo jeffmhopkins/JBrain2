@@ -298,8 +298,11 @@ def test_no_prefetch_without_the_box_voice_or_while_muted() -> None:
     got = _page(
         "const pre=[];ctx.fishPrefetch=(t)=>pre.push(t);ctx.speakSafe=(s)=>s;ctx.speakable=(s)=>s;"
         "answers.push({see:'text',sentences:['One.','Two.']});"
+        "answers.push({see:'text',new_page:true,sentences:['Three.','Four.']});"
         "ctx.vtEngine='device';G.reply({read:true},'event',{humanReq:{id:1}});"
         "await run(8000);"
+        # Muted, his lines are captions only: nothing to render ahead.
+        "ctx.vtEngine='fish';ctx.MUTED=true;await run(8000);"
         "console.log(JSON.stringify({said,pre}));"
     )
     assert got["said"][:2] == ["One.", "Two."] and got["pre"] == []

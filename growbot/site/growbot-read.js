@@ -334,7 +334,8 @@
   /* The box renders a whole line before it plays, so a line asked for only when the last one
      ends is heard a render later: that wait was most of the beat between sentences (owner,
      2026-12-24: "after every sentence there was a longer pause than I was expecting"). The next
-     line renders while this one plays, keyed as speak() will ask for it. */
+     line renders while this one plays, keyed as speak() will ask for it. A prefetched clip opens
+     on the box's between-sentences beat (serve.py VOICE_PAUSE_MS), as a streamed reply's do. */
   function prefetch(line) {
     var f = g("fishPrefetch"), sa = g("speakable"), ss = g("speakSafe");
     if (!line || g("MUTED") || g("vtEngine") !== "fish" || typeof f !== "function" ||
