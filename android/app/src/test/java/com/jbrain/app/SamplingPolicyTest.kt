@@ -1,7 +1,6 @@
 package com.jbrain.app
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SamplingPolicyTest {
@@ -20,7 +19,8 @@ class SamplingPolicyTest {
         assertEquals(Motion.MOVING, p.motion)
         assertEquals(p.movingParams, params)
         assertEquals(5_000L, params.intervalMs)
-        assertEquals(8f, params.displacementM)
+        // No floor: a stopped phone keeps reporting, which is how it is seen to settle.
+        assertEquals(0f, params.displacementM)
     }
 
     @Test
@@ -114,14 +114,15 @@ class SamplingPolicyTest {
     }
 
     @Test
-    fun noFixesWhileMovingMeansStill() {
+    fun aFalseWakeSettlesAfterOneSettleTime() {
         val p = SamplingPolicy()
         p.onFix(base.first, base.second, atMs = 0)
-        p.onMotion()
-        // A false wake in the house: the 8 m floor sends nothing, and the service's quiet timer
-        // settles it rather than keeping the GPS on.
-        assertEquals(p.stationaryParams, p.onQuiet())
+        p.onFix(base.first, base.second, atMs = 300_000) // -> STATIONARY
+        p.onMotion() // walked across the room
+        // Fixes keep coming at the same spot; five minutes of them settle it again, for good.
+        for (t in 305_000L..605_000L step 5_000L) p.onFix(base.first, base.second, atMs = t)
         assertEquals(Motion.STATIONARY, p.motion)
-        assertTrue(p.quietAfterMs > 5 * 60_000L)
+        p.onFix(base.first, base.second, atMs = 1_505_000) // the next heartbeat
+        assertEquals(Motion.STATIONARY, p.motion)
     }
 }

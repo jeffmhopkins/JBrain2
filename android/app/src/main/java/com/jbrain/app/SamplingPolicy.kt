@@ -13,7 +13,7 @@ enum class Motion { MOVING, STATIONARY }
 
 /**
  * Decides the sampling cadence from the phone's recent movement so a moving device
- * gets a dense trail (5 s / 8 m) while a parked one relaxes to the heartbeat: a fix every
+ * gets a dense trail (a fix every 5 s) while a parked one relaxes to the heartbeat: a fix every
  * 15 minutes, with no distance floor, so the box keeps hearing where a still phone is. A
  * floor there meant a phone on a desk sent nothing for hours and the box drew "no signal"
  * (owner, 2026-12-23: a reminder's answer was an hour old). The
@@ -27,13 +27,16 @@ enum class Motion { MOVING, STATIONARY }
  * whole heartbeat (owner, 2026-12-24: three 7-minute straight lines on one trip, each
  * after a two-minute stop). The caller watches the motion sensor while still and calls
  * [onMotion]. [stillAfterMs] is longer than a red light, so a stop seldom settles at all.
+ * Moving has no distance floor: a floor holds back every fix from a phone that stopped, and
+ * a phone that sends nothing can never be seen to settle, so a false wake would keep the
+ * GPS on for good.
  *
  * Pure and framework-agnostic (no Android types), so it is JVM-unit-tested. Feed it
  * each ACCURACY-FILTERED fix; the returned params change only on a state transition,
  * which is the caller's cue to re-request location updates.
  */
 class SamplingPolicy(
-    val movingParams: RequestParams = RequestParams(5_000L, 8f),
+    val movingParams: RequestParams = RequestParams(5_000L, 0f),
     val stationaryParams: RequestParams = RequestParams(15 * 60 * 1000L, 0f),
     private val enterMovingM: Double = 30.0,
     private val stillRadiusM: Double = 20.0,
@@ -49,11 +52,10 @@ class SamplingPolicy(
     private var hasAnchor = false
 
     /** Feed a fix (epoch ms); returns the desired request params for the resulting
-     * motion state. The first fix assumes MOVING so the initial trail is dense. */
+     * motion state. It starts MOVING so the initial trail is dense. */
     fun onFix(lat: Double, lon: Double, atMs: Long): RequestParams {
         if (!hasAnchor) {
             resetAnchor(lat, lon, atMs)
-            motion = Motion.MOVING
             return params()
         }
         val dist = haversineM(anchorLat, anchorLon, lat, lon)
@@ -86,16 +88,6 @@ class SamplingPolicy(
         hasAnchor = false
         return params()
     }
-
-    /** No fix for longer than [stillAfterMs] while moving: the 8 m floor held every one back,
-     * so the phone has not gone anywhere. Without this a false wake, or the end of a drive,
-     * would keep the GPS on until something moved it. */
-    fun onQuiet(): RequestParams {
-        motion = Motion.STATIONARY
-        return params()
-    }
-
-    val quietAfterMs: Long get() = stillAfterMs + 60_000L
 
     fun params(): RequestParams = if (motion == Motion.MOVING) movingParams else stationaryParams
 

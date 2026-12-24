@@ -28,9 +28,9 @@ list) and the Keystore key (`DeviceKey`).
   tracker.
 - **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
-  (`SamplingPolicy` sets the cadence: dense while moving, and a fix every 15 minutes while still, with no distance
+  (`SamplingPolicy` sets the cadence: a fix every 5 s while moving, and a fix every 15 minutes while still, with no distance
   floor, so the box always knows where a parked phone is; a phone counts as still after five minutes in one spot, and
-  while still the significant-motion sensor wakes it the moment it sets off, and six minutes moving with no fix settles it again; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
+  while still the significant-motion sensor wakes it the moment it sets off; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
   `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
   the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
