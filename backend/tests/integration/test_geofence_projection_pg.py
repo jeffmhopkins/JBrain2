@@ -98,7 +98,9 @@ async def test_projects_a_geofence_fact_then_supersession_removes_the_row(
         assert (await session.execute(count, {"e": eid})).scalar() == 0
 
 
-async def _place_from_a_saved_place_note(maker: async_sessionmaker, body: str) -> str:
+async def _place_from_a_saved_place_note(
+    maker: async_sessionmaker, body: str, provenance: str = "human"
+) -> str:
     """A Place the extractor made from a saved-place note with loose facts only (no
     `geofence`), the shape found on the owner's box. Returns the entity id."""
     note, _ = await SqlNotesRepo(maker).create_note(
@@ -107,6 +109,7 @@ async def _place_from_a_saved_place_note(maker: async_sessionmaker, body: str) -
         domain="location",
         destination=None,
         body=body,
+        provenance=provenance,
     )
     async with scoped_session(maker, OWNER) as session:
         eid = (
@@ -185,6 +188,26 @@ async def test_a_retracted_geofence_fact_is_not_brought_back_by_its_place_note(
         )
         await project_place_geofences(session, {uuid.UUID(eid)})
     async with scoped_session(maker, OWNER) as session:
+        n = (
+            await session.execute(
+                text("SELECT count(*) FROM app.place_geofence WHERE place_entity_id = :e"),
+                {"e": eid},
+            )
+        ).scalar()
+    assert n == 0
+
+
+async def test_a_strangers_note_cannot_set_a_fence(maker: async_sessionmaker) -> None:
+    # An approved intake submission is the stranger's words; its sentence must not fence
+    # the owner's place (a fence drives arrival reminders).
+    eid = await _place_from_a_saved_place_note(
+        maker,
+        "Gym is a saved place, a circular geofence centered at latitude 40.000000,"
+        " longitude -74.000000, with a radius of 100000 meters.",
+        provenance="untrusted_origin",
+    )
+    async with scoped_session(maker, OWNER) as session:
+        await project_place_geofences(session, {uuid.UUID(eid)})
         n = (
             await session.execute(
                 text("SELECT count(*) FROM app.place_geofence WHERE place_entity_id = :e"),

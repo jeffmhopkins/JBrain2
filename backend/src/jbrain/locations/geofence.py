@@ -234,6 +234,8 @@ _MIRROR_DRIFT_IDS_SQL = text(
     "    JOIN app.notes n ON n.id = f.note_id"
     "  WHERE lower(e.kind) = 'place' AND f.status = 'active' AND f.valid_to IS NULL"
     "    AND n.deleted_at IS NULL AND n.body LIKE :place_note_like"
+    "    AND n.provenance IN ('human', 'agent', 'owner_correction')"
+    "    AND n.domain_code = e.domain_code"
     "    AND NOT EXISTS (SELECT 1 FROM app.facts g"
     "                    WHERE g.entity_id = e.id AND g.predicate = 'geofence')"
     "), mirrored AS (SELECT place_entity_id AS id FROM app.place_geofence)"

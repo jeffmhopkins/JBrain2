@@ -217,9 +217,16 @@ async def test_only_the_owner_deletes_sessions_and_only_device_key_ones(
 
     as_key = SessionContext(principal_id=str(key_pid), principal_kind="device_key", subject_id=sid)
     delete_all = text("DELETE FROM app.device_sessions WHERE principal_id IN (:a, :b) RETURNING id")
-    async with scoped_session(maker, as_key) as session:
-        gone = (await session.execute(delete_all, {"a": key_pid, "b": owner_pid})).all()
-        assert len(gone) == 0
+    narrowed = SessionContext(
+        principal_id=OWNER.principal_id,
+        principal_kind="owner",
+        domain_scopes=("general",),
+        owner_scoped=True,
+    )
+    for ctx in (as_key, SessionContext(auth_context="login"), narrowed):
+        async with scoped_session(maker, ctx) as session:
+            gone = (await session.execute(delete_all, {"a": key_pid, "b": owner_pid})).all()
+            assert len(gone) == 0
     async with scoped_session(maker, OWNER) as session:
         gone = (await session.execute(delete_all, {"a": key_pid, "b": owner_pid})).all()
         assert len(gone) == 1

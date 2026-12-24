@@ -96,12 +96,16 @@ def _names_match(note_name: str, canonical: str) -> bool:
 
 # Only for a place that has never had a `geofence` fact: once one exists, in any status,
 # the graph has spoken (a correction that retracts it must not see the note bring the fence
-# back), and re-analysis keeps the fact path in charge.
+# back), and re-analysis keeps the fact path in charge. Only the owner's own words count
+# (`thirdparty.is_third_party`'s list): an intake stranger's note could otherwise plant or
+# move a fence that drives arrival reminders. And only a note in the place's own domain.
 _PLACE_NOTES_SQL = text(
     "SELECT DISTINCT n.id, n.body, n.created_at FROM app.facts f"
     " JOIN app.notes n ON n.id = f.note_id"
     " WHERE f.entity_id = :eid AND f.status = 'active' AND f.valid_to IS NULL"
     "   AND n.deleted_at IS NULL AND n.body LIKE :like"
+    "   AND n.provenance IN ('human', 'agent', 'owner_correction')"
+    "   AND n.domain_code = :dom"
     "   AND NOT EXISTS (SELECT 1 FROM app.facts g"
     "                   WHERE g.entity_id = :eid AND g.predicate = 'geofence')"
     " ORDER BY n.created_at DESC"
@@ -112,7 +116,9 @@ async def _fence_from_place_note(
     session: AsyncSession, ent: Entity
 ) -> tuple[float, float, float] | None:
     """The fence in the newest saved-place note behind a Place with no `geofence` fact."""
-    rows = await session.execute(_PLACE_NOTES_SQL, {"eid": ent.id, "like": PLACE_NOTE_LIKE})
+    rows = await session.execute(
+        _PLACE_NOTES_SQL, {"eid": ent.id, "like": PLACE_NOTE_LIKE, "dom": ent.domain_code}
+    )
     for row in rows:
         fence = place_note_fence(row.body)
         if fence is not None and _names_match(fence[0], ent.canonical_name):
