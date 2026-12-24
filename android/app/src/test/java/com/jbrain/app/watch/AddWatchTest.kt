@@ -210,4 +210,24 @@ class AddWatchTest {
         assertFalse(paired.unpaired)
         assertFalse(Walk(Mode.UPDATE).through(2).unpaired)
     }
+
+    @Test
+    fun `a join that wipes the watch and fails leaves it unpaired`() {
+        val enrolled = Walk().through(4).joined("0f6e8a2c-1d2b").through(2)
+        val again = AddWatch.opened(AddWatch.restore(AddWatch.save(enrolled)), update = false)
+        assertEquals("0f6e8a2c-1d2b", again.watchId)
+        val failedJoin = again.through(4).working().failed(Fix.NOT_JOINED)
+        assertNull(failedJoin.watchId)
+        assertTrue(failedJoin.toUpdate().through(3).unpaired)
+        assertEquals("0f6e8a2c-1d2b", again.through(2).working().watchId)
+    }
+
+    @Test
+    fun `a refused hand-over says why in one line`() {
+        val said = "Error while accessing provider:com.jbrain.watch.handover\njava.lang.SecurityException: only from the phone's debugging link\n\tat x"
+        assertEquals("java.lang.SecurityException: only from the phone's debugging link", WatchHandOver.why(said, 0))
+        assertEquals("exit 1", WatchHandOver.why("  ", 1))
+        assertEquals(4096L, WatchLink.size("4096\n"))
+        assertNull(WatchLink.size("stat: No such file"))
+    }
 }

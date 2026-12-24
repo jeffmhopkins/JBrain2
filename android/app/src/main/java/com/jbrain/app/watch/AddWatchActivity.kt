@@ -259,6 +259,7 @@ class AddWatchActivity : Activity() {
         val already = runCatching {
             Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
                 if (WatchLink.version(watch.shell(WatchLink.ASK_VERSION).output) != offered.version) return@use null
+                if (WatchLink.size(watch.shell(WatchLink.ASK_SIZE).output) != offered.size) return@use null
                 watch.shell(WatchLink.GRANT_INSTALL)
                 WatchLink.granted(watch.shell(WatchLink.ASK_INSTALL).output)
             }

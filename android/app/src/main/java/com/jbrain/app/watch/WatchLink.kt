@@ -52,6 +52,12 @@ object WatchLink {
 
     const val ASK_VERSION = "dumpsys package $PACKAGE"
 
+    /** The installed app's file size: with the version, how the install step tells the box's own build
+     * (same version, same size) from one signed elsewhere, which is never skipped. */
+    const val ASK_SIZE = "stat -c %s \"$(pm path $PACKAGE | head -n 1 | cut -d: -f2)\""
+
+    fun size(answer: String): Long? = answer.trim().toLongOrNull()
+
     /** The installed version, from `dumpsys package`; null when it is not installed. */
     fun version(answer: String): Int? =
         Regex("versionCode=(\\d+)").find(answer)?.groupValues?.get(1)?.toIntOrNull()

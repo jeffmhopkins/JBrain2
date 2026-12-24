@@ -18,9 +18,16 @@ object WatchHandOver {
             line.readAll()
         }
         if (answer.exitCode != 0 || answer.errorOutput.isNotBlank()) {
-            throw Refused(answer.errorOutput.ifBlank { answer.output }.trim().take(200).ifEmpty { "exit ${answer.exitCode}" })
+            throw Refused(why(answer.errorOutput.ifBlank { answer.output }, answer.exitCode))
         }
         watch.shell(WatchLink.OPEN_WATCH_APP)
+    }
+
+    /** `content` prints "Error while accessing provider" and then the exception; the exception's line
+     * says why, and fits on the screen. */
+    fun why(said: String, exit: Int): String {
+        val lines = said.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return (lines.firstOrNull { "Exception" in it } ?: lines.firstOrNull() ?: "exit $exit").take(200)
     }
 
     /** The watch would not take the code: `content write`'s own words. */
