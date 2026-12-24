@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -107,8 +108,8 @@ fun WatchTheme(content: @Composable () -> Unit) {
 fun TalkScreen(
     ui: TalkUi,
     update: SelfUpdate.Shown,
-    setting: WatchSettings.Mode,
-    paused: Boolean,
+    choice: ListenChoice,
+    seen: Int,
     onTap: () -> Unit,
     onModeButton: () -> Unit,
     onAddNetwork: () -> Unit,
@@ -127,14 +128,15 @@ fun TalkScreen(
     LaunchedEffect(listening) {
         if (opened.value) opened.value = false else haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
-    val seen = remember { ui.added }
+    val paused = choice.paused
     val reply = Face.reply(ui.lines, ui.added - seen)
     val compact = Face.showsReply(ui.phase, reply, ui.miss)
     val answer = rememberScrollState()
     // A new answer is read from its top: it comes whole, ahead of the voice.
     LaunchedEffect(reply.firstOrNull()) { answer.scrollTo(0) }
     // The crown turns the answer while there is more of it to read, and the page otherwise.
-    val turned = if (compact && answer.maxValue > 0) answer else page
+    // Past its end the crown goes on down the page, to History and Settings.
+    val turned = if (compact && page.value == 0 && answer.canScrollForward) answer else page
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val side = minOf(maxWidth, maxHeight)
         val face = maxHeight
@@ -146,11 +148,13 @@ fun TalkScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.fillMaxWidth().height(face)) {
-                val auto = setting == WatchSettings.Mode.LISTEN && !paused
+                val auto = choice.auto
                 // Room for the reply while it is spoken; the button is back once it is said.
                 val button = ui.phase != TalkUi.Phase.SPEAKING
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val size by animateDpAsState(side * (if (compact) 0.25f else 0.43f), label = "brain")
+                    // As large as leaves the time, the two lines of words and the edge button their room.
+                    val large = minOf(side * 0.45f, face - EDGE_BUTTON - WORDS)
+                    val size by animateDpAsState(if (compact) side * 0.25f else large, label = "brain")
                     if (compact) {
                         Spacer(Modifier.height(side * 0.06f))
                     } else {
@@ -159,7 +163,7 @@ fun TalkScreen(
                     }
                     val label = Face.label(ui.phase, paused, ui.miss)
                     val look = Face.look(ui.phase, paused, ui.miss)
-                    Brain(look, ui.phase, ui.level, size, label, onTap)
+                    Brain(look, ui.phase, ui.level, size, label, Face.tapDoes(ui.phase), onTap)
                     Text(
                         label,
                         color = look.label,
@@ -193,7 +197,7 @@ fun TalkScreen(
                         } else {
                             ButtonDefaults.buttonColors(containerColor = Tokens.SURFACE_2, contentColor = Tokens.TEXT)
                         },
-                    ) { Text(Face.modeButton(setting, paused), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text(Face.modeButton(choice.setting, paused), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
             Column(
@@ -236,7 +240,7 @@ private val Face.Look.label: Color
 /** The brain, the button a talk is started and stopped with. Listening it is a solid disc inside a
  * ring that grows with the voice; paused it is grey under a pause badge; offline its ring is broken. */
 @Composable
-private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, label: String, onTap: () -> Unit) {
+private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, label: String, tapDoes: String, onTap: () -> Unit) {
     val line = look.label.takeUnless { look == Face.Look.PAUSED } ?: Tokens.TEXT_3
     val fill = when (look) {
         Face.Look.LISTENING -> LogoMotion.STEEL
@@ -267,7 +271,7 @@ private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, 
                     val dashes = if (look == Face.Look.OFFLINE) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null
                     drawCircle(line, radius = this.size.minDimension / 2f - width / 2f, style = Stroke(width, pathEffect = dashes))
                 }
-                .clickable(onClickLabel = label, role = Role.Button, onClick = onTap)
+                .clickable(onClickLabel = tapDoes, role = Role.Button, onClick = onTap)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
@@ -288,10 +292,12 @@ private fun Brain(look: Face.Look, phase: TalkUi.Phase, level: Float, size: Dp, 
 /** The time, which a talk screen left open would otherwise hide. */
 @Composable
 private fun Clock() {
-    val time by produceState(now()) {
+    // The owner's own 12 or 24 hours, as the watch face has it.
+    val pattern = if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "H:mm" else "h:mm"
+    val time by produceState(now(pattern), pattern) {
         while (true) {
             delay(CLOCK_TICK_MS)
-            value = now()
+            value = now(pattern)
         }
     }
     Text(time, color = Tokens.TEXT_2, fontSize = 12.sp, maxLines = 1)
@@ -299,7 +305,11 @@ private fun Clock() {
 
 private const val CLOCK_TICK_MS = 5_000L
 
-private fun now(): String = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("h:mm"))
+/** The edge button's height with its margin, and the time, label and line under it with theirs. */
+private val EDGE_BUTTON = 60.dp
+private val WORDS = 64.dp
+
+private fun now(pattern: String): String = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern(pattern))
 
 /** The answer under the small brain: all of it at once, as it came, never revealed word by word. */
 @Composable

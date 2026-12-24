@@ -12,7 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,11 +51,16 @@ class ScreensTest {
         ui: TalkUi,
         setting: WatchSettings.Mode = WatchSettings.Mode.TAP,
         paused: Boolean = false,
+        seen: Int = 0,
         onTap: () -> Unit = {},
         onModeButton: () -> Unit = {},
     ) = WatchTheme {
-        TalkScreen(ui, SelfUpdate.Shown.None, setting, paused, onTap, onModeButton, {}, {}, {}, {})
+        TalkScreen(ui, SelfUpdate.Shown.None, ListenChoice(setting, paused), seen, onTap, onModeButton, {}, {}, {}, {})
     }
+
+    // The talks are one for the whole app: a test leaves them as it found them.
+    @After
+    fun rest() = Talks.set { TalkUi() }
 
     @Test
     fun `at rest the brain is the button, and the edge button turns auto listen on`() {
@@ -88,7 +95,7 @@ class ScreensTest {
         compose.setContent { Talk(TalkUi(), WatchSettings.Mode.LISTEN, paused = true) }
         compose.onNodeWithContentDescription("Paused").assertHasClickAction()
         compose.onNodeWithText("Tap for one question").assertExists()
-        compose.onNodeWithText("Resume auto").assertHasClickAction()
+        compose.onNodeWithText("Resume").assertHasClickAction()
         shoot("talk-paused")
     }
 
@@ -143,8 +150,38 @@ class ScreensTest {
     }
 
     @Test
+    fun `auto listen opening the mic again leaves the answer up to be read`() {
+        Talks.set { TalkUi(TalkUi.Phase.SPEAKING, lines = asked + TalkUi.Line(TalkUi.Kind.JERV, long), added = 3) }
+        compose.setContent {
+            val ui by Talks.ui.collectAsState()
+            Talk(ui, WatchSettings.Mode.LISTEN)
+        }
+        Talks.set { it.copy(phase = TalkUi.Phase.LISTENING) }
+        compose.onNodeWithText(long).assertExists()
+        compose.onNodeWithText("Listening").assertExists()
+        compose.onNodeWithText("Pause").assertExists()
+        shoot("talk-answered-listening")
+        // The next thing said clears it for the brain.
+        Talks.add(TalkUi.Kind.YOU, "And tomorrow?")
+        Talks.set { it.copy(phase = TalkUi.Phase.THINKING) }
+        compose.onNodeWithText(long).assertDoesNotExist()
+        compose.onNodeWithText("And tomorrow?").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w192dp-h192dp-round-xhdpi")
+    fun `on the smallest face the words stay clear of the edge button`() {
+        compose.setContent { Talk(TalkUi(), WatchSettings.Mode.LISTEN, paused = true) }
+        val words = compose.onNodeWithText("Tap for one question").fetchSemanticsNode().boundsInRoot
+        val button = compose.onNodeWithText("Resume").fetchSemanticsNode().boundsInRoot
+        assertTrue("words end at ${words.bottom}, the button begins at ${button.top}", words.bottom <= button.top)
+        shoot("talk-paused-small")
+    }
+
+    @Test
     fun `opening the app shows the brain, not the last talk's answer`() {
-        compose.setContent { Talk(TalkUi(lines = asked + TalkUi.Line(TalkUi.Kind.JERV, long))) }
+        val kept = TalkUi(lines = asked + TalkUi.Line(TalkUi.Kind.JERV, long), added = 3)
+        compose.setContent { Talk(kept, seen = kept.added) }
         compose.onNodeWithText(long).assertDoesNotExist()
         compose.onNodeWithText("Tap to talk").assertExists()
     }

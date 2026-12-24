@@ -55,7 +55,7 @@ class FaceTest {
     fun `the bottom button is named by what it does`() {
         assertEquals("Auto listen", Face.modeButton(WatchSettings.Mode.TAP, paused = false))
         assertEquals("Pause", Face.modeButton(WatchSettings.Mode.LISTEN, paused = false))
-        assertEquals("Resume auto", Face.modeButton(WatchSettings.Mode.LISTEN, paused = true))
+        assertEquals("Resume", Face.modeButton(WatchSettings.Mode.LISTEN, paused = true))
     }
 
     @Test
@@ -77,12 +77,12 @@ class FaceTest {
     }
 
     @Test
-    fun `an open mic or a lost line keeps the large brain, whatever was last said`() {
+    fun `an answer stays up under auto listen's open mic, and a lost line takes the screen back`() {
         val reply = listOf(line(TalkUi.Kind.JERV, "Done."))
         assertTrue(Face.showsReply(TalkUi.Phase.SPEAKING, reply))
         assertTrue(Face.showsReply(TalkUi.Phase.IDLE, reply))
         assertTrue(Face.showsReply(TalkUi.Phase.THINKING, reply))
-        assertFalse(Face.showsReply(TalkUi.Phase.LISTENING, reply))
+        assertTrue(Face.showsReply(TalkUi.Phase.LISTENING, reply))
         assertFalse(Face.showsReply(TalkUi.Phase.OFFLINE, reply))
         assertFalse(Face.showsReply(TalkUi.Phase.SPEAKING, emptyList()))
     }

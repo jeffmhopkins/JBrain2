@@ -42,15 +42,12 @@ class MainActivity : ComponentActivity() {
     private val settings by lazy { WatchSettings(this) }
     private var voiceOn by mutableStateOf(true)
 
-    /** How a talk listens right now: the setting, or tap to talk while auto listen is [paused]. */
-    private var listenMode by mutableStateOf(WatchSettings.Mode.LISTEN)
+    /** The setting, and a pause of it that lasts as long as this screen does. */
+    private var choice by mutableStateOf(ListenChoice(WatchSettings.Mode.LISTEN))
+    private val listenMode get() = choice.now
 
-    /** The setting itself, which a pause leaves alone. */
-    private var setMode by mutableStateOf(WatchSettings.Mode.LISTEN)
-
-    /** Auto listen held off from the talk screen's button, until it is taken up again or the app is
-     * opened afresh. */
-    private var paused by mutableStateOf(false)
+    /** How many lines the talks held when the screen was made: the answers since are this opening's. */
+    private var seen = 0
     private var volume by mutableStateOf(0)
     private val audio by lazy { getSystemService(AudioManager::class.java) }
 
@@ -69,9 +66,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Talks.load(Talks.file(this))
         voiceOn = settings.voice
-        listenMode = settings.mode
-        setMode = listenMode
-        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        choice = ListenChoice(settings.mode)
+        seen = Talks.ui.value.added
         setContent {
             val ui by Talks.ui.collectAsState()
             val update by SelfUpdate.shown.collectAsState()
@@ -88,8 +84,8 @@ class MainActivity : ComponentActivity() {
                     Shown.Talk -> TalkScreen(
                         ui,
                         update,
-                        setMode,
-                        paused,
+                        choice,
+                        seen,
                         onTap = ::tapped,
                         onModeButton = ::modeButton,
                         onAddNetwork = ::addNetwork,
@@ -101,7 +97,7 @@ class MainActivity : ComponentActivity() {
                     Shown.History -> HistoryScreen(ui.lines, onBack = ::backToTalk)
                     Shown.Settings -> SettingsScreen(
                         voiceOn,
-                        setMode,
+                        choice.setting,
                         volume,
                         audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
                         ui.road,
@@ -223,38 +219,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun switchMode(mode: WatchSettings.Mode) {
-        paused = false
-        listenMode = mode
-        setMode = mode
-        settings.mode = mode
-        TalkService.switchTo(mode)
-        if (mode == WatchSettings.Mode.LISTEN) listenNow()
-    }
+    /** The Settings switch. The open talk is told only on the talk screen: behind Settings it is
+     * left to end with its answer, and [backToTalk] takes it from there. */
+    private fun switchMode(mode: WatchSettings.Mode) = choose(choice.set(mode))
 
-    /** The talk screen's one button: auto listen on, held off, or taken up again ([Face.modeButton]). */
-    private fun modeButton() {
+    private fun modeButton() = choose(choice.button())
+
+    private fun choose(next: ListenChoice) {
+        val was = choice
+        choice = next
+        if (next.setting != was.setting) settings.mode = next.setting
+        if (shown != Shown.Talk) return
         when {
-            setMode == WatchSettings.Mode.TAP -> switchMode(WatchSettings.Mode.LISTEN)
-            paused -> switchMode(WatchSettings.Mode.LISTEN)
-            else -> {
-                paused = true
-                listenMode = WatchSettings.Mode.TAP
-                // An open mic with nothing asked is closed; an answer on its way is let finish.
-                if (Talks.ui.value.phase == TalkUi.Phase.LISTENING) TalkService.stop(this) else TalkService.switchTo(WatchSettings.Mode.TAP)
+            next.auto -> {
+                TalkService.switchTo(WatchSettings.Mode.LISTEN)
+                listenNow()
             }
+            // A pause: an open mic with nothing asked is closed, an answer on its way is let finish.
+            Talks.ui.value.phase == TalkUi.Phase.LISTENING -> TalkService.stop(this)
+            else -> TalkService.switchTo(WatchSettings.Mode.TAP)
         }
     }
 
-    /** To History or Settings, where a mic left open would listen unseen. */
+    /** To History or Settings, where a mic left open would listen unseen: closed if it is open now,
+     * and not to open again after an answer on its way. */
     private fun leaveTalk(to: Shown) {
-        if (Talks.ui.value.phase == TalkUi.Phase.LISTENING) TalkService.stop(this)
+        if (Talks.ui.value.phase == TalkUi.Phase.LISTENING) TalkService.stop(this) else TalkService.switchTo(WatchSettings.Mode.TAP)
+        if (to == Shown.Settings) volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         shown = to
     }
 
     private fun backToTalk() {
         shown = Shown.Talk
-        if (listenMode == WatchSettings.Mode.LISTEN) listenNow()
+        // A talk still answering was told to end with its answer ([leaveTalk]): told again what it is.
+        TalkService.switchTo(listenMode)
+        if (choice.auto) listenNow()
     }
 
     private fun turnVolume(up: Boolean) {
@@ -281,8 +280,11 @@ class MainActivity : ComponentActivity() {
             keyguard.isDeviceLocked -> shown = Shown.Locked
             else -> {
                 shown = Shown.Talk
+                val next = choice.opened(mode)
+                if (next.setting != choice.setting) settings.mode = next.setting
+                choice = next
                 // Paused, the setting still says auto: the talk is told what it is to be.
-                TalkService.start(this, mode ?: listenMode)
+                TalkService.start(this, listenMode)
             }
         }
     }

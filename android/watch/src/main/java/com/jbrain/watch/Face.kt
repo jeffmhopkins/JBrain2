@@ -57,7 +57,7 @@ object Face {
     /** The button along the bottom edge, named by what a tap on it does. */
     fun modeButton(setting: WatchSettings.Mode, paused: Boolean): String = when {
         setting == WatchSettings.Mode.TAP -> "Auto listen"
-        paused -> "Resume auto"
+        paused -> "Resume"
         else -> "Pause"
     }
 
@@ -68,9 +68,16 @@ object Face {
         lines.takeLast(fresh.coerceIn(0, lines.size))
             .takeLastWhile { it.kind != TalkUi.Kind.YOU && it.kind != TalkUi.Kind.DIVIDER }
 
-    /** The reply takes the screen once there is one, except while the mic is open, the line is down,
-     * or the thing said came to nothing, when the large brain says so (the talk's own note about it
-     * is in History). */
+    /** The reply takes the screen once there is one and keeps it until the next thing is said, auto
+     * listen's open mic included (the small brain shows that). Not while the line is down or the
+     * thing said came to nothing, when the large brain says so (the talk's own note is in History). */
     fun showsReply(phase: TalkUi.Phase, reply: List<TalkUi.Line>, miss: TalkUi.Miss? = null): Boolean =
-        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.LISTENING && phase != TalkUi.Phase.OFFLINE
+        reply.isNotEmpty() && miss == null && phase != TalkUi.Phase.OFFLINE
+
+    /** What a tap on the brain does, for a screen reader to say after the state. */
+    fun tapDoes(phase: TalkUi.Phase): String = when (phase) {
+        TalkUi.Phase.IDLE -> "talk"
+        TalkUi.Phase.THINKING, TalkUi.Phase.SPEAKING -> "cut in"
+        TalkUi.Phase.LISTENING, TalkUi.Phase.OFFLINE -> "stop"
+    }
 }

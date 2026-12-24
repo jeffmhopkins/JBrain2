@@ -75,9 +75,11 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   is open, amber sparks thinking, green and small while the answer fills the screen, grey under a pause
   badge, a broken rose ring offline, a whole rose one when the box never answered. One button along the
   bottom edge is named by what it does: **Auto listen**, **Pause** (auto listen held off for tap to
-  talk, until taken up again or the app is opened afresh; the setting is left alone) and **Resume
-  auto**. The answer is on the screen whole the moment it comes, read from its top, the crown turning
-  it. A scroll down has **History** (every talk kept) and **Settings** (spoken replies, auto listen,
+  talk for as long as the screen lives; the setting is left alone) and **Resume**. The tile's buttons
+  go through the same choice (`ListenChoice.kt`), so the screen always says what the open talk is.
+  The answer is on the screen whole the moment it comes, read from its top, the crown turning
+  it; under auto listen it stays up
+  beside the open mic until the next thing is said. A scroll down has **History** (every talk kept) and **Settings** (spoken replies, auto listen,
   volume), each left by a swipe from the left edge, and neither leaves a mic open behind it. The watch
   buzzes as the mic opens and closes. The pairing screens carry their one button on the bottom edge.
   The tile is the logo over two buttons, a mic for **Tap to talk** and a loop for **Auto listen**, and
