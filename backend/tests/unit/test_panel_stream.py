@@ -414,12 +414,42 @@ def test_a_long_look_up_says_it_is_still_at_it_before_the_answer(
     monkeypatch.setattr(panel_stream, "FILLER_EVERY_S", 10.0)
     said: list[str] = []
     recs = _run(
-        _turn(_Live(_slow_search(), _acc("Here it is."), gap=0.4), synth_log=said, fillers=True)
+        _turn(_Live(_slow_search(), _acc("Here it is."), gap=1.0), synth_log=said, fillers=True)
     )
     kinds = [k for k, _ in recs]
     assert said[0] == "Still searching for that, one moment."
     assert said[1:] == ["Here it is."], "one filler, then only the answer's own voice"
     assert panel_stream.PCM in kinds[: kinds.index(panel_stream.ANSWER)]
+
+
+def test_a_slow_call_beside_a_quick_one_still_gets_its_filler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(panel_stream, "FILLER_AFTER_S", 0.05)
+    frames = [
+        _frame(
+            {
+                "type": "tool_call",
+                "id": "a",
+                "name": "web_fetch",
+                "arguments": {"url": "https://a.com/x"},
+            }
+        ),
+        _frame(
+            {
+                "type": "tool_call",
+                "id": "b",
+                "name": "web_fetch",
+                "arguments": {"url": "https://apnews.com/y"},
+            }
+        ),
+        _frame({"type": "tool_result", "tool_call_id": "a"}),
+        _frame({"type": "tool_result", "tool_call_id": "b"}),
+        _frame({"type": "text_delta", "text": "Here"}),
+    ]
+    said: list[str] = []
+    _run(_turn(_Live(frames, _acc("Here it is."), gap=0.3), synth_log=said, fillers=True))
+    assert said[0].startswith("Still reading") and said[-1] == "Here it is."
 
 
 def test_a_quick_answer_and_the_desk_panel_say_no_filler(monkeypatch: pytest.MonkeyPatch) -> None:

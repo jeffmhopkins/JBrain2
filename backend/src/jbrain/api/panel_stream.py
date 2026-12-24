@@ -510,9 +510,9 @@ class _Filler:
     first: the answer is never delayed for it."""
 
     synth: Synth
-    tool: str = ""
-    target: str = ""
-    began: float = 0.0
+    #: The calls running now, by id: (tool, target, when it began). Several run at once on a
+    #: news look-up, and the slow one is what the owner is waiting on.
+    running: dict[str, tuple[str, str, float]] = field(default_factory=dict)
     said: int = 0
     last: float = 0.0
     pending: asyncio.Task[bytes] | None = None
@@ -524,21 +524,23 @@ class _Filler:
         kind = event.get("type")
         if kind == "tool_call":
             args = event.get("arguments")
-            self.tool = str(event.get("name", ""))
-            self.target = _target(args if isinstance(args, dict) else {})
-            self.began = now
-        elif kind in ("tool_result", "text_delta"):
-            self.tool = ""
+            target = _target(args if isinstance(args, dict) else {})
+            self.running[str(event.get("id", ""))] = (str(event.get("name", "")), target, now)
+        elif kind == "tool_result":
+            self.running.pop(str(event.get("tool_call_id", "")), None)
+        elif kind == "text_delta":
+            self.running.clear()
 
     def due(self, now: float) -> bool:
-        if not self.tool or self.pending is not None or self.said >= FILLER_MAX:
+        if not self.running or self.pending is not None or self.said >= FILLER_MAX:
             return False
-        if now - self.began < FILLER_AFTER_S:
+        if now - min(began for _, _, began in self.running.values()) < FILLER_AFTER_S:
             return False
         return self.said == 0 or now - self.last >= FILLER_EVERY_S
 
     def start(self, now: float) -> None:
-        line = filler_line(self.tool, self.target, self.said)
+        tool, target, _ = max(self.running.values(), key=lambda call: call[2])
+        line = filler_line(tool, target, self.said)
         self.said += 1
         self.last = now
         self.pending = asyncio.ensure_future(self.synth(line, FILLER_PCM_CAP))
@@ -552,6 +554,9 @@ class _Filler:
             pcm = task.result()
         except Exception as exc:  # noqa: BLE001 — a filler is a nicety
             log.warning("panel_stream.filler_failed", error=repr(exc))
+            return None
+        # Ready only once the look-up is over: "still searching" would then just precede the answer.
+        if not self.running:
             return None
         return pcm[: len(pcm) - len(pcm) % 2]
 
@@ -682,8 +687,10 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
         yield end_record(END_FAILED, "the agent did not start")
         return
     stats["session"] = started.session_id
-    # Asked for up front only when fillers may be said; the answer's own voice asks again below.
-    filler_synth = await turn.synth(started) if turn.voice and turn.fillers else None
+    # Asked for up front only when fillers may be said, and then used for the answer too.
+    filler_synth = (
+        await turn.synth(started) if turn.voice and turn.fillers and started.early is None else None
+    )
     if started.early is not None:
         answer = started.early
     else:
@@ -705,7 +712,7 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
     stats["stop_reason"] = answer.stop_reason
     full = answer.full or answer.words
     text, cut = panel_agent.screen_text(full, TEXT_BYTES)
-    synth = await turn.synth(started) if turn.voice else None
+    synth = filler_synth or (await turn.synth(started) if turn.voice else None)
     if turn.extras is not None and started.early is None and started.live.task.done():
         try:
             extra = turn.extras(started)
