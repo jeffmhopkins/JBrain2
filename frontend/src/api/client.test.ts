@@ -361,6 +361,40 @@ describe("api GrowBot", () => {
     );
   });
 
+  it("reaches the voice routes, sending a line as a WAV and taking a gone voice as deleted", async () => {
+    const id = "00000000-0000-4000-8000-0000000000a1";
+    const fetchMock = stub({ id, name: "Quorra", samples: 1, seconds: 3.4 });
+    const wav = new Blob([new Uint8Array(44)], { type: "audio/wav" });
+    await api.growbotVoices();
+    await api.addGrowbotVoice("Quorra");
+    await api.renameGrowbotVoice(id, "Tamsin");
+    expect((await api.addGrowbotVoiceSample(id, wav)).samples).toBe(1);
+    await api.clearGrowbotVoiceSamples(id);
+    await api.deleteGrowbotVoice(id);
+    const calls = fetchMock.mock.calls.map((c) => [String(c[0]), c[1]?.method, c[1]?.body]);
+    expect(calls).toEqual([
+      ["/api/growbot/voices", undefined, undefined],
+      ["/api/growbot/voices", "POST", JSON.stringify({ name: "Quorra" })],
+      [`/api/growbot/voices/${id}`, "PATCH", JSON.stringify({ name: "Tamsin" })],
+      [`/api/growbot/voices/${id}/samples`, "POST", wav],
+      [`/api/growbot/voices/${id}/samples`, "DELETE", undefined],
+      [`/api/growbot/voices/${id}`, "DELETE", undefined],
+    ]);
+    expect(fetchMock.mock.calls[3]?.[1]?.headers).toEqual({ "Content-Type": "audio/wav" });
+
+    stub({ detail: "no such voice" }, 404);
+    await expect(api.deleteGrowbotVoice(id)).resolves.toBeUndefined();
+    stub({ detail: "That was too short to learn a voice from. Read the whole line." }, 422);
+    await expect(api.addGrowbotVoiceSample(id, wav)).rejects.toMatchObject({
+      status: 422,
+      message: "That was too short to learn a voice from. Read the whole line.",
+    });
+    stub({ detail: "There's already a voice called Quorra." }, 409);
+    await expect(api.addGrowbotVoice("Quorra")).rejects.toThrow(
+      "There's already a voice called Quorra.",
+    );
+  });
+
   it("names an exported soul file after the box's download name", async () => {
     vi.stubGlobal(
       "fetch",

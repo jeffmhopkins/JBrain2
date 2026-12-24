@@ -2242,12 +2242,41 @@ describe("GrowbotScreen after review", () => {
     expect(body).toHaveAttribute("aria-selected", "true");
     expect(document.activeElement).toBe(body);
     fireEvent.keyDown(body, { key: "End" });
-    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Phones" }));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Voices" }));
     fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
     expect(screen.getByRole("tab", { name: "Personas, 3" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+  });
+
+  it("counts the household's voices on a fourth tab, with Add a person in its foot", async () => {
+    const voice = {
+      id: "v1",
+      name: "Quorra",
+      samples: 4,
+      seconds: 14,
+      created_at: new Date().toISOString(),
+      last_heard_at: null,
+    };
+    serve(UP, (path) => (path === "/api/growbot/voices" ? json([voice]) : null));
+    render(<GrowbotScreen />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Voices, 1" }));
+    expect(
+      await screen.findByRole("button", { name: "Quorra — 4 samples, getting there" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    expect(screen.getByRole("dialog", { name: "Add a person" })).toBeInTheDocument();
+  });
+
+  it("says an older box can't learn voices, and offers no Add", async () => {
+    serve(UP);
+    render(<GrowbotScreen />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Voices" }));
+    expect(
+      await screen.findByText("This box can't learn voices yet — run Ops → Update."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a person" })).toBeNull();
   });
 
   it("moves focus to the page's name on the way in, and back to its row on the way out", async () => {

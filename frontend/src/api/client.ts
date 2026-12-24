@@ -5946,6 +5946,18 @@ export interface GrowbotCheckpoint {
   memories: number;
 }
 
+/** A household voice the GrowBot knows (docs/plans/VOICE_ID_PLAN.md), shared by every
+ *  persona. Only voiceprints are kept, never the recordings: `samples` counts the prints and
+ *  `seconds` the speech they were made from. */
+export interface GrowbotVoice {
+  id: string;
+  name: string;
+  samples: number;
+  seconds: number;
+  created_at: string;
+  last_heard_at: string | null;
+}
+
 export type GrowbotMemoryKind = "person" | "object" | "handwriting" | "scene" | "place";
 
 /** One visual memory: 1–3 saved views of a person or thing, kept only on the box because
@@ -13770,6 +13782,55 @@ export const api = {
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 404)) throw e;
     }
+  },
+
+  /** The household's voices (the Voices tab). */
+  async growbotVoices(): Promise<GrowbotVoice[]> {
+    const response = await request("/api/growbot/voices");
+    return (await response.json()) as GrowbotVoice[];
+  },
+
+  /** A new voice with no samples yet. ApiError 409 says why a name is refused (taken, or
+   *  more than letters, digits, spaces and ' - .). */
+  async addGrowbotVoice(name: string): Promise<GrowbotVoice> {
+    const response = await request("/api/growbot/voices", jsonInit("POST", { name }));
+    return (await response.json()) as GrowbotVoice;
+  },
+
+  async renameGrowbotVoice(id: string, name: string): Promise<GrowbotVoice> {
+    const response = await request(
+      `/api/growbot/voices/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", { name }),
+    );
+    return (await response.json()) as GrowbotVoice;
+  },
+
+  /** Forgets a voice. A 404 means it is already gone, which is what was asked. */
+  async deleteGrowbotVoice(id: string): Promise<void> {
+    try {
+      await request(`/api/growbot/voices/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+  },
+
+  /** One line read aloud, as a 16 kHz mono 16-bit WAV, made into a voiceprint on the box.
+   *  ApiError 422: too short to learn from; 503: the box can't make voiceprints now. */
+  async addGrowbotVoiceSample(id: string, wav: Blob): Promise<GrowbotVoice> {
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/samples`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: wav,
+    });
+    return (await response.json()) as GrowbotVoice;
+  },
+
+  /** Drops every sample of a voice, to teach it again from new lines. */
+  async clearGrowbotVoiceSamples(id: string): Promise<GrowbotVoice> {
+    const response = await request(`/api/growbot/voices/${encodeURIComponent(id)}/samples`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as GrowbotVoice;
   },
 
   /** Who wears robot `code` (null: nobody); answers with the whole overview. */

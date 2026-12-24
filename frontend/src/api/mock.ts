@@ -50,6 +50,7 @@ import type {
   GrowbotPolicyPatch,
   GrowbotRobot,
   GrowbotSoul,
+  GrowbotVoice,
   HomeNetQuery,
   HomeNetRuleAction,
   HomeNetRules,
@@ -590,6 +591,98 @@ function mockGbUpstream() {
   };
 }
 
+/** The household's voices (the Voices tab): one known well, one just begun. A line shorter
+ *  than 1.5 s of 16 kHz audio is refused as the box refuses it; `?growbot-voices=down` is a box
+ *  that can't make voiceprints. */
+const mockGbVoices: GrowbotVoice[] = [
+  {
+    id: "v-jeff",
+    name: "Jeff",
+    samples: 14,
+    seconds: 52.4,
+    created_at: new Date(Date.now() - 21 * 86_400_000).toISOString(),
+    last_heard_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  },
+  {
+    id: "v-quorra",
+    name: "Quorra",
+    samples: 4,
+    seconds: 14.1,
+    created_at: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+    last_heard_at: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+  },
+];
+let mockGbVoiceSeq = 0;
+const MOCK_VOICE_NAME = /^[\p{L}\p{N} '.-]{1,40}$/u;
+
+function mockGbVoiceRoutes(path: string, method: string, init?: RequestInit): Response | null {
+  if (!path.startsWith("/api/growbot/voices")) return null;
+  const name = () =>
+    String((JSON.parse(String(init?.body ?? "{}")) as { name?: string }).name ?? "").trim();
+  const refused = (n: string, self?: string) => {
+    if (!MOCK_VOICE_NAME.test(n)) {
+      return "A name can have letters, digits, spaces and ' - . only, up to 40.";
+    }
+    const taken = mockGbVoices.find(
+      (v) => v.id !== self && v.name.toLowerCase() === n.toLowerCase(),
+    );
+    return taken ? `There's already a voice called ${taken.name}.` : "";
+  };
+  if (path === "/api/growbot/voices" && method === "GET") return json(mockGbVoices);
+  if (path === "/api/growbot/voices" && method === "POST") {
+    const n = name();
+    const why = refused(n);
+    if (why) return json({ detail: why }, 409);
+    const v: GrowbotVoice = {
+      id: `v-new-${++mockGbVoiceSeq}`,
+      name: n,
+      samples: 0,
+      seconds: 0,
+      created_at: new Date().toISOString(),
+      last_heard_at: null,
+    };
+    mockGbVoices.push(v);
+    return json(v);
+  }
+  const m = /^\/api\/growbot\/voices\/([^/]+)(\/samples)?$/.exec(path);
+  const v = m && mockGbVoices.find((x) => x.id === decodeURIComponent(m[1] ?? ""));
+  if (!m) return null;
+  if (!v) return json({ detail: "no such voice" }, 404);
+  if (!m[2] && method === "PATCH") {
+    const n = name();
+    const why = refused(n, v.id);
+    if (why) return json({ detail: why }, 409);
+    v.name = n;
+    return json(v);
+  }
+  if (!m[2] && method === "DELETE") {
+    mockGbVoices.splice(mockGbVoices.indexOf(v), 1);
+    return json({ ok: true });
+  }
+  if (m[2] && method === "DELETE") {
+    v.samples = 0;
+    v.seconds = 0;
+    return json(v);
+  }
+  if (m[2] && method === "POST") {
+    if (new URLSearchParams(globalThis.location?.search ?? "").get("growbot-voices") === "down") {
+      return json({ detail: "The speech service can't make voiceprints right now." }, 503);
+    }
+    const bytes = init?.body instanceof Blob ? init.body.size : 0;
+    const secs = Math.max(0, bytes - 44) / 32_000;
+    if (secs < 1.5) {
+      return json(
+        { detail: "That was too short to learn a voice from. Read the whole line." },
+        422,
+      );
+    }
+    v.samples = Math.min(30, v.samples + 1);
+    v.seconds = Math.round((v.seconds + secs) * 10) / 10;
+    return json(v);
+  }
+  return null;
+}
+
 /** A visual memory as the box keeps it; its pictures are drawn by `growbotMemoryViewUrl`. */
 function mockGbVm(
   kind: GrowbotMemory["kind"],
@@ -1104,6 +1197,8 @@ async function mockGrowbot(
   if (!path.startsWith("/api/growbot/")) return null;
   const personas = mockGbPersonas(path, method, init);
   if (personas) return personas;
+  const voices = mockGbVoiceRoutes(path, method, init);
+  if (voices) return voices;
   const up = mockGbServiceUp();
   const robots = () =>
     mockGb.robots.map((r) => {
