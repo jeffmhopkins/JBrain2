@@ -2,14 +2,16 @@ package com.jbrain.watch
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.SystemClock
 
 /** The watch's mic and speaker, at the box's own 16 kHz mono 16-bit. */
-class Voice {
+class Voice(private val audio: AudioManager) {
     private val rate = Endpointer.RATE
 
     @SuppressLint("MissingPermission") // the talk starts only once the mic is allowed
@@ -24,7 +26,9 @@ class Voice {
     private val speaker = AudioTrack.Builder()
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                // Media, not ASSISTANT: the assistant's stream has no volume the owner can turn up
+                // on the watch, and the first talks played their answers without a sound heard.
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
@@ -38,8 +42,30 @@ class Voice {
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), rate / 2))
         .build()
+        .apply {
+            // The watch's own speaker, never a headset that is paired but not worn.
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                ?.let(::setPreferredDevice)
+        }
 
     @Volatile private var written = 0L
+
+    /** For the talk's report: the answers' voice that came, what the speaker played of it, and
+     * writes it refused. */
+    @Volatile var receivedBytes = 0L
+        private set
+    @Volatile var playedFrames = 0L
+        private set
+    @Volatile var errors = 0
+        private set
+
+    val volume: Int get() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val volumeMax: Int get() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+
+    /** The speaker the voice went to, as an AudioDeviceInfo type; 0 when it was routed nowhere. */
+    @Volatile var routedTo = 0
+        private set
 
     val ready: Boolean get() = mic.state == AudioRecord.STATE_INITIALIZED && speaker.state == AudioTrack.STATE_INITIALIZED
 
@@ -51,10 +77,15 @@ class Voice {
     /** Plays [pcm], returning once the speaker has taken it: so the caller runs at the voice's pace. */
     fun say(pcm: ByteArray) {
         if (speaker.playState != AudioTrack.PLAYSTATE_PLAYING) speaker.play()
+        receivedBytes += pcm.size
+        speaker.routedDevice?.let { routedTo = it.type }
         var at = 0
         while (at < pcm.size) {
             val n = speaker.write(pcm, at, pcm.size - at)
-            if (n <= 0) return
+            if (n <= 0) {
+                errors++
+                return
+            }
             at += n
         }
         written += pcm.size
@@ -75,6 +106,7 @@ class Voice {
 
     /** Stops the voice where it is. */
     fun cut() {
+        runCatching { playedFrames += speaker.playbackHeadPosition.toLong().coerceAtMost(written / 2) }
         runCatching {
             speaker.pause()
             speaker.flush()

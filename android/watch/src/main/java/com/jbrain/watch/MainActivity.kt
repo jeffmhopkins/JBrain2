@@ -66,8 +66,17 @@ class MainActivity : ComponentActivity() {
                     startTalk()
                 }
                 is Shown.Problem -> Message("Not joined", s.text, if (s.again) "Try again" else null, problem = true) { join() }
-                Shown.NeedsMic -> Message("jerv needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
+                Shown.NeedsMic -> Message("JBrain needs the mic", "Allow the microphone to talk.", "Allow") { ask(mic = true, then = ::startTalk) }
                 Shown.Locked -> Message("Locked", "Unlock the watch to talk to JBrain.", "Talk") { startTalk() }
+            }
+            // A talk keeps the screen on: the owner reads the answer as it comes, and the watch's own
+            // timeout dimmed it mid-reply.
+            LaunchedEffect(ui.phase) {
+                if (ui.phase == TalkUi.Phase.IDLE) {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
             LaunchedEffect(ui.notLetIn) {
                 if (ui.notLetIn) {

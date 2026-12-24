@@ -46,7 +46,7 @@ class TalkService : Service(), SensorEventListener {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jbrain:talk")
             .apply { acquire(TALK_MAX_MS) }
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val next = Talk(WatchBox.of(this), keyguard::isDeviceLocked) { _ ->
+        val next = Talk(WatchBox.of(this), getSystemService(android.media.AudioManager::class.java), keyguard::isDeviceLocked) { _ ->
             talk = null
             letGo()
             stopForeground(STOP_FOREGROUND_REMOVE)
