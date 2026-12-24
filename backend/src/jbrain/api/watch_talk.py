@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -259,7 +258,7 @@ async def watch_chat(request: Request, owner: SessionContext) -> str:
     """The day's jerv-light chat the talks land in, titled by the day: the one the owner
     setting names while it is still there, not archived and begun today in the owner's zone,
     else a new one. The owner reads it in the app like the Desk panel chat; deleting it starts
-    a fresh one at the next talk. Each talk is marked in it where it began (`mark_talk`)."""
+    a fresh one at the next talk. Each talk's first turn carries where it began (`_user_marker`)."""
     from jbrain.api import agent as agent_api  # the chat module imports half the app
 
     store = cast(SqlSettingsStore, request.app.state.settings_store)
@@ -290,32 +289,6 @@ async def watch_chat(request: Request, owner: SessionContext) -> str:
     await store.upsert(owner, WATCH_CHAT_KEY, made.id)
     log.info("watch.chat_started", session=made.id)
     return made.id
-
-
-async def mark_talk(
-    request: Request, owner: SessionContext, session_id: str, floor_seq: int, began: datetime
-) -> None:
-    """Marks the first thing the owner said in a talk with when the talk began, the divider the
-    app draws above it (the `continuation` slot a plan step's and a reminder's turns use). Once
-    per talk: nothing is marked while a turn after `floor_seq` already carries it, so it is
-    safe after every turn, which also covers a first turn that filed nothing."""
-    marker = json.dumps({"talk_began": began.astimezone(UTC).isoformat()})
-    async with scoped_session(_maker(request), owner) as s:
-        await s.execute(
-            text(
-                "UPDATE app.agent_turns SET continuation = CAST(:m AS jsonb)"
-                " WHERE id = ("
-                "  SELECT id FROM app.agent_turns"
-                "  WHERE session_id = CAST(:sid AS uuid) AND seq > :floor AND role = 'user'"
-                "  ORDER BY seq LIMIT 1)"
-                " AND continuation IS NULL"
-                " AND NOT EXISTS ("
-                "  SELECT 1 FROM app.agent_turns"
-                "  WHERE session_id = CAST(:sid AS uuid) AND seq > :floor"
-                "  AND continuation ->> 'talk_began' IS NOT NULL)"
-            ),
-            {"m": marker, "sid": session_id, "floor": floor_seq},
-        )
 
 
 async def _newest_seq(request: Request, owner: SessionContext, session_id: str) -> int:
@@ -432,25 +405,24 @@ async def talk_turn(
         if current.session_id is None:
             current.session_id = await watch_chat(request, owner_ctx)
         session_id = current.session_id
-        marking.update(owner=owner_ctx, session=session_id)
         if current.floor_seq is None:
             current.floor_seq = await _newest_seq(request, owner_ctx, session_id)
         history = await talk_history(request, owner_ctx, session_id, current.floor_seq)
-        return await panel_agent.chat_turn(
-            request,
-            owner,
-            agent_api.ChatRequest(
-                session_id=session_id,
-                message=heard,
-                spoken=True,
-                history=[
-                    agent_api.ChatMessageIn(
-                        role="user" if role == "user" else "assistant", content=said
-                    )
-                    for role, said in history
-                ],
-            ),
+        body = agent_api.ChatRequest(
+            session_id=session_id,
+            message=heard,
+            spoken=True,
+            history=[
+                agent_api.ChatMessageIn(
+                    role="user" if role == "user" else "assistant", content=said
+                )
+                for role, said in history
+            ],
         )
+        # The talk's first thing said carries where the talk began, the app's divider above it.
+        if not resumed:
+            body._user_marker = {"talk_began": began.isoformat()}  # noqa: SLF001
+        return await panel_agent.chat_turn(request, owner, body)
 
     async def synth(turn: panel_agent.Started) -> panel_stream.Synth | None:
         try:
@@ -483,8 +455,6 @@ async def talk_turn(
     )
     resumed = current.turns > 0
     current.turns += 1
-    # Who and where the turn ran, for marking the talk once it is filed.
-    marking: dict[str, Any] = {}
     began = datetime.fromtimestamp(time.time() - (time.monotonic() - current.started), UTC)
 
     async def body() -> AsyncIterator[bytes]:
@@ -499,11 +469,7 @@ async def talk_turn(
         finally:
             current.streaming -= 1
             current.last = time.monotonic()
-            if marking and current.floor_seq is not None:
-                with contextlib.suppress(Exception):
-                    await mark_talk(
-                        request, marking["owner"], marking["session"], current.floor_seq, began
-                    )
+
             # One line per turn however it ended; a watch that went away mid-answer (a tap, the
             # road changing) is `cut_off`, and the agent's turn is unharmed by it.
             log.info(

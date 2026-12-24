@@ -392,3 +392,20 @@ def test_only_the_watch_can_report(box: SimpleNamespace) -> None:
         "/api/watch/talk/report?began=1", headers={**_site(WATCH), "origin": "https://x"}
     )
     assert page.status_code == 403
+
+
+def test_a_talk_s_first_turn_carries_where_it_began(box: SimpleNamespace) -> None:
+    talk = _talk(box).headers["x-talk-id"]
+    _talk(box, talk)
+    first, second = box.bodies
+    assert set(first._user_marker) == {"talk_began"}  # noqa: SLF001
+    assert second._user_marker is None  # noqa: SLF001
+
+
+def test_no_request_can_set_the_marker() -> None:
+    from jbrain.api.agent import ChatRequest
+
+    body = ChatRequest.model_validate(
+        {"session_id": "s", "message": "hi", "_user_marker": {"talk_began": "x"}}
+    )
+    assert body._user_marker is None  # noqa: SLF001
