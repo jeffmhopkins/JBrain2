@@ -441,6 +441,14 @@ async def test_on_demand_rerun_round_trip(
         ).scalar_one()
     assert hits >= 1
 
+    # A second on-demand run is the re-run path: the caption is replaced, still one row.
+    fake2 = FakeLlmClient(["A flattened receipt, photographed in daylight."])
+    await ocr_pipeline(maker, blobs, fake2).ocr_attachment({"attachment_id": attachment_id})
+    assert [c["system"] for c in fake2.calls] == [DESCRIPTION_SYSTEM]
+    by_kind = {r["kind"]: r for r in await extract_rows(maker, attachment_id)}
+    assert by_kind["caption"]["text"] == "A flattened receipt, photographed in daylight."
+    assert len(await extract_rows(maker, attachment_id)) == 2
+
 
 class _StoreRapid:
     """A fake RapidOcrClient for the cross-validation tests: one canned transcription, or

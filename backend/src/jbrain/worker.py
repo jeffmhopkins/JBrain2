@@ -972,7 +972,6 @@ async def run() -> None:
         # what gives them entity-resolution layer 2 (the embedder) and the live
         # value-shape setting.
         "note_converse": note_converse_handler(maker, router, pipeline=analyzer),
-        # The vision handler reads the image-analysis mode setting per job.
         "ocr_attachment": OcrPipeline(
             maker, blobs, router, RapidOcrClient(settings.rapidocr_url)
         ).ocr_attachment,

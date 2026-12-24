@@ -1,6 +1,6 @@
 # Model prompting reference — gpt-oss-120b & Qwen3-VL-30B
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/MODEL_PROMPTING.md`; later ones are in git.
 
@@ -430,8 +430,8 @@ Qwen VL numbers — tune temperature down per-prompt if one shows variance.
 sampling distribution: the local client sends it as llama-server's per-request
 `reasoning_budget_tokens` (with a short "act now" line as `reasoning_budget_message`), and
 the server forces the template's think-end tag at the cap. Local only; a template without a
-think tag ignores it. `browse.prompt` uses it (320) so a browse step cannot deliberate for a
-minute over one action.
+think tag ignores it. `browse_fast.prompt` sets it to 0: a browse step does not think at all
+(the earlier one-action loop capped it at 320).
 
 Server-wide `--temp/--top-p` flags in `llama_swap_config.py` remain the blunt
 alternative we deliberately did NOT take: they apply to a whole served model and can't

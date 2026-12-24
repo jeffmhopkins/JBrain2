@@ -172,7 +172,7 @@ PARTIAL_OUTCOMES = frozenset(
 _LATE_EXTRACT_OUTCOMES = PARTIAL_OUTCOMES - {"not_found"}
 
 # Which playwright-mcp tool each host action maps onto — the ENTIRE surface of the server
-# this loop can reach, with `browser_tabs`, which only the host calls (`_follow_new_tab`).
+# this loop can reach, plus `browser_tabs`, called only by `_follow_new_tab`.
 MCP_TOOL_FOR = {
     "navigate": "browser_navigate",
     "click": "browser_click",

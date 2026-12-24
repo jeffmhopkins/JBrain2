@@ -1463,8 +1463,8 @@ to a sub-agent that drives the `browser` sidecar (Microsoft's playwright-mcp) on
 time, through the adapter under the `browse.step` task (which follows agent.turn's model and
 runs in a Flash-Next slot of its own, `browse`, so it never evicts jerv's prefix and a research
 agent — often the caller — never evicts it mid-run). The design is the Rule of Two:
-- **Two loops; the fast one is the default** (`../plans/BROWSER_FAST_LOOP_PLAN.md` L1). The
-  fast loop (`agent/prompts/browse_fast.prompt`, thinking off — L0 measured the cap barely
+- **One loop, the fast one** (`../plans/BROWSER_FAST_LOOP_PLAN.md` L1). Its prompt
+  (`agent/prompts/browse_fast.prompt`, thinking off — L0 measured the cap barely
   moving time and budget 0 never worse) offers ONE tool, `act` (`agent/browse_act/act.tool`):
   up to five commands (`click`/`select`/`type` on an element number, `enter`, `goto`, `read`,
   `back`, `done`). The page is the **indexed view** (`agent/browse_index.py`): each actionable
@@ -1500,33 +1500,37 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   anything runs, and jerv answers from what it returned. jerv's prompt (`agent-jerv-v58`) says
   to `web_search` for the place's or item's own page first and `web_fetch` it.
 - **The sub-agent sees the goal and web pages and nothing else** — its own prompt
-  (`agent/prompts/browse.prompt`), no notes, wiki, memory, owner domain or credentials, and an
-  `--isolated` in-memory browser profile per run.
-- **The host decides what runs** (`agent/browse_policy.py`). The model picks from eleven actions
-  (`agent/browse_actions/*.tool`), mapped onto eight playwright-mcp tools plus the snapshot;
-  `evaluate`, run-code, file upload, form fill and cookies are unreachable whatever a page says.
-  A ref must be on the page as it is NOW (never a selector) — the host keeps that whole page,
-  whatever the model was shown of it; navigation is public http(s) only;
-  typing and selecting go only into search, filter, location and date fields and never carry a
-  value shaped like an email or a long number; buttons that buy, book, sign in, send or submit
-  are refused (links always pass). This is B1's interim rule; B2's risk gate replaces it.
-- **Budgets and verification.** 20 steps, 240 s and 12 pages by default; the same action is
-  refused on its third try and ends the run on its fourth; six actions that leave the page
-  unchanged end it. The model only navigates: `finish` says "this page answers it" (with an
-  optional note of where). The host then reads the answer off that page in ONE extraction call
-  (`agent/prompts/browse_extract.prompt` — the goal and the page's quarantined text, no tools,
-  reasoning effort none, 700 tokens, the same task and slot) and checks it itself
-  (`browse_policy.facts_on_page`): each line's times, numbers and capitalized words are looked
-  up as whole tokens in the page's full text, and the answer is verified only when every
-  time and price is found, ≥80% of the rest are, and every line is backed (a bare one- or
-  two-digit number is never evidence but must itself be on the page, so an invented one sinks
-  its line; a line of small numbers that are all there is skipped) — otherwise it goes to jerv marked UNVERIFIED. The
-  extraction is a fresh prompt and runs after the browser session, with the last 30 s of the
-  wall reserved for it (no step starts inside them), so a finish at the deadline is read. Never a retry; a
-  "NOT FOUND" reply or a failed call ends the run as `not_found` with the page text. A run
-  stopped by a budget, a loop, a silent model or the reserve with 10 s still left tries the same extraction
-  on its last page and keeps the answer only if it checks out. One run at a time; dialogs and
-  file choosers are dismissed by the host.
+  (`agent/prompts/browse_fast.prompt`), no notes, wiki, memory, owner domain or credentials,
+  and an `--isolated` in-memory browser profile per run.
+- **The host decides what runs** (`agent/browse_policy.py`). The model's one tool is `act`;
+  each command maps onto a host action (`browse.COMMAND_ACTION`) and from there onto one of
+  six playwright-mcp tools plus the snapshot, with `browser_tabs` called only by the host
+  when a click opens a new tab; `evaluate`, run-code, file upload, form fill and cookies are
+  unreachable whatever a page says. A number acts only while its element is on the page as
+  it is NOW (never a selector) — the host keeps that whole page, whatever the model was shown
+  of it; navigation is public http(s) only; typing and selecting go only into search, filter,
+  location and date fields and never carry a value shaped like an email or a long number;
+  buttons that buy, book, sign in, send or submit are refused (links always pass). This is
+  B1's interim rule; B2's risk gate replaces it.
+- **Budgets and verification.** 20 steps (ceiling 30), 240 s and 12 pages by default; the
+  same batch of commands (`read`-only batches aside) is refused on its third try and ends the
+  run on its fourth; six turns that leave the page unchanged end it (`stuck`), as do two
+  replies in a row with no `act` call. `done`'s answer is checked by the host itself
+  (`browse_policy.facts_on_page`): each line's times, numbers and capitalized words are
+  looked up as whole tokens in the page's full text, and the answer is verified only when
+  every time and price is found, ≥80% of the rest are, and every line is backed (a bare one-
+  or two-digit number is never evidence but must itself be on the page, so an invented one
+  sinks its line; a line of small numbers that are all there is skipped). An answer the check
+  cannot verify pays for ONE extraction call (`agent/prompts/browse_extract.prompt` — the
+  goal and the page's quarantined text, no tools, reasoning effort none, 1,400 tokens, the
+  same task and slot), checked the same way; anything still unchecked goes to jerv marked
+  UNVERIFIED. The extraction is a fresh prompt and runs after the browser session, with the
+  last 30 s of the wall reserved for it (no step starts inside them), so a `done` at the
+  deadline is still read. Never a retry; a "NOT FOUND" reply or a failed call ends the run as
+  `not_found` with the page text. A run stopped by a budget, a loop, a silent model or the
+  reserve with 10 s still left tries the same extraction on its last page and keeps the
+  answer only if it checks out. One run at a time; dialogs and file choosers are dismissed by
+  the host.
 - **Cheaper steps.** The sub-agent's prompt only grows at its end: step N+1's messages are
   step N's, unchanged, plus the action and what it left — so on the hybrid Flash-Next the
   checkpoint llama-server keeps at the end of every prompt covers the reuse, and a step
