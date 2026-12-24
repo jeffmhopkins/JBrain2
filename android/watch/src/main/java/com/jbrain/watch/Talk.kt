@@ -108,8 +108,9 @@ class Talk(
         // Under the ear's lock, as the turn's end reads it: a tap as the turn gives the mic back is
         // either its cut or no cut at all.
         synchronized(ear) { cutTurn = ear.muting() ?: return false }
-        if (::voice.isInitialized) runCatching { voice.cut() }
+        // The line first: voice still arriving during the fade would start the speaker up again.
         lines.forEach { runCatching { it.close() } }
+        if (::voice.isInitialized) runCatching { voice.cut() }
         return true
     }
 
