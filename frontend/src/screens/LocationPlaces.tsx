@@ -2,10 +2,12 @@
 // The owner edits geofences by writing a note, never the mirror table — the analysis
 // pipeline extracts the `geofence` predicate and the projector mirrors it.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type PlaceGeofence, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
-import { PlusIcon } from "../components/icons";
+import { PlaceIcon, PlusIcon } from "../components/icons";
+import { type LatLon, type PinMapHandle, createPinMap } from "./leafletMap";
 
 export interface PlaceNoteInput {
   name: string;
@@ -76,42 +78,112 @@ export function PlacesSheet({
   );
 }
 
+/** How big a place is, in words (owner 2026-12-24: no bare "150"). */
+const SIZES: { key: string; label: string; m: number }[] = [
+  { key: "s", label: "Small", m: 75 },
+  { key: "m", label: "Medium", m: 150 },
+  { key: "l", label: "Large", m: 300 },
+  { key: "xl", label: "Huge", m: 800 },
+];
+
+/** The sizes to offer: the four, plus the place's own radius when it is none of them, so
+ * renaming a place never quietly resizes it. */
+function sizesFor(radiusM: number | null): { key: string; label: string; m: number }[] {
+  if (radiusM === null || SIZES.some((s) => s.m === Math.round(radiusM))) return SIZES;
+  return [...SIZES, { key: "now", label: "As is", m: Math.round(radiusM) }];
+}
+
+function sizeKey(radiusM: number | null): string {
+  if (radiusM === null) return "m";
+  return SIZES.find((s) => s.m === Math.round(radiusM))?.key ?? "now";
+}
+
+/** Where to put the pin for a place drawn as an area: the middle of its corners. */
+function middleOf(ring: LatLon[]): LatLon | null {
+  // A GeoJSON ring repeats its first corner at the end; counted twice it would pull the pin.
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  const points =
+    ring.length > 1 && first && last && first.lat === last.lat && first.lon === last.lon
+      ? ring.slice(0, -1)
+      : ring;
+  if (points.length === 0) return null;
+  const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
+  const lon = points.reduce((a, p) => a + p.lon, 0) / points.length;
+  return { lat, lon };
+}
+
+/** Six decimals is about 10 cm: plenty, and the note stays readable. */
+const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
+
 export function PlaceEditor({
   place,
+  start,
+  locate,
   onClose,
   onFile,
 }: {
   place: PlaceGeofence | null;
+  /** Where a new place's pin starts: a long-pressed stop, else the newest fix on screen. */
+  start: LatLon | null;
+  /** Where the owner is right now, or null when it can't be told. */
+  locate: () => Promise<LatLon | null>;
   onClose: () => void;
   onFile: (p: PlaceNoteInput) => Promise<void>;
 }) {
   const [name, setName] = useState(place?.name ?? "");
-  const [lat, setLat] = useState(place?.center ? String(place.center.lat) : "");
-  const [lon, setLon] = useState(place?.center ? String(place.center.lon) : "");
-  const [radius, setRadius] = useState(place?.radius_m != null ? String(place.radius_m) : "150");
+  // An existing place keeps its own spot; only a new one starts at `start`.
+  const area = place !== null && !place.center && (place.polygon?.length ?? 0) > 0;
+  const [at, setAt] = useState<LatLon | null>(
+    place ? (place.center ?? middleOf(place.polygon ?? [])) : start,
+  );
+  const sizes = sizesFor(place?.radius_m ?? null);
+  const [size, setSize] = useState(sizeKey(place?.radius_m ?? null));
+  const [locating, setLocating] = useState(false);
+  const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [filed, setFiled] = useState(false);
   const [failed, setFailed] = useState(false);
+  const radiusM = sizes.find((s) => s.key === size)?.m ?? 150;
 
-  const valid =
-    name.trim() !== "" &&
-    lat.trim() !== "" &&
-    lon.trim() !== "" &&
-    Number.isFinite(Number(lat)) &&
-    Number.isFinite(Number(lon)) &&
-    Number(radius) > 0;
+  const box = useRef<HTMLDivElement>(null);
+  const pinMap = useRef<PinMapHandle | null>(null);
+  const firstAt = useRef(at);
+  const firstRadius = useRef(radiusM);
+  useEffect(() => {
+    if (!box.current) return;
+    const m = createPinMap(box.current, firstAt.current, firstRadius.current, setAt);
+    pinMap.current = m;
+    return () => {
+      m.destroy();
+      pinMap.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    pinMap.current?.setRadius(radiusM);
+  }, [radiusM]);
+
+  async function useHere(): Promise<void> {
+    setLocating(true);
+    setLost(false);
+    const here = await locate().catch(() => null);
+    setLocating(false);
+    if (!here) {
+      setLost(true);
+      return;
+    }
+    setAt(here);
+    pinMap.current?.moveTo(here);
+  }
+
+  const valid = name.trim() !== "" && at !== null;
 
   async function submit(): Promise<void> {
-    if (!valid || busy) return;
+    if (!valid || busy || !at) return;
     setBusy(true);
     setFailed(false);
     try {
-      await onFile({
-        name: name.trim(),
-        lat: Number(lat),
-        lon: Number(lon),
-        radiusM: Number(radius),
-      });
+      await onFile({ name: name.trim(), lat: round6(at.lat), lon: round6(at.lon), radiusM });
       setFiled(true);
     } catch {
       setFailed(true);
@@ -121,10 +193,9 @@ export function PlaceEditor({
 
   if (filed) {
     return (
-      <Sheet title="Place filed" onClose={onClose}>
+      <Sheet title="Place saved" onClose={onClose}>
         <p className="loc-sheet-note">
-          Filed as a place note. JBrain reads your notes, so {name.trim()} appears on the map once
-          it's processed — usually within a minute.
+          {name.trim()} shows on the map in about a minute, once JBrain has read it.
         </p>
         <div className="loc-sheet-actions">
           <button type="button" className="primary" onClick={onClose}>
@@ -138,41 +209,42 @@ export function PlaceEditor({
   return (
     <Sheet title={place ? `Edit ${place.name}` : "Add place"} onClose={onClose}>
       <p className="loc-sheet-note">
-        Geofences are kept as notes (your sources of truth) — saving files a place note; the map
-        updates from it. Never edits the map directly.
+        Name it, then drag the pin onto it or tap the map. JBrain keeps it as a note, so you can
+        always change it later.
       </p>
       <input
-        // biome-ignore lint/a11y/noAutofocus: a deliberately-summoned sheet form
-        autoFocus
         aria-label="Place name"
-        placeholder="place name (e.g. Home)…"
+        placeholder="Name, like Home or Gym"
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <div className="loc-editor-row">
-        <input
-          aria-label="Latitude"
-          placeholder="latitude"
-          inputMode="decimal"
-          value={lat}
-          onChange={(e) => setLat(e.target.value)}
-        />
-        <input
-          aria-label="Longitude"
-          placeholder="longitude"
-          inputMode="decimal"
-          value={lon}
-          onChange={(e) => setLon(e.target.value)}
-        />
-      </div>
-      <input
-        aria-label="Radius (meters)"
-        placeholder="radius (meters)"
-        inputMode="numeric"
-        value={radius}
-        onChange={(e) => setRadius(e.target.value)}
+      <div className="loc-pinmap" ref={box} data-testid="pin-map" />
+      <button
+        type="button"
+        className="lr-btn lr-btn-row"
+        disabled={locating}
+        onClick={() => void useHere()}
+      >
+        <PlaceIcon size={18} />
+        {locating ? "Finding you…" : "Use where I am"}
+      </button>
+      {lost && (
+        <p className="loc-sheet-error">couldn't tell where you are. Drag the pin instead.</p>
+      )}
+      {!at && <p className="loc-sheet-note">Tap the map to drop the pin.</p>}
+      {area && (
+        <p className="loc-sheet-note">
+          This place is drawn as an area. Saving it here turns it into a circle around the pin.
+        </p>
+      )}
+      <span className="lr-lab">Size</span>
+      <PickOne
+        label="Size"
+        options={sizes.map((s) => ({ key: s.key, label: s.label, sub: `${s.m} m` }))}
+        value={size}
+        onPick={setSize}
       />
-      {failed && <p className="loc-sheet-error">couldn't file the note — try again.</p>}
+      {failed && <p className="loc-sheet-error">couldn't save it. Try again.</p>}
       <div className="loc-sheet-actions">
         <button type="button" className="ghost" onClick={onClose}>
           Cancel
@@ -183,7 +255,7 @@ export function PlaceEditor({
           disabled={!valid || busy}
           onClick={() => void submit()}
         >
-          {busy ? "Filing…" : "File place note"}
+          {busy ? "Saving…" : "Save place"}
         </button>
       </div>
     </Sheet>

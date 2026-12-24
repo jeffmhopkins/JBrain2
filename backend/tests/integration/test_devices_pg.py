@@ -118,6 +118,42 @@ async def test_delete_drops_the_device_its_keys_and_cascades_fixes(
     assert remaining == 0
 
 
+async def test_delete_works_when_the_fixes_name_the_key_that_sent_them(
+    maker: async_sessionmaker,
+) -> None:
+    # A real tracker's fixes carry its key principal (no ON DELETE CASCADE on that
+    # column), which used to make deleting the keys, and so the device, fail.
+    devices = SqlDeviceRepo(maker)
+    provisioned = await device_service.provision_device(devices, OWNER, "old tracker")
+    sid = provisioned.device.id
+    async with scoped_session(maker, OWNER) as session:
+        pid = (
+            await session.execute(
+                text("SELECT id FROM app.principals WHERE subject_id = :sid"), {"sid": sid}
+            )
+        ).scalar_one()
+        await session.execute(
+            text(
+                "INSERT INTO app.location_fixes"
+                " (id, captured_at, subject_id, principal_id, latitude, longitude)"
+                " VALUES (:id, now(), :sid, :pid, 40.0, -74.0)"
+            ),
+            {"id": str(uuid.uuid4()), "sid": sid, "pid": pid},
+        )
+    assert await device_service.revoke_device(devices, OWNER, sid) is True
+
+    assert await device_service.delete_device(devices, OWNER, sid) is True
+    assert sid not in {d.id for d in await devices.list(OWNER)}
+    async with scoped_session(maker, OWNER) as session:
+        left = (
+            await session.execute(
+                text("SELECT count(*) FROM app.location_fixes WHERE subject_id = :sid"),
+                {"sid": sid},
+            )
+        ).scalar()
+    assert left == 0
+
+
 async def test_rotate_revoke_rename_delete_unknown_device_are_noops(
     maker: async_sessionmaker,
 ) -> None:

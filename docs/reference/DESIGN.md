@@ -4492,32 +4492,51 @@ through. `LocationScreen` is now one screen, top to bottom:
 - **The map**, full width, sticky under the bar while the page scrolls. It takes all the
   height the controls and stays below it leave (owner 2026-12-23), never less than
   `max(240px, 38vh)`, so a quiet day is mostly map and a long day scrolls under it. Nothing
-  translucent sits on it: one solid round **Map options** button (style Dark / Light, a
+  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*,
+  style Dark / Light, a
   *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
   line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
   (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
   text bottom left on load, folds to a small round *i* after five seconds, and a tap opens
   it again. Both OSM's attribution guideline and CARTO's free tiles want it seen on the map
   without a tap, which is why it doesn't live only in the sheet. Tiles stay on the box's
-  `/api/tiles` proxy. Day draws the trail; Week and Month draw
-  the heat map.
+  `/api/tiles` proxy. Day opens on the trail and Week and Month on the heat map; *Show*
+  switches either (owner 2026-12-24), until the span changes.
 - **Day**: a strip of the last seven days plus a date picker; the readout *7:46 PM · Home*;
-  a slider across the day's **place band** (each stop a color slot, trips gray) that moves
-  a dot along the trail and reads out the stop, *Driving*, *Walking* or *No signal*; then
+  the **time bar** across the day's **place band** (each stop a color slot, trips gray)
+  that moves a dot along the trail and reads out the stop, *Driving*, *Walking* or *No signal*; then
   the day's **stops and trips** on a rail (a stop's name, its times and length; a trip's
-  *Drive · 3.1 mi · 18 min*). Tapping one frames it on the map and moves the slider there;
-  a second tap shows the whole day again. Stops come from `GET /api/locations/visits`
+  *Drive · 3.1 mi · 18 min*). Tapping one frames it on the map and moves the time there;
+  a second tap shows the whole day again. Pressing and holding a stop (or right-clicking
+  it) opens *Add place* with the pin on that stop, or the saved place it already sits in. Stops come from `GET /api/locations/visits`
   (5+ minutes within ~75 m, named by saved place, else street address); on a box without
   it the screen works them out from the fixes with the same rule and names unnamed stops
   from the box's geocoder.
-- **Week / Month**: *Nights home*, *Places*, *Driven*, then **Where the time went**, one
-  bar per place. This replaces the L7a inline digest panel.
+- **The time bar** (owner 2026-12-24: "pinch zoomable and scrollable so that I can easily
+  go to the time that I want"): a pinch (or the mouse wheel) zooms around the fingers, down
+  to ten minutes across; a drag on the bar scrolls it; a tap jumps the time there; the
+  white handle drags the time itself and takes the arrow keys, Page Up/Down (an hour), and
+  + / −. Its marks re-space as it zooms (midnights carry the date), and *Zoom out* shows
+  the whole range again.
+- **Week / Month**: a time bar over the whole range (*Tue 22 3:12 PM · Office*; the heat
+  map gets the dot only once the owner touches it), *Nights home*, *Places*, *Driven*,
+  then **Where the time went**, one bar per place. This replaces the L7a inline digest
+  panel.
+- **Add / edit place** (owner 2026-12-24: "I'm not supposed to be putting in GPS
+  coordinates"): a name, a small map with a pin to drag (or a tap to drop it) and the
+  place's circle, *Use where I am* (this device's location, else the phone's newest fix
+  from the last two hours), and a *Size* bar (Small 75 m · Medium 150 m · Large 300 m ·
+  Huge 800 m, plus *As is* for a place whose own radius is none of them, so a rename never
+  resizes it). A new place's pin starts at the newest fix on screen; a place drawn as an
+  area starts at its middle and says saving makes it a circle. Saving still files a place
+  note.
 - **The sharing sheet** (from the chip): *Sharing · Paused · Off*, and with Paused *For
   1 hour · For 3 hours · Until morning*. Paused and Off stop the phone recording, which
   the sheet says in a line. Under it, the phone's own report (*Location in the
   background*, *Precise location*, *Battery saver*, *Waiting to send*) and an *Older
   trackers* row whose sheet renames, revokes or deletes a tracker from before the JBrain
-  app (each destructive button arms a *Tap again*). A report row an older app didn't send
+  app (each destructive button arms a *Tap again*; Delete's says it takes the tracker's
+  fixes with it, and a failed action says so). A report row an older app didn't send
   is left out. Inside the Android app, while sharing is on and the phone's report says
   its tracker isn't running, a *Track this phone* row (with why: *Needs location leave*,
   *Stopped*, …) calls the app's `window.__jbrainTrackLocation()`, which asks for

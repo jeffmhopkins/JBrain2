@@ -22378,7 +22378,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--text-2);
 }
 /* The tiles' credit: quiet text on load, then a small "i" (see addQuietCredit). */
-.lr-canvas .leaflet-control-attribution.lr-credit {
+.leaflet-container .leaflet-control-attribution.lr-credit {
   margin: 0 0 6px 6px;
   padding: 2px 8px;
   border-radius: 10px;
@@ -22388,7 +22388,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   line-height: 1.4;
   cursor: pointer;
 }
-.lr-canvas .leaflet-control-attribution.lr-credit-folded {
+.leaflet-container .leaflet-control-attribution.lr-credit-folded {
   width: 22px;
   height: 22px;
   padding: 0;
@@ -22399,7 +22399,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   align-items: center;
   justify-content: center;
 }
-.lr-canvas .leaflet-control-attribution.lr-credit-folded::before {
+.leaflet-container .leaflet-control-attribution.lr-credit-folded::before {
   content: "i";
   font-size: var(--fs-micro);
   font-weight: 700;
@@ -22470,9 +22470,95 @@ button.auto-sect[aria-expanded="true"] > svg {
   font-size: var(--fs-title);
   font-weight: 500;
 }
-.lr-scrub {
+/* The time bar: pinch or wheel zooms, a drag scrolls, a tap jumps, the handle drags.
+   pan-y leaves the page's own vertical scroll to the browser and gives the rest to the bar. */
+.lr-tb {
   position: relative;
-  height: 36px;
+}
+.lr-tb-track {
+  position: relative;
+  height: 44px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.lr-tb-track .lr-band {
+  top: 17px;
+}
+.lr-tb-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  margin-left: -22px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  outline: none;
+}
+.lr-tb-handle.lr-tb-away i {
+  opacity: 0.35;
+}
+.lr-tb-handle i {
+  width: 8px;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
+.lr-tb-handle:focus-visible i {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.lr-tb-axis {
+  position: relative;
+  height: calc(16px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  overflow: hidden;
+}
+.lr-tb-axis span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.lr-tb-axis span.lr-tb-l {
+  transform: none;
+}
+.lr-tb-axis span.lr-tb-r {
+  transform: translateX(-100%);
+}
+.lr-tb-reset {
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  min-height: 0;
+  padding: 0 0 0 8px;
+  border: 0;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: var(--fs-micro);
+}
+/* The place editor's map, with a pin to drag. */
+.loc-pinmap {
+  height: 220px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  overflow: hidden;
+  background: var(--surface);
+}
+.loc-pinmap .leaflet-container {
+  height: 100%;
+  font: inherit;
+  background: var(--surface);
+}
+.loc-lf-dragpin {
+  border-radius: 50%;
+  background: var(--steel);
+  border: 3px solid var(--bg);
+  box-shadow: 0 0 0 2px var(--steel);
+  cursor: grab;
 }
 .lr-band {
   position: absolute;
@@ -22509,48 +22595,15 @@ button.auto-sect[aria-expanded="true"] > svg {
 .lr-c4 {
   background: var(--rose);
 }
-.lr-scrub input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  appearance: none;
-  -webkit-appearance: none;
-  background: none;
-  cursor: pointer;
-}
-.lr-scrub input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 8px;
-  height: 32px;
-  border-radius: 4px;
-  background: var(--text);
-  border: 2px solid var(--bg);
-}
-.lr-scrub input::-moz-range-thumb {
-  width: 8px;
-  height: 32px;
-  border-radius: 4px;
-  background: var(--text);
-  border: 2px solid var(--bg);
-}
-.lr-axis {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin-top: -6px;
-}
 .lr-visits {
   display: flex;
   flex-direction: column;
 }
 .lr-visit {
+  /* A hold saves the stop as a place: no text selection or iOS callout on the way. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   gap: 12px;
   width: 100%;
