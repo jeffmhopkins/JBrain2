@@ -87,7 +87,8 @@ class _Fake(BaseHTTPRequestHandler):
     voiceprint_reply: tuple[int, bytes] = (404, b"{}")
     match_reply: tuple[int, bytes] = (200, b'{"name":null,"known":false}')
     voiceturns_reply: tuple[int, bytes] = (404, b"{}")
-    # One reply per match, in order, before falling back to match_reply: a clip with two voices.
+    # A clip with several voices: the reply for each voice's print, by `_turned`'s numbering
+    # (voice n's print is all 0.01 * (n + 1)), as the matches run at once. Else match_reply.
     match_replies: list[tuple[int, bytes]] = []
     # Who wears each robot: code -> (persona, phone). Nobody, unless a test says so.
     riders: dict[str, tuple[str, str]] = {}
@@ -298,8 +299,11 @@ class _Fake(BaseHTTPRequestHandler):
             self._reply(*_Fake.voiceturns_reply)
         elif self.path == "/internal/growbot/voices/match":
             time.sleep(_Fake.match_sleep)
-            reply = _Fake.match_replies.pop(0) if _Fake.match_replies else _Fake.match_reply
-            self._reply(*reply) if authed else self._reply(401, b"{}")
+            status, out = _Fake.match_reply
+            if _Fake.match_replies:
+                first = json.loads(body)["voiceprint"][0]
+                status, out = _Fake.match_replies[round(first * 100) - 1]
+            self._reply(status, out) if authed else self._reply(401, b"{}")
         elif self.path == "/internal/growbot/voices/heard":
             self._reply(200 if authed else 401, b'{"ok":true}')
         elif self.path == "/internal/growbot/calls":
@@ -1720,7 +1724,7 @@ def test_a_long_clip_says_who_spoke_when(run: _Running) -> None:
     sent = [
         json.loads(s["body"]) for s in _Fake.seen if s["path"] == "/internal/growbot/voices/match"
     ]
-    assert sent == [{"voiceprint": [0.01] * 512}, {"voiceprint": [0.02] * 512}]
+    assert sorted(sent, key=str) == [{"voiceprint": [0.01] * 512}, {"voiceprint": [0.02] * 512}]
     deadline = time.monotonic() + 3
     while not _heard_posts() and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -1751,6 +1755,31 @@ def test_a_long_clip_says_who_spoke_when(run: _Running) -> None:
     resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
     assert json.loads(resp.read())["gb_voice"] == "Quorra's voice, one you know"
 
+    # Two prints the api names as one person are one voice, not two people taking turns.
+    _Fake.voiceturns_reply = _turned((0.0, 2.5, 0), (2.5, 6.0, 1))
+    _Fake.match_replies = [(200, b'{"name":"Quorra","known":true}')] * 2
+    _Fake.stt_reply = _timed((0.2, 0.6, "hi"), (3.1, 3.5, "can"))
+    time.sleep(0.2)
+    before = len(_heard_posts())
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "Quorra's voice, one you know"
+    time.sleep(0.2)
+    assert len(_heard_posts()) == before + 1
+
+    # Past 30 s only the start would be split: the one print, as before.
+    seen = len([s for s in _Fake.seen if s["path"] == "/voiceturns"])
+    long_body, long_ctype = _multipart({"model": "w"}, _wav(31.0))
+    _Fake.voiceprint_reply = _printed()
+    _Fake.match_replies = []
+    _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')
+    resp = run.request(
+        "POST", "/api/llm?target=groq-audio", long_body, {"Content-Type": long_ctype}
+    )
+    assert json.loads(resp.read())["gb_voice"] == "Quorra's voice, one you know"
+    assert len([s for s in _Fake.seen if s["path"] == "/voiceturns"]) == seen
+    _Fake.voiceprint_reply = (404, b"{}")
+    _Fake.stt_reply = _timed((0.2, 0.6, "hi"), (3.1, 3.5, "can"))
+
     # A speech service from before /voiceturns: the one-voice print.
     _Fake.voiceturns_reply = (404, b"{}")
     _Fake.voiceprint_reply = _printed()
@@ -1759,7 +1788,8 @@ def test_a_long_clip_says_who_spoke_when(run: _Running) -> None:
     assert json.loads(resp.read())["gb_voice"] == "Quorra's voice, one you know"
     assert [s for s in _Fake.seen if s["path"] == "/voiceprint"]
 
-    # An answer that isn't one: nobody compared, so only the tagger's guess.
+    # An answer that isn't one, and no print either: nobody compared, so only the guess.
+    _Fake.voiceprint_reply = (503, b"voiceprints unavailable")
     for bad in (
         (200, b"[]"),
         (200, b'{"voices":[],"turns":[]}'),
@@ -1771,6 +1801,12 @@ def test_a_long_clip_says_who_spoke_when(run: _Running) -> None:
         _Fake.voiceturns_reply = bad
         resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
         assert json.loads(resp.read())["gb_voice"] == "maybe a woman's voice", bad
+    # A /voiceturns that fails falls back to the whole clip's print.
+    _Fake.voiceturns_reply = (503, b"voice turns failed")
+    _Fake.voiceprint_reply = _printed()
+    _Fake.match_reply = (200, b'{"name":"Quorra","known":true}')
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["gb_voice"] == "Quorra's voice, one you know"
 
 
 def test_the_turns_line_names_each_voice_once_and_stays_short(gb: types.ModuleType) -> None:
@@ -1798,6 +1834,23 @@ def test_the_turns_line_names_each_voice_once_and_stays_short(gb: types.ModuleTy
     assert gb.turns_words(v2, long_run).endswith("y" * 59 + '…"')
     assert gb.turns_words(v2, [(1, ["only"])]) == ""
     assert gb.transcript_words(b"not json") == [] and gb.transcript_words(b"[]") == []
+    assert gb.transcript_words(b'{"segments":[{"words":5}]}') == []
+    # Same-named voices fold into one, their turns joined; unnamed ones never do.
+    three = gb.Voices(
+        known=(gb.Known(True, "Tamsin"), gb.Known(True), gb.Known(True, "Tamsin")),
+        kinds=("a child", "a man", "a woman"),
+        turns=(gb.Turn(0.0, 1.0, 0), gb.Turn(1.0, 2.0, 2), gb.Turn(2.0, 3.0, 1)),
+    )
+    folded = gb.same_names_once(three)
+    assert folded.known == (gb.Known(True, "Tamsin"), gb.Known(True))
+    assert folded.kinds == ("a child", "a man")
+    assert folded.turns == (gb.Turn(0.0, 2.0, 0), gb.Turn(2.0, 3.0, 1))
+    strangers = gb.Voices(
+        known=(gb.Known(True), gb.Known(True)),
+        kinds=("", ""),
+        turns=(gb.Turn(0.0, 1.0, 0), gb.Turn(1.0, 2.0, 1)),
+    )
+    assert gb.same_names_once(strangers) == strangers
     assert gb.transcript_words(
         json.dumps(
             {"segments": [{"words": [{"word": " hi ", "start": 0, "end": 1}, {"word": 3}]}]}

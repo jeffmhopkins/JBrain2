@@ -3075,12 +3075,16 @@ class GrowBot:
         )
         parsed = _voice_turns(up.body) if up.status == 200 else None
         if parsed is None:
-            return self.voice(clip) if up.status == 404 else Known(checked=False)
+            # A speech service from before /voiceturns, or one that couldn't split this clip:
+            # the whole clip's one print still names the main speaker.
+            return self.voice(clip)
         prints, kinds, turns = parsed
-        known = [self._match(vp) for vp in prints]
-        if len(known) == 1:
-            return known[0]
-        return Voices(known=tuple(known), kinds=tuple(kinds), turns=tuple(turns))
+        if len(prints) == 1:
+            return self._match(prints[0])
+        # The matches at once, so a slow api costs one timeout, not one per voice.
+        with ThreadPoolExecutor(max_workers=len(prints)) as pool:
+            known = list(pool.map(self._match, prints))
+        return same_names_once(Voices(known=tuple(known), kinds=tuple(kinds), turns=tuple(turns)))
 
     def voice_heard(self, name: str) -> None:
         http_call(
@@ -3134,7 +3138,9 @@ class GrowBot:
         # Who is talking (docs/plans/VOICE_ID_PLAN.md): the voiceprint and its match take tens
         # of ms beside Parakeet's hundreds, so this too costs the turn nothing new.
         # A long clip may hold more than one voice, so it is split where the voice changes.
-        long_clip = (wav_seconds(audio.data) or 0.0) >= TURNS_FROM_S
+        # Past TURNS_MAX_S only the start would be split, and later words put in the wrong
+        # mouth, so a longer clip is the one print of its main speaker, as before.
+        long_clip = TURNS_FROM_S <= (wav_seconds(audio.data) or 0.0) <= TURNS_MAX_S
         knowing = (
             asyncio.ensure_future(
                 self._call(self.voices if long_clip else self.voice, audio.data, pool=self._streams)
@@ -4014,6 +4020,7 @@ TAG_SPEAKERS = (("Male speech", "a man"), ("Female speech", "a woman"), ("Child 
 # A clip this long may hold more than one voice, so it is split where the voice changes
 # (the speech service's `/voiceturns`); a shorter one is one voice.
 TURNS_FROM_S = 4.0
+TURNS_MAX_S = 30.0
 MAX_VOICES = 4
 # The most runs of words the line names, and how much of each it quotes.
 TURNS_SAID = 6
@@ -4116,6 +4123,36 @@ def _voice_turns(raw: bytes) -> tuple[list[list[float]], list[str], list[Turn]] 
     return (prints, kinds, turns) if turns else None
 
 
+def same_names_once(v: Voices) -> Voices | Known:
+    """Voices the api names as the same person are one voice: a short turn can split off from
+    its speaker's print, and two prints of Quorra are not two people. One left is that one."""
+    first: dict[str, int] = {}
+    keep: list[int] = []
+    to: list[int] = []
+    for i, k in enumerate(v.known):
+        if k.name and k.name in first:
+            to.append(to[first[k.name]])
+            continue
+        if k.name:
+            first[k.name] = i
+        to.append(len(keep))
+        keep.append(i)
+    if len(keep) == 1:
+        return v.known[keep[0]]
+    turns: list[Turn] = []
+    for t in v.turns:
+        voice = to[t.voice]
+        if turns and turns[-1].voice == voice:
+            turns[-1] = Turn(start=turns[-1].start, end=t.end, voice=voice)
+        else:
+            turns.append(Turn(start=t.start, end=t.end, voice=voice))
+    return Voices(
+        known=tuple(v.known[i] for i in keep),
+        kinds=tuple(v.kinds[i] for i in keep),
+        turns=tuple(turns),
+    )
+
+
 def transcript_words(raw: bytes) -> list[tuple[float, float, str]]:
     """Parakeet's words with their times, from its verbose_json; empty when it has none."""
     try:
@@ -4125,7 +4162,8 @@ def transcript_words(raw: bytes) -> list[tuple[float, float, str]]:
     out: list[tuple[float, float, str]] = []
     rows = body.get("segments") if isinstance(body, dict) else None
     for row in rows if isinstance(rows, list) else []:
-        for w in (row.get("words") or []) if isinstance(row, dict) else []:
+        got = row.get("words") if isinstance(row, dict) else None
+        for w in got if isinstance(got, list) else []:
             if not isinstance(w, dict) or not isinstance(w.get("word"), str):
                 continue
             start, end = _num(w.get("start")), _num(w.get("end"))

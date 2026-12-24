@@ -297,6 +297,11 @@ def test_a_short_clip_is_one_voice_and_a_crowd_is_read_as_one(
     assert got is not None and got["turns"] == [{"start": 0.0, "end": 3.0, "voice": 0}]
     assert len(got["voices"]) == 1
     assert vp.turns([0.1] * 8000) is None
+    # A stretch print the model botches (not finite) is left out, never a voice of its own.
+    assert vp._checked(np.full(512, np.nan, dtype=np.float32)) is None
+    assert vp._checked(np.zeros(512, dtype=np.float32)) is None
+    assert vp._checked(np.ones(3, dtype=np.float32)) is None
+    assert float(np.linalg.norm(vp._checked(np.ones(512, dtype=np.float32)))) == pytest.approx(1.0)
     monkeypatch.setattr(vp, "MAX_VOICES", 1)
     _pitched(vp, monkeypatch)
     crowd = vp.turns(_talk((200, 4.0), (3000, 3.0), (200, 3.0)))

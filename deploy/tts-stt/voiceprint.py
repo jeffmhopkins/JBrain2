@@ -168,6 +168,14 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / n if n > 0 and np.isfinite(n) else v
 
 
+def _checked(v: np.ndarray) -> np.ndarray | None:
+    """A stretch's print at unit length, or None for one `voiceprint` would refuse (wrong
+    shape, zero or not finite): a bad print would open a voice of its own in `group`."""
+    v = np.asarray(v, dtype=np.float32).reshape(-1)
+    n = float(np.linalg.norm(v))
+    return v / n if v.shape == (DIM,) and n > 0 and np.isfinite(n) else None
+
+
 def changes(prints: np.ndarray, *, hop: int, window: int, at: float = CHANGE_AT) -> list[int]:
     """Sample offsets where the voice changes, from the prints of windows `window` long every
     `hop`: a peak in the distance between the window ending there and the one starting there."""
@@ -256,7 +264,7 @@ def turns(samples: list[float], *, debug: bool = False) -> dict[str, Any] | None
         bounds = [0, *cuts, len(clip)]
         spans = [(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1)]
         prints = [
-            _unit(_run(session, fbank(clip[s:e]))) if e - s >= MIN_S * RATE else None
+            _checked(_run(session, fbank(clip[s:e]))) if e - s >= MIN_S * RATE else None
             for s, e in spans
         ]
     voice = group(prints)
@@ -278,7 +286,10 @@ def turns(samples: list[float], *, debug: bool = False) -> dict[str, Any] | None
         else:
             with _run_lock:
                 s, e = next(sp for sp, w in zip(spans, voice, strict=True) if w == v)
-                centre = _unit(_run(session, fbank(clip[s:e])))
+                one = _checked(_run(session, fbank(clip[s:e])))
+            if one is None:
+                return None
+            centre = one
         voices.append([round(float(x), 5) for x in centre])
     if debug:
         took = round((time.monotonic() - started) * 1000)

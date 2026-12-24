@@ -3538,7 +3538,7 @@ VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
         "function gbAlsoHeard(d){",
         "var _gbSpeaker=null;\n"
         "function gbVoiceHeard(d){ try{ var v=(d&&typeof d.gb_voice===\"string\")?"
-        "d.gb_voice.trim().slice(0,600):\"\"; _gbSpeaker=v?{t:Date.now(),txt:v}:null;"
+        "d.gb_voice.trim().slice(0,800):\"\"; _gbSpeaker=v?{t:Date.now(),txt:v}:null;"
         " if(v) logEv(\"listen\",{trig:\"voice\",n:v}); }catch(e){} }\n"
         "function gbAlsoHeard(d){",
         1,

@@ -1297,7 +1297,12 @@ class Handler(BaseHTTPRequestHandler):
         voices = []
         for i, vp in enumerate(got["voices"]):
             mine = [t for t in got["turns"] if t["voice"] == i]
-            voices.append({"voiceprint": vp, "kind": _voice_kind(samples or [], mine)})
+            try:
+                kind = _voice_kind(samples or [], mine)
+            except Exception as exc:  # noqa: BLE001 — no guess, never a dropped connection
+                print(f"[voice] voice kind failed: {exc}", file=sys.stderr)
+                kind = ""
+            voices.append({"voiceprint": vp, "kind": kind})
         seconds = round(len(samples or []) / CED_RATE, 2)
         body = json.dumps({"voices": voices, "turns": got["turns"], "seconds": seconds}).encode()
         self._send(200, body, "application/json")

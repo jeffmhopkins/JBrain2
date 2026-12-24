@@ -102,13 +102,17 @@ the box with no terminal.
   every 0.5 s, a change is where the window just before a moment and the one just after differ
   by 0.6 (cosine), at least 1 s apart, moved to the quietest tenth of a second within 0.75 s;
   each stretch between changes gets its own print, and stretches agreeing by 0.4 are one voice.
-  More than four voices reads as one (the clip is noise to it). Only the first 30 s is split.
+  More than four voices reads as one (the clip is noise to it). A clip over 30 s keeps the one
+  print, as later words would otherwise be put in the wrong voice.
   Each voice comes back with its print and the tagger's man / woman / child guess from its own
-  stretches, and the sidecar matches each print like a short clip's. Parakeet's word times put
+  stretches, and the sidecar matches the prints at once, each like a short clip's; prints the
+  api names as the same person are folded into one voice (a short turn can split off from its
+  speaker). Parakeet's word times put
   each word in a voice, and `gb_voice` names who said what: *2 voices took turns: Quorra's
   voice, one you know: "hi Dave"; then voice A, one you don't know, maybe a child's: "can we
   play"* (six runs at most, 60 characters of each). Words that all fall in one voice say that
-  voice alone, as before; a speech service from before `/voiceturns` (404) is the one print.
+  voice alone, as before; a `/voiceturns` that is missing (an older speech service) or fails
+  falls back to the one print.
   "Voice A" holds only within its clip. **Measured** (LibriSpeech dev-clean-2 adults and
   speechocean762 children under 13, mixed into clips, 25 of each, on the box's model):
 

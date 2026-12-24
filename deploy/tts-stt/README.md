@@ -112,7 +112,7 @@ One always-on container serving the box's **speech I/O**:
   per voice, each with the tagger's man / woman / child guess from its own stretches
   (`{"voices": [{"voiceprint", "kind"}], "turns": [{"start", "end", "voice"}], "seconds"}`).
   Under 4 s is one turn of one voice; only the first 30 s is split; 422 / 503 as `/voiceprint`.
-  About 30 ms per second of audio. The GrowBot sidecar calls it for clips of 4 s or more
+  About 30 ms per second of audio. The GrowBot sidecar calls it for clips of 4 to 30 s
   (`docs/plans/VOICE_ID_PLAN.md` "V2b").
 - **STT, Parakeet (`POST :8801/v1/audio/transcriptions`)** — `stt_parakeet.py`, NVIDIA's
   **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **only** speech-to-text
