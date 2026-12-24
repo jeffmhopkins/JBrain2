@@ -89,4 +89,4 @@ async def test_a_finished_job_is_forgotten_after_its_keep_and_close_stops_the_re
     await asyncio.sleep(0)
     await jobs.close()
     assert slow.state == "stopped" and slow.ended.is_set()
-    assert not await jobs.stop(OTHER)
+    assert await jobs.stop(OTHER) is None

@@ -102,10 +102,12 @@ class NarrationJobs:
     def seconds(self, job: NarrationJob) -> int:
         return max(0, round(self._clock() - job.started_at))
 
-    async def stop(self, chat: uuid.UUID) -> bool:
+    async def stop(self, chat: uuid.UUID) -> NarrationJob | None:
+        """End the chat's narration: the job, then "stopped", or "done" when its lines were
+        already spoken and the save it had begun went through. None when nothing was speaking."""
         job = self.speaking(chat)
         if job is None or job.task is None:
-            return False
+            return None
         job.task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await job.task
@@ -116,7 +118,7 @@ class NarrationJobs:
             job.ended.set()
         # Stopped on jerv's own ask: there is nothing to hand it later.
         job.reported = True
-        return job.state == "stopped"
+        return job
 
     async def close(self) -> None:
         tasks = [j.task for j in self._jobs.values() if j.task is not None]

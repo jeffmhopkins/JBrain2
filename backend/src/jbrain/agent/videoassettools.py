@@ -115,6 +115,9 @@ _NEXT = (
 )
 
 
+_WITHOUT_NARRATION = "The video can still be made without narration."
+
+
 class _Refused(ValueError):
     """Why this call cannot build a manifest; its message is the sentence the model gets."""
 
@@ -345,8 +348,11 @@ def build_video_asset_handlers(
 
         asked = bool(picture_ids or clip_ids or audio_id or lines)
         if stop:
-            if not await jobs.stop(chat):
+            stopped = await jobs.stop(chat)
+            if stopped is None:
                 return "No narration is being spoken in this chat, so there was nothing to stop."
+            if stopped.state == "done":
+                return f"The narration had already been spoken and saved. {stopped.result}"
             return (
                 "Stopped the narration; nothing from that call was saved. Call video_assets"
                 " again with what to gather."
@@ -398,8 +404,13 @@ def build_video_asset_handlers(
                 manifest["track"] = await _track(source, ctx)
             voice = await _voice(ctx) if lines else None
             predicted = predicted_speech_s(lines, voice)
-            if predicted > BACKGROUND_SPEECH_S:
+            # A builder already runs beside jerv, and its chat is one nobody reads after it
+            # hands back, so its lines are spoken inside the call as before.
+            if predicted > BACKGROUND_SPEECH_S and ctx.depth == 0:
                 _speakable(lines, tts_url, tts_fetch)
+                if (running := jobs.speaking(chat)) is not None:
+                    # Another turn in this chat started one while this call was gathering.
+                    return f"Nothing was gathered: {where(running, jobs.seconds(running))}"
                 return _with_failed(
                     failed, _in_background(chat, manifest, lines, voice, predicted, ctx)
                 )
@@ -445,7 +456,13 @@ def build_video_asset_handlers(
             except _Refused as exc:
                 return str(exc)
             said = _add_lines(manifest, clips)
-            return await _save(chat, manifest, said, True, ctx)
+            # Once the lines are spoken the save finishes even if a stop lands now, so a row
+            # that was written is never reported as dropped.
+            saving = asyncio.ensure_future(_save(chat, manifest, said, True, ctx))
+            try:
+                return await asyncio.shield(saving)
+            except asyncio.CancelledError:
+                return await saving
 
         jobs.start(chat, run, lines=len(lines), predicted_s=predicted)
         n, minutes = len(lines), max(1, round(predicted / 60))
@@ -505,7 +522,7 @@ def build_video_asset_handlers(
                 lines, voice=voice, tts_url=tts_url, fetch=tts_fetch, on_line=on_line
             )
         except narration.NarrationError as exc:
-            raise _Refused(f"{exc} The video can still be made without narration.") from None
+            raise _Refused(f"{exc} {_WITHOUT_NARRATION}") from None
         return [
             {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
             for c in clips
@@ -626,14 +643,15 @@ def _speakable(lines: list[str], tts_url: str, fetch: object) -> None:
     """Refuse now what `narration.synthesize` would refuse, so a background narration is never
     started only to fail on its first line."""
     if len(lines) > narration.MAX_LINES:
-        raise _Refused(f"A video takes at most {narration.MAX_LINES} narration lines.")
-    if any(len(line.strip()) > narration.LINE_CHARS for line in lines):
-        raise _Refused(f"A narration line is over {narration.LINE_CHARS} characters.")
-    if not tts_url and fetch is None:
         raise _Refused(
-            "This box has no speech service configured. The video can still be made without"
-            " narration."
+            f"A video takes at most {narration.MAX_LINES} narration lines. {_WITHOUT_NARRATION}"
         )
+    if any(len(line.strip()) > narration.LINE_CHARS for line in lines):
+        raise _Refused(
+            f"A narration line is over {narration.LINE_CHARS} characters. {_WITHOUT_NARRATION}"
+        )
+    if not tts_url and fetch is None:
+        raise _Refused(f"This box has no speech service configured. {_WITHOUT_NARRATION}")
 
 
 def _add_lines(manifest: dict[str, Any], clips: list[dict[str, Any]]) -> int:

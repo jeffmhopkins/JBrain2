@@ -1056,4 +1056,56 @@ async def test_a_long_narration_is_refused_up_front_without_a_speech_service(env
     assert out.startswith("This box has no speech service configured.")
     assert env.narrations.pending_for(uuid.UUID(CHAT)) == []
     over = await env.call(narration=["x" * 1001] * 2)
-    assert over == "A narration line is over 1000 characters."
+    assert over == (
+        "A narration line is over 1000 characters. The video can still be made without narration."
+    )
+
+
+async def test_a_builder_speaks_a_long_narration_inside_the_call(env: _Env) -> None:
+    ctx = cast(ToolContext, _Ctx(depth=1))
+    out = await env.tool()({"narration": _LONG}, ctx)
+    assert out.startswith("Video assets saved")
+    assert len(env.manifest()["narration"]) == 12
+    assert env.narrations.pending_for(uuid.UUID(CHAT)) == []
+
+
+async def test_a_stop_mid_speech_saves_nothing(env: _Env) -> None:
+    env.gate = asyncio.Event()
+    await env.call(narration=_LONG)
+    for _ in range(5):
+        await asyncio.sleep(0)
+    out = await env.call(stop_narration=True)
+    assert out.startswith("Stopped the narration")
+    env.gate.set()
+    await asyncio.sleep(0)
+    assert env.assets.saved == []
+
+
+async def test_a_stop_that_lands_during_the_save_keeps_what_was_saved(env: _Env) -> None:
+    saving, release = asyncio.Event(), asyncio.Event()
+    save = env.assets.save
+
+    async def slow_save(session: object, chat: uuid.UUID, manifest: dict) -> _Saved:
+        saving.set()
+        await release.wait()
+        return await save(session, chat, manifest)
+
+    env.assets.save = slow_save  # type: ignore[method-assign]
+    await env.call(narration=_LONG)
+    await asyncio.wait_for(saving.wait(), timeout=5)
+    stopping = asyncio.ensure_future(env.call(stop_narration=True))
+    await asyncio.sleep(0)
+    release.set()
+    out = await stopping
+    assert out.startswith("The narration had already been spoken and saved. Video assets saved")
+    assert len(env.manifest()["narration"]) == 12
+
+
+async def test_a_gathering_call_takes_a_finished_narration_without_a_note(env: _Env) -> None:
+    await env.call(narration=_LONG)
+    await _landed(env)
+    _image(env, _jpeg(40, 30), IMG1)
+    out = await env.call(pictures=[IMG1])
+    assert out.startswith("Video assets saved")
+    assert len(env.manifest()["narration"]) == 12
+    assert (await env.call()).startswith("This chat has video assets")
