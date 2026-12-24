@@ -64,6 +64,12 @@ or to tests, docs or CI, never republishes the other). The box signs both on eve
 installer, and hands the watch's only to an enrolled device over the owner site (`GET /api/owner-devices/app/watch`,
 `/app/jbrain-watch.apk`). To sign one by hand the way the box does, with a throwaway key: `scripts/check-apk-signer.py`.
 
+Neither needs a tap after that. The phone app asks the box at the notification stream's first answer (a box back
+from an update) and 30 s after it leaves the screen, and installs a newer build with nobody there (`AutoUpdate`,
+`UPDATE_PACKAGES_WITHOUT_USER_ACTION`); the watch does the same on its charger every six hours, never mid-talk
+(`UpdateJob`). Settings → Devices's **Apps update by themselves** switch holds both (`held` in the box's answer).
+What each did is in the trail (`update.auto*`).
+
 ## Add a watch
 
 The phone app's walkthrough that puts the watch app on the Pixel Watch and pairs it (`docs/plans/WATCH_APP_PLAN.md` W3,

@@ -9,6 +9,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.jbrain.app.App
+import com.jbrain.app.AutoUpdate
 import com.jbrain.boxlink.BoxTls
 import com.jbrain.app.Trail
 
@@ -63,6 +64,8 @@ class NotifyService : Service() {
                 heard = true
                 // The box answered: the moment the trail kept while the line was down can go.
                 trail.shipSoon()
+                // A box back from Ops → Update has its new build signed: the first answer after is the cue.
+                AutoUpdate.check(this, "stream")
             },
             log = { event, fields -> trail.note(event, *fields.toList().toTypedArray()) },
         )

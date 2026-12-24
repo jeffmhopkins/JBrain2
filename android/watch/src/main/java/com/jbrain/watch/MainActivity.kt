@@ -82,8 +82,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        WatchUpdater.onScreen = true
         // Off the talk's way: its own request, on a screen being opened, at most daily.
         if (box.pairing.paired && !keyguard.isDeviceLocked) WatchUpdater.checkIfDue(this)
+        if (box.pairing.paired) UpdateJob.book(this)
+    }
+
+    override fun onPause() {
+        WatchUpdater.onScreen = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

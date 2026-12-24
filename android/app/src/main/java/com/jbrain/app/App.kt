@@ -10,9 +10,15 @@ import com.jbrain.boxlink.OwnerSite
 import com.jbrain.boxlink.OWNER_HOST
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.notify.BoxSession
@@ -91,9 +97,19 @@ class App : Application() {
         }
         // Opening the app starts tracking, or picks it up after the owner turned it back on: a
         // foreground service may start while an activity is showing, and not from the background.
+        // Unlocking resumes the app if it was on top, which then holds the update off itself.
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = AutoUpdate.unlocked(this@App)
+            },
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 OnScreen.resumed()
+                AutoUpdate.stay()
                 LocationService.start(this@App, fromForeground = true)
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
                 // the system ended it): opening the app is the one moment it may surely start.
@@ -106,7 +122,12 @@ class App : Application() {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = OnScreen.paused()
-            override fun onActivityStopped(activity: Activity) = Unit
+            // Gone from the screen, not just behind another of its own: the moment an update may land.
+            override fun onActivityStopped(activity: Activity) {
+                if (OnScreen.showing) return
+                AutoUpdate.lockedOver = !getSystemService(PowerManager::class.java).isInteractive
+                if (!AutoUpdate.lockedOver) AutoUpdate.soon(this@App)
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })

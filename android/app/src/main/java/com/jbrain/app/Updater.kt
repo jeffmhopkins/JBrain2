@@ -8,7 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import androidx.core.content.ContextCompat
 
-/** Hands a newer version of this app to Android's own installer, which asks the owner, and takes it
+/** Hands a newer version of this app to Android's own installer, which asks the owner only where it
+ * insists (an update by itself needs no say: [AutoUpdate]), and takes it
  * only if it is this app signed by the same key: the box's (backend owner_tunnel/apk.py). */
 class Updater(private val context: Context, private val failed: () -> Unit) {
     private val installer = context.packageManager.packageInstaller
@@ -48,8 +49,11 @@ class Updater(private val context: Context, private val failed: () -> Unit) {
     fun stop() = context.unregisterReceiver(answers)
 
     fun open(): PageBridge.Saver {
+        AutoUpdate.tapped()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
+        // The owner's tap was the say: Android's own question after it is a second one.
+        params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
         val session = installer.openSession(id)
         val out = session.openWrite("jbrain.apk", 0, -1)

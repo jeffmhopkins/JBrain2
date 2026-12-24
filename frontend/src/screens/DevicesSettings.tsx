@@ -70,7 +70,8 @@ function AddWatch() {
 export const GETTING_MS = 60_000;
 
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
- *  file to Android's installer (android Updater.kt). */
+ *  file to Android's installer (android Updater.kt); it also installs a newer one by itself once off
+ *  the screen (android AutoUpdate.kt), as the watch does on its charger, unless they are held. */
 function AppLink() {
   const [app, setApp] = useState<OwnerApp | null | "asking" | "failed">("asking");
   // The file takes a while to come over before Android's installer shows (owner 2026-12-23:
@@ -93,53 +94,84 @@ function AppLink() {
       live = false;
     };
   }, []);
+  const [holdFailed, setHoldFailed] = useState(false);
   const mine = appVersion();
   // Drawn before the answer, so that nothing below moves under a finger when it comes.
   const offer = app !== null && typeof app === "object" ? app : null;
   const current = offer !== null && mine !== null && mine >= offer.version;
+  const toggleHeld = async () => {
+    if (!offer) return;
+    setHoldFailed(false);
+    try {
+      setApp({ ...offer, held: await api.setAppUpdatesHeld(!offer.held) });
+    } catch {
+      setHoldFailed(true);
+    }
+  };
   return (
-    <div className="devices-app">
-      <div className="devices-row-main">
-        <span className="devices-name">Android app</span>
-        <p className="settings-meta">
-          {app === "asking" && "Checking…"}
-          {app === "failed" && "The box didn't say. Open this page again."}
-          {app === null && "The box has none yet. Ops → Update makes one."}
-          {offer &&
-            (current
-              ? `Up to date · version ${mine}`
-              : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
-          {offer &&
-            !current &&
-            mine !== null &&
-            (getting
-              ? ". Downloading… the installer opens when it's done."
-              : ". It closes when it's done; open it again.")}
-        </p>
+    <>
+      <div className="devices-app">
+        <div className="devices-row-main">
+          <span className="devices-name">Android app</span>
+          <p className="settings-meta">
+            {app === "asking" && "Checking…"}
+            {app === "failed" && "The box didn't say. Open this page again."}
+            {app === null && "The box has none yet. Ops → Update makes one."}
+            {offer &&
+              (current
+                ? `Up to date · version ${mine}`
+                : `Version ${offer.version} · ${Math.max(1, Math.round(offer.size / 1_000_000))} MB`)}
+            {offer &&
+              !current &&
+              mine !== null &&
+              (getting
+                ? ". Downloading… the installer opens when it's done."
+                : ". It closes when it's done; open it again.")}
+          </p>
+        </div>
+        {offer && !current && (
+          <a
+            className="devices-app-get"
+            href={APP_URL}
+            download="jbrain.apk"
+            aria-label={
+              mine === null
+                ? "Get the Android app"
+                : getting
+                  ? "Downloading the update"
+                  : "Update this app"
+            }
+            aria-disabled={getting || undefined}
+            onClick={(e) => {
+              // A second tap would fetch the whole file again behind the first.
+              if (getting) e.preventDefault();
+              else if (mine !== null) setGetting(true);
+            }}
+          >
+            {mine === null ? "Get" : getting ? "Downloading…" : "Update"}
+          </a>
+        )}
       </div>
-      {offer && !current && (
-        <a
-          className="devices-app-get"
-          href={APP_URL}
-          download="jbrain.apk"
-          aria-label={
-            mine === null
-              ? "Get the Android app"
-              : getting
-                ? "Downloading the update"
-                : "Update this app"
-          }
-          aria-disabled={getting || undefined}
-          onClick={(e) => {
-            // A second tap would fetch the whole file again behind the first.
-            if (getting) e.preventDefault();
-            else if (mine !== null) setGetting(true);
-          }}
-        >
-          {mine === null ? "Get" : getting ? "Downloading…" : "Update"}
-        </a>
+      {offer && (
+        <div className="settings-switch-row">
+          <span className="settings-meta" style={{ margin: 0 }}>
+            {holdFailed
+              ? "Couldn't save. Try again."
+              : "The phone and watch apps update by themselves after Ops → Update. Off keeps the version they have."}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Apps update by themselves"
+            aria-checked={offer.held !== true}
+            className={`settings-switch${offer.held !== true ? " on" : ""}`}
+            onClick={() => void toggleHeld()}
+          >
+            <span className="knob" />
+          </button>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 

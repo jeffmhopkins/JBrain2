@@ -6,9 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
 /** The watch's own updates (docs/plans/WATCH_APP_PLAN.md W3): each Ops → Update has the box sign a
- * new watch build, which the watch asks for at most once a day, when its screen opens. With the right
- * to install its own builds (granted over wireless debugging by Add a watch) it streams the build into
- * Android's installer, which asks the owner; without it, it says to update from the phone, whose
+ * new watch build, which the watch asks for at most once a day when its screen opens, and every few
+ * hours on the charger ([UpdateJob]). With the right to install its own builds (granted over wireless
+ * debugging by Add a watch) it streams the build into Android's installer, marked as needing nobody's
+ * say, so the charger's check installs it by itself (owner, 2026-12-24: no updating the apps by hand)
+ * and a tap on the screen's offer needs no second one; without it, it says to update from the phone, whose
  * Update the watch installs it over wireless debugging. Pure but for [WatchUpdater], so it is
  * JVM-unit-tested. */
 object SelfUpdate {
@@ -21,7 +23,8 @@ object SelfUpdate {
     /** A watch build, for a watch, is never this large: a box that says so is not believed. */
     const val MAX_BYTES = 100L * 1024 * 1024
 
-    data class Offered(val version: Int, val size: Long)
+    /** [held]: the owner's Hold app updates on the box, which stops [quietly] but not a tap. */
+    data class Offered(val version: Int, val size: Long, val held: Boolean = false)
 
     /** A clock set back counts as due, or the watch would wait for its old time to come round again. */
     fun due(lastMs: Long, nowMs: Long) = nowMs - lastMs !in 0 until EVERY_MS
@@ -31,7 +34,7 @@ object SelfUpdate {
         if (status != 200) return null
         return runCatching {
             val o = JSONObject(body)
-            Offered(o.getInt("version"), o.getLong("size")).takeIf { it.version > 0 && it.size in 1..MAX_BYTES }
+            Offered(o.getInt("version"), o.getLong("size"), o.optBoolean("held", false)).takeIf { it.version > 0 && it.size in 1..MAX_BYTES }
         }.getOrNull()
     }
 
@@ -44,6 +47,10 @@ object SelfUpdate {
         canInstall -> Shown.Ready(offered)
         else -> Shown.FromPhone(offered.version)
     }
+
+    /** Whether the charger's check ([UpdateJob]) installs [next] by itself: never mid-talk, since
+     * the install ends the app, and never while the owner holds updates. */
+    fun quietly(next: Shown, talking: Boolean): Boolean = next is Shown.Ready && !next.offered.held && !talking
 
     fun request(): ByteArray =
         "GET $APK HTTP/1.1\r\nHost: $OWNER_HOST\r\nAccept: application/vnd.android.package-archive\r\nConnection: close\r\n\r\n".toByteArray()

@@ -49,6 +49,19 @@ class BoxSession(
         throw IOException("session refused twice")
     }
 
+    /** A GET whose answer is read as it comes (the app's own update, megabytes long), signing in
+     * again once if the session had lapsed. The caller closes it. */
+    fun open(path: String, accept: String, readTimeoutMs: Int = BoxLink.READ_MS): BoxLink.Response {
+        repeat(2) {
+            val session = cookie()
+            val answer = link.send("GET", path, mapOf("Cookie" to session, "Accept" to accept), readTimeoutMs = readTimeoutMs)
+            if (answer.status != 401) return answer
+            answer.close()
+            lapsed(session)
+        }
+        throw IOException("session refused twice")
+    }
+
     private fun signIn(held: (Closeable) -> Unit): String {
         link.send("POST", PATH, mapOf("Content-Length" to "0"), held = held).use { answer ->
             runCatching { log("session.mint", mapOf("status" to answer.status)) }
