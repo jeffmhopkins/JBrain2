@@ -14,6 +14,7 @@ from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.main import create_app
 from jbrain.web.fetch import WebFetcher
+from jbrain.web.tavily_usage import TavilyUsage
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 
@@ -22,6 +23,17 @@ def _settings(**kw: Any) -> Settings:
     kw.setdefault("database_url", "postgresql+asyncpg://nobody@localhost:1/none")
     return Settings(**kw)
 
+
+_USAGE = {
+    "key": {"usage": 27, "limit": None, "search_usage": 20, "extract_usage": 7},
+    "account": {
+        "current_plan": "Researcher",
+        "plan_usage": 27,
+        "plan_limit": 1000,
+        "paygo_usage": 0,
+        "paygo_limit": 0,
+    },
+}
 
 _TAVILY_OK = {
     "results": [
@@ -35,6 +47,8 @@ def _wire_fetcher(app: FastAPI, store: FakeSettingsStore, *, tavily_status: int 
     from the same FakeSettingsStore the routes write — so a save is visible to the Test probe."""
 
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.tavily.com" and request.url.path == "/usage":
+            return httpx.Response(200, json=_USAGE)
         if request.url.host == "api.tavily.com":
             return httpx.Response(tavily_status, json=_TAVILY_OK if tavily_status == 200 else {})
         return httpx.Response(200, content=b"<html><body>x</body></html>")
@@ -42,6 +56,9 @@ def _wire_fetcher(app: FastAPI, store: FakeSettingsStore, *, tavily_status: int 
     async def provider() -> tuple[bool, str]:
         return await store.tavily_enabled(None), await store.tavily_api_key(None)
 
+    app.state.tavily_usage = TavilyUsage(
+        "https://api.tavily.com", transport=httpx.MockTransport(handle)
+    )
     app.state.web_fetcher = WebFetcher(
         transport=httpx.MockTransport(handle),
         tavily_url="https://api.tavily.com",
@@ -86,6 +103,8 @@ def test_starts_enabled_and_keyless(client: tuple[TestClient, FastAPI, FakeSetti
         "health": "ok",
         "health_since": "",
         "health_detail": "",
+        "usage": None,
+        "usage_error": "",
     }
 
 
@@ -99,6 +118,17 @@ def test_saving_a_key_sets_it_without_echoing(
     assert body["key_set"] is True and body["effective"] is True
     assert "tvly-secret" not in resp.text
     assert store.values["tavily_api_key"] == "tvly-secret"
+
+
+def test_a_keyed_tier_shows_this_cycles_credits(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, _ = client
+    test_client.put("/api/settings/tavily", json={"api_key": "tvly-secret"})
+    body = test_client.get("/api/settings/tavily").json()
+    usage = body["usage"]
+    assert (usage["used"], usage["limit"], usage["plan"]) == (27, 1000, "Researcher")
+    assert body["usage_error"] == ""
 
 
 def test_toggle_off_makes_it_not_effective(

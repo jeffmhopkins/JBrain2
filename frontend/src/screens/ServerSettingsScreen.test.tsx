@@ -53,6 +53,8 @@ function stubSettingsFetch(
     tavilyEnabled: true,
     tavilyKeySet: false,
     tavilyHealth: "ok",
+    tavilyUsage: null as null | { used: number; limit: number | null; plan: string },
+    tavilyUsageError: "",
     braveEnabled: true,
     braveKeySource: "none" as "stored" | "env" | "none",
     braveBudget: 900,
@@ -208,6 +210,13 @@ function stubSettingsFetch(
             state.tavilyHealth === "quota"
               ? "Tavily's plan credit limit is used up (HTTP 432)"
               : "",
+          usage: state.tavilyUsage && {
+            ...state.tavilyUsage,
+            paygo_used: 0,
+            paygo_limit: 0,
+            read_at: "2026-12-24T15:00:00+00:00",
+          },
+          usage_error: state.tavilyUsageError,
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -533,6 +542,32 @@ describe("ServerSettingsScreen Tavily health", () => {
     const status = await screen.findByLabelText("Tavily status");
     await waitFor(() => expect(status).toHaveTextContent("Active"));
     expect(screen.queryByLabelText("Tavily health")).toBeNull();
+  });
+});
+
+describe("ServerSettingsScreen Tavily credits", () => {
+  it("shows this cycle's credits the way Brave shows its month", async () => {
+    const { state } = stubSettingsFetch();
+    state.tavilyKeySet = true;
+    state.tavilyUsage = { used: 27, limit: 1000, plan: "Researcher" };
+    setup("Web search", "Tavily");
+    const status = await screen.findByLabelText("Tavily status");
+    await waitFor(() => expect(status).toHaveTextContent("27 of 1000"));
+    expect(screen.getByLabelText("Tavily usage")).toHaveTextContent(
+      "Used 27 of 1000 credits this billing cycle on the Researcher plan.",
+    );
+  });
+
+  it("says why the credits could not be read, and keeps the status", async () => {
+    const { state } = stubSettingsFetch();
+    state.tavilyKeySet = true;
+    state.tavilyUsageError = "Tavily could not be reached";
+    setup("Web search", "Tavily");
+    const status = await screen.findByLabelText("Tavily status");
+    await waitFor(() => expect(status).toHaveTextContent("Active"));
+    expect(screen.getByLabelText("Tavily usage")).toHaveTextContent(
+      "Usage unavailable: Tavily could not be reached.",
+    );
   });
 });
 
