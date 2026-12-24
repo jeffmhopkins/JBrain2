@@ -13116,6 +13116,8 @@ button.small {
 .fb-shell .fb-hl-desk-all {
   display: flex;
   align-items: flex-start;
+  /* The 44px tap floor, both ways, never scales (DESIGN.md "Principles"). */
+  min-width: 44px;
   min-height: 44px;
   padding: calc(10px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
   border: 0;
@@ -13139,6 +13141,7 @@ button.small {
 }
 .fb-shell .fb-hl-desk-all {
   flex: none;
+  justify-content: center;
   margin-left: auto;
   padding-right: calc(4px * var(--font-scale));
   color: var(--steel-text);

@@ -5,10 +5,12 @@ import {
   HelperLanes,
   HelperStartMarker,
   PinnedHelperMarkers,
+  deskPlaces,
   isCrewFan,
   laneFile,
   laneLine,
   shortAgo,
+  stepFile,
 } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -205,7 +207,9 @@ describe("the crew's desk", () => {
     expect(
       screen.getByRole("button", { name: /^brief\.md, shared by jerv, / }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Desk, 4 files" }).textContent).toBe("+1 ›");
+    expect(
+      screen.getByRole("button", { name: "+1 more, desk of 4 files. Open the desk" }).textContent,
+    ).toBe("+1 ›");
     fireEvent.click(own);
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
@@ -226,8 +230,11 @@ describe("the crew's desk", () => {
     expect(screen.queryByText("c.md")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "1 more of Specs's files. Open the desk" }));
     expect(screen.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
-    // Nothing is left for jerv's own line.
+    // Nothing is left for jerv's own line, which still opens the whole desk.
     expect(screen.queryByText(/shared$/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const all = screen.getByRole("button", { name: "Desk, 3 files. Open the desk" });
+    expect(all.textContent).toBe("Desk · 3 ›");
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -244,7 +251,9 @@ describe("the crew's desk", () => {
     render(
       <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Desk, 3 files" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "+1 more, desk of 3 files. Open the desk" }),
+    );
     const sheet = within(screen.getByRole("dialog", { name: "Desk" }));
     expect(sheet.getByText("3 of 16 files · 3.6 KB")).toBeInTheDocument();
     expect(sheet.getByText(/by Specs/)).toBeInTheDocument();
@@ -261,6 +270,38 @@ describe("the crew's desk", () => {
     vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/mine.md", "owner")]);
     render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
     expect(await screen.findByText("You shared")).toBeInTheDocument();
+  });
+
+  it("places files by owner, then by a helper's good reads, newest first", () => {
+    const kids = [
+      child({
+        childId: "r",
+        liveTrace: [
+          { kind: "tool", name: "pad_read", arg: "desk:plan.md", ok: true },
+          { kind: "tool", name: "pad_read", arg: "desk/plan.md", ok: true },
+          { kind: "tool", name: "pad_read", arg: "desk/bad.md", ok: false },
+        ],
+      }),
+      child({ childId: "b", persona: "builder" }),
+    ];
+    const files = [
+      desk("desk/plan.md", "jerv", "2026-12-21T05:00:00Z"),
+      desk("desk/bad.md", "jerv", "2026-12-21T05:00:00Z"),
+      desk("desk/page.html", "builder:b", "2026-12-21T05:01:00Z"),
+      desk("desk/notes.md", "reviewer:r", "2026-12-21T05:02:00Z"),
+      desk("desk/gone.md", "helper:x", "2026-12-21T05:00:00Z"),
+      desk("mine.md", "jerv"),
+    ];
+    const { byChild, loose } = deskPlaces(files, kids);
+    // Read twice under its old and new prefix, it still shows once.
+    expect(byChild.get("r")?.map((f) => f.name)).toEqual(["desk/notes.md", "desk/plan.md"]);
+    expect(byChild.get("b")?.map((f) => f.name)).toEqual(["desk/page.html"]);
+    // A failed read places nothing; an owner gone from the crew falls to jerv's line. Equal
+    // stamps order by name.
+    expect(loose.map((f) => f.name)).toEqual(["desk/bad.md", "desk/gone.md"]);
+    expect(files[0]?.name).toBe("desk/plan.md");
+    expect(stepFile("pad:desk/a.md")).toBe("desk/a.md");
+    expect(stepFile("notes.md")).toBe("");
   });
 
   it("ages a file in a few characters", () => {

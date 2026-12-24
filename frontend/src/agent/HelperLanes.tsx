@@ -1,10 +1,12 @@
 // Helpers that run beside jerv (docs/plans/JERV_HELPERS_PLAN.md H2): while a chat turn's
-// helpers work, each shows as a compact lane (label, glyph, the newest line of its work, a
-// step bar) instead of the full accordion, so jerv's own stream stays the thing you read. A
-// tap opens that helper's own chat (owner 2026-12-19: "the clicking of them brings to that
-// entire chat view"), back returning here; with no chat to open it shows the accordion. Semantic color only, as the fan:
-// steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the role
-// mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3, mock 1).
+// helpers work, each hangs off jerv's card as a hook line (owner's pick A of
+// docs/mocks/helper-hooks/: glyph, label, role, state, the newest line of its work, and a short
+// step underline while it works) instead of the full accordion, so jerv's own stream stays the
+// thing you read; the desk files each one holds or read hook in under it. A tap opens that
+// helper's own chat (owner 2026-12-19: "the clicking of them brings to that entire chat view"),
+// back returning here; with no chat to open it shows the accordion. Semantic color only, as the
+// fan: steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the
+// role mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -63,8 +65,8 @@ export function laneFile(c: SubagentChild): string {
   for (let i = trace.length - 1; i >= 0; i -= 1) {
     const t = trace[i];
     if (t?.kind !== "tool" || !t.ok) continue;
-    const name = t.arg.replace(/^pad:/, "").replace(/^desk:/, "desk/");
-    if (!name.startsWith("desk/")) continue;
+    const name = stepFile(t.arg);
+    if (!name) continue;
     // A file it deleted since is no longer the one it is on.
     if (t.name === "pad_delete") return "";
     if (MAKES.has(t.name)) return name;
@@ -163,7 +165,7 @@ export function shortAgo(iso: string, now: number = Date.now()): string {
 }
 
 /** The desk file a trace step names, as the pad lists it ("desk/x.html"), or "". */
-function stepFile(arg: string): string {
+export function stepFile(arg: string): string {
   const name = arg.replace(/^pad:/, "").replace(/^desk:/, "desk/");
   return isDesk(name) ? name : "";
 }
@@ -190,7 +192,7 @@ export function deskPlaces(
   // ISO stamps from one clock sort as text; the pad lists by name.
   const newest = files
     .filter((f) => isDesk(f.name))
-    .sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1));
+    .sort((x, y) => y.updated_at.localeCompare(x.updated_at) || x.name.localeCompare(y.name));
   for (const f of newest) {
     const owner = f.author?.split(":", 2)[1];
     const under = owner && ids.has(owner) ? [owner] : (readers.get(f.name) ?? []);
@@ -391,7 +393,7 @@ export function HelperLanes({
   running: boolean;
   onStop?: (() => void) | undefined;
   onOpen?: ((sessionId: string) => void) | undefined;
-  /** jerv's chat, whose pad holds the desk the crew shares; absent, no desk row. */
+  /** jerv's chat, whose pad holds the desk the crew shares; absent, no desk files. */
   chatId?: string | undefined;
   /** How many of jerv's own pad and desk calls this turn has settled: the desk is read
    * again when jerv shares, hands over or deletes a file, not only when a helper stashes. */
@@ -400,16 +402,17 @@ export function HelperLanes({
   const [open, setOpen] = useState(false);
   const children = fan.children;
   const stamp = deskStamp(children) + deskMoved;
-  const [files, reread] = usePadFiles(chatId, Boolean(chatId), stamp);
+  const [files, reread] = usePadFiles(chatId, Boolean(chatId) && children.length > 0, stamp);
   // undefined: closed; null: the sheet's list; a name: that file, read in the sheet.
   const [sheet, setSheet] = useState<string | null | undefined>(undefined);
   // A file's age ("4m") goes stale once the turn stops repainting, so it re-renders each minute.
   const [, setMinute] = useState(0);
+  const deskCount = files.filter((f) => isDesk(f.name)).length;
   useEffect(() => {
-    if (!chatId) return;
+    if (deskCount === 0 || open) return;
     const id = window.setInterval(() => setMinute((m) => m + 1), 60_000);
     return () => window.clearInterval(id);
-  }, [chatId]);
+  }, [deskCount, open]);
   const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
   const { byChild, loose } = useMemo(() => deskPlaces(files, children), [files, children]);
   if (children.length === 0) return null;
@@ -423,8 +426,8 @@ export function HelperLanes({
       </div>
     );
   const live = children.filter((c) => c.status === "running").length;
-  const deskCount = files.filter((f) => isDesk(f.name)).length;
   const first = loose[0];
+  const rest = loose.length - 1;
   return (
     <section className="fb-hl" id={anchor} aria-label="Helpers">
       <output className="fb-hl-sr">
@@ -497,31 +500,39 @@ export function HelperLanes({
           );
         })}
       </div>
-      {first && (
+      {/* jerv's own line: the files no helper holds or read yet, and always the way to the
+          whole desk once anything is on it. */}
+      {deskCount > 0 && (
         <div className="fb-hl-desk">
           <span className="fb-hl-hook" aria-hidden="true" />
-          <span className="fb-hl-desk-w">{who(first.author, labels)} shared</span>
+          {first && (
+            <>
+              <span className="fb-hl-desk-w">{who(first.author, labels)} shared</span>
+              <button
+                type="button"
+                className="fb-hl-desk-nm"
+                onClick={() => setSheet(first.name)}
+                aria-label={`${first.name.slice(DESK.length)}, shared by ${who(first.author, labels)}, ${shortAgo(first.updated_at)}. Read it`}
+              >
+                <span>{first.name.slice(DESK.length)}</span>
+              </button>
+              <span className="fb-hl-desk-by" aria-hidden="true">
+                · {shortAgo(first.updated_at)}
+              </span>
+            </>
+          )}
           <button
             type="button"
-            className="fb-hl-desk-nm"
-            onClick={() => setSheet(first.name)}
-            aria-label={`${first.name.slice(DESK.length)}, shared by ${who(first.author, labels)}, ${shortAgo(first.updated_at)}. Read it`}
+            className="fb-hl-desk-all"
+            onClick={() => setSheet(null)}
+            aria-label={
+              first
+                ? `${rest > 0 ? `+${rest} more, ` : ""}desk of ${deskCount} file${deskCount === 1 ? "" : "s"}. Open the desk`
+                : `Desk, ${deskCount} file${deskCount === 1 ? "" : "s"}. Open the desk`
+            }
           >
-            <span>{first.name.slice(DESK.length)}</span>
+            {first ? (rest > 0 ? `+${rest} ›` : "›") : `Desk · ${deskCount} ›`}
           </button>
-          <span className="fb-hl-desk-by" aria-hidden="true">
-            · {shortAgo(first.updated_at)}
-          </span>
-          {loose.length > 1 && (
-            <button
-              type="button"
-              className="fb-hl-desk-all"
-              onClick={() => setSheet(null)}
-              aria-label={`Desk, ${deskCount} files`}
-            >
-              +{loose.length - 1} ›
-            </button>
-          )}
         </div>
       )}
       {chatId && sheet !== undefined && (

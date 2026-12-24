@@ -32,6 +32,7 @@ describe("the pad in the Artifacts panel", () => {
     expect(savedBy("builder:c1", labels)).toBe("by Page");
     expect(savedBy("builder:gone", labels)).toBe("by a builder");
     expect(savedBy("helper:gone", labels)).toBe("by a helper");
+    expect(savedBy("reviewer:gone", labels)).toBe("by a reviewer");
     expect(savedBy("jerv")).toBe("shared by jerv");
     expect(savedBy("owner")).toBe("by you");
   });
