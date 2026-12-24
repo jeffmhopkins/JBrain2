@@ -329,6 +329,7 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
         | {
             "news",
             "science_search",
+            "image_search",
             "current_time",
             "portal_search",
         }
@@ -376,7 +377,8 @@ def test_reviewer_persona_is_research_plus_the_picture_reads() -> None:
     never reads the knowledge base, never holds the location, and cannot spawn."""
     reviewer = AGENTS["reviewer"]
     assert reviewer.tools == REVIEW_TOOLS == RESEARCH_TOOLS | {"view_images", "analyze_image"}
-    assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image"})
+    # image_search is a helper's search (it returns addresses), not a making tool.
+    assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image", "image_search"})
     assert reviewer.reads_knowledge_base is False
     assert "current_location" not in REVIEW_TOOLS
     assert SPAWN_TOOL not in REVIEW_TOOLS
@@ -880,9 +882,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
+        # v24: image_search, for a brief that asks for pictures.
         "research": (
-            "agent-research-v23",
-            "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
+            "agent-research-v24",
+            "de780178291750662bb4faa448db0f5ebdb814e6613fd2dfe53275faa3a465cf",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
         "reviewer": (
