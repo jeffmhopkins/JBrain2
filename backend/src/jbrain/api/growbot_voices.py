@@ -287,7 +287,7 @@ async def identify(request: Request, owner: OwnerDep) -> IdentifyOut:
     return await _identify(request, _owner(owner), await _clip(request))
 
 
-# A photo's id is a bigint: anything past it is no photo (404), not a database error.
+# A photo's id is a bigint: anything past it is refused (422), never a database error.
 PhotoId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 # A phone photo before the PWA shrinks it would be a few MB; the PWA sends 512 px.
@@ -359,7 +359,7 @@ async def add_photo(request: Request, owner: OwnerDep, voice_id: str) -> VoiceOu
         raise HTTPException(409, str(exc)) from None
     except VoiceRefused as exc:
         # The sidecar sent a print that isn't one: the box's fault, not the photo's.
-        raise HTTPException(502, str(exc)) from None
+        raise HTTPException(502, "The box misread that face; try again.") from None
     if voice is None:
         raise HTTPException(404, "no such voice")
     return _out(voice)

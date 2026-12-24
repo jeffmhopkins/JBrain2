@@ -225,6 +225,11 @@ function PersonSheet({
           why.push("This box can't keep photos yet — run Ops → Update.");
           break;
         }
+        // The box down, or the person filled meanwhile: every photo left would say the same.
+        if (e instanceof ApiError && (e.status === 503 || e.status === 409)) {
+          why.push(message(e));
+          break;
+        }
         why.push(files.length > 1 ? `Photo ${n + 1}: ${message(e)}` : message(e));
       }
     }

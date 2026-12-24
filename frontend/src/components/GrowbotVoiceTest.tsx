@@ -300,7 +300,7 @@ export function GrowbotVoiceTest({
   function flip() {
     const side: Facing = facing === "user" ? "environment" : "user";
     setFacing(side);
-    if (!cam.current && !camStarting.current) return;
+    if (!cam.current) return;
     stopCam();
     openCam(side);
   }
