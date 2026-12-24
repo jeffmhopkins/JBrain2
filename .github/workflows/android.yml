@@ -43,14 +43,6 @@ jobs:
         working-directory: android
     outputs:
       sum: ${{ steps.aside.outputs.sum }}
-    # The tests job's downloads, restored here too (it alone saves them): fetching Gradle's plugins
-    # afresh, this job met Maven Central's 429 and failed to resolve the Compose plugin three runs
-    # running, so no build was published.
-    env:
-      DOWNLOADS: |
-        ~/.gradle/wrapper/dists
-        ~/.gradle/caches/modules-2
-        ~/.m2/repository/org/robolectric
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
@@ -63,16 +55,19 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-37.0 build-tools;37.0.0
-      - name: Restore the downloads
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.DOWNLOADS }}
-          key: android-downloads-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
-          restore-keys: android-downloads-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
       # The version is this workflow's run number, which only grows: a phone or a watch refuses an
       # older one. Every module's release: the phone app, the shared boxlink and the watch app
       # (android/watch, shrunk by R8), both apps left unsigned for the box.
-      - run: ./gradlew assembleRelease --no-daemon
+      # Tried again after a wait, not built from a cache (see the tests job): Maven Central answers
+      # runners 429 for a while, and Gradle then reports a plugin as not found, which failed three
+      # runs running and left a fix unpublished (2026-12-24).
+      - run: |
+          for wait in 90 240 0; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::assembleRelease failed; trying again in ${wait}s"
+            sleep "$wait"
+          done
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
       # Each app with its own `source`, what it is made of (boxlink in both). Publishing an app only
