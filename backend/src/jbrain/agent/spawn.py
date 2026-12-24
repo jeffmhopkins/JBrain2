@@ -160,21 +160,22 @@ def _handover_for(given: object, role: str) -> list[str] | str:
 
 # A task with no role starts a helper, and jerv, reaching to have work checked, left the role
 # out and got one: a web-only "page review" of desk/video.html that held no `view_images`
-# (owner 2026-12-24). Only the label and the brief's opening are read, where a task says what
-# it is, and a plural ("user reviews", "what reviewers said") is web research; an explicit role,
-# even helper, is never second-guessed.
-_REVIEW_WORDS = re.compile(r"\b(review(?:er|ing)?|proofread(?:ing)?)\b", re.I)
-_REVIEW_LEAD_CHARS = 200
+# (owner 2026-12-24). "Review" alone is also web research ("find a review of the X1"), so a
+# task reads as a check only when its label or brief opening asks for one AND the task points
+# at the crew's own work: a desk file, a render, a canvas, or something handed over. An
+# explicit role or persona, even helper, is never second-guessed.
+_CHECK_WORDS = re.compile(
+    r"\b(review(?:er|ing|ed)?|proofread(?:er|ing)?|check(?:ing)?|audit(?:ing)?|look over|qa)\b",
+    re.I,
+)
+_LOCAL_WORK = re.compile(r"\b(desk/|pad:|render(?:ed|s)?\b|canvas\b)", re.I)
+_CHECK_LEAD_CHARS = 200
 
 
-def _reads_as_a_review(task: dict[str, Any]) -> bool:
-    label, brief = task.get("label"), task.get("brief")
-    lead = " ".join(
-        t
-        for t in (label, brief[:_REVIEW_LEAD_CHARS] if isinstance(brief, str) else None)
-        if isinstance(t, str)
-    )
-    return bool(_REVIEW_WORDS.search(lead))
+def _reads_as_a_check(label: str, brief: str, handover: object) -> bool:
+    if not _CHECK_WORDS.search(f"{label} {brief[:_CHECK_LEAD_CHARS]}"):
+        return False
+    return bool(handover) or bool(_LOCAL_WORK.search(f"{label} {brief}"))
 
 
 # Shelf keys for text artifacts, which go to a child by the desk rather than by `handover`.
@@ -595,13 +596,6 @@ class SpawnService:
             # `role` picks the kind (helper by default, so a brief written before builders
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
-            if asked is None and persona is None and _reads_as_a_review(task):
-                return _refuse(
-                    f"task {i} ({label}) reads as a review but names no role, so it would start"
-                    ' a web-only helper that cannot look at the work: give it `"role":'
-                    ' "reviewer"` to check a render or a desk file, or `"role": "helper"` if it'
-                    " is web research."
-                )
             if asked is None:
                 asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
             role = ROLES.get(asked) if isinstance(asked, str) else None
@@ -623,6 +617,17 @@ class SpawnService:
             brief_text = task.get("brief")
             if not isinstance(brief_text, str) or not brief_text.strip():
                 return _refuse(f"task {i} ({label}): the brief must be non-empty text.")
+            if (
+                task.get("role") is None
+                and task.get("persona") is None
+                and _reads_as_a_check(label, brief_text, task.get("handover"))
+            ):
+                return _refuse(
+                    f"task {i} ({label}) checks the crew's work but names no role, so it would"
+                    ' start a web-only helper that cannot look at it: give it `"role":'
+                    ' "reviewer"` to check a render or a desk file, or `"role": "helper"` if it'
+                    " is web research."
+                )
             # Optional per-child reasoning effort the spawner picks (how hard a
             # reasoning-capable child model thinks; ignored for a non-reasoning model
             # by the router). Absent → None, the child's resolved default.

@@ -1780,11 +1780,13 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     "task",
     [
         {"brief": "Read desk/video.html and list what breaks.", "label": "page review"},
-        {"brief": "You are reviewing a video page before its render.", "label": "Page"},
-        {"brief": "Proofread the spread on the desk.", "label": "Spread"},
+        {"brief": "You are reviewing a video page. Read it at pad:desk/video.html.", "label": "P"},
+        {"brief": "Proofread the render you were handed.", "label": "Spread"},
+        {"brief": "Check desk/page.html for text overflow.", "label": "Page"},
+        {"brief": "Look over the canvas render for clipping.", "label": "Look"},
     ],
 )
-async def test_a_review_with_no_role_is_refused_with_the_fix(
+async def test_a_check_of_the_crews_work_with_no_role_is_refused_with_the_fix(
     service: SpawnService, task: dict
 ) -> None:
     out = await _fan(_beside(), _crew_ctx(), [task])
@@ -1795,10 +1797,12 @@ async def test_a_review_with_no_role_is_refused_with_the_fix(
 @pytest.mark.parametrize(
     "task",
     [
-        {"role": "helper", "brief": "Review recent reporting on X.", "label": "review"},
-        {"persona": "research", "brief": "Review the literature on X.", "label": "Lit"},
-        {"brief": "Find user reviews of the X1 e-bike.", "label": "X1"},
-        {"brief": "Find what reviewers said. " + "x" * 200 + " a review", "label": "Long"},
+        {"role": "helper", "brief": "Review desk/notes.md against the web.", "label": "R"},
+        {"persona": "research", "brief": "Review the render's sources.", "label": "Lit"},
+        {"brief": "Find a review of the X1 e-bike.", "label": "X1"},
+        {"brief": "Summarize the Wirecutter review of robot vacuums.", "label": "review"},
+        {"brief": "Literature review: GLP-1 and muscle loss.", "label": "GLP-1"},
+        {"brief": "Check the opening hours of the Louvre.", "label": "Hours"},
     ],
 )
 async def test_a_named_role_or_a_web_brief_is_not_second_guessed(
