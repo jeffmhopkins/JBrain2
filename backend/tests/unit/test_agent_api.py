@@ -2608,6 +2608,41 @@ def test_send_owner_note_queues_on_the_live_turn(client: TestClient, repo: FakeA
         client.app.state.live_turns.clear()  # type: ignore[attr-defined]
 
 
+def test_a_note_carries_this_chats_files_and_only_them(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    mine = "00000000-0000-0000-0000-0000000000b1"
+    other = "00000000-0000-0000-0000-0000000000b2"
+    sha = asyncio.run(chat_blobs.put(b"the fade at the bottom"))
+    chat_attachments.add(
+        AttachmentInfo(mine, "notes.txt", "text/plain", 22, sha, "general", session_id="sess-1")
+    )
+    chat_attachments.add(
+        AttachmentInfo(other, "theirs.txt", "text/plain", 22, sha, "general", session_id="sess-2")
+    )
+    live = _LiveTurn("sess-1")
+    live.owner_notes = OwnerInbox()
+    client.app.state.live_turns["run-9"] = live  # type: ignore[attr-defined]
+    try:
+        body = {"text": "", "attachment_ids": [mine, other, "ghost"]}
+        assert client.post("/api/chat/runs/run-9/notes", json=body).status_code == 200
+        [note] = live.owner_notes.waiting()
+        # Another chat's upload, and an id that names nothing, never ride this chat's note.
+        assert [f.filename for f in note.files] == ["notes.txt"]
+        assert "the fade at the bottom" in note.attach_text
+        # Files alone are a message; nothing at all is not.
+        none = {"text": " ", "attachment_ids": [other]}
+        assert client.post("/api/chat/runs/run-9/notes", json=none).status_code == 409
+    finally:
+        client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
 def test_a_turn_that_takes_no_notes_refuses_one(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
     client.app.state.live_turns["run-9"] = _LiveTurn("sess-1")  # type: ignore[attr-defined]

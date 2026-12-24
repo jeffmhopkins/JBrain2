@@ -23,10 +23,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
+import { type ModelLoad, api, faviconUrl } from "../api/client";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
-import { ClockIcon, FileIcon, ImageIcon } from "../components/icons";
+import { ClockIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
@@ -41,6 +41,7 @@ import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
+import { AttachmentChip } from "./AttachmentChip";
 import { EditBubble, QuestionBubble, RelayBubble, ReplyBubble } from "./ChatMessage";
 import { ChatPanel } from "./ChatPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
@@ -76,7 +77,6 @@ import {
   sentOutcomes,
   typedAside,
 } from "./asked";
-import { attachmentKind } from "./attachmentKind";
 import {
   type LedgerRow,
   ledgerRows,
@@ -122,7 +122,6 @@ import {
   splitAtNotes,
 } from "./transcript";
 import type {
-  ChatAttachment,
   EntityRef,
   FutureTaskRan,
   PlanContinuation,
@@ -1125,35 +1124,6 @@ export function PlanContinueDivider({
       </span>
     </div>
   );
-}
-
-// A compact attachment chip inside a user bubble (mock B): a type-tinted icon, the
-// filename (ellipsized), and a size meta. Tapping it downloads the file. The accent
-// class matches the composer's staged chips so the two read identically.
-function AttachmentChip({ att }: { att: ChatAttachment }): ReactNode {
-  const kind = attachmentKind(att.media_type);
-  const Icon = kind === "img" ? ImageIcon : FileIcon;
-  return (
-    <a
-      className={`att-chip att-${kind}`}
-      href={chatAttachmentUrl(att.id)}
-      target="_blank"
-      rel="noreferrer"
-      title={att.filename}
-    >
-      <Icon size={13} />
-      <span className="att-name">{att.filename}</span>
-      <span className="att-meta">{prettySize(att.size_bytes)}</span>
-    </a>
-  );
-}
-
-// A terse human size for a chip's meta (the mock's "·3p" page hint isn't on the
-// wire; the byte size is the calm stand-in).
-function prettySize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 // The B-direction status line (docs/mocks/assistant-ai-status-*.html): a quiet

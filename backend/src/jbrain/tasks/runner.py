@@ -243,6 +243,9 @@ class LoopTurnExecutor:
         # and clips its tools return reach a model that can see them, as in chat.
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
+        if owner_notes is not None:
+            # A picture the owner attaches to a message mid-step goes to a model that sees it.
+            owner_notes.sees_images = sees
         # A task run's own past-chat pass (its task allows it); every other background turn
         # leaves it None and `search_chats` refuses.
         if chat_search is not None:

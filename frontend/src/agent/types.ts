@@ -408,6 +408,8 @@ export interface OwnerNote {
   /** Set when another chat sent it instead (a message, or the reply to one): drawn as that
    * chat's bubble, never the owner's. */
   relay?: RelayNote | null;
+  /** The files the owner attached to it, drawn as chips on its bubble. */
+  files?: ChatAttachment[] | null;
 }
 
 /** What came in from another chat mid-reply, read at a tool step. */
