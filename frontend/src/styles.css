@@ -266,6 +266,8 @@ h3 {
 button.vitals {
   background: none;
   border: none;
+  /* It takes a double tap (Ops), which iOS would otherwise spend on a zoom. */
+  touch-action: manipulation;
   padding: 0 16px 0 12px;
   margin: 0 -16px 0 -12px;
   min-height: 44px;

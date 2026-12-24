@@ -94,6 +94,21 @@ describe("TopBarVitals", () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it("does not open vitals on top of Ops on a triple tap", () => {
+      const { ops, open, chart } = mountWithOps();
+      for (const _ of [1, 2, 3]) {
+        fireEvent.click(chart);
+        act(() => {
+          vi.advanceTimersByTime(100);
+        });
+      }
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(ops).toHaveBeenCalledOnce();
+      expect(open).not.toHaveBeenCalled();
+    });
+
     it("treats two slow taps as two single taps", () => {
       const { ops, open, chart } = mountWithOps();
       fireEvent.click(chart);

@@ -202,14 +202,19 @@ function useTapOrDoubleTap(onOpen: (() => void) | undefined): () => void {
     },
     [],
   );
+  // A double tap that just opened Ops swallows taps for one more window, so a triple tap
+  // doesn't open vitals on top of Ops.
+  const settledAt = useRef(0);
   return () => {
     if (!canOpenOps()) {
       latest.current?.();
       return;
     }
+    if (Date.now() < settledAt.current) return;
     if (pending.current !== null) {
       clearTimeout(pending.current);
       pending.current = null;
+      settledAt.current = Date.now() + DOUBLE_TAP_MS;
       openOpsCard();
       return;
     }
