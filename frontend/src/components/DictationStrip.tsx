@@ -1,18 +1,19 @@
 // The composer's dictation chrome (docs/mocks/hold-to-dictate/): the strip at the head of the
-// box that says the mic is on (and what it heard), and the hold gesture that starts it all
-// from the send or Stop button.
+// box that says the mic is on (and what it heard), and the hold on the send or Stop button
+// that turns it on and, held again, off (owner, 2026-12-24: *"the long press of the send
+// button turn off the dictation button again"*).
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Dictation } from "../useDictation";
 
-/** How long send (or Stop) is held before it latches listening on. Long enough that a firm
- *  tap is still a tap. */
+/** How long send (or Stop) is held before listening latches on, or off. Long enough that a
+ *  firm tap is still a tap. */
 export const HOLD_MS = 500;
 
 export interface Hold {
   holding: boolean;
   /** True (once) for the click that ends a hold. Send and Stop keep their nodes when
-   *  listening latches on, so the release lands on the held button, whose tap would undo the
+   *  listening latches, so the release lands on the held button, whose tap would undo the
    *  hold (send a half-said turn, or abort the turn). */
   swallow: () => boolean;
   /** Spread onto the button; `onTap` is what a short press still does. */
@@ -26,7 +27,7 @@ export interface Hold {
   };
 }
 
-/** A press-and-hold that starts dictation, leaving the button's tap untouched. */
+/** A press-and-hold that turns dictation on, or off, leaving the button's tap untouched. */
 export function useHoldToDictate(dictation: Dictation): Hold {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,7 +59,8 @@ export function useHoldToDictate(dictation: Dictation): Hold {
     swallow,
     props: (onTap) => ({
       onPointerDown: (e) => {
-        if (!dictation.supported || dictation.state !== "off" || e.button > 0) return;
+        if (!dictation.supported || e.button > 0) return;
+        const turningOn = dictation.state === "off";
         fired.current = false;
         holdId.current += 1;
         setHolding(true);
@@ -83,7 +85,9 @@ export function useHoldToDictate(dictation: Dictation): Hold {
           window.addEventListener("pointercancel", done, true);
           setHolding(false);
           navigator.vibrate?.(15);
-          dictation.start();
+          // Off keeps what was said so far in the box, unsent.
+          if (turningOn) dictation.start();
+          else dictation.stop();
         }, HOLD_MS);
       },
       onPointerUp: release,
@@ -125,9 +129,6 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
         ) : (
           <span className="dictate-hint">tap the mic to resume</span>
         )}
-        <button type="button" className="dictate-link" onClick={dictation.stop}>
-          Stop
-        </button>
       </output>
     );
   }
@@ -146,10 +147,11 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
     <output aria-live="off" className="dictate-strip">
       {bars}
       <span className="dictate-sp">Listening{writing > 0 ? " · writing…" : ""}</span>
-      {error && <span className="dictate-hint dictate-error-t">{error}</span>}
-      <button type="button" className="dictate-link" onClick={dictation.stop}>
-        Stop
-      </button>
+      {error ? (
+        <span className="dictate-hint dictate-error-t">{error}</span>
+      ) : (
+        <span className="dictate-hint">hold send to turn off</span>
+      )}
     </output>
   );
 }

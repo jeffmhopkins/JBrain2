@@ -2120,12 +2120,13 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 
 - **Starting.** A tap on send still only sends. Held for half a second (`HOLD_MS`), a
   steel ring fills round it, the phone buzzes once and listening latches on, so the finger can
-  let go. Send therefore stays live on an empty box wherever the browser can record
+  let go; held again, it turns listening off, leaving the words in the box unsent (owner,
+  2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
-  a tap still stops, a hold starts dictating the next turn.
+  a tap still stops, a hold turns dictating on or off.
 - **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and a *Stop*
-  link that ends listening. Send stays in its slot (owner, 2026-12-24: *"include a send button
+  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
+  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
   in the original spot"*), so a tap still sends and listening carries on (the send waits for
   the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
   appears just to its left (to the left of Stop while a turn streams) as listening's switch.
@@ -2140,7 +2141,7 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included) and turns the box and mic amber (*Paused · not writing anything down*, *tap the
-  mic to resume*, Stop); nothing heard while paused is sent anywhere, even a phrase still
+  mic to resume*); nothing heard while paused is sent anywhere, even a phrase still
   going when resume is tapped. Another tap resumes.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words

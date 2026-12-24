@@ -826,23 +826,21 @@ export function Omnibox({
               {showStop && (
                 // While a turn streams an empty box's send button becomes Stop — one tap
                 // aborts the run (the partial answer above stays put, settled as "Stopped").
-                // Held, it starts dictating instead, so the next turn can be spoken
-                // while this one is still being written.
+                // Held, it turns dictating on (or off) instead, so the next turn can be
+                // spoken while this one is still being written.
                 <button
                   key="stop"
                   type="button"
                   className={`icon-btn stop-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Stop generating"
                   disabled={stopSettling}
-                  {...(dictation.state === "off"
-                    ? hold.props(onStop)
-                    : { onClick: () => hold.swallow() || onStop() })}
+                  {...hold.props(onStop)}
                 >
                   <StopIcon size={24} />
                 </button>
               )}
               {!showStop && (
-                // Held half a second, send latches dictation on, so it stays live on an
+                // Held half a second, send latches dictation on, or off again, so it stays live on an
                 // empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
                 <button

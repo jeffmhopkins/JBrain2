@@ -280,11 +280,21 @@ describe("Omnibox hold-to-dictate", () => {
     expect(screen.queryByText(/send · pause/)).not.toBeInTheDocument();
   });
 
-  it("ends listening from the strip's Stop", () => {
+  it("turns listening off when Send is held again, keeping the words unsent", () => {
     fake.state = "listening";
-    render(box());
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(fake.stop).toHaveBeenCalled();
+    const onConversation = vi.fn();
+    render(box({ onConversation }));
+    hear("half a thought");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.pointerDown(send);
+    act(() => vi.advanceTimersByTime(HOLD_MS));
+    fireEvent.pointerUp(send);
+    fireEvent.click(send);
+    expect(fake.stop).toHaveBeenCalledTimes(1);
+    expect(fake.start).not.toHaveBeenCalled();
+    expect(onConversation).not.toHaveBeenCalled();
+    expect(composer().value).toBe("half a thought");
   });
 
   it("queues a tapped send while jerv answers, and sends when the turn ends", async () => {
