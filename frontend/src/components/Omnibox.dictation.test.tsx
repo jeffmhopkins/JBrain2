@@ -62,6 +62,7 @@ beforeEach(() => {
   fake.stop.mockReset();
   fake.pause.mockReset();
   fake.resume.mockReset();
+  fake.settle.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -124,6 +125,28 @@ describe("Omnibox hold-to-dictate", () => {
     await act(async () => land());
     expect(onConversation).toHaveBeenCalledWith("buy milk", []);
     expect(composer().value).toBe("");
+  });
+
+  it("sends once however often Send is tapped while the words land", async () => {
+    fake.state = "listening";
+    let land: () => void = () => {};
+    fake.settle.mockImplementation(
+      () =>
+        new Promise<void>((r) => {
+          land = () => {
+            fake.handlers?.onText("buy milk");
+            r();
+          };
+        }),
+    );
+    const onConversation = vi.fn();
+    render(box({ onConversation }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(async () => land());
+    expect(fake.settle).toHaveBeenCalledTimes(1);
+    expect(onConversation).toHaveBeenCalledTimes(1);
+    fake.settle.mockImplementation(() => Promise.resolve());
   });
 
   it("does not abort jerv's turn when a held Stop is released after listening latches", () => {

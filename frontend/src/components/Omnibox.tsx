@@ -416,9 +416,28 @@ export function Omnibox({
 
   // A tap on Send while the mic is on waits for the words still being said or written, then
   // sends them all; before, the last phrase landed in the emptied box as the next turn's start.
+  // One wait at a time: a second tap during it would send the same staged files or answers
+  // again, since nothing re-renders between the two. It belongs to the chat it was tapped in.
+  const settling = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   function tapSend() {
-    if (dictation.state === "off" && dictation.writing === 0) send();
-    else void dictation.settle().then(() => sendRef.current());
+    if (dictation.state === "off" && dictation.writing === 0) {
+      send();
+      return;
+    }
+    if (settling.current) return;
+    settling.current = true;
+    const chat = chatRef.current;
+    void dictation.settle().then(() => {
+      settling.current = false;
+      if (mountedRef.current && chatRef.current === chat) sendRef.current();
+    });
   }
 
   function stageFiles(list: FileList | null) {
