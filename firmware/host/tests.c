@@ -6230,17 +6230,18 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
-/* The name is level and centred at the top, every lit pixel on the round glass: slanted along
-   the rim, it made a pet standing straight look tilted (owner, 2026-12-25). */
+/* The name is level, every lit pixel on the round glass, and clear of the pet: slanted along the
+   rim it made a pet standing straight look tilted (owner, 2026-12-25), and centred at the top it
+   sat on the crest and took the taps meant for the head. */
 static void test_the_round_name_is_level_inside_the_circle(void)
 {
+    static uint16_t pet[FACE_W * FACE_H];
     const uint16_t ink = 0xFFFF;
-    const char *longest = "QUORRA TAMSIN QQ"; /* past any real name, 16 letters */
-    for (int k = 0; k < 2; k++) {
-        const char *name = k ? longest : "QUORRA";
+    const char *names[] = {"QUORRA", "TAMSIN QU", "QUORRA TAMSIN QQ"}; /* 6, 9, 16 letters */
+    for (int k = 0; k < 3; k++) {
         memset(fb, 0, sizeof(uint16_t) * FACE_W * FACE_H);
-        rim_level_text(fb, 0, 2, name, ink);
-        int lit = 0, off_glass = 0, rows_lo = FACE_H, rows_hi = -1, cols_lo = FACE_W, cols_hi = -1;
+        rim_level_text(fb, 0, 2, names[k], ink);
+        int lit = 0, off_glass = 0, rows_lo = FACE_H, rows_hi = -1;
         for (int y = 0; y < FACE_H; y++) {
             for (int x = 0; x < FACE_W; x++) {
                 if (fb[y * FACE_W + x] != ink) continue;
@@ -6252,17 +6253,28 @@ static void test_the_round_name_is_level_inside_the_circle(void)
                 }
                 if (y < rows_lo) rows_lo = y;
                 if (y > rows_hi) rows_hi = y;
-                if (x < cols_lo) cols_lo = x;
-                if (x > cols_hi) cols_hi = x;
             }
         }
         CHECK(lit > 50, "the name is drawn");
         CHECK(rows_hi - rows_lo < FONT_H * 2, "it is one level line, not a slant");
-        CHECK(abs((cols_lo + cols_hi) - (FACE_W - 1)) <= 4, "it is centred");
-        if (!k) CHECK(off_glass == 0, "a real name is wholly on the round glass");
-        if (k) CHECK(off_glass == 0, "even 16 letters stay on the glass");
+        CHECK(off_glass == 0, "it is wholly on the round glass, up to 16 letters");
+        if (k == 2) continue; /* past 9 letters it may reach the crest */
+        int over = 0;
+        for (int f = 0; f < FORM_COUNT; f++) {
+            for (int bob = -6; bob <= 6; bob += 3) {
+                face_state_t st;
+                face_rest(&st);
+                st.form = f;
+                st.bob = (float)bob;
+                memset(pet, 0, sizeof(pet));
+                face_draw(pet, 0, &st);
+                for (int i = 0; i < FACE_W * FACE_H; i++) over += fb[i] == ink && pet[i] != 0;
+            }
+        }
+        CHECK(over == 0, "a name of up to 9 letters never lands on the pet at rest");
     }
-    CHECK(rim_level_hit(0, FACE_W / 2, RIM_LEVEL_Y + 7, 0, 2, "QUORRA"), "the name is a hit");
+    CHECK(rim_level_hit(0, 60, RIM_LEVEL_Y + 7, 0, 2, "QUORRA"), "the name is a hit");
+    CHECK(!rim_level_hit(0, FACE_W / 2, 20, 14, 2, "QUORRA"), "the crest is not");
     CHECK(!rim_level_hit(0, FACE_W / 2, FACE_H / 2, 14, 2, "QUORRA"), "the pet's middle is not");
 }
 

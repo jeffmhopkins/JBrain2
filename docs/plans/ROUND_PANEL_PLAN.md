@@ -37,9 +37,10 @@ twins reaches the round boards in the same release.
 The 368 × 448 frame is drawn **pixel for pixel**, centred in the 466 square: 49 px of margin
 either side and 9 above and below, so the blit is a straight copy at an offset and nothing is
 resampled. A circle hides only the frame's top corners, and `rim.c` moves what sits there. The
-name and the game score sit top-left, LISTENING (and its dot) and BEST/LEVEL sit top-right. Each
+game score sits top-left, LISTENING (and its dot) and BEST/LEVEL sit top-right. Each
 is drawn into a band and laid along the rim at the tangent, at the outermost spot where the turned band
-is both on the circle and inside the frame the blit sends. The bottom buttons, the notice, the
+is both on the circle and inside the frame the blit sends. The name was one of them until the
+first board; it is now level, top left (`rim_level_text`), so the pet does not look tilted. The bottom buttons, the notice, the
 who-menu and the pet all fit unmoved.
 
 ## Waves
@@ -71,8 +72,8 @@ who-menu and the pet all fit unmoved.
   minutes and switches off at 7 (the AXP2101's software off, PWR to start), on USB never, and
   holding BOOT now switches it off the same way. Sound and microphone confirmed working on
   0.4.26. From the owner's first look: the name slanted along the rim made the pet look tilted,
-  so 0.4.27 draws it level and centred at the top of the circle. Still to read off the board: the self-check on
-  0.4.26, centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
+  so 0.4.27 draws it level, top left, inside the glass and clear of the head and crest. Still
+  to read off the board: centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
   planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping
   than the vendor's), the image sitting centred (the gap), runtime brightness, the PWR button

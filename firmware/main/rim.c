@@ -114,16 +114,23 @@ bool rim_hit(rim_band_t b, int dy, int fx, int fy, int pad)
     return fabsf(u) <= 0.5f * (float)g->sw + (float)pad && fabsf(v) <= 0.5f * (float)g->sh + (float)pad;
 }
 
+/* The level text's left edge: 6 px inside the glass at its top row, the narrower of its two
+   edge rows (it is above the circle's middle at any `dy` a panel uses). */
+static int level_x(int dy)
+{
+    const float gy = (float)(RIM_LEVEL_Y + dy + GLASS_ROUND_OY) - (float)ROUND_R;
+    const float hw = sqrtf((float)(ROUND_R * ROUND_R) - gy * gy);
+    return (int)ceilf((float)ROUND_R - hw) - GLASS_ROUND_OX + 6;
+}
+
 void rim_level_text(uint16_t *fb, int dy, int scale, const char *s, uint16_t colour)
 {
-    const int x = (FACE_W - font_text_w(s, scale)) / 2;
-    font_draw(fb, FACE_W, FACE_H, x, RIM_LEVEL_Y + dy, scale, s, colour);
+    font_draw(fb, FACE_W, FACE_H, level_x(dy), RIM_LEVEL_Y + dy, scale, s, colour);
 }
 
 bool rim_level_hit(int dy, int fx, int fy, int pad, int scale, const char *s)
 {
-    const int w = font_text_w(s, scale);
-    const int x0 = (FACE_W - w) / 2 - pad, x1 = (FACE_W + w) / 2 + pad;
+    const int x0 = level_x(dy) - pad, x1 = level_x(dy) + font_text_w(s, scale) + pad;
     const int y0 = RIM_LEVEL_Y + dy - pad, y1 = RIM_LEVEL_Y + dy + FONT_H * scale + pad;
     return fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1;
 }
