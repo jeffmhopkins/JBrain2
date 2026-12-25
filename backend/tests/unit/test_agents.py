@@ -980,9 +980,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # jerv on the watch (WATCH_APP_PLAN.md W1): spoken answers, a look-up, a hand-off.
         # v2: the time, sums and reminders as reply tags the box fills in.
         # v3: no square brackets inside a tag; "tomorrow 9:00" and "in half an hour".
+        # v4: a timer is a reminder tag, never "a timer isn't something I can do".
         "jerv_light": (
-            "agent-jerv-light-v3",
-            "bab0336849781fa644392d8c98bf59771bc780f3ba0e787a20bf5a6fd2a25a56",
+            "agent-jerv-light-v4",
+            "39a63b64b6396723078f71937daaa3c18ea1de522ea9093f076d373be982958f",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
@@ -1188,3 +1189,14 @@ def test_jerv_lights_prompt_speaks_as_the_desk_panels_turn_does() -> None:
     assert rule in prompt
     assert "one to three sentences" in prompt
     assert "pass_to_jerv" in prompt
+
+
+def test_jerv_light_sets_a_timer_as_a_reminder() -> None:
+    """The owner, on the watch, 2026-12-24: "Can you set a timer for fifteen minutes?" got "A
+    timer isn't something I can do" before the reminder it then set. A timer is a reminder
+    tag, so the prompt says so with a timer's own example."""
+    from jbrain.agent.agents import JERV_LIGHT_AGENT
+
+    prompt = " ".join(AGENTS[JERV_LIGHT_AGENT].prompt.split())
+    assert "A timer is a reminder too" in prompt
+    assert "[[remind: in 15 min |" in prompt
