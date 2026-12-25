@@ -13,7 +13,7 @@ import java.io.ByteArrayOutputStream
 object AssistShot {
     const val PATH = "/__assist/shot.jpg"
     private const val KEEP_MS = 5 * 60_000L
-    private const val LONG_SIDE = 1600
+    private const val LONG_SIDE = 2560
     private const val QUALITY = 85
 
     internal var clock: () -> Long = SystemClock::elapsedRealtime
@@ -34,10 +34,43 @@ object AssistShot {
     @Volatile var sheets = 0
         internal set
 
+    /** A sheet is open ahead of its shot, and waits for it ([afterShot]) before drawing anything
+     * the picture would catch. */
+    @Volatile var expecting = false
+        private set
+    private val waiters = mutableListOf<() -> Unit>()
+
+    // The hold's own generation is set when it starts (clear), so the sheet that opens ahead of
+    // its shot still owns the shot that comes after.
     @Synchronized
     fun hold(jpeg: ByteArray) {
-        generation++
         held = jpeg to clock()
+        settle()
+    }
+
+    fun has() = held != null
+
+    @Synchronized
+    fun expect() {
+        expecting = true
+    }
+
+    /** The shot is in, or none is coming: whoever waits on it goes on. */
+    fun settle() {
+        val go = synchronized(this) {
+            expecting = false
+            waiters.toList().also { waiters.clear() }
+        }
+        go.forEach { it() }
+    }
+
+    /** Runs [then] once this hold's shot is settled, or after [maxMs] at the most. On the main thread. */
+    fun afterShot(main: android.os.Handler, maxMs: Long, then: () -> Unit) {
+        var ran = false
+        val once = { if (!ran) { ran = true; then() } }
+        val queued = synchronized(this) { if (expecting) waiters.add { main.post(once) } else false }
+        if (!queued) return once()
+        main.postDelayed(once, maxMs)
     }
 
     fun hold(bitmap: Bitmap) = hold(jpeg(bitmap))
@@ -52,11 +85,14 @@ object AssistShot {
         return bytes
     }
 
-    @Synchronized
     fun clear() {
-        generation++
-        held = null
-        missed = null
+        synchronized(this) {
+            generation++
+            held = null
+            missed = null
+        }
+        // A sheet still waiting on the last hold's shot goes on without it.
+        settle()
     }
 
     fun miss(why: String) {
@@ -90,7 +126,8 @@ object AssistShot {
 
     private fun jpeg(bitmap: Bitmap): ByteArray {
         val long = maxOf(bitmap.width, bitmap.height)
-        // A phone screen is ~2.4k tall; the model sees no more than this, and the upload is smaller.
+        // A phone screen (~2.4k tall) is kept whole: the page lays it exactly over the app under
+        // the sheet, for the box's glass to blur, and a smaller copy would show soft there.
         val scaled = if (long <= LONG_SIDE) bitmap else bitmap.scale(bitmap.width * LONG_SIDE / long, bitmap.height * LONG_SIDE / long)
         // A hardware bitmap can't be compressed directly.
         val plain = if (scaled.config == Bitmap.Config.HARDWARE) scaled.copy(Bitmap.Config.ARGB_8888, false) else scaled

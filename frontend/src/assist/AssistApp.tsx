@@ -142,6 +142,15 @@ export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
   const [shot, setShot] = useState<File[] | undefined>(undefined);
+  // The screen under the sheet, drawn exactly over it: a page can't blur another app's window,
+  // so the box's glass blurs this picture of it instead. Without one the glass goes near solid.
+  const [screenUrl, setScreenUrl] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (screenUrl) URL.revokeObjectURL(screenUrl);
+    },
+    [screenUrl],
+  );
   // The hold's screenshot as staged, so turning to the camera can take it back out of the box.
   const screenFile = useRef<File | null>(null);
   const [withdrawn, setWithdrawn] = useState<File | null>(null);
@@ -187,6 +196,7 @@ export function AssistApp(): ReactNode {
           const file = new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" });
           screenFile.current = file;
           setShot([file]);
+          setScreenUrl(URL.createObjectURL(file));
         }
       })
       .catch(() => undefined);
@@ -416,7 +426,8 @@ export function AssistApp(): ReactNode {
   const answered = conversing && turns.length > 0;
 
   return (
-    <div className="assist">
+    <div className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}>
+      {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}

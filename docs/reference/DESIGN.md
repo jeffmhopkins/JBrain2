@@ -2170,7 +2170,9 @@ whatever is on screen, not the app.
 - **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
   background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
   underneath stays as it is, and the box floats over its foot in Home's glass
-  (`.dock-float .omnibox`'s blur and tint). A tap anywhere else closes it.
+  (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
+  screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
+  the glass is 92% solid (`.assist-solid`). A tap anywhere else closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is

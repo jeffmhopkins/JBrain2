@@ -41,7 +41,7 @@ list) and the Keystore key (`DeviceKey`).
   (`assist/`). `AssistService` only makes the app eligible; Android also insists on a recognition service, so
   `AssistRecognizer` is a stub that refuses (the page's own dictation goes through the box). Each hold starts an
   `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when its screen-sharing switch is on ("Use screen and app data" on a Pixel), keeps it in
-  memory only (`AssistShot`: a JPEG at most 1600 px on its long side, gone after 5 minutes or when the sheet closes),
+  memory only (`AssistShot`: a JPEG at most 2560 px on its long side, gone after 5 minutes or when the sheet closes),
   and starts `AssistActivity`. That is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView

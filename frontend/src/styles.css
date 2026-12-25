@@ -44844,6 +44844,25 @@ button.msgref:focus-visible,
   object-fit: cover;
 }
 
+/* The hold's screenshot, laid exactly over the app it shows (from the screen's top, its full
+   width), so the glass has the app to blur. */
+.assist-screen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+}
+
+/* No picture of what is under: a page can't blur another app's window, so the glass is near
+   solid rather than leave the box's words over sharp icons. */
+.assist-solid .assist-card,
+.assist-solid .assist-sheet > .assist-error,
+.assist-solid .assist-sheet > .assist-note,
+.assist-solid .assist-box .omnibox {
+  background: color-mix(in srgb, var(--surface-composer) 92%, transparent);
+}
+
 .assist-camera {
   background: #000;
 }

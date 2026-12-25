@@ -100,6 +100,38 @@ class AssistTest {
     }
 
     @Test
+    fun `a sheet open ahead of its shot waits for it, and owns the shot that comes`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        val mine = AssistShot.generation
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(0, drawn)
+        AssistShot.hold(byteArrayOf(5))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1, drawn)
+        // The sheet's own close still clears it: the shot came after it opened, not with a new hold.
+        AssistShot.clear(mine)
+        assertNull(AssistShot.take())
+    }
+
+    @Test
+    fun `a sheet waiting on a shot that never comes draws after its wait, once`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        assertEquals(1, drawn)
+        AssistShot.settle()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1, drawn)
+    }
+
+    @Test
     fun `only the sheet's page gets the shot`() {
         AssistShot.hold(byteArrayOf(1))
         assertEquals(404, AssistShot.missing().statusCode)
