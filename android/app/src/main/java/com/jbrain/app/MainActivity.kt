@@ -562,6 +562,10 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (!assistant) startActivity(Intent(this, com.jbrain.app.dictate.KeyboardActivity::class.java))
     }
 
+    override fun dictateGate(gate: com.jbrain.app.dictate.Ear.Gate) {
+        com.jbrain.app.dictate.GateSetting.save(this, gate)
+    }
+
     override fun assistSettings() {
         if (!assistant) return
         val tries = listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)

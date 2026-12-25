@@ -2142,6 +2142,11 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   caret strictly inside a word is replaced (tap into a misheard word and say it again), a
   caret between words inserts with a space either side, and the caret moves after the phrase.
   Typing works throughout.
+- **A noise gate keeps the quiet out** (owner, 2026-12-25: *"it hallucinates when I'm not
+  talking"*). Device settings → Notes & reading → *Dictation noise gate*, Low · Medium · High,
+  per phone, default Medium. Each step up needs a louder sound, further over the room's own
+  level, held longer, before a phrase is sent; Low is the gate as first shipped. The phone
+  app's voice keyboard follows the same pick (the page hands it over).
 - **No spoken commands** (owner, 2026-12-24: *"delete the automatic commands … just
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.

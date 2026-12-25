@@ -26,6 +26,8 @@ import {
   useOnClosed,
   useOpenOne,
 } from "../components/SettingsList";
+import { GATES, type Gate } from "../dictation";
+import { getDictationGate, setDictationGate } from "../dictationGate";
 import { FONT_SCALES, type FontScale, getFontScale, setFontScale } from "../fontScale";
 import { isLocationCaptureEnabled, setLocationCaptureEnabled } from "../location";
 import { deviceStorage } from "../mediaCacheClient";
@@ -61,14 +63,6 @@ export const WAITING_WARNING = "A phone is waiting to be let in.";
 function count(n: number | null, one: string, many: string): string {
   if (n === null) return "";
   return `${n} ${n === 1 ? one : many}`;
-}
-
-declare global {
-  interface Window {
-    /** Set only inside the Android app: opens its own Keyboard setup screen (HeliBoard, voice
-     *  typing), which needs the phone's system settings a page can't reach. */
-    __jbrainKeyboard?: { open: () => void } | undefined;
-  }
 }
 
 export function DeviceSettingsScreen({
@@ -246,6 +240,7 @@ export function DeviceSettingsScreen({
             }}
           />
           <ReadAloudLine />
+          <DictationGateLine />
           {/* The owner's display zone, synced from this phone on app load: nothing to set. */}
           <SettingValue title="Time zone" value={<span aria-label="Time zone">{timezone}</span>} />
           <SettingsSub title="This device" />
@@ -524,6 +519,32 @@ function MapStyleLine(): ReactNode {
           key: k,
           label: MAP_STYLE_LABEL[k],
         }))}
+      />
+    </SettingLine>
+  );
+}
+
+const GATE_LABEL: Record<Gate, string> = { low: "Low", medium: "Medium", high: "High" };
+
+/** How loud a sound must be before dictation sends it to be heard: higher stops the engine
+ *  writing words into a quiet room, at the price of a soft voice needing to speak up. */
+function DictationGateLine(): ReactNode {
+  const [gate, setGate] = useState<Gate>(getDictationGate);
+  return (
+    <SettingLine
+      id="dictation-gate"
+      title="Dictation noise gate"
+      value={GATE_LABEL[gate]}
+      hint="Raise it if dictation types words while you're quiet. Also the phone keyboard's."
+    >
+      <PickOne
+        label="Dictation noise gate"
+        value={gate}
+        onPick={(k) => {
+          setDictationGate(k as Gate);
+          setGate(k as Gate);
+        }}
+        options={GATES.map((k) => ({ key: k, label: GATE_LABEL[k] }))}
       />
     </SettingLine>
   );

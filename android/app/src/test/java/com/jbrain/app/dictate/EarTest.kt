@@ -11,7 +11,46 @@ import org.junit.Test
 
 class EarTest {
     private fun silence(ms: Int) = FloatArray(Ear.RATE * ms / 1000)
-    private fun voice(ms: Int) = FloatArray(Ear.RATE * ms / 1000) { (0.3 * sin(2 * PI * 220 * it / Ear.RATE)).toFloat() }
+    private fun voice(ms: Int, amp: Double = 0.3) =
+        FloatArray(Ear.RATE * ms / 1000) { (amp * sin(2 * PI * 220 * it / Ear.RATE)).toFloat() }
+
+    private fun heard(gate: Ear.Gate, vararg parts: FloatArray): Int {
+        val cutter = Ear.Cutter(gate = gate)
+        return parts.sumOf { cutter.push(it).size }
+    }
+
+    @Test
+    fun `the gate asks for longer, louder sounds as it rises, as the web app's does`() {
+        assertEquals(Ear.Gate.MEDIUM, Ear.Gate.DEFAULT)
+        val cough = arrayOf(silence(500), voice(200), silence(1000))
+        assertEquals(1, heard(Ear.Gate.LOW, *cough))
+        assertEquals(0, heard(Ear.Gate.MEDIUM, *cough))
+        val word = arrayOf(silence(500), voice(320), silence(1000))
+        assertEquals(1, heard(Ear.Gate.MEDIUM, *word))
+        assertEquals(0, heard(Ear.Gate.HIGH, *word))
+        val murmur = arrayOf(silence(500), voice(600, 0.02), silence(1000))
+        assertEquals(1, heard(Ear.Gate.LOW, *murmur))
+        assertEquals(0, heard(Ear.Gate.MEDIUM, *murmur))
+        val soft = arrayOf(silence(500), voice(600, 0.035), silence(1000))
+        assertEquals(1, heard(Ear.Gate.MEDIUM, *soft))
+        assertEquals(0, heard(Ear.Gate.HIGH, *soft))
+        for (g in Ear.Gate.entries) assertEquals(1, heard(g, silence(500), voice(600), silence(1000)))
+    }
+
+    @Test
+    fun `the gate sits further over a noisy room as it rises`() {
+        val hum = voice(3000, 0.012)
+        assertEquals(1, heard(Ear.Gate.LOW, hum, voice(600, 0.06), hum))
+        assertEquals(0, heard(Ear.Gate.HIGH, hum, voice(600, 0.06), hum))
+    }
+
+    @Test
+    fun `the page's gate names are read, and nothing else`() {
+        assertEquals(Ear.Gate.HIGH, Ear.Gate.named("high"))
+        assertEquals(Ear.Gate.LOW, Ear.Gate.named("low"))
+        assertNull(Ear.Gate.named("loud"))
+        assertNull(Ear.Gate.named(null))
+    }
 
     @Test
     fun `a pause ends a phrase, with the lead-in kept and the trailing quiet dropped`() {

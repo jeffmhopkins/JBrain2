@@ -265,7 +265,7 @@ class DictateIme : InputMethodService() {
     }
 
     private fun hear(record: AudioRecord, heardFor: Field) {
-        val cutter = Ear.Cutter()
+        val cutter = Ear.Cutter(gate = GateSetting.load(this))
         val chunk = ShortArray(Ear.FRAME * 5)
         val me = Thread.currentThread()
         try {

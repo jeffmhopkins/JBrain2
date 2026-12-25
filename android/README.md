@@ -58,7 +58,8 @@ list) and the Keystore key (`DeviceKey`).
   `res/xml/dictate_method.xml`), so a typing keyboard's mic key (HeliBoard's, or any AOSP-based one) opens it: Android
   hands the mic key to whichever enabled input method offers a "voice" subtype, so Google voice typing is turned off.
   It listens as soon as it shows and cuts phrases at each pause with the composer's own rules (`dictate/Ear`, a port of
-  `frontend/src/dictation.ts`), and each phrase goes to `POST /api/dictate` on the app's signed-in line (`BoxSession.post`)
+  `frontend/src/dictation.ts`, with the noise gate Device settings picks, handed over by the page and kept by
+  `dictate/GateSetting`), and each phrase goes to `POST /api/dictate` on the app's signed-in line (`BoxSession.post`)
   and lands at the cursor the way the composer places it. Password, number, phone and date fields send it straight back
   to the typing keyboard, unheard. The box out of reach stops the mic; phrases not yet heard wait for Try again. Its
   presets (Clean up, Shorten, More formal) send the selection, or the whole field, to `POST /api/keyboard/rewrite`
