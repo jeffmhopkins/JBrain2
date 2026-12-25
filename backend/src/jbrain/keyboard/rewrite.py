@@ -50,32 +50,50 @@ class Completer(Protocol):
 
 # A local model that loses its chat template can write the whole exchange back out (seen
 # 2026-12-25: "# System … # User … # Assistant <rewrite>"), and the phone would type all of it
-# into the owner's message. Any of these in an answer means the prompt came back with it.
+# into the owner's message. Any of these in an answer means the prompt came back with it. The
+# price: a message of the owner's own with a line that is only a role label ("User:", "## System")
+# can't be rewritten, which beats typing a prompt into a text.
+# A role as a heading ("# User", "**User:**") or a label ("User:"), never a bare word
+# ("Model trains").
+_ROLE = (
+    r"(?:(?:\*\*|#+)\s*{role}\b(?:\s+(?:prompt|message|turn))?\s*:?"
+    r"|{role}(?:\s+(?:prompt|message|turn))?\s*:)\s*(?:\*\*)?"
+)
+_LABEL = r"(?:" + _ROLE.format(role="User") + r"\s*)?"
+_TOKEN = r"<\|[a-z_]+\|>|&lt;\|[a-z_]+\|&gt;|<(?:start|end)_of_turn>|\[/?INST\]"
 _LEAK = re.compile(
-    r"untrusted_external_data|<\|im_(?:start|end)\|>|You rewrite a short piece of text"
-    r"|^\s*Rewrite:\s*(?:clean_up|shorten|formal|custom)\s*$"
-    r"|^\s*(?:#+\s*(?:System|User)\s*:?|(?:System|User)\s*:)\s*$",
+    rf"untrusted_external_data|{_TOKEN}|You rewrite a short piece of text"
+    rf"|^\s*{_LABEL}Rewrite:\s*(?:clean_up|shorten|formal|custom)\s*$"
+    rf"|^\s*{_ROLE.format(role='(?:System|User)')}\s*$"
+    r"|^\s*\*\*(?:System|User)\s*:?\s*\*\*",
     re.IGNORECASE | re.MULTILINE,
 )
 # Where the model's own turn starts in such a transcript: what follows is the rewrite.
-_ASSISTANT = re.compile(
-    r"^\s*(?:#+\s*Assistant\s*:?|Assistant\s*:|<\|im_start\|>\s*assistant)\s*$",
-    re.IGNORECASE | re.MULTILINE,
+_TURN = (
+    rf"(?:{_ROLE.format(role='(?:Assistant|Model)')}"
+    r"|(?:<\|im_start\|>|<\|start_header_id\|>|<start_of_turn>)\s*(?:assistant|model)"
+    r"(?:<\|end_header_id\|>)?)[ \t]*\n?"
 )
+_ASSISTANT = re.compile(rf"^\s*{_TURN}", re.IGNORECASE | re.MULTILINE)
+# Only an assistant label opening the answer is cut without other evidence: one further in can be
+# the owner's own text ("Assistant: Dave").
+_OPENS_WITH_TURN = re.compile(rf"\A\s*{_TURN}", re.IGNORECASE)
 # One more ask after a leaked answer: the slip is the engine's, rarely twice in a row.
 _ATTEMPTS = 2
 
 
 def _unleak(answer: str) -> str | None:
     """The answer without any of the prompt in it, or None when it can't be told apart."""
-    if not _LEAK.search(answer):
+    if not _LEAK.search(answer) and not _OPENS_WITH_TURN.match(answer):
         return answer
     turns = list(_ASSISTANT.finditer(answer))
     if not turns:
         return None
     tail = answer[turns[-1].end() :]
-    tail = re.sub(r"<\|im_end\|>.*", "", tail, flags=re.DOTALL)
-    return None if _LEAK.search(tail) or _ASSISTANT.search(tail) else tail
+    tail = re.split(_TOKEN, tail, flags=re.IGNORECASE)[0]
+    if not tail.strip() or _LEAK.search(tail) or _OPENS_WITH_TURN.match(tail):
+        return None  # a turn cut off empty is the same slip: ask again
+    return tail
 
 
 def _strip(answer: str) -> str:
