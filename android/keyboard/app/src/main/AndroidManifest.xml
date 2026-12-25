@@ -17,11 +17,15 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
     <!-- JBrain Keyboard: voice typing, recorded here (the input method on screen may) and heard by
          the JBrain app (JBrainVoice.kt); this keyboard still has no internet permission. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Opens the JBrain app's keyboard setup screen for the phone's speech model (a signature
+         permission of that app's, so only this keyboard can). -->
+    <uses-permission android:name="com.jbrain.app.permission.KEYBOARD_SETUP" />
 
     <!-- JBrain Keyboard: the JBrain app, which hears for the mic key and hands over the swipe library. -->
     <queries>
         <package android:name="com.jbrain.app" />
         <provider android:authorities="com.jbrain.app.swipe" />
+        <provider android:authorities="com.jbrain.app.hearing" />
     </queries>
 
     <application android:label="@string/english_ime_name"

@@ -33,6 +33,13 @@
         <package android:name="com.jbrain.keyboard" />
     </queries>
 
+    <!-- Held by JBrain Keyboard alone (the same signer), to open the keyboard setup screen from its
+         own settings for the phone model's download. This app always comes first, since it installs
+         the keyboard, so the signature grant holds. -->
+    <permission
+        android:name="com.jbrain.app.permission.KEYBOARD_SETUP"
+        android:protectionLevel="signature" />
+
     <!-- No backup: a pairing is useless without the key, which never leaves this phone. -->
     <application
         android:name=".App"
@@ -196,7 +203,8 @@
         <!-- Phone keyboard setup (dictate/KeyboardActivity.kt): opened from Device settings by the page. -->
         <activity
             android:name=".dictate.KeyboardActivity"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.jbrain.app.permission.KEYBOARD_SETUP"
             android:label="@string/keyboard_title"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
@@ -218,6 +226,13 @@
         <provider
             android:name=".dictate.SwipeLibrary"
             android:authorities="com.jbrain.app.swipe"
+            android:exported="true" />
+
+        <!-- Box or phone for the keyboard's words, picked in JBrain Keyboard's own settings
+             (dictate/HearingChoice.kt checks the caller's signer). -->
+        <provider
+            android:name=".dictate.HearingChoice"
+            android:authorities="com.jbrain.app.hearing"
             android:exported="true" />
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
