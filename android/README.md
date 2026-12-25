@@ -45,7 +45,9 @@ list) and the Keystore key (`DeviceKey`).
   and starts `AssistActivity`. A power-button hold never gets that screenshot on the owner's Pixel (Android strips
   the screen flags from every show the assistant asks for), so `AssistScreen`, an accessibility service the owner
   turns on once ("JBrain screenshot" under Settings → Accessibility; the box's *Turn on screenshots* opens it),
-  takes the screen itself at the hold. It reads no events and no window content. `AssistActivity` is `MainActivity` with `assistant` set: the same sign-in and WebView on a
+  takes the screen itself at the hold. It reads no events and no window content. `AskText` puts *Ask JBrain* in other apps' text-selection
+  menus (`PROCESS_TEXT`) and opens the sheet with the text quoted; with focus the sheet also offers a fresh copy
+  (`AssistQuote`). `AssistActivity` is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
   answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes

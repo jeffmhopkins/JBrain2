@@ -2,6 +2,7 @@ package com.jbrain.app
 
 import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.OWNER_HOST
+import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistShot
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -121,6 +122,7 @@ class BoxWebView(
                     if (!NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())) return null
                     return when (request.url.path) {
                         AssistShot.PATH -> AssistShot.forWorker()
+                        AssistQuote.PATH -> if (AssistShot.sheets > 0) AssistQuote.response() else null
                         AssistShot.SETUP -> if (AssistShot.sheets > 0 && AssistShot.isSetup(request)) AssistShot.setupResponse(app) else null
                         else -> null
                     }
@@ -258,6 +260,7 @@ class BoxWebView(
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
             if (request.url.path == AssistShot.PATH) return if (assistant) AssistShot.response() else AssistShot.missing()
             if (assistant && AssistShot.isSetup(request)) return AssistShot.setupResponse(app)
+            if (request.url.path == AssistQuote.PATH) return if (assistant) AssistQuote.response() else null
             if (request.url.path != StartPage.PATH) return null
             return WebResourceResponse(
                 "text/html", "utf-8", 200, "OK",

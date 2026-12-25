@@ -164,6 +164,7 @@
     <string name="watch_fix_confirm_failed">I couldn\'t tell the box. Try again.</string>
     <string name="watch_fix_not_heard">The box hasn\'t heard from the watch yet. Tap the JBrain tile on the watch and talk, then try again.</string>
     <string name="assist_label">JBrain</string>
+    <string name="ask_text_label">Ask JBrain</string>
     <string name="assist_screen_label">JBrain screenshot</string>
     <string name="assist_screen_summary">Lets JBrain\'s assistant see the screen when you hold the power button</string>
     <string name="assist_screen_description">When you hold the power button to open JBrain\'s assistant, this takes a picture of the screen for the box, the way a phone\'s own assistant would. It reads nothing else: no text, no taps, no other apps\' contents. The picture stays on the phone until you send it, and is gone when the sheet closes.</string>

@@ -1,0 +1,144 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask JBrain about selected text: mock</title>
+<style>
+:root{--bg:#121316;--surface:#1b1c20;--composer:#17181b;--border:#2c2e34;--text:#ececea;--text2:#b5b5b0;--text3:#8a8a85;--steel:#8fb3d9;--amber:#d9a55a;}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0d;color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px}
+h1{font-size:20px;margin:0 0 4px}
+.lede{color:var(--text2);max-width:1300px;margin:0 0 20px}
+.row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.frame{width:360px}
+.cap{font-size:13px;color:var(--text2);margin:10px 4px 0}
+.cap b{color:var(--text)}
+.phone{position:relative;width:360px;height:740px;border-radius:34px;overflow:hidden;border:6px solid #222;background:#fff}
+.status{position:absolute;top:0;left:0;right:0;height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 20px;font-size:12px;font-weight:600;color:#202124;z-index:4}
+.chrome{position:absolute;top:30px;left:0;right:0;height:52px;background:#f1f3f4;display:flex;align-items:center;padding:0 12px;gap:8px}
+.url{flex:1;background:#fff;border-radius:20px;height:34px;display:flex;align-items:center;padding:0 14px;font-size:13px;color:#5f6368}
+.page{position:absolute;top:82px;left:0;right:0;bottom:0;padding:18px 18px;color:#202124;font:15px/1.6 Georgia,serif}
+.page h2{font:700 22px/1.25 system-ui,sans-serif;margin:0 0 10px}
+.page .meta{font:12px system-ui,sans-serif;color:#5f6368;margin-bottom:14px}
+.sel{background:#c2dbff;box-shadow:0 0 0 2px #c2dbff}
+.handle{display:inline-block;width:0;position:relative}
+.handle::after{content:"";position:absolute;top:16px;left:-7px;width:14px;height:14px;border-radius:0 50% 50% 50%;background:#1a73e8}
+.handle.r::after{border-radius:50% 0 50% 50%;left:-7px}
+.toolbar{position:absolute;left:40px;top:236px;background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.25);display:flex;font:14px system-ui,sans-serif;color:#202124;z-index:3}
+.toolbar span{padding:12px 14px}
+.over{position:absolute;right:22px;top:236px;width:190px;background:#fff;border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.3);font:14px system-ui,sans-serif;color:#202124;z-index:3;padding:6px 0}
+.over div{padding:11px 16px}
+.over .mine{background:#e8f0fe;font-weight:600;display:flex;gap:10px;align-items:center}
+.dot{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#d9a55a,#8fb3d9);flex:none}
+.tap{position:absolute;width:44px;height:44px;border-radius:50%;background:rgba(26,115,232,.25);border:2px solid rgba(26,115,232,.7);z-index:5}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.0)}
+.blur{filter:blur(6px) brightness(.8)}
+.sheet{position:absolute;left:10px;right:10px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:6}
+.glass{background:rgba(23,24,27,.86);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:22px;color:var(--text)}
+.tabs{display:flex;border-bottom:1px solid var(--border)}
+.tabs span{flex:1;text-align:center;padding:10px 0;font-size:13px;color:var(--text3)}
+.tabs span.on{color:var(--text);background:rgba(217,165,90,.12);font-weight:600}
+.tabs span.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:6px}
+.quote{margin:10px 10px 0;padding:8px 30px 8px 12px;border-left:3px solid var(--steel);background:rgba(143,179,217,.10);border-radius:4px 10px 10px 4px;font-size:13px;color:var(--text2);position:relative;max-height:84px;overflow:hidden}
+.quote .from{display:block;font-size:11px;color:var(--text3);margin-top:4px}
+.quote .x{position:absolute;right:8px;top:6px;color:var(--text3)}
+.input{padding:10px 14px 4px;color:var(--text3);font-size:15px;min-height:30px}
+.input.typed{color:var(--text)}
+.foot{display:flex;justify-content:flex-end;gap:18px;padding:6px 14px 12px;color:var(--text2);font-size:18px}
+.foot .send{color:var(--amber)}
+.card{padding:12px 14px;font-size:14px}
+.card .you{background:#25272c;border-radius:14px;padding:8px 12px;margin-left:40px;margin-bottom:10px;font-size:13px}
+.card .you q{display:block;color:var(--text3);font-size:12px;margin-bottom:4px;border-left:2px solid var(--steel);padding-left:6px}
+.card .open{display:block;text-align:right;color:var(--steel);font-size:13px;margin-top:8px}
+.notes{max-width:1300px;margin-top:26px;color:var(--text2);font-size:14px}
+.notes h3{color:var(--text);font-size:15px;margin:16px 0 6px}
+.notes li{margin:3px 0}
+</style></head><body>
+<h1>Ask JBrain about text you select, in any app</h1>
+<p class="lede">You select text anywhere (a web page in Chrome, an email, a message) and pick <b>Ask JBrain</b> from the menu. The power-button sheet opens with that text as a quote above the box. Nothing is sent until you type or say what you want to know.</p>
+<div class="row">
+
+<div class="frame">
+<div class="phone">
+  <div class="status"><span>10:52</span><span>▂▄▆ ◔ 68</span></div>
+  <div class="chrome"><span>⌂</span><div class="url">nasa.gov/missions/artemis-ii</div><span>⋮</span></div>
+  <div class="page">
+    <h2>Artemis II: crewed lunar flyby</h2>
+    <div class="meta">Mission overview · updated Dec 2026</div>
+    <p>The mission will send four astronauts around the Moon on a <span class="handle"></span><span class="sel">free-return trajectory, using the Moon's gravity to swing Orion back toward Earth without a major engine burn</span><span class="handle r"></span>. The flight is planned to last about ten days.</p>
+    <p>Orion's heat shield will meet the atmosphere at roughly 40,000 km/h, the fastest any crewed spacecraft has returned since Apollo.</p>
+  </div>
+  <div class="toolbar" style="left:18px;top:212px"><span>Copy</span><span>Share</span><span>Select all</span><span>⋮</span></div>
+  <div class="over" style="top:262px;right:18px">
+    <div>Translate</div>
+    <div class="mine"><span class="dot"></span>Ask JBrain</div>
+    <div>Search</div>
+  </div>
+  <div class="tap" style="right:120px;top:300px"></div>
+</div>
+<p class="cap"><b>1. Select, then ⋮ → Ask JBrain.</b> Android lists apps' text actions in the selection menu. In Chrome it sits behind ⋮; some apps show it right on the bar.</p>
+</div>
+
+<div class="frame">
+<div class="phone">
+  <div class="blur">
+  <div class="status"><span>10:52</span><span>▂▄▆ ◔ 68</span></div>
+  <div class="chrome"><span>⌂</span><div class="url">nasa.gov/missions/artemis-ii</div><span>⋮</span></div>
+  <div class="page">
+    <h2>Artemis II: crewed lunar flyby</h2>
+    <div class="meta">Mission overview · updated Dec 2026</div>
+    <p>The mission will send four astronauts around the Moon on a free-return trajectory, using the Moon's gravity to swing Orion back toward Earth without a major engine burn. The flight is planned to last about ten days.</p>
+    <p>Orion's heat shield will meet the atmosphere at roughly 40,000 km/h, the fastest any crewed spacecraft has returned since Apollo.</p>
+  </div>
+  </div>
+  <div class="sheet">
+    <div class="glass">
+      <div class="tabs"><span>+ Entry</span><span class="on">Research</span><span>Brain</span></div>
+      <div class="quote">“free-return trajectory, using the Moon's gravity to swing Orion back toward Earth without a major engine burn”<span class="from">from Chrome</span><span class="x">×</span></div>
+      <div class="input">Ask about this…</div>
+      <div class="foot"><span>📷</span><span>📎</span><span>🎙</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</div>
+<p class="cap"><b>2. The sheet opens with the quote.</b> It's the same floating box as the power button, over the app you were in. The quote sits above the box, and × drops it. The box waits for your question, typed or dictated. <b>Entry</b> would save the quote as a note instead.</p>
+</div>
+
+<div class="frame">
+<div class="phone">
+  <div class="blur">
+  <div class="status"><span>10:52</span><span>▂▄▆ ◔ 68</span></div>
+  <div class="chrome"><span>⌂</span><div class="url">nasa.gov/missions/artemis-ii</div><span>⋮</span></div>
+  <div class="page">
+    <h2>Artemis II: crewed lunar flyby</h2>
+    <div class="meta">Mission overview · updated Dec 2026</div>
+    <p>The mission will send four astronauts around the Moon on a free-return trajectory, using the Moon's gravity to swing Orion back toward Earth without a major engine burn.</p>
+  </div>
+  </div>
+  <div class="sheet">
+    <div class="glass card">
+      <div class="you"><q>free-return trajectory, using the Moon's gravity…</q>How does that work without a burn?</div>
+      A free-return path is aimed so the Moon's gravity bends it into a figure-eight. Orion passes behind the Moon and falls back toward Earth on its own. The engines only make small corrections; the big push happened when it left Earth orbit…
+      <span class="open">Open in JBrain</span>
+    </div>
+    <div class="glass">
+      <div class="tabs"><span>+ Entry</span><span class="on">Research</span><span>Brain</span></div>
+      <div class="input">Ask a follow-up…</div>
+      <div class="foot"><span>📷</span><span>📎</span><span>🎙</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</div>
+<p class="cap"><b>3. The answer lands over the app,</b> the same as a screenshot question. The quote rides along with your words. Open in JBrain carries the chat into the app.</p>
+</div>
+
+</div>
+<div class="notes">
+<h3>Where it shows up</h3>
+<ul>
+<li>It works in any app that uses Android's standard text selection: Chrome and other browsers, Gmail, Messages, Keep, Docs, most news and reading apps, and text in JBrain itself.</li>
+<li>It won't show where an app draws its own selection menu or blocks the system one. Some games and banking apps do this, and so do a few apps built on their own UI toolkits. It also won't show for text you can't select, such as text inside an image. A screenshot through the power button covers those.</li>
+<li>In Chrome it's under ⋮ in the selection bar, because Chrome keeps the bar itself to Copy, Share and Select all. Google's own "Ask AI" entry stays alongside it.</li>
+</ul>
+<h3>How it's built (small)</h3>
+<ul>
+<li>A text action (Android's PROCESS_TEXT) named "Ask JBrain". Android hands over the selected text, and with editable text it also lets the app hand an answer back. This mock only asks, though.</li>
+<li>It opens the same sheet as the power button, with the quote passed in. Nothing new is needed on the box.</li>
+</ul>
+</div>
+</body></html>

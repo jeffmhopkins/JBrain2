@@ -100,6 +100,33 @@ const MISSED: Record<Missed, string> = {
   setup: "No screenshot yet. Ask anyway…",
 };
 
+/** Text the app hands the sheet (AssistQuote): `picked` from another app's selection menu (Ask
+ * JBrain), or `copied`, what was just copied, offered for one tap. Never sent until the owner asks. */
+export const QUOTE_URL = "/__assist/quote";
+export interface Quote {
+  text: string;
+  from: string;
+  kind: "picked" | "copied";
+}
+
+const asQuote = (raw: unknown): Quote | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const { text, from, kind } = raw as Record<string, unknown>;
+  if (typeof text !== "string" || !text.trim()) return null;
+  if (kind !== "picked" && kind !== "copied") return null;
+  return { text, from: typeof from === "string" ? from : "", kind };
+};
+
+/** The words as sent: the quote as a Markdown blockquote, then the question. */
+export const withQuote = (quote: string | null, words: string): string =>
+  quote
+    ? `${quote
+        .trim()
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n")}\n\n${words}`
+    : words;
+
 /** The app opens its accessibility switch's own page for this path (AssistShot.SETUP). */
 export const SETUP_URL = "/__assist/screen-setup";
 
@@ -183,6 +210,38 @@ export function AssistApp(): ReactNode {
   // The words of a turn the box took and then dropped, handed back to the box for a retry.
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
+  // The quote above the box, and what was just copied, offered until it's used or waved off.
+  const [quote, setQuote] = useState<string | null>(null);
+  const [quoteFrom, setQuoteFrom] = useState("");
+  const [copied, setCopied] = useState<Quote | null>(null);
+  // Opened from another app's selection menu: it starts on jerv (Research), with no screenshot.
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch(QUOTE_URL, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => {
+          const got = live ? asQuote(raw) : null;
+          if (!got) return;
+          if (got.kind === "picked") {
+            setPicked(true);
+            setQuote(got.text);
+            setQuoteFrom(got.from);
+            setSeg({ row: "main", mode: "research" });
+          } else {
+            setCopied(got);
+          }
+        })
+        .catch(() => undefined);
+    void load();
+    // The clipboard can be read only once the sheet has focus, after the page loaded.
+    window.addEventListener("jbrain-quote", load);
+    return () => {
+      live = false;
+      window.removeEventListener("jbrain-quote", load);
+    };
+  }, []);
   const [session, setSession] = useState<AgentSession | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -261,7 +320,8 @@ export function AssistApp(): ReactNode {
     setSeg(next);
   };
 
-  const converse = (words: string, files: File[]): Promise<boolean> => {
+  const converse = (typed: string, files: File[]): Promise<boolean> => {
+    const words = withQuote(quote, typed);
     const mode = seg.mode === "fullbrain" ? "fullbrain" : "research";
     const body = newChat(mode);
     // The other tab's chat is another agent's: a send there begins one of its own.
@@ -298,6 +358,7 @@ export function AssistApp(): ReactNode {
         if (controller.signal.aborted) throw new DOMException("stopped", "AbortError");
         posted = true;
         resolve(true);
+        setQuote(null);
         const turn = {
           session_id: chat.id,
           message: words,
@@ -424,7 +485,8 @@ export function AssistApp(): ReactNode {
   const capture = (input: SendInput) => {
     setError("");
     setSaved("Saving…");
-    void saveNote(input).then((how) => {
+    void saveNote({ ...input, body: withQuote(quote, input.body) }).then((how) => {
+      if (how !== "failed") setQuote(null);
       if (how === "failed") {
         setSaved("");
         setError("Couldn’t save the note. Try again.");
@@ -494,7 +556,7 @@ export function AssistApp(): ReactNode {
             )}
           </div>
         )}
-        {missed === "setup" && conversing && !answered && !camera && (
+        {missed === "setup" && !picked && conversing && !answered && !camera && (
           // The one thing besides the box: a one-time switch, gone for good once it's on.
           <button
             type="button"
@@ -509,6 +571,33 @@ export function AssistApp(): ReactNode {
           >
             Turn on screenshots
           </button>
+        )}
+        {copied && !quote && !answered && !camera && (
+          <button
+            type="button"
+            className="assist-note assist-setup"
+            onClick={() => {
+              setQuote(copied.text);
+              setQuoteFrom("");
+              setCopied(null);
+            }}
+          >
+            Use copied text
+          </button>
+        )}
+        {quote && !camera && (
+          <blockquote className="assist-quote">
+            <p>{quote}</p>
+            {quoteFrom && <span className="assist-quote-from">from {quoteFrom}</span>}
+            <button
+              type="button"
+              className="assist-quote-x"
+              aria-label="Remove the quote"
+              onClick={() => setQuote(null)}
+            >
+              ×
+            </button>
+          </blockquote>
         )}
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}
@@ -537,7 +626,13 @@ export function AssistApp(): ReactNode {
             draft={retry}
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
-            placeholder={missed && conversing && !answered && !camera ? MISSED[missed] : undefined}
+            placeholder={
+              quote && conversing
+                ? "Ask about this…"
+                : missed && !picked && conversing && !answered && !camera
+                  ? MISSED[missed]
+                  : undefined
+            }
             micAlways
             // Not while an answer comes: a send then waits for it, and would take its still later.
             onCamera={camera || busy ? undefined : openCamera}

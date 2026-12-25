@@ -45,6 +45,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistSession
 import com.jbrain.app.assist.AssistShot
 import com.jbrain.app.notify.NotifyService
@@ -143,6 +144,14 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         val target = Tapped.take() ?: return
         val page = box
         if (page != null && page.web.parent === root) page.open(target) else tapped = target
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Only now may the sheet see the clipboard: what was just copied, offered for one tap.
+        if (assistant && hasFocus && AssistQuote.offerCopied(this)) {
+            box?.web?.evaluateJavascript("window.dispatchEvent(new Event('jbrain-quote'))", null)
+        }
     }
 
     override fun onResume() {
