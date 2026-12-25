@@ -8,11 +8,13 @@
  * the app pauses it the same way, and coming back finds it still paused: nothing reopens the
  * mic but a tap.
  *
- * BUT NOT THE INSTANT OF THE TAP. A phone hands audio over a few hundred ms late, so the last
- * words said before a pause or stop are still on their way when the button is hit; closing the
- * stream then threw them out, and a short last phrase went with them (owner, 2026-12-25: tapped
- * off "before the transcription comes in", the words never showed). The stream runs on for
- * `TAIL_MS` behind the paused button, and what it caught is written down in the tap's place.
+ * WHAT WAS CAPTURED IS STILL WRITTEN DOWN. A tap stops the mic's tracks at once: nothing said
+ * after it is heard (owner, 2026-12-25: "I don't want you listening after I turn off the mic").
+ * But audio already captured is still on its way through the page's audio graph, the last block
+ * of it not yet handed to the cutter; closing the graph with the tracks threw that away, and the
+ * last words with it (owner: tapped off "before the transcription comes in", they never
+ * showed). So the graph runs on for `DRAIN_MS` with the mic already off, hearing only silence
+ * after what was captured, and that is written down in the tap's place.
  *
  * IN ORDER, WHICH TAKES A QUEUE. Phrases are transcribed concurrently and a short one can come
  * back before a long one said earlier, so each result waits for every phrase before it.
@@ -62,8 +64,8 @@ interface Slot {
 // No audio for this long means the capture died under us; listening is turned off.
 const STALL_MS = 5_000;
 
-/** How long the mic keeps listening after a pause or stop, for the audio still in transit. */
-export const TAIL_MS = 600;
+/** How long the audio graph runs on after the mic is off, to hand over what it already captured. */
+export const DRAIN_MS = 250;
 
 type Ctor = typeof AudioContext;
 
@@ -89,10 +91,10 @@ export function useDictation(handlers: Handlers): Dictation {
   const queue = useRef<Slot[]>([]);
   const cutter = useRef<PhraseCutter | null>(null);
   const teardown = useRef<(() => void) | null>(null);
-  // Hands the open stream over to its tail (see the header); set while listening.
+  // Stops the mic and drains what it captured (see the header); set while listening.
   const windDown = useRef<(() => void) | null>(null);
-  // Tails still running, cut short (without a word written) only by an unmount.
-  const tails = useRef(new Set<() => void>());
+  // Drains still running, cut short (without a word written) only by an unmount.
+  const drains = useRef(new Set<() => void>());
   // The start in flight (a token), so a second hold or an unmount during the permission
   // prompt cannot open a second stream or leave one open.
   const starting = useRef<object | null>(null);
@@ -125,26 +127,16 @@ export function useDictation(handlers: Handlers): Dictation {
     setLevel(0);
   }, []);
 
-  // Leaves listening, with the stream running on for its tail unless `now`: an app gone to the
-  // background lets the mic go at once, and its last phrase is written down as it stands.
-  const letGo = useCallback(
-    (now = false) => {
-      if (now) {
-        const last = cutter.current?.flush();
-        closeMic();
-        if (last) hear(last);
-        return;
-      }
-      const wind = windDown.current;
-      windDown.current = null;
-      teardown.current = null;
-      cutter.current = null;
-      if (wind) wind();
-      else closeMic();
-      setLevel(0);
-    },
-    [closeMic],
-  );
+  // Leaves listening: the mic stops now, and what it captured is still written down.
+  const letGo = useCallback(() => {
+    const wind = windDown.current;
+    windDown.current = null;
+    teardown.current = null;
+    cutter.current = null;
+    if (wind) wind();
+    else closeMic();
+    setLevel(0);
+  }, [closeMic]);
 
   // `hear` and `tick` read only refs and stable setters, so a hook closing over an
   // earlier render's copy behaves the same as the current one.
@@ -204,15 +196,12 @@ export function useDictation(handlers: Handlers): Dictation {
   // Paused, with the mic let go. Idle-off is counted from here: a dictation left paused and
   // forgotten still ends by itself.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stop reads only refs
-  const goPaused = useCallback(
-    (now = false) => {
-      letGo(now);
-      setState("paused");
-      clearPausedIdle();
-      pausedIdle.current = setTimeout(stop, IDLE_OFF_MS);
-    },
-    [setState, letGo, clearPausedIdle],
-  );
+  const goPaused = useCallback(() => {
+    letGo();
+    setState("paused");
+    clearPausedIdle();
+    pausedIdle.current = setTimeout(stop, IDLE_OFF_MS);
+  }, [setState, letGo, clearPausedIdle]);
 
   // Opens the mic and goes to listening: the first start, and every resume after a pause.
   // biome-ignore lint/correctness/useExhaustiveDependencies: hear and tick read only refs
@@ -260,12 +249,12 @@ export function useDictation(handlers: Handlers): Dictation {
         const c = new PhraseCutter(0, getDictationGate());
         cutter.current = c;
         lastTick.current = Date.now();
-        // Set once the stream is in its tail: what it hears then is kept for the tap's slot.
-        let tail: Phrase[] | null = null;
+        // Set once the mic is off and the graph drains: what it hands over is kept for the tap.
+        let draining: Phrase[] | null = null;
         tap.onaudioprocess = (ev) => {
           const phrases = c.push(down.push(ev.inputBuffer.getChannelData(0)));
-          if (tail) {
-            tail.push(...phrases);
+          if (draining) {
+            draining.push(...phrases);
             return;
           }
           if (cutter.current !== c) return;
@@ -281,9 +270,9 @@ export function useDictation(handlers: Handlers): Dictation {
         void ctx.resume?.();
         for (const t of stream.getTracks()) {
           t.addEventListener?.("ended", () => {
-            // A track ending in its tail is past listening already; stopping now would end
+            // A track ending while it drains is past listening already; stopping now would end
             // a resume, or turn a pause off.
-            if (tail) return;
+            if (draining) return;
             setError("The microphone stopped");
             stop();
           });
@@ -307,21 +296,22 @@ export function useDictation(handlers: Handlers): Dictation {
         teardown.current = close;
         windDown.current = () => {
           const caught: Phrase[] = [];
-          tail = caught;
+          draining = caught;
           clearInterval(watch);
+          for (const t of stream.getTracks()) t.stop();
           const slot = reserve();
           const kill = () => {
             clearTimeout(timer);
             close();
           };
           const timer = setTimeout(() => {
-            tails.current.delete(kill);
+            drains.current.delete(kill);
             close();
             const last = c.flush();
             if (last) caught.push(last);
             fill(slot, caught);
-          }, TAIL_MS);
-          tails.current.add(kill);
+          }, DRAIN_MS);
+          drains.current.add(kill);
         };
         clearPausedIdle();
         setState("listening");
@@ -344,7 +334,7 @@ export function useDictation(handlers: Handlers): Dictation {
   const pause = useCallback(() => {
     if (stateRef.current !== "listening") return;
     // The words said just before the tap are still wanted, though their phrase has not
-    // closed yet: the tail writes them down.
+    // closed yet: the drain writes them down.
     goPaused();
   }, [goPaused]);
 
@@ -359,7 +349,7 @@ export function useDictation(handlers: Handlers): Dictation {
   // Nothing happens on the way back, so the mic never reopens by itself.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === "hidden" && stateRef.current === "listening") goPaused(true);
+      if (document.visibilityState === "hidden" && stateRef.current === "listening") goPaused();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
@@ -395,8 +385,8 @@ export function useDictation(handlers: Handlers): Dictation {
       teardown.current = null;
       windDown.current = null;
       cutter.current = null;
-      for (const kill of tails.current) kill();
-      tails.current.clear();
+      for (const kill of drains.current) kill();
+      drains.current.clear();
     };
   }, []);
 

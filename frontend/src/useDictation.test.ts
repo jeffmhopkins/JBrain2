@@ -5,7 +5,7 @@ import { IDLE_OFF_MS, RATE } from "./dictation";
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
 
-const { TAIL_MS, useDictation } = await import("./useDictation");
+const { DRAIN_MS, useDictation } = await import("./useDictation");
 
 // A fake mic: the processor's handler is captured so the test can play audio into it at 16 kHz.
 let onChunk: ((ev: { inputBuffer: { getChannelData: () => Float32Array } }) => void) | null;
@@ -59,9 +59,9 @@ function hide(hidden: boolean) {
   });
 }
 
-// The mic runs on for its tail after a pause or stop, then lets go.
-async function tailOut() {
-  await act(() => new Promise((r) => setTimeout(r, TAIL_MS + 20)));
+// After a pause or stop, the audio graph hands over what the mic had captured, then closes.
+async function drained() {
+  await act(() => new Promise((r) => setTimeout(r, DRAIN_MS + 20)));
   await settle();
 }
 
@@ -128,7 +128,7 @@ describe("useDictation", () => {
     stopTrack.mockClear();
     act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
-    await tailOut();
+    await drained();
     expect(stopTrack).toHaveBeenCalled();
     expect(onChunk).toBeNull();
     await act(async () => {
@@ -147,22 +147,24 @@ describe("useDictation", () => {
     const { hook, onText } = await listen();
     play("voice", 400);
     act(() => hook.result.current.pause());
-    await tailOut();
+    await drained();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("paused");
   });
 
-  it("keeps words still on their way from the mic when the pause is tapped", async () => {
+  it("stops the mic at the tap, and still writes down what it had captured", async () => {
     dictate.mockResolvedValueOnce("first").mockResolvedValueOnce("still arriving");
     const { hook, onText } = await listen();
     play("voice", 600);
     play("quiet", 900);
-    // Said before the tap, handed over by the phone just after it; too short alone to count.
+    // Said before the tap; the graph hands the rest of it over just after.
     play("voice", 150);
+    stopTrack.mockClear();
     act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
+    expect(stopTrack).toHaveBeenCalled();
     play("voice", 250);
-    await tailOut();
+    await drained();
     expect(onText.mock.calls).toEqual([["first"], ["still arriving"]]);
     expect(stopTrack).toHaveBeenCalled();
   });
@@ -173,9 +175,9 @@ describe("useDictation", () => {
     stopTrack.mockClear();
     play("voice", 400);
     hide(true);
-    // At once: the tail a tapped pause gets would be listening behind the owner's back.
+    // At once: no listening behind the owner's back.
     expect(stopTrack).toHaveBeenCalled();
-    await settle();
+    await drained();
     expect(hook.result.current.state).toBe("paused");
     expect(onText).toHaveBeenCalledWith("said before leaving");
     hide(false);
@@ -184,7 +186,7 @@ describe("useDictation", () => {
     expect(onChunk).toBeNull();
   });
 
-  it("keeps listening after a resume when the paused stream's track ends in its tail", async () => {
+  it("keeps listening after a resume when the paused stream's track ends as it drains", async () => {
     const ended: (() => void)[] = [];
     const track = {
       stop: stopTrack,
@@ -207,7 +209,7 @@ describe("useDictation", () => {
     });
     expect(hook.result.current.state).toBe("listening");
     expect(hook.result.current.error).toBe("");
-    await tailOut();
+    await drained();
   });
 
   it("lets go of a mic granted after the app left, and waits paused", async () => {
@@ -267,7 +269,7 @@ describe("useDictation", () => {
         await Promise.resolve();
       });
       expect(hook.result.current.state).toBe("off");
-      act(() => vi.advanceTimersByTime(TAIL_MS));
+      act(() => vi.advanceTimersByTime(DRAIN_MS));
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -362,7 +364,7 @@ describe("useDictation", () => {
     const { hook, onText } = await listen();
     play("voice", 400);
     act(() => hook.result.current.stop());
-    await tailOut();
+    await drained();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("off");
   });

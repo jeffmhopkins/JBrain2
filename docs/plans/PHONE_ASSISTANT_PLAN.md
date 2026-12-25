@@ -72,10 +72,11 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **A10 ✅ Leaving, the last words, a smooth answer (owner, 2026-12-25):** a back gesture slid
   the sheet away with its screenshot like a picture; the theme now has no window animation, and
   the sheet empties and finishes once a frame has drawn it empty, so whatever Android animates
-  moves nothing. A
-  pause or stop tapped while the last words were still on their way from the phone's mic lost
-  them, so the mic runs on 600 ms behind the paused button (`TAIL_MS`, `useDictation.ts`) and
-  writes down what it caught (not when the app goes to the background: that lets go at once). The answer card scrolls over a glass layer of its own, fades at its
+  moves nothing. A pause or stop tapped while the last words were still in the page's audio
+  graph lost them. The mic now stops at the tap (an early 600 ms listening tail was reverted at
+  the owner's word: "I don't want you listening after I turn off the mic"), and the graph runs on
+  `DRAIN_MS` with the mic already off to hand over what it had captured (`useDictation.ts`).
+  The answer card scrolls over a glass layer of its own, fades at its
   edges, and stops following a reply once scrolled back up.
 - **A9 ✅ Readable box, one bottom row (owner, 2026-12-25):** over a busy home screen the box's
   glass still let icons through its words, so the sheet's glass is thicker than Home's (80%
