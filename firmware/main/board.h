@@ -32,3 +32,17 @@
 /* The `?board=` the box files this panel's firmware under (backend/src/jbrain/api/endpoint.py
    BOARDS). Absent is the 1.8, which every panel built before there was a second kind sends. */
 #define BOARD_ROUND_ID "s3-amoled-175"
+
+/* TWO ROUND BOARDS, ONE NAME, AND THE MASTER CLOCK IS WHERE THEY DIFFER. Waveshare sells the
+   ESP32-S3-Touch-AMOLED-1.75 and the 1.75C; same glass, same codecs, same I2S data lines, but
+   the 1.75 takes MCLK on GPIO42 and the 1.75C on GPIO16 (waveshare_boards 0.4.1,
+   esp32_s3_touch_amoled_1_75 and _1_75c board_peripherals.yaml). The first unit here answered
+   with no expander at 0x20 and no RTC, which is the 1.75C, and with MCLK driven to 42 both chips
+   took every setting and ran on no clock: silent speaker, exact-zero microphone. The 1.75 carries
+   a TCA9554 at 0x20 and the 1.75C carries none, so the bus says which board this is. */
+#define BOARD_ROUND_EXPANDER_ADDR 0x20
+
+static inline int board_round_mclk_gpio(int expander_present)
+{
+    return expander_present ? 42 : 16;
+}

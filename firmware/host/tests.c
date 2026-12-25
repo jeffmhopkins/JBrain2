@@ -6230,6 +6230,14 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
+/* The 1.75C has no expander at 0x20 and its master clock on 16; with the 1.75's 42 driven
+   instead, the first unit's codecs took every setting and played and heard nothing. */
+static void test_the_round_master_clock_follows_the_board(void)
+{
+    CHECK(board_round_mclk_gpio(1) == 42, "the 1.75, with its expander, clocks on 42");
+    CHECK(board_round_mclk_gpio(0) == 16, "the 1.75C, without one, clocks on 16");
+}
+
 #if JP_ROUND
 /* On its side the game's field starts lower in the frame, and the score's band moves down with
    it: drawn at the field's top through a band left at the frame's top, it fell below the band and
@@ -6481,6 +6489,7 @@ int main(void)
     test_the_font_glyphs_are_distinct();
     test_rim_bands_sit_inside_the_circle();
     test_rim_text_moves_the_corner_and_keeps_the_pet();
+    test_the_round_master_clock_follows_the_board();
 #if JP_ROUND
     test_round_score_survives_the_panel_on_its_side();
 #endif

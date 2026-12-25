@@ -1,6 +1,6 @@
 # The twins' panel on the round 1.75" board
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** R1✅ R2🟡 R3🟡
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** R1✅ R2🟡 R3🟡
 
 The owner has several Waveshare **ESP32-S3-Touch-AMOLED-1.75** boards (a 466 × 466 round AMOLED
 in an aluminium puck) and wants the twins' panel software on them, flashed the way the twins'
@@ -20,11 +20,11 @@ PA enable (46). What differs:
 | --- | --- | --- |
 | Glass | 368 × 448, CO5300 (V2; V1 is SH8601), column gap 16 on V2 | 466 × 466 round, CO5300, column gap 6, its own init trim |
 | QSPI clock | GPIO 11 | GPIO 38 |
-| Panel reset | expander pins 0-2 | GPIO 39 |
-| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40, both axes mirrored |
-| I2S MCLK | GPIO 16 | GPIO 42 |
+| Panel reset | expander pins 0-2 | GPIO 39 on the 1.75; the 1.75C's is GPIO 1, not yet driven (its power-on reset does the job) |
+| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40 (GPIO 2 on the 1.75C, not yet driven), both axes mirrored |
+| I2S MCLK | GPIO 16 | GPIO 42 on the 1.75, GPIO 16 on the 1.75C (chosen at boot by whether an expander answers at 0x20) |
 | Microphones | one, analogue into the ES8311 | two, on an ES7210 on DIN 10 (plain I2S with two mics selected) |
-| Expander | panel reset and enable lines | PWR sense on pin 4, others unknown |
+| Expander | panel reset and enable lines | 1.75: TCA9554 at 0x20, PWR sense on pin 4; 1.75C: none |
 
 So the round board is the same firmware with a board switch (`firmware/main/board.h`,
 `CONFIG_JP_BOARD_ROUND` from `firmware/sdkconfig.round`), built into `firmware/build-round/` and
@@ -62,12 +62,15 @@ who-menu and the pet all fit unmoved.
   `none-es7210`. No echo cancellation yet: MIC2 or a playback reference would be the next step.
 - **R3 — proved on the board** 🟡 *(first unit flashed 2026-12-24)*. Found so far: the flash from
   the box and the touch mapping work; the IMU's Y axis is mirrored (fixed in `imu.c`); sound and
-  microphone were both dead with every setter reporting success, fixed by starting the I2S
-  clocks before the codecs as Waveshare does, with a boot self-check to prove it; PWR is the
+  microphone were both dead with every setter reporting success. Starting the I2S clocks before
+  the codecs (0.4.25) did not fix it: its boot self-check still read exact zeros with the
+  registers correct. The cause is the board: the unit is the 1.75C (no expander at 0x20, no RTC
+  on the bus), whose MCLK is GPIO 16, not the 1.75's 42, so both codecs ran unclocked. 0.4.26
+  picks the pin from the bus (`board.h`'s `board_round_mclk_gpio`); PWR is the
   top side button and needs no firmware. Added at the owner's ask: on battery it dims at 5
   minutes and switches off at 7 (the AXP2101's software off, PWR to start), on USB never, and
-  holding BOOT now switches it off the same way. Still to read off the board: the self-check after
-  that fix, centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
+  holding BOOT now switches it off the same way. Still to read off the board: the self-check on
+  0.4.26, centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
   planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping
   than the vendor's), the image sitting centred (the gap), runtime brightness, the PWR button
