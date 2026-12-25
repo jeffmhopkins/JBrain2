@@ -983,7 +983,7 @@ suites and the bench pass `-DJP_ROUND=1` instead).
   corners are past the rim, so LISTENING and the game scores are drawn through `rim.c`'s two
   bands and lie along the rim instead. The name is the exception: it sits level, top left,
   inside the glass and above the pet's head at rest (`rim_level_text`; when he jumps or tilts
-  up into it he passes in front, and a tap where the two meet is his), because slanted along the rim it read as the way up and made a
+  up into it he passes in front), because slanted along the rim it read as the way up and made a
   pet standing straight look tilted (owner, 2026-12-25). Anything new drawn in a top corner
   belongs in a band on this board.
 - **Touch** is a CST9217 (`touch.c`), read the way the C6's CST9220 is, mirrored on both axes
