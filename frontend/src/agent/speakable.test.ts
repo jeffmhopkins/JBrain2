@@ -531,6 +531,7 @@ const DECORATIONS = [
   (s: string) => `Santa/${s}`,
   (s: string) => `"${s}"`,
   (s: string) => `(${s})`,
+  (s: string) => `well...${s}`,
 ];
 
 describe("abbreviation pause screen", () => {
@@ -562,10 +563,21 @@ describe("abbreviation pause screen", () => {
       ],
       ["Apples, pears, etc. are on sale.", ["Apples, pears, et cetera are on sale."]],
       ["Turn onto Park Ave. near the bank.", ["Turn onto Park Avenue near the bank."]],
+      ["Acme Inc.'s revenue rose.", ["Acme Incorporated's revenue rose."]],
+      ["Apple Inc., Google, and Meta agreed.", ["Apple Incorporated, Google, and Meta agreed."]],
+      ["Fruit (apples, etc.) and more.", ["Fruit, apples, et cetera, and more."]],
     ] as const) {
       expect(chunkStream(md, true).chunks, md).toEqual(want);
       for (const steps of [3, md.length]) expect(drive(md, steps), md).toEqual(want);
     }
+  });
+
+  it("leaves Col./Rev./Fr. alone before a lone letter (column, revision, French)", () => {
+    expect(speakable("PCB Rev. B fixed it")).toContain("Rev");
+    expect(speakable("Use Col. B for totals")).not.toContain("Colonel");
+    expect(speakable("Rev. J. Smith and Col. Mustard")).toBe(
+      "Reverend J Smith and Colonel Mustard.",
+    );
   });
 
   it("expands a month or No./Vol. only before a number, and holds the stream for it", () => {
