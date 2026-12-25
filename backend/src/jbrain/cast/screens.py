@@ -23,19 +23,20 @@ from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
 
 log = structlog.get_logger()
 
-#: A clip of hundreds of megabytes crosses to the sidecar in one request.
-CLIP_UPLOAD_TIMEOUT_S = 180.0
-#: The sidecar launches the TV's YouTube app (up to 45 s from off), waits for it to speak
-#: YouTube (launching it once more if a waking TV closes it meanwhile), and hands it the video
-#: over YouTube's lounge API (a few 10 s requests) before it answers, after the same
-#: connection and queue checks as any cast.
-YOUTUBE_TIMEOUT_S = 210.0
+#: A clip of hundreds of megabytes crosses to the sidecar in one request, which then casts
+#: it under the cast's own allowance (sidecar.CAST_TIMEOUT_S) before it answers.
+CLIP_UPLOAD_TIMEOUT_S = 270.0
+#: The sidecar launches the TV's YouTube app (up to 45 s from off, and once more if a waking TV
+#: closes it), waits for it to speak YouTube, hands it the video over YouTube's lounge API (a
+#: few 10 s requests), and watches it stay up (up to 15 s, never resent) before it answers,
+#: after the same connection and queue checks as any cast: about 210 s at worst.
+YOUTUBE_TIMEOUT_S = 240.0
 #: A live cast opens the receiver like a still does.
 LIVE_TIMEOUT_S = CAST_TIMEOUT_S
-#: A take-down waits on the TV's lock, which a YouTube launch and its lounge pairing can
-#: hold for about 160 s (deploy/cast/tvs.py). One that times out is still remembered by the
-#: sidecar and taken down at the cast's next look.
-STOP_TIMEOUT_S = 180.0
+#: A take-down waits on the TV's lock, which a YouTube launch, its lounge pairing and the
+#: watch that it stays up can hold for about 180 s at worst (deploy/cast/tvs.py). One that
+#: times out is still remembered by the sidecar and taken down at the cast's next look.
+STOP_TIMEOUT_S = 210.0
 #: A volume change waits up to 10 s behind a cast launching, then the TV has 5 s for the
 #: level and 5 s more for an unmute (deploy/cast/tvs.py).
 VOLUME_TIMEOUT_S = 30.0
@@ -43,6 +44,11 @@ VOLUME_TIMEOUT_S = 30.0
 CONTROL_TIMEOUT_S = 30.0
 #: Said for a TV the sidecar can't see (a 404, or missing from its list).
 NOT_ON_NETWORK = "not on the network"
+#: The sidecar watches a cast stay up before it answers, and sends it again once if the TV
+#: closes it (deploy/cast/tvs.py CONFIRM_STEADY_S): these are the two answers that are not
+#: "it's playing".
+CLOSED_BY_TV = "the TV closed it as it opened, and again on the retry"
+NOT_SEEN_YET = "sent, but the TV hasn't shown it playing yet"
 
 
 @dataclass(frozen=True)
@@ -193,13 +199,17 @@ class Screens:
             if exc.status_code == 404:
                 return TvOutcome(tv_id, name, "skipped", NOT_ON_NETWORK)
             return TvOutcome(tv_id, name, "failed", str(detail.get("error") or detail)[:200])
+        if out.get("on_tv") == "closed":
+            return TvOutcome(tv_id, name, "failed", CLOSED_BY_TV)
         woke = out.get("state_before") == "standby"
         replaced = out.get("state_before") == "ours"
         return TvOutcome(
             tv_id,
             name,
             "woke" if woke else "shown",
-            "was off"
+            NOT_SEEN_YET
+            if out.get("on_tv") == "loading"
+            else "was off"
             if woke
             else "updated in place"
             if replaced

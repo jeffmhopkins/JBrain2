@@ -27,7 +27,11 @@ second after it opened: the first cast failed and the second, to a warm app, wor
 can also close the app with nothing sent to it yet (measured 2026-12-25 on the same set, lit
 at its home screen: YouTube up, then the screen dark and back at home 2 s later), so an app the
 box saw open that closes while it waits, with nothing else opened in its place, is launched
-once more. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
+once more. The same set also closed a clip that had loaded and played for a second
+(2026-12-25 19:31), so a cast answers only once its own media has stayed up 4 s: one the TV
+closes first is sent again once, and the answer says `on_tv` (`playing`, `loading` when
+nothing showed within 15 s, or `closed` when the TV closed the retry too, which the api
+reports as a failure). Jerv says a cast is up only on `playing`. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
 Every cast also first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.

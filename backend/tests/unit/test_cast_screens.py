@@ -42,6 +42,10 @@ async def test_a_frame_goes_as_base64_with_the_reconnect_allowance() -> None:
     [
         ({"cast_id": "c", "state_before": "standby"}, "woke", "was off"),
         ({"cast_id": "c", "state_before": "ours"}, "shown", "updated in place"),
+        # The sidecar watched it stay up before it answered (deploy/cast/tvs.py `_confirm`).
+        ({"cast_id": "c", "state_before": "standby", "on_tv": "playing"}, "woke", "was off"),
+        ({"cast_id": "c", "state_before": "idle", "on_tv": "loading"}, "shown", S.NOT_SEEN_YET),
+        ({"cast_id": "c", "state_before": "standby", "on_tv": "closed"}, "failed", S.CLOSED_BY_TV),
         (HTTPException(409, {"why": "Netflix · playing"}), "skipped", "Netflix · playing"),
         (HTTPException(404, {"error": "no such TV"}), "skipped", S.NOT_ON_NETWORK),
         (HTTPException(503, "cast sidecar unreachable"), "failed", "cast sidecar unreachable"),

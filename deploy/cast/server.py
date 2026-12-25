@@ -268,6 +268,8 @@ def route(
             except gate.Refused as exc:
                 return _refused(exc)
             frames.bind(str(out["cast_id"]), url_out)
+            if out.get("on_tv") == "closed":
+                frames.drop(str(out["cast_id"]))
             _drop_replaced(out, frames, streams)
             return _json(202, out)
         if method == "POST" and leaf == "/youtube":
@@ -321,7 +323,12 @@ def route(
                 # Nothing went up: an unauthenticated camera URL must not outlive that.
                 streams.drop(nonce)
                 raise
-            streams.bind(str(out["cast_id"]), nonce)
+            if out.get("on_tv") == "closed":
+                # The TV closed it twice and nothing will stop it: an unauthenticated
+                # camera URL must not outlive that either.
+                streams.drop(nonce)
+            else:
+                streams.bind(str(out["cast_id"]), nonce)
             _drop_replaced(out, frames, streams)
             return _json(202, out)
         if method == "POST" and leaf == "/stop":
@@ -420,6 +427,8 @@ def play(
         out = fleet.cast(
             key, url_out, seconds, title, "video/mp4", long=True, replace=replace
         )
+        if out.get("on_tv") == "closed":
+            clips.drop(nonce)
         if frames is not None:
             _drop_replaced(out, frames, streams)
         return _json(202, out)

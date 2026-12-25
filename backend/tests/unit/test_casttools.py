@@ -28,6 +28,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.proposals import LeafRefused, NodeRow, ProposalRow
 from jbrain.api import cast_notices as cast_api
 from jbrain.cameras.config import CameraConfig
+from jbrain.cast.screens import NOT_SEEN_YET
 from jbrain.cast.service import CastRefused, CastView, ControlOut, TvOutcome, VolumeOut
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
@@ -1649,3 +1650,21 @@ async def test_status_says_where_each_cast_is_playing() -> None:
     casts.tvs = listed  # type: ignore[method-assign]
     out = str(await _tool(casts)({"action": "status"}, _ctx()))
     assert "(notice aaaa1111); playing at 1:05 of 1:01:40" in out
+
+
+@pytest.mark.parametrize("words", [C.outcome_words, C.youtube_words, C.live_words])
+def test_a_cast_the_tv_has_not_shown_yet_is_never_said_to_be_up(words: Any) -> None:
+    """The Parents TV, 2026-12-25: jerv said "It's up" over a TV that had closed the clip."""
+    view = CastView(
+        "n",
+        "jerv",
+        "A video",
+        "",
+        200,
+        datetime.now(UTC),
+        None,
+        [TvOutcome("tv1", "Parents", "woke", NOT_SEEN_YET, "c")],
+    )
+    said, shown = words(view)
+    assert "hasn't shown it playing yet" in said and "Don't say it's up" in said
+    assert shown is True
