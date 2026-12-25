@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -24,7 +24,10 @@ on the screen. A cast opens its app (the Default Media Receiver, or YouTube) and
 2026-12-22 on the Parents set waking from off, each app was first reported up with only the
 Cast framework's namespaces. The load sent at once failed, and the TV closed the app half a
 second after it opened: the first cast failed and the second, to a warm app, worked. The TV
-shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
+can also close the app with nothing sent to it yet (measured 2026-12-25 on the same set, lit
+at its home screen: YouTube up, then the screen dark and back at home 2 s later), so an app the
+box saw open that closes while it waits, with nothing else opened in its place, is launched
+once more. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
 Every cast also first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.

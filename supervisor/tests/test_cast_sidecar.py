@@ -1760,6 +1760,118 @@ def test_youtube_waits_for_its_app_to_speak_youtube_before_the_video(
     assert cc.media_controller.status.content_id == "abcdefghijk"
 
 
+def _closed_by_waking_tv(cc: Any, times: int) -> list[str]:
+    """The TV opens the app, then drops back to its home screen while it wakes, before
+    the app has listed its namespace: `times` launches go that way. Returns the launches
+    the box asked for."""
+    launches: list[str] = []
+    start, ask = cc.start_app, cc.receiver.update_status
+    left = times
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        if left:
+            cc.status.app_id = app_id
+            cc.socket_client.app_namespaces = ["urn:x-cast:com.google.cast.cac"]
+        else:
+            start(app_id, timeout)
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal left
+        if left and cc.status.app_id is not None:
+            left -= 1
+            cc.status.app_id = None
+            cc.socket_client.app_namespaces = []
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    return launches
+
+
+def test_youtube_closed_by_a_waking_tv_is_opened_again_and_lands_first_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Parents TV, 2026-12-25: YouTube opened, the screen went dark and back to the
+    home screen 2 s later, and the cast waited out its 10 s on an app that was gone."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    cc.status.is_stand_by = True
+    launches = _closed_by_waking_tv(cc, 1)
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE, tvs.APP_YOUTUBE]
+    assert cc.media_controller.status.content_id == STARSHIP
+    assert "app_closed_relaunching" in _events(fleet)
+
+
+def test_an_app_closed_again_after_its_relaunch_fails_rather_than_looping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    launches = _closed_by_waking_tv(cc, 10**6)
+    with pytest.raises(tvs.AppNotReady):
+        fleet.youtube(TV, STARSHIP, 600)
+    assert len(launches) == 1 + tvs.APP_RELAUNCHES
+    assert cc.media_controller.status.content_id is None
+
+
+def test_a_connection_dropped_after_the_app_opened_is_waited_on_not_relaunched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pychromecast clears the status when the socket drops; that is not the app
+    closing, and a launch into a reconnecting socket would raise NotConnected."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    tv = fleet._get(TV)
+    launches: list[str] = []
+    status, ask = cc.status, cc.receiver.update_status
+    dropped = 0
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        status.app_id = app_id
+        cc.socket_client.app_namespaces = []
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal dropped
+        if launches:
+            dropped += 1
+            if dropped == 1:
+                cc.status, tv.connected = None, False
+                return
+            cc.status, tv.connected = status, True
+            cc.socket_client.app_namespaces = [_SPEAKS[tvs.APP_YOUTUBE]]
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE] and dropped >= 2
+    assert cc.media_controller.status.content_id == STARSHIP
+
+
+def test_an_app_somebody_opens_over_the_launch_is_never_closed_for_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    launches: list[str] = []
+    ask = cc.receiver.update_status
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        cc.status.app_id = app_id
+
+    def netflix(callback_function: Any) -> None:
+        if cc.status.app_id == tvs.APP_YOUTUBE:
+            cc.status.app_id = "Netflix"
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, netflix
+    with pytest.raises(tvs.AppNotReady):
+        fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE] and cc.status.app_id == "Netflix"
+
+
 def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:
     import importlib
 

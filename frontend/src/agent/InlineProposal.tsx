@@ -294,7 +294,7 @@ export function InlineProposal({
         <Receipt
           tone="bad"
           title={`Didn't work: ${detail.title}`}
-          sub={`${why ? `${capital(why)}. ` : ""}Nothing ran. ${told}.`}
+          sub={`${why ? `${sentence(why)} ` : ""}Nothing ran. ${told}.`}
           action={{ label: "Try again", onClick: () => retry(failed.map((f) => f.id)) }}
         />
       );
@@ -463,6 +463,12 @@ export function InlineProposal({
 
 function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// A failure's reason may already end its sentence ("Casting to Parents failed: … ."): one stop.
+function sentence(text: string): string {
+  const said = capital(text.trim());
+  return /[.!?]$/.test(said) ? said : `${said}.`;
 }
 
 // A proposal's title is Jerv's label for the change ("Play YouTube on Parents"); the card
@@ -788,8 +794,10 @@ function CastFrame({
         <span className="ip-cast-what">{preview.title}</span>
       )}
       {plays && <span className="ip-cast-plays">{plays}</span>}
+      {/* The house's Philips sets read standby while lit at their home screen, so the
+          box cannot tell off from on there. */}
       {preview.woke === true && (
-        <span className="ip-cast-note">The TV is off: this turns it on, and it stays on.</span>
+        <span className="ip-cast-note">If the TV is off, this turns it on, and it stays on.</span>
       )}
     </div>
   );
