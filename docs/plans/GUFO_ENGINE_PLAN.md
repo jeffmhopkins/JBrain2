@@ -599,7 +599,10 @@ Upstream moved every HTTP route and the CLI from C++ to Rust (#2419, #2441, #245
 fields. The release's breaking changes are all in Loom packages and Qwen3-TTS, neither of which we
 serve. Four patches needed hands. #2426 gives `AttentionF16Gemm` an input stride, so 0004 now
 passes it beside its K/V type (the Q8_0 overload and the staging test take both). #2456 keeps a
-tool call whose values do not fit their type, and its parser test sits beside 0009's. Upstream's
+tool call whose values do not fit their type when no grammar holds the model to them, so 0009
+now streams a list or object early only under a grammar: without one, a list that never closes
+arrives as text, which the streamed prefix would contradict. Qwen4 and Flash-Next always run a
+grammar, so our calls still stream. Upstream's
 OpenAI decoder now reads `stop` itself, so 0010's `cache_sacrificial` and 0011's `cache_ram` sit
 before it. #2353 adds `returns_memory` to the retention request beside 0011's `covered_only`, and #2479
 adds `grid_reach` to the capture plan; a request kept out of the RAM cache still plans no grid
