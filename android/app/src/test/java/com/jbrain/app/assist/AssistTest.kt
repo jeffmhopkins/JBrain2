@@ -100,20 +100,71 @@ class AssistTest {
     }
 
     @Test
+    fun `a sheet open ahead of its shot waits for it, and owns the shot that comes`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        val mine = AssistShot.generation
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(0, drawn)
+        AssistShot.hold(byteArrayOf(5))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1, drawn)
+        // The sheet's own close still clears it: the shot came after it opened, not with a new hold.
+        AssistShot.clear(mine)
+        assertNull(AssistShot.take())
+    }
+
+    @Test
+    fun `a sheet waiting on a shot that never comes draws after its wait, once`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        assertEquals(1, drawn)
+        AssistShot.settle()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(1, drawn)
+    }
+
+    @Test
+    fun `a sheet closed while it waits keeps no late shot, and draws nothing on the close`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        val mine = AssistShot.generation
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        AssistShot.clear(mine)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(0, drawn)
+        assertEquals(false, AssistShot.expecting)
+    }
+
+    @Test
     fun `only the sheet's page gets the shot`() {
         AssistShot.hold(byteArrayOf(1))
         assertEquals(404, AssistShot.missing().statusCode)
     }
 
     @Test
-    fun `a full screen is shrunk to 1600 on its long side`() {
+    fun `a full screen is kept whole, and a bigger one shrunk to 2560 on its long side`() {
         AssistShot.hold(Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888))
+        val whole = AssistShot.take()!!
+        val kept = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(whole, 0, whole.size, kept)
+        assertEquals(2400, kept.outHeight)
+        AssistShot.hold(Bitmap.createBitmap(1440, 3840, Bitmap.Config.ARGB_8888))
         val bytes = AssistShot.take()!!
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
         assertEquals("image/jpeg", size.outMimeType)
-        assertEquals(1600, size.outHeight)
-        assertEquals(720, size.outWidth)
+        assertEquals(2560, size.outHeight)
+        assertEquals(960, size.outWidth)
     }
 
     @Test

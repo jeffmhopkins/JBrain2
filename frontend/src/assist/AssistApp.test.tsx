@@ -302,6 +302,19 @@ describe("AssistApp", () => {
     expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
   });
 
+  it("lays the screenshot under the glass, and goes near solid without one", async () => {
+    serveShot(true);
+    const { container, unmount } = render(<AssistApp />);
+    await staged();
+    expect(container.querySelector("img.assist-screen")).not.toBeNull();
+    expect(container.querySelector(".assist-solid")).toBeNull();
+    unmount();
+    serveShot(false);
+    const again = render(<AssistApp />);
+    await act(async () => undefined);
+    expect(again.container.querySelector(".assist-solid")).not.toBeNull();
+  });
+
   it("closes through the app when the scrim is tapped", async () => {
     serveShot(false);
     const close = vi.fn();

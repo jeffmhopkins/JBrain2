@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ A4✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -19,10 +19,15 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   app data" on a Pixel, "Use screenshot" elsewhere), Android hands the session a picture of the
   screen. The Pixel 10 Pro's power button opens the session with only its source flag
   (`SHOW_SOURCE_ASSIST_GESTURE`, 4: `assist.show` in the Trail, 2026-12-24), so Android never takes
-  the screen there although the switch is on. The session then asks once more itself
-  (`VoiceInteractionSession.show(…, SHOW_WITH_ASSIST | SHOW_WITH_SCREENSHOT)`); a show the
-  session asks for carries the flags it asks for, and the owner's switch still decides: off,
-  Android answers with no picture. A hold dismissed while it asks stays dismissed. `AssistShot` keeps it in memory only (JPEG, at most 1600 px, five
+  the screen there although the switch is on. Asking again from the session alone
+  came back stripped too (flags 4, `again: true`, 2026-12-25): Android drops the screen flags from
+  an assistant's own ask unless its app is in the foreground ("VIS self trigger not allowed"). So
+  with no screen offered the sheet opens first, still see-through and drawing nothing, and once it
+  is resumed asks through the session (`AssistSession.askForScreen`, `show(…, SHOW_WITH_ASSIST |
+  SHOW_WITH_SCREENSHOT)`); the page waits for that answer (`AssistShot.afterShot`, at most 5 s)
+  before it draws anything the picture would catch. The owner's switch still decides: off,
+  Android answers with no picture. A hold dismissed while it asks stays dismissed. `AssistShot`
+  keeps it in memory only (JPEG, at most 2560 px, five
   minutes, gone when the sheet closes) and the app serves it to its own WebView at
   `/__assist/shot.jpg`, a path the box never sees. Apps that block screenshots come through
   blank, and without the setting the sheet opens with no picture. The web app's service worker
@@ -64,6 +69,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A4 ✅ After the third try:** the screen asked for from the foreground, and the glass. A page
+  can't blur another app's window, so the box's glass blurs the screenshot laid exactly over the
+  app instead; with no screenshot the glass goes near solid (92%) so its words stay readable.
 - **A3 ✅ After the second try:** no tray (the box floats in Home's glass over the app), the
   screenshot asked for again where the hold brings no screenshot flag, the reason in the box's
   placeholder, and paused dictation no longer amber anywhere.

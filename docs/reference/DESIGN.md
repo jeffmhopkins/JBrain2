@@ -2151,8 +2151,9 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
-  included). Paused is quiet, never amber (owner, 2026-12-24): the box keeps its plain edge, the
-  mic turns a hollow steel ring, and the strip reads *Paused · not writing anything down* in
+  included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
+  the box keeps its plain edge, the mic turns a hollow `--text-2` gray ring (its focus outline
+  too), and the strip reads *Paused · not writing anything down* in
   `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
   (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
   phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
@@ -2176,7 +2177,9 @@ whatever is on screen, not the app.
 - **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
   background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
   underneath stays as it is, and the box floats over its foot in Home's glass
-  (`.dock-float .omnibox`'s blur and tint). A tap anywhere else closes it.
+  (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
+  screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
+  the glass is 92% solid (`.assist-solid`). A tap anywhere else closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
