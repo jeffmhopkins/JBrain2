@@ -1678,6 +1678,35 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(chat.scrollTop).toBe(900));
   });
 
+  it("lets go for a key scroll with the focus on the page, and a touch ended off the chat", async () => {
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    chat.scrollTop = 700;
+    fireEvent.scroll(chat);
+    fireEvent.keyDown(document.body, { key: "PageUp" });
+    chat.scrollTop = 400;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(chat.scrollTop).toBe(400);
+
+    // A finger on streaming text that was replaced ends its touch on a detached node: the
+    // window still sees it, so the hold does not outlive the finger.
+    readerScroll(chat, 700);
+    const word = document.createElement("span");
+    chat.appendChild(word);
+    fireEvent.touchStart(word);
+    word.remove();
+    fireEvent.touchEnd(window);
+    await new Promise((r) => setTimeout(r, 450));
+    chat.scrollTop = 500;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+  });
+
   it("keeps following when a clamp and a new turn land in one scroll event", async () => {
     // The composer empties as a question is sent, so the box clamps its scroll up, and the
     // answer's first row lands before that scroll's event: one event that moved up and is
@@ -1695,6 +1724,14 @@ describe("FullBrainSurface", () => {
     fireEvent.scroll(chat);
     chat.appendChild(document.createElement("pre"));
     await waitFor(() => expect(chat.scrollTop).toBe(1000));
+
+    // A finger lifting off Send, not the chat, leaves the clamp still nobody's.
+    fireEvent.touchEnd(document.body);
+    chat.scrollTop = 960;
+    height = 1400;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(1100));
 
     // The same move with the reader's finger on the chat is theirs, and lets go.
     readerScroll(chat, 600);

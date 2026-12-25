@@ -443,22 +443,37 @@ export function AgentTranscript({
     readerHeld.current = true;
     readerAt.current = performance.now();
   }, []);
+  // Only a hold that began on the chat: the finger that taps Send lifts off just as the chat
+  // clamps, and counting it read that clamp as the reader's again.
   const readerEnd = useCallback(() => {
+    if (!readerHeld.current) return;
     readerHeld.current = false;
     readerAt.current = performance.now();
   }, []);
   const readerNudge = useCallback(() => {
     readerAt.current = performance.now();
   }, []);
-  const onChatKey = useCallback((e: { key: string; target: EventTarget }) => {
-    const t = e.target as HTMLElement;
-    if (t.isContentEditable || t.closest?.("input, textarea, select")) return;
-    if (SCROLL_KEYS.has(e.key)) readerAt.current = performance.now();
-  }, []);
-  // A mouse button let go outside the chat (a scrollbar drag that left it) still ends the hold.
+  // On the window, not the chat: a touch ends on the node it started on, often streaming text
+  // React has since replaced, whose events never reach the chat; and a key scrolls the box last
+  // clicked while focus sits on the page's body.
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t?.isContentEditable || t?.closest("input, textarea, select")) return;
+      // Enter on a focused message link jumps the chat to the message it names.
+      const jump = e.key === "Enter" && t !== null && chatRef.current?.contains(t) === true;
+      if (SCROLL_KEYS.has(e.key) || jump) readerAt.current = performance.now();
+    };
     window.addEventListener("mouseup", readerEnd);
-    return () => window.removeEventListener("mouseup", readerEnd);
+    window.addEventListener("touchend", readerEnd);
+    window.addEventListener("touchcancel", readerEnd);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mouseup", readerEnd);
+      window.removeEventListener("touchend", readerEnd);
+      window.removeEventListener("touchcancel", readerEnd);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [readerEnd]);
   function onChatScroll(): void {
     const el = chatRef.current;
@@ -719,11 +734,8 @@ export function AgentTranscript({
               ref={attachChat}
               onScroll={onChatScroll}
               onTouchStart={readerStart}
-              onTouchEnd={readerEnd}
-              onTouchCancel={readerEnd}
               onMouseDown={readerStart}
               onWheel={readerNudge}
-              onKeyDown={onChatKey}
             >
               {fb.messages.map((m, i) => {
                 const isLast = i === fb.messages.length - 1;
