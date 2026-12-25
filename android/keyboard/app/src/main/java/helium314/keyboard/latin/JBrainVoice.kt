@@ -49,6 +49,11 @@ class JBrainVoice(private val ime: LatinIME) {
     var levelAt = 0L
         private set
 
+    /** Phrases said and still at the box being heard (the JBrain app counts them): the mic shows
+     * it, through a pause and after a stop, until the last words land. */
+    var transcribing = 0
+        private set
+
     /** A short line for the strip (what failed, what was done), or null for the usual words. */
     var note: String? = null
         private set
@@ -93,6 +98,7 @@ class JBrainVoice(private val ime: LatinIME) {
         override fun onServiceDisconnected(name: ComponentName) {
             service = null
             rewriting = null
+            heardAll(0)
             if (state != State.OFF) stop()
         }
 
@@ -107,6 +113,7 @@ class JBrainVoice(private val ime: LatinIME) {
         bound = false
         service = null
         rewriting = null
+        heardAll(0) // nothing more will come to count it down
         if (state != State.OFF) stop()
     }
 
@@ -145,6 +152,7 @@ class JBrainVoice(private val ime: LatinIME) {
     fun hidden() {
         stop()
         session++
+        transcribing = 0
         note = null
         lastRewrite = null
         lastTyped = null
@@ -292,7 +300,20 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post { if (mine == session) trouble(what) }
         }
         override fun rewritten(text: String) = Unit
-        override fun done() = Unit
+
+        override fun done() {
+            if (fromApp()) main.post { if (mine == session) heardAll(0) }
+        }
+
+        override fun working(phrases: Int) {
+            if (fromApp()) main.post { if (mine == session) heardAll(phrases) }
+        }
+    }
+
+    private fun heardAll(waiting: Int) {
+        if (transcribing == waiting) return
+        transcribing = waiting
+        changed()
     }
 
     private fun trouble(what: String) {
@@ -398,6 +419,7 @@ class JBrainVoice(private val ime: LatinIME) {
                 }
             }
             override fun done() = Unit
+            override fun working(phrases: Int) = Unit
         }
         try {
             if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)
@@ -430,6 +452,8 @@ class JBrainVoice(private val ime: LatinIME) {
     }
 
     fun undo() {
+        // Greyed while a rewrite is out: the text it would put back is about to be replaced.
+        if (rewriting != null) return
         val ic = ime.currentInputConnection ?: return
         val last = lastRewrite ?: return show(ime.getString(R.string.jbrain_nothing_to_undo))
         lastRewrite = null

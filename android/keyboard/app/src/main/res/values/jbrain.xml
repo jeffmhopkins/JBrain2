@@ -8,17 +8,15 @@
     <string name="jbrain_voice_typing">Voice typing</string>
     <string name="jbrain_look">Look</string>
     <string name="jbrain_accent">Accent color</string>
-    <string name="jbrain_accent_summary">The swipe trail, the mic while it listens, and an AI button while it works. The swipe trail follows it in the JBrain colors.</string>
-    <string-array name="jbrain_accent_names">
-        <item>Blue</item>
-        <item>Green</item>
-        <item>Teal</item>
-        <item>Purple</item>
-        <item>Pink</item>
-        <item>Red</item>
-        <item>Orange</item>
-        <item>Yellow</item>
-    </string-array>
+    <string name="jbrain_accent_summary">The swipe trail (in the JBrain colors), the mic while it listens, and an AI button while it works. The mic turns amber while the box is still writing out what you said, or blue if your accent is orange or yellow.</string>
+    <string name="jbrain_accent_blue">Blue</string>
+    <string name="jbrain_accent_green">Green</string>
+    <string name="jbrain_accent_teal">Teal</string>
+    <string name="jbrain_accent_purple">Purple</string>
+    <string name="jbrain_accent_pink">Pink</string>
+    <string name="jbrain_accent_red">Red</string>
+    <string name="jbrain_accent_orange">Orange</string>
+    <string name="jbrain_accent_yellow">Yellow</string>
     <string name="jbrain_gate">Noise gate</string>
     <string name="jbrain_gate_summary">How loud a sound must be before it counts as speech. Raise it if background noise turns into words. The JBrain app\'s own voice setting doesn\'t change this.</string>
     <string name="jbrain_gate_low">Low (picks up the most)</string>

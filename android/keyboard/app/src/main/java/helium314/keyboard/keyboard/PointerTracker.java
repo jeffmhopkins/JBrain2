@@ -1350,15 +1350,16 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         callListenerOnPressAndCheckKeyboardLayoutChange(key, repeatCount);
         // JBrain Keyboard: a held Backspace deletes whole words from its first repeat (a tap is
         // still one letter), at the pace JBrainBackspace sets.
-        final int sent = code == KeyCode.DELETE ? KeyCode.DELETE_WORD : code;
+        final int sent = code == KeyCode.DELETE && JBrainBackspace.byWord() ? KeyCode.DELETE_WORD : code;
         callListenerOnCodeInput(key, sent, mKeyX, mKeyY, SystemClock.uptimeMillis(), true);
     }
 
     private void startKeyRepeatTimer(final int repeatCount) {
         final Key key = getKey();
-        final boolean backspace = key != null && key.getCode() == KeyCode.DELETE;
+        final boolean byWord = key != null && key.getCode() == KeyCode.DELETE && JBrainBackspace.byWord();
+        // The repeat about to be timed deletes the hold's [repeatCount]th word.
         final int delay = (repeatCount == 1) ? sParams.mKeyRepeatStartTimeout
-                : backspace ? JBrainBackspace.INSTANCE.gap(repeatCount - 1) : sParams.mKeyRepeatInterval;
+                : byWord ? JBrainBackspace.INSTANCE.gap(repeatCount) : sParams.mKeyRepeatInterval;
         sTimerProxy.startKeyRepeatTimerOf(this, repeatCount, delay);
     }
 

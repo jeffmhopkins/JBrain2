@@ -2,7 +2,6 @@
 package helium314.keyboard.latin
 
 import android.content.SharedPreferences
-import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
 
 /** JBrain Keyboard: its voice typing's noise gate, and the owner's own AI button (a name for the
@@ -25,22 +24,38 @@ object JBrainAi {
         prefs.getString(PREF_GATE, DEFAULT_GATE)!!.takeIf { it in GATES } ?: DEFAULT_GATE
 
     /** The one accent the owner picks for the swipe trail and the lit mic (and a rewrite's busy
-     * button): pale tones, so the dark keyboard stays quiet around them. */
+     * button): pale tones, so the dark keyboard stays quiet around them. Each has its mic's ring
+     * (the same hue, darker) and the icon drawn on it (nearly black in that hue). */
     const val PREF_ACCENT = "jbrain_accent"
     const val DEFAULT_ACCENT = "blue"
-    val ACCENTS = linkedMapOf(
-        "blue" to "#A8C7FA", "green" to "#A8DAB5", "teal" to "#80D5D4", "purple" to "#D0BCFF",
-        "pink" to "#FFB0C8", "red" to "#FFB4AB", "orange" to "#FFB68A", "yellow" to "#F2D779",
+
+    class Accent(val key: String, val name: Int, fill: String, ring: String, icon: String) {
+        val fill = fill.toColorInt()
+        val ring = ring.toColorInt()
+        val icon = icon.toColorInt()
+    }
+
+    val ACCENTS = listOf(
+        Accent("blue", R.string.jbrain_accent_blue, "#A8C7FA", "#5C7FB8", "#062E6F"),
+        Accent("green", R.string.jbrain_accent_green, "#A8DAB5", "#4F8A5F", "#0A3818"),
+        Accent("teal", R.string.jbrain_accent_teal, "#80D5D4", "#3A8584", "#003737"),
+        Accent("purple", R.string.jbrain_accent_purple, "#D0BCFF", "#7E66B8", "#2A1366"),
+        Accent("pink", R.string.jbrain_accent_pink, "#FFB0C8", "#B5637C", "#5A0F2B"),
+        Accent("red", R.string.jbrain_accent_red, "#FFB4AB", "#B5584E", "#5F0F09"),
+        Accent("orange", R.string.jbrain_accent_orange, "#FFB68A", "#B56A3C", "#552100"),
+        Accent("yellow", R.string.jbrain_accent_yellow, "#F2D779", "#9C8530", "#3A2F00"),
     )
 
-    fun accent(prefs: SharedPreferences): Int =
-        (ACCENTS[prefs.getString(PREF_ACCENT, DEFAULT_ACCENT)] ?: ACCENTS[DEFAULT_ACCENT]!!).toColorInt()
+    fun accent(prefs: SharedPreferences): Accent =
+        ACCENTS.firstOrNull { it.key == prefs.getString(PREF_ACCENT, DEFAULT_ACCENT) } ?: ACCENTS[0]
 
-    /** The mic's ring around the [accent]: the same hue, darker, so it reads on the strip. */
-    fun ring(accent: Int): Int = ColorUtils.blendARGB(accent, android.graphics.Color.BLACK, 0.45f)
+    /** The mic while the box is still hearing what was said, through a pause: the watch's amber
+     * for "working on it", unless the accent is already warm, when it turns blue instead, so the
+     * two always read apart. */
+    private val AMBER = Accent("amber", 0, "#F6C67E", "#A87A32", "#3D2800")
 
-    /** An icon drawn on the [accent]: the same hue, nearly black. */
-    fun onAccent(accent: Int): Int = ColorUtils.blendARGB(accent, android.graphics.Color.BLACK, 0.8f)
+    fun transcribing(accent: Accent): Accent =
+        if (accent.key == "orange" || accent.key == "yellow") ACCENTS[0] else AMBER
 
     class Button(val name: String, val instruction: String)
 

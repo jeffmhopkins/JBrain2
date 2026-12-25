@@ -59,10 +59,9 @@ fun createJBrainAiSettings(context: Context) = listOf(
     },
     Setting(context, JBrainAi.PREF_ACCENT, R.string.jbrain_accent, R.string.jbrain_accent_summary) {
         val ctx = LocalContext.current
-        val names = ctx.resources.getStringArray(R.array.jbrain_accent_names)
         ListPreference(
             it,
-            JBrainAi.ACCENTS.keys.mapIndexed { i, key -> names[i] to key },
+            JBrainAi.ACCENTS.map { accent -> ctx.getString(accent.name) to accent.key },
             JBrainAi.DEFAULT_ACCENT,
             description = it.description,
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }

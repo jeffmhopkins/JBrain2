@@ -13,4 +13,8 @@ oneway interface IHeard {
 
     /** The audio was closed and every phrase in it has been answered. */
     void done();
+
+    /** How many phrases said are still at the box being heard; 0 once each has its words. Added
+     * last, so an older keyboard simply never hears it. */
+    void working(int phrases);
 }

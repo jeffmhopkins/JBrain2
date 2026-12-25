@@ -30,7 +30,9 @@ Each is marked `JBrain Keyboard` where it is made.
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own button by its first
-  letters, Undo, and the mic, which lights while listening with a ring that grows with the voice;
+  letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
+  and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
+  amber); a rewrite lights and pulses its own button until the text comes back;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
   swipe trail, the lit mic, a rewrite's busy button) and that own button, a name and an
   instruction, under Settings → Voice and AI buttons;
@@ -38,8 +40,9 @@ Each is marked `JBrain Keyboard` where it is made.
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
   word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
-- `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new): Backspace held deletes whole
-  words at once, slowly for the first four, then quicker.
+- `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
+  per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
+  first four, then quicker (letters as upstream in a key-event field, a terminal's).
 - `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark grey, the
   Rounded style, the suggestion-strip toolbar mode; `ToolbarUtils.kt`: the mic pinned by default.
   The Rounded style's key drawables (`btn_keyboard_key_*rounded*`) have one 7dp corner on every key,

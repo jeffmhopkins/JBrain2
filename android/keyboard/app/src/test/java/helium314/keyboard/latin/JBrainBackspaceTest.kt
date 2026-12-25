@@ -6,8 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JBrainBackspaceTest {
+    // Word 1 goes at the hold itself; gap(n) is the wait before word n.
     @Test fun theFirstFourWordsGoAtTheSlowGap() {
-        (1..JBrainBackspace.STEADY_WORDS).forEach { assertEquals(JBrainBackspace.SLOW_MS, JBrainBackspace.gap(it)) }
+        (2..JBrainBackspace.STEADY_WORDS).forEach { assertEquals(JBrainBackspace.SLOW_MS, JBrainBackspace.gap(it)) }
     }
 
     @Test fun afterThemItQuickensToAFloor() {

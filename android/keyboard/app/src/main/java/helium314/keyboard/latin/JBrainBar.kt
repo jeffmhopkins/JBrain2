@@ -37,8 +37,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val chipColor = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)
     // The bar is built afresh when the accent changes (the setting reloads the theme).
     private val accent = JBrainAi.accent(context.prefs())
-    private val ring = JBrainAi.ring(accent)
-    private val onAccent = JBrainAi.onAccent(accent)
+    private val transcribing = JBrainAi.transcribing(accent)
     private var suggesting = false
     private var stripShown = true
 
@@ -118,7 +117,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             custom.tooltipText = mine.name
         }
         working(presets[voice.rewriting])
-        lit(mic, live, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        val look = if (voice.transcribing > 0) transcribing else accent
+        lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
     }
 
     private fun preset(key: String, icon: Int, name: Int) {
@@ -138,10 +138,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         }
         busy = now
         if (now == null) return pulse.cancel()
-        now.background = chipBackground(accent)
-        (now as? ImageButton)?.setColorFilter(onAccent)
-        (now as? TextView)?.setTextColor(onAccent)
-        pulse.start()
+        now.background = chipBackground(accent.fill)
+        (now as? ImageButton)?.setColorFilter(accent.icon)
+        (now as? TextView)?.setTextColor(accent.icon)
+        // Only once up: a bar replaced before it ever showed would never be told to stop.
+        if (isAttachedToWindow) pulse.start()
     }
 
     // A bar taken down mid-rewrite must not leave the pulse running; the next one picks it up again.
@@ -152,19 +153,21 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        working(null) // drawn again from the voice's state, so a rewrite already out pulses now
         draw()
     }
 
     /** The mic lit while it listens, its ring growing with the voice: thin in silence, wide when
-     * talking, so the three (off, listening, hearing) read apart at a glance. */
-    private fun lit(button: ImageButton, on: Boolean, level: Float) {
+     * talking, so the three (off, listening, hearing) read apart at a glance. While what was said
+     * is still at the box being heard it takes [transcribing]'s color, as the watch turns amber. */
+    private fun lit(button: ImageButton, look: JBrainAi.Accent?, level: Float) {
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (on) accent else 0)
-            if (on) setStroke(dp(1.5f + 5f * level), ring)
+            setColor(look?.fill ?: 0)
+            if (look != null) setStroke(dp(1.5f + 5f * level), look.ring)
         }
         button.background = ring
-        button.setColorFilter(if (on) onAccent else ink)
+        button.setColorFilter(look?.icon ?: ink)
     }
 
     private fun label() = TextView(context).apply {

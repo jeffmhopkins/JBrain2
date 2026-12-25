@@ -179,7 +179,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     "#2A2D2B".toColorInt(),
                     "#E3E3E3".toColorInt(),
                     "#9AA09C".toColorInt(),
-                    gesture = JBrainAi.accent(prefs),
+                    gesture = JBrainAi.accent(prefs).fill,
                     keyboardBackground = backgroundImage
                 )
                 THEME_DARK -> DefaultColors(
