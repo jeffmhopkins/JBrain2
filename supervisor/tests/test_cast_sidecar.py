@@ -2093,6 +2093,43 @@ def test_a_replacing_cast_the_tv_closes_leaves_neither_cast_ours(
     assert fleet._get(TV).casting is None
 
 
+def test_a_cast_the_tv_closes_on_another_input_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Switched to a console, or really off (input inactive): never pulled back."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    ask = cc.receiver.update_status
+
+    def console(callback_function: Any) -> None:
+        if cc.played:
+            cc.status.app_id, cc.status.is_active_input = None, False
+        ask(callback_function)
+
+    cc.receiver.update_status = console
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "loading" and len(cc.played) == 1
+
+
+def test_a_stopped_live_cast_ends_its_stream_at_the_first_look_not_its_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, _ = _fleet_with_tv()
+    ended: list[str] = []
+    fleet.on_live_end = ended.append
+    out = fleet.live(TV, "http://x/live/n/stream.m3u8", 3600, "Porch")
+    assert fleet.stop(TV, out["cast_id"]) is True
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    timers[0]["target"](*timers[0]["args"])
+    assert ended == [out["cast_id"]] and sum(slept) <= tvs.RESEND_AFTER_S
+
+
 def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:
     import importlib
 

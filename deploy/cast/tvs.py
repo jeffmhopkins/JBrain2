@@ -914,6 +914,8 @@ class Fleet:
             tv.connected
             and status is not None
             and (status.app_id is None or status.app_id in gate.IDLE_APP_IDS)
+            # Switched to a console, or really turned off (gate.verdict): theirs.
+            and status.is_active_input is not False
             and not tv.foreign
         )
 
@@ -1053,11 +1055,12 @@ class Fleet:
         time.sleep(first)
         if start is not None:
             self._resend_if_empty(tv, cast_id, kind, start, state_before)
-        if cast_id in tv.stopped and (
-            self._quit_if_ours(tv, cast_id, kind, state_before=state_before)
-            or self._quit_if_empty(tv, cast_id, kind, state_before=state_before)
-        ):
-            # A stop that came while it was still loading found nothing to take down.
+        if cast_id in tv.stopped:
+            # A stop that came while it was still loading found nothing to take down,
+            # and one that came while the cast was watched took it down already: either
+            # way it is over, and a live stream's URL must go now, not at its ceiling.
+            if not self._quit_if_ours(tv, cast_id, kind, state_before=state_before):
+                self._quit_if_empty(tv, cast_id, kind, state_before=state_before)
             return
         if kind == "live" and seconds - first > LIVE_GIVE_UP_S:
             # A camera stream that never loaded (the restream down, no such stream)
