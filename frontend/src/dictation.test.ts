@@ -125,7 +125,25 @@ describe("PhraseCutter's gate", () => {
     const hum = voice(3_000, 0.012);
     const over = [hum, voice(600, 0.06), hum];
     expect(heard("low", ...over)).toHaveLength(1);
+    expect(heard("medium", ...over)).toHaveLength(1);
     expect(heard("high", ...over)).toHaveLength(0);
+  });
+
+  it("cuts a long run of speech no sooner at a higher step", () => {
+    // Speech with no pause: a 4 Hz syllable swell that never drops to quiet.
+    const run = voice(20_000);
+    const swell = (i: number) => 0.6 + 0.4 * Math.sin((2 * Math.PI * 4 * i) / RATE);
+    run.forEach((v, i) => {
+      run[i] = v * swell(i);
+    });
+    const first = (g: Gate) => {
+      const [p] = heard(g, run, silence(1_000)) as [Phrase];
+      return p.endMs - p.startMs;
+    };
+    // Within a second or so: High's own minimum still drops the quietest syllable dips.
+    const low = first("low");
+    expect(first("medium")).toBeGreaterThan(low - 1_500);
+    expect(first("high")).toBeGreaterThan(low - 1_500);
   });
 
   it("knows its levels", () => {

@@ -535,7 +535,11 @@ function DictationGateLine(): ReactNode {
       id="dictation-gate"
       title="Dictation noise gate"
       value={GATE_LABEL[gate]}
-      hint="Raise it if dictation types words while you're quiet. Also the phone keyboard's."
+      hint={
+        window.__jbrainKeyboard
+          ? "Raise it if dictation types words while you're quiet. The phone keyboard follows it."
+          : "Raise it if dictation types words while you're quiet."
+      }
     >
       <PickOne
         label="Dictation noise gate"

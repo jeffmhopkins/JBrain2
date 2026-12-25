@@ -96,7 +96,9 @@ object Ear {
             if (!voiced && open == null) {
                 floor = floor * 0.95 + rms * 0.05
             } else if (open != null && now - phraseStart > LONG_PHRASE_MS) {
-                floor = floor * 0.998 + rms * 0.002
+                // Aimed at three times the level whatever the step, as the web app's, so a higher
+                // gate does not cut a long run of speech any sooner.
+                floor = floor * 0.998 + rms * 3 / gate.overRoom * 0.002
             }
             if (open != null) {
                 open += f

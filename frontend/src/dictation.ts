@@ -148,8 +148,10 @@ export class PhraseCutter {
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
     // also creeps up, slowly (a ~10 s time constant), until the gate rises past the noise and
     // the phrase ends; speech, which dips between words, is only ever split, never lost.
+    // The creep aims the gate at three times the level whatever the step, so a higher gate
+    // does not cut a long run of speech any sooner than the first-shipped one did.
     else if (this.phrase && now - this.phraseStart > LONG_PHRASE_MS) {
-      this.floor = this.floor * 0.998 + rms * 0.002;
+      this.floor = this.floor * 0.998 + ((rms * 3) / this.rule.overRoom) * 0.002;
     }
 
     if (this.phrase) {

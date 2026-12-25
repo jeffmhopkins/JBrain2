@@ -41,7 +41,23 @@ class EarTest {
     fun `the gate sits further over a noisy room as it rises`() {
         val hum = voice(3000, 0.012)
         assertEquals(1, heard(Ear.Gate.LOW, hum, voice(600, 0.06), hum))
+        assertEquals(1, heard(Ear.Gate.MEDIUM, hum, voice(600, 0.06), hum))
         assertEquals(0, heard(Ear.Gate.HIGH, hum, voice(600, 0.06), hum))
+    }
+
+    @Test
+    fun `a long run of speech is cut no sooner at a higher step`() {
+        val run = FloatArray(Ear.RATE * 20) {
+            (0.2 * sin(2 * PI * 220 * it / Ear.RATE) * (0.6 + 0.4 * sin(2 * PI * 4 * it / Ear.RATE))).toFloat()
+        }
+        fun first(g: Ear.Gate): Long {
+            val cutter = Ear.Cutter(gate = g)
+            val p = (cutter.push(run) + cutter.push(silence(1000))).first()
+            return p.endMs - p.startMs
+        }
+        val low = first(Ear.Gate.LOW)
+        assertTrue(first(Ear.Gate.MEDIUM) > low - 1500)
+        assertTrue(first(Ear.Gate.HIGH) > low - 1500)
     }
 
     @Test
