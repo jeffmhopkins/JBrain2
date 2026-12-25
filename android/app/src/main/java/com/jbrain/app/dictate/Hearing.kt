@@ -82,7 +82,9 @@ class Hearing(
         order.shutdown()
         // Each phrase's wait is bounded already, so this ends once the last is answered.
         order.awaitTermination(Long.MAX_VALUE, TimeUnit.SECONDS)
-        lines.shutdownNow()
+        // A dropped phrase's line is still being let go; past a moment, it is cut.
+        lines.shutdown()
+        if (!lines.awaitTermination(LET_GO_S, TimeUnit.SECONDS)) lines.shutdownNow()
     }
 
     private fun send(phrase: Phrase) {
@@ -143,5 +145,6 @@ class Hearing(
         /** A line that dies at the end waits out its read (25 s), then the whole phrase goes again on
          * a new one (a dial, a sign-in, another read): long enough for both. */
         const val ANSWER_S = 75L
+        const val LET_GO_S = 5L
     }
 }
