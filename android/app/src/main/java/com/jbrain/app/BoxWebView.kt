@@ -144,8 +144,8 @@ class BoxWebView(
         web.loadUrl("$OWNER_ORIGIN/" + (target?.let { "#open=" + Uri.encode(it) } ?: ""))
     }
 
-    /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app. */
-    /** [top] is the status bar's height in CSS px: the sheet reaches up under it, so the page
+    /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app.
+     * [top] is the status bar's height in CSS px: the sheet reaches up under it, so the page
      * can't learn it from `env(safe-area-inset-top)`, which the app's own padding zeroes. */
     fun openAssist(top: Int) {
         opening = true
