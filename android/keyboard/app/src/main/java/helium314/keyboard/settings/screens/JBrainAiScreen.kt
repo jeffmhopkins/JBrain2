@@ -2,6 +2,7 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,13 +69,17 @@ fun createJBrainAiSettings(context: Context) = listOf(
         val changed = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
         if ((changed?.value ?: 0) < 0) Log.v("irrelevant", "read to recompose on a change")
         val mine = JBrainAi.buttons(ctx.prefs())
-        mine.forEachIndexed { i, button ->
-            Preference(name = button.name, description = button.instruction, onClick = { JBrainButtonActivity.open(ctx, i) })
+        // One setting drawing several rows: the screen wraps each setting in AnimatedVisibility,
+        // which stacks its children like a Box, so without a column the rows overlap.
+        Column {
+            mine.forEachIndexed { i, button ->
+                Preference(name = button.name, description = button.instruction, onClick = { JBrainButtonActivity.open(ctx, i) })
+            }
+            if (mine.size < JBrainAi.MAX_BUTTONS) Preference(
+                name = stringResource(R.string.jbrain_custom_add),
+                description = it.description.takeIf { mine.isEmpty() },
+                onClick = { JBrainButtonActivity.open(ctx, -1) },
+            )
         }
-        if (mine.size < JBrainAi.MAX_BUTTONS) Preference(
-            name = stringResource(R.string.jbrain_custom_add),
-            description = it.description.takeIf { mine.isEmpty() },
-            onClick = { JBrainButtonActivity.open(ctx, -1) },
-        )
     },
 )

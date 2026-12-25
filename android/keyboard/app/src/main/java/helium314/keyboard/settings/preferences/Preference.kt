@@ -43,7 +43,8 @@ fun PreferenceCategory(
         HorizontalDivider()
         Text(
             text = title,
-            modifier = modifier.padding(top = 12.dp, start = 16.dp, end = 8.dp, bottom = 8.dp),
+            // JBrain Keyboard: in line with the rows below it (12dp), not 4dp right of them.
+            modifier = modifier.padding(top = 12.dp, start = 12.dp, end = 8.dp, bottom = 8.dp),
             color = MaterialTheme.colorScheme.secondary,
             style = MaterialTheme.typography.titleSmall
         )
