@@ -271,3 +271,29 @@ async def test_a_full_stop_inside_a_tag_keeps_it_whole() -> None:
     assert got.text == "Okay. I'll remind you at 6 PM. Bye."
     assert repo.rows[0].message == "call Dr. Lee"
     assert strip_tags("Hi. Call [[remind: 18:00 | Dr. Lee]] then. Bye.") == "Hi. Bye."
+
+
+@pytest.mark.asyncio
+async def test_each_tag_is_a_step_named_for_its_tool() -> None:
+    repo = FakeRepo()
+    got = await _fill(
+        "It's [[time]]. That's [[calc: 17*23]]. Okay [[remind: 18:00 | call Mum]]. [[calc: 1/0]].",
+        repo,
+    )
+    assert [(s.name, s.ok) for s in got.steps] == [
+        ("current_time", True),
+        ("calculate", True),
+        ("reminder", True),
+        ("calculate", False),
+    ]
+    assert got.steps[0].summary == "11 AM" and got.steps[1].args == {"expression": "17*23"}
+    assert got.steps[2].args == {"action": "set", "message": "call Mum", "when": "18:00"}
+    assert got.steps[2].summary == got.reminders[0].chip
+    assert got.steps[3].summary == reply_fields.COULD_NOT_SUM
+
+
+@pytest.mark.asyncio
+async def test_a_refused_reminder_is_a_failed_step_saying_why() -> None:
+    got = await _fill("Okay [[remind: in 15 min | timer's up]].")
+    (step,) = got.steps
+    assert (step.name, step.ok, step.summary) == ("reminder", False, reply_fields.NO_REMINDERS)

@@ -162,7 +162,8 @@ class Entry:
 
 
 def _replayable(step: dict[str, Any]) -> bool:
-    return bool(step.get("id")) and bool(step.get("name"))
+    # A shown-only step (jerv light's reply tags) is the box's work, not a call the model made.
+    return bool(step.get("id")) and bool(step.get("name")) and not step.get("shown_only")
 
 
 def replayed_error(step: dict[str, Any]) -> bool:
@@ -695,6 +696,9 @@ def _user_text(turn: TurnRecord) -> str:
 def _provenance(turn: TurnRecord) -> tuple[str, ...]:
     texts: list[str] = []
     for step in turn.tools:
+        if step.get("shown_only"):
+            # Its words are the model's own (a reminder's line), which vouch for no site.
+            continue
         texts.append(str(step.get("summary") or ""))
         for source in step.get("web_sources") or ():
             if isinstance(source, dict):

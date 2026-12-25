@@ -13,6 +13,7 @@ import base64
 import copy
 import hashlib
 import json
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -438,6 +439,25 @@ class TranscriptAccumulator:
         self._lens.pop("answer", None)
         if self._final is not None:
             self._final = {**self._final, "text": final}
+
+    def add_shown_step(
+        self, name: str, args: dict[str, Any], *, ok: bool, summary: str, text_offset: int
+    ) -> None:
+        """A step the chat shows for work the box did on the model's behalf (jerv light's
+        reply tags): marked `shown_only`, so no replay hands the model a call it never made."""
+        step_id = f"shown_{uuid.uuid4().hex[:12]}"
+        self._steps[step_id] = {
+            "id": step_id,
+            "name": name,
+            "ok": ok,
+            "sources": [],
+            "text_offset": text_offset,
+            "reasoning_offset": self._length("reasoning", self.reasoning),
+            "summary": summary,
+            "shown_only": True,
+            **({"args": args} if args else {}),
+        }
+        self._order.append(step_id)
 
     def _absorb(self, record: RoundRecord) -> None:
         self._rounds.append(self._round(record))
