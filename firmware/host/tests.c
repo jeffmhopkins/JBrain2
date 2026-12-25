@@ -6230,6 +6230,64 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
+/* The name is level, every lit pixel on the round glass, clear of the pet at rest and behind him
+   when he reaches up: slanted along the rim it made a pet standing straight look tilted (owner,
+   2026-12-25), and centred at the top it sat on the crest. */
+static void test_the_round_name_is_level_inside_the_circle(void)
+{
+    static uint16_t pet[FACE_W * FACE_H];
+    const uint16_t ink = 0xFFFF;
+    const char *names[] = {"QUORRA", "TAMSIN QU", "QUORRA TAMSIN QQ"}; /* 6, 9, 16 letters */
+    for (int k = 0; k < 3; k++) {
+        memset(fb, 0, sizeof(uint16_t) * FACE_W * FACE_H);
+        rim_level_text(fb, 0, 2, names[k], ink);
+        int lit = 0, off_glass = 0, rows_lo = FACE_H, rows_hi = -1;
+        for (int y = 0; y < FACE_H; y++) {
+            for (int x = 0; x < FACE_W; x++) {
+                if (fb[y * FACE_W + x] != ink) continue;
+                lit++;
+                const float gx = (float)(x + GLASS_ROUND_OX) - GLASS_ROUND_SIDE / 2.0f;
+                const float gy = (float)(y + GLASS_ROUND_OY) - GLASS_ROUND_SIDE / 2.0f;
+                if (gx * gx + gy * gy > (GLASS_ROUND_SIDE / 2.0f) * (GLASS_ROUND_SIDE / 2.0f)) {
+                    off_glass++;
+                }
+                if (y < rows_lo) rows_lo = y;
+                if (y > rows_hi) rows_hi = y;
+            }
+        }
+        CHECK(lit > 50, "the name is drawn");
+        CHECK(rows_lo >= RIM_LEVEL_Y && rows_hi < RIM_LEVEL_Y + FONT_H * 2,
+              "it is one level line, not a slant");
+        CHECK(off_glass == 0, "it is wholly on the round glass, up to 16 letters");
+        if (k == 2) continue; /* past 9 letters it may reach the crest */
+        int over = 0;
+        for (int f = 0; f < FORM_COUNT; f++) {
+            for (int bob = -6; bob <= 6; bob += 3) {
+                face_state_t st;
+                face_rest(&st);
+                st.form = f;
+                st.bob = (float)bob;
+                memset(pet, 0, sizeof(pet));
+                face_draw(pet, 0, &st);
+                for (int i = 0; i < FACE_W * FACE_H; i++) over += fb[i] == ink && pet[i] != 0;
+            }
+        }
+        CHECK(over == 0, "a name of up to 9 letters never lands on the pet at rest");
+    }
+    /* A jump or a tilt brings the head up into the name's row: the pet stays in front. */
+    for (int i = 0; i < FACE_W * FACE_H; i++) fb[i] = (i & 1) ? 0x1234 : 0;
+    rim_level_text(fb, 0, 2, "QUORRA TAMSIN QQ", ink);
+    int painted_over = 0, drawn = 0;
+    for (int i = 0; i < FACE_W * FACE_H; i++) {
+        painted_over += (i & 1) && fb[i] != 0x1234;
+        drawn += fb[i] == ink;
+    }
+    CHECK(painted_over == 0 && drawn > 50, "the name goes behind the pet, never over it");
+    CHECK(rim_level_hit(0, 60, RIM_LEVEL_Y + 7, 0, 2, "QUORRA"), "the name is a hit");
+    CHECK(!rim_level_hit(0, FACE_W / 2, 20, 14, 2, "QUORRA"), "the crest is not");
+    CHECK(!rim_level_hit(0, FACE_W / 2, FACE_H / 2, 14, 2, "QUORRA"), "the pet's middle is not");
+}
+
 /* The 1.75C has no expander at 0x20 and its master clock on 16; with the 1.75's 42 driven
    instead, the first unit's codecs took every setting and played and heard nothing. */
 static void test_the_round_master_clock_follows_the_board(void)
@@ -6490,6 +6548,7 @@ int main(void)
     test_rim_bands_sit_inside_the_circle();
     test_rim_text_moves_the_corner_and_keeps_the_pet();
     test_the_round_master_clock_follows_the_board();
+    test_the_round_name_is_level_inside_the_circle();
 #if JP_ROUND
     test_round_score_survives_the_panel_on_its_side();
 #endif

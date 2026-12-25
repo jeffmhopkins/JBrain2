@@ -9206,6 +9206,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
         mem_used_bytes: Math.round((60 + wave * 6) * 2 ** 30),
         mem_used_max_bytes: Math.round((64 + wave * 6) * 2 ** 30),
         mem_total_bytes: 128 * 2 ** 30,
+        mem_cached_bytes: Math.round((5 + Math.cos(i / 13) * 2) * 2 ** 30),
+        mem_in_use_max_bytes: Math.round((58 + wave * 6) * 2 ** 30),
         swap_used_bytes: 0,
         disk_used_bytes: 500 * 2 ** 30,
         disk_used_max_bytes: 502 * 2 ** 30,

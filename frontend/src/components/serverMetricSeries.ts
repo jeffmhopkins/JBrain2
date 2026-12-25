@@ -39,12 +39,33 @@ export function serverMetricSeries(points: MetricPoint[]): PlotSeries[] {
       fmt: (v) => v.toFixed(2),
     },
     {
+      // Page cache counts as used here (the model loader can't lean on reclaiming it on
+      // this box), but one line through both read as a leak while the cache refilled after
+      // an update (owner, 2026-12-25). So the line is the rest of used memory and the cache
+      // is a band on top; the band's top edge is the same total the single line showed.
+      // A bucket from before the cache was kept has no band and draws the total as before.
       label: "Memory",
       lines: [
         {
+          label: "in use",
           color: "var(--violet)",
-          values: points.map((p) => ratio(p.mem_used_bytes, p.mem_total_bytes)),
-          band: points.map((p) => ratio(p.mem_used_max_bytes, p.mem_total_bytes)),
+          values: points.map((p) =>
+            ratio(
+              p.mem_used_bytes != null && p.mem_cached_bytes != null
+                ? p.mem_used_bytes - p.mem_cached_bytes
+                : p.mem_used_bytes,
+              p.mem_total_bytes,
+            ),
+          ),
+          band: points.map((p) =>
+            ratio(p.mem_in_use_max_bytes ?? p.mem_used_max_bytes, p.mem_total_bytes),
+          ),
+        },
+        {
+          label: "cache",
+          color: "var(--violet)",
+          stacked: true,
+          values: points.map((p) => ratio(p.mem_cached_bytes, p.mem_total_bytes)),
         },
       ],
       fmt: pct,

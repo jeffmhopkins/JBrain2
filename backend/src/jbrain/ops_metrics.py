@@ -278,7 +278,7 @@ INSERT INTO app.{table} AS h (
     gpu_busy_avg, gpu_busy_max, fan_rpm_avg, fan_rpm_max, power_w_avg, power_w_max,
     net_rx_bps_avg, net_rx_bps_max, net_tx_bps_avg, net_tx_bps_max,
     disk_read_bps_avg, disk_read_bps_max, disk_write_bps_avg, disk_write_bps_max,
-    mem_free_min, gtt_used_max
+    mem_free_min, gtt_used_max, mem_cached_avg, mem_in_use_max
 )
 SELECT
     time_bucket(INTERVAL '{width}', captured_at),
@@ -297,7 +297,8 @@ SELECT
     avg(power_w), max(power_w),
     avg(net_rx_bps), max(net_rx_bps), avg(net_tx_bps), max(net_tx_bps),
     avg(disk_read_bps), max(disk_read_bps), avg(disk_write_bps), max(disk_write_bps),
-    min(mem_free_bytes), max(gtt_used_bytes)
+    min(mem_free_bytes), max(gtt_used_bytes),
+    avg(mem_cached_bytes)::bigint, max({mem_used} - mem_cached_bytes)
 FROM app.host_metrics
 WHERE captured_at >= time_bucket(INTERVAL '{width}', CAST(:since AS timestamptz))
 GROUP BY 1
@@ -320,7 +321,9 @@ ON CONFLICT (bucket) DO UPDATE SET
     disk_write_bps_avg = EXCLUDED.disk_write_bps_avg,
     disk_write_bps_max = EXCLUDED.disk_write_bps_max,
     mem_free_min = EXCLUDED.mem_free_min,
-    gtt_used_max = EXCLUDED.gtt_used_max
+    gtt_used_max = EXCLUDED.gtt_used_max,
+    mem_cached_avg = EXCLUDED.mem_cached_avg,
+    mem_in_use_max = EXCLUDED.mem_in_use_max
 """
 
 
@@ -392,6 +395,8 @@ _RAW_SELECT = f"""
     avg({_MEM_USED})::bigint AS mem_used,
     max({_MEM_USED})::bigint AS mem_used_max,
     max(mem_total_bytes) AS mem_total,
+    avg(mem_cached_bytes)::bigint AS mem_cached,
+    max({_MEM_USED} - mem_cached_bytes)::bigint AS mem_in_use_max,
     avg(swap_total_bytes - swap_free_bytes)::bigint AS swap_used,
     avg(disk_total_bytes - disk_free_bytes)::bigint AS disk_used,
     max(disk_total_bytes - disk_free_bytes)::bigint AS disk_used_max,
@@ -407,6 +412,7 @@ _ROLLUP_SELECT = """
     avg(load_5m_avg) AS load_5m, avg(load_15m_avg) AS load_15m,
     avg(mem_used_avg)::bigint AS mem_used, max(mem_used_max)::bigint AS mem_used_max,
     max(mem_total_bytes) AS mem_total,
+    avg(mem_cached_avg)::bigint AS mem_cached, max(mem_in_use_max)::bigint AS mem_in_use_max,
     avg(swap_used_avg)::bigint AS swap_used,
     avg(disk_used_avg)::bigint AS disk_used, max(disk_used_max)::bigint AS disk_used_max,
     max(disk_total_bytes) AS disk_total,
@@ -480,6 +486,10 @@ async def history(
             "mem_used_bytes": _int(r["mem_used"]),
             "mem_used_max_bytes": _int(r["mem_used_max"]),
             "mem_total_bytes": _int(r["mem_total"]),
+            # Page cache, inside `mem_used_bytes` (it counts as used here) but drawn apart so a
+            # refilling cache doesn't read as a leak. Null where the bucket predates it.
+            "mem_cached_bytes": _int(r["mem_cached"]),
+            "mem_in_use_max_bytes": _int(r["mem_in_use_max"]),
             "swap_used_bytes": _int(r["swap_used"]),
             "disk_used_bytes": _int(r["disk_used"]),
             "disk_used_max_bytes": _int(r["disk_used_max"]),

@@ -1100,8 +1100,9 @@ static bool label_hit(int fx, int fy, int over_y0)
 {
     if (fx < 0 || fy < 0) return false;
 #if JP_ROUND
-    /* Where the round glass shows it: along the rim, turned (`rim.h`). */
-    return rim_hit(RIM_TOP_LEFT, over_y0, fx, fy, 14);
+    /* Where the round glass shows it: level, top left (`rim.h`). */
+    return rim_level_hit(over_y0, fx, fy, 14, LABEL_SCALE,
+                         s_show_version ? "0.0.00" : s_name_up);
 #else
     const int w = font_text_w(s_show_version ? "0.0.00" : s_name_up, LABEL_SCALE);
     const int x0 = LABEL_X - 14, x1 = LABEL_X + w + 14;
@@ -2818,8 +2819,7 @@ static void face_task(void *arg)
             if (!game_on(&s_game)) {
                 const char *label = s_show_version ? ota_running_version() : s_name_up;
 #if JP_ROUND
-                rim_text(fb, RIM_TOP_LEFT, over_y0, LABEL_X, LABEL_Y, LABEL_SCALE, label,
-                         LABEL_COLOUR);
+                rim_level_text(fb, over_y0, LABEL_SCALE, label, LABEL_COLOUR);
 #else
                 font_draw(fb, FACE_W, FACE_H, LABEL_X, over_y0 + LABEL_Y, LABEL_SCALE, label,
                           LABEL_COLOUR);
