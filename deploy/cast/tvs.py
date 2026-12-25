@@ -102,8 +102,9 @@ LIVE_GIVE_UP_S = 30
 #: How long a cast sent but not yet seen up still reads as on the screen: past its
 #: resend and a live cast's give-up, after which the box itself has stopped waiting.
 LOADING_GRACE_S = RESEND_AFTER_S + LIVE_GIVE_UP_S + 5
-#: How long the TV has to confirm a volume change.
+#: How long the TV has to confirm a volume change, or a play, pause or seek.
 VOLUME_ANSWER_S = 5.0
+CONTROL_ANSWER_S = 8.0
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
@@ -209,7 +210,25 @@ def reading(tv: Tv) -> gate.Reading:
         if st and st.app_id and media.player_state
         else None,
         media_title=media.title if st and st.app_id else None,
+        media_position=media.adjusted_current_time
+        if st and st.app_id and media.player_state
+        else None,
+        media_duration=media.duration if st and st.app_id else None,
+        can_pause=bool(st and st.app_id and media.supports_pause),
+        can_seek=bool(st and st.app_id and media.supports_seek),
     )
+
+
+def _player(tv: Tv) -> dict[str, Any]:
+    r = reading(tv)
+    return {
+        "state": r.player_state,
+        "position": r.media_position,
+        "duration": r.media_duration,
+        "can_pause": r.can_pause,
+        "can_seek": r.can_seek,
+        "muted": r.volume_muted,
+    }
 
 
 class Fleet:
@@ -473,6 +492,62 @@ class Fleet:
                 # The level did change: said as set, still muted.
                 tv.history.note("unmute_failed", error=type(exc).__name__)
         return {**out, "set": True, "volume": level, "muted": muted}
+
+    def control(
+        self, key: str, cast_id: str, op: str, seconds: float | None = None
+    ) -> dict[str, Any]:
+        """A remote's button for our own cast's player: play, pause, seek to `seconds`
+        from the start, jump by `seconds` (negative is back), mute or unmute. The same
+        rule as the volume: only while that cast is still the one on the screen. `done`
+        is False when it was refused, and `why` says why; the player's state after
+        rides along as `player`."""
+        if op not in gate.CONTROL_OPS:
+            raise ValueError(op)
+        tv = self._get(key)
+        if not tv.lock.acquire(timeout=LOCK_WAIT_S):
+            return {"id": key, "done": False, "why": "busy"}
+        try:
+            return self._control_locked(tv, key, cast_id, op, seconds)
+        finally:
+            tv.lock.release()
+
+    def _control_locked(
+        self, tv: Tv, key: str, cast_id: str, op: str, seconds: float | None
+    ) -> dict[str, Any]:
+        def answer(done: bool, why: str = "") -> dict[str, Any]:
+            out: dict[str, Any] = {"id": key, "done": done, "player": _player(tv)}
+            return {**out, "why": why} if why else out
+
+        if not self._volume_ours(tv, cast_id):
+            return answer(False, "not_ours")
+        r = reading(tv)
+        mc = tv.cc.media_controller
+        try:
+            if op in ("mute", "unmute"):
+                if r.volume_control == "fixed":
+                    return answer(False, "fixed")
+                tv.cc.set_volume_muted(op == "mute", timeout=VOLUME_ANSWER_S)
+            elif op == "play":
+                mc.play(timeout=CONTROL_ANSWER_S)
+            elif op == "pause":
+                if not r.can_pause:
+                    return answer(False, "cant_pause")
+                mc.pause(timeout=CONTROL_ANSWER_S)
+            else:
+                if not r.can_seek or seconds is None:
+                    return answer(False, "cant_seek")
+                to = seconds if op == "seek" else (r.media_position or 0.0) + seconds
+                end = r.media_duration
+                # Short of the very end: a seek past it ends the video, and the box's
+                # watch would then quit the app.
+                if end:
+                    to = min(to, max(0.0, end - 5))
+                mc.seek(max(0.0, to), timeout=CONTROL_ANSWER_S)
+        except PyChromecastError as exc:
+            tv.history.note(f"{op}_failed", error=type(exc).__name__)
+            return answer(False, "no_answer")
+        tv.history.note(op, **({"seconds": round(seconds, 1)} if seconds else {}))
+        return answer(True)
 
     def _volume_ours(self, tv: Tv, cast_id: str) -> bool:
         """Whether `cast_id` is ours to set the volume under: as strict as a quit (our

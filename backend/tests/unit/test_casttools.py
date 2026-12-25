@@ -28,7 +28,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.proposals import LeafRefused, NodeRow, ProposalRow
 from jbrain.api import cast_notices as cast_api
 from jbrain.cameras.config import CameraConfig
-from jbrain.cast.service import CastRefused, CastView, TvOutcome, VolumeOut
+from jbrain.cast.service import CastRefused, CastView, ControlOut, TvOutcome, VolumeOut
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.stream import ChannelVideo, StreamError
@@ -854,6 +854,8 @@ class LiveCasts(FakeCasts):
         self.volumes: list[tuple[str, str, int | None]] = []
         self.level: int | None = 40
         self.refuse_volume = ""
+        self.controls: list[tuple[str, str, str, float | None]] = []
+        self.refuse_control = ""
         went = {t.tv_id for v in views for t in v.tvs if t.outcome in ("shown", "woke")}
         self.busy = (went | {TWINS}) - set(idle)
         self.broken = broken
@@ -872,6 +874,17 @@ class LiveCasts(FakeCasts):
     async def stop(self, notice_id: str, tv_ids: list[str] | None = None) -> dict[str, bool] | None:
         self.stops.append((notice_id, tv_ids))
         return self.stopped
+
+    async def control(
+        self, notice_id: str, tv_id: str, op: str, seconds: float | None = None
+    ) -> ControlOut | None:
+        self.controls.append((notice_id, tv_id, op, seconds))
+        if self.refuse_control:
+            return ControlOut(done=False, why=self.refuse_control, player={})
+        player = {"player_state": "PAUSED" if op == "pause" else "PLAYING"}
+        return ControlOut(
+            done=True, why="", player={**player, "position": 100.0, "duration": 600.0}
+        )
 
     async def volume(self, notice_id: str, tv_id: str, level: int | None) -> VolumeOut | None:
         self.volumes.append((notice_id, tv_id, level))
@@ -1554,3 +1567,85 @@ async def test_status_lists_each_tvs_volume() -> None:
     out = str(await _tool(casts)({"action": "status"}, _ctx()))
     assert "- Parents: in use (off), won't take it; volume 55\n" in out
     assert "- Big TV: in use (nothing open), won't take it; volume 55, muted" in out
+
+
+# ---- the remote: pause, resume, seek, mute ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (90, 90.0),
+        ("90", 90.0),
+        ("1:30", 90.0),
+        ("1:02:03", 3723.0),
+        ("-0:30", -30.0),
+        ("-45", -45.0),
+        (None, None),
+    ],
+)
+def test_a_time_is_seconds_or_a_clock(raw: Any, want: float | None) -> None:
+    assert C.clock_seconds(raw) == want
+
+
+@pytest.mark.parametrize("raw", ["1:75", "soon", True, float("nan"), 10**7, "1:60:00"])
+def test_a_time_that_is_none_is_refused(raw: Any) -> None:
+    assert isinstance(C.clock_seconds(raw), str)
+
+
+async def test_the_remote_pauses_resumes_and_seeks_the_tv_the_box_has_up() -> None:
+    casts = LiveCasts(VIEWS)
+    tool = _tool(casts)
+    out = str(await tool({"action": "pause", "tv": "Parents"}, _ctx()))
+    assert out == "Paused “Dinner” on Parents; it's paused at 1:40 of 10:00."
+    await tool({"action": "resume", "tv": "Parents"}, _ctx())
+    await tool({"action": "seek", "tv": "Parents", "to": "2:00"}, _ctx())
+    await tool({"action": "seek", "tv": "Parents", "by": "-30"}, _ctx())
+    await tool({"action": "mute", "tv": "Parents"}, _ctx())
+    assert [c[2:] for c in casts.controls] == [
+        ("pause", None),
+        ("play", None),
+        ("seek", 120.0),
+        ("jump", -30.0),
+        ("mute", None),
+    ]
+    assert {c[:2] for c in casts.controls} == {("aaaa1111-0000", PARENTS)}
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"action": "seek", "tv": "Parents"}, "give `to`"),
+        ({"action": "seek", "tv": "Parents", "to": 5, "by": 5}, "give `to`"),
+        ({"action": "seek", "tv": "Parents", "to": "-1:00"}, "not below 0"),
+        ({"action": "seek", "tv": "Parents", "to": "later"}, "a clock"),
+        ({"action": "pause"}, "Name the `tv`"),
+        ({"action": "pause", "tv": "Twins Room"}, "Nothing the box cast is up on Twins Room"),
+    ],
+)
+async def test_a_remote_call_that_cannot_go_says_why(args: dict[str, Any], said: str) -> None:
+    casts = LiveCasts(VIEWS)
+    out = str(await _tool(casts)(args, _ctx()))
+    assert said in out and casts.controls == []
+
+
+async def test_a_refused_remote_button_says_why() -> None:
+    casts = LiveCasts(VIEWS)
+    casts.refuse_control = "cant_seek"
+    out = str(await _tool(casts)({"action": "seek", "tv": "Parents", "by": 30}, _ctx()))
+    assert out.startswith("Not done on Parents:") and "live stream" in out
+
+
+async def test_status_says_where_each_cast_is_playing() -> None:
+    casts = LiveCasts(VIEWS)
+    reading = {"player_state": "PLAYING", "media_position": 65.0, "media_duration": 3700.0}
+    tvs = [{**t, "reading": reading if t["id"] == PARENTS else {}} for t in TVS]
+
+    async def listed() -> dict[str, Any]:
+        return {
+            "tvs": [{**t, "state": "busy" if t["id"] in casts.busy else t["state"]} for t in tvs]
+        }
+
+    casts.tvs = listed  # type: ignore[method-assign]
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "(notice aaaa1111); playing at 1:05 of 1:01:40" in out

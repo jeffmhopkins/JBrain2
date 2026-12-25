@@ -40,6 +40,10 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
     POST /tvs/<id>/volume {"cast_id"[, "level"]}
                                       the TV's volume (0..1), read, or set to `level`
                                       while that cast is still the one on its screen
+    POST /tvs/<id>/control {"cast_id", "op"[, "seconds"]}
+                                      a remote's button for that cast's player, under
+                                      the same rule: play, pause, seek (to `seconds`),
+                                      jump (by `seconds`), mute, unmute
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
 """
@@ -76,7 +80,8 @@ CAST_MAX_BODY = 8 * 1024 * 1024
 FRAME_GRACE_S = 60
 
 _TV = re.compile(
-    r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/live|/stop|/volume)?$"
+    r"^/tvs/([0-9a-f-]{36})"
+    r"(/history|/test|/cast|/youtube|/live|/stop|/volume|/control)?$"
 )
 #: YouTube's own id alphabet and length: the id is all the lounge API is ever sent.
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -111,6 +116,9 @@ class FleetLike(Protocol):
     def stop(self, key: str, cast_id: str) -> bool: ...
     def volume(
         self, key: str, cast_id: str, level: float | None
+    ) -> dict[str, Any]: ...
+    def control(
+        self, key: str, cast_id: str, op: str, seconds: float | None = None
     ) -> dict[str, Any]: ...
 
 
@@ -340,6 +348,24 @@ def route(
             if level is not None and not 0.0 <= level <= 1.0:
                 return _json(400, {"error": "level must be from 0 to 1"})
             return _json(200, fleet.volume(key, cast_id, level))
+        if method == "POST" and leaf == "/control":
+            try:
+                asked = json.loads(body or b"{}")
+                cast_id, op = str(asked["cast_id"]), str(asked["op"])
+                raw = asked.get("seconds")
+                if isinstance(raw, bool):
+                    raise TypeError(raw)
+                seconds = None if raw is None else float(raw)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                wanted = 'body must be {"cast_id", "op"[, "seconds"]}'
+                return _json(400, {"error": wanted})
+            if op not in gate.CONTROL_OPS:
+                return _json(400, {"error": f"op is one of {sorted(gate.CONTROL_OPS)}"})
+            if seconds is not None and not -86400.0 <= seconds <= 86400.0:
+                return _json(400, {"error": "seconds must be within a day"})
+            if op in ("seek", "jump") and seconds is None:
+                return _json(400, {"error": f"{op} needs seconds"})
+            return _json(200, fleet.control(key, cast_id, op, seconds))
     except KeyError:
         return _json(404, {"error": f"no TV {key}"})
     return _json(405, {"error": "method not allowed"})

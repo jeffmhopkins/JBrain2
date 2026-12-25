@@ -938,6 +938,29 @@ export const LogOutIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** Lucide `rotate-ccw` and `rotate-cw`: the cast remote's jump back and jump ahead. */
+export const JumpBackIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+);
+
+export const JumpAheadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+  </Icon>
+);
+
+/** Lucide `volume-x`: the cast remote's mute. */
+export const MutedIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M11 5 6 9H2v6h4l5 4z" />
+    <path d="m22 9-6 6M16 9l6 6" />
+  </Icon>
+);
+
 export const RewindIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M11 19 2 12l9-7zM22 19l-9-7 9-7z" />

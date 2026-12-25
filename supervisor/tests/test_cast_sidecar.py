@@ -135,6 +135,7 @@ class FakeFleet:
         self.videos: list[tuple[str, int, bool]] = []
         self.lives: list[tuple[str, str, int, str]] = []
         self.volumes: list[tuple[str, float | None]] = []
+        self.controls: list[tuple[str, str, float | None]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -203,6 +204,14 @@ class FakeFleet:
         if key != TV:
             raise KeyError(key)
         return cast_id == "c1"
+
+    def control(
+        self, key: str, cast_id: str, op: str, seconds: float | None = None
+    ) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        self.controls.append((cast_id, op, seconds))
+        return {"id": key, "done": True, "player": {}}
 
     def volume(self, key: str, cast_id: str, level: float | None) -> dict[str, Any]:
         if key != TV:
@@ -435,7 +444,15 @@ class FakeCc:
         self.played: list[tuple[str, str]] = []
         self.quits = 0
         self.media_controller = NS(
-            status=NS(player_state=None, title=None, content_id=None)
+            status=NS(
+                player_state=None,
+                title=None,
+                content_id=None,
+                adjusted_current_time=None,
+                duration=None,
+                supports_pause=False,
+                supports_seek=False,
+            )
         )
         self.media_controller.play_media = self._play
         self.receiver = FakeReceiver()
@@ -631,7 +648,14 @@ def test_the_reading_ignores_media_left_behind_by_a_closed_app() -> None:
             volume_muted=False,
             volume_control_type="attenuation",
         )
-        media = NS(player_state=player_state, title="old")
+        media = NS(
+            player_state=player_state,
+            title="old",
+            adjusted_current_time=None,
+            duration=None,
+            supports_pause=True,
+            supports_seek=True,
+        )
         cc = NS(status=status, media_controller=NS(status=media))
         return NS(cc=cc, connected=True)
 
@@ -2263,3 +2287,108 @@ def test_the_volume_follows_a_replace_and_leaves_an_ended_video(
     assert fleet.volume(TV, "y1", 0.9)["why"] == "not_ours"
     tv.cc.media_controller.status.player_state = "PAUSED"
     assert fleet.volume(TV, "y1", 0.9)["set"] is True
+
+
+# --- a remote for our own cast's player ---
+
+
+def test_the_control_route_checks_its_body() -> None:
+    fleet = FakeFleet()
+    path = f"/tvs/{TV}/control"
+
+    def post(body: bytes) -> int:
+        return _route("POST", path, body=body, fleet=fleet)[0]
+
+    assert post(b'{"cast_id": "c1", "op": "pause"}') == 200
+    assert post(b'{"cast_id": "c1", "op": "seek", "seconds": 90}') == 200
+    assert post(b'{"cast_id": "c1", "op": "jump", "seconds": -10}') == 200
+    assert fleet.controls == [
+        ("c1", "pause", None),
+        ("c1", "seek", 90.0),
+        ("c1", "jump", -10.0),
+    ]
+    for bad in (
+        b'{"cast_id": "c1"}',
+        b'{"op": "play"}',
+        b'{"cast_id": "c1", "op": "eject"}',
+        b'{"cast_id": "c1", "op": "seek"}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": true}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": 1e9}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": "soon"}',
+    ):
+        assert post(bad) == 400, bad
+    assert len(fleet.controls) == 3
+
+
+def _youtube_up(fleet: Any, cc: Any) -> str:
+    """Our YouTube video, playing at 100 s of 600, as the TV reports it."""
+    tv = fleet._tvs[TV]
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    cc.status.app_id = tvs.APP_YOUTUBE
+    st = cc.media_controller.status
+    st.content_id, st.player_state = "abcdefghijk", "PLAYING"
+    st.adjusted_current_time, st.duration = 100.0, 600.0
+    st.supports_pause = st.supports_seek = True
+    sent: list[tuple[str, float | None]] = []
+    cc.media_controller.sent = sent
+    cc.media_controller.play = lambda timeout: sent.append(("play", None))
+    cc.media_controller.pause = lambda timeout: sent.append(("pause", None))
+    cc.media_controller.seek = lambda position, timeout: sent.append(("seek", position))
+    return "y1"
+
+
+def test_the_remote_plays_pauses_and_seeks_our_own_video() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    sent = cc.media_controller.sent
+    assert fleet.control(TV, cast_id, "pause")["done"] is True
+    assert fleet.control(TV, cast_id, "play")["done"] is True
+    out = fleet.control(TV, cast_id, "jump", 30)
+    assert out["done"] is True and out["player"]["duration"] == 600.0
+    fleet.control(TV, cast_id, "jump", -500)
+    # Never past the very end: the video would end, and the box would quit the app.
+    fleet.control(TV, cast_id, "seek", 9999)
+    assert sent == [
+        ("pause", None),
+        ("play", None),
+        ("seek", 130.0),
+        ("seek", 0.0),
+        ("seek", 595.0),
+    ]
+    assert fleet.control(TV, cast_id, "mute")["done"] is True
+    assert cc.status.volume_muted is True
+    fleet.control(TV, cast_id, "unmute")
+    assert cc.status.volume_muted is False
+
+
+def test_the_remote_touches_nothing_it_does_not_own() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    sent = cc.media_controller.sent
+    assert fleet.control(TV, "other", "pause")["why"] == "not_ours"
+    st = cc.media_controller.status
+    st.supports_seek = False
+    assert fleet.control(TV, cast_id, "seek", 10)["why"] == "cant_seek"
+    st.supports_pause = False
+    assert fleet.control(TV, cast_id, "pause")["why"] == "cant_pause"
+    # The video ended and somebody is browsing YouTube's home: hands off.
+    st.player_state = "IDLE"
+    assert fleet.control(TV, cast_id, "play")["why"] == "not_ours"
+    st.player_state = "PLAYING"
+    cc.status.volume_control_type = "fixed"
+    assert fleet.control(TV, cast_id, "mute")["why"] == "fixed"
+    assert sent == []
+    with pytest.raises(ValueError):
+        fleet.control(TV, cast_id, "eject")
+
+
+def test_a_remote_button_the_tv_never_answered_says_so() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+
+    def lost(timeout: float) -> None:
+        raise tvs.PyChromecastError("pause timed out")
+
+    cc.media_controller.pause = lost
+    assert fleet.control(TV, cast_id, "pause")["why"] == "no_answer"

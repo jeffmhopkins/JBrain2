@@ -85,3 +85,15 @@ async def test_a_volume_read_sends_no_level_and_a_change_sends_one() -> None:
     assert [c["json"] for c in side.calls] == [{"cast_id": "c1"}, {"cast_id": "c1", "level": 0.15}]
     assert side.calls[0]["path"] == f"/tvs/{TV}/volume"
     assert side.calls[0]["timeout_s"] == S.VOLUME_TIMEOUT_S
+
+
+async def test_a_remote_button_names_its_cast_and_only_a_time_it_has() -> None:
+    side = _Sidecar({"done": True, "player": {}})
+    screens = S.Screens(side)
+    await screens.control(TV, "c1", "pause", None)
+    await screens.control(TV, "c1", "jump", -30.0)
+    assert [c["json"] for c in side.calls] == [
+        {"cast_id": "c1", "op": "pause"},
+        {"cast_id": "c1", "op": "jump", "seconds": -30.0},
+    ]
+    assert side.calls[0]["path"] == f"/tvs/{TV}/control"

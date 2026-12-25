@@ -6660,6 +6660,12 @@ done and I can bring it down if I want to."*
   app, and it only moves while that row's cast is still the one on the screen. A set whose
   volume only its remote moves says so in place of the slider; a refused change says why under
   it. No slider for a TV whose volume can't be read.
+- **A row with a player** (a video, a track, a camera) has a **Remote** toggle beside its Stop
+  (owner 2026-12-24: *"one maybe another popped down for a remote control"*). It drops, under
+  the row: a scrub bar with the time it is at and how long it runs, sent where it is let go
+  (*Playing · live* in its place for a stream with no end); then back 10 s, a round steel
+  play/pause, ahead 30 s, and mute (red while muted). Each key waits for the TV, then the
+  panel reads again; a playing video's time runs on between reads. A still has no remote.
 - It reads `GET /api/cast/now` every 15 s while nothing is up, 8 s while something is and 3 s
   with the panel open, and not at all with the app in the background. A TV the box can't
   reach says so on its row and stays listed. A row drops the moment the box sees its cast

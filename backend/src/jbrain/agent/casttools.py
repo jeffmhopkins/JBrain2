@@ -23,6 +23,7 @@ cards use).
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable
@@ -477,6 +478,19 @@ def live(views: list[CastView], now: datetime, busy: set[str] | None = None) -> 
     return out
 
 
+def tv_players(tvs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each TV's player, from the sidecar's reading, as `player_words` reads it."""
+    out = {}
+    for t in tvs:
+        r = t.get("reading") or {}
+        out[str(t.get("id"))] = {
+            "player_state": r.get("player_state"),
+            "position": r.get("media_position"),
+            "duration": r.get("media_duration"),
+        }
+    return out
+
+
 def busy_tvs(tvs: list[dict[str, Any]]) -> set[str]:
     return {str(t["id"]) for t in tvs if t.get("state") == "busy"}
 
@@ -490,7 +504,7 @@ async def live_now(casts: CastService, tvs: list[dict[str, Any]]) -> Up | str:
     return live(views, datetime.now(UTC), busy_tvs(tvs))
 
 
-def up_words(up: Up) -> str:
+def up_words(up: Up, players: dict[str, dict[str, Any]] | None = None) -> str:
     if not up:
         return "Nothing the box cast is up on any TV now."
     lines = []
@@ -498,6 +512,9 @@ def up_words(up: Up) -> str:
         on = ", ".join(t.name or t.tv_id for t in v.tvs if t.tv_id in tvs_on)
         who = SENDER_LABELS.get(v.sender, v.sender)
         lines.append(f"- “{v.title}” on {on}, from {who}, {left} s left (notice {v.id[:8]})")
+        played = [player_words(players.get(t, {})) for t in sorted(tvs_on)] if players else []
+        if any(played):
+            lines[-1] += "; " + ", ".join(p for p in played if p)
     return "Up now (stop takes one down):\n" + "\n".join(lines)
 
 
@@ -630,6 +647,131 @@ async def turn_volume(
         )
     was = f" from {now.volume}" if now.volume is not None else ""
     return ToolOutput(f"Set {tv_name}'s volume{was} to {to} out of 100.", result_brief=f"{to}")
+
+
+#: The remote's actions, by the op the sidecar takes.
+REMOTE_OPS = {
+    "pause": "pause",
+    "resume": "play",
+    "seek": "seek",
+    "mute": "mute",
+    "unmute": "unmute",
+}
+_CLOCK = re.compile(r"^(-)?(?:(\d+):)?(\d{1,2}):(\d{2})$")
+_REMOTE_WHY = {
+    "not_ours": "the box's cast is no longer on its screen, so it isn't the box's to control",
+    "cant_pause": "what's playing there can't be paused",
+    "cant_seek": "what's playing there can't be moved through (a still, or a live stream)",
+    "fixed": "that TV's sound is fixed: only its own remote mutes it",
+    "busy": "a cast to it is still starting; try again in a few seconds",
+    "no_answer": "the TV didn't confirm it",
+}
+
+
+def clock_seconds(raw: Any) -> float | str | None:
+    """Seconds from a number or a clock ("1:23", "1:02:03", "-0:30"), or why not."""
+    if raw is None or raw == "":
+        return None
+    wrong = "a time is seconds (90) or a clock (1:30, 1:02:03)."
+    if isinstance(raw, bool):
+        return wrong
+    if isinstance(raw, (int, float)):
+        value = float(raw)
+    else:
+        text = str(raw).strip()
+        m = _CLOCK.fullmatch(text)
+        if m:
+            hours, mins, secs = int(m.group(2) or 0), int(m.group(3)), int(m.group(4))
+            if secs >= 60 or (m.group(2) and mins >= 60):
+                return wrong
+            value = hours * 3600 + mins * 60 + secs
+            value = -value if m.group(1) else value
+        else:
+            try:
+                value = float(text)
+            except ValueError:
+                return wrong
+    if not math.isfinite(value) or abs(value) > 86400:
+        return wrong
+    return value
+
+
+def clock_words(seconds: float | None) -> str:
+    if seconds is None:
+        return "?"
+    whole = int(seconds)
+    h, rest = divmod(whole, 3600)
+    m, sec = divmod(rest, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def player_words(player: dict[str, Any]) -> str:
+    """Where the player is, in the owner's words: "playing at 1:40 of 10:00"."""
+    state = str(player.get("player_state") or "").lower()
+    if state not in ("playing", "paused", "buffering"):
+        return ""
+    at, end = player.get("position"), player.get("duration")
+    if not isinstance(at, (int, float)):
+        return state
+    if not isinstance(end, (int, float)):
+        end = None
+    return f"{state} at {clock_words(at)}" + (f" of {clock_words(end)}" if end else "")
+
+
+async def press_remote(
+    casts: CastService, tvs: list[dict[str, Any]], wanted: str, action: str, args: dict[str, Any]
+) -> str | ToolOutput:
+    """The remote for the box's own cast: pause, resume, seek (`to` a time, or `by` a jump),
+    mute and unmute. No card, like stop: only while that cast is still on the screen."""
+    op = REMOTE_OPS[action]
+    seconds: float | None = None
+    if action == "seek":
+        to, by = clock_seconds(args.get("to")), clock_seconds(args.get("by"))
+        if isinstance(to, str) or isinstance(by, str):
+            return f"`to` / `by`: {to if isinstance(to, str) else by}"
+        if (to is None) == (by is None):
+            return "For seek, give `to` (a time from the start) or `by` (a jump, -30 back), one."
+        if to is not None and to < 0:
+            return "`to` is a time from the start, not below 0; give `by` to go back."
+        op, seconds = ("seek", to) if to is not None else ("jump", by)
+    if not wanted:
+        return f"Name the `tv` to {action}."
+    tv = match_tv(tvs, wanted)
+    if isinstance(tv, str):
+        return tv
+    tv_id, tv_name = str(tv["id"]), str(tv.get("name") or "that TV")
+    up = await live_now(casts, tvs)
+    if isinstance(up, str):
+        return up
+    on = [v for v, _, tvs_on in up if tv_id in tvs_on]
+    if not on:
+        return (
+            f"Nothing the box cast is up on {tv_name}, so it isn't the box's to control; the TV's"
+            " remote does that."
+        )
+    view = on[0]
+    try:
+        out = await casts.control(view.id, tv_id, op, seconds)
+    except HTTPException as exc:
+        return f"The TVs can't be reached right now ({exc.detail}). Nothing was changed."
+    except Exception as exc:  # noqa: BLE001 - a DB read; say so, not a trace
+        log.warning("cast.control_failed", notice=view.id, error=repr(exc))
+        return "The TV couldn't be controlled right now. Tell the owner."
+    if out is None or not out.done:
+        why = _REMOTE_WHY.get(out.why if out else "", "it wasn't done")
+        return ToolOutput(f"Not done on {tv_name}: {why}.", result_brief=f"{action} refused")
+    where = player_words(out.player)
+    done = {
+        "pause": "Paused",
+        "resume": "Resumed",
+        "seek": "Moved",
+        "mute": "Muted",
+        "unmute": "Unmuted",
+    }[action]
+    return ToolOutput(
+        f"{done} “{view.title}” on {tv_name}" + (f"; it's {where}." if where else "."),
+        result_brief=action,
+    )
 
 
 async def _play(
@@ -903,7 +1045,8 @@ def build_cast_handlers(
             if isinstance(up, str):
                 return up
             return ToolOutput(
-                listing(tvs) + "\n\n" + up_words(up), result_brief=f"{len(up)} up now"
+                listing(tvs) + "\n\n" + up_words(up, tv_players(tvs)),
+                result_brief=f"{len(up)} up now",
             )
         if action == "stop":
             return await take_down(casts, tvs, wanted, str(arguments.get("notice") or ""))
@@ -911,8 +1054,13 @@ def build_cast_handlers(
             return await turn_volume(
                 casts, tvs, wanted, arguments.get("level"), arguments.get("change")
             )
+        if action in REMOTE_OPS:
+            return await press_remote(casts, tvs, wanted, action, arguments)
         if action not in ("cast", "update"):
-            return "`action` is cast (the default), update, status, stop or volume."
+            return (
+                "`action` is cast (the default), update, status, stop, volume, pause, resume,"
+                " seek, mute or unmute."
+            )
         if action == "update" and not wanted:
             return "Name the `tv` to update."
         if not wanted:

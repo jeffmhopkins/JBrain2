@@ -6,7 +6,8 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
 - `router` — the owner (`OwnerDep`): `GET /cast/tvs`, `POST /cast/send`, `GET /cast/sent`,
   `GET /cast/now` (what each TV is showing, for the floating cast button), `GET /cast/{id}`,
   `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
-  `POST /cast/{id}/volume` (a TV's volume while the notice is on it), and
+  `POST /cast/{id}/volume` (a TV's volume while the notice is on it), `POST /cast/{id}/control`
+  (the remote: play, pause, seek, jump, mute), and
   `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
   cast card's "This chat", agent/casttools.py), and `GET /cast/chat/{chat}` with
   `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}` (a chat's Settings: the TVs
@@ -27,7 +28,7 @@ import binascii
 import uuid
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -114,6 +115,13 @@ class NowOut(BaseModel):
     #: moves it.
     volume: int | None = None
     volume_fixed: bool = False
+    #: The player, for the remote (`cast.service.NowUp`).
+    player_state: str | None = None
+    position: float | None = None
+    duration: float | None = None
+    can_pause: bool = False
+    can_seek: bool = False
+    muted: bool = False
 
 
 class NowList(BaseModel):
@@ -131,6 +139,13 @@ class VolumeIn(BaseModel):
     tv_id: str = Field(min_length=1, max_length=64)
     #: 0-100; absent, the volume is only read.
     level: int | None = Field(default=None, ge=0, le=100, strict=True)
+
+
+class ControlIn(BaseModel):
+    tv_id: str = Field(min_length=1, max_length=64)
+    op: Literal["play", "pause", "seek", "jump", "mute", "unmute"]
+    #: For seek, where to (seconds from the start); for jump, how far (negative is back).
+    seconds: float | None = Field(default=None, ge=-86400, le=86400, allow_inf_nan=False)
 
 
 def _out(v: CastView) -> CastOut:
@@ -395,6 +410,20 @@ async def owner_volume(
     """The volume of a TV this notice is on: read, or set to `level` (0-100). Only while the
     notice is still the one on that screen, never under somebody else's show."""
     out = await service(request).volume(_uuid(notice_id), body.tv_id, body.level)
+    if out is None:
+        raise HTTPException(404, detail={"reason": "no_such_notice"})
+    return {"id": notice_id, "tv_id": body.tv_id, **asdict(out)}
+
+
+@router.post("/{notice_id}/control")
+async def owner_control(
+    notice_id: str, body: ControlIn, request: Request, _o: OwnerDep
+) -> dict[str, Any]:
+    """The remote: play, pause, seek, jump, mute or unmute the player of a TV this notice is
+    on, only while the notice is still the one on that screen."""
+    if body.op in ("seek", "jump") and body.seconds is None:
+        raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})
+    out = await service(request).control(_uuid(notice_id), body.tv_id, body.op, body.seconds)
     if out is None:
         raise HTTPException(404, detail={"reason": "no_such_notice"})
     return {"id": notice_id, "tv_id": body.tv_id, **asdict(out)}

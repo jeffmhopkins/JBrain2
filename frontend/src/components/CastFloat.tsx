@@ -2,13 +2,28 @@
 // is on a TV, a round button floats top right on every screen, under the tucked timer bell when
 // a chat has one. A cast belongs to the house, not to the chat that started it, so it shows
 // everywhere. A tap drops a panel with one row per TV, a Stop for each, and the TV's volume
-// (the set's own, so it works under a YouTube video in the TV's app too).
+// (the set's own, so it works under a YouTube video in the TV's app too). A row whose cast
+// has a player (a video, a track, a camera) also opens a remote under it: where it is, play
+// and pause, a jump back and ahead, and mute (owner, 2026-12-24).
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type CastNow, api, castFrameUrl } from "../api/client";
+import { type CastControlOp, type CastNow, api, castFrameUrl } from "../api/client";
 import { fromWords, showing, stopsByCast, tvsWords, whenWords } from "../castNow";
 import { useForeground } from "../visibility";
-import { CastIcon, ChevronUpIcon, MinusIcon, PlusIcon, SpeakerIcon, StopIcon } from "./icons";
+import {
+  CastIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  JumpAheadIcon,
+  JumpBackIcon,
+  MinusIcon,
+  MutedIcon,
+  PauseSolidIcon,
+  PlaySolidIcon,
+  PlusIcon,
+  SpeakerIcon,
+  StopIcon,
+} from "./icons";
 
 /** Nothing casting: a cast started elsewhere (a chat, a rule) shows within this. */
 const IDLE_POLL_MS = 15_000;
@@ -38,6 +53,9 @@ export function CastFloat(): ReactNode {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [confirmAll, setConfirmAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  /** When `rows` was read: a playing video's place moves on from it. */
+  const [readAt, setReadAt] = useState(() => Date.now());
+  const [remotes, setRemotes] = useState<ReadonlySet<string>>(new Set());
   const foreground = useForeground();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -45,7 +63,9 @@ export function CastFloat(): ReactNode {
     try {
       const next = await api.castNow();
       setRows(next);
-      setNow(Date.now());
+      const at = Date.now();
+      setNow(at);
+      setReadAt(at);
       // A row that is gone is no longer stopping; one still listed keeps its "Stopping…".
       setStopping((s) => new Set([...s].filter((k) => next.some((r) => key(r) === k))));
     } catch {
@@ -155,6 +175,27 @@ export function CastFloat(): ReactNode {
                         {whenWords(r, now)}
                       </div>
                     </div>
+                    {busy || !hasPlayer(r) ? null : (
+                      <button
+                        type="button"
+                        className="cast-float-remote-toggle"
+                        aria-expanded={remotes.has(key(r))}
+                        onClick={() =>
+                          setRemotes((s) => {
+                            const next = new Set(s);
+                            if (!next.delete(key(r))) next.add(key(r));
+                            return next;
+                          })
+                        }
+                      >
+                        {remotes.has(key(r)) ? (
+                          <ChevronUpIcon size={14} />
+                        ) : (
+                          <ChevronDownIcon size={14} />
+                        )}
+                        Remote
+                      </button>
+                    )}
                     {busy ? null : (
                       <button
                         type="button"
@@ -167,6 +208,9 @@ export function CastFloat(): ReactNode {
                       </button>
                     )}
                     {busy ? null : <Volume row={r} />}
+                    {!busy && hasPlayer(r) && remotes.has(key(r)) ? (
+                      <Remote row={r} readAt={readAt} now={now} onDone={load} />
+                    ) : null}
                   </li>
                 );
               })}
@@ -296,6 +340,154 @@ function Volume({ row }: { row: CastNow }): ReactNode {
       )}
       {note ? <div className="cast-float-vol-why">{note}</div> : null}
     </div>
+  );
+}
+
+/** How far the remote's jumps go, back and ahead. */
+const JUMP_BACK_S = 10;
+const JUMP_AHEAD_S = 30;
+const REMOTE_WHY: Record<string, string> = {
+  not_ours: "That cast is no longer on the TV",
+  cant_pause: "This can't be paused",
+  cant_seek: "This can't be moved through",
+  fixed: "Only the TV's remote mutes it",
+  busy: "The TV is busy starting a cast; try again",
+  no_answer: "The TV didn't answer; try again",
+};
+
+function hasPlayer(r: CastNow): boolean {
+  const state = r.player_state ?? "";
+  return ["PLAYING", "PAUSED", "BUFFERING"].includes(state) && (!!r.can_pause || !!r.can_seek);
+}
+
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = String(whole % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** The remote for one TV's cast: where it is (a scrub bar when it can be moved through), play
+ *  and pause, back 10 s and ahead 30 s, and mute. Each press waits for the TV and then reads
+ *  the TV's state again; a playing video's place runs on between reads. */
+function Remote({
+  row,
+  readAt,
+  now,
+  onDone,
+}: {
+  row: CastNow;
+  readAt: number;
+  now: number;
+  onDone: () => Promise<void>;
+}): ReactNode {
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), VOLUME_NOTE_MS);
+    return () => window.clearTimeout(id);
+  }, [note]);
+  const playing = row.player_state === "PLAYING";
+  const duration = row.duration ?? null;
+  const ran = playing ? Math.max(0, (now - readAt) / 1000) : 0;
+  const at =
+    row.position === null || row.position === undefined
+      ? null
+      : Math.min(duration ?? Number.POSITIVE_INFINITY, row.position + ran);
+  const seekable = !!row.can_seek && duration !== null && at !== null;
+
+  const press = async (op: CastControlOp, seconds?: number) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      const out = await api.castControl(row.notice_id, row.tv_id, op, seconds);
+      setNote(out.done ? "" : (REMOTE_WHY[out.why] ?? "The TV didn't take it"));
+      await onDone();
+    } catch {
+      setNote("Couldn't reach the box; try again");
+    } finally {
+      setSending(false);
+      setScrub(null);
+    }
+  };
+  const letGo = () => {
+    if (scrub !== null) void press("seek", scrub);
+  };
+
+  return (
+    <fieldset className="cast-float-remote" aria-label={`${row.tv_name} remote`}>
+      {seekable ? (
+        <div className="cast-float-scrub">
+          <span>{clock(scrub ?? at ?? 0)}</span>
+          <input
+            type="range"
+            min={0}
+            max={Math.floor(duration ?? 0)}
+            value={Math.floor(scrub ?? at ?? 0)}
+            aria-label={`Where ${row.title} is on ${row.tv_name}`}
+            disabled={sending}
+            onChange={(e) => setScrub(Number(e.target.value))}
+            onPointerUp={letGo}
+            onPointerCancel={letGo}
+            onKeyUp={letGo}
+            onBlur={letGo}
+          />
+          <span>{clock(duration ?? 0)}</span>
+        </div>
+      ) : at !== null && !duration ? (
+        <div className="cast-float-scrub-live">{playing ? "Playing" : "Paused"} · live</div>
+      ) : null}
+      <div className="cast-float-keys">
+        {seekable ? (
+          <button
+            type="button"
+            aria-label={`Back ${JUMP_BACK_S} seconds on ${row.tv_name}`}
+            disabled={sending}
+            onClick={() => void press("jump", -JUMP_BACK_S)}
+          >
+            <JumpBackIcon size={18} />
+            <span className="cast-float-key-n">{JUMP_BACK_S}</span>
+          </button>
+        ) : null}
+        {row.can_pause || !playing ? (
+          <button
+            type="button"
+            className="cast-float-key-main"
+            aria-label={`${playing ? "Pause" : "Play"} ${row.title} on ${row.tv_name}`}
+            disabled={sending}
+            onClick={() => void press(playing ? "pause" : "play")}
+          >
+            {playing ? <PauseSolidIcon size={20} /> : <PlaySolidIcon size={20} />}
+          </button>
+        ) : null}
+        {seekable ? (
+          <button
+            type="button"
+            aria-label={`Ahead ${JUMP_AHEAD_S} seconds on ${row.tv_name}`}
+            disabled={sending}
+            onClick={() => void press("jump", JUMP_AHEAD_S)}
+          >
+            <JumpAheadIcon size={18} />
+            <span className="cast-float-key-n">{JUMP_AHEAD_S}</span>
+          </button>
+        ) : null}
+        {row.volume_fixed ? null : (
+          <button
+            type="button"
+            aria-label={`${row.muted ? "Unmute" : "Mute"} ${row.tv_name}`}
+            aria-pressed={!!row.muted}
+            disabled={sending}
+            onClick={() => void press(row.muted ? "unmute" : "mute")}
+          >
+            {row.muted ? <MutedIcon size={18} /> : <SpeakerIcon size={18} />}
+          </button>
+        )}
+      </div>
+      {note ? <div className="cast-float-vol-why">{note}</div> : null}
+    </fieldset>
   );
 }
 

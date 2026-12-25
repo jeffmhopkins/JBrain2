@@ -39,6 +39,8 @@ STOP_TIMEOUT_S = 180.0
 #: A volume change waits up to 10 s behind a cast launching, then the TV has 5 s for the
 #: level and 5 s more for an unmute (deploy/cast/tvs.py).
 VOLUME_TIMEOUT_S = 30.0
+#: The same wait behind a launch, then the TV has 8 s for a play, pause or seek.
+CONTROL_TIMEOUT_S = 30.0
 #: Said for a TV the sidecar can't see (a 404, or missing from its list).
 NOT_ON_NETWORK = "not on the network"
 
@@ -166,6 +168,19 @@ class Screens:
             body["level"] = level
         return await self._sidecar.call(
             "POST", f"/tvs/{tv_id}/volume", json=body, timeout_s=VOLUME_TIMEOUT_S
+        )
+
+    async def control(
+        self, tv_id: str, cast_id: str, op: str, seconds: float | None
+    ) -> dict[str, Any]:
+        """A remote's button (play, pause, seek, jump, mute, unmute) for that cast's player,
+        while it is still the one on the screen (the sidecar checks): `{"done", "why",
+        "player"}`."""
+        body: dict[str, Any] = {"cast_id": cast_id, "op": op}
+        if seconds is not None:
+            body["seconds"] = seconds
+        return await self._sidecar.call(
+            "POST", f"/tvs/{tv_id}/control", json=body, timeout_s=CONTROL_TIMEOUT_S
         )
 
     async def _outcome(self, tv_id: str, name: str, call: Awaitable[dict[str, Any]]) -> TvOutcome:
