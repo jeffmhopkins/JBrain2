@@ -210,7 +210,8 @@ is all a power loss can say to the ESP32, whether the charger dropped, a rail sa
 overheated or the power key was held. The AXP2101 keeps its own answer, so `pmu.c` reads it once
 at boot and telemetry carries it: `pwr_on` (register 0x20, why it powered on), `pwr_off` (0x21,
 why it last cut power) and `pwr_irq` (0x48-0x4a, latched events). The box logs the bits by name
-as `pwr_on_why` / `pwr_off_why`. Read only: nothing writes a PMU register. `pwr_off` of `00`
+as `pwr_on_why` / `pwr_off_why`. Read only on the 1.8: the one PMU write is the round
+board's power-off (register 0x10). `pwr_off` of `00`
 means the PMU itself started from nothing. The bytes record the LAST cause, so the same bytes on
 every boot of a reset run may be the same cause repeating; they cannot by themselves rule out
 the ESP32 being reset from its EN line with the PMU still up.
@@ -990,6 +991,20 @@ suites and the bench pass `-DJP_ROUND=1` instead).
   speaker alone there (`audio.c`'s `s_mic`, split the way Waveshare's 1.75 BSP splits it). The
   capture reads MIC1, the mic gain slider sets the ES7210 (it tops out at 37.5 dB), and the
   ES8311 ALC toggle does nothing on this board and reports `none-es7210`.
+
+- **The first unit (2026-12-24)** flashed from the box and touch worked. Three things it
+  taught: the QMI8658's Y axis is mirrored against the 1.8's (`imu.c` flips it, so the lean and
+  the quarter turns go the right way); the codecs need their I2S clocks running before they are
+  set up, as Waveshare's own stacks do it (`audio.c` enables both channels first on this board;
+  the other order played nothing and recorded exact zeros); and the **top** side button (with the
+  cable at the bottom) is PWR, wired to the AXP2101: hold it to cut power, tap it to start. At
+  boot the round build logs one register line per codec and a `mic self-check` line, so a dead
+  audio path shows itself in the console.
+- **Its sleep is the owner's battery rule** (`screen.h`, `SCREEN_BATTERY_OFF_MS`): on battery it
+  dims after 5 minutes untouched and switches itself off after 7, through the AXP2101's software
+  power-off, so it draws nothing; a tap of the top (PWR) button starts it again. Plugged into USB
+  it never dims and never switches off, unplugging counts as a touch, and a standby on battery
+  switches off on the same clock. Holding BOOT switches it off the same way.
 
 Both builds share `version.txt`, so **a release rebuilds and copies both** (Building, below), and
 CI byte-compares `dist/` and `dist-round/` and both benches.

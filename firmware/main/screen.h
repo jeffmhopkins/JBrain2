@@ -34,6 +34,22 @@ typedef enum {
 #define SCREEN_DIM_MS (5u * 60u * 1000u)
 #define SCREEN_DARK_MS (15u * 60u * 1000u)
 
+/* THE ROUND BOARD LIVES ON A BATTERY, so its rule is the owner's (2026-12-24): on battery it dims
+   at the same five minutes and SWITCHES OFF at seven; on USB it never dims and never switches
+   off. No dark stage: a dark screen with Wi-Fi and the microphone still running is most of the
+   drain for none of the use. The twins' panels sit on chargers and keep the rule above. */
+#define SCREEN_BATTERY_OFF_MS (7u * 60u * 1000u)
+
+/* The round board's stage: `screen_stage` on battery without its dark stage, awake on USB. */
+screen_stage_t screen_stage_battery(uint32_t idle_ms, bool on_usb);
+
+/* Whether the round board should switch itself off now. */
+bool screen_battery_off(uint32_t idle_ms, bool on_usb);
+
+/* True once each time the power source changes, which the round board counts as activity;
+   `*was_usb` carries the last reading between calls. */
+bool screen_power_changed(bool *was_usb, bool on_usb);
+
 /* One poll in three while dark. Wake latency is the whole cost of the slower cadence, and
    120 ms between a finger and a face is under what a hand notices. The render loop's
    accumulators all run on the interval this returns rather than on a constant, so gesture

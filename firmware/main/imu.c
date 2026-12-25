@@ -1,5 +1,6 @@
 #include "imu.h"
 
+#include "board.h"
 #include "esp_log.h"
 #include "i2c_bus.h"
 
@@ -82,5 +83,12 @@ bool imu_read(int16_t *ax, int16_t *ay, int16_t *az)
     *ax = (int16_t)((uint16_t)b[1] << 8 | b[0]);
     *ay = (int16_t)((uint16_t)b[3] << 8 | b[2]);
     *az = (int16_t)((uint16_t)b[5] << 8 | b[4]);
+#if JP_ROUND
+    /* The round 1.75 carries its QMI8658 with Y the other way round from the 1.8: on the first
+       board, upright read as upright (X agrees) and turning it made the figure lean further
+       into the turn instead of staying level. Mirroring Y here, the one place the sensor is
+       read, keeps the 1.8's orientation and lean rules true for both boards. */
+    *ay = *ay == INT16_MIN ? INT16_MAX : (int16_t)-*ay;
+#endif
     return true;
 }
