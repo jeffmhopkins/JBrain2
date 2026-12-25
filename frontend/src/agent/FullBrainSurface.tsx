@@ -65,6 +65,7 @@ import {
   type MenuOpen,
   MessageMenu,
   RefHooks,
+  startSelecting,
   useMessageLongPress,
 } from "./MessageMenu";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
@@ -914,6 +915,7 @@ const TranscriptRow = memo(function TranscriptRow({
   );
   // jerv's turn drawn in pieces around the mid-turn messages it read, each where it read it;
   // the last piece is the turn as the rest of this code knows it.
+  const refsHere = useMemo(() => ({ targets: refTargets, onJump }), [refTargets, onJump]);
   const parts = isHelperTurn ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
   if (editing)
     return (
@@ -929,76 +931,84 @@ const TranscriptRow = memo(function TranscriptRow({
     );
   return (
     <MsgIndexContext.Provider value={index}>
-      <CoderAskContext.Provider value={askCard}>
-        {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
-        {m.role === "user" && m.refs?.length ? (
-          <RefHooks refs={m.refs} targets={refTargets} onJump={onJump} />
-        ) : null}
-        {/* A helper's chat is its talk with jerv: the brief and jerv's words on jerv's side, its
+      <MsgRefsContext.Provider value={refsHere}>
+        <CoderAskContext.Provider value={askCard}>
+          {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
+          {/* A helper's chat is its talk with jerv: the brief and jerv's words on jerv's side, its
           thinking, steps and questions on its own, then its answer as the turn's bubble
           (owner's pick A, docs/mocks/helper-chat/). */}
-        {isHelperTurn && <HelperWork message={m} />}
-        {parts.map((p, k) => {
-          const last = k === parts.length - 1;
-          const bubble =
-            last && isHelperBrief ? (
-              <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
-            ) : last && isHelperTurn && m.streaming && m.text === "" ? null : (
-              <Bubble
-                message={isHelperTurn ? helperAnswer(m) : p.message}
-                // Every piece numbers its citations across the whole turn.
-                whole={isHelperTurn ? undefined : m}
-                interrupted={!last}
-                // A turn that ended on `ask_owner` carries its question block. It is LIVE only
-                // while it is the last turn — a reply after it is what settles the set, live and
-                // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
-                // that reply's own Q/A rendering, so nothing the owner answered lives only in a
-                // component.
-                ask={last ? ask(m, isLast, replyText, answers, actions.setAnswer) : undefined}
-                noteDomainCode={noteDomainCode}
-                onOpenNote={actions.openNote}
-                onOpenEntity={actions.openEntity}
-                onOpenProposal={actions.openProposal}
-                onProposalEnacted={actions.proposalEnacted}
-                onProposalOutcome={actions.proposalOutcome}
-                onDeferredComplete={actions.deferredComplete}
-                onPlanChanged={actions.planChanged}
-                chatBusy={chatBusy}
-                onStop={actions.stop}
-                // Every session a turn links to (a helper's lane, the roster card's rows) is a
-                // child of this chat, so it opens with this chat to return to.
-                onOpenSession={actions.openSession}
-                chatId={chatId}
-                // The whole turn is read, whichever piece carries the control.
-                audio={
-                  readAloud && last
-                    ? {
-                        playing: readAloud.playing === turnKey,
-                        autoPlay: readAloud.autoPlay,
-                        onToggle: () => readAloud.onToggle(turnKey, m.text),
-                        onToggleAuto: readAloud.onToggleAuto,
-                      }
-                    : undefined
-                }
-                // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                // turn — the deep-research report — can play its own text under its own key.
-                readAloud={readAloud}
-              />
+          {isHelperTurn && <HelperWork message={m} />}
+          {parts.map((p, k) => {
+            const last = k === parts.length - 1;
+            const bubble =
+              last && isHelperBrief ? (
+                <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+              ) : last && isHelperTurn && m.streaming && m.text === "" ? null : (
+                <Bubble
+                  message={isHelperTurn ? helperAnswer(m) : p.message}
+                  // Every piece numbers its citations across the whole turn.
+                  whole={isHelperTurn ? undefined : m}
+                  interrupted={!last}
+                  // A turn that ended on `ask_owner` carries its question block. It is LIVE only
+                  // while it is the last turn — a reply after it is what settles the set, live and
+                  // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
+                  // that reply's own Q/A rendering, so nothing the owner answered lives only in a
+                  // component.
+                  ask={last ? ask(m, isLast, replyText, answers, actions.setAnswer) : undefined}
+                  noteDomainCode={noteDomainCode}
+                  onOpenNote={actions.openNote}
+                  onOpenEntity={actions.openEntity}
+                  onOpenProposal={actions.openProposal}
+                  onProposalEnacted={actions.proposalEnacted}
+                  onProposalOutcome={actions.proposalOutcome}
+                  onDeferredComplete={actions.deferredComplete}
+                  onPlanChanged={actions.planChanged}
+                  chatBusy={chatBusy}
+                  onStop={actions.stop}
+                  // Every session a turn links to (a helper's lane, the roster card's rows) is a
+                  // child of this chat, so it opens with this chat to return to.
+                  onOpenSession={actions.openSession}
+                  chatId={chatId}
+                  // The whole turn is read, whichever piece carries the control.
+                  audio={
+                    readAloud && last
+                      ? {
+                          playing: readAloud.playing === turnKey,
+                          autoPlay: readAloud.autoPlay,
+                          onToggle: () => readAloud.onToggle(turnKey, m.text),
+                          onToggleAuto: readAloud.onToggleAuto,
+                        }
+                      : undefined
+                  }
+                  // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                  // turn — the deep-research report — can play its own text under its own key.
+                  readAloud={readAloud}
+                />
+              );
+            return (
+              // Keyed by piece: when a split appears mid-turn, what was the whole bubble stays
+              // mounted as the first piece (its open disclosures, a playing card, the helpers'
+              // lanes), and the piece after mounts new.
+              // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
+              <Fragment key={k}>
+                {bubble}
+                {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+              </Fragment>
             );
-          return (
-            // Keyed by piece: when a split appears mid-turn, what was the whole bubble stays
-            // mounted as the first piece (its open disclosures, a playing card, the helpers'
-            // lanes), and the piece after mounts new.
-            // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
-            <Fragment key={k}>
-              {bubble}
-              {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
-            </Fragment>
-          );
-        })}
-        {m.role === "user" && m.edited ? <span className="msg-edited">edited</span> : null}
-        {backs?.length ? <Backlinks links={backs} onJump={onJump} /> : null}
-      </CoderAskContext.Provider>
+          })}
+          {m.role === "user" && m.edited && !backs?.length ? (
+            <span className="msg-edited">edited</span>
+          ) : null}
+          {backs?.length ? (
+            <Backlinks
+              links={backs}
+              onJump={onJump}
+              mine={m.role === "user"}
+              edited={m.role === "user" && !!m.edited}
+            />
+          ) : null}
+        </CoderAskContext.Provider>
+      </MsgRefsContext.Provider>
     </MsgIndexContext.Provider>
   );
 });
@@ -1647,6 +1657,15 @@ function useMessageMenu(
           fb.fillComposer(m.text);
           focusComposer();
         }}
+        onSelect={() => {
+          close();
+          // After the box and its scrim are gone, or the press point finds them, not the word.
+          const { bubble, ax, at } = menu;
+          requestAnimationFrame(() => {
+            const r = bubble.getBoundingClientRect();
+            startSelecting(bubble, r.left + ax, r.top + at);
+          });
+        }}
         onClose={close}
       />
     );
@@ -1661,6 +1680,12 @@ function focusComposer(): void {
 // The transcript row a bubble belongs to, set on its element so the chat's one long-press
 // listener knows which message was held (`useMessageLongPress`).
 const MsgIndexContext = createContext<number | undefined>(undefined);
+/** Where an owner message's quotes point: they draw inside the top of its own bubble, so the
+ * quote reads as part of that message and not as a line hanging off the reply above it. */
+const MsgRefsContext = createContext<{
+  targets: readonly number[] | undefined;
+  onJump: (index: number) => void;
+} | null>(null);
 
 function Bubble({
   message,
@@ -1753,6 +1778,7 @@ function Bubble({
   // and something once it settles calls the same hooks on both renders.
   const shared = useContext(ShareModeContext);
   const msgIndex = useContext(MsgIndexContext);
+  const quoted = useContext(MsgRefsContext);
   if (message.role === "user") {
     // A file shelved from the Artifacts tab rides this turn's row only so the shelf and jerv's
     // fold know when it arrived: it was never sent, so it is a quiet line above the bubble,
@@ -1840,6 +1866,9 @@ function Bubble({
     }
     const bubble = (
       <div className="bubble me" data-msg={msgIndex}>
+        {quoted && message.refs?.length ? (
+          <RefHooks refs={message.refs} targets={quoted.targets} onJump={quoted.onJump} inBubble />
+        ) : null}
         {attachments.length > 0 && (
           <div className="att-chips">
             {attachments.map((att) => (

@@ -122,5 +122,24 @@ describe("messageRefs", () => {
     expect(again.targets[4]).toBe(links.targets[4]);
     expect(again.backs[1]).toBe(links.backs[1]);
     expect(steadyLinks(null, links)).toBe(links);
+    // Quoting the message right above draws its hook but no backlink.
+    const next = messageLinks([
+      ...ms.slice(0, 4),
+      {
+        role: "user",
+        text: "why?",
+        refs: [
+          {
+            kind: "quote" as const,
+            role: "assistant" as const,
+            seq: null,
+            at: null,
+            excerpt: "Yesterday at 4:35 PM…",
+          },
+        ],
+      },
+    ]);
+    expect(next.targets[4]).toEqual([3]);
+    expect(next.backs[3]).toBeUndefined();
   });
 });
