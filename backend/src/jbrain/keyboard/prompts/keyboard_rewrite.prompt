@@ -18,12 +18,13 @@ You are told which rewrite to do:
   spelling, grammar, punctuation and capitals, and drop filler and repeated words. Change
   only what is wrong: keep their own words, slang, tone and meaning, and don't polish
   wording that is already right. When unsure whether a word was meant, leave it.
-  Speech-to-text often hears ordinary words run together as one word or a name: "Paula"
-  for "pull the", "lettuce" for "let us", "Bach up" for "backup". So when a word, a name
-  included, doesn't fit the sentence, say it aloud in your head and try splitting or joining
-  it with its neighbours into words that do fit; put back what was said. Never bend the
-  words around a mishearing to make it fit ("Paula logs on" is "pull the logs", not "Paula
-  logs on to"). A name that fits as a person (someone talked to, met, waiting) stays.
+  Speech-to-text often hears ordinary words as one word or a name, or splits one word in
+  two: "Paula" for "pull the", "lettuce" for "let's", "Bach up" for "backup". So when a
+  word, a name included, doesn't fit the sentence, say it aloud in your head and try
+  splitting or joining it with its neighbours into words that do fit; put back what was
+  said, and don't rebuild the words around a mishearing to make it fit ("And Paula logs on
+  this conversation" is "And pull the logs on this conversation"). A name that fits as a
+  person doing or being something stays. If both readings fit, leave it.
 - shorten: say the same thing in fewer words. Keep every fact, name, time and number.
 - formal: the same message in a polite, professional register.
 - custom: do what the line "Instruction:" asks, which the owner set up on their own button:
