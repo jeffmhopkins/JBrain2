@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -39,6 +39,11 @@ before any receiver opened while the TV still reads free. A cast the TV was ever
 resent. A receiver our cast left open
 with nothing in it is closed at the end, rather than left reading busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
+The TV's own volume is read and set over Cast (`POST /tvs/<id>/volume`, the cast's id and a
+level 0..1, or no level to read it), only while that cast is still the one on its screen. The
+volume is the set's, whatever app plays, so this reaches a YouTube video in the TV's own app
+too, and the same rule as a quit keeps it from ever moving under somebody else's show. A set
+that reports its volume `fixed` is refused, and setting a level above zero also unmutes.
 `GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
 `"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
 button when the remote took one off. A cast still loading counts as up for 47 s, and

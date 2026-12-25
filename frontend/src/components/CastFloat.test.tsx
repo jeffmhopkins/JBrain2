@@ -4,11 +4,16 @@ import { type CastNow, api } from "../api/client";
 import { CastFloat } from "./CastFloat";
 
 vi.mock("../api/client", () => ({
-  api: { castNow: vi.fn(), castStop: vi.fn(async () => ({ id: "n1", stopped: {} })) },
+  api: {
+    castNow: vi.fn(),
+    castStop: vi.fn(async () => ({ id: "n1", stopped: {} })),
+    castVolume: vi.fn(),
+  },
   castFrameUrl: (id: string) => `/api/cast/${id}/frame`,
 }));
 const castNow = vi.mocked(api.castNow);
 const castStop = vi.mocked(api.castStop);
+const castVolume = vi.mocked(api.castVolume);
 
 function row(over: Partial<CastNow> = {}): CastNow {
   const now = Date.now();
@@ -143,5 +148,53 @@ describe("CastFloat", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
     expect(screen.getByText(/^Can't reach the TV right now · /)).toBeInTheDocument();
+  });
+
+  it("sets the TV's volume from the slider and the steps", async () => {
+    castNow.mockResolvedValue([row({ volume: 40 })]);
+    castVolume.mockImplementation(async (_id, _tv, level) => ({
+      set: true,
+      volume: level ?? 40,
+      why: "",
+    }));
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    const slider = screen.getByLabelText("Parents volume") as HTMLInputElement;
+    expect(slider.value).toBe("40");
+    fireEvent.change(slider, { target: { value: "20" } });
+    fireEvent.pointerUp(slider);
+    await settle();
+    expect(castVolume).toHaveBeenLastCalledWith("n1", "parents", 20);
+    // The poll still reads 40 from before the change: the level asked for stays shown.
+    expect(slider.value).toBe("20");
+    fireEvent.click(screen.getByRole("button", { name: "Turn Parents down" }));
+    await settle();
+    expect(castVolume).toHaveBeenLastCalledWith("n1", "parents", 15);
+  });
+
+  it("says why a TV kept its volume, and offers no slider for a fixed one", async () => {
+    castNow.mockResolvedValue([
+      row({ volume: 40 }),
+      row({ notice_id: "n2", tv_id: "den", tv_name: "Den", volume: 30, volume_fixed: true }),
+    ]);
+    castVolume.mockResolvedValue({ set: false, volume: 40, why: "busy" });
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 2 TVs/ }));
+    expect(screen.queryByLabelText("Den volume")).toBeNull();
+    expect(screen.getByText(/only the TV's remote changes it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Turn Parents up" }));
+    await settle();
+    expect(screen.getByText(/busy starting a cast/)).toBeInTheDocument();
+    expect((screen.getByLabelText("Parents volume") as HTMLInputElement).value).toBe("40");
+  });
+
+  it("shows no volume for a TV whose volume can't be read", async () => {
+    castNow.mockResolvedValue([row({ volume: null })]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    expect(screen.queryByLabelText("Parents volume")).toBeNull();
   });
 });

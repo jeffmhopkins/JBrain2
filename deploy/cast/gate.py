@@ -84,6 +84,9 @@ class Reading:
     is_stand_by: bool | None = None
     is_active_input: bool | None = None
     volume_level: float | None = None
+    volume_muted: bool | None = None
+    #: "fixed" on a set whose volume only its own remote moves: a cast can't change it.
+    volume_control: str | None = None
     player_state: str | None = None
     media_title: str | None = None
     has_status: bool = False

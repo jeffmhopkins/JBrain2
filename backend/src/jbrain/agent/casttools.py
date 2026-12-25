@@ -369,8 +369,17 @@ def match_tv(tvs: list[dict[str, Any]], wanted: str) -> dict[str, Any] | str:
 def listing(tvs: list[dict[str, Any]]) -> str:
     if not tvs:
         return "The box can't see any TVs right now."
-    lines = [f"- {t.get('name') or t.get('id')}: {_state_words(t)}" for t in tvs]
+    lines = [f"- {t.get('name') or t.get('id')}: {_state_words(t)}{_volume_words(t)}" for t in tvs]
     return "The house's TVs, and whether each would take a cast now:\n" + "\n".join(lines)
+
+
+def _volume_words(tv: dict[str, Any]) -> str:
+    reading = tv.get("reading") or {}
+    level = reading.get("volume_level")
+    if not isinstance(level, (int, float)) or isinstance(level, bool):
+        return ""
+    muted = ", muted" if reading.get("volume_muted") else ""
+    return f"; volume {round(float(level) * 100)}{muted}"
 
 
 def _state_words(tv: dict[str, Any]) -> str:
@@ -533,6 +542,90 @@ async def take_down(
     if moved:
         said += f" {', '.join(moved)} had already moved on to something else, so it was left alone."
     return ToolOutput(said.strip() or "Nothing was left up to take down.", result_brief="stopped")
+
+
+def _volume_arg(raw: Any, name: str, low: int) -> int | str | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return f"`{name}` must be a whole number ({low} to 100)."
+    if not low <= value <= 100:
+        return f"`{name}` must be a whole number ({low} to 100)."
+    return value
+
+
+_VOLUME_WHY = {
+    "not_ours": "the box's cast is no longer on its screen, so its volume isn't the box's to"
+    " change",
+    "fixed": "that TV's volume is fixed: only its own remote moves it",
+    "busy": "a cast to it is still starting; try again in a few seconds",
+    "no_answer": "the TV didn't confirm the change",
+}
+
+
+async def turn_volume(
+    casts: CastService, tvs: list[dict[str, Any]], wanted: str, level: Any, change: Any
+) -> str | ToolOutput:
+    """Read or set a TV's volume (0-100), only while the box's own cast is up there. No card,
+    like stop: it never touches a TV showing anyone else's show (the sidecar checks the cast
+    is still on the screen), and the volume is the set's own, so it reaches a YouTube video
+    in the TV's app too."""
+    to = _volume_arg(level, "level", 0)
+    by = _volume_arg(change, "change", -100)
+    if isinstance(to, str):
+        return to
+    if isinstance(by, str):
+        return by
+    if to is not None and by is not None:
+        return "Give `level` or `change`, not both."
+    if not wanted:
+        return "Name the `tv` whose volume to read or change."
+    tv = match_tv(tvs, wanted)
+    if isinstance(tv, str):
+        return tv
+    tv_id, tv_name = str(tv["id"]), str(tv.get("name") or "that TV")
+    up = await live_now(casts, tvs)
+    if isinstance(up, str):
+        return up
+    on = [v for v, _, tvs_on in up if tv_id in tvs_on]
+    if not on:
+        return (
+            f"Nothing the box cast is up on {tv_name}, so its volume isn't the box's to read or"
+            " change; the TV's remote does that."
+        )
+    view = on[0]
+    try:
+        now = await casts.volume(view.id, tv_id, None)
+        if now is None:
+            return f"Nothing the box cast is up on {tv_name} now."
+        if to is None and by is None:
+            if now.volume is None:
+                return f"{tv_name}'s volume can't be read right now."
+            return ToolOutput(
+                f"{tv_name}'s volume is {now.volume} out of 100.", result_brief=f"{now.volume}"
+            )
+        if by is not None:
+            if now.volume is None:
+                return (
+                    f"{tv_name}'s volume can't be read right now, so it can't be changed by {by}."
+                )
+            to = max(0, min(100, now.volume + by))
+        assert to is not None
+        out = await casts.volume(view.id, tv_id, to)
+    except HTTPException as exc:
+        return f"The TVs can't be reached right now ({exc.detail}). The volume is unchanged."
+    except Exception as exc:  # noqa: BLE001 - a DB read; say so, not a trace
+        log.warning("cast.volume_failed", notice=view.id, error=repr(exc))
+        return "The volume couldn't be changed right now. Tell the owner."
+    if out is None or not out.set:
+        why = _VOLUME_WHY.get(out.why if out else "", "it wasn't changed")
+        return ToolOutput(
+            f"{tv_name}'s volume is unchanged: {why}.", result_brief="volume unchanged"
+        )
+    was = f" from {now.volume}" if now.volume is not None else ""
+    return ToolOutput(f"Set {tv_name}'s volume{was} to {to} out of 100.", result_brief=f"{to}")
 
 
 async def _play(
@@ -810,8 +903,12 @@ def build_cast_handlers(
             )
         if action == "stop":
             return await take_down(casts, tvs, wanted, str(arguments.get("notice") or ""))
+        if action == "volume":
+            return await turn_volume(
+                casts, tvs, wanted, arguments.get("level"), arguments.get("change")
+            )
         if action not in ("cast", "update"):
-            return "`action` is cast (the default), update, status or stop."
+            return "`action` is cast (the default), update, status, stop or volume."
         if action == "update" and not wanted:
             return "Name the `tv` to update."
         if not wanted:

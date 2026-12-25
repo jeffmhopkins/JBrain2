@@ -2435,10 +2435,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
         # 5 s before `say` starts. v8: `camera`, a house camera live on the TV. v9: `youtube`
         # takes a channel (what it has live now) or words (the live streams that match).
+        # v10: `volume`, the TV's own volume while the box's cast is up there.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            9,
-            "693f27b2e34747d201fc0cb7c6e91fb9edc04d77101b42568a6c2d66e4abd3cc",
+            10,
+            "1db44dc3799ad72816a4c72e9d575a6636bb0861e7b90fbe235653af434d95a9",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

@@ -1,13 +1,14 @@
 // The floating cast button (owner's pick, docs/mocks/cast-float/): while anything of the box's
 // is on a TV, a round button floats top right on every screen, under the tucked timer bell when
 // a chat has one. A cast belongs to the house, not to the chat that started it, so it shows
-// everywhere. A tap drops a panel with one row per TV and a Stop for each.
+// everywhere. A tap drops a panel with one row per TV, a Stop for each, and the TV's volume
+// (the set's own, so it works under a YouTube video in the TV's app too).
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type CastNow, api, castFrameUrl } from "../api/client";
 import { fromWords, showing, stopsByCast, tvsWords, whenWords } from "../castNow";
 import { useForeground } from "../visibility";
-import { CastIcon, ChevronUpIcon, StopIcon } from "./icons";
+import { CastIcon, ChevronUpIcon, MinusIcon, PlusIcon, SpeakerIcon, StopIcon } from "./icons";
 
 /** Nothing casting: a cast started elsewhere (a chat, a rule) shows within this. */
 const IDLE_POLL_MS = 15_000;
@@ -17,6 +18,15 @@ const SHOWING_POLL_MS = 8_000;
 const OPEN_POLL_MS = 3_000;
 /** A second tap on Stop all within this confirms it. */
 const CONFIRM_MS = 4_000;
+/** How far one tap of − or + moves a TV's volume. */
+const VOLUME_STEP = 5;
+/** Said under the slider when the TV didn't take a change. */
+const VOLUME_WHY: Record<string, string> = {
+  fixed: "Only the TV's remote changes its volume",
+  busy: "The TV is busy starting a cast; try again",
+  no_answer: "The TV didn't answer; try again",
+  not_ours: "That cast is no longer on the TV",
+};
 
 export function CastFloat(): ReactNode {
   const [rows, setRows] = useState<CastNow[]>([]);
@@ -152,6 +162,7 @@ export function CastFloat(): ReactNode {
                         Stop
                       </button>
                     )}
+                    {busy ? null : <Volume row={r} />}
                   </li>
                 );
               })}
@@ -179,6 +190,92 @@ export function CastFloat(): ReactNode {
         </>
       ) : null}
     </>
+  );
+}
+
+/** The TV's volume: a slider sent when it is let go, and − / + for a step at a time. While a
+ *  change is in flight, or was just taken, the TV's own reading may lag it, so the level
+ *  shown is the one asked for until the next change. */
+function Volume({ row }: { row: CastNow }): ReactNode {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [asked, setAsked] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const read = row.volume ?? null;
+  // A reading that has caught up with the change hands the level back to the TV.
+  useEffect(() => {
+    if (asked !== null && read === asked) setAsked(null);
+  }, [read, asked]);
+  if (read === null || read === undefined) return null;
+  const level = drag ?? asked ?? read;
+  const fixed = row.volume_fixed === true;
+
+  const send = async (to: number) => {
+    const next = Math.max(0, Math.min(100, Math.round(to)));
+    setDrag(null);
+    if (next === (asked ?? read)) return;
+    setAsked(next);
+    setSending(true);
+    try {
+      const out = await api.castVolume(row.notice_id, row.tv_id, next);
+      if (out.set) {
+        setNote("");
+        setAsked(out.volume ?? next);
+      } else {
+        setNote(VOLUME_WHY[out.why] ?? "The volume wasn't changed");
+        setAsked(null);
+      }
+    } catch {
+      setNote("Couldn't reach the box; try again");
+      setAsked(null);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const name = `${row.tv_name} volume`;
+  return (
+    <div className="cast-float-vol">
+      <SpeakerIcon size={15} />
+      {fixed ? (
+        <span className="cast-float-vol-note">Volume {read} · only the TV's remote changes it</span>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="cast-float-vol-step"
+            aria-label={`Turn ${row.tv_name} down`}
+            disabled={sending || level <= 0}
+            onClick={() => void send(level - VOLUME_STEP)}
+          >
+            <MinusIcon size={14} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={level}
+            aria-label={name}
+            onChange={(e) => setDrag(Number(e.target.value))}
+            onPointerUp={(e) => void send(Number(e.currentTarget.value))}
+            onKeyUp={(e) => void send(Number(e.currentTarget.value))}
+          />
+          <button
+            type="button"
+            className="cast-float-vol-step"
+            aria-label={`Turn ${row.tv_name} up`}
+            disabled={sending || level >= 100}
+            onClick={() => void send(level + VOLUME_STEP)}
+          >
+            <PlusIcon size={14} />
+          </button>
+          <span className="cast-float-vol-n" aria-live="polite">
+            {level}
+          </span>
+        </>
+      )}
+      {note ? <div className="cast-float-vol-why">{note}</div> : null}
+    </div>
   );
 }
 

@@ -44108,6 +44108,7 @@ span.cm-link {
 }
 .cast-float-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(11px * var(--font-scale));
   padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
@@ -44184,6 +44185,55 @@ span.cm-link {
   font-size: var(--fs-secondary);
   font-weight: 600;
   cursor: pointer;
+}
+/* The TV's volume, a line of its own under the row it belongs to. */
+.cast-float-vol {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  color: var(--text-2);
+}
+.cast-float-vol input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--steel);
+  cursor: pointer;
+}
+.cast-float-vol-step {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cast-float-vol-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cast-float-vol-n {
+  flex: none;
+  min-width: 2.4em;
+  text-align: right;
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.cast-float-vol-note {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-micro);
+}
+.cast-float-vol-why {
+  flex-basis: 100%;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
 }
 .cast-float-foot {
   display: flex;

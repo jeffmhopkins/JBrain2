@@ -37,6 +37,9 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
                                       `cast_id`
     GET  /live/<nonce>/...            that relay, unauthenticated like a frame
     POST /tvs/<id>/stop {"cast_id"}   take that cast down now, if still ours
+    POST /tvs/<id>/volume {"cast_id"[, "level"]}
+                                      the TV's volume (0..1), read, or set to `level`
+                                      while that cast is still the one on its screen
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
 """
@@ -72,7 +75,9 @@ CAST_MAX_BODY = 8 * 1024 * 1024
 #: A card outlives its test by this much, for a TV that fetches late or twice.
 FRAME_GRACE_S = 60
 
-_TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/live|/stop)?$")
+_TV = re.compile(
+    r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/live|/stop|/volume)?$"
+)
 #: YouTube's own id alphabet and length: the id is all the lounge API is ever sent.
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _PLAY = re.compile(r"^/tvs/([0-9a-f-]{36})/play$")
@@ -104,6 +109,9 @@ class FleetLike(Protocol):
         self, key: str, video_id: str, seconds: int, replace: bool = False
     ) -> dict[str, Any]: ...
     def stop(self, key: str, cast_id: str) -> bool: ...
+    def volume(
+        self, key: str, cast_id: str, level: float | None
+    ) -> dict[str, Any]: ...
 
 
 class Frames:
@@ -319,6 +327,17 @@ def route(
             if streams is not None:
                 streams.drop_cast(cast_id)
             return _json(200, {"id": key, "stopped": fleet.stop(key, cast_id)})
+        if method == "POST" and leaf == "/volume":
+            try:
+                asked = json.loads(body or b"{}")
+                cast_id = str(asked["cast_id"])
+                raw = asked.get("level")
+                level = None if raw is None else float(raw)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                return _json(400, {"error": 'body must be {"cast_id"[, "level"]}'})
+            if level is not None and not 0.0 <= level <= 1.0:
+                return _json(400, {"error": "level must be from 0 to 1"})
+            return _json(200, fleet.volume(key, cast_id, level))
     except KeyError:
         return _json(404, {"error": f"no TV {key}"})
     return _json(405, {"error": "method not allowed"})
