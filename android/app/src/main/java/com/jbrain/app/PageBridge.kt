@@ -4,6 +4,7 @@ import com.jbrain.boxlink.HomePath
 import com.jbrain.boxlink.Tunnel
 import com.jbrain.boxlink.OWNER_HOST
 import android.net.Uri
+import com.jbrain.app.dictate.Ear
 import com.jbrain.app.notify.Tapped
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
@@ -13,7 +14,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, open Add a watch or Update the watch, and open the phone keyboard's setup.
+ * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, open Add a watch or Update the watch, open the phone keyboard's setup, and set its noise gate.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
@@ -44,6 +45,9 @@ class PageBridge(
 
         /** Device settings → This phone → Phone keyboard: the keyboard's setup screen. */
         fun keyboard() = Unit
+
+        /** Device settings' dictation noise gate, for the voice keyboard to hear with. */
+        fun dictateGate(gate: Ear.Gate) = Unit
     }
 
     /** Where a file being saved goes. */
@@ -124,6 +128,7 @@ class PageBridge(
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
             "keyboard" -> host.keyboard()
+            "dictate_gate" -> Ear.Gate.named(o.optString("level"))?.let(host::dictateGate)
             "unsaved" -> {
                 reset()
                 host.saved(false, name, keep)
@@ -230,7 +235,10 @@ class PageBridge(
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
               window.__jbrainUpdateWatch = () => tell({ do: "watch_update" });
-              window.__jbrainKeyboard = { open: () => tell({ do: "keyboard" }) };
+              window.__jbrainKeyboard = {
+                open: () => tell({ do: "keyboard" }),
+                gate: (level) => tell({ do: "dictate_gate", level }),
+              };
               let last = Promise.resolve();
               window.__jbrainSave = (url, name, type, unnamed) => {
                 if (unnamed && named.url === url) name = named.name;

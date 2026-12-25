@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_GATE,
   Downsampler,
+  GATES,
+  type Gate,
   MAX_PHRASE_MS,
   type Phrase,
   PhraseCutter,
   RATE,
+  isGate,
   placePhrase,
 } from "./dictation";
 
@@ -78,6 +82,74 @@ describe("PhraseCutter", () => {
   it("is not opened by quiet room noise", () => {
     const c = new PhraseCutter();
     expect(feed(c, voice(3_000, 0.004), silence(1_000))).toHaveLength(0);
+  });
+});
+
+describe("PhraseCutter's gate", () => {
+  const heard = (gate: Gate, ...parts: Float32Array[]) => feed(new PhraseCutter(0, gate), ...parts);
+
+  it("defaults to medium", () => {
+    expect(DEFAULT_GATE).toBe("medium");
+    // A cough-length burst: through low, held back by the default.
+    expect(feed(new PhraseCutter(), silence(500), voice(200), silence(1_000))).toHaveLength(0);
+  });
+
+  it("asks for longer sounds as it rises", () => {
+    const cough = [silence(500), voice(200), silence(1_000)];
+    expect(heard("low", ...cough)).toHaveLength(1);
+    expect(heard("medium", ...cough)).toHaveLength(0);
+    const word = [silence(500), voice(320), silence(1_000)];
+    expect(heard("medium", ...word)).toHaveLength(1);
+    expect(heard("high", ...word)).toHaveLength(0);
+    expect(heard("high", silence(500), voice(500), silence(1_000))).toHaveLength(1);
+  });
+
+  it("asks for louder sounds as it rises", () => {
+    // ~-37 dBFS RMS: a murmur across the room, or breath on the mic.
+    const murmur = [silence(500), voice(600, 0.02), silence(1_000)];
+    expect(heard("low", ...murmur)).toHaveLength(1);
+    expect(heard("medium", ...murmur)).toHaveLength(0);
+    // ~-32 dBFS: soft speech.
+    const soft = [silence(500), voice(600, 0.035), silence(1_000)];
+    expect(heard("medium", ...soft)).toHaveLength(1);
+    expect(heard("high", ...soft)).toHaveLength(0);
+    // Ordinary speech goes through every gate.
+    for (const g of GATES)
+      expect(heard(g, silence(500), voice(600), silence(1_000))).toHaveLength(1);
+  });
+
+  it("sits further over a noisy room as it rises", () => {
+    // A steady hum the floor learns, then a voice only a little louder than it.
+    // The hum stays under every gate's own minimum, so the room's level is learned from it;
+    // the voice clears each minimum, and only the room multiple tells the gates apart.
+    const hum = voice(3_000, 0.012);
+    const over = [hum, voice(600, 0.06), hum];
+    expect(heard("low", ...over)).toHaveLength(1);
+    expect(heard("medium", ...over)).toHaveLength(1);
+    expect(heard("high", ...over)).toHaveLength(0);
+  });
+
+  it("cuts a long run of speech no sooner at a higher step", () => {
+    // Speech with no pause: a 4 Hz syllable swell that never drops to quiet.
+    const run = voice(20_000);
+    const swell = (i: number) => 0.6 + 0.4 * Math.sin((2 * Math.PI * 4 * i) / RATE);
+    run.forEach((v, i) => {
+      run[i] = v * swell(i);
+    });
+    const first = (g: Gate) => {
+      const [p] = heard(g, run, silence(1_000)) as [Phrase];
+      return p.endMs - p.startMs;
+    };
+    // Within a second or so: High's own minimum still drops the quietest syllable dips.
+    const low = first("low");
+    expect(first("medium")).toBeGreaterThan(low - 1_500);
+    expect(first("high")).toBeGreaterThan(low - 1_500);
+  });
+
+  it("knows its levels", () => {
+    expect(GATES.every(isGate)).toBe(true);
+    expect(isGate("loud")).toBe(false);
+    expect(isGate(null)).toBe(false);
   });
 });
 

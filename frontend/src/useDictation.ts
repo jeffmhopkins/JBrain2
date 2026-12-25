@@ -19,6 +19,7 @@ import {
   type Phrase,
   PhraseCutter,
 } from "./dictation";
+import { getDictationGate } from "./dictationGate";
 
 export interface Dictation {
   supported: boolean;
@@ -178,7 +179,7 @@ export function useDictation(handlers: Handlers): Dictation {
           return;
         }
         const down = new Downsampler(ctx.sampleRate);
-        const c = new PhraseCutter(0);
+        const c = new PhraseCutter(0, getDictationGate());
         cutter.current = c;
         lastTick.current = Date.now();
         tap.onaudioprocess = (ev) => {

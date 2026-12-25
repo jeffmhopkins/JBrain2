@@ -26,17 +26,33 @@ object Ear {
 
     internal const val FRAME = RATE * 20 / 1000
     private const val FRAME_MS = 20L
-    private const val MIN_VOICED_MS = 120L
-    private const val MIN_GATE = 0.01
     private const val LONG_PHRASE_MS = 5_000L
+
+    /** How hard the mic listens before a sound counts as speech: the web app's `Gate`, with the
+     * same three steps, picked in Device settings and handed over by the page ([GateSetting]).
+     * Breath or a rustle sent to the box comes back as invented words, so a higher gate sends
+     * less: a louder sound, further over the room's own level, held longer. [LOW] is the gate as
+     * it first shipped. */
+    enum class Gate(val minLevel: Double, val overRoom: Double, val minVoicedMs: Long) {
+        LOW(0.01, 3.0, 120), // ~-40 dBFS
+        MEDIUM(0.018, 4.0, 250), // ~-35 dBFS
+        HIGH(0.032, 6.0, 400); // ~-30 dBFS
+
+        companion object {
+            val DEFAULT = MEDIUM
+
+            /** The page's name for a level ("low", "medium", "high"); null for anything else. */
+            fun named(name: String?): Gate? = entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        }
+    }
 
     /** 16 kHz mono s16, little-endian: the body `POST /api/dictate` takes. */
     class Phrase(val pcm: ByteArray, val startMs: Long, val endMs: Long)
 
     /** Cuts a stream of 16 kHz samples (-1..1) into phrases at each pause, with the gate following
      * the room's own level as the web app's does, so a fan is not an endless phrase. */
-    class Cutter(startMs: Long = 0) {
-        private var floor = MIN_GATE / 3
+    class Cutter(startMs: Long = 0, private val gate: Gate = Gate.DEFAULT) {
+        private var floor = gate.minLevel / gate.overRoom
         private var pending = FloatArray(0)
         private val preroll = ArrayDeque<FloatArray>()
         private var phrase: MutableList<FloatArray>? = null
@@ -73,15 +89,16 @@ object Ear {
             for (s in f) sum += s * s
             val rms = sqrt(sum / f.size)
             level = min(1.0, rms * 8).toFloat()
-            val gate = max(MIN_GATE, floor * 3)
-            val voiced = rms >= gate
+            val voiced = rms >= max(gate.minLevel, floor * gate.overRoom)
             clock += FRAME_MS
             val now = clock
             val open = phrase
             if (!voiced && open == null) {
                 floor = floor * 0.95 + rms * 0.05
             } else if (open != null && now - phraseStart > LONG_PHRASE_MS) {
-                floor = floor * 0.998 + rms * 0.002
+                // Aimed at three times the level whatever the step, as the web app's, so a higher
+                // gate does not cut a long run of speech any sooner.
+                floor = floor * 0.998 + rms * 3 / gate.overRoom * 0.002
             }
             if (open != null) {
                 open += f
@@ -109,7 +126,7 @@ object Ear {
             val voiced = voicedMs
             phrase = null
             voicedMs = 0
-            if (voiced < MIN_VOICED_MS) return null
+            if (voiced < gate.minVoicedMs) return null
             val end = min(now, lastVoice + FRAME_MS)
             lastEnd = end
             return Phrase(pcm16(frames), start, end)

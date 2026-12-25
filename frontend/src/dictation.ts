@@ -33,14 +33,37 @@ export const IDLE_OFF_MS = 120_000;
 
 const FRAME = (RATE * 20) / 1000; // 20 ms analysis frames
 const FRAME_MS = 20;
-// A burst of voice shorter than this is a click or a bump, not a word.
-const MIN_VOICED_MS = 120;
-// The floor of the speech gate, ~-40 dBFS RMS: a quiet room never opens it however the
-// adaptive floor drifts.
-const MIN_GATE = 0.01;
 // Past this much of one phrase, the floor starts following the level (see `frame`).
 const LONG_PHRASE_MS = 5_000;
 
+/** How hard the phone listens before it counts a sound as speech (owner, 2026-12-25: the
+ *  engine *"hallucinates when I'm not talking"*). A clip of breath, rustle or a cough sent to
+ *  Parakeet comes back as words, so the only sure cure is not sending it. Low is the gate as it
+ *  first shipped; each step up asks for a louder sound, further over the room, held longer. */
+export type Gate = "low" | "medium" | "high";
+
+export const GATES: Gate[] = ["low", "medium", "high"];
+
+export const DEFAULT_GATE: Gate = "medium";
+
+interface GateRule {
+  /** The gate never sits below this RMS, however quiet the room. */
+  minLevel: number;
+  /** The gate sits this many times over the room's own level. */
+  overRoom: number;
+  /** A phrase with less voiced time than this is a click or a bump, not a word. */
+  minVoicedMs: number;
+}
+
+const GATE_RULES: Record<Gate, GateRule> = {
+  low: { minLevel: 0.01, overRoom: 3, minVoicedMs: 120 }, // ~-40 dBFS
+  medium: { minLevel: 0.018, overRoom: 4, minVoicedMs: 250 }, // ~-35 dBFS
+  high: { minLevel: 0.032, overRoom: 6, minVoicedMs: 400 }, // ~-30 dBFS
+};
+
+export function isGate(v: unknown): v is Gate {
+  return GATES.includes(v as Gate);
+}
 export interface Phrase {
   /** 16 kHz mono s16, the box's one audio format. */
   pcm: Int16Array;
@@ -50,11 +73,12 @@ export interface Phrase {
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
  *
- *  The gate adapts: it sits at three times the room's own level, never below `MIN_GATE`,
- *  tracked on quiet frames and, slowly, through a long phrase, so a fan or a car does not
+ *  The gate adapts: it sits a `Gate`'s multiple over the room's own level, never below its
+ *  floor, tracked on quiet frames and, slowly, through a long phrase, so a fan or a car does not
  *  read as an endless phrase. */
 export class PhraseCutter {
-  private floor = MIN_GATE / 3;
+  private readonly rule: GateRule;
+  private floor: number;
   private pending = new Float32Array(0);
   private preroll: Float32Array[] = [];
   private phrase: Float32Array[] | null = null;
@@ -66,7 +90,9 @@ export class PhraseCutter {
   /** The newest frame's level, 0..1, for the meter. */
   level = 0;
 
-  constructor(startMs = 0) {
+  constructor(startMs = 0, gate: Gate = DEFAULT_GATE) {
+    this.rule = GATE_RULES[gate];
+    this.floor = this.rule.minLevel / this.rule.overRoom;
     this.clock = startMs;
     this.lastEnd = startMs;
   }
@@ -111,7 +137,7 @@ export class PhraseCutter {
     for (const s of f) sum += s * s;
     const rms = Math.sqrt(sum / f.length);
     this.level = Math.min(1, rms * 8);
-    const gate = Math.max(MIN_GATE, this.floor * 3);
+    const gate = Math.max(this.rule.minLevel, this.floor * this.rule.overRoom);
     const voiced = rms >= gate;
     this.clock += FRAME_MS;
     const now = this.clock;
@@ -122,8 +148,10 @@ export class PhraseCutter {
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
     // also creeps up, slowly (a ~10 s time constant), until the gate rises past the noise and
     // the phrase ends; speech, which dips between words, is only ever split, never lost.
+    // The creep aims the gate at three times the level whatever the step, so a higher gate
+    // does not cut a long run of speech any sooner than the first-shipped one did.
     else if (this.phrase && now - this.phraseStart > LONG_PHRASE_MS) {
-      this.floor = this.floor * 0.998 + rms * 0.002;
+      this.floor = this.floor * 0.998 + ((rms * 3) / this.rule.overRoom) * 0.002;
     }
 
     if (this.phrase) {
@@ -156,7 +184,7 @@ export class PhraseCutter {
     const voicedMs = this.voicedMs;
     this.phrase = null;
     this.voicedMs = 0;
-    if (voicedMs < MIN_VOICED_MS) return null;
+    if (voicedMs < this.rule.minVoicedMs) return null;
     // The trailing silence that closed the phrase is not part of it: the next phrase's quiet
     // is counted from the last word, which is what a person means by "a pause".
     const endMs = Math.min(now, this.lastVoice + FRAME_MS);

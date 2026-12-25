@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { parseChatSharePath } from "./agent/chatShare";
 import { AssistApp, isAssistPath } from "./assist/AssistApp";
+import { initDictationGate } from "./dictationGate";
 import { initFontScale } from "./fontScale";
 import { GuidedIntakeApp } from "./intake/GuidedIntakeApp";
 import { parseIntakePath } from "./intake/share";
@@ -31,6 +32,7 @@ const SeatApp = lazy(() => import("./rpg/seat/SeatApp").then((m) => ({ default: 
 // read best on dark, and the stronger edges keep its floating controls legible.
 initTheme(parseMcSharePath() ? "dark-bright" : "system");
 initFontScale();
+initDictationGate();
 initScrollActivity();
 
 // When the app asks whether a new build exists — `swUpdate` carries the reasoning, and
