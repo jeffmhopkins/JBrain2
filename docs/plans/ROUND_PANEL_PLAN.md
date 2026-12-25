@@ -20,8 +20,8 @@ PA enable (46). What differs:
 | --- | --- | --- |
 | Glass | 368 × 448, CO5300 (V2; V1 is SH8601), column gap 16 on V2 | 466 × 466 round, CO5300, column gap 6, its own init trim |
 | QSPI clock | GPIO 11 | GPIO 38 |
-| Panel reset | expander pins 0-2 | GPIO 39 |
-| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40, both axes mirrored |
+| Panel reset | expander pins 0-2 | GPIO 39 on the 1.75; the 1.75C's is GPIO 1, not yet driven (its power-on reset does the job) |
+| Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40 (GPIO 2 on the 1.75C, not yet driven), both axes mirrored |
 | I2S MCLK | GPIO 16 | GPIO 42 on the 1.75, GPIO 16 on the 1.75C (chosen at boot by whether an expander answers at 0x20) |
 | Microphones | one, analogue into the ES8311 | two, on an ES7210 on DIN 10 (plain I2S with two mics selected) |
 | Expander | panel reset and enable lines | 1.75: TCA9554 at 0x20, PWR sense on pin 4; 1.75C: none |

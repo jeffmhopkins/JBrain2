@@ -999,9 +999,10 @@ suites and the bench pass `-DJP_ROUND=1` instead).
   that alone did not bring the sound back, because the unit is the **1.75C**, whose I2S MCLK is
   GPIO 16 where the 1.75's is 42, and with 42 driven both codecs took every setting and played
   and recorded nothing. `audio.c` now picks the pin at boot (`board.h`'s `board_round_mclk_gpio`):
-  an expander at 0x20 is the 1.75, none is the 1.75C, and the log names which. And the **top** side button (with the
-  cable at the bottom) is PWR, wired to the AXP2101: hold it to cut power, tap it to start. At
-  boot the round build logs one register line per codec and a `mic self-check` line, so a dead
+  an expander at 0x20 is the 1.75, none is the 1.75C, and the log names which. The 1.75C's panel
+  and touch resets are GPIO 1 and 2, which the round build does not drive yet; both chips come up
+  on their own power-on reset. And the **top** side button (with the cable at the bottom) is
+  PWR, wired to the AXP2101: hold it to cut power, tap it to start. At boot the round build logs one register line per codec and a `mic self-check` line, so a dead
   audio path shows itself in the console.
 - **Its sleep is the owner's battery rule** (`screen.h`, `SCREEN_BATTERY_OFF_MS`): on battery it
   dims after 5 minutes untouched and switches itself off after 7, through the AXP2101's software
