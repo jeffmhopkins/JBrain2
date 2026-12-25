@@ -340,6 +340,11 @@ function liveTrace(el: HTMLElement): HTMLElement | null {
   return live[live.length - 1] ?? null;
 }
 
+// How long after a wheel turn, a scrolling key or a finger lifting the chat's scroll is still
+// the reader's: a key's smooth scroll and a fling run on past the input that started them.
+const READER_SCROLL_MS = 400;
+const SCROLL_KEYS = new Set(["ArrowUp", "PageUp", "Home", " "]);
+
 function bothGrowth(a: Growth | null, b: Growth | null): Growth | null {
   if (!a || !b) return a ?? b;
   return { deficit: a.deficit + b.deficit, moving: a.moving || b.moving };
@@ -422,20 +427,52 @@ export function AgentTranscript({
   const followedSession = useRef<string | undefined>(undefined);
   // This device's waiting mid-turn messages already seen, so only a new one re-pins the chat.
   const ownNotes = useRef<ReadonlySet<string>>(new Set());
+  // How many questions the open chat held at the last commit, so only a new one re-pins it.
+  const askedCount = useRef(0);
+  const askedSession = useRef<string | undefined>(undefined);
   const ghostHeight = useRef(0);
+  // Whether the reader has a hand on the chat: a finger or a mouse button down on it, or a
+  // wheel turn or a scrolling key a moment ago. A move up lets go only then. Read off the
+  // scroll alone, a clamp (the box shrinking as the composer empties, the status room easing
+  // shut) that landed in the same frame as a new turn's first row came out as a move up far
+  // from the foot, and the reply ran on below the box (owner, 2026-12-25: "It didn't auto
+  // scroll after I asked this").
+  const readerHeld = useRef(false);
+  const readerAt = useRef(Number.NEGATIVE_INFINITY);
+  const readerStart = useCallback(() => {
+    readerHeld.current = true;
+    readerAt.current = performance.now();
+  }, []);
+  const readerEnd = useCallback(() => {
+    readerHeld.current = false;
+    readerAt.current = performance.now();
+  }, []);
+  const readerNudge = useCallback(() => {
+    readerAt.current = performance.now();
+  }, []);
+  const onChatKey = useCallback((e: { key: string; target: EventTarget }) => {
+    const t = e.target as HTMLElement;
+    if (t.isContentEditable || t.closest?.("input, textarea, select")) return;
+    if (SCROLL_KEYS.has(e.key)) readerAt.current = performance.now();
+  }, []);
+  // A mouse button let go outside the chat (a scrollbar drag that left it) still ends the hold.
+  useEffect(() => {
+    window.addEventListener("mouseup", readerEnd);
+    return () => window.removeEventListener("mouseup", readerEnd);
+  }, [readerEnd]);
   function onChatScroll(): void {
     const el = chatRef.current;
     if (!el) return;
-    // Any move up lets go, even inside the slack: the follow re-pins every frame while the
-    // reveal types, so a slow finger drag would otherwise never get clear of the foot.
-    // Only the reader lets go, though (owner, 2026-12-15: a Coder reply ran on below the
-    // fold). Content that shrinks (a trace folding as the answer starts) clamps scrollTop
-    // down, but onto the foot exactly; and content that grows between a snap and its
-    // scroll event leaves the view short of the foot without anyone having moved.
+    // Any move up by the reader lets go, even inside the slack: the follow re-pins every
+    // frame while the reveal types, so a slow finger drag would otherwise never get clear of
+    // the foot. Only the reader lets go, though (owner, 2026-12-15: a Coder reply ran on
+    // below the fold): content that shrinks clamps scrollTop down, and content that grows
+    // before the scroll event lands leaves the view short of the foot, with nobody moving it.
     const movedUp = el.scrollTop < lastTopRef.current - 1;
     lastTopRef.current = el.scrollTop;
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (movedUp && fromFoot > 1) stickRef.current = false;
+    const reader = readerHeld.current || performance.now() - readerAt.current < READER_SCROLL_MS;
+    if (movedUp && fromFoot > 1 && reader) stickRef.current = false;
     else if (fromFoot <= 64) stickRef.current = true;
   }
 
@@ -462,6 +499,13 @@ export function AgentTranscript({
     const sent = notes.filter((n) => n.local && n.readAt === undefined).map((n) => n.id);
     if (sent.some((id) => !ownNotes.current.has(id))) stickRef.current = true;
     ownNotes.current = new Set(sent);
+    // So does a new question: its answer is what the owner is waiting to read, wherever they
+    // had the chat when they asked.
+    const asked = fb.messages.filter((m) => m.role === "user").length;
+    if (askedSession.current === fb.active?.id && asked > askedCount.current)
+      stickRef.current = true;
+    askedSession.current = fb.active?.id;
+    askedCount.current = asked;
     // Sized here too, not only by the follow: the commit paints before the follow's next frame,
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.
@@ -674,6 +718,12 @@ export function AgentTranscript({
               aria-label="Conversation"
               ref={attachChat}
               onScroll={onChatScroll}
+              onTouchStart={readerStart}
+              onTouchEnd={readerEnd}
+              onTouchCancel={readerEnd}
+              onMouseDown={readerStart}
+              onWheel={readerNudge}
+              onKeyDown={onChatKey}
             >
               {fb.messages.map((m, i) => {
                 const isLast = i === fb.messages.length - 1;
