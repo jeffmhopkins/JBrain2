@@ -6669,8 +6669,11 @@ done and I can bring it down if I want to."*
 - **A row with a player** (a video, a track, a camera) has a **Remote** toggle beside its Stop
   (owner 2026-12-24: *"one maybe another popped down for a remote control"*). It drops, under
   the row: a scrub bar with the time it is at and how long it runs, sent where it is let go
-  (*Playing · live* in its place for a stream with no end); then back 10 s, a round steel
-  play/pause, ahead 30 s, and mute (red while muted). Each key waits for the TV, then the
+  (owner 2026-12-25, for a live stream: a red **LIVE** within 30 s of live, else *59 min
+  behind* as a quiet button that jumps back to live, and the bar over only what it can
+  rewind; a live picture with nothing to rewind shows LIVE alone, with *Paused* when paused);
+  then back 10 s, a round steel play/pause, ahead 30 s (off while at live), and mute (red
+  while muted). Each key waits for the TV, then the
   panel reads again; a playing video's time runs on between reads. A still has no remote.
 - It reads `GET /api/cast/now` every 15 s while nothing is up, 8 s while something is and 3 s
   with the panel open, and not at all with the app in the background. A TV the box can't

@@ -89,6 +89,14 @@ LIVE_TELL_S = 12 * 3600
 #: own window (pychromecast drops liveSeekableRange), and YouTube's DVR keeps at least
 #: this much of the streams that allow seeking at all.
 LIVE_WINDOW_S = 3600
+#: The rest of that measurement: the duration was set at load exactly this far past the
+#: first place, which tells a live stream younger than 12 h (`_looks_live`); a place under
+#: a minute is a video's start, never a stream's.
+YOUTUBE_LIVE_LOOKAHEAD_S = 3600.0
+LIVE_TELL_MIN_S = 60.0
+#: A place this far past its own duration is a live stream outrunning a duration fixed at
+#: load; a video's place never passes its end by more than a status's rounding.
+LIVE_PAST_END_S = 30.0
 #: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast
 #: that woke a Philips set from off lost its connection as the receiver opened, and the
 #: media never arrived; the receiver then sat open with nothing in it, reading busy,
@@ -185,6 +193,8 @@ class Tv:
     #: Where a live stream's live edge was last pinned: the content, its media time
     #: there, and the monotonic clock then (`live_of`).
     live_mark: tuple[str, float, float] | None = None
+    #: The content whose first sight `_looks_live` has already judged.
+    live_judged: str | None = None
 
 
 def local_address_for(host: str) -> str:
@@ -228,25 +238,55 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         self._on_change()
 
 
+def _looks_live(tv: Tv, media: Any, position: float, content: str, app: str | None) -> bool:
+    if getattr(media, "stream_type", None) == "LIVE" or position >= LIVE_TELL_S:
+        return True
+    duration = getattr(media, "duration", None)
+    if duration and position > duration + LIVE_PAST_END_S:
+        return True
+    # The YouTube app's own tell, on a stream too young for the 12 h one: its first place
+    # with a duration sits exactly the lookahead short of it. Only at the first sight of
+    # a video, since a video watched through passes that point once on its way.
+    first = getattr(tv, "live_judged", None) != content
+    tv.live_judged = content
+    return bool(
+        first
+        and app == APP_YOUTUBE
+        and duration
+        and position >= LIVE_TELL_MIN_S
+        and abs(duration - position - YOUTUBE_LIVE_LOOKAHEAD_S) < 0.5
+    )
+
+
 def live_of(
-    tv: Tv, media: Any, position: float | None, now: float | None = None
+    tv: Tv,
+    media: Any,
+    position: float | None,
+    app: str | None = None,
+    now: float | None = None,
 ) -> tuple[bool, float | None, float | None]:
     """`(live, live_start, live_end)` for what the TV is playing. The edge is pinned
     where the stream was first seen, since YouTube starts a live cast at live, and runs
-    on from there at real time, paused or not; a place past it moves the pin up to it."""
+    on from there at real time, paused or not; a place past it moves the pin up to it.
+    Only the YouTube app is offered a rewind: a camera's HLS keeps seconds, not an hour."""
     if position is None:
-        return False, None, None
-    kind = getattr(media, "stream_type", None)
-    if kind != "LIVE" and position < LIVE_TELL_S:
         return False, None, None
     at = time.monotonic() if now is None else now
     content = str(getattr(media, "content_id", None) or "")
     mark = getattr(tv, "live_mark", None)
     edge = mark[1] + (at - mark[2]) if mark and mark[0] == content else None
+    # Far below any live window: the same id restarted from its own start (a stream
+    # that ended and became a video), so it is judged afresh.
+    if edge is not None and position < edge - LIVE_TELL_S:
+        tv.live_mark = edge = None
+        tv.live_judged = None
+    if edge is None and not _looks_live(tv, media, position, content, app):
+        return False, None, None
     if edge is None or position > edge:
         tv.live_mark = (content, position, at)
         edge = position
-    return True, max(0.0, edge - LIVE_WINDOW_S), edge
+    window = LIVE_WINDOW_S if app == APP_YOUTUBE else 0.0
+    return True, max(0.0, edge - window), edge
 
 
 def reading(tv: Tv) -> gate.Reading:
@@ -256,7 +296,7 @@ def reading(tv: Tv) -> gate.Reading:
     position = (
         media.adjusted_current_time if st and st.app_id and media.player_state else None
     )
-    live, live_start, live_end = live_of(tv, media, position)
+    live, live_start, live_end = live_of(tv, media, position, st.app_id if st else None)
     return gate.Reading(
         connected=tv.connected,
         has_status=st is not None,

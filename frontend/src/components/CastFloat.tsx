@@ -477,12 +477,13 @@ function Remote({
     window.clearTimeout(keyTimer.current);
     keyTimer.current = window.setTimeout(() => goTo(to), SCRUB_KEY_MS);
   };
+  // Held inside the bar: a live stream paused past its window is still somewhere.
   const bar = (min: number, max: number) => (
     <input
       type="range"
       min={Math.floor(min)}
       max={Math.floor(max)}
-      value={Math.floor(scrub ?? at ?? 0)}
+      value={Math.floor(Math.min(max, Math.max(min, scrub ?? at ?? 0)))}
       aria-label={`Where ${row.title} is on ${row.tv_name}`}
       onChange={(e) => setScrub(Number(e.target.value))}
       onPointerUp={letGo}

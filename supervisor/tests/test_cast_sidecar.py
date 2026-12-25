@@ -2440,6 +2440,56 @@ def test_a_live_stream_is_known_by_its_stream_type_or_its_length() -> None:
     assert tvs.reading(tv).live is False
 
 
+def test_a_young_youtube_stream_is_known_by_its_duration_set_an_hour_ahead() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    # Two hours into a stream: under the 12 h tell, but loaded with the app's lookahead.
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
+    assert tvs.reading(tv).live is True
+    # And it stays live once judged, as the place runs on.
+    st.adjusted_current_time = 7300.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_video_that_passes_an_hour_from_its_end_is_not_live() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.duration = 7200.0
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time = 3600.0
+    assert tvs.reading(tv).live is False
+    # A place well past its own duration is a stream outrunning one fixed at load.
+    st.adjusted_current_time = 7300.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_camera_is_live_with_nothing_to_rewind() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    st.stream_type, st.adjusted_current_time, st.duration = "LIVE", 42.0, None
+    r = tvs.reading(tv)
+    assert (r.live, r.live_start, r.live_end) == (True, 42.0, 42.0)
+
+
+def test_a_stream_that_restarts_from_its_own_start_is_judged_afresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_live(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: 1000.0)
+    assert tvs.reading(tv).live is True
+    # The stream ended and the same id plays as a video from its start.
+    st.adjusted_current_time, st.duration = 30.0, 1276453.0
+    assert tvs.reading(tv).live is False
+    assert tv.live_mark is None
+
+
 def test_a_live_streams_end_is_live_not_its_duration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
