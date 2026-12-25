@@ -18,10 +18,11 @@ model-facing text: where a position is needed (e.g. `nearby_now`) it is resolved
 inside the repo query and only the resulting place names + distances come back.
 """
 
+import math
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
@@ -44,7 +45,10 @@ from jbrain.locations import (
     require_full_owner,
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
-from jbrain.locations.trail import build_trail, trail_view_data
+from jbrain.locations.trail import Stop, build_trail, find_stops, trail_view_data
+
+if TYPE_CHECKING:
+    from jbrain.citygeocode import CityGeocoder
 
 log = structlog.get_logger()
 
@@ -325,6 +329,12 @@ def _freshness(trail_data: dict, *, now: datetime) -> dict:
     return {"freshness": "stale" if age > _STALE_GAP_SECONDS else "fresh", "fresh_label": label}
 
 
+def _shown(arguments: dict) -> bool:
+    """Whether the model asked for the map card. Off unless asked (owner, 2026-12-25): a
+    card that attaches itself whenever the tool runs buries the answer it was fetched for."""
+    return arguments.get("show") is True
+
+
 def _trail_view(trail_data: dict, refs: list | None = None) -> ViewPayload:
     """The `location_map` view payload — render-only coordinates live in
     `trail_data["legs"][*]["points"]`, nothing else."""
@@ -355,6 +365,82 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
             f" separate {leg_word}, never drawn across the gap."
         )
     return head
+
+
+# The most stops the prose lists; a month's window holds hundreds, and the newest are
+# the ones a "where did I go" question is about.
+_STOPS_LISTED = 20
+
+
+def _name_stops(
+    stops: list[Stop], places: list[PlaceGeofence], cities: "CityGeocoder | None"
+) -> list[tuple[Stop, str]]:
+    """Each stop with the name it is told by: the saved place whose fence holds it, else
+    the nearest town (offline, `citygeocode`), else a plain "an unsaved spot". Nothing here
+    leaves the box."""
+    named: list[tuple[Stop, str]] = []
+    for stop in stops:
+        named.append((stop, _stop_name(stop, places, cities)))
+    return named
+
+
+def _stop_name(stop: Stop, places: list[PlaceGeofence], cities: "CityGeocoder | None") -> str:
+    for place in places:
+        if place.center is None or place.radius_m is None:
+            continue
+        if _metres(stop.latitude, stop.longitude, *place.center) <= place.radius_m:
+            return place.name
+    if cities is not None:
+        try:
+            hit = cities.nearest(stop.latitude, stop.longitude)
+        except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the town name
+            log.warning("agent.stop_city_failed", error=repr(exc))
+            hit = None
+        if hit is not None:
+            return f"an unsaved spot near {hit.name}"
+    return "an unsaved spot"
+
+
+def _metres(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6_371_000.0 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _stay(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} h {rest} min" if rest else f"{hours} h"
+
+
+def _stop_row(stop: Stop, name: str) -> dict[str, Any]:
+    """A stop as the card lists it: times, length and name, never its centre."""
+    return {
+        "name": name,
+        "started_at": stop.started_at.isoformat(),
+        "ended_at": stop.ended_at.isoformat(),
+        "seconds": round(stop.seconds),
+    }
+
+
+def _format_stops(named: list[tuple[Stop, str]], tz: str | None) -> str:
+    """The stops as prose, newest last: arrival, how long, and the name. The model reads
+    "an unsaved spot" as a place it can't name, not as nowhere."""
+    if not named:
+        return " No stops of 10 minutes or more."
+    shown = named[-_STOPS_LISTED:]
+    lines = [
+        f"- {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
+        f" ({_stay(stop.seconds)}): {name}"
+        for stop, name in shown
+    ]
+    more = len(named) - len(shown)
+    head = f"\nStops of 10 minutes or more ({len(named)}"
+    head += f", the newest {len(shown)} listed):" if more else "):"
+    return "\n".join([head, *lines])
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -569,6 +655,7 @@ def build_location_handlers(
     entities: EntityResolver,
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
+    cities: "CityGeocoder | None" = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
@@ -679,13 +766,17 @@ def build_location_handlers(
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
+        if not trail.is_empty:
+            named = _name_stops(find_stops(fixes), await locations.places(ctx.session), cities)
+            data["stops"] = [_stop_row(stop, name) for stop, name in named]
+            summary += _format_stops(named, ctx.timezone)
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
             return ToolOutput(summary, result_brief="no fixes")
         data.update(_freshness(data, now=now))
         return ToolOutput(
             summary,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{len(fixes)} fix{'' if len(fixes) == 1 else 'es'}",
         )
 
@@ -731,7 +822,7 @@ def build_location_handlers(
         data.update(_freshness(data, now=now))
         return ToolOutput(
             text,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{agg['count']} fix{'' if agg['count'] == 1 else 'es'}",
         )
 

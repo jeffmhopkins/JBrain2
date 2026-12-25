@@ -142,11 +142,34 @@ describe("location_map (Option B answer-first)", () => {
 
   it("spells out the gap as a text segments row, with no coordinate caption", () => {
     const { container } = render(<ToolView payload={mapPayload()} />);
+    // The list is folded until asked for, so the map and the reply lead.
+    expect(screen.queryByText("No signal — route unknown")).toBeNull();
+    fireEvent.click(screen.getByText(/2 legs/));
     expect(screen.getByText("No signal — route unknown")).toBeTruthy();
-    expect(screen.getByText(/2 legs/)).toBeTruthy();
     // No lat/lon leaks into the rendered text (coordinates stay inside the map).
     expect(container.textContent).not.toContain("40.0");
     expect(container.textContent).not.toContain("-105");
+  });
+
+  it("lists the stops by name, time and length, with the legs folded away", () => {
+    render(
+      <ToolView
+        payload={mapPayload({
+          stops: [
+            {
+              name: "an unsaved spot near Springfield",
+              started_at: "2026-06-10T12:05:00-06:00",
+              ended_at: "2026-06-10T12:45:00-06:00",
+              seconds: 2400,
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("1 stop")).toBeTruthy();
+    expect(screen.getByText("an unsaved spot near Springfield")).toBeTruthy();
+    expect(screen.getByText(/40 min/)).toBeTruthy();
+    expect(screen.queryByText("No signal — route unknown")).toBeNull();
   });
 
   it("draws a second (interactive) map only after tap-to-expand", () => {
@@ -182,7 +205,8 @@ describe("location_map (Option B answer-first)", () => {
     const legs = legsOfCall(0);
     expect(legs).toHaveLength(1);
     expect(leg(legs, 0).points).toHaveLength(1);
-    expect(screen.getByText(/1 leg\b/)).toBeTruthy();
+    // One leg has nothing to list: no legs header at all.
+    expect(screen.queryByText(/\bleg\b/)).toBeNull();
   });
 
   it("shows a stale freshness pill (last known, not here-now)", () => {

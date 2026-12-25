@@ -3,7 +3,8 @@
 This is the single place coordinates become render-only map data, so no tool
 hand-rolls coordinate text (the plan's "coordinates-to-UI only" rule). It is
 deliberately pure (no DB, no ctx, no clock): given fixes oldest-first, it splits
-the trail into separate legs at any gap wider than the max-gap threshold — never
+the trail into separate legs at any gap wider than the max-gap threshold that the
+phone moved across (a quiet stretch ending where it began is a stay) — never
 bridging a gap, so a GPS hole is honestly two polylines, not one straight line
 across unknown territory — downsamples each leg so the whole payload stays under
 a bounded point count, and emits the gap/segment metadata Option B's segments
@@ -21,6 +22,11 @@ from jbrain.locations import FixPoint
 # A gap wider than this between consecutive fixes ends a leg: the route across it
 # is unknown (no signal / device off), so the trail must not be drawn across it.
 DEFAULT_MAX_GAP_SECONDS = 30 * 60.0
+# ...unless the phone picked up again where it left off. The owner's app reports
+# sparsely while it sits still, so a long quiet stretch that ends this close to where it
+# began is a stay, not a hole: on the owner's box every one of a two-day window's 27
+# "gaps" ended within 200 m of its start, and the card listed 28 legs for one day at home.
+STAY_RADIUS_M = 250.0
 # The whole payload is bounded to this many coordinates so a wide window can never
 # stream the hypertable into the bubble; each leg gets a share proportional to its
 # size, with a floor so a tiny leg keeps its endpoints.
@@ -78,12 +84,14 @@ def _haversine_m(a: FixPoint, b: FixPoint) -> float:
 
 def _split_into_legs(fixes: list[FixPoint], max_gap_seconds: float) -> list[list[FixPoint]]:
     """Cut the ordered fixes wherever consecutive captures are more than
-    `max_gap_seconds` apart — each cut starts a new leg."""
+    `max_gap_seconds` apart AND the phone moved more than `STAY_RADIUS_M` across the
+    silence — each cut starts a new leg. A quiet stretch that ends where it began is
+    the phone sitting still, so the leg carries on through it."""
     legs: list[list[FixPoint]] = []
     current: list[FixPoint] = []
     for fix in fixes:
         gap = (fix.captured_at - current[-1].captured_at).total_seconds() if current else 0.0
-        if current and gap > max_gap_seconds:
+        if current and gap > max_gap_seconds and _haversine_m(current[-1], fix) > STAY_RADIUS_M:
             legs.append(current)
             current = []
         current.append(fix)
@@ -195,3 +203,71 @@ def trail_view_data(trail: Trail, *, timezone: str | None = None) -> dict:
             for gap in trail.gaps
         ],
     }
+
+
+# A stop is the phone staying within this radius for at least this long. 150 m holds a
+# store and its car park at the app's ~12 m accuracy without merging two shops a street
+# apart; ten minutes keeps a red light or a drive-through out.
+STOP_RADIUS_M = 150.0
+STOP_MIN_SECONDS = 10 * 60.0
+
+
+@dataclass(frozen=True)
+class Stop:
+    """Where the phone stayed put: its centre (render- and lookup-only, never prose), when
+    it arrived and left, and how many fixes it summarizes."""
+
+    latitude: float
+    longitude: float
+    started_at: datetime
+    ended_at: datetime
+    fix_count: int
+
+    @property
+    def seconds(self) -> float:
+        return (self.ended_at - self.started_at).total_seconds()
+
+
+def find_stops(
+    fixes: list[FixPoint],
+    *,
+    radius_m: float = STOP_RADIUS_M,
+    min_seconds: float = STOP_MIN_SECONDS,
+) -> list[Stop]:
+    """The stays in an ordered (oldest-first) fix list, oldest first. A run of fixes all
+    within `radius_m` of the run's running centre is one stay; it counts as a stop once it
+    spans `min_seconds`. A quiet stretch between two fixes in the same spot belongs to the
+    stay, which is how the app reports a phone sitting still."""
+    stops: list[Stop] = []
+    run: list[FixPoint] = []
+    lat_sum = lon_sum = 0.0
+
+    def close() -> None:
+        if run and (run[-1].captured_at - run[0].captured_at).total_seconds() >= min_seconds:
+            stops.append(
+                Stop(
+                    latitude=lat_sum / len(run),
+                    longitude=lon_sum / len(run),
+                    started_at=run[0].captured_at,
+                    ended_at=run[-1].captured_at,
+                    fix_count=len(run),
+                )
+            )
+
+    for fix in fixes:
+        if run:
+            centre = FixPoint(
+                captured_at=fix.captured_at,
+                latitude=lat_sum / len(run),
+                longitude=lon_sum / len(run),
+                accuracy_m=None,
+                battery_pct=None,
+            )
+            if _haversine_m(centre, fix) > radius_m:
+                close()
+                run, lat_sum, lon_sum = [], 0.0, 0.0
+        run.append(fix)
+        lat_sum += fix.latitude
+        lon_sum += fix.longitude
+    close()
+    return stops

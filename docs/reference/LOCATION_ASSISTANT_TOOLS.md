@@ -37,6 +37,14 @@ This is a **reference list** — only the ✅ items are slated to build now
   **stay-point/trip segmenter** (#14), and a **proactive delivery channel** (the
   chat is pull-only today — nothing can be *pushed*). A **Timescale continuous
   aggregate** is the one infra add for trend rollups.
+- **Cards only on request.** `location_history` and `location_query` attach the
+  `location_map` card only when the model passes `show: true` (owner, 2026-12-25); a
+  run that only needs the facts answers in words.
+- **Stays are not gaps.** The trail splits only where the phone went quiet AND turned
+  up more than `trail.STAY_RADIUS_M` away; the app reports sparsely while still, so a
+  quiet stretch that ends in place is a stay. `trail.find_stops` lists the stays of
+  10 minutes or more, named by the saved fence holding them or the nearest town
+  (offline), in the tool's prose and on the card above the folded legs list.
 
 ## The catalog
 
@@ -55,7 +63,7 @@ This is a **reference list** — only the ✅ items are slated to build now
 | 11 | `home_status` | Core read | ✅ | current state + freshness |
 | 12 | `nearby_now` (KNN) | Core read | ✅ | bounded-radius KNN |
 | 13 | `save_place` (geofence-from-here) | Core write | ✅ | stages owner place-note Proposal (#7) |
-| 14 | Stay-point / trip segmenter | Analytics | 🟡 | keystone, **deferred** (L5) — no `segments` primitive shipped |
+| 14 | Stay-point / trip segmenter | Analytics | 🟡 | a first cut ships as `trail.find_stops` (radius + minimum stay); the full SQL `segments` primitive is still deferred (L5) |
 | 15 | `commute_summary` | Analytics | 🟡 | needs ≥N distinct days |
 | 16 | Distance / time trends | Analytics | 🟡 | continuous-aggregate migration |
 | 17 | `mode_of_transport` | Analytics | 🟡 | p50/p85 + glitch reject |
@@ -109,7 +117,7 @@ Each line: the build approach + the single most important mitigation the red-tea
 - **13. `save_place`.** `mutate` tool, full-owner; resolves current position → **stages a place-note Proposal** (owner approves text + `{center,radiusMeters}`) → ingest → extraction → `project_place_geofences`. The projector reads the fence straight off a saved-place note's own sentence when the Place has never had a `geofence` fact (any status, so a correction that retracts one stays retracted) and the note's name is the place's, or the place's name cut at a word. Only the owner's own notes count (provenance human, agent or owner_correction, never an intake stranger's), in the place's own domain (on the owner's box it wrote loose `geofence.radius` / `coordinates` facts instead, 2026-12-24), and the `geofence_sweep` picks up such a place within 15 minutes. The Location screen's *Add place* writes the same sentence. *Mitigation:* never a direct fact/mirror write (#7); no sub-agent can plant a place.
 
 ### Analytics (🟡 tier — segmenter deferred)
-- **14. Stay-point/trip segmenter (🟡 deferred — L5).** Not yet shipped — no `segments` primitive exists in code (see `../archive/LOCATION_ASSISTANT_PLAN.md`). Intended design: `segments(...accuracy_gate, roaming_radius, min_dwell, max_gap)`: accuracy-gate, sessionize with `lag` distance + gap-split, label stays vs in-transit with confidence. *Mitigation:* gate + gap-split in the base CTE so dependents inherit clean segmentation.
+- **14. Stay-point/trip segmenter (🟡 deferred — L5).** A first cut is `locations/trail.py::find_stops` (fixes within 150 m for 10 minutes or more, in Python over the trail's fixes), which `location_history` names and lists. The SQL primitive below is not shipped (see `../archive/LOCATION_ASSISTANT_PLAN.md`). Intended design: `segments(...accuracy_gate, roaming_radius, min_dwell, max_gap)`: accuracy-gate, sessionize with `lag` distance + gap-split, label stays vs in-transit with confidence. *Mitigation:* gate + gap-split in the base CTE so dependents inherit clean segmentation.
 - **15–23 (🟡).** commute_summary (≥N distinct days), distance/time trends (continuous aggregate), mode_of_transport (p50/p85 + glitch reject), presence heatmap (dwell-weighted, coarsened), rhythm punchcard ("no data"≠absence), place discovery + geofence_from_pattern (DBSCAN, proposes a note), who_was_with/co-location (sustained + gated, needs #1), unusual-day anomaly (baseline/variance guard, pull-only), territory hull + coverage report (pair every extent with confidence).
 
 ### Cross-domain (🟡)

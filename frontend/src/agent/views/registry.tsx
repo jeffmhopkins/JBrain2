@@ -397,6 +397,35 @@ function fmtGap(seconds: number): string {
   return `~${Math.round(seconds / 60)} min gap`;
 }
 
+interface MapStop {
+  name: string;
+  started_at: string;
+  ended_at: string;
+  seconds: number;
+}
+function asStops(value: unknown): MapStop[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((v) => {
+    const o = (v ?? {}) as Record<string, unknown>;
+    if (typeof o.name !== "string" || typeof o.started_at !== "string") return [];
+    return [
+      {
+        name: o.name,
+        started_at: o.started_at,
+        ended_at: typeof o.ended_at === "string" ? o.ended_at : o.started_at,
+        seconds: typeof o.seconds === "number" ? o.seconds : 0,
+      },
+    ];
+  });
+}
+function fmtStay(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 /** location_map (#3) — Option B answer-first: a tap-to-expand map thumbnail with
  * a text segments list naming each leg + the gap between them. Coordinates render
  * only inside the Leaflet layers (via the mocked `renderTrail`); an empty window
@@ -407,10 +436,14 @@ function LocationMap({ data }: ViewProps): ReactNode {
   // depend on (the payload is immutable for the card's life; this just avoids a
   // fresh array each render driving a redraw).
   const legs = useMemo(() => asLegs(data.legs), [data.legs]);
+  const stops = useMemo(() => asStops(data.stops), [data.stops]);
   const gaps = useMemo(() => asGaps(data.gaps), [data.gaps]);
   const freshness = typeof data.freshness === "string" ? data.freshness : "";
   const freshLabel = typeof data.fresh_label === "string" ? data.fresh_label : "";
   const [open, setOpen] = useState(false);
+  // The legs list stays folded: the map and the reply carry the answer, and one row per
+  // leg and gap buried it (owner, 2026-12-25).
+  const [listed, setListed] = useState(false);
   const thumbRef = useRef<HTMLDivElement>(null);
   const fullRef = useRef<HTMLDivElement>(null);
 
@@ -499,13 +532,40 @@ function LocationMap({ data }: ViewProps): ReactNode {
       <div className={`loc-map-full${open ? " open" : ""}`}>
         {open && <div className="loc-map-canvas" ref={fullRef} />}
       </div>
-      <div className="loc-segs">
-        <div className="loc-segs-head">
-          {legs.length} leg{legs.length === 1 ? "" : "s"}
-          {gaps.length ? ` · split at ${gaps.length} gap${gaps.length === 1 ? "" : "s"}` : ""}
+      {stops.length > 0 && (
+        <div className="loc-segs">
+          <div className="loc-segs-head">
+            {stops.length} stop{stops.length === 1 ? "" : "s"}
+          </div>
+          {stops.map((stop) => (
+            <div className="loc-seg" key={`stop-${stop.started_at}`}>
+              <span className="loc-seg-knob" />
+              <div>
+                <div className="loc-seg-title">{stop.name}</div>
+                <div className="loc-seg-meta">
+                  {fmtTime(stop.started_at, tz)} – {fmtTime(stop.ended_at, tz)} ·{" "}
+                  {fmtStay(stop.seconds)}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
-        {rows}
-      </div>
+      )}
+      {legs.length > 1 && (
+        <div className="loc-segs">
+          <button
+            type="button"
+            className="loc-segs-head"
+            aria-expanded={listed}
+            onClick={() => setListed((v) => !v)}
+          >
+            {legs.length} legs
+            {gaps.length ? ` · split at ${gaps.length} gap${gaps.length === 1 ? "" : "s"}` : ""}
+            {listed ? " · hide" : " · show"}
+          </button>
+          {listed && rows}
+        </div>
+      )}
     </div>
   );
 }
