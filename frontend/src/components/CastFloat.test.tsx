@@ -152,6 +152,15 @@ describe("CastFloat", () => {
     expect(screen.getByText(/^Can't reach the TV right now · /)).toBeInTheDocument();
   });
 
+  it("says a cast the box lost track of, with no volume to set", async () => {
+    castNow.mockResolvedValue([row({ on_screen: "lost", volume: null })]);
+    render(<CastFloat />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
+    expect(screen.getByText(/^The box restarted and lost track of it · /)).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Dismiss Starbase pad cam/ })).toBeInTheDocument();
+  });
+
   it("sets the TV's volume from the slider and the steps", async () => {
     castNow.mockResolvedValue([row({ volume: 40 })]);
     castVolume.mockImplementation(async (_id, _tv, level) => ({

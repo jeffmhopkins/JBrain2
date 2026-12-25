@@ -20,6 +20,11 @@ def _tv(on_screen: object, state: str = "idle", found: float = FOUND_BEFORE) -> 
     return {"id": "t", "state": state, "on_screen": on_screen, "found_at": found}
 
 
+def _restarted(state: str, app: str | None = None, player: str | None = "PLAYING") -> dict:
+    tv = _tv(None, state, SENT.timestamp() + 5)
+    return {**tv, "reading": {"app_id": app, "player_state": player}}
+
+
 @pytest.mark.parametrize(
     ("tv", "want"),
     [
@@ -28,8 +33,16 @@ def _tv(on_screen: object, state: str = "idle", found: float = FOUND_BEFORE) -> 
         (None, ("unknown", "")),
         # A sidecar a release behind says nothing either way.
         ({"id": "t", "state": "idle"}, ("unknown", "")),
-        # Found after the cast went up: the sidecar restarted and lost track of it.
-        (_tv(None, "busy", SENT.timestamp() + 5), ("unknown", "")),
+        # Found after the cast went up: the sidecar restarted and lost track of it, so only
+        # the TV says. YouTube or the receiver may still show it; anything else ended it
+        # (2026-12-25: Disney+ from the Big TV's remote, the fireplace "can't reach" for hours).
+        (_restarted("busy", "233637DE"), ("lost", "")),
+        (_restarted("busy", "CC1AD845"), ("lost", "")),
+        # YouTube open on its home screen: our video ended, or somebody is browsing.
+        (_restarted("busy", "233637DE", None), ("no", "something else took over")),
+        (_restarted("busy", "C3DE6BC2"), ("no", "something else took over")),
+        (_restarted("standby"), ("no", "turned off or closed")),
+        (_restarted("idle"), ("no", "closed on the TV")),
         (_tv(None, "standby"), ("no", "turned off or closed")),
         (_tv(None, "busy"), ("no", "something else took over")),
         (_tv(None, "idle"), ("no", "closed on the TV")),
