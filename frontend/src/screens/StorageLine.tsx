@@ -4,7 +4,7 @@
 // the box.
 
 import { useCallback, useEffect, useState } from "react";
-import { PickOne } from "../components/PickOne";
+import { ChoiceList } from "../components/SettingsControls";
 import { SettingLine } from "../components/SettingsList";
 import { Sheet } from "../components/Sheet";
 import {
@@ -111,9 +111,8 @@ export function StorageLine({ deps = LIVE }: { deps?: ThisDeviceDeps }) {
       {info && info.limit < info.chosen && (
         <p className="settings-meta">This browser allows less than you picked, so it keeps less.</p>
       )}
-      <PickOne
+      <ChoiceList
         label="Keep up to"
-        className="this-device-pick"
         options={LIMITS.map((l) => ({
           key: String(l.bytes),
           label: l.label,

@@ -27,6 +27,9 @@ function cat(title: string): HTMLElement {
   return names[0]?.closest("button") as HTMLElement;
 }
 
+/** The switch on a plain on/off's row: it flips in one tap and opens nothing. */
+const sw = (title: string) => screen.getByRole("switch", { name: title });
+
 /** Tap a row by its title, as the owner does. */
 function tap(title: string) {
   fireEvent.click(row(title));
@@ -323,10 +326,10 @@ describe("ServerSettingsScreen categories", () => {
   it("opens a category in place, and only one at a time", () => {
     render(<ServerSettingsScreen />);
     tap("Updates");
-    expect(screen.getByRole("button", { name: /^Weekly security refresh/ })).toBeInTheDocument();
+    expect(sw("Weekly security refresh")).toBeInTheDocument();
     tap("Engine & models");
-    expect(screen.queryByRole("button", { name: /^Weekly security refresh/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /^GrowBot goes first/ })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Weekly security refresh" })).toBeNull();
+    expect(sw("GrowBot goes first")).toBeInTheDocument();
   });
 
   it("has no Background work category: GrowBot's priority sits with the engine", () => {
@@ -352,17 +355,16 @@ describe("ServerSettingsScreen categories", () => {
 });
 
 describe("ServerSettingsScreen wall display and read-aloud", () => {
-  // Two lines over two flags: read-aloud also gates chat playback, so neither pick may move
-  // the other flag.
+  // Two switches over two flags: read-aloud also gates chat playback, so neither may move the
+  // other flag.
   it("defaults both to Off and shows the wall without turning read-aloud on", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Wall display", "Show chats on the wall");
-    const group = within(screen.getByLabelText("Wall display"));
+    setup("Wall display");
     await waitFor(() =>
-      expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
+      expect(sw("Show chats on the wall")).toHaveAttribute("aria-checked", "false"),
     );
-    expect(group.queryByRole("button", { name: "Show and speak" })).toBeNull();
-    fireEvent.click(group.getByRole("button", { name: "Show" }));
+    expect(screen.queryByRole("button", { name: "Show and speak" })).toBeNull();
+    fireEvent.click(sw("Show chats on the wall"));
     await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
     expect(puts.every((p) => !("brain_read_aloud" in (p as object)))).toBe(true);
   });
@@ -370,24 +372,15 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
   it("keeps chat read-aloud on while the wall stays off", async () => {
     const { state, puts } = stubSettingsFetch();
     state.brainReadAloud = true;
-    setup("Voice", "Read answers aloud");
-    const read = within(screen.getByLabelText("Read answers aloud"));
-    await waitFor(() =>
-      expect(read.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
-    );
+    setup("Voice");
+    await waitFor(() => expect(sw("Read answers aloud")).toHaveAttribute("aria-checked", "true"));
     // Stream off with read-aloud on is the ordinary state: the wall reads Off.
     expect(row("Wall display")).toHaveTextContent("Off");
     tap("Wall display");
-    tap("Show chats on the wall");
-    fireEvent.click(
-      within(screen.getByLabelText("Wall display")).getByRole("button", { name: "Show" }),
-    );
+    fireEvent.click(sw("Show chats on the wall"));
     await waitFor(() => expect(puts).toContainEqual({ brain_llm_stream: true }));
     tap("Voice");
-    tap("Read answers aloud");
-    fireEvent.click(
-      within(screen.getByLabelText("Read answers aloud")).getByRole("button", { name: "Off" }),
-    );
+    fireEvent.click(sw("Read answers aloud"));
     await waitFor(() => expect(puts).toContainEqual({ brain_read_aloud: false }));
     expect(puts).toEqual([{ brain_llm_stream: true }, { brain_read_aloud: false }]);
   });
@@ -396,20 +389,17 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     const { puts } = stubSettingsFetch();
     const heard: unknown[] = [];
     const off = onReadAloudSettings((p) => heard.push(p));
-    setup("Voice", "Read answers aloud");
-    const read = within(screen.getByLabelText("Read answers aloud"));
-    await waitFor(() =>
-      expect(read.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
-    );
-    fireEvent.click(read.getByRole("button", { name: "On" }));
+    setup("Voice");
+    await waitFor(() => expect(sw("Read answers aloud")).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(sw("Read answers aloud"));
     await waitFor(() => expect(puts).toEqual([{ brain_read_aloud: true }]));
     expect(heard).toContainEqual({ brain_read_aloud: true });
     off();
   });
 
-  // The no-login caution is about a choice, not something wrong: plain hint text inside the
-  // opened line, never amber and never on a closed row (owner, 2026-12-24).
-  it("keeps the no-login caution inside the opened line, off every closed row", async () => {
+  // The no-login caution is about a choice, not something wrong: plain hint text under the
+  // switch, never amber and never on a closed row (owner, 2026-12-24).
+  it("keeps the no-login caution inside the opened category, off every closed row", async () => {
     const { state } = stubSettingsFetch();
     state.brainStream = true;
     render(<ServerSettingsScreen />);
@@ -417,20 +407,29 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     await waitFor(() => expect(category).toHaveTextContent("Showing chats"));
     expect(category).not.toHaveTextContent(/no login/);
     tap("Wall display");
-    const line = row("Show chats on the wall");
-    expect(line).not.toHaveTextContent(/no login/);
-    tap("Show chats on the wall");
-    const caution = screen.getByText(/That screen has no login/);
+    expect(sw("Show chats on the wall")).not.toHaveTextContent(/no login/);
+    const caution = await screen.findByText(/That screen has no login/);
     expect(caution).toHaveClass("sl-hint");
+    expect(document.querySelector(".sl-warn")).toBeNull();
+  });
+
+  // It is read before the one-tap switch is flipped, so it shows while the wall is still off.
+  it("shows the no-login caution before Show is chosen", async () => {
+    stubSettingsFetch();
+    render(<ServerSettingsScreen />);
+    await waitFor(() => expect(row("Wall display")).toHaveTextContent("Off"));
+    tap("Wall display");
+    expect(sw("Show chats on the wall")).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByText(/That screen has no login/)).toHaveClass("sl-hint");
     expect(document.querySelector(".sl-warn")).toBeNull();
   });
 
   it("keeps read-aloud under Voice, apart from the wall", () => {
     setup("Voice");
-    expect(screen.getByRole("button", { name: /^Read answers aloud/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Show chats on the wall/ })).toBeNull();
+    expect(sw("Read answers aloud")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Show chats on the wall" })).toBeNull();
     tap("Wall display");
-    expect(screen.queryByRole("button", { name: /^Read answers aloud/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Read answers aloud" })).toBeNull();
   });
 });
 
@@ -447,13 +446,10 @@ describe("ServerSettingsScreen speech-to-text", () => {
 describe("ServerSettingsScreen GrowBot priority toggle", () => {
   it("defaults to On and turns off on tap (PUTs growbot_priority: false)", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Engine & models", "GrowBot goes first");
-    const group = within(screen.getByLabelText("GrowBot priority"));
+    setup("Engine & models");
     // The stub server omits the field, as an older box would: the switch shows the default.
-    await waitFor(() =>
-      expect(group.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
-    );
-    fireEvent.click(group.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(sw("GrowBot goes first")).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(sw("GrowBot goes first"));
     await waitFor(() => expect(puts).toContainEqual({ growbot_priority: false }));
   });
 });
@@ -462,24 +458,19 @@ describe("ServerSettingsScreen auto-approve plans toggle", () => {
   it("lives under Assistant, not Web search", () => {
     stubSettingsFetch();
     setup("Web search");
-    expect(screen.queryByRole("button", { name: /^Auto-approve plans/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Auto-approve plans" })).toBeNull();
   });
 
   it("defaults to Off and turns on on tap (PUTs plans_auto_approve: true)", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Assistant", "Auto-approve plans");
-    const group = within(screen.getByLabelText("Auto-approve plans"));
+    setup("Assistant");
     // The stub server omits the field, as an older box would: the switch shows Off.
-    await waitFor(() =>
-      expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
-    );
-    fireEvent.click(group.getByRole("button", { name: "On" }));
+    await waitFor(() => expect(sw("Auto-approve plans")).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(sw("Auto-approve plans"));
     await waitFor(() => expect(puts).toContainEqual({ plans_auto_approve: true }));
-    // On, the caution is plain hint text beside the switch, not amber on the row.
+    // On, the caution is plain hint text under the switch, not amber on the row.
     expect(await screen.findByText(/talk it into new work/)).toHaveClass("sl-hint");
-    expect(screen.getByRole("button", { name: /^Auto-approve plans/ })).not.toHaveTextContent(
-      /talk it into new work/,
-    );
+    expect(sw("Auto-approve plans")).not.toHaveTextContent(/talk it into new work/);
     tap("Assistant");
     expect(cat("Assistant")).not.toHaveTextContent(/talk it into new work/);
   });
@@ -489,12 +480,11 @@ describe("ServerSettingsScreen keep new chats", () => {
   it("reads forever from an older server and saves a default with its action", async () => {
     const { puts } = stubSettingsFetch();
     setup("Assistant", "Keep new chats");
-    const days = within(screen.getByLabelText("Keep new chats"));
-    await waitFor(() =>
-      expect(days.getByRole("button", { name: "Forever" })).toHaveAttribute("aria-pressed", "true"),
-    );
+    // Five choices: a list with the picked one checked, not a bar folded into a grid.
+    const days = within(screen.getByRole("group", { name: "Keep new chats" }));
+    await waitFor(() => expect(days.getByRole("radio", { name: "Forever" })).toBeChecked());
     expect(screen.queryByLabelText("When a new chat runs out")).not.toBeInTheDocument();
-    fireEvent.click(days.getByRole("button", { name: "90 days" }));
+    fireEvent.click(days.getByRole("radio", { name: "90 days" }));
     await waitFor(() =>
       expect(puts).toContainEqual({ chat_retention_days: 90, chat_retention_action: "archive" }),
     );
@@ -595,8 +585,9 @@ describe("ServerSettingsScreen web search order", () => {
     expect(screen.getByRole("heading", { name: /^Searched in this order/ })).toHaveTextContent(
       "The box's own SearXNG, then Brave, then Tavily.",
     );
-    tap("SearXNG");
+    // Nothing to set: it reads, with no chevron, and doesn't open.
     expect(screen.getByText("Always on. Runs on the box, costs nothing.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^SearXNG/ })).toBeNull();
   });
 });
 
@@ -970,7 +961,10 @@ describe("ServerSettingsScreen pronunciations", () => {
       lexicon: { GIF: "jiff", Titusville: "Tight us ville" },
     });
     setup("Voice", "How to say a word");
-    fireEvent.click(await screen.findByRole("button", { name: "Remove Titusville" }));
+    // The trash only arms the row; Delete is the second tap.
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Titusville" }));
+    expect(puts.some((p) => "pronunciation_lexicon" in (p as object))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Titusville" }));
     await waitFor(() => expect(puts).toContainEqual({ pronunciation_lexicon: { GIF: "jiff" } }));
   });
 
@@ -987,7 +981,7 @@ describe("ServerSettingsScreen pronunciations", () => {
     setup("Voice", "How to say a word");
     expect(
       await screen.findByText(
-        /Pronunciation engine: espeak \(basic\) — your spellings still apply/,
+        /Pronunciation engine: espeak \(basic\)\. Your spellings still apply/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Voice engine: espeak/)).toBeNull();
@@ -1030,23 +1024,21 @@ describe("ServerSettingsScreen calendar feed", () => {
 
   it("turns the subscribe link on and shows the URL", async () => {
     stubFeed();
-    setup("Connections", "Calendar feed");
-    const pick = within(screen.getByLabelText("Calendar feed"));
-    await waitFor(() =>
-      expect(pick.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
-    );
-    fireEvent.click(pick.getByRole("button", { name: "On" }));
+    setup("Connections");
+    await waitFor(() => expect(sw("Calendar feed")).toHaveAttribute("aria-checked", "false"));
+    fireEvent.click(sw("Calendar feed"));
     const url = (await screen.findByLabelText("Calendar feed URL")) as HTMLInputElement;
     expect(url.value).toContain("/api/feed/appointments.ics?token=secret-tok");
   });
 
-  it("keeps its caution inside the opened line, off the closed Connections row", async () => {
+  it("keeps its caution as a hint under the switch, off the closed Connections row", async () => {
     stubFeed();
-    setup("Connections", "Calendar feed");
-    fireEvent.click(await screen.findByRole("button", { name: "On" }));
+    setup("Connections");
+    await waitFor(() => expect(sw("Calendar feed")).toBeEnabled());
+    fireEvent.click(sw("Calendar feed"));
     await screen.findByLabelText("Calendar feed URL");
     expect(screen.getByText(/health and finance included/)).toHaveClass("sl-hint");
-    expect(row("Calendar feed")).not.toHaveTextContent(/health and finance/);
+    expect(sw("Calendar feed")).not.toHaveTextContent(/health and finance/);
     tap("Connections");
     expect(cat("Connections")).toHaveTextContent("Calendar");
     expect(cat("Connections")).not.toHaveTextContent(/health and finance/);
@@ -1374,19 +1366,18 @@ describe("Updates settings", () => {
 
   it("shows the server's state and turns the weekly security refresh off", async () => {
     const { puts } = stubUpdates();
-    setup("Updates", "Weekly security refresh");
-    const refresh = within(await screen.findByLabelText("Weekly security refresh"));
+    setup("Updates");
     await waitFor(() =>
-      expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
+      expect(sw("Weekly security refresh")).toHaveAttribute("aria-checked", "true"),
     );
     // The retired llama.cpp engine's rebuild switches are gone with it.
     expect(screen.queryByLabelText("Track newest llama.cpp")).toBeNull();
     expect(screen.queryByLabelText("Fast Qwen loads")).toBeNull();
 
-    fireEvent.click(refresh.getByRole("button", { name: "Off" }));
+    fireEvent.click(sw("Weekly security refresh"));
 
     await waitFor(() => expect(puts).toContainEqual({ base_image_refresh: false }));
-    expect(refresh.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
+    expect(sw("Weekly security refresh")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: /^Updates/ })).toHaveTextContent(
       "Weekly refresh off",
     );
@@ -1397,26 +1388,24 @@ describe("Updates settings", () => {
       "fetch",
       vi.fn<typeof fetch>(async () => new Response("down", { status: 503 })),
     );
-    setup("Updates", "Weekly security refresh");
-    const refresh = within(await screen.findByLabelText("Weekly security refresh"));
+    setup("Updates");
     await waitFor(() =>
-      expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
+      expect(sw("Weekly security refresh")).toHaveAttribute("aria-checked", "true"),
     );
-    expect(refresh.getByRole("button", { name: "Off" })).toBeEnabled();
+    expect(sw("Weekly security refresh")).toBeEnabled();
   });
 
   it("puts a switch back and says so when the save fails", async () => {
     stubUpdates({ failPut: true });
-    setup("Updates", "Weekly security refresh");
-    const refresh = within(await screen.findByLabelText("Weekly security refresh"));
+    setup("Updates");
     await waitFor(() =>
-      expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
+      expect(sw("Weekly security refresh")).toHaveAttribute("aria-checked", "true"),
     );
 
-    fireEvent.click(refresh.getByRole("button", { name: "Off" }));
+    fireEvent.click(sw("Weekly security refresh"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
-    expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    expect(sw("Weekly security refresh")).toHaveAttribute("aria-checked", "true");
   });
 });
 
@@ -1516,12 +1505,10 @@ describe("Updates: what Update now includes (from Ops → Updates)", () => {
     const cat = screen.getByRole("button", { name: /^Updates/ });
     await waitFor(() => expect(cat).toHaveTextContent("Phone and watch included"));
     tap("Updates");
-    expect(row("Watch app")).toHaveTextContent("On");
-    tap("The box");
-    const box = within(screen.getByLabelText("The box in Update now"));
-    expect(box.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true");
+    expect(sw("Watch app")).toHaveAttribute("aria-checked", "true");
+    expect(sw("The box")).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText("Off: Update now leaves the box alone.")).toBeInTheDocument();
-    fireEvent.click(box.getByRole("button", { name: "On" }));
+    fireEvent.click(sw("The box"));
     await waitFor(() =>
       expect(calls).toContainEqual({
         path: "/api/ops/updates/auto",
@@ -1529,7 +1516,7 @@ describe("Updates: what Update now includes (from Ops → Updates)", () => {
         body: { target: "server", on: true },
       }),
     );
-    expect(box.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    expect(sw("The box")).toHaveAttribute("aria-checked", "true");
     expect(cat).toHaveTextContent("All included");
   });
 
@@ -1540,12 +1527,10 @@ describe("Updates: what Update now includes (from Ops → Updates)", () => {
       return undefined;
     });
     setup("Updates");
-    await waitFor(() => expect(row("Watch app")).toHaveTextContent("On"));
-    tap("Watch app");
-    const watch = within(screen.getByLabelText("Watch app in Update now"));
-    fireEvent.click(watch.getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(sw("Watch app")).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(sw("Watch app"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
-    expect(watch.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    expect(sw("Watch app")).toHaveAttribute("aria-checked", "true");
   });
 
   it("says so, and offers no pick, when the box can't say", async () => {
@@ -1556,9 +1541,7 @@ describe("Updates: what Update now includes (from Ops → Updates)", () => {
     expect(
       await screen.findByText(/The box didn't say what Update now includes/),
     ).toBeInTheDocument();
-    tap("Phone app");
-    const phone = within(screen.getByLabelText("Phone app in Update now"));
-    expect(phone.getByRole("button", { name: "On" })).toBeDisabled();
+    expect(sw("Phone app")).toBeDisabled();
   });
 });
 
@@ -1755,13 +1738,13 @@ describe("Engine & models (from Ops → Engine, Models and the Context sheet)", 
   it("turns Keep earlier thinking off and back on", async () => {
     const calls = stubEngine(llm({}, fxInfo({ replay_reasoning: true, replay_supported: true })));
     await openThinking();
-    const r = within(screen.getByLabelText("Keep earlier thinking"));
-    expect(pressed(r)).toBe("Replay on");
-    fireEvent.click(r.getByRole("button", { name: "Replay off" }));
-    await waitFor(() => expect(pressed(r)).toBe("Replay off"));
+    const r = sw("Keep earlier thinking");
+    expect(r).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(r);
+    await waitFor(() => expect(r).toHaveAttribute("aria-checked", "false"));
     expect(screen.getByText(/without their thinking/)).toBeInTheDocument();
-    fireEvent.click(r.getByRole("button", { name: "Replay on" }));
-    await waitFor(() => expect(pressed(r)).toBe("Replay on"));
+    fireEvent.click(r);
+    await waitFor(() => expect(r).toHaveAttribute("aria-checked", "true"));
     expect(puts(calls, "/api/settings/llm/engine-replay/gufo")).toEqual([
       { on: false },
       { on: true },
@@ -1773,10 +1756,9 @@ describe("Engine & models (from Ops → Engine, Models and the Context sheet)", 
       refuse: "no levels for that engine",
     });
     await openThinking();
-    const r = within(screen.getByLabelText("Keep earlier thinking"));
-    fireEvent.click(r.getByRole("button", { name: "Replay off" }));
+    fireEvent.click(sw("Keep earlier thinking"));
     expect(await screen.findByText(/no levels for that engine/)).toBeInTheDocument();
-    expect(pressed(r)).toBe("Replay on");
+    expect(sw("Keep earlier thinking")).toHaveAttribute("aria-checked", "true");
   });
 
   it("locks replay where the template can't take it, and hides it for an older server", async () => {
@@ -1784,14 +1766,12 @@ describe("Engine & models (from Ops → Engine, Models and the Context sheet)", 
     const { unmount } = render(<ServerSettingsScreen />);
     tap("Engine & models");
     await waitFor(() => expect(row("Thinking")).toBeInTheDocument());
-    tap("Thinking");
-    const r = within(screen.getByLabelText("Keep earlier thinking"));
-    expect(r.getByRole("button", { name: "Replay off" })).toBeDisabled();
+    expect(sw("Keep earlier thinking")).toBeDisabled();
     expect(screen.getByText(/so this changes nothing/)).toBeInTheDocument();
     unmount();
     stubEngine(llm());
     await openThinking();
-    expect(screen.queryByLabelText("Keep earlier thinking")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Keep earlier thinking" })).toBeNull();
   });
 
   it("has no Thinking line for an older server that sends no engine levels", async () => {
@@ -1824,13 +1804,10 @@ describe("Engine & models (from Ops → Engine, Models and the Context sheet)", 
     // it is the switch they reach for while diagnosing the box.
     const calls = stubEngine(llm());
     setup("Engine & models");
-    await waitFor(() => expect(row("Bring a moved-aside model back")).toHaveTextContent("On"));
-    tap("Bring a moved-aside model back");
-    fireEvent.click(
-      within(screen.getByLabelText("Bring a moved-aside model back")).getByRole("button", {
-        name: "Off",
-      }),
+    await waitFor(() =>
+      expect(sw("Bring a moved-aside model back")).toHaveAttribute("aria-checked", "true"),
     );
+    fireEvent.click(sw("Bring a moved-aside model back"));
     await screen.findByText(/loads again only when a turn needs it/);
     expect(puts(calls, "/api/settings/llm/auto-restore")).toEqual([{ enabled: false }]);
   });

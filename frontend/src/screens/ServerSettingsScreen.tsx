@@ -9,7 +9,8 @@ import { RETENTION_DAYS, type RetentionAction } from "../agent/types";
 import type { AppSettings, FeedConfig, GmailSettings, GmailTestResult } from "../api/client";
 import { api } from "../api/client";
 import { JControlAccessLine, useJControlAccess } from "../components/JControlSettings";
-import { PickOne, type PickOption } from "../components/PickOne";
+import { PickOne } from "../components/PickOne";
+import { ChoiceList, SettingHint, SettingSwitch } from "../components/SettingsControls";
 import {
   SettingLine,
   SettingsCategory,
@@ -50,24 +51,6 @@ export const CALENDAR_CAUTION =
   "Anyone with the link sees appointment titles from every area, health and finance included. Keep it private; Off cuts it at once.";
 
 const SAVE_FAILED = "Couldn't save that — check the connection to the box, then try again.";
-
-type OnOff = "on" | "off";
-
-/** A boolean setting as a two-way pick; null (not loaded yet) picks neither. */
-function onOff(v: boolean | null | undefined): OnOff | null {
-  return v == null ? null : v ? "on" : "off";
-}
-
-function onOffOptions(disabled = false): PickOption<OnOff>[] {
-  return [
-    { key: "on", label: "On", disabled },
-    { key: "off", label: "Off", disabled },
-  ];
-}
-
-function onOffText(v: boolean | null): string {
-  return v === null ? "…" : v ? "On" : "Off";
-}
 
 function retentionKey(days: number | null): string {
   return days === null ? "forever" : String(days);
@@ -263,26 +246,18 @@ export function ServerSettingsScreen({
           onToggle={() => toggle("updates")}
         >
           <AutoUpdateLines a={autoUpdates} />
-          <SettingsSub title="What an update does" sub="The next update applies a change." />
-          <SettingLine
-            id="refresh"
+          <SettingSwitch
             title="Weekly security refresh"
-            value={onOffText(baseRefresh)}
-            changed={baseRefresh === false}
-            hint="About once a week, rebuild on fresh base images so system security fixes land. That update takes longer; a failed download keeps the current images and tries again a day later."
+            sub="About once a week, rebuild on fresh base images so system security fixes land. That update takes longer; a failed download keeps the current images and tries again a day later."
+            checked={baseRefresh}
+            onChange={pickBaseRefresh}
           >
-            <PickOne
-              label="Weekly security refresh"
-              value={onOff(baseRefresh)}
-              onPick={(k) => pickBaseRefresh(k === "on")}
-              options={onOffOptions(baseRefresh === null)}
-            />
             {updatesError && (
               <p className="settings-meta settings-error" role="alert">
                 {updatesError}
               </p>
             )}
-          </SettingLine>
+          </SettingSwitch>
         </SettingsCategory>
         <SettingsCategory
           title="Engine & models"
@@ -292,21 +267,12 @@ export function ServerSettingsScreen({
         >
           <EngineLines e={engine} engineWord={engineWord} />
           {/* Who gets the model first is a call about the engine, so it sits with it. */}
-          <SettingsSub title="While GrowBot talks" />
-          <SettingLine
-            id="growbot"
+          <SettingSwitch
             title="GrowBot goes first"
-            value={onOffText(growbotPriority)}
-            changed={growbotPriority === false}
-            hint="Pauses note analysis, ingest and scheduled jobs so a creature answers faster. At most 20 minutes, then a 10-minute catch-up."
-          >
-            <PickOne
-              label="GrowBot priority"
-              value={onOff(growbotPriority)}
-              onPick={(k) => pickGrowbotPriority(k === "on")}
-              options={onOffOptions(growbotPriority === null)}
-            />
-          </SettingLine>
+            sub="Pauses note analysis, ingest and scheduled jobs so a creature answers faster. At most 20 minutes, then a 10-minute catch-up."
+            checked={growbotPriority}
+            onChange={pickGrowbotPriority}
+          />
         </SettingsCategory>
       </SettingsSection>
 
@@ -340,14 +306,13 @@ export function ServerSettingsScreen({
           open={open === "assistant"}
           onToggle={() => toggle("assistant")}
         >
-          <SettingsSub title="Chats" />
           <SettingLine
             id="keep"
             title="Keep new chats"
             value={keepText}
             hint="Counted from a chat's last message. Each chat can change its own in its Settings tab; chats you have now keep theirs."
           >
-            <PickOne
+            <ChoiceList
               label="Keep new chats"
               value={keepNew ? retentionKey(keepNew.days) : null}
               onPick={(k) => {
@@ -384,22 +349,14 @@ export function ServerSettingsScreen({
             </button>
             {padsOpen && <SharedPadsSheet onClose={() => setPadsOpen(false)} />}
           </SettingLine>
-          <SettingsSub title="Working on its own" />
-          <SettingLine
-            id="plans"
+          <SettingSwitch
             title="Auto-approve plans"
-            value={onOffText(plansAutoApprove)}
-            changed={plansAutoApprove === true}
-            hint="Off: each plan waits for your Approve tap. That tap is what stops a web page from starting new work."
+            sub="Off: each plan waits for your Approve tap. That tap is what stops a web page from starting new work."
+            checked={plansAutoApprove}
+            onChange={pickPlansAutoApprove}
           >
-            <PickOne
-              label="Auto-approve plans"
-              value={onOff(plansAutoApprove)}
-              onPick={(k) => pickPlansAutoApprove(k === "on")}
-              options={onOffOptions(plansAutoApprove === null)}
-            />
-            {plansAutoApprove === true && <p className="sl-hint">{PLANS_CAUTION}</p>}
-          </SettingLine>
+            {plansAutoApprove === true && <SettingHint>{PLANS_CAUTION}</SettingHint>}
+          </SettingSwitch>
         </SettingsCategory>
         <SettingsCategory
           title="Web search"
@@ -416,9 +373,7 @@ export function ServerSettingsScreen({
           onToggle={() => toggle("connections")}
           initialLine={gmailNotice ? "gmail" : undefined}
         >
-          <SettingsSub title="Your PCs" />
           <JControlAccessLine j={jcontrol} />
-          <SettingsSub title="Accounts and feeds" />
           <GmailLine gmail={gmail} setGmail={setGmail} notice={gmailNotice} />
           <CalendarFeedLine feed={feed} setFeed={setFeed} />
         </SettingsCategory>
@@ -587,19 +542,13 @@ function CalendarFeedLine({
   }
 
   return (
-    <SettingLine
-      id="calendar"
+    <SettingSwitch
       title="Calendar feed"
-      value={feed === null ? "…" : feed.enabled ? "Link on" : "Off"}
-      changed={feed?.enabled === true}
+      sub="Your appointments as a link a calendar app subscribes to. Read-only."
+      checked={feed === null ? null : feed.enabled}
+      onChange={(on) => (on ? generate() : disable())}
     >
-      <PickOne
-        label="Calendar feed"
-        value={feed === null ? null : feed.enabled ? "on" : "off"}
-        onPick={(k) => (k === "on" ? generate() : disable())}
-        options={onOffOptions(feed === null)}
-      />
-      <p className="sl-hint">{CALENDAR_CAUTION}</p>
+      <SettingHint>{CALENDAR_CAUTION}</SettingHint>
       {feed?.enabled && url && (
         <>
           <input
@@ -626,6 +575,6 @@ function CalendarFeedLine({
           </div>
         </>
       )}
-    </SettingLine>
+    </SettingSwitch>
   );
 }

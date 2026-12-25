@@ -11,6 +11,7 @@ import { api } from "../api/client";
 import { fmtCells } from "../components/ContextSheet";
 import { engineGlance } from "../components/LocalEngineCard";
 import { PickOne } from "../components/PickOne";
+import { SettingSwitch } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 import { openEngineCard, useEngineSnapshot } from "../engineState";
 import { engineModelName } from "./LLMSettingsScreen";
@@ -220,28 +221,19 @@ export function EngineLines({
       {hosting && e.llm && (
         <>
           <FreeRamLine e={e} freeRam={e.llm.free_ram} />
-          <SettingLine
-            id="restore"
+          <SettingSwitch
             title="Bring a moved-aside model back"
-            value={e.llm.auto_restore ? "On" : "Off"}
-            changed={!e.llm.auto_restore}
-            hint={
+            sub={
               e.llm.auto_restore
                 ? "A model moved aside for a render comes back when the turn ends."
                 : "Off: a model moved aside loads again only when a turn needs it."
             }
+            checked={e.llm.auto_restore}
+            disabled={e.busy.has("auto-restore")}
+            onChange={(on) => e.setAutoRestore(on)}
           >
-            <PickOne
-              label="Bring a moved-aside model back"
-              value={e.llm.auto_restore ? "on" : "off"}
-              onPick={(k) => e.setAutoRestore(k === "on")}
-              options={[
-                { key: "on", label: "On", disabled: e.busy.has("auto-restore") },
-                { key: "off", label: "Off", disabled: e.busy.has("auto-restore") },
-              ]}
-            />
             <RowError text={e.errors.get("auto-restore")} />
-          </SettingLine>
+          </SettingSwitch>
         </>
       )}
       <CompactLine e={e} />
@@ -295,45 +287,43 @@ function ThinkingLine({
   const lockLevel = e.busy.has("thinking");
   const lockReplay = e.busy.has("replay") || !replaySupported;
   return (
-    <SettingLine
-      id="thinking"
-      title="Thinking"
-      value={level === null ? "Default" : THINKING_NAME[level]}
-      changed={level !== null}
-      hint={thinkingHint}
-    >
-      {!info.active && (
-        <p className="settings-meta">
-          {info.label} isn't serving. This level is kept and applies the next time it does.
-        </p>
-      )}
-      <PickOne
-        label="Thinking"
-        value={level ?? "default"}
-        onPick={(k) => e.setThinking(engine, k === "default" ? null : (k as ReasoningEffort))}
-        options={[
-          { key: "default", label: "Default", title: `${short}'s default`, disabled: lockLevel },
-          ...offered.map((l) => ({ key: l, label: THINKING_NAME[l], disabled: lockLevel })),
-        ]}
-      />
-      <RowError text={e.errors.get("thinking")} />
+    <>
+      <SettingLine
+        id="thinking"
+        title="Thinking"
+        value={level === null ? "Default" : THINKING_NAME[level]}
+        changed={level !== null}
+        hint={thinkingHint}
+      >
+        {!info.active && (
+          <p className="settings-meta">
+            {info.label} isn't serving. This level is kept and applies the next time it does.
+          </p>
+        )}
+        <PickOne
+          label="Thinking"
+          value={level ?? "default"}
+          onPick={(k) => e.setThinking(engine, k === "default" ? null : (k as ReasoningEffort))}
+          options={[
+            { key: "default", label: "Default", title: `${short}'s default`, disabled: lockLevel },
+            ...offered.map((l) => ({ key: l, label: THINKING_NAME[l], disabled: lockLevel })),
+          ]}
+        />
+        <RowError text={e.errors.get("thinking")} />
+      </SettingLine>
       {/* An older server sends no toggle; it always replayed where the template allowed. */}
       {info.replay_reasoning !== undefined && (
-        <>
-          <PickOne
-            label="Keep earlier thinking"
-            value={replayOn ? "on" : "off"}
-            onPick={(k) => e.setReplay(engine, k === "on")}
-            options={[
-              { key: "on", label: "Replay on", disabled: lockReplay },
-              { key: "off", label: "Replay off", disabled: lockReplay },
-            ]}
-          />
-          <p className="sl-hint">{replayHint}</p>
+        <SettingSwitch
+          title="Keep earlier thinking"
+          sub={replayHint}
+          checked={replayOn}
+          disabled={lockReplay}
+          onChange={(on) => e.setReplay(engine, on)}
+        >
           <RowError text={e.errors.get("replay")} />
-        </>
+        </SettingSwitch>
       )}
-    </SettingLine>
+    </>
   );
 }
 

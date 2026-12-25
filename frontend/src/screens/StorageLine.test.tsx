@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { StorageLine, type ThisDeviceDeps, bytesText } from "./StorageLine";
 
@@ -38,23 +38,24 @@ describe("StorageLine", () => {
     expect(await screen.findByText("1.2 GB")).toBeTruthy();
     expect(screen.getByText("of 2 GB")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("1.2 GB of 2 GB");
-    expect(screen.getByRole("button", { name: "2 GB", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "2 GB" })).toBeChecked();
   });
 
-  it("the limit is the app's pick-one bar, not a bare fieldset", async () => {
+  it("lists its five limits rather than folding a bar into a grid", async () => {
     await open(deps());
     const group = await screen.findByRole("group", { name: "Keep up to" });
-    expect(group.classList.contains("pick-one")).toBe(true);
+    expect(group.classList.contains("sl-choices")).toBe(true);
+    expect(within(group).getAllByRole("radio")).toHaveLength(5);
   });
 
   it("a new limit is kept and the card re-reads what is left", async () => {
     const d = deps();
     await open(d);
-    fireEvent.click(await screen.findByRole("button", { name: "500 MB" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "500 MB" }));
     await waitFor(() => expect(d.setLimit).toHaveBeenCalledWith(5e8));
     expect(await screen.findByText("450 MB")).toBeTruthy();
     expect(screen.getByText("Made room: kept the newest within 500 MB.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "500 MB", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "500 MB" })).toBeChecked();
   });
 
   it("clears only after the owner confirms", async () => {
@@ -76,7 +77,7 @@ describe("StorageLine", () => {
   it("says so when a new limit can't be kept", async () => {
     const d = deps({ setLimit: vi.fn(async () => Promise.reject(new Error("blocked"))) });
     await open(d);
-    fireEvent.click(await screen.findByRole("button", { name: "1 GB" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "1 GB" }));
     expect(await screen.findByText("Couldn't change it on this device.")).toBeTruthy();
   });
 

@@ -18,6 +18,7 @@ import {
   swatch,
 } from "../jcontrol";
 import { PickOne } from "./PickOne";
+import { SettingSwitch } from "./SettingsControls";
 import { SettingLine, SettingsSub } from "./SettingsList";
 
 /** How often to re-read while a PC is waiting on Approve, and for how long at most:
@@ -79,68 +80,69 @@ export function JControlAccessLine({ j }: { j: JControlAccessState }): ReactNode
   const write = access?.write ?? null;
   const text = access?.text ?? null;
   return (
-    <SettingLine
-      id="jcontrol"
-      title="JControl"
-      value={jcontrolSummary(access)}
-      hint="Only in a chat where you name JControl. Moving your mouse takes control back. Pairing PCs is in Device settings → PCs."
-    >
-      <PickOne
-        label="Jerv's access to JControl"
-        value={enabled === null ? null : enabled ? "on" : "off"}
-        onPick={(k) => void j.change({ enabled: k === "on" })}
-        options={[
-          { key: "on", label: "On", disabled: enabled === null || busy },
-          { key: "off", label: "Off", disabled: enabled === null || busy },
-        ]}
-      />
-      {enabled === false && (
-        <p className="settings-meta">
-          Off: jerv can't see or use JControl. Your PCs stay paired, ready for when you turn it back
-          on.
-        </p>
-      )}
-      <PickOne
-        label="What Jerv may do on your PCs"
-        value={write === null ? null : write ? "write" : "read"}
-        onPick={(k) => void j.change({ write: k === "write" })}
-        options={(["read", "write"] as const).map((key) => ({
-          key,
-          label: key === "write" ? "Read and write" : "Read only",
-          disabled: write === null || enabled !== true || busy,
-        }))}
-      />
-      <p className="settings-meta">
-        {write
-          ? "Read and write: jerv may click, type and press keys on a screen it has looked at. It asks before anything that sends, deletes or can't be undone, and never presses Ctrl+Alt+Del or Ctrl+Shift+Esc."
-          : "Read only: jerv can list windows and take screenshots, but can't click, type or press keys."}
-      </p>
-      {write === true && (
-        <>
-          <PickOne
-            label="Clicks, text and Windows-key shortcuts"
-            value={text}
-            onPick={(mode) => void j.change({ text: mode })}
-            options={(["ask", "allow"] as const).map((mode) => ({
-              key: mode,
-              label: mode === "ask" ? "Ask me first" : "Always allow",
-              disabled: text === null || enabled !== true || busy,
-            }))}
-          />
+    <>
+      <SettingSwitch
+        title="JControl"
+        sub="Only in a chat where you name JControl. Moving your mouse takes control back. Pairing PCs is in Device settings → PCs."
+        checked={enabled}
+        disabled={busy}
+        onChange={(on) => void j.change({ enabled: on })}
+      >
+        {enabled === false && (
           <p className="settings-meta">
-            {text === "allow"
-              ? "Always allow: jerv clicks, types any text and presses shortcuts like Win+R without asking, in every chat."
-              : "Ask me first: your own words are typed straight away; clicks, other text and shortcuts like Win+R wait on an approval card in the chat, for once, 5 or 30 minutes, or the rest of that chat."}
+            Off: jerv can't see or use JControl. Your PCs stay paired, ready for when you turn it
+            back on.
           </p>
-          {jcontrolUnasked(access) && <p className="sl-hint">{JCONTROL_CAUTION}</p>}
-        </>
-      )}
-      {j.error !== null && (
-        <p className="settings-meta" role="alert" style={{ color: "var(--danger)" }}>
-          {j.error}
+        )}
+        {j.error !== null && (
+          <p className="settings-meta" role="alert" style={{ color: "var(--danger)" }}>
+            {j.error}
+          </p>
+        )}
+      </SettingSwitch>
+      <SettingLine
+        id="jcontrol"
+        title="What jerv may do"
+        value={jcontrolSummary(access)}
+        hint={enabled === false ? "Turn JControl on to change it." : undefined}
+      >
+        <PickOne
+          label="What Jerv may do on your PCs"
+          value={write === null ? null : write ? "write" : "read"}
+          onPick={(k) => void j.change({ write: k === "write" })}
+          options={(["read", "write"] as const).map((key) => ({
+            key,
+            label: key === "write" ? "Read and write" : "Read only",
+            disabled: write === null || enabled !== true || busy,
+          }))}
+        />
+        <p className="settings-meta">
+          {write
+            ? "Read and write: jerv may click, type and press keys on a screen it has looked at. It asks before anything that sends, deletes or can't be undone, and never presses Ctrl+Alt+Del or Ctrl+Shift+Esc."
+            : "Read only: jerv can list windows and take screenshots, but can't click, type or press keys."}
         </p>
-      )}
-    </SettingLine>
+        {write === true && (
+          <>
+            <PickOne
+              label="Clicks, text and Windows-key shortcuts"
+              value={text}
+              onPick={(mode) => void j.change({ text: mode })}
+              options={(["ask", "allow"] as const).map((mode) => ({
+                key: mode,
+                label: mode === "ask" ? "Ask me first" : "Always allow",
+                disabled: text === null || enabled !== true || busy,
+              }))}
+            />
+            <p className="settings-meta">
+              {text === "allow"
+                ? "Always allow: jerv clicks, types any text and presses shortcuts like Win+R without asking, in every chat."
+                : "Ask me first: your own words are typed straight away; clicks, other text and shortcuts like Win+R wait on an approval card in the chat, for once, 5 or 30 minutes, or the rest of that chat."}
+            </p>
+            {jcontrolUnasked(access) && <p className="sl-hint">{JCONTROL_CAUTION}</p>}
+          </>
+        )}
+      </SettingLine>
+    </>
   );
 }
 

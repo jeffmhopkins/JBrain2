@@ -220,7 +220,7 @@ export function NetworkLines({ n }: { n: Network }): ReactNode {
         </div>
         <MsgLine msg={subnetMsg} />
       </SettingLine>
-      <SettingsSub title="Trust" />
+      <SettingsSub title="Trust & protection" />
       <SettingLine
         id="cert"
         title="Box certificate"
@@ -249,7 +249,6 @@ export function NetworkLines({ n }: { n: Network }): ReactNode {
           ]}
         />
       </SettingLine>
-      <SettingsSub title="Protection" />
       <ProtectionLine p={n.protection} busy={blockBusy} msg={blockMsg} onPick={pickBlocking} />
     </>
   );

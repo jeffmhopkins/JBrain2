@@ -17,6 +17,7 @@ import {
 } from "../components/Launcher";
 import { PickOne } from "../components/PickOne";
 import { SdrRadioLines } from "../components/SdrRadioLines";
+import { ConfirmButton, SettingSwitch, SettingValue } from "../components/SettingsControls";
 import {
   SettingLine,
   SettingsCategory,
@@ -87,8 +88,6 @@ export function DeviceSettingsScreen({
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [fontScale, setScale] = useState<FontScale>(getFontScale);
   const [locationOn, setLocationOn] = useState<boolean>(isLocationCaptureEnabled);
-  // Inline confirm per DESIGN.md: no window.confirm for a destructive act.
-  const [confirmingLogout, setConfirmingLogout] = useState(false);
   // The owner's display zone, synced from this phone on app load (App.tsx), so it is shown
   // read-only. The browser's own zone stands in until the box answers.
   const [timezone, setTimezone] = useState<string>(
@@ -233,84 +232,55 @@ export function DeviceSettingsScreen({
               options={FONT_SCALES.map((scale) => ({ key: String(scale), label: `${scale}%` }))}
             />
           </SettingLine>
-          <SettingsSub title="Launcher" />
+          <SettingsSub title="Launcher & map" />
           <LauncherLines />
-          <SettingsSub title="Map style" />
           <MapStyleLine />
-          <SettingsSub title="Reading aloud" />
-          <ReadAloudLine />
-          <SettingsSub title="Notes you write here" />
-          <SettingLine
-            id="location"
+          <SettingsSub title="Notes & reading" />
+          <SettingSwitch
             title="Tag notes with where you are"
-            value={locationOn ? "On" : "Off"}
-            changed={!locationOn}
-            hint="Only when the phone already has a fresh fix. Writing a note never waits for GPS."
-          >
-            <PickOne
-              label="Location tag"
-              value={locationOn ? "on" : "off"}
-              onPick={(k) => {
-                setLocationCaptureEnabled(k === "on");
-                setLocationOn(k === "on");
-              }}
-              options={[
-                { key: "on", label: "On" },
-                { key: "off", label: "Off" },
-              ]}
-            />
-          </SettingLine>
-          <SettingLine
-            id="timezone"
-            title="Time zone"
-            value={<span aria-label="Time zone">{timezone}</span>}
-            hint="Taken from this phone each time the app opens, so the assistant's times match the cards. Nothing to set."
+            sub="Only with a fresh fix. Never waits for GPS."
+            checked={locationOn}
+            onChange={(on) => {
+              setLocationCaptureEnabled(on);
+              setLocationOn(on);
+            }}
           />
-          <SettingsSub title="Storage" />
+          <ReadAloudLine />
+          {/* The owner's display zone, synced from this phone on app load: nothing to set. */}
+          <SettingValue title="Time zone" value={<span aria-label="Time zone">{timezone}</span>} />
+          <SettingsSub title="This device" />
           <StorageLine />
-          <SettingsSub title="Notifications" />
           <NotificationsLine />
           {typeof window.__jbrainKeyboard?.open === "function" && (
-            <>
-              <SettingsSub title="Keyboard" />
-              <SettingLine
-                id="keyboard"
-                title="Phone keyboard"
-                hint="Voice typing and the swipe keyboard are set up on the app's own screen."
-              >
-                <button type="button" onClick={() => window.__jbrainKeyboard?.open()}>
-                  Set up the keyboard
-                </button>
-              </SettingLine>
-            </>
-          )}
-          <SettingsSub title="Signed in" />
-          <SettingLine
-            id="session"
-            title="Signed in as"
-            value={deviceLabel}
-            hint="Log out signs out this phone only."
-          >
-            <button
-              type="button"
-              className="btn-destructive"
-              onClick={() => (confirmingLogout ? onLogout() : setConfirmingLogout(true))}
-              onBlur={() => setConfirmingLogout(false)}
+            <SettingLine
+              id="keyboard"
+              title="Phone keyboard"
+              hint="Voice typing and the swipe keyboard are set up on the app's own screen."
             >
-              {confirmingLogout ? "Tap again to confirm" : "Log out"}
-            </button>
-          </SettingLine>
+              <button type="button" onClick={() => window.__jbrainKeyboard?.open()}>
+                Set up the keyboard
+              </button>
+            </SettingLine>
+          )}
+          <SettingValue title="Signed in as" value={deviceLabel} />
           {/* The only reliable way to confirm which bundle a cached PWA is really running. */}
-          <SettingLine
-            id="build"
+          <SettingValue
             title="App build"
-            value={buildLabel(BUILD_SHA, BUILD_TIME)}
-            hint={
-              BUILD_TIME
-                ? `Built ${new Date(BUILD_TIME).toLocaleString()}. Shows which version this phone is really running.`
-                : "Shows which version this phone is really running."
+            mono
+            value={
+              <span
+                title={BUILD_TIME ? `Built ${new Date(BUILD_TIME).toLocaleString()}` : undefined}
+              >
+                {buildLabel(BUILD_SHA, BUILD_TIME)}
+              </span>
             }
           />
+          <div className="sl-nest-block sl-body-fields">
+            <ConfirmButton confirmLabel="Tap again to log out" onConfirm={onLogout}>
+              Log out
+            </ConfirmButton>
+            <p className="sl-hint">Signs out this phone only.</p>
+          </div>
         </SettingsCategory>
       </SettingsSection>
 
@@ -357,7 +327,6 @@ export function DeviceSettingsScreen({
           onToggle={() => toggle("radio")}
         >
           <SdrRadioLines />
-          <SettingsSub title="You" />
           <CallsignLine saved={callsign} onSaved={setCallsign} />
         </SettingsCategory>
         <SettingsCategory
@@ -564,25 +533,14 @@ function MapStyleLine(): ReactNode {
 function ReadAloudLine(): ReactNode {
   const [on, setOn] = useState<boolean>(readAutoPlay);
   return (
-    <SettingLine
-      id="autoplay"
+    <SettingSwitch
       title="Read answers out loud"
-      value={on ? "On" : "Off"}
-      changed={on}
-      hint="On this phone only. The voice itself is in Server settings → Voice."
-    >
-      <PickOne
-        label="Read answers"
-        value={on ? "on" : "off"}
-        onPick={(k) => {
-          writeAutoPlay(k === "on");
-          setOn(k === "on");
-        }}
-        options={[
-          { key: "on", label: "On" },
-          { key: "off", label: "Off" },
-        ]}
-      />
-    </SettingLine>
+      sub="On this phone only. The voice is in Server settings → Voice."
+      checked={on}
+      onChange={(next) => {
+        writeAutoPlay(next);
+        setOn(next);
+      }}
+    />
   );
 }

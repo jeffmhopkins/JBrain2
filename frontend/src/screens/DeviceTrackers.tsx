@@ -5,7 +5,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type DeviceSummary, api } from "../api/client";
-import { SettingLine } from "../components/SettingsList";
+import { AddForm, ItemList, ItemRow, useDisarmOutside } from "../components/SettingsControls";
 import { pickDevice, relativeTime } from "./LocationScreen";
 
 export function trackersSummary(devices: DeviceSummary[] | null): string {
@@ -76,18 +76,25 @@ export function DeviceTrackers({
   // two taps on Delete here would erase the owner's whole location history.
   const followed = pickDevice(devices);
   return (
-    <>
-      {devices.map((x) => (
-        <TrackerLine key={x.id} device={x} followed={x.id === followed?.id} onChanged={onChanged} />
-      ))}
-      <div className="sl-nest-block">
-        <p className="settings-meta">The map and history stay on the Location screen.</p>
-      </div>
-    </>
+    <div className="sl-nest-block sl-body-fields">
+      <ItemList label="Trackers">
+        {devices.map((x) => (
+          <TrackerRow
+            key={x.id}
+            device={x}
+            followed={x.id === followed?.id}
+            onChanged={onChanged}
+          />
+        ))}
+      </ItemList>
+      <p className="sl-hint">The map and history stay on the Location screen.</p>
+    </div>
   );
 }
 
-function TrackerLine({
+/** One tracker: rename is its action, the trash deletes it with its fixes, and Revoke (stop it
+ *  reporting, keep its history) is a quiet second tap of its own. */
+function TrackerRow({
   device,
   followed,
   onChanged,
@@ -96,18 +103,21 @@ function TrackerLine({
   followed: boolean;
   onChanged: () => void;
 }): ReactNode {
-  const [arming, setArming] = useState<"revoke" | "delete" | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(device.label);
   const [failed, setFailed] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const revokeBtn = useRef<HTMLButtonElement>(null);
+  // Blur alone never disarms it on iOS Safari, which doesn't focus a tapped button.
+  useDisarmOutside(revokeBtn, revoking, () => setRevoking(false));
   useEffect(() => {
     if (renaming) input.current?.focus();
   }, [renaming]);
 
   // A failure says so (owner 2026-12-24: Delete armed, then did nothing, silently).
   async function act(fn: () => Promise<void>, what: string): Promise<void> {
-    setArming(null);
+    setRevoking(false);
     setFailed(null);
     try {
       await fn();
@@ -118,22 +128,9 @@ function TrackerLine({
     onChanged();
   }
 
-  const now = Date.now();
-  return (
-    <SettingLine
-      id={`tracker:${device.id}`}
-      title={device.label}
-      value={
-        device.revoked
-          ? "revoked"
-          : device.last_seen
-            ? `seen ${relativeTime(device.last_seen, now)}`
-            : "no fixes yet"
-      }
-      hint={device.source === "app" ? "The JBrain app on a phone." : undefined}
-    >
-      <p className="settings-meta">{deviceStatus(device, now)}</p>
-      {renaming && (
+  if (renaming) {
+    return (
+      <AddForm>
         <label className="settings-field">
           Name
           <input
@@ -153,60 +150,67 @@ function TrackerLine({
             }}
           />
         </label>
-      )}
-      <div className="devices-row-actions">
-        {!device.revoked && !renaming && (
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(device.label);
-              setRenaming(true);
-            }}
-          >
-            Rename
-          </button>
-        )}
-        {!device.revoked && !followed && (
-          <button
-            type="button"
-            onClick={() =>
-              arming === "revoke"
-                ? void act(() => api.revokeDevice(device.id), "revoke it")
-                : setArming("revoke")
-            }
-          >
-            {arming === "revoke" ? "Tap again" : "Revoke"}
-          </button>
-        )}
-        {!followed && (
-          <button
-            type="button"
-            className="btn-destructive"
-            onClick={() =>
-              arming === "delete"
-                ? void act(() => api.deleteDevice(device.id), "delete it")
-                : setArming("delete")
-            }
-          >
-            {arming === "delete" ? "Tap again to delete" : "Delete"}
-          </button>
-        )}
-      </div>
+      </AddForm>
+    );
+  }
+
+  const now = Date.now();
+  const sub = (
+    <>
+      {device.revoked ? "revoked" : deviceStatus(device, now)}
+      {device.source === "app" && !followed && " · the JBrain app on a phone"}
       {followed && (
-        <p className="settings-meta">
+        <span className="sl-irow-s">
           {device.source === "app"
             ? "This is the phone the app tracks from; revoke it under Phones & watch."
             : "The Location screen follows this tracker, so it can only be renamed here."}
-        </p>
+        </span>
       )}
-      {arming === "delete" && (
-        <p className="settings-meta">
-          {device.fix_count > 0
-            ? `This also deletes its ${device.fix_count.toLocaleString()} ${device.fix_count === 1 ? "fix" : "fixes"}, for good.`
-            : "This can't be undone."}
-        </p>
+      {failed && <span className="sl-irow-s settings-error">{failed}</span>}
+    </>
+  );
+  return (
+    <ItemRow
+      name={device.label}
+      sub={sub}
+      action={
+        device.revoked
+          ? undefined
+          : {
+              icon: "edit",
+              label: `Rename ${device.label}`,
+              onClick: () => {
+                setDraft(device.label);
+                setRenaming(true);
+              },
+            }
+      }
+      remove={
+        followed
+          ? undefined
+          : {
+              note:
+                device.fix_count > 0
+                  ? `This also deletes its ${device.fix_count.toLocaleString()} ${device.fix_count === 1 ? "fix" : "fixes"}, for good.`
+                  : "This can't be undone.",
+              onArm: () => setRevoking(false),
+              onRemove: () => void act(() => api.deleteDevice(device.id), "delete it"),
+            }
+      }
+    >
+      {!device.revoked && !followed && (
+        <button
+          ref={revokeBtn}
+          type="button"
+          className={`sl-btn-sm${revoking ? " btn-destructive" : " ghost"}`}
+          aria-label={revoking ? `Tap again to revoke ${device.label}` : `Revoke ${device.label}`}
+          onClick={() =>
+            revoking ? void act(() => api.revokeDevice(device.id), "revoke it") : setRevoking(true)
+          }
+        >
+          {revoking ? "Tap again" : "Revoke"}
+        </button>
       )}
-      {failed && <p className="settings-meta settings-error">{failed}</p>}
-    </SettingLine>
+    </ItemRow>
   );
 }

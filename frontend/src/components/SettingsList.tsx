@@ -4,7 +4,7 @@
 // owner wanted every setting reachable from the one screen, never a page or a sheet per
 // category (2026-12-24). A category opens to its settings; a setting opens to its controls
 // and one short hint. One of each is open at a time, so the screen never grows into the long
-// scroll of cards it replaced.
+// scroll of cards it replaced. What sits inside an opened line is SettingsControls.tsx.
 
 import {
   type ReactNode,
@@ -138,7 +138,9 @@ export function SettingsCategory({
   );
 }
 
-/** A small heading between the settings of one category. */
+/** A small heading that starts a group of a category's settings, and draws the one divider
+ *  there is inside a category: the line between groups. It stands over two or more lines,
+ *  never one, so a lone line joins a neighboring group (Controls.dc.html). */
 export function SettingsSub({ title, sub }: { title: string; sub?: string }): ReactNode {
   return (
     <h3 className="sl-nsec">

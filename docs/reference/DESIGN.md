@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -2292,7 +2292,7 @@ arrange the grid themselves):
   *Settings* tile keeps both new tiles in that place. **Ops** still pushes its pages with
   `components/PageLayer.tsx` under its always-open vitals, Update and graphs (see "Ops screen").
 
-### Server settings and Device settings (owner, 2026-12-24 — binding mock: `docs/mocks/settings-sweep/Main.dc.html`; plan `docs/archive/SETTINGS_SWEEP_PLAN.md`)
+### Server settings and Device settings (owner, 2026-12-24 — binding mocks: `docs/mocks/settings-sweep/Main.dc.html`, and for the controls inside an opened line `docs/mocks/settings-sweep/Controls.dc.html` (2026-12-25); plan `docs/archive/SETTINGS_SWEEP_PLAN.md`)
 
 Two launcher screens, built like a chat's Settings tab (`components/SettingsList.tsx`). A
 setting goes where it takes effect: the box itself is **Server settings**
@@ -2308,12 +2308,46 @@ There is no Service settings screen: a service's own settings stay on its launch
   a time; opening another closes it. A deep link opens the screen on its category (Cameras'
   *Add or change a camera* → Device settings → Cameras; Gmail's OAuth return → Server settings
   → Connections).
-- **Setting line.** Inside a category, small headings (`.sl-nsec`) group one-line settings:
-  title, value (steel when changed from the default), chevron. A line opens in place to its
-  controls and at most one short hint (`.sl-hint`); one line is open at a time, and closing
-  the category forgets it. A closed row's count re-reads as its category folds, and a return
-  from an outside flow (Gmail's Connect) opens the line that shows its outcome. Long card
+- **Setting line.** Inside a category, small uppercase headings (`.sl-nsec`) group one-line
+  settings: title, value (steel when changed from the default), chevron. A line opens in place
+  to its controls and at most one short hint (`.sl-hint`); one line is open at a time, and
+  closing the category forgets it. A closed row's count re-reads as its category folds, and a
+  return from an outside flow (Gmail's Connect) opens the line that shows its outcome. Long card
   paragraphs became that one hint: what it does and what to watch for stay, how it works goes.
+- **Headings and dividers** (Controls.dc.html, 2026-12-25). A heading stands only over **two or
+  more lines**; a lone line joins a neighboring group, and a list whose length varies (panels,
+  phones, robots, radios) sits first in its category under no heading, so it never ends up under
+  one alone. The only divider inside a category is the one between groups, drawn by the heading
+  that starts a group: none between the lines of a group, none under a heading. A heading over
+  the category's whole body that only repeats its name is dropped (Voice, Assistant,
+  Connections, Radios, GrowBots).
+- **Controls inside an opened line** (`components/SettingsControls.tsx`, binding mock
+  `Controls.dc.html`, 2026-12-25). One kit for both screens:
+  - **A plain on/off is a switch on the row** (`SettingSwitch`): the whole row is one
+    `role="switch"` button with `aria-checked`, named by its title, its one short hint under the
+    name as its description. It flips in one tap and has no submenu; while its state is unread
+    it is disabled and shows neither. What an On reveals (the calendar feed's link, a caution)
+    shows under the row. Never a two-way On / Off `PickOne`.
+  - **A choice of two to four** is a value + chevron line that opens to one segmented bar
+    (`PickOne`). **Five or more** open to a list (`ChoiceList`: native radios, the picked one
+    checked in steel), since a bar that wide folds into a grid nobody reads as one pick — *Keep
+    new chats* and *Keep up to*.
+  - **A slider** (`SettingSlider`) has its value in steel beside its name, live while it slides.
+  - **A list of things** (`ItemList` / `ItemRow`) is inset on the page color, rows of a name
+    over a muted second line, with one small steel icon for the main action (▶ Test, ✎ Rename;
+    ■ while it plays) and a quiet trash. The trash only **arms** the row: it turns rose with
+    *Cancel* and the confirm word (*Delete*, *Revoke*, *Remove*), saying what else goes (a
+    tracker's fixes), and the second tap removes. Cancel, a tap or focus anywhere else, or
+    Escape disarms it — blur alone is not enough, as iOS never focuses a tapped button.
+  - **The add row** (`AddRow`) is the list's last row: a steel plus and what it adds, opening its
+    form in place (`AddForm`).
+  - **A destructive act** (`ConfirmButton`: Log out, a camera's Remove) is rose, full width and
+    last in its group; the first tap only arms it, saying what the second does, and tapping away
+    disarms it.
+  - **Plain hint** (`SettingHint`, `.sl-hint`): one per opened line, muted. Standing cautions go
+    here too.
+  - **Read-only values** (`SettingValue`: time zone, signed in as, app build, SearXNG) have no
+    chevron and don't open; their row is no button.
 - **Warnings are for something wrong now** (owner, 2026-12-24: "remove the yellow text if not
   a real issue"): one amber line (`--warn-text`) under the title, on its line and on the closed
   category row (the first in force), so it can't hide behind a collapsed row — a phone waiting
@@ -2323,53 +2357,57 @@ There is no Service settings screen: a service's own settings stay on its launch
   wall display's no login, auto-approve plans on, the calendar feed's titles, JControl *Always
   allow*, a live debug key. There is no warning box.
 - **Server settings.** *Running the box*: Updates (*What Update now includes*: The box, Phone
-  app and Watch app On / Off, `PUT /api/ops/updates/auto`, moved from Ops → Updates in W2; then
-  the weekly security refresh), Engine & models (`screens/EngineSettings.tsx`: an *Engine* line
+  app and Watch app switches, `PUT /api/ops/updates/auto`, moved from Ops → Updates in W2; then
+  the weekly security refresh switch), Engine & models (`screens/EngineSettings.tsx`: an *Engine* line
   showing the engine tile's word with **Open Ops → Engine**, since switching is an operation with
   live progress, smoke checks and a rollback and stays there; *Thinking* — Default and the
-  model's levels, with *Keep earlier thinking* Replay on / Replay off; *Free memory to keep* and
-  *Bring a moved-aside model back*, shown while on-box models are on; *Compact long chats* —
+  model's levels, then the *Keep earlier thinking* switch; *Free memory to keep* and the
+  *Bring a moved-aside model back* switch, shown while on-box models are on; *Compact long chats* —
   *Suggest compacting at* and *Compact by itself at*, Default or a level, for every chat; all
-  moved in W2 from the Models screen's Engine card and the chat's Context sheet; then *While
-  GrowBot talks* → *GrowBot goes first*, which pauses background work for the model, so it sits
-  with the engine rather than a category of its own). *The assistant*: Voice (*Read answers
-  aloud* On / Off is `brain_read_aloud`, which is both the play button on chat answers and the
-  wall's speaking; the voice, speed and pitch, effects, pronunciations, whose hint names the
-  box's *Pronunciation engine* — misaki, or espeak (basic) — apart from the Voice engine), Wall
-  display (*Show chats on the wall* Off / Show is `brain_llm_stream` alone, with its no-login
-  caution as a hint; neither it nor read-aloud moves the other flag; owner, 2026-12-24: "wall
+  moved in W2 from the Models screen's Engine card and the chat's Context sheet; then the
+  *GrowBot goes first* switch, which pauses background work for the model, so it sits with the
+  engine rather than a category of its own). *The assistant*: Voice (the *Read answers
+  aloud* switch is `brain_read_aloud`, which is both the play button on chat answers and the
+  wall's speaking; the voice, speed and pitch sliders, effects, and *How to say a word* — an
+  item list of word over spelling, ▶ to hear it, the two-tap trash, *+ Add a pronunciation* last,
+  and under it the box's *Pronunciation engine* (misaki, or espeak (basic)), named apart from the
+  Voice engine), Wall display (the *Show chats on the wall* switch is `brain_llm_stream` alone,
+  with its no-login caution as a hint under it while on; neither it nor read-aloud moves the other flag; owner, 2026-12-24: "wall
   display needs to be separate from voice"), Assistant (keep new chats, shared pads, auto-approve
   plans; W3 cut *Reading pictures* and *Browser agent*, whose second choices are gone), Web search (SearXNG, Brave, Tavily, in the order
-  tried), Connections (JControl access, Gmail — Client ID and secret, then **Connect**, the
-  only way a refresh token is stored since W3 cut its paste field — calendar feed). *Who can reach it*: Network
-  (links you share, home network, the box certificate; *Protection* → *Block ads and trackers*
+  tried), Connections (the JControl switch and *What jerv may do*, Gmail — Client ID and secret, then **Connect**, the
+  only way a refresh token is stored since W3 cut its paste field — the calendar feed switch). *Who can reach it*: Network
+  (*Addresses*: links you share, home network; *Trust & protection*: the box certificate and *Block ads and trackers*
   On / Pause 30 min / Off, moved in W2 from the Home network screen, disabled with the reason
   while the house's DNS isn't answering; the closed row reads *Ad blocking on*), Access (debug
   tokens, External LLM).
-- **Device settings.** *This phone* (a category under no heading of its own): theme and text size; *Launcher* (*Hidden tiles* lists each
-  hidden tile with **Show**, *Tile order* Your own / Default with a two-tap **Back to the default
-  order**; hiding and dragging stay the launcher's long-press edit, which follows a change made
-  here); *Map style* Dark / Light for the Location map (moved in W2 from the Location map's
-  options); *Reading aloud* → *Read answers out loud* On / Off, the same switch on this phone as
-  a chat's auto-play control, which stays; the location tag and time zone, storage,
-  notifications, *Phone keyboard* (only inside the Android app, which defines
-  `window.__jbrainKeyboard`: its **Set up the keyboard** opens the app's own Keyboard screen),
-  signed in and the app build (the commit the bundle was built from; the box's
-  proxy image passes it in as `JBRAIN_GIT_SHA`, since that build has no git, and a build with no
-  revision reads its build date, never *unknown*). *Your other devices*, all moved in W2 unless
+- **Device settings.** *This phone* (a category under no heading of its own) is four groups:
+  *Look* (theme, text size); *Launcher & map* (*Hidden tiles* lists each hidden tile with
+  **Show**, *Tile order* Your own / Default with a two-tap **Back to the default order**; hiding
+  and dragging stay the launcher's long-press edit, which follows a change made here; *Map style*
+  Dark / Light for the Location map, moved in W2 from the Location map's options); *Notes &
+  reading* (the *Tag notes with where you are* and *Read answers out loud* switches — the latter
+  the same switch on this phone as a chat's auto-play control, which stays — and the read-only
+  time zone); *This device* (storage, the *Notify when jerv answers* switch and a *Test
+  notification* line, *Phone keyboard* only inside the Android app, which defines
+  `window.__jbrainKeyboard`: its **Set up the keyboard** opens the app's own Keyboard screen;
+  then read-only *Signed in as* and the app build — the commit the bundle was built from; the
+  box's proxy image passes it in as `JBRAIN_GIT_SHA`, since that build has no git, and a build
+  with no revision reads its build date, never *unknown*). **Log out** comes last, a two-tap
+  destructive button, *Signs out this phone only.* *Your other devices*, all moved in W2 unless
   noted:
   - **Phones & watch** and **Cameras** (W1). A camera list the box didn't answer for reads
     *Couldn't read* with **Try again**, never *None*. Each camera's line also opens to **Alerts**:
     Detection on / off, *How touchy* (sensitivity, saved once the slider settles) and Quiet
     hours with what they do, moved from its motion page; zones and the rest stay there, whose
     top row now reads *Detection on / off* and opens this line.
-  - **Desk panels** (`screens/DeskPanels.tsx`), from jpanel → Panels. *Shared by every panel*:
-    Volume, Microphone (automatic gain and the fixed gain), Screen (brightness, and *Dimmed to*
-    with the resulting value), Debug overlay. *Each panel*: one line per unit, its value how long
-    since it reported, an amber *Not reporting since …* warning while it is silent; opened, the
+  - **Desk panels** (`screens/DeskPanels.tsx`), from jpanel → Panels. First, under no heading,
+    one line per unit, its value how long since it reported, an amber *Not reporting since …* warning while it is silent; opened, the
     display's reach into the real agents, its alarms and its own settings (the "Waiting for the
     panel / On the panel" groups of `PanelSettings.tsx`), then Rename, Its pet and Revoke. A
-    notice the box turned away for a switch there opens this panel's line on Notices.
+    notice the box turned away for a switch there opens this panel's line on Notices. Then
+    *Shared by every panel*: Volume, Microphone (automatic gain and the fixed gain), Screen
+    (brightness, and *Dimmed to* with the resulting value), and the Debug overlay switch.
   - **Radios** (each radio's role, and the owner's callsign; W1).
   - **GrowBots** (`screens/DeviceGrowbots.tsx`), from the GrowBot screen: per robot, *Who wears
     it* (a persona open on no phone is shown but disabled: opening one is the GrowBot screen's
@@ -2377,11 +2415,13 @@ There is no Service settings screen: a service's own settings stay on its launch
     stay on GrowBot, whose remote lists a *Legs* row that opens this category.
   - **PCs** (JControl pairing; W1).
   - **Location trackers** (`screens/DeviceTrackers.tsx`), from the Location screen's Older
-    trackers sheet: Rename, Revoke and Delete, each a second tap where it removes something. The
+    trackers sheet: an item list, each tracker over its status, ✎ to rename, a quiet two-tap
+    *Revoke*, and the trash that arms a Delete saying how many fixes go with it. The
     tracker the Location screen follows (`pickDevice`, the app phone) is Rename-only, as that
     sheet never listed it. Replaying one, the map, history and sharing stay on Location.
-- Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows are `<button>`s with
-  `aria-expanded`.
+- Tokens only, every size `calc(Npx * var(--font-scale))`, no emoji; rows that open are
+  `<button>`s with `aria-expanded`, switch rows are `role="switch"` buttons, and every icon
+  button names its item (*Test Kokoro*, *Delete Kokoro*).
 
 #### Device settings → Phones & watch (owner, 2026-10-19 — binding mock: `docs/mocks/owner-devices/b-devices-page.html`, variant B; rivals A "access card" and C "guided sheet" retained in `docs/mocks/owner-devices/README.md`; plan `docs/plans/OWNER_TUNNEL_PLAN.md` §3.5, wave A5)
 
@@ -2410,10 +2450,10 @@ category, and the closed row warns *A phone is waiting to be let in.* (`screens/
   A step that fails shows its plain fix in a rose tint and the button becomes **Try again**; coming back
   mid-way shows a green *Welcome back. Steps 1–N are still done.* The words step shows the box's six words
   in mono on `--surface-2`. When done it offers **Update the watch** (the same screen, three steps). The screen keeps clear of the status and gesture bars. Add a watch always opens the add walk (where it stopped, or from the top after an update); an update whose watch this phone never paired with the box ends on *The app is on the watch* with *It isn't paired with your box yet* and **Pair the watch**, which goes on to the pairing-code step.
-- **Your phones · N** is a line per confirmed phone (value *seen 2 min ago*), opening to a
-  *connected* pill and "last seen … · via …", inline **Rename** and a two-tap **Revoke** (the
-  debug tokens' *Tap to confirm*); a phone not confirmed in time is a line valued *not
-  confirmed* with **Remove**; revoked ones are one meta line, not rows.
+- **Your phones · N** is the item list at the top of the category, under no heading: each
+  confirmed phone over "last seen … · via …", ✎ to rename it in place, and the trash that arms a
+  **Revoke**; a phone not confirmed in time is a row saying so with a two-tap **Remove**; revoked
+  ones are one meta line, not rows. *Add a phone* and *Add a watch* are lines below it.
 - **Links you share**, **Home network** and **Box certificate** moved to Server settings →
   Network (`screens/NetworkSettings.tsx`), since they are the box's: an input and Save each,
   changeable only from the home network (a 403 says so in those words, a 422 shows the box's

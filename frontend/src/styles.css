@@ -2340,23 +2340,26 @@ fieldset.settings-field > legend {
   min-height: calc(48px * var(--font-scale));
   padding-left: calc(24px * var(--font-scale));
 }
-.sl-nest > * + .sl-line,
-.sl-nest > * + .sl-nest-block {
-  border-top: 1px solid var(--border);
-}
-.sl-nest > .sl-nsec + .sl-line,
-.sl-nest > .sl-nsec + .sl-nest-block {
-  border-top: 0;
-}
+/* Inside a category the only divider is between its groups, drawn by the heading that starts
+   one: none between the lines of a group, none under a heading (Controls.dc.html). */
 .sl-nsec {
-  margin: calc(12px * var(--font-scale)) calc(24px * var(--font-scale))
+  margin: 0;
+  padding: calc(12px * var(--font-scale)) calc(24px * var(--font-scale))
     calc(2px * var(--font-scale));
   font-size: var(--fs-micro);
   font-weight: 600;
-  color: var(--text-2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sl-nest > * + .sl-nsec {
+  margin-top: calc(6px * var(--font-scale));
+  border-top: 1px solid var(--border);
 }
 .sl-nsec .sl-sec-sub {
   font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 /* Something in a category that is no setting of its own (a phone waiting to be let in,
    a radio scan that failed) sits flush in the category, padded like its lines. */
@@ -2405,6 +2408,242 @@ fieldset.settings-field > legend {
 .sl-times input {
   flex: 1;
   min-width: 0;
+}
+
+/* The controls kit inside an opened line (components/SettingsControls.tsx, binding mock
+   docs/mocks/settings-sweep/Controls.dc.html). */
+.sl-sub {
+  display: block;
+  margin-top: calc(2px * var(--font-scale));
+  font-size: var(--fs-micro);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.sl-switch .settings-switch {
+  pointer-events: none;
+}
+/* Unread or locked, only the switch dims: the name stays readable. */
+.sl-switch:disabled {
+  color: var(--text);
+  cursor: default;
+}
+.sl-switch:disabled .settings-switch {
+  opacity: 0.4;
+}
+.sl-static {
+  cursor: default;
+}
+.sl-v.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--fs-secondary);
+}
+.sl-slider {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  font-size: var(--fs-note);
+  color: var(--text);
+}
+.sl-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.sl-slider-v {
+  color: var(--steel-text);
+  font-weight: 600;
+  font-size: var(--fs-secondary);
+}
+.sl-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--steel);
+  cursor: pointer;
+}
+.sl-ilist {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-seg);
+  overflow: hidden;
+}
+.sl-ilist > * + * {
+  border-top: 1px solid var(--border);
+}
+.sl-irow {
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+  min-height: calc(56px * var(--font-scale));
+  padding: calc(6px * var(--font-scale)) calc(4px * var(--font-scale)) calc(6px * var(--font-scale))
+    calc(14px * var(--font-scale));
+  transition: background 150ms ease-out;
+}
+.sl-irow.armed {
+  background: var(--rose-tint);
+}
+.sl-irow-t {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-note);
+  overflow-wrap: anywhere;
+}
+.sl-irow-s {
+  display: block;
+  margin-top: calc(2px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.sl-irow-note {
+  color: var(--danger-text);
+}
+.sl-icon-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  cursor: pointer;
+}
+.sl-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.sl-icon-btn > span {
+  display: inline-flex;
+}
+.sl-icon-btn.play > span {
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.sl-icon-btn.play svg {
+  width: 14px;
+  height: 14px;
+}
+.sl-icon-btn.play.on > span {
+  background: var(--steel);
+  color: var(--bg);
+}
+.sl-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sl-btn-sm {
+  flex: none;
+  min-height: 36px;
+  padding: 0 calc(12px * var(--font-scale));
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+}
+.sl-btn-sm.ghost {
+  background: none;
+  border-color: transparent;
+  color: var(--text-2);
+}
+.sl-btn-sm.btn-destructive {
+  min-height: 36px;
+  font-weight: 600;
+}
+.sl-addrow {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  min-height: calc(52px * var(--font-scale));
+  padding: 0 calc(14px * var(--font-scale));
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: var(--steel-text);
+  font-size: var(--fs-note);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-plus {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid currentColor;
+  border-radius: var(--r-pill);
+  font-size: 17px;
+  line-height: 1;
+}
+.sl-addform {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(12px * var(--font-scale)) calc(14px * var(--font-scale));
+  background: var(--surface);
+}
+.sl-addform .settings-field {
+  margin: 0;
+}
+.sl-btns {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+}
+.sl-btns-gap {
+  flex: 1;
+}
+.sl-choice {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  min-height: calc(48px * var(--font-scale));
+  padding: calc(6px * var(--font-scale)) calc(14px * var(--font-scale));
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.sl-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.sl-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sl-choice:has(input:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+.sl-choice-t {
+  flex: 1;
+  min-width: 0;
+}
+.sl-choice.on .sl-choice-t {
+  font-weight: 600;
+}
+.sl-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--steel);
+}
+.sl-destructive {
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--r-input);
+  font-weight: 600;
 }
 
 /* A row of a list inside an opened setting (a pronunciation, a paired PC). */
@@ -3545,9 +3784,6 @@ a.devices-primary {
   display: block;
   height: 100%;
   background: var(--accent);
-}
-.this-device-pick {
-  margin: 0 0 14px;
 }
 .this-device-said {
   display: block;

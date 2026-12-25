@@ -13,6 +13,13 @@ The `.dc.html` files are its artboards, kept here as the record.
   *Changes* switch marks each line kept, shortened, merged, moved, new or proposed for
   removal.
 - **`Changes.dc.html`** — the list of what moves where and what is cut.
+- **`Controls.dc.html`** — binding too (owner, 2026-12-25: "Yes, build it"), its *Inside an
+  opened line* board: the controls under an opened setting line on both screens. A plain
+  on/off is a switch on the row; two to four choices open to one segmented bar, five or more
+  to a list; a list of things sits inset with a small play icon and a quiet trash that arms on
+  the first tap; *+ Add* is the list's last row; a destructive button takes two taps; headings
+  stand only over two or more lines, with dividers between groups only; read-only values don't
+  open. Shown on *How to say a word* and *This phone*, then as a kit.
 
 How it got here: the first version had ten category pages (rejected: "the expansion
 should all stay in that same screen"), then three tiles Server / Services / Device, then
