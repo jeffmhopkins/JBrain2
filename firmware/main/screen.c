@@ -9,6 +9,17 @@ screen_stage_t screen_stage(uint32_t idle_ms)
     return SCREEN_AWAKE;
 }
 
+screen_stage_t screen_stage_battery(uint32_t idle_ms, bool on_usb)
+{
+    if (on_usb) return SCREEN_AWAKE;
+    return idle_ms >= SCREEN_DIM_MS ? SCREEN_DIM : SCREEN_AWAKE;
+}
+
+bool screen_battery_off(uint32_t idle_ms, bool on_usb)
+{
+    return !on_usb && idle_ms >= SCREEN_BATTERY_OFF_MS;
+}
+
 uint8_t screen_level(uint8_t configured, screen_stage_t stage, int dim_percent)
 {
     if (stage == SCREEN_DARK) return 0;

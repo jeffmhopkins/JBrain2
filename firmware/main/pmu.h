@@ -61,6 +61,17 @@ void pmu_report_history(void);
    rides every telemetry post, so a failed POST costs nothing. */
 void pmu_history_clear(void);
 
+/* WHETHER USB POWER IS PRESENT (the AXP2101's "VBUS good", status register 0x00 bit 5), read at
+   most every two seconds and cached. True when the PMU does not answer: the one decision this
+   feeds is whether a battery panel may switch itself off, and a panel that cannot tell must not. */
+bool pmu_on_usb(void);
+
+/* SWITCH THE BOARD OFF through the AXP2101 (register 0x10 bit 0, its software power-off): every
+   rail drops, so a battery panel draws nothing, and the PWR key brings it back. Returns only if
+   the write failed or the chip kept the power on (as it does on USB). The round board's auto-off
+   is the only caller (`display.c`). */
+void pmu_power_off(void);
+
 /* The surviving samples as hex, oldest first, for sending somewhere that is not a console.
    Writes at most `max` entries of `PMU_SAMPLE_CHARS` bytes into `out` and returns how many.
    Reads the boot-time copy, so it is stable no matter what the render task is sampling now.

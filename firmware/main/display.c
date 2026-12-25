@@ -306,7 +306,9 @@ bool display_start(void)
     s_panel_reset = pmu_reset_panel();
 #endif
     const bool v2 = is_v2_board();
-    ESP_LOGI(TAG, "board revision: %s", v2 ? "V2 (CO5300/CST820)" : "V1 (SH8601/FT3168)");
+    ESP_LOGI(TAG, "board revision: %s",
+             JP_ROUND ? "round 1.75 (CO5300/CST9217)"
+                      : (v2 ? "V2 (CO5300/CST820)" : "V1 (SH8601/FT3168)"));
 
     /* ONE STRIPE, BECAUSE NOTHING LARGER IS EVER SENT.
      *
@@ -2567,8 +2569,22 @@ static void face_task(void *arg)
                 s_sleep = SCREEN_DARK;
             } else {
                 const uint32_t idle = now - active_ms;
+#if JP_ROUND
+                const bool usb = pmu_on_usb();
+                const screen_stage_t want = screen_stage_battery(idle, usb);
+                if (screen_battery_off(idle, usb) && !s_power_off) {
+                    ESP_LOGW(TAG, "power: %u min idle on battery — switching off",
+                             (unsigned)(idle / 60000u));
+                    s_power_off = true;
+                }
+#else
                 const screen_stage_t want = screen_stage(idle);
-                if (want != s_sleep) {
+#endif
+                if (want == SCREEN_AWAKE && s_sleep != SCREEN_AWAKE) {
+                    /* Only the round board gets here: plugged into USB, it never sleeps. */
+                    sleep_wake("usb power");
+                    dirty = true;
+                } else if (want != s_sleep) {
                     /* The same black frame the standby press paints: on an AMOLED "dark" was only
                        ever "stop blitting", which leaves the last frame there. */
                     if (want == SCREEN_DARK) s_blank_pending = true;
@@ -2900,6 +2916,13 @@ static void face_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(20));
             }
             vTaskDelay(pdMS_TO_TICKS(BOOT_DEBOUNCE_MS));
+#if JP_ROUND
+            /* Off for real on the round board: the AXP2101 drops every rail and the PWR key (the
+               top one) starts it again. Deep sleep below is the fallback, for a write the PMU
+               refused or for USB, where it keeps the power on regardless. */
+            pmu_power_off();
+            vTaskDelay(pdMS_TO_TICKS(500));
+#endif
             esp_sleep_enable_ext0_wakeup(BOOT_BTN, 0);
             esp_deep_sleep_start(); /* never returns */
         }

@@ -1,6 +1,6 @@
 # The twins' panel on the round 1.75" board
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** R1✅ R2🟡 R3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** R1✅ R2🟡 R3🟡
 
 The owner has several Waveshare **ESP32-S3-Touch-AMOLED-1.75** boards (a 466 × 466 round AMOLED
 in an aluminium puck) and wants the twins' panel software on them, flashed the way the twins'
@@ -60,7 +60,12 @@ who-menu and the pet all fit unmoved.
   ES7210, which steps by 3 dB to 30 and then 34.5, 36 and 37.5; the panel clamps a higher
   ask to 37 and reports that. A missing ES7210 leaves the capture silent and the speaker working. The ES8311 ALC does not apply on this board and telemetry says
   `none-es7210`. No echo cancellation yet: MIC2 or a playback reference would be the next step.
-- **R3 — proved on the board** ◻️. The facts the documents cannot settle, read off the first
+- **R3 — proved on the board** 🟡 *(first unit flashed 2026-12-24)*. Found so far: the flash from
+  the box and the touch mapping work; the IMU's Y axis is mirrored (fixed in `imu.c`); sound and
+  microphone were both dead with every setter reporting success, fixed by starting the I2S
+  clocks before the codecs as Waveshare does, with a boot self-check to prove it; PWR is the
+  top side button and needs no firmware. Still to read off the board: the self-check after that
+  fix, centring, brightness, and the BOOT button's deep sleep. The rest, as planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping
   than the vendor's), the image sitting centred (the gap), runtime brightness, the PWR button
   (AXP PEK, or expander pin 4), and the IMU's axes for the lean and the games. Then this plan

@@ -2810,6 +2810,24 @@ static void test_each_stage_arrives_exactly_when_it_says(void)
     CHECK(SCREEN_DIM_MS < SCREEN_DARK_MS, "the warning stage comes before the dark one");
 }
 
+/* THE ROUND BOARD ON BATTERY (owner, 2026-12-24): dim at five minutes, off at seven, and on USB
+   neither, at any idle at all. */
+static void test_the_battery_panel_dims_at_five_and_switches_off_at_seven(void)
+{
+    CHECK(screen_stage_battery(SCREEN_DIM_MS - 1, false) == SCREEN_AWAKE, "awake up to five");
+    CHECK(screen_stage_battery(SCREEN_DIM_MS, false) == SCREEN_DIM, "dim at five");
+    CHECK(screen_stage_battery(0xFFFFFFFFu, false) == SCREEN_DIM, "never a dark stage");
+    CHECK(!screen_battery_off(SCREEN_BATTERY_OFF_MS - 1, false), "on up to seven");
+    CHECK(screen_battery_off(SCREEN_BATTERY_OFF_MS, false), "off at seven");
+    CHECK(SCREEN_BATTERY_OFF_MS == 7u * 60u * 1000u && SCREEN_DIM_MS == 5u * 60u * 1000u,
+          "the owner's five and seven");
+    for (uint32_t t = 0; t <= 24u * 60u * 60u * 1000u; t += 60u * 1000u) {
+        CHECK(screen_stage_battery(t, true) == SCREEN_AWAKE, "on USB it never dims");
+        CHECK(!screen_battery_off(t, true), "and never switches off");
+    }
+    CHECK(!screen_battery_off(0xFFFFFFFFu, true), "not even at the largest idle");
+}
+
 static void test_a_long_night_does_not_wrap_back_to_a_lit_screen(void)
 {
     /* `idle_ms` is a millisecond difference of a 32-bit timer, so the arithmetic that feeds
@@ -6321,6 +6339,7 @@ int main(void)
     test_the_screen_only_ever_gets_darker_with_time();
     test_each_stage_arrives_exactly_when_it_says();
     test_a_long_night_does_not_wrap_back_to_a_lit_screen();
+    test_the_battery_panel_dims_at_five_and_switches_off_at_seven();
     test_sleeping_never_makes_the_screen_brighter();
     test_dim_is_dimmer_but_still_a_visible_pet();
     test_a_still_panel_is_not_moving();
