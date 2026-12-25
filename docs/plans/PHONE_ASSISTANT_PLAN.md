@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -69,6 +69,16 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A8 ✅ Ask about selected or copied text (owner, 2026-12-25; mock
+  `docs/mocks/phone-assistant/e-ask-text.html`):** *Ask JBrain* in other apps' text-selection
+  menus (Android's `PROCESS_TEXT`, `assist/AskText.kt`) opens the same sheet, the same box with
+  its selector (owner: "the same Omnibox everywhere"), on Research (jerv), with the text quoted
+  above it and its app named. Menus that leave other apps' entries out (the Claude app's own
+  *Select text* shows only Copy and Select all) are covered by copying: once the sheet has focus,
+  the one moment Android lets it read the clipboard, a copy from the last two minutes is offered
+  as one pill, *Use copied text*; a copy marked sensitive (a password manager's) never is. The
+  quote goes with the words as a Markdown blockquote (an Entry's body too), × drops it, and it
+  lives in memory for that one sheet (`AssistQuote`, served at `/__assist/quote`).
 - **A7 ✅ After the switch worked (2026-12-25):** closing the sheet slid the whole screen down,
   since Android's window animation moved the screenshot laid under the glass with it; the sheet's
   window now comes and goes with no animation and the box alone rises in (`assist-rise`). The

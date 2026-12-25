@@ -45012,6 +45012,49 @@ button.msgref:focus-visible,
   color: var(--warn-text);
 }
 
+/* Text handed over from another app (Ask JBrain) or just copied, above the box until it's sent
+   with the question or waved off. */
+.assist-quote {
+  position: relative;
+  margin: 0;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--steel);
+  border-radius: 6px var(--r-box) var(--r-box) 6px;
+  background: var(--surface-composer);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+/* Scrolls rather than clips: another app picks the text, and all of it goes with the question,
+   so none of it may sit out of sight. */
+.assist-quote p {
+  max-height: calc(4 * 1.45em);
+  margin: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.assist-quote-from {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.assist-quote-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 18px;
+}
+
 /* The accessibility switch's way in: a glass pill like the notes, but a button. */
 .assist-setup {
   font: inherit;

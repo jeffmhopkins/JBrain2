@@ -2180,7 +2180,10 @@ whatever is on screen, not the app.
   (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
   screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
   the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
-  *Turn on screenshots* (`.assist-setup`), sits above the box. The window has no open or close
+  *Turn on screenshots* (`.assist-setup`), sits above the box. Text handed over by *Ask JBrain*
+  in another app's selection menu, or a fresh copy once *Use copied text* is tapped (the same
+  pill), sits above the box as a quote (`.assist-quote`: a steel left rule, four lines tall and scrolling past that so none of it is hidden,
+  the app's name under it, × to drop it). The window has no open or close
   animation (it would move the screenshot); the box alone rises in, 180 ms. A tap anywhere else
   closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal

@@ -2,7 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
 import { ApiError, api } from "../api/client";
-import { AssistApp, SETUP_URL, SHOT_REASON, SHOT_URL, barHeight } from "./AssistApp";
+import {
+  AssistApp,
+  QUOTE_URL,
+  SETUP_URL,
+  SHOT_REASON,
+  SHOT_URL,
+  barHeight,
+  withQuote,
+} from "./AssistApp";
 
 vi.mock("../api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -51,6 +59,7 @@ function serveShot(ok: boolean, why?: string) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url === QUOTE_URL) return new Response("", { status: 404 });
       expect(url).toBe(SHOT_URL);
       return ok
         ? new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })
@@ -317,6 +326,51 @@ describe("AssistApp", () => {
       cache: "no-store",
       headers: { "X-Assist-Setup": "1" },
     });
+  });
+
+  const serveQuote = (quote: object) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === QUOTE_URL
+          ? new Response(JSON.stringify(quote), { status: 200 })
+          : new Response("", { status: 404, headers: { [SHOT_REASON]: "late" } }),
+      ),
+    );
+
+  it("opens on jerv with text picked in another app quoted, and asks with it", async () => {
+    serveQuote({ text: "free-return trajectory", from: "Chrome", kind: "picked" });
+    render(<AssistApp />);
+    await screen.findByText("free-return trajectory");
+    expect(screen.getByText("from Chrome")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Research" })).toBeInTheDocument();
+    expect(composer().placeholder).toBe("Ask about this…");
+    type("How does that work?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    expect(api.chat).toHaveBeenCalledWith(
+      { session_id: "s1", message: "> free-return trajectory\n\nHow does that work?" },
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByText("free-return trajectory")).not.toBeInTheDocument();
+  });
+
+  it("offers what was just copied, and quotes it only once tapped", async () => {
+    serveQuote({ text: "copied words", from: "", kind: "copied" });
+    render(<AssistApp />);
+    const use = await screen.findByRole("button", { name: "Use copied text" });
+    expect(screen.queryByText("copied words")).not.toBeInTheDocument();
+    fireEvent.click(use);
+    expect(screen.getByText("copied words")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove the quote" }));
+    expect(screen.queryByText("copied words")).not.toBeInTheDocument();
+  });
+
+  it("quotes every line of a quote", () => {
+    expect(withQuote("a\nb", "why?")).toBe("> a\n> b\n\nwhy?");
+    expect(withQuote(null, "why?")).toBe("why?");
+    // No line break steps outside the quote.
+    expect(withQuote("a\rb\u2028c", "why?")).toBe("> a\n> b\n> c\n\nwhy?");
   });
 
   it("reads the system bars' heights the app reports", () => {
