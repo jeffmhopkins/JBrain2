@@ -49,6 +49,7 @@
 #include "svc_notice_drv.h"
 #include "svc_orient_drv.h"
 #include "svc_post_drv.h"
+#include "svc_power.h"
 #include "svc_power_drv.h"
 #include "svc_rtc_drv.h"
 #include "svc_settings_drv.h"
@@ -204,13 +205,19 @@ static bool report(const cfg_t *cfg)
         if (k > 0) used += (size_t)k < sizeof note - used ? (size_t)k : sizeof note - used - 1;
     }
 
+    /* The battery in the same two fields the S3 panels send, for Device settings and its plot.
+       -1 with no cell on the connector, which the box shows as no level rather than zero. */
+    power_info_t pwr;
+    svc_power_info(&pwr);
+    const int batt_pct = pwr.fitted ? (int)pwr.pct : -1;
+
     static char body[2048];
     const int n = snprintf(
         body, sizeof(body),
         "{\"version\":\"%s\",\"uptime_ms\":%" PRIu32 ",\"reset_reason\":\"%s\","
         "\"free_heap\":%u,\"int_free\":%u,\"int_min\":%u,\"int_big\":%u,\"int_largest\":%u,"
         "\"wifi_reason\":%d,\"wifi_drops\":%d,\"ota_err\":\"%s\",\"ota_tries\":%d,"
-        "\"relinks\":%u,\"box_quiet_s\":%ld,"
+        "\"relinks\":%u,\"box_quiet_s\":%ld,\"batt_pct\":%d,\"batt_chg\":%s,"
         "\"note\":\"board=jpanel-c6 image=display chip=esp32c6 rev=%u.%u dump=%d "
         "main_stack=%u%s\"}",
         ota_running_version(), now_ms(), reason,
@@ -219,7 +226,8 @@ static bool report(const cfg_t *cfg)
         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA),
-        wifi_reason, wifi_drops, ota_err, ota_tries, s_relinks, quiet_s,
+        wifi_reason, wifi_drops, ota_err, ota_tries, s_relinks, quiet_s, batt_pct,
+        pwr.fitted && pwr.charging ? "true" : "false",
         (unsigned)(chip.revision / 100), (unsigned)(chip.revision % 100), dump ? 1 : 0,
         (unsigned)uxTaskGetStackHighWaterMark(NULL), note);
     if (n < 0 || n >= (int)sizeof(body)) {

@@ -291,6 +291,21 @@ bool pmu_on_usb(void)
     return s_usb;
 }
 
+bool pmu_battery(int *pct, bool *charging)
+{
+    uint8_t st0 = 0, st1 = 0, gauge = 0;
+    *pct = -1;
+    *charging = false;
+    if (!read_reg(s_pmu, 0x00, &st0) || !read_reg(s_pmu, 0x01, &st1) ||
+        !read_reg(s_pmu, 0xA4, &gauge)) {
+        return false;
+    }
+    if ((st0 & 0x08) == 0) return false;
+    *pct = gauge > 100 ? 100 : gauge;
+    *charging = ((st1 >> 5) & 0x03) == 0x01;
+    return true;
+}
+
 /* The one PMU write in this file, and only the round board's battery auto-off reaches it. */
 void pmu_power_off(void)
 {

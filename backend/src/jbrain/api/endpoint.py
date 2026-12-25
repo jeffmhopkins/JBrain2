@@ -63,6 +63,7 @@ from jbrain.devices import service as devices
 from jbrain.devices.repo import DeviceRole
 from jbrain.g2p import phonemes_for
 from jbrain.jpanel import debug_relay
+from jbrain.jpanel.battery import battery_history, record_battery
 from jbrain.llm.router import LlmRouter
 from jbrain.settings_store import ENDPOINT_WIFI_KEY, SqlSettingsStore
 from jbrain.transcribe import SttClient
@@ -896,6 +897,19 @@ class TelemetryIn(BaseModel):
     # contract the firmware is pinned to (`test_jp_keys_from_main_c_validate_against_telemetry_in`).
     jp: dict[str, int] | None = None
     note: str = ""
+    # THE BATTERY, from the AXP2101's fuel gauge (owner, 2026-12-25: *"when a panel checks in,
+    # can we have it report its battery life now"*). -1 means the panel cannot measure one: no
+    # cell on the connector, or a PMU that did not answer. None means firmware too old to say.
+    # Both read as "no level" from here, never as an empty battery. Unbounded on purpose: a 422
+    # is a FAILED report, so an out-of-range level is dropped by `battery()`, not refused.
+    batt_pct: int | None = None
+    batt_chg: bool | None = None
+
+    def battery(self) -> tuple[int, bool] | None:
+        """The level and whether it is charging, or None when the report carried no reading."""
+        if self.batt_pct is None or not 0 <= self.batt_pct <= 100:
+            return None
+        return self.batt_pct, bool(self.batt_chg)
 
 
 # AXP2101 power-on (0x20) and power-off (0x21) source bits, after XPowersLib's per-bit helpers;
@@ -1101,6 +1115,11 @@ async def telemetry(principal: PanelDep, request: Request, body: TelemetryIn) ->
             else {}
         ),
         note=body.note,
+        **(
+            {"batt_pct": body.batt_pct, "batt_chg": body.batt_chg}
+            if body.batt_pct is not None
+            else {}
+        ),
     )
     # `model_dump`, not the raw request: what is stored is what this route's model accepted,
     # so a panel cannot grow the row with fields nobody declared.
@@ -1123,6 +1142,9 @@ async def telemetry(principal: PanelDep, request: Request, body: TelemetryIn) ->
                     "report": json.dumps(body.model_dump(mode="json")),
                 },
             )
+            battery = body.battery()
+            if battery is not None:
+                await record_battery(session, principal.id, *battery)
             await session.commit()
     except Exception:
         # See the docstring: the report is already in the log, and a 500 would make the panel
@@ -1394,6 +1416,19 @@ class PanelStatus(BaseModel):
     # stopped, None for a panel with no debug surface (an S3, or a C6 not seen since the box
     # started). The relay's own 30 s rule, so a button never offers what the route refuses.
     look: Literal["online", "offline"] | None = None
+    # The battery as of `reported_at`, lifted out of the report so the PWA does not have to know
+    # the firmware's spelling. None when the last report had no reading (no cell, or firmware
+    # older than 0.4.28 / C6 0.0.29). On a panel that has gone quiet this is the LAST level it
+    # sent, and `age_s` says how old.
+    battery_pct: int | None = None
+    battery_charging: bool | None = None
+
+
+def _battery_of(report: dict[str, Any]) -> dict[str, Any]:
+    pct = report.get("batt_pct")
+    if not isinstance(pct, int) or isinstance(pct, bool) or not 0 <= pct <= 100:
+        return {}
+    return {"battery_pct": pct, "battery_charging": bool(report.get("batt_chg"))}
 
 
 class PanelStatuses(BaseModel):
@@ -1458,6 +1493,7 @@ async def panel_status(owner: OwnerDep, request: Request) -> PanelStatuses:
                 age_s=int(row[6]) if row[6] is not None else -1,
                 report=dict(row[5] or {}),
                 look=_look_state(str(row[0])),
+                **_battery_of(dict(row[5] or {})),
             )
             # `DISTINCT ON (label)` is belt to the braces of retiring a replaced key at flash
             # time: a panel re-flashed before that landed still has several live keys under one
@@ -1466,6 +1502,30 @@ async def panel_status(owner: OwnerDep, request: Request) -> PanelStatuses:
             for row in rows
         ]
     )
+
+
+class PanelBattery(BaseModel):
+    """A panel's battery level in fixed buckets, oldest first; null where it sent nothing."""
+
+    start_ms: int
+    step_ms: int
+    pct: list[float | None]
+    charging: list[bool | None]
+
+
+@router.get("/panels/{device_id}/battery")
+async def panel_battery(
+    device_id: str, owner: OwnerDep, request: Request, seconds: int = 86_400, buckets: int = 96
+) -> PanelBattery:
+    """The battery plot's data: one panel's level over a window, bucketed on the box so the
+    phone draws exactly what was reported and a quiet stretch arrives as gaps."""
+    try:
+        uuid.UUID(device_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="no such panel") from None
+    async with scoped_session(request.app.state.session_maker, ctx_for(owner)) as session:
+        h = await battery_history(session, device_id, seconds, buckets, time.time())
+    return PanelBattery(start_ms=h.start_ms, step_ms=h.step_ms, pct=h.pct, charging=h.charging)
 
 
 class PanelRevoked(BaseModel):

@@ -25,6 +25,7 @@ import { SettingSwitch } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 import { agoLabel, panelHealth } from "../panelStatus";
 import { PanelAlarms } from "./PanelAlarms";
+import { PanelBattery } from "./PanelBattery";
 import { PanelSettings } from "./PanelSettings";
 import "./jpanel.css";
 
@@ -64,6 +65,16 @@ export function quietWarning(panel: PanelStatusOut, now: number = Date.now()): s
       ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
       : at.toLocaleDateString();
   return `Not reporting since ${when}. Changes wait until it is back.`;
+}
+
+/** A panel's line on the closed list: its role, its battery when it reports one, and its age. */
+export function lineValue(panel: PanelStatusOut): string {
+  const parts = panel.role === "display" ? ["display"] : [];
+  if (panel.battery_pct != null) {
+    parts.push(`${panel.battery_pct}%${panel.battery_charging ? " charging" : ""}`);
+  }
+  parts.push(agoLabel(panel.age_s));
+  return parts.join(" · ");
 }
 
 /** The fleet, as the box collapses it: one row per unit, not per flash. */
@@ -330,17 +341,14 @@ function PanelLine({
     <SettingLine
       id={panelLine(panel.device_id)}
       title={panel.name}
-      value={
-        state === "never"
-          ? "never reported"
-          : `${panel.role === "display" ? "display · " : ""}${agoLabel(panel.age_s)}`
-      }
+      value={state === "never" ? "never reported" : lineValue(panel)}
       warn={quietWarning(panel)}
     >
       <p className="settings-meta">
         {panel.version || "no firmware reported yet"}
         {panel.role === "display" ? " · display" : ""}
       </p>
+      <PanelBattery panel={panel} />
       {panel.role === "display" && <AgentAccessSwitch panel={panel} />}
       {panel.role === "display" && <PanelAlarms deviceId={panel.device_id} />}
       {panel.role === "display" && (
