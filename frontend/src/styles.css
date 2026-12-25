@@ -44998,6 +44998,18 @@ button.msgref:focus-visible,
   padding-top: calc(8px * var(--font-scale));
 }
 
+/* A long file name from the paperclip ellipsises rather than run under the icons. */
+.assist-box .omnibox-body > .staged-files .chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assist-box .omnibox-body > .staged-files > button {
+  max-width: 100%;
+}
+
 .assist-box .omnibox-body > .staged-files ~ .composer-foot {
   flex: 0 0 auto;
   margin-left: auto;
