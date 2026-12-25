@@ -64,6 +64,8 @@ RETENTION = timedelta(days=62)
 # its own name; this map only gives the ones the owner pays for or asks about a stable name
 # (and lets a known API through the pinned transport, which otherwise is browsing).
 SERVICES: dict[str, str] = {
+    # The open map places a state download reads (jbrain/mapplaces).
+    "overturemaps-us-west-2.s3.us-west-2.amazonaws.com": "overture-maps",
     "api.tavily.com": "tavily",
     "api.search.brave.com": "brave",
     "api.open-meteo.com": "open-meteo",
@@ -238,6 +240,30 @@ def _row(
         "duration_ms": max(0, round(elapsed * 1000)),
         "source": _source,
     }
+
+
+def record_call(
+    service: str, host: str, path: str, *, ok: bool, duration_ms: int, error: str = ""
+) -> None:
+    """One row for a call httpx never saw: a library with its own HTTP client (DuckDB reading
+    a state's map places) is still an outside call the owner can count."""
+    if _maker is None:
+        return
+    _record(
+        {
+            "id": uuid.uuid4(),
+            "at": datetime.now(UTC),
+            "service": service,
+            "host": host,
+            "method": "GET",
+            "path": path_shape(path, service),
+            "status": None,
+            "ok": ok,
+            "error": error,
+            "duration_ms": max(0, duration_ms),
+            "source": _source,
+        }
+    )
 
 
 def _service_of(client: httpx.AsyncClient | httpx.Client, request: httpx.Request) -> str | None:

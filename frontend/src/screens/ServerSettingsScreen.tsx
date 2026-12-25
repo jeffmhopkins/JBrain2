@@ -24,6 +24,7 @@ import { publicOrigin } from "../publicOrigin";
 import { DebugAccessLine } from "./DebugAccessLine";
 import { EngineLines, engineSummary, useEngineSettings, useEngineWord } from "./EngineSettings";
 import { ExternalLlmLine } from "./ExternalLlmLine";
+import { MapPlacesLines, mapPlacesSummary, useMapPlaces } from "./MapPlacesSettings";
 import { NetworkLines, networkSummary, useNetwork } from "./NetworkSettings";
 import { AutoUpdateLines, autoSummary, useAutoUpdates } from "./UpdateSettings";
 import {
@@ -42,6 +43,7 @@ export type ServerCategory =
   | "wall"
   | "assistant"
   | "web"
+  | "mapplaces"
   | "connections"
   | "network"
   | "access";
@@ -90,6 +92,7 @@ export function ServerSettingsScreen({
 
   const voice = useVoiceSettings();
   const web = useWebSearch();
+  const mapPlaces = useMapPlaces();
   const jcontrol = useJControlAccess();
   const network = useNetwork();
   const autoUpdates = useAutoUpdates();
@@ -365,6 +368,14 @@ export function ServerSettingsScreen({
           onToggle={() => toggle("web")}
         >
           <WebSearchLines w={web} />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Map places"
+          value={mapPlacesSummary(mapPlaces)}
+          open={open === "mapplaces"}
+          onToggle={() => toggle("mapplaces")}
+        >
+          <MapPlacesLines m={mapPlaces} />
         </SettingsCategory>
         <SettingsCategory
           title="Connections"

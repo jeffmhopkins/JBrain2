@@ -44,8 +44,17 @@ This is a **reference list** — only the ✅ items are slated to build now
   up more than `trail.STAY_RADIUS_M` away; the app reports sparsely while still, so a
   quiet stretch that ends in place is a stay. `location_history` lists the stays from
   `locations/visits.py` (the Location screen's own stays, 5 minutes or more), named by
-  the saved place holding them or the nearest town (offline), in the tool's prose and on
-  the card above the folded legs list.
+  the saved place holding them, else the nearest shop on the on-box map (below), else
+  the nearest town (offline), in the tool's prose and on the card above the folded legs
+  list.
+- **Stop names come from a map kept on the box.** Server settings → The assistant → Map
+  places downloads a US state's places from Overture Maps (`jbrain/mapplaces`, migration
+  0385: `app.map_places` and `app.map_regions`, both owner-only). A stay off every saved place is told
+  as "probably <name> (<street, town>)", from the place within 100 m of its centre, with
+  kinds that are usually a home office left out. The point is looked up on the box and never
+  leaves it. The download sends only which public files to read and the byte ranges for the state's
+  bounding box, starts only from the owner's tap, and is counted on the outside-calls
+  screen as `overture-maps`.
 
 ## The catalog
 

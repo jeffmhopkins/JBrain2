@@ -241,6 +241,7 @@ from jbrain.api import kept as kept_api
 from jbrain.api import keyboard as keyboard_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
+from jbrain.api import map_places as map_places_api
 from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
@@ -384,6 +385,8 @@ from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.locations.turnposition import OwnerTurnPosition
+from jbrain.mapplaces import SqlMapPlaces
+from jbrain.mapplaces.loader import PlaceLoader
 from jbrain.media import ffmpeg_available
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -825,6 +828,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
+        app.state.map_places = SqlMapPlaces(maker)
+        app.state.map_places_loader = PlaceLoader(app.state.map_places)
         app.state.location_app_source = SqlAppSource(maker)
         # Where the owner is for the turns jerv starts itself (reminders, tasks, plan steps).
         turn_position = OwnerTurnPosition(
@@ -2928,6 +2933,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()
+        await app.state.map_places_loader.stop()
         if (music_renders := getattr(app.state, "music_renders", None)) is not None:
             await music_renders.close()
         if (narration_jobs := getattr(app.state, "narration_jobs", None)) is not None:
@@ -3317,6 +3323,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tasks_api.router, prefix="/api")
     app.include_router(task_attachments_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")
+    app.include_router(map_places_api.router, prefix="/api")
     app.include_router(wiki.router, prefix="/api")
     return app
 

@@ -45247,3 +45247,50 @@ button.msgref:focus-visible,
   font: inherit;
   cursor: pointer;
 }
+
+/* Server settings → Map places (screens/MapPlacesSettings.tsx): a state on the box with its
+   Refresh and Remove, then the picker for the next one. */
+.mp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.mp-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.mp-acts {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.plan-mini.mp-remove {
+  color: var(--danger-text);
+}
+.plan-mini.mp-remove.armed {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+}
+.mp-pick {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+}
+.mp-pick select {
+  flex: 1;
+  min-width: 0;
+}

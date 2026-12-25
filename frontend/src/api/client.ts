@@ -4784,6 +4784,24 @@ export interface SdrRecordResult {
   saved?: SdrRecording | null;
 }
 
+/** One state's map places on the box (`app.map_regions`). */
+export interface MapRegion {
+  code: string;
+  name: string;
+  status: "loading" | "ready" | "failed";
+  release: string;
+  place_count: number;
+  error: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface MapPlaces {
+  regions: MapRegion[];
+  states: { code: string; name: string }[];
+  busy: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -11869,6 +11887,25 @@ export const api = {
   /** External-LLM sessions (owner only): a token-gated public endpoint exposing the
    * on-box coder to a remote client. List metadata + cumulative usage. The path keeps its jcode
    * name; jcode itself is retired (CODER_SESSIONS_PLAN C5). */
+  /** Map places on the box (Server settings → Map places): the states downloaded, every
+   *  state that can be, and the one downloading now. */
+  async mapPlaces(): Promise<MapPlaces> {
+    return (await request("/api/map-places")).json();
+  },
+
+  /** Download a state's map places, or refresh one from the newest release. */
+  async mapPlacesDownload(code: string): Promise<MapPlaces> {
+    return (
+      await request(`/api/map-places/${encodeURIComponent(code)}`, { method: "POST" })
+    ).json();
+  },
+
+  async mapPlacesRemove(code: string): Promise<MapPlaces> {
+    return (
+      await request(`/api/map-places/${encodeURIComponent(code)}`, { method: "DELETE" })
+    ).json();
+  },
+
   async externalSessions(): Promise<ExternalSession[]> {
     return (await request("/api/jcode/external")).json();
   },

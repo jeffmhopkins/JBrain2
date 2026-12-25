@@ -49,6 +49,7 @@ from jbrain.locations.visits import Stay, name_stays, segment, usable
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
+    from jbrain.mapplaces import MapPlace
 
 log = structlog.get_logger()
 
@@ -372,18 +373,57 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
 _STOPS_LISTED = 20
 
 
-def _name_stops(stays: list[Stay], cities: "CityGeocoder | None") -> list[tuple[Stay, str]]:
+class NearestPlaces(Protocol):
+    """The on-box map places (`mapplaces.SqlMapPlaces`), narrowed to the one read naming uses."""
+
+    async def nearest(
+        self, ctx: SessionContext, lat: float, lon: float, *, radius_m: float, limit: int = 3
+    ) -> list["MapPlace"]: ...
+
+
+# How far a map place may sit from a stay's centre and still be what the stay is told as.
+# A store's point is its building's middle and a parked phone is often across the lot.
+_PLACE_RADIUS_M = 100.0
+
+
+async def _name_stops(
+    stays: list[Stay],
+    cities: "CityGeocoder | None",
+    places: NearestPlaces | None,
+    session: SessionContext,
+) -> list[tuple[Stay, str]]:
     """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
     `visits.name_stays`, as the Location screen does) with the name each is told by: the
-    saved place, else the nearest town (offline, `citygeocode`), else "an unsaved spot".
-    Only the listed ones are named, since the town lookup scans every city; nothing here
-    leaves the box."""
-    return [(stay, _stop_name(stay, cities)) for stay in stays[-_STOPS_LISTED:]]
+    saved place, else the map place nearest it (`mapplaces`, a state downloaded to the box),
+    else the nearest town (offline, `citygeocode`), else "an unsaved spot". Only the listed
+    ones are named; nothing here leaves the box."""
+    named: list[tuple[Stay, str]] = []
+    for stay in stays[-_STOPS_LISTED:]:
+        name = stay.place_name or await _map_place(stay, places, session)
+        named.append((stay, name or _town_name(stay, cities)))
+    return named
 
 
-def _stop_name(stay: Stay, cities: "CityGeocoder | None") -> str:
-    if stay.place_name:
-        return stay.place_name
+async def _map_place(
+    stay: Stay, places: NearestPlaces | None, session: SessionContext
+) -> str | None:
+    if places is None:
+        return None
+    try:
+        hits = await places.nearest(
+            session, stay.latitude, stay.longitude, radius_m=_PLACE_RADIUS_M, limit=2
+        )
+    except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the place name
+        log.warning("agent.stop_place_failed", error=repr(exc))
+        return None
+    if not hits:
+        return None
+    # "probably": the map is the nearest door, not proof the owner went in.
+    told = [f"{h.name} ({h.address})" if h.address else h.name for h in hits]
+    return f"probably {told[0]}" + (f", or next door {told[1]}" if len(told) > 1 else "")
+
+
+def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
     if cities is not None:
         try:
             hit = cities.nearest(stay.latitude, stay.longitude)
@@ -691,6 +731,7 @@ def build_location_handlers(
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
     cities: "CityGeocoder | None" = None,
+    map_places: NearestPlaces | None = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
@@ -804,7 +845,7 @@ def build_location_handlers(
         if not trail.is_empty:
             visits = name_stays(segment(fixes), await locations.places(ctx.session))
             stays = [v for v in visits if isinstance(v, Stay)]
-            named = _name_stops(stays, cities)
+            named = await _name_stops(stays, cities, map_places, ctx.session)
             told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
             data["stops_total"] = len(stays)
             summary += told

@@ -1,0 +1,124 @@
+"""Migration 0385 against real Postgres: both map-place tables are owner-only (CLAUDE.md rule
+3), a download swaps a state's places in one go, a failed refresh keeps the old ones, and the
+nearest read skips home-office kinds and anything past the radius."""
+
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.mapplaces import PlaceRow, SqlMapPlaces, State
+from jbrain.mapplaces.loader import PlaceLoader, _Source
+from tests.conftest import docker_available
+from tests.integration.test_rls import database_url  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+OWNER = SessionContext(principal_kind="owner")
+NON_OWNER = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+# A made-up point and places, nowhere the owner has been.
+LAT, LON = 10.0, 20.0
+_M = 1 / 111_320  # about one metre of latitude, in degrees
+
+
+def _row(id_: str, name: str, kind: str, north_m: float) -> PlaceRow:
+    return (id_, name, kind, "1 Test Way", "Testville", "00000", 0.9, LON, LAT + north_m * _M)
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.map_places"))
+        await session.execute(text("DELETE FROM app.map_regions"))
+    yield maker
+    await engine.dispose()
+
+
+async def _batches(*batches: list[PlaceRow]) -> AsyncIterator[list[PlaceRow]]:
+    for batch in batches:
+        yield batch
+
+
+def _source(*rows: PlaceRow, fail: bool = False) -> _Source:
+    async def release(_: httpx.AsyncClient) -> str:
+        return "2099-01-01.0"
+
+    async def files(_: httpx.AsyncClient, __: str) -> list[str]:
+        return ["https://example.test/a.parquet"]
+
+    async def read(_: list[str], __: State) -> AsyncIterator[list[PlaceRow]]:
+        yield list(rows)
+        if fail:
+            raise RuntimeError("cut off")
+
+    return _Source(release, files, read)
+
+
+async def test_both_tables_are_owner_only(maker: async_sessionmaker) -> None:
+    repo = SqlMapPlaces(maker)
+    await repo.begin(OWNER, "US-DC", "District of Columbia")
+    await repo.replace(OWNER, "US-DC", _batches([_row("a", "Shop", "grocery_store", 0)]))
+    for table in ("map_regions", "map_places"):
+        async with scoped_session(maker, NON_OWNER) as session:
+            seen = (await session.execute(text(f"SELECT count(*) FROM app.{table}"))).scalar()
+        assert seen == 0
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, NON_OWNER) as session:
+            await session.execute(
+                text("INSERT INTO app.map_regions (code, name, status) VALUES ('X', 'X', 'ready')")
+            )
+    assert await SqlMapPlaces(maker).regions(NON_OWNER) == []
+    assert await SqlMapPlaces(maker).nearest(NON_OWNER, LAT, LON, radius_m=100) == []
+
+
+async def test_nearest_skips_home_offices_and_far_places(maker: async_sessionmaker) -> None:
+    repo = SqlMapPlaces(maker)
+    await repo.begin(OWNER, "US-DC", "District of Columbia")
+    count = await repo.replace(
+        OWNER,
+        "US-DC",
+        _batches(
+            [_row("near", "Corner Grocer", "grocery_store", 20)],
+            [_row("plumber", "Home Plumbing", "home_service", 5)],
+            [_row("far", "Far Cafe", "cafe", 400), _row("next", "Next Door", "pharmacy", 60)],
+        ),
+    )
+    assert count == 4
+    hits = await repo.nearest(OWNER, LAT, LON, radius_m=100)
+    assert [h.name for h in hits] == ["Corner Grocer", "Next Door"]
+    assert hits[0].address == "1 Test Way, Testville"
+    assert 15 < hits[0].distance_m < 25
+
+
+async def test_a_download_swaps_and_a_failed_refresh_keeps(maker: async_sessionmaker) -> None:
+    repo = SqlMapPlaces(maker)
+    loader = PlaceLoader(repo, source=_source(_row("a", "Old Shop", "cafe", 0)))
+    await loader.start(OWNER, "US-DC")
+    await loader.wait()
+    [region] = await repo.regions(OWNER)
+    assert (region.status, region.place_count, region.release) == ("ready", 1, "2099-01-01.0")
+
+    loader = PlaceLoader(repo, source=_source(_row("b", "New Shop", "cafe", 0), fail=True))
+    await loader.start(OWNER, "US-DC")
+    await loader.wait()
+    [region] = await repo.regions(OWNER)
+    assert region.status == "failed"
+    assert "RuntimeError" in region.error
+    assert [h.name for h in await repo.nearest(OWNER, LAT, LON, radius_m=50)] == ["Old Shop"]
+
+    await repo.begin(OWNER, "US-DC", "District of Columbia")
+    assert await repo.interrupted(OWNER) == 1
+    assert await repo.remove(OWNER, "US-DC")
+    assert await repo.regions(OWNER) == []
+    assert await repo.nearest(OWNER, LAT, LON, radius_m=50) == []
+    assert not await repo.remove(OWNER, "US-DC")
