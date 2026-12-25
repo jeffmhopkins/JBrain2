@@ -190,7 +190,7 @@ export function MapPlacesLines({ m }: { m: MapPlacesState }): ReactNode {
             <RegionRow
               key={r.code}
               r={r}
-              progress={progress}
+              progress={r.code === data.busy ? progress : null}
               busy={busy}
               onRefresh={() => m.download(r.code)}
               onRemove={() => m.remove(r.code)}

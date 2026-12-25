@@ -56,9 +56,10 @@ class Progress:
 
     @property
     def percent(self) -> float | None:
-        if self.step != "reading":
+        if self.step == "release":
             return None
-        probe = self._probe
+        # Through the save the bar holds where the read left it rather than restart a sweep.
+        probe = self._probe if self.step == "reading" else None
         if probe is not None:
             try:
                 now = probe()

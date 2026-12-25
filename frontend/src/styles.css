@@ -45287,9 +45287,6 @@ button.msgref:focus-visible,
   flex-direction: column;
   gap: calc(12px * var(--font-scale));
 }
-.mp-block .settings-meta {
-  margin: 0;
-}
 .mp-list {
   list-style: none;
   margin: 0;

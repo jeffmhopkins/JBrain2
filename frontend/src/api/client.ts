@@ -4801,7 +4801,7 @@ export interface MapRegion {
 }
 
 /** How far the running download has got, as the box knows it. `percent` is DuckDB's share of
- *  the scan done, null while it has no figure yet and through the save at the end. */
+ *  the scan done, null while it has no figure yet; it holds its last figure through the save. */
 export interface MapPlacesProgress {
   step: "release" | "reading" | "saving";
   places: number;

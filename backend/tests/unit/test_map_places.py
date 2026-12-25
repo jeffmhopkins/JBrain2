@@ -130,7 +130,7 @@ def test_progress_reports_the_scan_share_only_while_reading_and_never_steps_back
     progress.watch(closed)
     assert progress.percent == 99.0
     progress.step = "saving"
-    assert progress.percent is None
+    assert progress.percent == 99.0  # held through the commit, not back to a sweep
 
 
 async def test_a_state_streams_in_batches_and_is_counted_as_one_outside_call(
