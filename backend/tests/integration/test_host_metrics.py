@@ -389,3 +389,52 @@ async def test_history_counts_page_cache_as_used_like_every_other_meter(
     minute = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=5), until=now)
     assert minute["resolution"] == "minute"
     assert any(p["mem_used_max_bytes"] == want for p in minute["points"])
+
+
+async def test_history_carries_the_page_cache_apart_on_every_tier(
+    maker: async_sessionmaker,
+) -> None:
+    """The graph draws in-use memory as its line and the cache as a band on top (migration
+    0386), so a cache refilling after an update stops reading as a leak. Each tier carries the
+    cache and the peak of used-minus-cache; the peak is taken per sample, not as the used peak
+    minus the cache, which need not land on the same sample."""
+    now = datetime.now(tz=UTC)
+    # A cache of 70 GiB: used is 128 - (8 + 1) = 119, so 49 GiB is in use outside the cache.
+    cached = {**_LIVELOCK, "mem_breakdown": {**_LIVELOCK["mem_breakdown"], "Cached": 70 << 30}}
+    # Their own minutes, clear of the other tests' samples that share this database.
+    recent = (now - timedelta(hours=1, minutes=17)).replace(second=0, microsecond=0)
+    old = (now - timedelta(days=3, hours=11)).replace(second=0, microsecond=0)
+    for at in (recent, old):
+        await ops_metrics.store_sample(maker, OWNER, {**_sample(), **cached}, captured_at=at)
+    await ops_metrics.rollup(maker, OWNER, window=timedelta(days=10), now=now)
+
+    raw = await ops_metrics.history(
+        maker, OWNER, since=recent, until=recent + timedelta(seconds=5), max_points=1
+    )
+    assert raw["resolution"] == "raw"
+    assert raw["points"][0]["mem_cached_bytes"] == 70 << 30
+    assert raw["points"][0]["mem_in_use_max_bytes"] == 49 << 30
+
+    minute = await ops_metrics.history(
+        maker, OWNER, since=old - timedelta(days=2), until=old + timedelta(minutes=1)
+    )
+    assert minute["resolution"] == "minute"
+    assert any(p["mem_cached_bytes"] == 70 << 30 for p in minute["points"])
+    assert any(p["mem_in_use_max_bytes"] == 49 << 30 for p in minute["points"])
+
+    hourly = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=60), until=now)
+    assert hourly["resolution"] == "hourly"
+    assert any(p["mem_in_use_max_bytes"] == 49 << 30 for p in hourly["points"])
+
+
+async def test_a_bucket_without_the_breakdown_reports_no_cache(maker: async_sessionmaker) -> None:
+    """An older supervisor sends no meminfo breakdown: the cache is null, never a zero that
+    would draw the whole used figure as in-use memory with no band."""
+    now = datetime.now(tz=UTC)
+    at = (now - timedelta(hours=1, minutes=41)).replace(second=0, microsecond=0)
+    await ops_metrics.store_sample(maker, OWNER, _sample(), captured_at=at)
+    raw = await ops_metrics.history(
+        maker, OWNER, since=at, until=at + timedelta(seconds=5), max_points=1
+    )
+    assert raw["points"][0]["mem_cached_bytes"] is None
+    assert raw["points"][0]["mem_in_use_max_bytes"] is None

@@ -27,6 +27,12 @@ export interface PlotLine {
    * series the baseline is the window's minimum, so the shading would start part-way
    * up and imply a quantity that isn't there. */
   fill?: boolean;
+  /** Draw this line as a translucent band stacked on the line BEFORE it (from that line up
+   * to that line plus this one) instead of as a line. For a part of a total the plot should
+   * show without letting it pass for the rest: page cache over in-use memory, where one line
+   * through both read as a leak while the cache refilled. Its readout is its own value; the
+   * peak/low axis reports the plain lines only, as that is what the drawn line reaches. */
+  stacked?: boolean;
 }
 
 export interface PlotSeries {
@@ -78,6 +84,48 @@ function linePath(values: (number | null)[], min: number, max: number): string {
   return d.trim();
 }
 
+/** The area between two series, one path per run where both are known: a band with
+ *  either edge missing would be guessing at the other. */
+function betweenPath(
+  lower: (number | null)[],
+  upper: (number | null)[],
+  min: number,
+  max: number,
+): string {
+  const n = lower.length;
+  let d = "";
+  let run: [number, number, number][] = [];
+  const close = (): void => {
+    if (run.length > 0) {
+      const top = run.map(([x, , hi]) => `${x.toFixed(2)} ${hi.toFixed(2)}`).join(" L");
+      const bottom = [...run]
+        .reverse()
+        .map(([x, lo]) => `${x.toFixed(2)} ${lo.toFixed(2)}`)
+        .join(" L");
+      d += `M${top} L${bottom} Z `;
+    }
+    run = [];
+  };
+  lower.forEach((lo, i) => {
+    const hi = upper[i];
+    if (lo == null || hi == null) {
+      close();
+      return;
+    }
+    run.push([xAt(i, n), yAt(lo, min, max), yAt(hi, min, max)]);
+  });
+  close();
+  return d.trim();
+}
+
+/** A stacked line's top edge: the line before it plus its own value, null where either is. */
+function stackTop(base: (number | null)[], values: (number | null)[]): (number | null)[] {
+  return base.map((b, i) => {
+    const v = values[i];
+    return b == null || v == null ? null : b + v;
+  });
+}
+
 /** The area between the line and the floor, as one path per unbroken run.
  *
  *  Per RUN, not one path for the whole series: closing across a gap would shade a
@@ -119,16 +167,25 @@ function Sparkline({ label, lines, fmt, scale }: PlotSeries): ReactNode {
   // A shared Y-scale across every line AND its peak line in the panel, so two
   // series (down/up) are comparable and the peak line fits. Peak/low span the
   // whole panel — with a band present, "peak" is the true bucket-max, not the avg.
-  const present = lines.flatMap((l) =>
-    [...l.values, ...(l.band ?? [])].filter((v): v is number => v != null),
-  );
+  const known = (vs: (number | null)[]): number[] => vs.filter((v): v is number => v != null);
+  const present = lines
+    .filter((l) => l.stacked !== true)
+    .flatMap((l) => known([...l.values, ...(l.band ?? [])]));
   if (present.length === 0) return null;
   const low = Math.min(...present);
   const high = Math.max(...present);
+  // A stacked band sits on the line before it, so the drawing's scale must reach its top.
+  const tops = lines.map((l, i) => {
+    const base = lines[i - 1];
+    if (l.stacked !== true || !base) return null;
+    const top = stackTop(base.values, l.values);
+    return top.some((v) => v != null) ? top : null;
+  });
+  const drawn = [...present, ...tops.flatMap((t) => (t ? known(t) : []))];
   // The axis always reports the DATA's range; only the drawing is pinned when the
   // caller gives a bounded scale, so a flat 1% line still says what it was.
   const min = scale ? scale.min : low;
-  const max = scale ? scale.max : high;
+  const max = scale ? scale.max : Math.max(...drawn);
   const multi = lines.length > 1;
   return (
     <div className="plot">
@@ -143,7 +200,7 @@ function Sparkline({ label, lines, fmt, scale }: PlotSeries): ReactNode {
                 {multi && (
                   <span
                     className="plot-swatch"
-                    style={{ background: l.color }}
+                    style={{ background: l.color, opacity: l.stacked === true ? 0.35 : 1 }}
                     aria-hidden="true"
                   />
                 )}
@@ -171,8 +228,21 @@ function Sparkline({ label, lines, fmt, scale }: PlotSeries): ReactNode {
             />
           ) : null,
         )}
+        {lines.map((l, i) => {
+          const base = lines[i - 1];
+          const top = tops[i];
+          return top && base ? (
+            <path
+              key={`stack-${l.label ?? i}`}
+              d={betweenPath(base.values, top, min, max)}
+              fill={l.color}
+              fillOpacity={0.22}
+              stroke="none"
+            />
+          ) : null;
+        })}
         {lines.map((l, i) =>
-          l.band?.some((v) => v != null) ? (
+          l.stacked !== true && l.band?.some((v) => v != null) ? (
             <path
               key={`peak-${l.label ?? i}`}
               d={linePath(l.band, min, max)}
@@ -184,16 +254,18 @@ function Sparkline({ label, lines, fmt, scale }: PlotSeries): ReactNode {
             />
           ) : null,
         )}
-        {lines.map((l, i) => (
-          <path
-            key={l.label ?? i}
-            d={linePath(l.values, min, max)}
-            fill="none"
-            stroke={l.color}
-            strokeWidth={1.5}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
+        {lines.map((l, i) =>
+          l.stacked === true ? null : (
+            <path
+              key={l.label ?? i}
+              d={linePath(l.values, min, max)}
+              fill="none"
+              stroke={l.color}
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+            />
+          ),
+        )}
       </svg>
       <div className="plot-axis">
         <span>{fmt(high)} peak</span>

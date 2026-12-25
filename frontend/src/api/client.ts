@@ -1790,6 +1790,10 @@ export interface MetricPoint {
   mem_used_bytes: number | null;
   mem_used_max_bytes: number | null;
   mem_total_bytes: number | null;
+  /** Page cache, already inside `mem_used_bytes`; null for a bucket from before it was kept. */
+  mem_cached_bytes: number | null;
+  /** The bucket's peak of used memory outside the page cache. */
+  mem_in_use_max_bytes: number | null;
   swap_used_bytes: number | null;
   disk_used_bytes: number | null;
   disk_used_max_bytes: number | null;

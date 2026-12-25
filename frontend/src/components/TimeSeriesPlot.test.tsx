@@ -96,6 +96,52 @@ describe("TimeSeriesPlot", () => {
   });
 });
 
+describe("a stacked band", () => {
+  const stacked = (cache: (number | null)[]) =>
+    render(
+      <TimeSeriesPlot
+        series={[
+          {
+            label: "Memory",
+            lines: [
+              { label: "in use", color: "violet", values: [40, 50, 60] },
+              { label: "cache", color: "violet", stacked: true, values: cache },
+            ],
+            fmt: (v) => `${v}%`,
+          },
+        ]}
+      />,
+    );
+
+  it("shades between the line and its top instead of drawing a second line", () => {
+    const { container, getByText } = stacked([10, 10, 10]);
+    const paths = [...container.querySelectorAll(".plot-svg path")];
+    // One shaded area and one line: the cache is never stroked.
+    expect(paths.filter((p) => p.getAttribute("fill") === "violet")).toHaveLength(1);
+    expect(paths.filter((p) => p.getAttribute("stroke") === "violet")).toHaveLength(1);
+    // Each readout is its own value, and the axis reports the line, not line + cache.
+    expect(getByText("10%")).toBeInTheDocument();
+    expect(getByText("60% peak")).toBeInTheDocument();
+    expect(getByText("40% low")).toBeInTheDocument();
+  });
+
+  it("leaves a gap where the band has no value rather than closing across it", () => {
+    const { container } = stacked([10, null, 10]);
+    const area = [...container.querySelectorAll(".plot-svg path")].find(
+      (p) => p.getAttribute("fill") === "violet",
+    );
+    expect(area?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+  });
+
+  it("draws no band at all for a bucket range that never had one", () => {
+    const { container } = stacked([null, null, null]);
+    const fills = [...container.querySelectorAll(".plot-svg path")].filter(
+      (p) => p.getAttribute("fill") === "violet",
+    );
+    expect(fills).toHaveLength(0);
+  });
+});
+
 describe("a series sitting at its floor", () => {
   it("draws a visible line for an all-zero series rather than clipping it away", () => {
     // A token rate of exactly zero is the commonest case, and it used to land on the

@@ -156,6 +156,10 @@ class HostMetricHourly(Base):
     # The hour's WORST moment, not its average: a mean smooths away the spike worth finding.
     mem_free_min: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     gtt_used_max: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Page cache apart from the rest of used memory (migration 0386), so the graph can draw it
+    # as a band instead of folding it into one line that reads as a leak while it refills.
+    mem_cached_avg: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mem_in_use_max: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     swap_used_avg: Mapped[int] = mapped_column(BigInteger)
     swap_used_max: Mapped[int] = mapped_column(BigInteger)
     disk_total_bytes: Mapped[int] = mapped_column(BigInteger)
