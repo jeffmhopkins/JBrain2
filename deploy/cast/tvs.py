@@ -607,15 +607,20 @@ class Fleet:
             and tv.cc.status.app_id == app_id
             and namespace in tv.cc.socket_client.app_namespaces
         ):
-            up = tv.cc.status.app_id if tv.cc.status is not None else None
-            seen = seen or up == app_id
+            status = tv.cc.status
+            seen = seen or (status is not None and status.app_id == app_id)
             if (
                 seen
-                and (up is None or up in gate.IDLE_APP_IDS)
+                and tv.connected
+                and status is not None
+                and (status.app_id is None or status.app_id in gate.IDLE_APP_IDS)
                 and not tv.foreign
                 and relaunches < APP_RELAUNCHES
             ):
-                # Only back to nothing: an app somebody else opened is theirs.
+                # Only a TV that answers and says nothing is up: a dropped connection
+                # clears the status too, and is waited on instead. An app somebody else
+                # opened is theirs. A press of Home in these seconds reads the same as
+                # the TV closing it, and gets the one relaunch.
                 relaunches += 1
                 seen = False
                 tv.history.note("app_closed_relaunching", app_id=app_id)

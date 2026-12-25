@@ -1815,6 +1815,40 @@ def test_an_app_closed_again_after_its_relaunch_fails_rather_than_looping(
     assert cc.media_controller.status.content_id is None
 
 
+def test_a_connection_dropped_after_the_app_opened_is_waited_on_not_relaunched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pychromecast clears the status when the socket drops; that is not the app
+    closing, and a launch into a reconnecting socket would raise NotConnected."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    tv = fleet._get(TV)
+    launches: list[str] = []
+    status, ask = cc.status, cc.receiver.update_status
+    dropped = 0
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        status.app_id = app_id
+        cc.socket_client.app_namespaces = []
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal dropped
+        if launches:
+            dropped += 1
+            if dropped == 1:
+                cc.status, tv.connected = None, False
+                return
+            cc.status, tv.connected = status, True
+            cc.socket_client.app_namespaces = [_SPEAKS[tvs.APP_YOUTUBE]]
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE] and dropped >= 2
+    assert cc.media_controller.status.content_id == STARSHIP
+
+
 def test_an_app_somebody_opens_over_the_launch_is_never_closed_for_ours(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
