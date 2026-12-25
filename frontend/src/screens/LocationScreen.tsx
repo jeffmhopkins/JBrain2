@@ -211,6 +211,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
   const [heat, setHeat] = useState<HeatTuning>(readHeatTuning);
   const tuneHeat = (next: HeatTuning) => {
+    // The slider commits on every blur and tap too; an unchanged dial must not redraw
+    // a month of heat.
+    if (next.radius === heat.radius && next.hotMinutes === heat.hotMinutes) return;
     setHeat(next);
     writeHeatTuning(next);
   };

@@ -51,6 +51,12 @@ describe("the location heat map", () => {
       built.push({ pts: pts as [number, number, number][], opts: opts as Record<string, number> });
       return fake;
     });
+    let map: L.Map | undefined;
+    const realMap = L.map;
+    vi.spyOn(L, "map").mockImplementation((...args: Parameters<typeof L.map>) => {
+      map = realMap(...args);
+      return map;
+    });
     if (!("ResizeObserver" in globalThis)) {
       vi.stubGlobal(
         "ResizeObserver",
@@ -85,6 +91,17 @@ describe("the location heat map", () => {
     // the zoom it is seen at, so nothing fades with the zoom.
     expect(built).toHaveLength(2);
     expect(built[1]?.opts.maxZoom).not.toBe(built[0]?.opts.maxZoom);
+    // A zoom by hand rebuilds it for the new zoom.
+    if (!map) throw new Error("map not created");
+    map.setZoom(map.getZoom() - 2, { animate: false });
+    expect(built).toHaveLength(3);
+    expect(built[2]?.opts.maxZoom).toBe(map.getZoom());
+    // Back on the trail, a zoom builds no heat.
+    // jsdom can't draw the trail's vectors, so an empty day stands in for it.
+    handle.update({ mode: "trail", fixes: [], places: [], heatRadius: 20 });
+    const afterTrail = built.length;
+    map.setZoom(3, { animate: false });
+    expect(built).toHaveLength(afterTrail);
     handle.destroy();
   });
 });
