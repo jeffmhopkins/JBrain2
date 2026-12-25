@@ -8,7 +8,7 @@ from typing import cast
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from jbrain.api.deps import OwnerDep
 from jbrain.keyboard import rewrite as kb
@@ -25,6 +25,14 @@ TIMEOUT_S = 80.0
 class RewriteIn(BaseModel):
     text: str = Field(min_length=1, max_length=kb.MAX_CHARS)
     preset: kb.Preset
+    # Only for "custom": what the owner's own button does.
+    instruction: str | None = Field(default=None, max_length=kb.MAX_INSTRUCTION)
+
+    @model_validator(mode="after")
+    def _custom_needs_instruction(self) -> RewriteIn:
+        if self.preset == "custom" and not (self.instruction or "").strip():
+            raise ValueError("a custom rewrite needs an instruction")
+        return self
 
 
 class RewriteOut(BaseModel):
@@ -37,7 +45,9 @@ async def rewrite(owner: OwnerDep, body: RewriteIn, request: Request) -> Rewrite
         raise HTTPException(status_code=400, detail="nothing to rewrite")
     llm = cast(LlmRouter, request.app.state.llm_router)
     try:
-        text = await asyncio.wait_for(kb.rewrite(llm, body.text, body.preset), TIMEOUT_S)
+        text = await asyncio.wait_for(
+            kb.rewrite(llm, body.text, body.preset, body.instruction), TIMEOUT_S
+        )
     except TimeoutError as exc:
         log.warning("keyboard.rewrite_timeout", preset=body.preset)
         raise HTTPException(status_code=504, detail="the model took too long") from exc

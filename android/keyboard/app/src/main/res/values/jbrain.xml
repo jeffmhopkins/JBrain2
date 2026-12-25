@@ -4,6 +4,13 @@
 <resources>
     <string name="jbrain_heliboard_source">HeliBoard source code</string>
     <string name="jbrain_heliboard_credit">JBrain Keyboard is HeliBoard, by Helium314 and its contributors, changed for JBrain.</string>
+    <string name="jbrain_ai_buttons">AI buttons</string>
+    <string name="jbrain_custom_button">Your own button</string>
+    <string name="jbrain_custom_name">Button name</string>
+    <string name="jbrain_custom_name_summary">What the button says in the bar, like "Spanish". It shows once it has a name and an instruction.</string>
+    <string name="jbrain_custom_instruction">What it does</string>
+    <string name="jbrain_custom_instruction_summary">Tell your box what to do with the text, like "Translate to Spanish" or "Make it sound like a pirate". Undo puts the text back.</string>
+    <string name="jbrain_clear">Clear</string>
     <string name="jbrain_speak_now">Speak now</string>
     <string name="jbrain_starting">Starting…</string>
     <string name="jbrain_mic">Voice typing</string>

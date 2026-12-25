@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.settings.screens
+
+import android.content.Context
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.edit
+import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.latin.JBrainAi
+import helium314.keyboard.latin.R
+import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.getActivity
+import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.settings.SearchSettingsScreen
+import helium314.keyboard.settings.Setting
+import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.dialogs.TextInputDialog
+import helium314.keyboard.settings.preferences.Preference
+
+/** JBrain Keyboard: the owner's own AI button beside Clean up, Shorten and More formal. */
+@Composable
+fun JBrainAiScreen(onClickBack: () -> Unit) {
+    val b = (LocalContext.current.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+    if ((b?.value ?: 0) < 0)
+        Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
+    SearchSettingsScreen(
+        onClickBack = onClickBack,
+        title = stringResource(R.string.jbrain_ai_buttons),
+        settings = listOf(R.string.jbrain_custom_button, JBrainAi.PREF_NAME, JBrainAi.PREF_INSTRUCTION)
+    )
+}
+
+fun createJBrainAiSettings(context: Context) = listOf(
+    Setting(context, JBrainAi.PREF_NAME, R.string.jbrain_custom_name, R.string.jbrain_custom_name_summary) {
+        TextPref(it, singleLine = true, max = JBrainAi.MAX_NAME)
+    },
+    Setting(context, JBrainAi.PREF_INSTRUCTION, R.string.jbrain_custom_instruction, R.string.jbrain_custom_instruction_summary) {
+        TextPref(it, singleLine = false, max = JBrainAi.MAX_INSTRUCTION)
+    },
+)
+
+@Composable
+private fun TextPref(setting: Setting, singleLine: Boolean, max: Int) {
+    var showDialog by rememberSaveable { mutableStateOf(false) }
+    val prefs = LocalContext.current.prefs()
+    val now = prefs.getString(setting.key, "")!!
+    Preference(
+        name = setting.title,
+        onClick = { showDialog = true },
+        description = now.ifBlank { setting.description }
+    )
+    if (showDialog) {
+        TextInputDialog(
+            onDismissRequest = { showDialog = false },
+            onConfirmed = {
+                prefs.edit { putString(setting.key, it.trim()) }
+                KeyboardSwitcher.getInstance().setThemeNeedsReload()
+            },
+            initialText = now,
+            title = { Text(setting.title) },
+            description = setting.description?.let { { Text(it) } },
+            singleLine = singleLine,
+            checkTextValid = { it.length <= max },
+            onNeutral = {
+                prefs.edit { remove(setting.key) }
+                KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                showDialog = false
+            },
+            neutralButtonText = stringResource(R.string.jbrain_clear)
+        )
+    }
+}

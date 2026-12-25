@@ -12,4 +12,8 @@ oneway interface IVoice {
 
     /** [text] rewritten by the box's model with [preset] (clean_up, shorten, formal). */
     void rewrite(String text, String preset, IHeard heard);
+
+    /** [text] rewritten as the owner's own button asks: [instruction] is what they set up in the
+     * keyboard's settings ("to Spanish"). Last, so an older app or keyboard keeps its numbering. */
+    void rewriteAs(String text, String instruction, IHeard heard);
 }

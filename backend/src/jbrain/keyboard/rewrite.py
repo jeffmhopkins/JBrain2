@@ -18,11 +18,13 @@ from jbrain.llm.promptfile import load_prompt
 TASK = "keyboard.rewrite"
 _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "keyboard_rewrite.prompt")
 
-Preset = Literal["clean_up", "shorten", "formal"]
-PRESETS: tuple[Preset, ...] = ("clean_up", "shorten", "formal")
+Preset = Literal["clean_up", "shorten", "formal", "custom"]
+PRESETS: tuple[Preset, ...] = ("clean_up", "shorten", "formal", "custom")
 
 # A text field's worth, not a document: past this the phone is asked to select a part.
 MAX_CHARS = 4000
+# The owner's own button's instruction, set in the keyboard's settings: a sentence or two.
+MAX_INSTRUCTION = 500
 # Room for the rewrite plus a local model's thinking ahead of it.
 _MAX_TOKENS = 4096
 
@@ -50,16 +52,23 @@ def _strip(answer: str) -> str:
     return text
 
 
-async def rewrite(router: Completer, text: str, preset: Preset) -> str:
+async def rewrite(
+    router: Completer, text: str, preset: Preset, instruction: str | None = None
+) -> str:
     """The rewritten text; raises when the model gave back nothing usable."""
     fenced = f"<{FEED_TAG}>\n{neutralize_boundary(text)}\n</{FEED_TAG}>"
+    ask = f"Rewrite: {preset}"
+    if preset == "custom":
+        # The owner typed this into their own keyboard's settings, so it is theirs to follow;
+        # kept to one line so it can't close the text's fence or add a line of its own.
+        ask += f"\nInstruction: {' '.join(neutralize_boundary(instruction or '').split())}"
     with model_calls.about(
         activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
     ):
         result = await router.complete(
             TASK,
             system=_PROMPT.render(),
-            user_text=f"Rewrite: {preset}\n\n{fenced}",
+            user_text=f"{ask}\n\n{fenced}",
             max_tokens=_MAX_TOKENS,
             effort_override="none",
         )

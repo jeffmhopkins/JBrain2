@@ -37,6 +37,11 @@ class VoiceService : Service() {
             if (!ours()) return
             rewrites.execute { rewriteNow(text, preset, heard) }
         }
+
+        override fun rewriteAs(text: String, instruction: String, heard: IHeard) {
+            if (!ours()) return
+            rewrites.execute { rewriteNow(text, CUSTOM, heard, instruction) }
+        }
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -101,12 +106,13 @@ class VoiceService : Service() {
         trail.note("keyboard.listened")
     }
 
-    private fun rewriteNow(text: String, preset: String, heard: IHeard) {
+    private fun rewriteNow(text: String, preset: String, heard: IHeard, instruction: String? = null) {
         if (text.isBlank() || text.length > MAX_REWRITE) {
             runCatching { heard.status("failed") }
             return
         }
-        val body = JSONObject().put("text", text).put("preset", preset).toString()
+        val body = JSONObject().put("text", text).put("preset", preset)
+            .apply { if (instruction != null) put("instruction", instruction) }.toString()
         val result = runCatching { (application as App).box.call("POST", DictateIme.REWRITE, body, DictateIme.REWRITE_TIMEOUT_MS) }
         val (code, answer) = result.getOrElse {
             trail.failed("keyboard.rewrite_failed", it)
@@ -128,5 +134,6 @@ class VoiceService : Service() {
         const val TIMEOUT_MS = DictateIme.TIMEOUT_MS
         const val MAX_REWRITE = DictateIme.MAX_REWRITE
         const val MAX_ANSWER = 64 * 1024
+        const val CUSTOM = "custom"
     }
 }

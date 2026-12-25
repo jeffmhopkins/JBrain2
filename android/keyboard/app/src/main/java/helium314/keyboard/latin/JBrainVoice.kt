@@ -334,8 +334,9 @@ class JBrainVoice(private val ime: LatinIME) {
 
     fun canUndo() = lastRewrite != null && !rewriting
 
-    /** The selection if there is one, else the whole field, rewritten by the box's model. */
-    fun rewrite(preset: String) {
+    /** The selection if there is one, else the whole field, rewritten by the box's model: with a
+     * preset, or as the owner's own button's [instruction] asks. */
+    fun rewrite(preset: String, instruction: String? = null) {
         val ic = ime.currentInputConnection ?: return
         val editor = ime.currentInputEditorInfo
         if (rewriting || keepsOut(editor?.inputType ?: 0)) return
@@ -381,7 +382,7 @@ class JBrainVoice(private val ime: LatinIME) {
             override fun done() = Unit
         }
         try {
-            voice.rewrite(text, preset, answer)
+            if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)
         } catch (e: Exception) {
             rewriting = false
             show(ime.getString(R.string.jbrain_voice_no_app))
