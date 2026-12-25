@@ -68,19 +68,13 @@ async def test_store_defaults_and_upsert_round_trip(
 ) -> None:
     store = SqlSettingsStore(maker)
     # An absent row reads as the caller's default — the table is never seeded.
-    assert await store.get(OWNER, "image_analysis_mode", "full") == "full"
-    assert await store.image_analysis_mode(OWNER) == "full"
+    assert await store.get(OWNER, "some_setting", "dflt") == "dflt"
 
-    await store.upsert(OWNER, "image_analysis_mode", "ocr")
-    assert await store.image_analysis_mode(OWNER) == "ocr"
+    await store.upsert(OWNER, "some_setting", "a")
+    assert await store.get(OWNER, "some_setting") == "a"
     # Upsert means flipping back is an update, not a duplicate-key error.
-    await store.upsert(OWNER, "image_analysis_mode", "full")
-    assert await store.image_analysis_mode(OWNER) == "full"
-
-    # A stored value the code no longer recognizes falls back to the default.
-    await store.upsert(OWNER, "image_analysis_mode", "everything")
-    assert await store.get(OWNER, "image_analysis_mode") == "everything"
-    assert await store.image_analysis_mode(OWNER) == "full"
+    await store.upsert(OWNER, "some_setting", "b")
+    assert await store.get(OWNER, "some_setting") == "b"
 
 
 async def test_free_ram_fraction_round_trips_and_sanitizes(
@@ -105,20 +99,6 @@ async def test_free_ram_fraction_round_trips_and_sanitizes(
     for junk in (1.5, 0.0, 1.0, True, "lots"):
         await store.upsert(OWNER, LLM_LOCAL_FREE_RAM_FRACTION_KEY, junk)
         assert await store.llm_local_free_ram_fraction(OWNER) is None, junk
-
-
-async def test_browse_loop_defaults_fast_and_junk_reads_as_fast(
-    maker: async_sessionmaker[AsyncSession],
-) -> None:
-    from jbrain.settings_store import BROWSE_LOOP_KEY
-
-    store = SqlSettingsStore(maker)
-    assert await store.browse_loop(OWNER) == "fast"
-    await store.upsert(OWNER, BROWSE_LOOP_KEY, "b1")
-    assert await store.browse_loop(OWNER) == "b1"
-    for junk in ("turbo", 1, True, None):
-        await store.upsert(OWNER, BROWSE_LOOP_KEY, junk)
-        assert await store.browse_loop(OWNER) == "fast", junk
 
 
 async def test_brain_llm_stream_defaults_off_and_round_trips(

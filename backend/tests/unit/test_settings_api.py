@@ -41,17 +41,16 @@ def test_settings_require_auth() -> None:
     with TestClient(app) as anon:
         app.state.auth_repo = FakeAuthRepo()
         assert anon.get("/api/settings").status_code == 401
-        assert anon.put("/api/settings", json={"image_analysis_mode": "ocr"}).status_code == 401
+        assert anon.put("/api/settings", json={"owner_timezone": "UTC"}).status_code == 401
 
 
-def test_get_settings_defaults_to_full_analysis(
+def test_get_settings_defaults(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     c, _ = client
-    # No row yet: the default is full analysis [decided]; timezone is unset (UTC);
+    # No row yet: timezone is unset (UTC);
     # LLM wall-display streaming is off (owner text stays off the display by default).
     assert c.get("/api/settings").json() == {
-        "image_analysis_mode": "full",
         "owner_timezone": None,
         "owner_callsign": None,
         "minecraft_gamertag": None,
@@ -71,85 +70,22 @@ def test_get_settings_defaults_to_full_analysis(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
-        "browse_loop": "fast",
     }
 
 
-def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSettingsStore]) -> None:
+def test_the_cut_settings_are_gone_and_a_stored_value_is_ignored(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    """Settings sweep W3 cut Image analysis's text-only mode and the browse loop's Classic
+    fallback: a PUT of either is an unknown key, and a value a box saved before is never
+    read back."""
     c, store = client
-    resp = c.put("/api/settings", json={"image_analysis_mode": "ocr"})
-    assert resp.status_code == 200
-    assert resp.json() == {
-        "image_analysis_mode": "ocr",
-        "owner_timezone": None,
-        "owner_callsign": None,
-        "minecraft_gamertag": None,
-        "brain_llm_stream": False,
-        "growbot_priority": True,
-        "plans_auto_approve": False,
-        "chat_retention_days": 90,
-        "chat_retention_action": "archive",
-        "brain_read_aloud": False,
-        "brain_answer_voice": "kokoro-af_heart",
-        "brain_read_aloud_engine": "piper",
-        "brain_answer_speed": 1.0,
-        "brain_answer_pitch": 0.0,
-        "brain_answer_chorus": False,
-        "brain_answer_robot": False,
-        "base_image_refresh": True,
-        "llm_compact_suggest_tokens": None,
-        "llm_compact_force_tokens": None,
-        "pronunciation_lexicon": {},
-        "browse_loop": "fast",
-    }
-    assert store.values["image_analysis_mode"] == "ocr"
-    assert c.get("/api/settings").json() == {
-        "image_analysis_mode": "ocr",
-        "owner_timezone": None,
-        "owner_callsign": None,
-        "minecraft_gamertag": None,
-        "brain_llm_stream": False,
-        "growbot_priority": True,
-        "plans_auto_approve": False,
-        "chat_retention_days": 90,
-        "chat_retention_action": "archive",
-        "brain_read_aloud": False,
-        "brain_answer_voice": "kokoro-af_heart",
-        "brain_read_aloud_engine": "piper",
-        "brain_answer_speed": 1.0,
-        "brain_answer_pitch": 0.0,
-        "brain_answer_chorus": False,
-        "brain_answer_robot": False,
-        "base_image_refresh": True,
-        "llm_compact_suggest_tokens": None,
-        "llm_compact_force_tokens": None,
-        "pronunciation_lexicon": {},
-        "browse_loop": "fast",
-    }
-
-    assert c.put("/api/settings", json={"image_analysis_mode": "full"}).json() == {
-        "image_analysis_mode": "full",
-        "owner_timezone": None,
-        "owner_callsign": None,
-        "minecraft_gamertag": None,
-        "brain_llm_stream": False,
-        "growbot_priority": True,
-        "plans_auto_approve": False,
-        "chat_retention_days": 90,
-        "chat_retention_action": "archive",
-        "brain_read_aloud": False,
-        "brain_answer_voice": "kokoro-af_heart",
-        "brain_read_aloud_engine": "piper",
-        "brain_answer_speed": 1.0,
-        "brain_answer_pitch": 0.0,
-        "brain_answer_chorus": False,
-        "brain_answer_robot": False,
-        "base_image_refresh": True,
-        "llm_compact_suggest_tokens": None,
-        "llm_compact_force_tokens": None,
-        "pronunciation_lexicon": {},
-        "browse_loop": "fast",
-    }
+    store.values["image_analysis_mode"] = "ocr"
+    store.values["browse_loop"] = "b1"
+    got = c.get("/api/settings").json()
+    assert "image_analysis_mode" not in got and "browse_loop" not in got
+    assert c.put("/api/settings", json={"image_analysis_mode": "full"}).status_code == 422
+    assert c.put("/api/settings", json={"browse_loop": "fast"}).status_code == 422
 
 
 def test_put_settings_round_trips_the_timezone(
@@ -159,7 +95,6 @@ def test_put_settings_round_trips_the_timezone(
     resp = c.put("/api/settings", json={"owner_timezone": "America/New_York"})
     assert resp.status_code == 200
     assert resp.json() == {
-        "image_analysis_mode": "full",
         "owner_timezone": "America/New_York",
         "owner_callsign": None,
         "minecraft_gamertag": None,
@@ -179,7 +114,6 @@ def test_put_settings_round_trips_the_timezone(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
-        "browse_loop": "fast",
     }
     assert store.values["owner_timezone"] == "America/New_York"
 
@@ -378,7 +312,7 @@ def test_put_settings_rejects_unknown_keys_and_values(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     c, store = client
-    assert c.put("/api/settings", json={"image_analysis_mode": "everything"}).status_code == 422
+    assert c.put("/api/settings", json={"brain_read_aloud_engine": "loud"}).status_code == 422
     assert c.put("/api/settings", json={"theme": "dark"}).status_code == 422
     assert store.values == {}  # nothing leaked into the store
 
@@ -387,10 +321,9 @@ def test_put_settings_with_empty_patch_changes_nothing(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     c, store = client
-    store.values["image_analysis_mode"] = "ocr"
+    store.values["owner_timezone"] = "UTC"
     assert c.put("/api/settings", json={}).json() == {
-        "image_analysis_mode": "ocr",
-        "owner_timezone": None,
+        "owner_timezone": "UTC",
         "owner_callsign": None,
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
@@ -409,7 +342,6 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
         "pronunciation_lexicon": {},
-        "browse_loop": "fast",
     }
 
 
@@ -481,19 +413,6 @@ def test_a_mangled_callsign_is_refused_not_cleaned(
     # Refused rather than stripped: a callsign that quietly lost a character filters for
     # a station that does not exist, and an empty heard log reads as a deaf radio.
     assert c.put("/api/settings", json={"owner_callsign": bad}).status_code == 422
-
-
-def test_put_settings_round_trips_the_browse_loop(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    """The owner's no-terminal fallback from the fast browse loop to B1 (BROWSER_FAST_LOOP_PLAN
-    L1): a Settings flip, read by the next browse run."""
-    c, store = client
-    assert c.get("/api/settings").json()["browse_loop"] == "fast"
-    assert c.put("/api/settings", json={"browse_loop": "b1"}).json()["browse_loop"] == "b1"
-    assert store.values["browse_loop"] == "b1"
-    assert c.put("/api/settings", json={"browse_loop": "turbo"}).status_code == 422
-    assert c.put("/api/settings", json={"browse_loop": "fast"}).json()["browse_loop"] == "fast"
 
 
 def test_the_minecraft_gamertag_is_stored_cleared_and_checked(client) -> None:

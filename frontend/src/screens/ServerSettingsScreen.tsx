@@ -6,13 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SharedPadsSheet } from "../agent/SharedPads";
 import { RETENTION_DAYS, type RetentionAction } from "../agent/types";
-import type {
-  AppSettings,
-  FeedConfig,
-  GmailSettings,
-  GmailTestResult,
-  ImageAnalysisMode,
-} from "../api/client";
+import type { AppSettings, FeedConfig, GmailSettings, GmailTestResult } from "../api/client";
 import { api } from "../api/client";
 import { JControlAccessLine, useJControlAccess } from "../components/JControlSettings";
 import { PickOne, type PickOption } from "../components/PickOne";
@@ -90,11 +84,6 @@ export function gmailOutcome(search: string): string | null {
   return outcome === "connected" ? "Gmail connected." : "Couldn't connect to Gmail — try again.";
 }
 
-const IMAGE_LABEL: Record<ImageAnalysisMode, string> = {
-  ocr: "Text only",
-  full: "Full analysis",
-};
-
 export function ServerSettingsScreen({
   initialCategory,
 }: {
@@ -104,9 +93,7 @@ export function ServerSettingsScreen({
   const [open, toggle] = useOpenOne(initialCategory ?? null);
 
   // Server-synced: the worker and every phone read these, so they follow the account.
-  const [imageMode, setImageMode] = useState<ImageAnalysisMode | null>(null);
   const [growbotPriority, setGrowbotPriority] = useState<boolean | null>(null);
-  const [browseLoop, setBrowseLoop] = useState<"fast" | "b1" | null>(null);
   const [plansAutoApprove, setPlansAutoApprove] = useState<boolean | null>(null);
   // New chats' retention; undefined until loaded (null days is forever).
   const [keepNew, setKeepNew] = useState<
@@ -135,10 +122,8 @@ export function ServerSettingsScreen({
       .getSettings()
       .then((s: AppSettings) => {
         if (stale) return;
-        setImageMode(s.image_analysis_mode);
         // The backend's defaults, so an older box that omits a field shows the truth.
         setGrowbotPriority(s.growbot_priority !== false);
-        setBrowseLoop(s.browse_loop ?? "fast");
         setPlansAutoApprove(s.plans_auto_approve === true);
         setKeepNew({
           days: s.chat_retention_days ?? null,
@@ -151,9 +136,7 @@ export function ServerSettingsScreen({
       .catch(() => {
         // Unreachable box: show the defaults so the controls still work; a tap still saves.
         if (stale) return;
-        setImageMode("full");
         setGrowbotPriority(true);
-        setBrowseLoop("fast");
         setPlansAutoApprove(false);
         setKeepNew({ days: null, action: "archive" });
         setBaseRefresh(true);
@@ -229,16 +212,6 @@ export function ServerSettingsScreen({
   useOnClosed(open, (id) => {
     if (id === "access") readLiveKeys();
   });
-
-  function pickImageMode(mode: ImageAnalysisMode) {
-    setImageMode(mode);
-    void api.updateSettings({ image_analysis_mode: mode }).catch(() => {});
-  }
-
-  function pickBrowseLoop(loop: "fast" | "b1") {
-    setBrowseLoop(loop);
-    void api.updateSettings({ browse_loop: loop }).catch(() => {});
-  }
 
   function pickKeepNew(next: { days: number | null; action: RetentionAction }) {
     const before = keepNew;
@@ -427,37 +400,6 @@ export function ServerSettingsScreen({
             />
             {plansAutoApprove === true && <p className="sl-hint">{PLANS_CAUTION}</p>}
           </SettingLine>
-          <SettingLine
-            id="image"
-            title="Reading pictures"
-            value={imageMode === null ? "…" : IMAGE_LABEL[imageMode]}
-            changed={imageMode === "ocr"}
-            hint="Text only copies the words in a picture. Full analysis also describes it, which facts are drawn from. Runs after sync either way."
-          >
-            <PickOne
-              label="Reading pictures"
-              value={imageMode}
-              onPick={pickImageMode}
-              options={(["ocr", "full"] as const).map((m) => ({ key: m, label: IMAGE_LABEL[m] }))}
-            />
-          </SettingLine>
-          <SettingLine
-            id="browse"
-            title="Browser agent"
-            value={browseLoop === null ? "…" : browseLoop === "fast" ? "Fast" : "Classic"}
-            changed={browseLoop === "b1"}
-            hint="How jerv drives a page it has to use. Classic is the older one-step loop, kept in case Fast gets a site wrong. Applies to the next browse."
-          >
-            <PickOne
-              label="Browser agent"
-              value={browseLoop}
-              onPick={pickBrowseLoop}
-              options={[
-                { key: "fast", label: "Fast", disabled: browseLoop === null },
-                { key: "b1", label: "Classic", disabled: browseLoop === null },
-              ]}
-            />
-          </SettingLine>
         </SettingsCategory>
         <SettingsCategory
           title="Web search"
@@ -523,15 +465,13 @@ function GmailLine({
 }): ReactNode {
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
-  const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [test, setTest] = useState<GmailTestResult | null>(null);
 
   function save() {
-    const patch: { client_id?: string; client_secret?: string; refresh_token?: string } = {};
+    const patch: { client_id?: string; client_secret?: string } = {};
     if (id.trim()) patch.client_id = id.trim();
     if (secret.trim()) patch.client_secret = secret.trim();
-    if (token.trim()) patch.refresh_token = token.trim();
     setSaving(true);
     setTest(null);
     void api
@@ -540,7 +480,6 @@ function GmailLine({
         setGmail(s);
         setId("");
         setSecret("");
-        setToken("");
       })
       .finally(() => setSaving(false));
   }
@@ -582,21 +521,11 @@ function GmailLine({
           onChange={(e) => setSecret(e.target.value)}
         />
       </label>
-      <label className="settings-field">
-        Refresh token
-        <input
-          type="password"
-          autoComplete="off"
-          placeholder={gmail?.refresh_token_set ? "•••••• (saved)" : ""}
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-        />
-      </label>
       <div className="settings-actions">
         <button
           type="button"
           className="seg"
-          disabled={saving || (!id.trim() && !secret.trim() && !token.trim())}
+          disabled={saving || (!id.trim() && !secret.trim())}
           onClick={save}
         >
           {saving ? "Saving…" : "Save"}

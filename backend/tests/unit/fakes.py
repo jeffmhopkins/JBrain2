@@ -470,10 +470,6 @@ class FakeSettingsStore:
         tag = self.values.get("minecraft_gamertag")
         return tag.strip() if isinstance(tag, str) and tag.strip() else None
 
-    async def image_analysis_mode(self, ctx: object) -> str:
-        mode = self.values.get("image_analysis_mode", "full")
-        return mode if mode in ("full", "ocr") else "full"
-
     async def tavily_enabled(self, ctx: object) -> bool:
         return self.values.get("tavily_enabled", True) is True
 
@@ -715,10 +711,6 @@ class FakeSettingsStore:
 
     async def brain_llm_stream(self, ctx: object) -> bool:
         return self.values.get("brain_llm_stream", False) is True
-
-    async def browse_loop(self, ctx: object) -> str:
-        raw = self.values.get("browse_loop", "fast")
-        return raw if raw in ("fast", "b1") else "fast"
 
     async def brain_read_aloud(self, ctx: object) -> bool:
         return self.values.get("brain_read_aloud", False) is True

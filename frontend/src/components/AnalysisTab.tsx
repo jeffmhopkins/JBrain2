@@ -221,7 +221,6 @@ function StageMark({ status }: { status: StageStatus }) {
       </span>
     );
   }
-  if (status === "skipped") return <span className="stage-queued">skipped</span>;
   if (status === "queued") return <span className="stage-queued">queued</span>;
   return <span className="stage-queued">—</span>;
 }
@@ -239,7 +238,6 @@ function SourceImageRow({ source, extractsApi, settled, onMore }: SourceImageRow
   const stages = imageStages({
     attachment: source,
     extracts: extractsApi.extractsById[source.id],
-    mode: extractsApi.mode,
     analyzing,
     settled: settled && !analyzing,
   });
@@ -294,7 +292,6 @@ function SourceImageRow({ source, extractsApi, settled, onMore }: SourceImageRow
         <ImageExpansion
           attachmentId={source.id}
           extracts={extractsApi.extractsById[source.id]}
-          mode={extractsApi.mode}
           analyzing={analyzing}
           settled={settled && !analyzing}
         />

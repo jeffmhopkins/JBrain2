@@ -1324,14 +1324,12 @@ and attaches lat/lng/accuracy to a note at send **only if the fix is under
 Note-location is owner-eyes metadata: Phase 7 scoped tokens never receive
 location fields, regardless of the note's domain.
 
-**Image analysis** (Server settings → Assistant → *Reading pictures*): a `PickOne`, **Text only | Full
-analysis**, default **full**. Full = verbatim transcription plus a salient
-description (objects, people, context, relationships visible — the text the
-fact pipeline mines); ocr only skips the description call. This is the
-**first server-synced setting** (GET/PUT `/api/settings` over
-`app.settings`, owner-only RLS) because the worker reads it per job — theme
-and text size deliberately stay device-local for now. Either way, capture
-never waits: vision runs after sync.
+**Image analysis** has no setting: every picture gets a verbatim transcription plus a salient
+description (objects, people, context, relationships visible — the text the fact pipeline
+mines). Its *Text only | Full analysis* pick, once the first server-synced setting, was cut in
+the settings sweep (W3); a stored `image_analysis_mode` is ignored. Server-synced settings are
+GET/PUT `/api/settings` over `app.settings`, owner-only RLS; theme and text size stay
+device-local. Capture never waits: vision runs after sync.
 
 **Note view** (settled in the Phase 2 review; Attachments tab settled in a
 later three-way review — **manifest** won over gallery and inline-viewer
@@ -1438,15 +1436,15 @@ closes on a swipe down ('Navigation').
   - A **note-text row** (char count, always ✓), then **one row per image
     attachment** with a per-stage status line (`ocr ✓ · description ✓`;
     amber spinners for in-flight stages, `queued` while a stage waits on
-    OCR, `skipped` when the mode is ocr only).
+    OCR).
   - Image rows carry a disclosure caret and **unfold in place** — a small
     thumbnail strip with `open full image →`, the verbatim OCR in a quiet
     monospace inset (clamped ~6 lines, "show all N lines" grows in place,
     `[illegible]` rendered muted-italic and never reworded), the
     description beneath when present with tool/confidence micro-meta and
     the "mined for facts in analysis" provenance line
-    (`ocr · xai:grok-4.3 · 70%`). A row lacking a description in ocr mode
-    reads *"no description — image analysis is set to ocr only."*
+    (`ocr · xai:grok-4.3 · 70%`). A settled row lacking a description reads
+    *"no description cached — re-run image analysis to add one."*
     Extracts are fetched eagerly when the card mounts (the stage line
     needs them up front).
   - Each image row's **⋯ opens the shared bottom sheet** with **re-run
@@ -2294,7 +2292,7 @@ arrange the grid themselves):
   *Settings* tile keeps both new tiles in that place. **Ops** still pushes its pages with
   `components/PageLayer.tsx` under its always-open vitals, Update and graphs (see "Ops screen").
 
-### Server settings and Device settings (owner, 2026-12-24 — binding mock: `docs/mocks/settings-sweep/Main.dc.html`; plan `docs/plans/SETTINGS_SWEEP_PLAN.md`)
+### Server settings and Device settings (owner, 2026-12-24 — binding mock: `docs/mocks/settings-sweep/Main.dc.html`; plan `docs/archive/SETTINGS_SWEEP_PLAN.md`)
 
 Two launcher screens, built like a chat's Settings tab (`components/SettingsList.tsx`). A
 setting goes where it takes effect: the box itself is **Server settings**
@@ -2341,8 +2339,9 @@ There is no Service settings screen: a service's own settings stay on its launch
   display (*Show chats on the wall* Off / Show is `brain_llm_stream` alone, with its no-login
   caution as a hint; neither it nor read-aloud moves the other flag; owner, 2026-12-24: "wall
   display needs to be separate from voice"), Assistant (keep new chats, shared pads, auto-approve
-  plans, reading pictures, browser agent), Web search (SearXNG, Brave, Tavily, in the order
-  tried), Connections (JControl access, Gmail, calendar feed). *Who can reach it*: Network
+  plans; W3 cut *Reading pictures* and *Browser agent*, whose second choices are gone), Web search (SearXNG, Brave, Tavily, in the order
+  tried), Connections (JControl access, Gmail — Client ID and secret, then **Connect**, the
+  only way a refresh token is stored since W3 cut its paste field — calendar feed). *Who can reach it*: Network
   (links you share, home network, the box certificate; *Protection* → *Block ads and trackers*
   On / Pause 30 min / Off, moved in W2 from the Home network screen, disabled with the reason
   while the house's DNS isn't answering; the closed row reads *Ad blocking on*), Access (debug

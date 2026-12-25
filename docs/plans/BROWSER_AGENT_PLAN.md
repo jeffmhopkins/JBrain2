@@ -1,6 +1,6 @@
 # Browser agent — a real browser jerv can drive, and search off Tavily
 
-> **Status:** In progress · **Last verified:** 2026-10-05 · **Waves:** B0🟡(built; on-box fence tests + Epic run pending) B1🟡(built; bake-off pending) B2◻️ B3◻️
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** B0🟡(built; on-box fence tests + Epic run pending) B1🟡(built; bake-off pending) B2◻️ B3◻️
 
 `web_fetch` reads pages; it cannot *use* them. Epic Theatres is the case that started this
 (2026-10-04): every page reads "Please select a location" until a visitor picks a theater,
@@ -148,7 +148,10 @@ listed and revocable in Settings, and never extend to the Never tier.
 - **Bake-off** on 20–30 of the owner's real tasks, playwright-mcp vs agent-browser behind
   the same loop: success (verified on the final page), steps, time, snapshot tokens,
   tool-call parse failures. The winner ships; the numbers go in this plan.
-- **Built:** `agent/browse.py` (the loop), `agent/browse_policy.py` (the gate, the page view,
+- **Built:** (the one-action loop below was replaced by the fast loop —
+  `../plans/BROWSER_FAST_LOOP_PLAN.md` L1 — and its prompt and action sidecars were deleted
+  in the settings sweep; current design in `../reference/ASSISTANT.md` "`browse`")
+  `agent/browse.py` (the loop), `agent/browse_policy.py` (the gate, the page view,
   the quarantine), `agent/browse_actions/*.tool` (the eleven actions the model may pick:
   navigate, click, type_text, select_option, press_key, go_back, wait_for, tabs, snapshot,
   finish, give_up — mapped onto eight playwright-mcp tools plus `browser_snapshot`; nothing

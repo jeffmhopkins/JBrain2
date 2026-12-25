@@ -5,49 +5,40 @@ short, quarantined result (docs/plans/BROWSER_AGENT_PLAN.md B1). The design choi
 matter, each of which a test pins:
 
 - **Rule of Two.** The sub-agent sees the goal and web pages and nothing else: a system
-  prompt of its own (`prompts/browse.prompt`), no notes, wiki, memory or owner domain, no
+  prompt of its own (`prompts/browse_fast.prompt`), no notes, wiki, memory or owner domain, no
   credentials, and a browser profile that lives only in memory for this one session.
-- **The host decides what runs.** The model picks from a fixed set of actions
-  (`browse_actions/*.tool`); each passes `browse_policy`'s gate before the browser sees it.
-  playwright-mcp's other tools — evaluate, run code, file upload, form fill, cookies — are
-  never reachable, whatever a page says.
-- **Budgets.** Steps, wall clock and distinct pages are capped; repeating the same action or
+- **The host decides what runs.** The model has one tool, `act` (`browse_act/act.tool`),
+  whose call carries up to five commands on numbered elements (`browse_index`); each command
+  maps onto a host action (`COMMAND_ACTION`) and passes `browse_policy`'s gate, re-checked
+  against a fresh look at the page, before the browser sees it. playwright-mcp's other tools —
+  evaluate, run code, file upload, form fill, cookies — are never reachable, whatever a page
+  says.
+- **Budgets.** Steps, wall clock and distinct pages are capped; repeating the same batch or
   making no progress stops the run.
-- **The model navigates; the host reads.** `finish` only says "this page answers it". The
-  host then makes ONE extraction call — a small prompt of its own, the goal and the page's
-  text, no tools, thinking off — and checks the facts it returns against the page's full
-  text (`policy.facts_on_page`), marking them verified or UNVERIFIED. Never a retry: B1's
-  `finish` wrote the answer and quoted evidence at the step's reasoning effort, and one live
-  run spent 148 s thinking out an answer only to have its quote bounced and re-written.
+- **Few, cheap decisions.** Thinking is off on every step (BROWSER_FAST_LOOP_PLAN L0: the cap
+  barely changed time, and budget 0 was never worse). Before any action the host tries a
+  no-thinking extraction on the start page; `done` carries the answer itself, so the end of a
+  run is ONE call in the cached history.
+- **The host checks every answer.** `done`'s facts are checked against the page's full text
+  (`policy.facts_on_page`) and marked verified or UNVERIFIED; only an answer the check cannot
+  verify pays for ONE separate extraction call — a small prompt of its own, the goal and the
+  page's text, no tools, thinking off. Never a retry.
 - **The prompt only ever grows at its end.** Each step's messages are EXACTLY the last
-  step's plus a new tail (the action, and the page it left) — nothing already sent is
+  step's plus a new tail (the act call, and the page it left) — nothing already sent is
   shortened or edited, budget notes included. On the hybrid Flash-Next a cache is resumed
   only from a context checkpoint at or before where two prompts diverge, and the one that
   always survives is the checkpoint at the end of the last prompt; so a step prefills just
-  its tail. (Shrinking the last page to a note, as B1 first did, moved the divergence back
-  to that page's start and re-prefilled it every step.) What keeps the growth small: a page
-  the model already saw is sent as what changed (`policy.page_delta`), a refusal re-sends
-  nothing, and the view is pruned and capped. Past `MAX_PROMPT_CHARS` the run starts ONE
-  fresh, compacted prompt — one full prefill — rather than rewrite history.
+  its tail. What keeps the growth small: a page the model already saw is sent as what changed
+  (`policy.page_delta`), a refusal re-sends nothing, and the view is pruned and capped. Past
+  `MAX_PROMPT_CHARS` the run starts ONE fresh, compacted prompt — one full prefill — rather
+  than rewrite history.
 - **A stop still hands back the page.** A run that ends on a budget, a loop or a silent
   model returns the final page's text, quarantined and marked unverified, so the caller can
   read what the browser reached instead of fetching it again — after trying the same
   extraction on it when there is time left, and keeping its answer only if it checks out.
 
-- **Each step thinks briefly.** A step runs at the engine's one level with its thinking capped
-  per request (the prompt's `reasoning_budget`, sent by the adapter to llama-server, which
-  forces the end of thinking at the cap). Effort "none" for every step made the model wander;
-  the cap only cuts the long deliberation, which was always the `finish` decision.
-
-**Two loops** (docs/plans/BROWSER_FAST_LOOP_PLAN.md L1). The **fast** loop (the default)
-takes fewer, cheaper decisions: thinking off on every step (L0: the cap barely changed time,
-and budget 0 was never worse); one `act` tool whose call carries up to five commands on
-numbered elements (`browse_index`), each re-checked by the same gate against a fresh look at
-the page before it runs; an extraction attempt on the start page before any action; and
-`done` carrying the answer itself, so the end of a run is ONE call in the cached history
-instead of a `finish` decision plus a fresh extraction prefill — the host's fact check
-still decides, and only an answer it cannot verify pays for the separate extraction. The
-**B1** loop above stays selectable (Settings, or the debug route) as the fallback.
+The earlier one-action-per-step B1 loop and the Settings switch back to it went in the
+settings sweep (W3); this is the only loop.
 
 All model calls go through the LLM adapter under the `browse.step` task, pinned to a slot
 of its own, so a browse run neither evicts jerv's interactive prefix nor is evicted mid-run
@@ -60,7 +51,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -95,32 +86,24 @@ log = structlog.get_logger()
 BROWSE_TASK = "browse.step"
 
 
-def _step_sampling(reasoning_budget: int | None, *, fast: bool = False) -> Sampling | None:
+def _step_sampling(reasoning_budget: int | None) -> Sampling | None:
     """The loop's prompt sampling, with a run's thinking-cap override laid over it."""
-    base = (_FAST_PROMPT if fast else _PROMPT).sampling
+    base = _PROMPT.sampling
     if reasoning_budget is None:
         return base
     return (base or Sampling()).merge(Sampling(reasoning_budget=reasoning_budget))
 
 
-_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "browse.prompt")
+_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "browse_fast.prompt")
 _EXTRACT_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "browse_extract.prompt")
-_ACTIONS_DIR = Path(__file__).parent / "browse_actions"
-ACTION_FILES = tuple(load_tool(p) for p in sorted(_ACTIONS_DIR.glob("*.tool")))
-ACTION_TOOLS: tuple[LlmTool, ...] = tuple(
-    LlmTool(name=t.spec.name, description=t.description, input_schema=t.spec.params)
-    for t in ACTION_FILES
-)
-ACTION_NAMES = frozenset(t.name for t in ACTION_TOOLS)
-# The fast loop's whole surface: one tool, `act`, whose commands map onto the B1 actions above
-# (and so onto `MCP_TOOL_FOR`) — it reaches nothing B1 could not.
-_FAST_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "browse_fast.prompt")
+# The model's whole surface: one tool, `act`, whose commands map onto the host actions below
+# (and so onto `MCP_TOOL_FOR`).
 ACT_FILE = load_tool(Path(__file__).parent / "browse_act" / "act.tool")
 ACT_TOOL = LlmTool(
     name=ACT_FILE.spec.name, description=ACT_FILE.description, input_schema=ACT_FILE.spec.params
 )
-FAST_TOOLS: tuple[LlmTool, ...] = (ACT_TOOL,)
-# The B1 action each browser command runs as.
+TOOLS: tuple[LlmTool, ...] = (ACT_TOOL,)
+# The host action each browser command runs as.
 COMMAND_ACTION = {
     "click": "click",
     "select": "select_option",
@@ -129,9 +112,6 @@ COMMAND_ACTION = {
     "goto": "navigate",
     "back": "go_back",
 }
-FAST_LOOP = "fast"
-B1_LOOP = "b1"
-LOOPS = (FAST_LOOP, B1_LOOP)
 # Between two commands of one batch: let the page settle, then look again before the next
 # command's target is re-found. Short: playwright-mcp already waits on each action.
 SETTLE_SECONDS = 0.3
@@ -144,7 +124,7 @@ DEFAULT_CONCURRENCY = 1
 # A step's model reply is a single tool call; a full thinking trace at the engine's one level
 # still has to fit.
 STEP_MAX_TOKENS = 8_192
-# The same action this many times is a loop. The third try is refused with a note; the
+# The same batch this many times is a loop. The third try is refused with a note; the
 # fourth ends the run.
 REPEAT_REFUSE_AT = 3
 REPEAT_STOP_AT = 4
@@ -153,21 +133,22 @@ NO_PROGRESS_STOP_AT = 6
 # Replies with no action in a row before the run is called off.
 IDLE_STOP_AT = 2
 # The extraction call: copying facts off a page needs no thinking — and thinking is what made
-# B1's `finish` slow (148 s, 2,942 tokens, measured live 2026-10-05). "none" is a real off on
-# a hybrid (`enable_thinking=false`); other models get it as the adapter already sends "none".
+# the earlier loop's `finish` slow (148 s, 2,942 tokens, measured live 2026-10-05). "none" is
+# a real off on a hybrid (`enable_thinking=false`); other models get it as the adapter already
+# sends "none".
 EXTRACT_EFFORT = "none"
 # Room for a full `MAX_ANSWER_CHARS` answer (~4 characters a token).
 EXTRACT_MAX_TOKENS = 1_400
 # The page text the extraction reads: the whole of what `parse_page` keeps readable.
 EXTRACT_PAGE_CHARS = policy.MAX_SNAPSHOT_CHARS
-# The end of the wall clock kept for the extraction: no step starts inside it, so a `finish`
-# near the deadline is still read (the extraction runs after the drive, outside its timeout).
+# The end of the wall clock kept for the extraction: no step starts inside it, so a `done`
+# near the deadline is still checked (the extraction runs after the drive, outside its timeout).
 EXTRACT_RESERVE_SECONDS = 30.0
 # A stopped run tries the extraction on its last page only with this much of the wall left.
 EXTRACT_MIN_SECONDS = 10.0
 _NOT_FOUND = "NOT FOUND"
 _EXTRACT_STEP = "extract"
-# The fast loop's extraction on the page browse started on, before any action.
+# The extraction on the page browse started on, before any action.
 _EXTRACT_FIRST_STEP = "extract_first"
 # What the prompt's messages may grow to (~24k tokens) before the run compacts them into one
 # fresh prompt. Far under the browse slot's cap: past it, every step's attention gets dearer.
@@ -191,7 +172,7 @@ PARTIAL_OUTCOMES = frozenset(
 _LATE_EXTRACT_OUTCOMES = PARTIAL_OUTCOMES - {"not_found"}
 
 # Which playwright-mcp tool each host action maps onto — the ENTIRE surface of the server
-# this loop can reach. Asserted against the `browse_actions` sidecars in tests.
+# this loop can reach, plus `browser_tabs`, called only by `_follow_new_tab`.
 MCP_TOOL_FOR = {
     "navigate": "browser_navigate",
     "click": "browser_click",
@@ -199,8 +180,6 @@ MCP_TOOL_FOR = {
     "select_option": "browser_select_option",
     "press_key": "browser_press_key",
     "go_back": "browser_navigate_back",
-    "wait_for": "browser_wait_for",
-    "tabs": "browser_tabs",
 }
 _SNAPSHOT_TOOL = "browser_snapshot"
 # A page can raise a modal (alert/confirm/prompt, a file chooser) that blocks every other tool.
@@ -224,28 +203,17 @@ async def _look(session: McpSession) -> str:
     return snap.text
 
 
+_UNCHANGED = "The page is as shown above."
 _NUDGE = (
-    "Reply with exactly one action: a browser action, `finish` when this page shows the"
-    " answer, or `give_up` with the reason."
+    "Reply with one `act` call: commands for this page, or done with the answer when the page"
+    " shows it."
 )
 # The first message never changes during a run: the cache-stable head of every step's prompt.
 _OPENING = (
     "GOAL: {goal}\n\n"
-    "After each action you are shown the page it left, as the last message. A new page is"
-    " shown in full; the same page again shows only what changed. Choose ONE action each turn."
-)
-_UNCHANGED = "The page is as shown above."
-_FAST_NUDGE = (
-    "Reply with one `act` call: commands for this page, or done with the answer when the page"
-    " shows it."
-)
-_FAST_OPENING = (
-    "GOAL: {goal}\n\n"
     "After each act you are shown the page it left, as the last message. A new page is shown"
     " in full; the same page again shows only what changed. Call act once per turn."
 )
-# Actions that only look; they never change the page, so they are not loop candidates.
-_LOOKING = frozenset({"snapshot", "wait_for"})
 
 
 @dataclass
@@ -317,7 +285,6 @@ class BrowseRun:
     elapsed_ms: int = 0
     error: str = ""
     turns: list[BrowseTurn] = field(default_factory=list)
-    loop: str = ""
 
     @property
     def answered(self) -> bool:
@@ -367,12 +334,10 @@ class _Run:
     """The mutable state of one run, kept outside the coroutine so a wall-clock cancel still
     leaves the trace so far to report."""
 
-    def __init__(self, goal: str, *, fast: bool = False) -> None:
+    def __init__(self, goal: str) -> None:
         self.result = BrowseRun(goal=goal)
-        # The fast loop (L1): numbered elements, `act`, and `done` carrying the answer.
-        self.fast = fast
         self.book = bindex.IndexBook()
-        # Set by the fast loop's `done` (its answer, "" for none): the run ends in the check.
+        # Set by `done` (its answer, "" for none): the run ends in the check.
         self.done_answer: str | None = None
         # What the browser said about the last action — read for a tab a click opened.
         self.last_result = ""
@@ -384,14 +349,12 @@ class _Run:
         self.spec_override: str | None = None
         # The debug instrument's per-run thinking cap (plan L0's sweep); None = the prompt's.
         self.reasoning_budget: int | None = None
-        # Set by `finish` (its note, "" for none): the run ends in the extraction.
-        self.finish_note: str | None = None
         self.extract_error = ""
         # The URL a gated `type_text` last succeeded on — the only page `Enter` may submit.
         self.typed_url: str | None = None
         self.max_steps = DEFAULT_MAX_STEPS
         self.started = 0.0
-        self.opening = (_FAST_OPENING if fast else _OPENING).format(goal=goal)
+        self.opening = _OPENING.format(goal=goal)
         # Every message sent so far, exactly as sent. Only ever appended to (or, once over
         # `MAX_PROMPT_CHARS`, replaced whole by `compact`), so each step's prompt is the last
         # one's plus a tail.
@@ -411,8 +374,8 @@ class _Run:
         return turns[-1]
 
     def display(self) -> policy.PageView:
-        """The current page as the model reads it: the indexed view in the fast loop."""
-        return bindex.indexed(self.page, self.book) if self.fast else self.page
+        """The current page as the model reads it: its elements numbered."""
+        return bindex.indexed(self.page, self.book)
 
     def view(self) -> str:
         """The current page as the next message shows it: what changed since the model last saw
@@ -469,13 +432,9 @@ class BrowseAgent:
         max_pages: int = DEFAULT_MAX_PAGES,
         clock: Callable[[], float] = time.monotonic,
         concurrency: int = DEFAULT_CONCURRENCY,
-        loop: str | Callable[[], Awaitable[str]] = FAST_LOOP,
         settle_seconds: float = SETTLE_SECONDS,
     ) -> None:
         self._router = router
-        # Which loop a run uses when the caller does not say: a fixed name, or the owner's
-        # live Settings switch (read per run, so the fallback needs no restart or terminal).
-        self._loop = loop
         self._settle = settle_seconds
         # One browser, one model slot: runs queue rather than pile up Chromium contexts on a
         # box whose memory is the models'. Shared by jerv's tool and the debug route, which
@@ -499,34 +458,17 @@ class BrowseAgent:
         max_steps: int | None = None,
         spec_override: str | None = None,
         reasoning_budget: int | None = None,
-        loop: str | None = None,
     ) -> BrowseRun:
         """Run `goal` to an answer or a stop. Never raises for a browse failure: an
         unreachable browser, a model error or a timeout all come back as an outcome.
         `reasoning_budget` overrides the prompt's per-step thinking cap for this run only —
-        the debug instrument's lever (BROWSER_FAST_LOOP_PLAN L0); jerv never sets it.
-        `loop` picks the fast or the B1 loop for this run; None follows the agent's setting."""
-        fast = (loop if loop in LOOPS else await self.loop_mode()) == FAST_LOOP
+        the debug instrument's lever (BROWSER_FAST_LOOP_PLAN L0); jerv never sets it."""
         # The caller's scope (the chat that asked) stays the subject; only the host is named,
         # never the goal, which is the owner's words.
         host = urlsplit(start_url).hostname if start_url else None
         with model_calls.about(kind="Browsing", purpose=f"Browsing {host or 'the web'}"):
             async with self._slots:
-                return await self._run(
-                    goal, start_url, max_steps, spec_override, reasoning_budget, fast=fast
-                )
-
-    async def loop_mode(self) -> str:
-        """The loop a run uses by default. A setting that cannot be read, or reads as junk,
-        is the fast loop: the switch is a fallback, not a dependency."""
-        mode = self._loop
-        if callable(mode):
-            try:
-                mode = await mode()
-            except Exception as exc:  # noqa: BLE001 - a broken settings read must not stop browse
-                log.warning("browse.loop_setting_unreadable", error=repr(exc))
-                return FAST_LOOP
-        return mode if mode in LOOPS else FAST_LOOP
+                return await self._run(goal, start_url, max_steps, spec_override, reasoning_budget)
 
     async def _run(
         self,
@@ -535,11 +477,8 @@ class BrowseAgent:
         max_steps: int | None,
         spec_override: str | None,
         reasoning_budget: int | None = None,
-        *,
-        fast: bool = False,
     ) -> BrowseRun:
-        state = _Run(goal.strip(), fast=fast)
-        state.result.loop = FAST_LOOP if fast else B1_LOOP
+        state = _Run(goal.strip())
         state.reasoning_budget = reasoning_budget
         started = self._clock()
         steps = _clamp_steps(max_steps, self._max_steps)
@@ -560,8 +499,6 @@ class BrowseAgent:
             state.result.error = f"the model call failed: {exc}"
         if state.done_answer is not None:
             await self._done_check(state)
-        elif state.finish_note is not None:
-            await self._finish_extract(state)
         else:
             await self._late_extract(state)
         run = state.result
@@ -580,7 +517,6 @@ class BrowseAgent:
             page_text_chars=len(run.page_text),
             steps=len(run.steps),
             pages=len(state.visited),
-            loop=FAST_LOOP if state.fast else B1_LOOP,
             # Each one is a full re-prefill: how often the cap bites is what sizes it.
             compactions=state.compactions,
             elapsed_ms=run.elapsed_ms,
@@ -604,7 +540,7 @@ class BrowseAgent:
                     state.result.steps.append(
                         BrowseStep(0, "navigate", {"url": start_url}, False, problem)
                     )
-            if state.fast and await self._extract_first(state):
+            if await self._extract_first(state):
                 return
             state.history.append(
                 UserMessage(
@@ -633,7 +569,7 @@ class BrowseAgent:
         n: int,
         spec_override: str | None,
     ) -> bool:
-        """One model turn and the action it picked. True when the run is over."""
+        """One model turn and the commands it sent. True when the run is over."""
         if state.prompt_chars() > MAX_PROMPT_CHARS:
             state.compact(self._hint(state, n))
         trace = state.turn(n)
@@ -644,16 +580,16 @@ class BrowseAgent:
         t0 = self._clock()
         turn = await self._router.converse(
             BROWSE_TASK,
-            system=_FAST_PROMPT.body if state.fast else _PROMPT.body,
+            system=_PROMPT.body,
             # A copy: the history grows after this call, and the call must keep what it sent.
             messages=list(state.history),
-            tools=FAST_TOOLS if state.fast else ACTION_TOOLS,
+            tools=TOOLS,
             max_tokens=STEP_MAX_TOKENS,
             spec_override=spec_override,
-            # The prompt's thinking cap (`config: sampling: reasoning_budget`): a step is one
-            # quick decision, and the one that kept running long was `finish` — 83-86 s and
-            # ~1,550 thinking tokens deciding the page answers it, measured live 2026-10-05.
-            sampling=_step_sampling(state.reasoning_budget, fast=state.fast),
+            # The prompt's thinking cap (`config: sampling: reasoning_budget`, 0): the earlier
+            # loop's long step was its `finish` — 83-86 s and ~1,550 thinking tokens deciding
+            # the page answers it, measured live 2026-10-05.
+            sampling=_step_sampling(state.reasoning_budget),
             slot_role=SlotRole.BROWSE,
         )
         model_ms = int((self._clock() - t0) * 1000)
@@ -683,17 +619,13 @@ class BrowseAgent:
                 return True
             # A reply that chose no action gets a user turn back, not a tool result.
             state.history.append(AssistantMessage(text=turn.text))
-            nudge = _FAST_NUDGE if state.fast else _NUDGE
             state.history.append(
-                UserMessage(text=nudge + "\n\n" + state.view() + self._hint(state, n + 1))
+                UserMessage(text=_NUDGE + "\n\n" + state.view() + self._hint(state, n + 1))
             )
             return False
         state.idle = 0
         call, extra = calls[0], calls[1:]
-        if state.fast:
-            done, content = await self._dispatch_fast(session, state, n, call, model_ms)
-        else:
-            done, content = await self._dispatch(session, state, n, call, model_ms)
+        done, content = await self._dispatch(session, state, n, call, model_ms)
         results = [ToolResult(call.id, content + self._hint(state, n + 1))]
         for skipped in extra:
             note = "Not run: one action per step. Look at the page above and choose again."
@@ -702,85 +634,6 @@ class BrowseAgent:
         state.history.append(AssistantMessage(text=turn.text, tool_calls=list(calls)))
         state.history.append(ToolResultMessage(results=results))
         return done
-
-    async def _dispatch(
-        self, session: McpSession, state: _Run, n: int, call: ToolCall, model_ms: int
-    ) -> tuple[bool, str]:
-        """Run one model-chosen action. Returns (run over, what the model reads back)."""
-        name, args = call.name, dict(call.arguments or {})
-        if name not in ACTION_NAMES:
-            known = ", ".join(sorted(ACTION_NAMES))
-            note = f"There is no action called {name!r}. Use one of: {known}."
-            state.result.steps.append(
-                BrowseStep(n, name, _brief_args(name, args), False, note, model_ms=model_ms)
-            )
-            return False, note
-        if name == "finish":
-            return await self._finish(session, state, n, args, model_ms)
-        if name == "give_up":
-            reason = policy.quarantine(str(args.get("reason", "")), cap=500)
-            state.result.outcome = "gave_up"
-            state.result.answer = reason or "The browser could not complete the goal."
-            state.result.steps.append(
-                BrowseStep(n, name, _brief_args(name, args), True, "gave up", model_ms=model_ms)
-            )
-            return True, "gave up"
-        signature = _signature(name, args)
-        if name not in _LOOKING:
-            repeats = state.signatures.count(signature) + 1
-            state.signatures.append(signature)
-            if repeats >= REPEAT_STOP_AT:
-                state.result.outcome = "loop"
-                state.result.steps.append(
-                    BrowseStep(n, name, _brief_args(name, args), False, "loop", model_ms=model_ms)
-                )
-                return True, "loop"
-            if repeats >= REPEAT_REFUSE_AT:
-                note = (
-                    f"Refused: you have tried this exact {name} {repeats - 1} times already and"
-                    " it is not working. Do something different, or give_up."
-                )
-                state.result.steps.append(
-                    BrowseStep(n, name, _brief_args(name, args), False, note, model_ms=model_ms)
-                )
-                return False, f"{note}\n\n{_UNCHANGED}"
-        problem = self._gate(state.page, name, args)
-        # Enter submits whatever form has focus, so it rides the type gate: only after a
-        # search/filter field on THIS page took the text.
-        enter = problem is None and name == "press_key" and args.get("key") == "Enter"
-        if enter and state.typed_url != state.page.url:
-            problem = (
-                "Enter is only pressed after typing into a search or filter field on this"
-                " page; use type_text with submit=true to run a search."
-            )
-        if problem is not None:
-            state.result.steps.append(
-                BrowseStep(
-                    n,
-                    name,
-                    _brief_args(name, args),
-                    False,
-                    problem,
-                    model_ms=model_ms,
-                    element=_element_line(state.page.elements.get(str(args.get("ref", "")))),
-                )
-            )
-            # Nothing ran, so the page is the one the model just read: it is not sent again.
-            return False, f"Refused: {problem}\n\n{_UNCHANGED}"
-        before = state.page.fingerprint
-        typed_on = state.page.url
-        ok, note, browser_ms = await self._act(session, state, name, args, n, model_ms)
-        if name == "type_text" and ok:
-            state.typed_url = typed_on
-        if name not in _LOOKING:
-            state.no_progress = state.no_progress + 1 if state.page.fingerprint == before else 0
-            if state.no_progress >= NO_PROGRESS_STOP_AT:
-                state.result.outcome = "stuck"
-                return True, note
-        if len(state.visited) > self._max_pages:
-            state.result.outcome = "page_budget"
-            return True, note
-        return False, (f"{note}\n\n" if not ok else "") + state.view()
 
     @staticmethod
     def _gate(page: policy.PageView, name: str, args: dict[str, Any]) -> str | None:
@@ -795,19 +648,7 @@ class BrowseAgent:
             return policy.check_select(page, args.get("ref"), args.get("values"))[1]
         if name == "press_key":
             return policy.check_key(args.get("key"))
-        if name == "tabs":
-            action = args.get("action")
-            if action not in policy.TAB_ACTIONS:
-                return f"tabs action must be one of: {', '.join(sorted(policy.TAB_ACTIONS))}."
-            if action == "new" and args.get("url") is not None:
-                return policy.check_url(str(args.get("url", "")))
-            return None
-        if name == "wait_for":
-            text = args.get("text")
-            if text is not None and (not isinstance(text, str) or len(text) > 200):
-                return "wait_for text must be a short phrase."
-            return None
-        return None  # go_back, snapshot
+        return None  # go_back
 
     @staticmethod
     def _mcp_args(page: policy.PageView, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -826,22 +667,6 @@ class BrowseAgent:
             return mcp
         if name == "press_key":
             return {"key": str(args["key"])}
-        if name == "wait_for":
-            text = args.get("text")
-            if isinstance(text, str) and text.strip():
-                return {"text": text.strip()}
-            try:
-                seconds = float(args.get("seconds", 2))
-            except (TypeError, ValueError):
-                seconds = 2.0
-            return {"time": max(0.5, min(seconds, policy.MAX_WAIT_SECONDS))}
-        if name == "tabs":
-            out: dict[str, Any] = {"action": args["action"]}
-            if isinstance(args.get("index"), int):
-                out["index"] = args["index"]
-            if args["action"] == "new" and args.get("url"):
-                out["url"] = str(args["url"]).strip()
-            return out
         return {}
 
     async def _act(
@@ -867,8 +692,6 @@ class BrowseAgent:
                 note = "the browser reported an error: " + policy.quarantine(
                     result.text, cap=300
                 ).replace("\n", " ")
-            elif name == "tabs":
-                note = policy.quarantine(result.text, cap=600)
         state.note_page(policy.parse_page(await _look(session)))
         browser_ms = int((self._clock() - t0) * 1000)
         state.result.steps.append(
@@ -888,56 +711,8 @@ class BrowseAgent:
         )
         return ok, note, browser_ms
 
-    async def _finish(
-        self, session: McpSession, state: _Run, n: int, args: dict[str, Any], model_ms: int
-    ) -> tuple[bool, str]:
-        """End the run on the page as it is NOW; `_finish_extract` reads the answer off it once
-        the browser session is closed. Never sent back for another try — whatever the
-        extraction finds is the answer, marked verified or not by the host's own check."""
-        t0 = self._clock()
-        state.note_page(policy.parse_page(await _look(session)))
-        browser_ms = int((self._clock() - t0) * 1000)
-        state.result.steps.append(
-            BrowseStep(
-                n,
-                "finish",
-                _brief_args("finish", args),
-                True,
-                "reading the answer off this page",
-                url=state.page.url,
-                snapshot_tokens=state.page.tokens,
-                model_ms=model_ms,
-                browser_ms=browser_ms,
-                title=state.page.title,
-            )
-        )
-        state.finish_note = str(args.get("note") or "")
-        return True, "reading the answer off this page"
-
-    async def _finish_extract(self, state: _Run) -> None:
-        """The extraction a `finish` asked for, outside the drive's timeout and given at least
-        the reserve, so a finish chosen near the deadline is still read."""
-        run = state.result
-        left = self._wall - (self._clock() - state.started)
-        n = run.steps[-1].n if run.steps else 0
-        try:
-            found = await asyncio.wait_for(
-                self._extract(state, n, state.finish_note or ""),
-                timeout=max(left, EXTRACT_RESERVE_SECONDS),
-            )
-        except TimeoutError:
-            state.extract_error = "it ran out of time"
-            found = None
-        if found is None:
-            run.outcome = "not_found"
-            if state.extract_error:
-                run.error = f"reading the answer off the page failed: {state.extract_error}"
-            return
-        run.outcome = "answered"
-        run.answer, run.verified = found[0], found[1].verified
-
     async def _extract(
-        self, state: _Run, n: int, note: str = "", *, label: str = _EXTRACT_STEP
+        self, state: _Run, n: int, *, label: str = _EXTRACT_STEP
     ) -> tuple[str, policy.FactCheck] | None:
         """ONE no-thinking call that copies the goal's facts off the current page's text, and
         the host's check of them against the page. None when the page has no text, the model
@@ -947,10 +722,8 @@ class BrowseAgent:
         text = policy.quarantine(page.readable, cap=EXTRACT_PAGE_CHARS)
         if not text:
             return None
-        hint = policy.quarantine(note, cap=200).replace("\n", " ")
         user = (
             f"GOAL: {state.result.goal}\n\n"
-            + (f"The browsing agent says to look at: {hint}\n\n" if hint else "")
             + f"PAGE: {page.title or '(untitled)'}\n"
             + "The page's text, one string per line, between the markers:\n"
             + f"<<<PAGE TEXT BEGIN>>>\n{text}\n<<<PAGE TEXT END>>>"
@@ -996,8 +769,8 @@ class BrowseAgent:
 
     async def _late_extract(self, state: _Run) -> None:
         """A run that stopped short may be sitting on the answer: with time left, read it off
-        the last page the same way `finish` would. Kept only when it checks out — a stopped
-        run's unverified guess is worth less than the page text it already hands back."""
+        the last page the same way an unverified `done` is. Kept only when it checks out — a
+        stopped run's unverified guess is worth less than the page text it already hands back."""
         run = state.result
         left = self._wall - (self._clock() - state.started)
         if run.outcome not in _LATE_EXTRACT_OUTCOMES or left < EXTRACT_MIN_SECONDS:
@@ -1015,8 +788,6 @@ class BrowseAgent:
         if found is not None and found[1].verified:
             run.answer, run.verified = found[0], True
             run.outcome = "answered"
-
-    # --- The fast loop (BROWSER_FAST_LOOP_PLAN L1) ---------------------------------------
 
     async def _extract_first(self, state: _Run) -> bool:
         """Before any action, try the no-thinking extraction on the page browse started on:
@@ -1038,7 +809,7 @@ class BrowseAgent:
         run.outcome, run.answer, run.verified = "answered", found[0], True
         return True
 
-    async def _dispatch_fast(
+    async def _dispatch(
         self, session: McpSession, state: _Run, n: int, call: ToolCall, model_ms: int
     ) -> tuple[bool, str]:
         """Run one `act` call's commands in order. Returns (run over, what the model reads
@@ -1133,7 +904,7 @@ class BrowseAgent:
     def _command_args(
         self, state: _Run, command: bindex.Command, *, refind: bool
     ) -> tuple[str, dict[str, Any], str | None]:
-        """The B1 action and arguments a browser command runs as, or why it cannot: its
+        """The host action and arguments a browser command runs as, or why it cannot: its
         target must be on the latest page (re-found by role + name within a batch)."""
         name = COMMAND_ACTION[command.do]
         if command.do in bindex.TARGETED:
@@ -1162,7 +933,7 @@ class BrowseAgent:
         model_ms: int,
     ) -> tuple[bool, str, bool, str]:
         """One command through the gate and the browser: (ok, note, stop the batch, read
-        text). Every browser command passes `_gate` — the B1 gate, unchanged — first."""
+        text). Every browser command passes `_gate` first."""
         if command.do == "read":
             text = bindex.read_text(state.page, command.value)
             state.result.steps.append(
@@ -1331,7 +1102,7 @@ def _budget_hint(steps_left: int, seconds_left: float) -> str:
         return ""
     return (
         f"\n\n[Budget: {steps_left} step(s) and about {max(0, int(seconds_left))} s left."
-        " If this page shows what the goal asks, call finish now.]"
+        " If this page shows what the goal asks, call done now.]"
     )
 
 

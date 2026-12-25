@@ -382,7 +382,7 @@ def test_the_browse_benchmark_runs_each_task_and_sums_its_phases(box: str) -> No
 
     _Handler.browse_bodies.clear()
     result = subprocess.run(
-        ["bash", str(_BENCH), "L1", "--budget", "0", "--loop", "fast"],
+        ["bash", str(_BENCH), "L1", "--budget", "0"],
         capture_output=True,
         text=True,
         timeout=120,
@@ -410,7 +410,7 @@ def test_the_browse_benchmark_runs_each_task_and_sums_its_phases(box: str) -> No
     assert len(_Handler.browse_bodies) == 6
     first = _Handler.browse_bodies[0]
     assert first["start_url"] == "https://www.epictheatres.com/"
-    assert (first["reasoning_budget"], first["loop"]) == (0, "fast")
+    assert first["reasoning_budget"] == 0 and "loop" not in first
 
 
 @pytest.mark.skipif(not _BENCH.exists(), reason="the benchmark script is not in this checkout")

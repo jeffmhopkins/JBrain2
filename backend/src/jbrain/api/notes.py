@@ -605,8 +605,7 @@ async def analyze_attachment(
     repo: NotesRepoDep,
     jobs: JobQueueDep,
 ) -> dict[str, str]:
-    """On-demand full analysis for one attachment, regardless of the global
-    image-analysis mode (also the re-run path). The handler re-describes —
+    """On-demand analysis for one attachment (also the re-run path). The handler re-describes —
     delete+insert of the caption row — runs OCR only if missing, then
     re-ingests, so the note's lifecycle chip walks again."""
     ctx = ctx_for(principal)
@@ -616,9 +615,7 @@ async def analyze_attachment(
         ctx, "ocr_attachment", payload_field="attachment_id", value=attachment_id
     ):
         raise HTTPException(status_code=409, detail="analysis already queued or running")
-    job_id = await jobs.enqueue(
-        ctx, "ocr_attachment", {"attachment_id": attachment_id, "mode": "full"}
-    )
+    job_id = await jobs.enqueue(ctx, "ocr_attachment", {"attachment_id": attachment_id})
     return {"job_id": job_id}
 
 

@@ -1,7 +1,7 @@
-"""Vision-OCR pure parts: prompt doctrine, the confidence caps (Guards),
-per-job mode resolution, and the cache rows a pass builds. The handler's
-DB/queue round trip — including full-vs-ocr call counts and the on-demand
-override — is integration-tested (test_ocr_pg) with the LLM faked."""
+"""Vision-OCR pure parts: prompt doctrine, the confidence caps (Guards), and the
+cache rows a pass builds. The handler's DB/queue round trip — including its call
+counts and the on-demand re-run — is integration-tested (test_ocr_pg) with the LLM
+faked."""
 
 import uuid
 
@@ -17,7 +17,6 @@ from jbrain.ingest.ocr import (
     OcrPipeline,
     _agreement,
     build_extract,
-    resolve_mode,
 )
 from jbrain.vision import OcrResult, OcrServiceError
 
@@ -41,7 +40,7 @@ class _FakeRapid:
 def _pipeline(rapid: object | None) -> OcrPipeline:
     # Only the RapidOCR helpers are exercised here — the DB/router deps aren't touched, so
     # None is fine (the full round trip is integration-tested in test_ocr_pg).
-    return OcrPipeline(None, None, None, None, rapid)  # type: ignore[arg-type]
+    return OcrPipeline(None, None, None, rapid)  # type: ignore[arg-type]
 
 
 def test_agreement_is_whitespace_and_case_insensitive() -> None:
@@ -105,15 +104,6 @@ def test_description_prompt_is_salient_and_transcription_independent() -> None:
         assert required in DESCRIPTION_SYSTEM
     assert "one plain sentence per distinct piece of information" in DESCRIPTION_SYSTEM
     assert "never speculate" in DESCRIPTION_SYSTEM
-
-
-def test_resolve_mode_prefers_the_payload_override() -> None:
-    """The on-demand analyze endpoint sends mode="full" regardless of the
-    stored setting; garbage overrides fall back to the configured mode."""
-    assert resolve_mode("full", "ocr") == "full"
-    assert resolve_mode("ocr", "full") == "ocr"
-    assert resolve_mode(None, "ocr") == "ocr"
-    assert resolve_mode("everything", "ocr") == "ocr"
 
 
 def test_build_extract_caps_confidence_per_guards_doctrine() -> None:

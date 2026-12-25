@@ -153,16 +153,6 @@ def command_text(step: BrowseStep) -> str:
         return "Read the page" + (f" from {_quoted(value)}" if value else "")
     if action == "done":
         return "Wrote the answer"
-    if action == "finish":
-        return "Said the page shows the answer"
-    if action == "give_up":
-        return "Gave up"
-    if action == "wait_for":
-        return "Waited for the page"
-    if action == "snapshot":
-        return "Looked at the page again"
-    if action == "tabs":
-        return "Switched tabs"
     if action == "(none)":
         return "Chose no action"
     if action == "act":
@@ -180,9 +170,8 @@ def _status(step: BrowseStep) -> str:
 
 def _command(step: BrowseStep, url_before: str) -> dict[str, Any]:
     index = step.args.get("index")
-    ref = step.args.get("ref")
-    # The fast loop's index is the host's own int; a B1 ref is what the model sent.
-    handle = f"[{index}]" if isinstance(index, int) else (_clean(str(ref), 16) if ref else "")
+    # The index is the host's own int, never page text.
+    handle = f"[{index}]" if isinstance(index, int) else ""
     element = _clean(step.element, ELEMENT_CHARS)
     moved = (
         step.ok
@@ -350,8 +339,7 @@ def _host_rung(steps: list[BrowseStep], gate_reason: str | None) -> dict[str, An
 
 def _check(run: BrowseRun, closing: BrowseStep | None, extracts: list[BrowseStep]) -> dict:
     """The closing rung: the answer and the host's own check of it, and whether the
-    separate no-thinking extraction ran (B1's `finish` always extracts; fast only when the
-    check fails `done`'s answer)."""
+    separate no-thinking extraction ran (only when the check fails `done`'s answer)."""
     rows: list[dict[str, Any]] = []
     if closing is not None and closing.action == "done":
         rows.append(
@@ -432,12 +420,13 @@ def build_view(run: BrowseRun, gate_reason: str | None = None) -> ViewPayload:
         steps = groups.get(n, [])
         rungs.append(_model_rung(n, steps, turns.get(n), url))
         url = next((s.url for s in reversed(steps) if s.url), url)
-        if steps and steps[-1].action in ("done", "finish"):
+        if steps and steps[-1].action == "done":
             closing = steps[-1]
     first = next((s.url for s in run.steps if s.url), run.final_url)
     data: dict[str, Any] = {
         "site": _site(first) or _site(run.final_url),
-        "loop": run.loop,
+        # The view's loop pill. Traces stored before settings sweep W3 may say "b1".
+        "loop": "fast",
         "elapsed_ms": run.elapsed_ms,
         "pages": len(run.sources),
         "steps": rungs,

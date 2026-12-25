@@ -33,11 +33,8 @@ from jbrain.settings_store import (
     BRAIN_LLM_STREAM_KEY,
     BRAIN_READ_ALOUD_ENGINE_KEY,
     BRAIN_READ_ALOUD_KEY,
-    BROWSE_LOOP_DEFAULT,
-    BROWSE_LOOP_KEY,
     CHAT_RETENTION_DEFAULT_KEY,
     GROWBOT_PRIORITY_KEY,
-    IMAGE_ANALYSIS_KEY,
     LLM_COMPACT_FORCE_TOKENS_KEY,
     LLM_COMPACT_LEVEL_MAX,
     LLM_COMPACT_LEVEL_MIN,
@@ -75,7 +72,6 @@ CompactLevel = Annotated[int, AfterValidator(_compact_level)]
 
 
 class SettingsOut(BaseModel):
-    image_analysis_mode: Literal["full", "ocr"]
     # The owner's IANA display timezone, or null when unset (server times = UTC).
     owner_timezone: str | None = None
     owner_callsign: str | None = None
@@ -120,9 +116,6 @@ class SettingsOut(BaseModel):
     # The owner's read-aloud respelling map {word: "say it like"} — applied as a whole-word text
     # substitution before a clip is rendered (jbrain.api.brain). Empty by default.
     pronunciation_lexicon: dict[str, str] = {}
-    # Which loop the browse sub-agent runs: the fast loop, or the B1 loop kept as its fallback
-    # (BROWSER_FAST_LOOP_PLAN L1). Read per run — a flip applies to the next browse.
-    browse_loop: Literal["fast", "b1"] = BROWSE_LOOP_DEFAULT
 
 
 # A callsign is letters, digits and an optional -SSID, upper-cased because that is how it
@@ -148,7 +141,6 @@ class SettingsPatch(BaseModel):
     # Unknown keys are a client bug, not a forward-compat case: reject them.
     model_config = ConfigDict(extra="forbid")
 
-    image_analysis_mode: Literal["full", "ocr"] | None = None
     owner_timezone: str | None = None
     owner_callsign: str | None = None
     minecraft_gamertag: str | None = None
@@ -179,14 +171,12 @@ class SettingsPatch(BaseModel):
     # The full respelling map to store (replace semantics). The store sanitizes/bounds it; the
     # Field caps the raw payload so a client can't post an unbounded body.
     pronunciation_lexicon: Annotated[dict[str, str], Field(max_length=200)] | None = None
-    browse_loop: Literal["fast", "b1"] | None = None
 
 
 async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
     compact = await store.llm_compact_override(ctx)
     retention = await store.chat_retention_default(ctx)
     return SettingsOut(
-        image_analysis_mode=await store.image_analysis_mode(ctx),
         owner_timezone=await store.owner_timezone(ctx),
         owner_callsign=await store.owner_callsign(ctx),
         minecraft_gamertag=await store.minecraft_gamertag(ctx),
@@ -206,7 +196,6 @@ async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
         llm_compact_suggest_tokens=compact.suggest,
         llm_compact_force_tokens=compact.force,
         pronunciation_lexicon=await store.pronunciation_lexicon(ctx),
-        browse_loop=cast(Literal["fast", "b1"], await store.browse_loop(ctx)),
     )
 
 
@@ -225,8 +214,6 @@ async def update_settings(
     body: SettingsPatch, request: Request, principal: PrincipalDep, store: SettingsStoreDep
 ) -> SettingsOut:
     ctx = ctx_for(principal)
-    if body.image_analysis_mode is not None:
-        await store.upsert(ctx, IMAGE_ANALYSIS_KEY, body.image_analysis_mode)
     if body.owner_timezone is not None:
         # Reject an unknown zone rather than store a value that reads as unset.
         if not is_valid_timezone(body.owner_timezone):
@@ -260,8 +247,6 @@ async def update_settings(
             CHAT_RETENTION_DEFAULT_KEY,
             {"days": days, "action": body.chat_retention_action or (action if days else "archive")},
         )
-    if body.browse_loop is not None:
-        await store.upsert(ctx, BROWSE_LOOP_KEY, body.browse_loop)
     if body.brain_read_aloud is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_KEY, body.brain_read_aloud)
         # Push the read-aloud flag to the wall now so the voice panel shows/hides on the

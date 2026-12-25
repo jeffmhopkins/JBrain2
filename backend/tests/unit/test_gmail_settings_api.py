@@ -83,53 +83,54 @@ def test_starts_disconnected(client: tuple[TestClient, FastAPI, FakeSettingsStor
     }
 
 
-def test_put_sets_credentials_and_connects(
+def test_put_sets_the_client_and_never_echoes_the_secret(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
     test_client, _, store = client
     body = test_client.put(
-        "/api/settings/gmail",
-        json={"client_id": "cid", "client_secret": "zzsecretval", "refresh_token": "zztokenval"},
+        "/api/settings/gmail", json={"client_id": "cid", "client_secret": "zzsecretval"}
     ).json()
-    assert body["connected"] is True
     assert body == {
         "client_id_set": True,
         "client_secret_set": True,
-        "refresh_token_set": True,
-        "connected": True,
+        "refresh_token_set": False,
+        "connected": False,  # only Connect mints the token
         "client_id": "cid",  # client_id is public, echoed back for verification
         "redirect_uri": "https://box.example/api/settings/gmail/callback",
     }
     # Stored, so the provider picks it up live...
-    assert store.values["gmail_refresh_token"] == "zztokenval"
-    # ...but the secret + refresh token are never echoed back (distinctive values that
-    # can't collide with field names like client_secret_set).
-    text = test_client.get("/api/settings/gmail").text
-    assert "zzsecretval" not in text and "zztokenval" not in text
+    assert store.values["gmail_client_secret"] == "zzsecretval"
+    # ...but the secret is never echoed back (a distinctive value that can't collide with
+    # field names like client_secret_set).
+    assert "zzsecretval" not in test_client.get("/api/settings/gmail").text
+
+
+def test_a_pasted_refresh_token_is_refused(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    """The paste field went in settings sweep W3: Connect is the only way in."""
+    test_client, _, store = client
+    resp = test_client.put("/api/settings/gmail", json={"refresh_token": "rt"})
+    assert resp.status_code == 422
+    assert "gmail_refresh_token" not in store.values
 
 
 def test_put_is_partial_and_does_not_wipe(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
     test_client, _, store = client
-    test_client.put(
-        "/api/settings/gmail",
-        json={"client_id": "cid", "client_secret": "sec", "refresh_token": "rt"},
-    )
-    test_client.put("/api/settings/gmail", json={"refresh_token": "rt2"})  # only the token
+    test_client.put("/api/settings/gmail", json={"client_id": "cid", "client_secret": "sec"})
+    test_client.put("/api/settings/gmail", json={"client_secret": "sec2"})  # only the secret
     assert store.values["gmail_client_id"] == "cid"  # untouched
-    assert store.values["gmail_refresh_token"] == "rt2"
+    assert store.values["gmail_client_secret"] == "sec2"
 
 
 def test_test_endpoint_reports_connection(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
-    test_client, _, _ = client
+    test_client, _, store = client
     assert test_client.post("/api/settings/gmail/test").json()["ok"] is False  # not connected yet
-    test_client.put(
-        "/api/settings/gmail",
-        json={"client_id": "cid", "client_secret": "sec", "refresh_token": "rt"},
-    )
+    store.values["gmail_refresh_token"] = "rt"  # as Connect's callback stores it
     out = test_client.post("/api/settings/gmail/test").json()
     assert out["ok"] is True
     assert "labels" in out["detail"]

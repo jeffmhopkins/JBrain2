@@ -1883,11 +1883,8 @@ export interface AttachmentExtract {
   words: { text: string; start_ms: number; end_ms: number; confidence: number }[] | null;
 }
 
-export type ImageAnalysisMode = "full" | "ocr";
-
-/** Server-synced user settings (extensible object; image analysis first). */
+/** Server-synced user settings (extensible object). */
 export interface AppSettings {
-  image_analysis_mode: ImageAnalysisMode;
   // The owner's IANA display timezone (e.g. "America/New_York"), or null when
   // unset. Server-rendered times (the agent's appointment prose) localize to it
   // so they match the cards the client localizes to the browser zone.
@@ -1941,9 +1938,6 @@ export interface AppSettings {
   // The owner's read-aloud respelling map {word: "say it like"} — the api applies it as
   // a whole-word substitution before a clip renders. Empty by default.
   pronunciation_lexicon: Record<string, string>;
-  /** Which loop jerv's browser agent runs: "fast" (batched commands, no thinking, the answer
-   *  read in the same call) or "b1", the earlier loop kept as its fallback. Read per run. */
-  browse_loop?: "fast" | "b1";
 }
 
 /** The on-box read-aloud engine's health (GET /api/brain/tts/health), driving the
@@ -1973,11 +1967,11 @@ export interface GmailSettings {
   connected: boolean;
 }
 
-/** Partial credential write — omit a field to leave it unchanged. */
+/** Partial credential write — omit a field to leave it unchanged. The refresh token is
+ * minted only by Connect. */
 export interface GmailCredsPatch {
   client_id?: string;
   client_secret?: string;
-  refresh_token?: string;
 }
 
 /** Result of POST /api/settings/gmail/test — did the saved credentials work. */

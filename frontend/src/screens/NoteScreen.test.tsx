@@ -204,13 +204,12 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-// The Analysis tab also fetches the settings mode and every image's
-// extracts (eagerly, for the Sources card) when the note carries images.
+// The Analysis tab also fetches every image's extracts (eagerly, for the
+// Sources card) when the note carries images.
 function stubAnalysisFetch(analysis: NoteAnalysis) {
   const fetchMock = vi.fn<typeof fetch>(async (input) => {
     const url = String(input);
     if (url === "/api/notes/n1/analysis") return jsonResponse(analysis);
-    if (url === "/api/settings") return jsonResponse({ image_analysis_mode: "full" });
     if (/^\/api\/attachments\/[^/]+\/extracts$/.test(url)) return jsonResponse({ extracts: [] });
     throw new Error(`Unexpected fetch: ${url}`);
   });

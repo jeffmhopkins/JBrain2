@@ -3,11 +3,11 @@
 # the debug console's /browse, one line each — so a wave's numbers are re-measured the same
 # way every time, from a Claude session, with no terminal on the box.
 #
-#   scripts/browse-bench.sh <label> [--budget N] [--loop fast|b1] [--only NAME]
+#   scripts/browse-bench.sh <label> [--budget N] [--only NAME]
 #
 # Per task it prints: the label, the task, the outcome, whether the host's fact check
 # verified the answer, wall seconds, steps, and milliseconds per phase — navigation (every
-# step that is not the end), the finish decision (`finish` / `done`), and the extraction
+# step that is not the end), the end decision (`done`), and the extraction
 # (every `extract*` step). Runs go one after another: the box browses one goal at a time.
 # Needs a debug token like scripts/debug-connect.sh (it calls that script's `browse`).
 set -euo pipefail
@@ -16,7 +16,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONNECT="${BROWSE_BENCH_CONNECT:-$HERE/debug-connect.sh}"
 
 usage() {
-  echo "usage: browse-bench.sh <label> [--budget N] [--loop fast|b1] [--only NAME]" >&2
+  echo "usage: browse-bench.sh <label> [--budget N] [--only NAME]" >&2
   exit 2
 }
 
@@ -24,11 +24,10 @@ LABEL="${1:-}"
 [ -n "$LABEL" ] || usage
 case "$LABEL" in -*) usage ;; esac
 shift
-BUDGET="" LOOP="" ONLY=""
+BUDGET="" ONLY=""
 while [ "${1:-}" != "" ]; do
   case "$1" in
     --budget) BUDGET="${2:-}"; [ -n "$BUDGET" ] || usage; shift 2 ;;
-    --loop) LOOP="${2:-}"; [ -n "$LOOP" ] || usage; shift 2 ;;
     --only) ONLY="${2:-}"; [ -n "$ONLY" ] || usage; shift 2 ;;
     *) echo "unknown flag: $1" >&2; usage ;;
   esac
@@ -51,7 +50,6 @@ for row in "${TASKS[@]}"; do
   [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || continue
   args=(browse "$goal" --start-url "$start")
   [ -z "$BUDGET" ] || args+=(--budget "$BUDGET")
-  [ -z "$LOOP" ] || args+=(--loop "$LOOP")
   out="$(bash "$CONNECT" "${args[@]}" 2>/dev/null)" || out=""
   LABEL="$LABEL" NAME="$name" OUT="$out" python3 - <<'PY'
 import json, os

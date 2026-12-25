@@ -1,6 +1,6 @@
 # JBrain2 — Note Analysis Pipeline
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-24
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ANALYSIS.md`; later ones are in git.
 
@@ -753,19 +753,16 @@ only; the model loads on demand and unloads when idle), mirroring the OCR job
 `brain_tts_url` is set (`settings.stt_url` derives from it); video
 transcription (ffmpeg → audio) shipped with it.
 
-Image-chain modes [decided: **default full**; per-attachment on-demand run;
-the description kind rides `'caption'`]: the `image_analysis_mode` user
-setting (`app.settings`, read per job) picks **full** — one `vision.ocr`
-transcription call plus one `vision.caption` call producing a salient
-multi-sentence description the fact pipeline mines [decided: the description
-states the information itself — names, dates, quantities, relationships,
-states, one sentence per distinct detail — never a narration of the medium
-("a screenshot showing…") or its UI chrome] — or **ocr**, the
-transcription call only with no caption row. The job payload's optional
-`mode` overrides the setting: `POST /attachments/{id}/analyze` enqueues
-`{mode: "full"}` for one attachment regardless of the global mode (also the
-re-run path — the handler re-describes via delete+insert of the caption row
-and re-runs OCR only if its cache row is missing, then re-ingests).
+The image chain [decided: per-attachment on-demand run; the description kind rides
+`'caption'`] makes one `vision.ocr` transcription call plus one `vision.caption` call
+producing a salient multi-sentence description the fact pipeline mines [decided: the
+description states the information itself — names, dates, quantities, relationships,
+states, one sentence per distinct detail — never a narration of the medium ("a screenshot
+showing…") or its UI chrome]. There is no mode: the text-only `image_analysis_mode` was cut
+in the settings sweep (W3), and a stored value or a queued job's `mode` is ignored.
+`POST /attachments/{id}/analyze` enqueues one attachment (also the re-run path — the
+handler re-describes via delete+insert of the caption row and re-runs OCR only if its cache
+row is missing, then re-ingests).
 Confidence caps are unchanged: OCR 0.7, description 0.6.
 
 **Dual-engine OCR cross-validation** (`../plans/RAPIDOCR_PLAN.md`): the

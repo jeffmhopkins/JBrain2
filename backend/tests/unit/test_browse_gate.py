@@ -48,7 +48,7 @@ def _browse(fake: FakeLlmClient) -> tuple[ToolHandler, FakeBrowser]:
     router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
-    return build_browse_handlers(BrowseAgent(router, mcp, loop="b1"))["browse"], browser
+    return build_browse_handlers(BrowseAgent(router, mcp, settle_seconds=0))["browse"], browser
 
 
 def _turn() -> ToolContext:
@@ -60,9 +60,13 @@ def _turn() -> ToolContext:
     )
 
 
+def _act(n: int, *commands: dict[str, str]) -> LlmTurn:
+    call = ToolCall(f"c{n}", "act", {"commands": list(commands)})
+    return LlmTurn("", [call], "tool_use", LlmUsage(1, 1))
+
+
 def _give_up() -> FakeLlmClient:
-    turn = LlmTurn("", [ToolCall("c1", "give_up", {"reason": "x"})], "tool_use", LlmUsage(1, 1))
-    return FakeLlmClient(turns=[turn])
+    return FakeLlmClient(turns=[_act(1, {"do": "done", "value": "NOT FOUND: x"})])
 
 
 async def _assert_refused(out: object, fake: FakeLlmClient, browser: FakeBrowser) -> None:
@@ -137,7 +141,8 @@ async def test_browse_runs_after_a_fetch_said_the_site_needs_a_browser(
         assert "Call `browse`" in fetched  # the hint and the gate agree
         out = await browse({"goal": "g", "start_url": start}, ctx)
         assert isinstance(out, ToolOutput) and out.startswith("[BROWSE RESULT")
-    assert len(fake.converse_calls) == 2 and browser.calls
+    # Two runs, each a start-page extraction and one act.
+    assert len(fake.converse_calls) == 4 and browser.calls
 
 
 async def test_a_second_browse_of_the_same_site_in_a_turn_is_refused() -> None:
@@ -196,19 +201,14 @@ async def test_a_browse_that_failed_or_ended_elsewhere_closes_nothing_else() -> 
     await fetch({"url": "https://www.amctheatres.com/"}, ctx)
     broken, _ = _browse(Down())
     out = await broken({"goal": "g", "start_url": "https://www.epictheatres.com/"}, ctx)
-    assert isinstance(out, ToolOutput) and out.result_brief == "error · 1 steps"
+    assert isinstance(out, ToolOutput) and out.result_brief == "error · 2 steps"
     assert ctx.browsed == {}
     # A run that starts on Epic and navigates to AMC records Epic only.
-    nav = LlmTurn(
-        "",
-        [ToolCall("c1", "navigate", {"url": "https://www.amctheatres.com/"})],
-        "tool_use",
-        LlmUsage(1, 1),
-    )
     fake = FakeLlmClient(
         turns=[
-            nav,
-            LlmTurn("", [ToolCall("c2", "give_up", {"reason": "x"})], "tool_use", LlmUsage(1, 1)),
+            LlmTurn("NOT FOUND", [], "end_turn", LlmUsage(1, 1)),  # the start-page extraction
+            _act(1, {"do": "goto", "value": "https://www.amctheatres.com/"}),
+            _act(2, {"do": "done", "value": "NOT FOUND: x"}),
         ]
     )
     browse, _ = _browse(fake)

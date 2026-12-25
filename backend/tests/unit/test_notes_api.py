@@ -800,7 +800,7 @@ def test_extracts_endpoint_serves_the_vision_cache(
     assert c.get(f"/api/attachments/{uuid.uuid4()}/extracts").status_code == 404
 
 
-def test_analyze_attachment_enqueues_a_full_mode_job(
+def test_analyze_attachment_enqueues_an_analysis_job(
     client: tuple[TestClient, FakeNotesRepo, FakeJobQueue],
 ) -> None:
     c, _, jobs = client
@@ -810,8 +810,8 @@ def test_analyze_attachment_enqueues_a_full_mode_job(
     resp = c.post(f"/api/attachments/{att_id}/analyze")
     assert resp.status_code == 202
     assert resp.json()["job_id"]
-    # The override rides the payload: full analysis regardless of the setting.
-    assert jobs.enqueued == [("ocr_attachment", {"attachment_id": att_id, "mode": "full"})]
+    # No mode: every picture is fully read (settings sweep W3 cut the text-only mode).
+    assert jobs.enqueued == [("ocr_attachment", {"attachment_id": att_id})]
 
 
 def _indexed_note(c: TestClient, repo: FakeNotesRepo, client_id: str = "rn1") -> str:
