@@ -30,10 +30,10 @@ stream deltas split moves.
  7 files changed, 351 insertions(+), 18 deletions(-)
 
 diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
-index 92f6e594..82fcba3a 100644
+index 5a093571..156f5b82 100644
 --- a/src/serving/text/generation_parse/src/args/json_out.rs
 +++ b/src/serving/text/generation_parse/src/args/json_out.rs
-@@ -60,3 +60,140 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
+@@ -61,3 +61,140 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
      call.partial_arguments = Some(out);
      Ok(())
  }
@@ -198,7 +198,7 @@ index f29ae4c3..0496499d 100644
  pub fn string_only(root: &Value, schema: &Value) -> Result<bool, Error> {
      string_only_at(root, schema, 0, &mut Memo::new())
 diff --git a/src/serving/text/generation_parse/src/markup/qwen.rs b/src/serving/text/generation_parse/src/markup/qwen.rs
-index 1310ce49..6b2f19bc 100644
+index 3b4c65de..1c7f4556 100644
 --- a/src/serving/text/generation_parse/src/markup/qwen.rs
 +++ b/src/serving/text/generation_parse/src/markup/qwen.rs
 @@ -1,8 +1,8 @@
@@ -212,7 +212,7 @@ index 1310ce49..6b2f19bc 100644
  use crate::args::{Argument, Call};
  use crate::config::{Error, Host, QwenParameter, Tool};
  use crate::quote::QuoteTracker;
-@@ -182,15 +182,21 @@ pub fn parse_calls(
+@@ -199,15 +199,21 @@ pub fn parse_calls(
              {
                  let name = parameter_name(properties, &unfinished.name)?;
                  let property = properties.and_then(|properties| properties.get(&name));
@@ -243,7 +243,7 @@ index 1310ce49..6b2f19bc 100644
              }
          } else if syntax.complete
 diff --git a/src/serving/text/generation_parse/src/tests.rs b/src/serving/text/generation_parse/src/tests.rs
-index 16a21602..f96c09e4 100644
+index 2a177a69..5f92f007 100644
 --- a/src/serving/text/generation_parse/src/tests.rs
 +++ b/src/serving/text/generation_parse/src/tests.rs
 @@ -2,8 +2,8 @@
@@ -257,7 +257,7 @@ index 16a21602..f96c09e4 100644
  };
  use crate::events::Event;
  use crate::stream::Stream;
-@@ -1007,6 +1007,167 @@ fn the_schema_reads_dialect_values_that_carry_no_type_marker() {
+@@ -1012,6 +1012,167 @@ fn the_schema_reads_dialect_values_that_carry_no_type_marker() {
      }
  }
  
@@ -425,9 +425,9 @@ index 16a21602..f96c09e4 100644
  #[test]
  fn a_typed_dialect_keeps_its_string_flags() {
      // DeepSeek's `string="true"` is authoritative: without untyped values the
-@@ -1030,3 +1191,20 @@ fn a_typed_dialect_keeps_its_string_flags() {
-         assert_eq!(whole[2], format!(r#"tools [("t", "{arguments}", {complete})]"#), "{text}");
-     }
+@@ -1103,3 +1264,20 @@ fn unenforced_dialect_values_keep_the_call() {
+     assert_eq!(error, Some(Error::UnsafeStream));
+     assert_eq!(out[2], r#"tools [("t", "{", false)]"#);
  }
 +
 +#[test]

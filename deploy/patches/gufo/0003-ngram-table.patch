@@ -68,10 +68,10 @@ index 88d1831c..da7a049d 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index e37a1993..a7a0e592 100644
+index eb9abff8..3bdb127c 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -147,12 +147,17 @@ std::shared_ptr<Model> Model::Load(
+@@ -148,12 +148,17 @@ std::shared_ptr<Model> Model::Load(
                                 " MTP supports at most seven draft tokens");
      return nullptr;
    }
@@ -91,7 +91,7 @@ index e37a1993..a7a0e592 100644
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index d1190e61..84554ef4 100644
+index 19c9befd..20b728bc 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -98,6 +98,10 @@ struct ModelOptions {
@@ -106,10 +106,10 @@ index d1190e61..84554ef4 100644
  
  class Session;
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 7b9f19a5..74dfb6e2 100644
+index 2e0f36d8..f0f24e7e 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
-@@ -1127,6 +1127,13 @@ namespace {
+@@ -1129,6 +1129,13 @@ namespace {
  
  using Fingerprints = Qwen4expCacheIdentities;
  
@@ -123,7 +123,7 @@ index 7b9f19a5..74dfb6e2 100644
  /// What the GGUF and non-GGUF entry points share once the artifact's native
  /// context and draft path are known. `fingerprints` fills the disk cache
  /// identities the options leave empty, after the model has loaded.
-@@ -1168,6 +1175,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1170,6 +1177,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
      }
      shared_state_tokens = static_cast<std::size_t>(*tokens);
    }
@@ -131,7 +131,7 @@ index 7b9f19a5..74dfb6e2 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1206,6 +1214,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1208,6 +1216,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .traits = &traits,
            .ops = &ops,
            .tp_communicator = std::move(tp_communicator),
@@ -139,7 +139,7 @@ index 7b9f19a5..74dfb6e2 100644
        },
        std::move(stages), std::move(weights), &load_error);
    if (!model) {
-@@ -1355,9 +1364,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
+@@ -1357,9 +1366,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
                                       std::string* fingerprint_error) {
      std::string* model_fingerprint = &ids->model;
      std::string* draft_fingerprint = &ids->draft;

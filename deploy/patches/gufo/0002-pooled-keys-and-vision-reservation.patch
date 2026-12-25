@@ -33,10 +33,10 @@ image larger than the whole cap is refused as permanent, not retryable.
  16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 4b1f9eba..e37a1993 100644
+index f1908a5e..eb9abff8 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -534,11 +534,15 @@ std::size_t Model::ResidentBytes() const noexcept {
+@@ -537,11 +537,15 @@ std::size_t Model::ResidentBytes() const noexcept {
  
  std::size_t Model::SessionBytes(core::SessionMode mode,
                                  std::uint32_t context) const {
@@ -57,7 +57,7 @@ index 4b1f9eba..e37a1993 100644
    // session, grammar forced tokens in an autoregressive one.
    return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index d978ad37..d1190e61 100644
+index b337aaa0..19c9befd 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -225,6 +225,10 @@ public:
@@ -77,10 +77,10 @@ index d978ad37..d1190e61 100644
    std::shared_ptr<qwen::vision::Encoder> vision_;
 +  bool vision_per_image_{false};
    MtpBatchController batch_policy_;
-   MaskBuilder mask_builder_;
-   /// MTP drafts may use the small head (draft_vocab.hpp).
+   // A mixed pass must never train its first lane's timing history.
+   MtpBatchController mixed_policy_;
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 552588aa..3f30ffb7 100644
+index 373f9712..807fd23f 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 @@ -1463,11 +1463,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
@@ -155,7 +155,7 @@ index 552588aa..3f30ffb7 100644
    };
    layout.layers.resize(c.num_layers);
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 02840213..7b9f19a5 100644
+index ad1e1831..2e0f36d8 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -35,6 +35,7 @@
@@ -166,7 +166,7 @@ index 02840213..7b9f19a5 100644
  #include "src/families/qwen/qwen4exp_model/config.hpp"
  #include "src/families/qwen/qwen4exp_model/model_traits.hpp"
  #include "src/families/qwen/qwen4exp_model/ngram.hpp"
-@@ -422,6 +423,10 @@ public:
+@@ -424,6 +425,10 @@ public:
    /// all of them would fit at full context. Zero keeps FitSessions.
    void SetSharedStateTokens(std::size_t tokens) noexcept {
      shared_state_tokens_ = tokens;
@@ -177,7 +177,7 @@ index 02840213..7b9f19a5 100644
    }
    [[nodiscard]] std::optional<std::size_t> SharedStateCapBytes(
        gufo::core::SessionMode mode) const {
-@@ -1270,6 +1275,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1272,6 +1277,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
          std::max<std::size_t>(1, options.session_count);
      // Under --shared-state-tokens the sessions hold their fixed state plus
      // one shared cap, which may be more than every session at full context.
@@ -459,7 +459,7 @@ index 2ec9122f..4aa9a5b2 100644
  
  /// Borrowable state a host can back from `available` memory above `floor`.
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index d38bcb76..dee73173 100644
+index 7846fd72..f7ee6081 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
 @@ -221,7 +221,9 @@ public:
@@ -474,7 +474,7 @@ index d38bcb76..dee73173 100644
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index 547a60f9..a415532f 100644
+index cfe49de0..072dbb17 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -26,6 +26,7 @@
@@ -502,7 +502,7 @@ index 547a60f9..a415532f 100644
          reason = error.what();
        } catch (...) {
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index ccae88fc..9756ce93 100644
+index f6296371..9f4484f6 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
 @@ -362,6 +362,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
