@@ -2180,7 +2180,9 @@ whatever is on screen, not the app.
   (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
   screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
   the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
-  *Turn on screenshots* (`.assist-setup`), sits above the box. A tap anywhere else closes it.
+  *Turn on screenshots* (`.assist-setup`), sits above the box. The window has no open or close
+  animation (it would move the screenshot); the box alone rises in, 180 ms. A tap anywhere else
+  closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
