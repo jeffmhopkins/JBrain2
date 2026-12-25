@@ -14,6 +14,7 @@
     <string name="jbrain_hearing_get">Download the phone\'s speech model</string>
     <string name="jbrain_hearing_get_summary">%1$d MB, from your box, in the JBrain app\'s keyboard setup. Then this phone transcribes on its own.</string>
     <string name="jbrain_hearing_getting">Downloading: %1$d%%</string>
+    <string name="jbrain_hearing_open_app">Open the JBrain app\'s keyboard setup to download it.</string>
     <string name="jbrain_hearing_last">Last phrase: %1$.1f s of speech in %2$.1f s</string>
     <string name="jbrain_look">Look</string>
     <string name="jbrain_accent">Accent color</string>

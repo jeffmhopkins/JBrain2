@@ -4,7 +4,10 @@ package helium314.keyboard.settings.screens
 import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Switch
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +61,10 @@ fun createJBrainAiSettings(context: Context) = listOf(
         var state by remember { mutableStateOf<JBrainHearing.State?>(null) }
         // Asked off the main thread (the first ask may start the JBrain app) and again while the
         // screen shows: the JBrain app's setup screen changes the same choice and runs the download.
-        LaunchedEffect(Unit) {
-            while (true) {
+        // Only while the screen is in front: left open in recents, it would keep the JBrain app up.
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+        LaunchedEffect(lifecycle) {
+            while (lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
                 state = withContext(Dispatchers.IO) { JBrainHearing.get(ctx) }
                 loaded = true
                 delay(if (state?.kept != null) 1_000 else 3_000)
@@ -90,7 +95,10 @@ fun createJBrainAiSettings(context: Context) = listOf(
                 description = now.kept?.let { kept ->
                     stringResource(R.string.jbrain_hearing_getting, (kept * 100 / now.size.coerceAtLeast(1)).toInt())
                 } ?: stringResource(R.string.jbrain_hearing_get_summary, (now.size / 1_000_000).toInt()),
-                onClick = { JBrainHearing.openSetup(ctx) },
+                onClick = {
+                    if (!JBrainHearing.openSetup(ctx))
+                        Toast.makeText(ctx, R.string.jbrain_hearing_open_app, Toast.LENGTH_LONG).show()
+                },
             )
             now?.last?.takeIf { now.onPhone }?.let { (said, took) ->
                 Preference(name = stringResource(R.string.jbrain_hearing_last, said / 1000.0, took / 1000.0), onClick = {})

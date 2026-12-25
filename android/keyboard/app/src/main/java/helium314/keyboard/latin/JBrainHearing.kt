@@ -29,10 +29,12 @@ object JBrainHearing {
     /** The JBrain app's keyboard setup screen, where the model is downloaded: a long download
      * needs that app in the foreground to keep running. False without the app. */
     fun openSetup(context: Context): Boolean = runCatching {
-        context.startActivity(
-            Intent().setClassName("com.jbrain.app", "com.jbrain.app.dictate.KeyboardActivity")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        // From the settings screen's own task, so Back returns to it.
+        context.startActivity(Intent().setClassName("com.jbrain.app", "com.jbrain.app.dictate.KeyboardActivity"))
+    }.recoverCatching {
+        // Not granted the setup screen's permission (the JBrain app installed after this keyboard):
+        // the app itself, whose Device settings open the same screen.
+        context.startActivity(context.packageManager.getLaunchIntentForPackage("com.jbrain.app")!!)
     }.isSuccess
 
     /** Null without the JBrain app (or one that refuses): the box hears, as it always has. */
