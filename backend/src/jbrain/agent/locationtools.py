@@ -184,7 +184,7 @@ async def _resolve_subject(
     RLS-scoped to the caller. An EXACT canonical-name match (case-insensitive) wins
     over looser substring rows when any exist, so naming a device precisely never
     drags in unrelated substring hits."""
-    rows = await entities.list_entities(ctx.session, name, None, 10)
+    rows = await entities.list_entities(_names(ctx), name, None, 10)
     if not rows:
         return [], None, "none"
     exact = [r for r in rows if str(r["canonical_name"]).lower() == name.lower()]
@@ -612,7 +612,7 @@ def build_location_handlers(
         activity = await locations.device_activity(ctx.session)
         labeled: list[tuple[str, DeviceActivity]] = []
         for sid, act in activity.items():
-            linked = await devices.linked_person(ctx.session, sid)
+            linked = await devices.linked_person(_names(ctx), sid)
             label = linked.canonical_name if linked is not None else "unlinked device"
             labeled.append((label, act))
         labeled.sort(key=lambda t: t[0])
@@ -968,8 +968,9 @@ def _owner_only(handler: ToolHandler) -> ToolHandler:
     decision is made here, the way `api/agent.py::_presence_block` makes it — the chat's own
     scopes must name `location` (a health-only chat, a sub-agent's empty scopes and every
     non-owner principal are refused) — and the read then runs under that owner's
-    un-narrowed session. Until 2026-12-25 the handler got the narrowed session itself, so
-    every location tool refused every chat it was offered in.
+    un-narrowed session, with name lookups kept on the chat's own (`_names`). Until
+    2026-12-25 the handler got the narrowed session itself, so every location tool refused
+    every chat it was offered in.
 
     A refusal is returned as a failed observation in plain words, not raised: a raise
     reaches the loop's generic "hit an internal error", which sends the model hunting
@@ -979,7 +980,7 @@ def _owner_only(handler: ToolHandler) -> ToolHandler:
         owner = _location_owner(ctx.session)
         if owner is None:
             return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
-        return await handler(arguments, replace(ctx, session=owner))
+        return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
 
     return gated
 
@@ -988,6 +989,12 @@ _REFUSAL = (
     "Location isn't available in this chat: it is owner-only and this chat doesn't include"
     " the location domain. Don't try the other location tools; say so plainly."
 )
+
+
+def _names(ctx: ToolContext) -> SessionContext:
+    """The session a person or device NAME is looked up under: the chat's own, so a
+    health- or finance-domain entity never surfaces in a location answer."""
+    return ctx.chat_session or ctx.session
 
 
 def _location_owner(session: SessionContext) -> SessionContext | None:

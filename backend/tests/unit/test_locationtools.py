@@ -259,7 +259,39 @@ async def test_every_tool_refuses_a_session_without_owner_location(
     assert isinstance(out, ToolOutput) and out.failed
     assert "isn't available in this chat" in out
     assert loc.nearby_calls == [] and loc.within_calls == [] and loc.dwell_calls == []
+    assert loc.latest_subjects == []
     assert props.staged == []
+
+
+class _ScopedEntities(FakeEntities):
+    """Answers a name only to the session it is asked under, like the entities RLS."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ctxs: list[SessionContext] = []
+
+    async def list_entities(self, ctx, q=None, kind=None, limit=200):  # noqa: ANN001
+        self.ctxs.append(ctx)
+        if ctx.owner_scoped and "health" not in ctx.domain_scopes:
+            return []
+        return [_entity("e-doc", "Health Person", kind="Person")]
+
+
+async def test_name_lookups_stay_in_the_chats_own_domains() -> None:
+    # The read widens to the full owner for location rows only: a name in a domain the chat
+    # doesn't hold (health here) is never matched, so it can't surface in the answer.
+    entities = _ScopedEntities()
+    handlers = _handlers(entities=entities)
+    chat = ToolContext(
+        session=SessionContext(
+            principal_kind="owner", owner_scoped=True, domain_scopes=("general", "location")
+        ),
+        scopes=("general", "location"),
+    )
+    out = await handlers["where_is"]({"subject": "Health"}, chat)
+    assert "Health Person" not in out and "No person or device" in out
+    (seen,) = entities.ctxs
+    assert seen.owner_scoped and seen.domain_scopes == ("general", "location")
 
 
 class _RecordingLocations(FakeLocations):
