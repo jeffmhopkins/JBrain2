@@ -173,14 +173,41 @@ describe("useDictation", () => {
     stopTrack.mockClear();
     play("voice", 400);
     hide(true);
-    await tailOut();
-    expect(hook.result.current.state).toBe("paused");
+    // At once: the tail a tapped pause gets would be listening behind the owner's back.
     expect(stopTrack).toHaveBeenCalled();
+    await settle();
+    expect(hook.result.current.state).toBe("paused");
     expect(onText).toHaveBeenCalledWith("said before leaving");
     hide(false);
     await settle();
     expect(hook.result.current.state).toBe("paused");
     expect(onChunk).toBeNull();
+  });
+
+  it("keeps listening after a resume when the paused stream's track ends in its tail", async () => {
+    const ended: (() => void)[] = [];
+    const track = {
+      stop: stopTrack,
+      addEventListener: (_: string, fn: () => void) => ended.push(fn),
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track] }) },
+      configurable: true,
+    });
+    const { hook } = await listen();
+    const first = ended.length;
+    act(() => hook.result.current.pause());
+    await act(async () => {
+      hook.result.current.resume();
+      await Promise.resolve();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    act(() => {
+      for (const fn of ended.slice(0, first)) fn();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    expect(hook.result.current.error).toBe("");
+    await tailOut();
   });
 
   it("lets go of a mic granted after the app left, and waits paused", async () => {

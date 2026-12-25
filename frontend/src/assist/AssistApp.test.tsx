@@ -460,6 +460,8 @@ describe("AssistApp", () => {
     const turns = container.querySelector(".assist-turns") as HTMLDivElement;
     Object.defineProperty(turns, "scrollHeight", { value: 1000, configurable: true });
     Object.defineProperty(turns, "clientHeight", { value: 300, configurable: true });
+    turns.scrollTop = 700;
+    fireEvent.scroll(turns);
     turns.scrollTop = 120;
     fireEvent.scroll(turns);
     await act(async () => more());

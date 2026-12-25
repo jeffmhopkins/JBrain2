@@ -256,6 +256,7 @@ export function AssistApp(): ReactNode {
   // Whether the answer card follows the reply as it grows: only while the reader is at its
   // end, so scrolling back up to reread is not yanked down by every new word.
   const following = useRef(true);
+  const lastTop = useRef(0);
   const pictures = useRef<string[]>([]);
   useEffect(
     () => () => {
@@ -540,8 +541,13 @@ export function AssistApp(): ReactNode {
               className="assist-turns"
               ref={list}
               onScroll={(e) => {
+                // Only a move up lets go: the follow's own scroll can land short of a reply
+                // that grew in the same frame, and must not read as the reader leaving.
                 const el = e.currentTarget;
-                following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+                if (el.scrollTop < lastTop.current - 1) following.current = false;
+                else if (el.scrollHeight - el.scrollTop - el.clientHeight < 32)
+                  following.current = true;
+                lastTop.current = el.scrollTop;
               }}
             >
               {turns.map((turn, i) =>

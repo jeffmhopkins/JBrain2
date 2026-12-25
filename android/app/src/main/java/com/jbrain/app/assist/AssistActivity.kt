@@ -2,6 +2,7 @@ package com.jbrain.app.assist
 
 import android.os.Build
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
 import com.jbrain.app.MainActivity
 
 /** The sheet the power button opens over another app: [MainActivity]'s sign-in and page, showing
@@ -26,11 +27,15 @@ class AssistActivity : MainActivity() {
     override fun finish() {
         // Android still slid the window away on a back gesture (owner, build 305): closing the
         // sheet's task is a task transition, which the activity's own overrides don't reach. So
-        // the window empties first and goes a frame later; whatever animation runs moves nothing.
-        if (!leaving && !isFinishing) {
+        // the window empties first and goes once a frame has drawn it empty; whatever animation
+        // runs then moves nothing. A stopped sheet draws no frames, so it simply goes.
+        if (!leaving && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             leaving = true
-            window.decorView.alpha = 0f
-            window.decorView.post { finishNow() }
+            val view = window.decorView
+            view.alpha = 0f
+            view.postOnAnimation { view.post { finishNow() } }
+            // Should no frame come, the sheet must still close.
+            view.postDelayed({ finishNow() }, LEAVE_BACKSTOP_MS)
             return
         }
         finishNow()
@@ -43,5 +48,9 @@ class AssistActivity : MainActivity() {
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
         }
+    }
+
+    private companion object {
+        const val LEAVE_BACKSTOP_MS = 150L
     }
 }

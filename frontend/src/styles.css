@@ -45037,7 +45037,8 @@ button.msgref:focus-visible,
 .assist-card::before {
   content: "";
   position: absolute;
-  inset: 0;
+  /* Under the border too, so its ring and rounded corners are glass like the rest. */
+  inset: -1px;
   z-index: -1;
   border-radius: inherit;
 }

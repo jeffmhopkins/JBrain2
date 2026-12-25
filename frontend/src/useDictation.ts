@@ -125,16 +125,26 @@ export function useDictation(handlers: Handlers): Dictation {
     setLevel(0);
   }, []);
 
-  // Leaves listening, with the stream running on for its tail.
-  const letGo = useCallback(() => {
-    const wind = windDown.current;
-    windDown.current = null;
-    teardown.current = null;
-    cutter.current = null;
-    if (wind) wind();
-    else closeMic();
-    setLevel(0);
-  }, [closeMic]);
+  // Leaves listening, with the stream running on for its tail unless `now`: an app gone to the
+  // background lets the mic go at once, and its last phrase is written down as it stands.
+  const letGo = useCallback(
+    (now = false) => {
+      if (now) {
+        const last = cutter.current?.flush();
+        closeMic();
+        if (last) hear(last);
+        return;
+      }
+      const wind = windDown.current;
+      windDown.current = null;
+      teardown.current = null;
+      cutter.current = null;
+      if (wind) wind();
+      else closeMic();
+      setLevel(0);
+    },
+    [closeMic],
+  );
 
   // `hear` and `tick` read only refs and stable setters, so a hook closing over an
   // earlier render's copy behaves the same as the current one.
@@ -194,12 +204,15 @@ export function useDictation(handlers: Handlers): Dictation {
   // Paused, with the mic let go. Idle-off is counted from here: a dictation left paused and
   // forgotten still ends by itself.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stop reads only refs
-  const goPaused = useCallback(() => {
-    letGo();
-    setState("paused");
-    clearPausedIdle();
-    pausedIdle.current = setTimeout(stop, IDLE_OFF_MS);
-  }, [setState, letGo, clearPausedIdle]);
+  const goPaused = useCallback(
+    (now = false) => {
+      letGo(now);
+      setState("paused");
+      clearPausedIdle();
+      pausedIdle.current = setTimeout(stop, IDLE_OFF_MS);
+    },
+    [setState, letGo, clearPausedIdle],
+  );
 
   // Opens the mic and goes to listening: the first start, and every resume after a pause.
   // biome-ignore lint/correctness/useExhaustiveDependencies: hear and tick read only refs
@@ -268,6 +281,9 @@ export function useDictation(handlers: Handlers): Dictation {
         void ctx.resume?.();
         for (const t of stream.getTracks()) {
           t.addEventListener?.("ended", () => {
+            // A track ending in its tail is past listening already; stopping now would end
+            // a resume, or turn a pause off.
+            if (tail) return;
             setError("The microphone stopped");
             stop();
           });
@@ -343,11 +359,11 @@ export function useDictation(handlers: Handlers): Dictation {
   // Nothing happens on the way back, so the mic never reopens by itself.
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === "hidden" && stateRef.current === "listening") pause();
+      if (document.visibilityState === "hidden" && stateRef.current === "listening") goPaused(true);
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [pause]);
+  }, [goPaused]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: hear reads only refs
   const settle = useCallback(() => {
