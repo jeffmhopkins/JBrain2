@@ -11,7 +11,8 @@ The files sit in the blob store under their own sha256, which is what the pin al
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+import contextlib
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field
 
 import httpx
@@ -78,7 +79,7 @@ BUNDLES = {b.id: b for b in (PARAKEET,)}
 FETCH_S = 40 * 60
 
 # The bytes of one file, as they arrive.
-Getter = Callable[[str], AsyncIterator[bytes]]
+Getter = Callable[[str], AsyncGenerator[bytes]]
 
 
 class Mismatch(Exception):
@@ -96,7 +97,7 @@ async def _capped(chunks: AsyncIterator[bytes], f: ModelFile) -> AsyncIterator[b
         yield chunk
 
 
-async def _http_get(url: str) -> AsyncIterator[bytes]:
+async def _http_get(url: str) -> AsyncGenerator[bytes]:
     async with (
         httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(60.0)) as client,
         client.stream("GET", url) as reply,
@@ -117,13 +118,17 @@ async def fetch(blobs: BlobStore, bundle: Bundle, get: Getter = _http_get) -> No
     # Room for the files plus their spool: a full disk would fail every other write too.
     if need and blobs.free_bytes() < need * 2:
         raise OSError(f"needs {need * 2} bytes free, has {blobs.free_bytes()}")
+    held = {f.sha256 for f in bundle.files} - {f.sha256 for f in todo}
     for f in todo:
-        got = await blobs.put_stream(_capped(get(bundle.base_url + f.name), f))
+        # Closed as soon as the cap trips, not whenever the generator is collected.
+        async with contextlib.aclosing(get(bundle.base_url + f.name)) as source:
+            got = await blobs.put_stream(_capped(source, f))
         if got != f.sha256:
-            # Unless it is a file the box already held (another pin's bytes): that one stays.
-            if got not in {g.sha256 for g in bundle.files if g not in todo}:
+            # Unless it is a file the box holds (another pin's bytes): that one stays.
+            if got not in held:
                 await blobs.delete(got)
             raise Mismatch(f"{f.name}: got {got}")
+        held.add(got)
 
 
 @dataclass

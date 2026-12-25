@@ -49,6 +49,7 @@ class KeyboardActivity : Activity() {
     @Volatile private var problem: Pair<Step, String>? = null
     // While a download runs (this screen's, or one an earlier copy of it started): its progress.
     private val tick = Runnable { draw() }
+    private var paused = true
 
     private val installed = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -94,8 +95,15 @@ class KeyboardActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        paused = true
+        column.removeCallbacks(tick)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        paused = false
         draw()
     }
 
@@ -171,7 +179,8 @@ class KeyboardActivity : Activity() {
         val onPhone = ready && PhoneEar.picked(this)
         val downloading = PhoneEar.kept
         column.removeCallbacks(tick)
-        if (downloading != null) column.postDelayed(tick, 1_000)
+        // Its own download too, which starts a moment after this draw: and only while shown.
+        if ((downloading != null || busy == Step.PHONE) && !paused) column.postDelayed(tick, 1_000)
         val body = buildString {
             append(getString(R.string.keyboard_phone_body, PhoneEar.SIZE / 1_000_000))
             append("\n\n")

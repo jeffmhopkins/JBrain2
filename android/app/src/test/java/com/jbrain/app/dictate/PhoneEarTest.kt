@@ -1,5 +1,7 @@
 package com.jbrain.app.dictate
 
+import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,7 +40,15 @@ class PhoneEarTest {
         assertEquals(1, failures.size)
         assertTrue(PhoneEar.broken)
         assertEquals(200 to "{\"text\":\"streamed\"}", here.open().finish())
+        // Picked, and every part here at its size (sparse files), yet the box still hears.
         context.getSharedPreferences("dictate", 0).edit().putBoolean("on_phone", true).commit()
-        assertFalse(PhoneEar.chosen(context))
+        val dir = PhoneEar.dir(context).apply { mkdirs() }
+        for (part in PhoneEar.PARTS) RandomAccessFile(File(dir, part.name), "rw").use { it.setLength(part.size) }
+        try {
+            assertTrue(PhoneEar.ready(context))
+            assertFalse(PhoneEar.chosen(context))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

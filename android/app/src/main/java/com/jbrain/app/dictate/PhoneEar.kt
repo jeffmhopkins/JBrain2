@@ -141,16 +141,21 @@ object PhoneEar {
         val deadline = System.currentTimeMillis() + BOX_FETCH_MS
         var ask = true
         while (true) {
-            val (status, body) = app.box.call(if (ask) "POST" else "GET", if (ask) "$MODEL/fetch" else MODEL)
-            if (status != 200) throw IOException("box answered $status")
-            val state = JSONObject(body)
-            if (state.optBoolean("ready")) return
-            val failed = if (state.isNull("failed")) null else state.optString("failed")
-            if (failed != null) throw IOException("the box couldn't fetch it: $failed")
-            // Neither fetching nor failed: a box restarted mid-fetch (an update) forgot it, so it is
-            // asked again rather than read as a failure.
-            ask = !state.optBoolean("fetching")
-            if (System.currentTimeMillis() > deadline) throw IOException("the box is still fetching it")
+            // A box restarting (an update) answers with an error or not at all for a minute or two:
+            // waited out, as the fetch itself is, rather than ending the download.
+            val got = runCatching { app.box.call(if (ask) "POST" else "GET", if (ask) "$MODEL/fetch" else MODEL) }
+            val (status, body) = got.getOrNull() ?: (0 to "")
+            if (status == 200) {
+                val state = JSONObject(body)
+                if (state.optBoolean("ready")) return
+                val failed = if (state.isNull("failed")) null else state.optString("failed")
+                if (failed != null) throw IOException("the box couldn't fetch it: $failed")
+                // Neither fetching nor failed: a box restarted mid-fetch forgot it, so it is asked again.
+                ask = !state.optBoolean("fetching")
+            }
+            if (System.currentTimeMillis() > deadline) {
+                throw IOException(if (status == 200) "the box is still fetching it" else "box answered $status")
+            }
             Thread.sleep(POLL_MS)
         }
     }
@@ -179,7 +184,14 @@ object PhoneEar {
                     modelType = "nemo_transducer",
                 ),
             )
-            OfflineRecognizer(null, config).also { loaded = it }
+            try {
+                OfflineRecognizer(null, config).also { loaded = it }
+            } catch (e: Throwable) {
+                // A model that won't load won't on the next phrase either: the box hears until the
+                // app starts again.
+                broken = true
+                throw e
+            }
         }
     }
 
@@ -263,8 +275,8 @@ object PhoneEar {
                 } catch (e: Throwable) {
                     // Throwable, not Exception: a missing native library or no memory for the
                     // model is an Error, and one escaping here would leave the phrase unanswered.
-                    broken = true
-                    release()
+                    // This phrase goes to the box either way; only a failed load keeps it there.
+                    if (broken) release()
                     fellBack(e)
                 }
             }

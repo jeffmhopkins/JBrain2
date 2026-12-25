@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,7 @@ def _bundle(**files: bytes) -> phone_models.Bundle:
 
 
 def _serving(files: dict[str, bytes], asked: list[str]) -> phone_models.Getter:
-    async def get(url: str) -> AsyncIterator[bytes]:
+    async def get(url: str) -> AsyncGenerator[bytes]:
         asked.append(url)
         yield files[url.rsplit("/", 1)[1]]
 
@@ -54,7 +54,7 @@ def test_a_source_sending_more_than_the_pin_is_cut_off(tmp_path: Path) -> None:
     blobs = FsBlobStore(tmp_path)
     sent: list[int] = []
 
-    async def endless(url: str) -> AsyncIterator[bytes]:
+    async def endless(url: str) -> AsyncGenerator[bytes]:
         while True:
             sent.append(1)
             yield b"xx"
@@ -90,7 +90,7 @@ def test_one_fetch_at_a_time_and_its_failure_kept_by_kind(tmp_path: Path) -> Non
     bundle = _bundle(a=b"one")
     gate = asyncio.Event()
 
-    async def slow(url: str) -> AsyncIterator[bytes]:
+    async def slow(url: str) -> AsyncGenerator[bytes]:
         await gate.wait()
         raise ConnectionError("gone")
         yield b""  # an async generator, never reached
