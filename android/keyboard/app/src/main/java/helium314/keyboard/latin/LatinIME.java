@@ -114,6 +114,8 @@ public class LatinIME extends InputMethodService implements
             DictionaryFacilitatorProvider.getDictionaryFacilitator(false);
     private final DictionaryFacilitator mOriginalDictionaryFacilitator = mDictionaryFacilitator;
     final InputLogic mInputLogic = new InputLogic(this, this, mDictionaryFacilitator);
+    // JBrain Keyboard: voice typing and the AI presets, through the JBrain app.
+    final JBrainVoice mJBrainVoice = new JBrainVoice(this);
 
     // TODO: Move these {@link View}s to {@link KeyboardSwitcher}.
     private SuggestionStripView mSuggestionStripView;
@@ -614,6 +616,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        mJBrainVoice.destroyed(); // JBrain Keyboard
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -677,6 +680,12 @@ public class LatinIME extends InputMethodService implements
         // updateSoftInputWindowLayoutParameters needs to happen after setInputView
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
         updateSuggestionStripView(view);
+        // JBrain Keyboard: its bar over the suggestion strip.
+        final android.view.ViewGroup strip = view.findViewById(R.id.strip_container);
+        if (strip != null) {
+            strip.addView(new JBrainBar(view.getContext(), this, mJBrainVoice),
+                    new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
     }
 
     public void updateSuggestionStripView(View view) {
@@ -772,6 +781,9 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        // JBrain Keyboard: another field ends what was being heard for the last one.
+        if (!restarting) mJBrainVoice.hidden();
+        mJBrainVoice.shown();
 
         setGestureDataGatheringMode(editorInfo, restarting);
 
@@ -944,6 +956,7 @@ public class LatinIME extends InputMethodService implements
 
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
+        mJBrainVoice.hidden(); // JBrain Keyboard
         Log.i(TAG, "onFinishInputView");
         cleanupInternalStateForFinishInput();
     }
@@ -1244,7 +1257,9 @@ public class LatinIME extends InputMethodService implements
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
-            mRichImm.switchToShortcutIme(this);
+            // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
+            if (mJBrainVoice.available()) mJBrainVoice.toggle();
+            else mRichImm.switchToShortcutIme(this);
         }
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);

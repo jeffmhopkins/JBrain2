@@ -33,24 +33,21 @@ object Keyboard {
         val installed: Long?,
         val genuine: Boolean,
         val keyboardEnabled: Boolean,
-        val voiceEnabled: Boolean,
         val keyboardDefault: Boolean,
-        val mic: Boolean,
         /** This app holds the checked swipe library, ready for the keyboard to take. */
         val swipe: Boolean,
     )
 
-    // No step for the mic key: the keyboard's own patch has it open JBrain before any other voice
-    // typing that is on (RichInputMethodManager.updateShortcutIme).
-    enum class Step { INSTALL, SWIPE, ENABLE, PICK, MICROPHONE }
+    // No step for voice typing: the keyboard listens itself and asks for the microphone at its first
+    // mic tap, and this app hears for it with no input method of its own turned on (VoiceService).
+    enum class Step { INSTALL, SWIPE, ENABLE, PICK }
 
     /** The steps still to do, in order. */
     fun todo(p: Phone): List<Step> = buildList {
         if (p.installed == null || !p.genuine) add(Step.INSTALL)
         if (!p.swipe) add(Step.SWIPE)
-        if (!p.keyboardEnabled || !p.voiceEnabled) add(Step.ENABLE)
+        if (!p.keyboardEnabled) add(Step.ENABLE)
         if (!p.keyboardDefault) add(Step.PICK)
-        if (!p.mic) add(Step.MICROPHONE)
     }
 
     /** A box build to put on: none installed, someone else's, or an older one of ours. */

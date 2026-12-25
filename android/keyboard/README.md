@@ -19,11 +19,27 @@ Each is marked `JBrain Keyboard` where it is made.
   Scheme v3 alone.
 - `build.gradle.kts`, `settings.gradle`: Google's mirror of Maven Central first (Central answers CI
   runners 429), jitpack dropped.
-- `RichInputMethodManager.kt` `updateShortcutIme`: the mic key opens JBrain voice typing
-  (`com.jbrain.app/.dictate.DictateIme`) ahead of any other voice input that is on.
+- `RichInputMethodManager.kt` `updateShortcutIme`: where the JBrain app can't hear in the keyboard
+  (an older app), the mic key opens JBrain voice typing (`com.jbrain.app/.dictate.DictateIme`)
+  ahead of any other voice input that is on.
 - `Defaults.kt`: key borders and the emoji key on, closer to Gboard.
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
+- Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records
+  and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
+  `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
+  `JBrainBar.kt` and `JBrainWave.kt` (new) are the strip over the suggestions (settings, Clean up,
+  Shorten, More formal, Undo, the mic; "Speak now" and a live waveform while listening);
+  `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
+  the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
+  word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
+  the manifest (`RECORD_AUDIO`).
+- `PointerTracker.java` `onKeyRepeat`: Backspace held deletes letters for about a second, then
+  whole words.
+- `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark grey, the
+  Rounded style, the suggestion-strip toolbar mode; `ToolbarUtils.kt`: the mic pinned by default.
+- Every user-facing "HeliBoard" in `res/values*/strings.xml` reads "JBrain Keyboard", but for the
+  gesture-data project's credits.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.

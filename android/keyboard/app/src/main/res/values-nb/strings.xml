@@ -95,9 +95,9 @@
     <string name="number_row_summary">Alltid vis tallraden</string>
     <string name="day_night_mode">Automatisk dag-/nattmodus</string>
     <string name="prefs_long_press_keyboard_to_change_lang_summary">Langt trykk på mellomromstasten åpner meny for valg av inndatametode</string>
-    <string name="ime_settings">HeliBoard-innstillinger</string>
-    <string name="spell_checker_service_name">HeliBoard-stavekontroll</string>
-    <string name="android_spell_checker_settings">Innstillinger for HeliBoard-stavekontroll</string>
+    <string name="ime_settings">JBrain Keyboard-innstillinger</string>
+    <string name="spell_checker_service_name">JBrain Keyboard-stavekontroll</string>
+    <string name="android_spell_checker_settings">Innstillinger for JBrain Keyboard-stavekontroll</string>
     <string name="delete_swipe">Sveip for å slette</string>
     <string name="show_emoji_key">Emoji-tast</string>
     <string name="delete_swipe_summary">Utfør en dragning fra Delete-tasten for å velge og fjerne større deler av tekst samtidig</string>
@@ -493,7 +493,7 @@
     <string name="gesture_data_delete_dialog_submitted">Slett %s innsendte ord</string>
     <string name="gesture_data_many_not_shared_words">Du har mer enn %s ord som venter på innsending</string>
     <string name="gesture_data_email_body">VIKTIG:\n\n Hei der!\n Som en påminnelse vil disse dataene bli delt offentlig under lisensen CC BY-SA 4.0, og du vil ikke bli kreditert som forfatter for å beskytte personvernet ditt.\n\n Takk for at du deler dataene dine med oss – de vil bli brukt til videre utvikling.\n\n Merk at endring av formuleringen i denne meldingen ikke endrer hvordan dataene brukes. Dette er ikke en kontrakt som kan endres, men kun en vennlig påminnelse.\n Hvis du ønsker å sende oss en melding sammen med dataene dine, skriv den under linjen nedenfor.\n ---------------------------------------------</string>
-    <string name="gesture_data_promotion_message">Hei der!\n Siden du har installert sveipeskriving-biblioteket, kan du være interessert i HeliBoards prosjekt for å utvikle et helt åpent bibliotek for sveipeskriving. Du kan bidra ved å sende inn bevegelsesdata. Se skjermen for innsamling av bevegelsesdata for mer informasjon.</string>
+    <string name="gesture_data_promotion_message">Hei der!\n Siden du har installert sveipeskriving-biblioteket, kan du være interessert i JBrain Keyboards prosjekt for å utvikle et helt åpent bibliotek for sveipeskriving. Du kan bidra ved å sende inn bevegelsesdata. Se skjermen for innsamling av bevegelsesdata for mer informasjon.</string>
     <string name="gesture_data_reminder_message">Hei!\n Du har tidligere brukt innsamling av bevegelsesdata, men ikke bidratt på en stund. Ønsker du å bidra igjen?</string>
     <string name="gesture_data_take_me_there">Gå til funksjonen</string>
     <string name="gesture_data_links">Informasjon om innsamling av bevegelsesdata:</string>
@@ -530,7 +530,7 @@
     <string name="gesture_data_background_gathering_manual_save">Forkast som standard</string>
     <string name="gesture_data_background_gathering_manual_save_summary">Data lagres manuelt via verktøylinjetasten</string>
     <string name="gesture_data_background_gathering_info">Mer informasjon</string>
-    <string name="gesture_data_background_gathering_info_message">Når du slår på bakgrunnsinnsamling av data, kan HeliBoard registrere sveipebevegelser du skriver i andre apper. Dette er svært nyttig for sveipeskriving-prosjektet, siden det kan gi en betydelig mengde data, om enn med lavere kvalitet enn aktiv innsamling. Bakgrunnsinnsamling er ikke en erstatning for aktivt innsamlede data, men ment som et tillegg, ettersom datakvalitet er viktigere enn mengde.\n\nBakgrunnsinnsamling kan lett samle inn data du anser som for private til å dele, selv om de publiseres anonymt. Derfor ønsker vi å tydeliggjøre når bevegelsesdata samles inn, og hvordan du kan påvirke det.\n\nDu finner en video som forklarer mer om bakgrunnsinnsamling i lenkeseksjonen nederst til høyre på denne skjermen.</string>
+    <string name="gesture_data_background_gathering_info_message">Når du slår på bakgrunnsinnsamling av data, kan JBrain Keyboard registrere sveipebevegelser du skriver i andre apper. Dette er svært nyttig for sveipeskriving-prosjektet, siden det kan gi en betydelig mengde data, om enn med lavere kvalitet enn aktiv innsamling. Bakgrunnsinnsamling er ikke en erstatning for aktivt innsamlede data, men ment som et tillegg, ettersom datakvalitet er viktigere enn mengde.\n\nBakgrunnsinnsamling kan lett samle inn data du anser som for private til å dele, selv om de publiseres anonymt. Derfor ønsker vi å tydeliggjøre når bevegelsesdata samles inn, og hvordan du kan påvirke det.\n\nDu finner en video som forklarer mer om bakgrunnsinnsamling i lenkeseksjonen nederst til høyre på denne skjermen.</string>
     <string name="gesture_data_background_gathering_indicator">Indikator for datainnsamling</string>
     <string name="gesture_data_background_gathering_indicator_message">Når bevegelsesdata kan bli registrert, vises et indikatorikon nederst til venstre på tastaturet. Når sirkelen er fylt, er minst én bevegelse samlet inn og venter på å bli lagret. Data lagres enten med verktøylinjetasten (se &lt;i&gt;%1$s&lt;/i&gt;) eller automatisk (når &lt;i&gt;%2$s&lt;/i&gt; er deaktivert). Automatisk lagring skjer vanligvis ved bytte av tekstfelt eller når tastaturet lukkes, men kan også skje hvis tekstfeltet endres av andre grunner. Når data lagres, blir indikatoren grønn en kort stund.</string>
     <string name="gesture_data_background_gathering_control">Slik styrer du hva som lagres</string>

@@ -185,6 +185,12 @@
             android:label="@string/keyboard_title"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
 
+        <!-- JBrain Keyboard's road to the box (dictate/VoiceService.kt): exported for the keyboard,
+             which every call checks is signed with this app's own key. -->
+        <service
+            android:name=".dictate.VoiceService"
+            android:exported="true" />
+
         <!-- JBrain Keyboard's quiet updates: Android's answer, from the installer's PendingIntent alone. -->
         <receiver
             android:name=".dictate.KeyboardUpdate$Answer"

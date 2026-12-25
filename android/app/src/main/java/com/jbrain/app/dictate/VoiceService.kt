@@ -1,0 +1,132 @@
+package com.jbrain.app.dictate
+
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import com.jbrain.app.App
+import com.jbrain.app.Trail
+import com.jbrain.voice.IHeard
+import com.jbrain.voice.IVoice
+import java.io.DataInputStream
+import java.io.EOFException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/** JBrain Keyboard's way to the box (`IVoice`): the keyboard records, as the input method on screen
+ * may, and hands the audio over a pipe; this app cuts it into phrases ([Ear.Cutter], the composer's
+ * rules), streams each to the box while it is said ([Hearing]) and hands back the words. The
+ * keyboard has no internet permission, so this is its only road out, and it answers only an app
+ * signed with this app's own key: everything typed near the mic passes through it. */
+class VoiceService : Service() {
+    private val trail by lazy { Trail.of(this) }
+    private val rewrites = Executors.newSingleThreadExecutor { Thread(it, "keyboard-rewrite").apply { isDaemon = true } }
+
+    private val binder = object : IVoice.Stub() {
+        override fun listen(audio: ParcelFileDescriptor, heard: IHeard) {
+            if (!ours()) return audio.close()
+            Thread({ hear(audio, heard) }, "keyboard-hear").apply { isDaemon = true }.start()
+        }
+
+        override fun rewrite(text: String, preset: String, heard: IHeard) {
+            if (!ours()) return
+            rewrites.execute { rewriteNow(text, preset, heard) }
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder = binder
+
+    override fun onDestroy() {
+        rewrites.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun ours() =
+        packageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()) == PackageManager.SIGNATURE_MATCH
+
+    private fun hear(audio: ParcelFileDescriptor, heard: IHeard) {
+        val app = application as App
+        trail.note("keyboard.listen")
+        val hearing = Hearing(
+            box = object : Hearing.Box {
+                override fun open(): Hearing.Line {
+                    val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
+                    return object : Hearing.Line {
+                        override fun write(pcm: ByteArray) = upload.write(pcm)
+                        override fun finish(): Pair<Int, String> = upload.finish().use {
+                            // Lapsed: the whole phrase goes again, and signs in afresh first.
+                            if (it.status == 401) app.box.lapsed(session)
+                            it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                        }
+                        override fun cancel() = upload.close()
+                    }
+                }
+
+                override fun whole(pcm: ByteArray) = app.box.post(PATH, TYPE, pcm, TIMEOUT_MS)
+            },
+            heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
+            trouble = { why ->
+                trail.note("keyboard.trouble", "why" to why.name)
+                runCatching { heard.status(why.name.lowercase()) }
+            },
+        )
+        val cutter = Ear.Cutter(gate = GateSetting.load(this), live = hearing)
+        val frame = ByteArray(Ear.FRAME * 2)
+        val samples = FloatArray(Ear.FRAME)
+        val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
+        try {
+            DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(audio)).use { input ->
+                while (true) {
+                    try {
+                        input.readFully(frame)
+                    } catch (_: EOFException) {
+                        break
+                    }
+                    order.rewind()
+                    for (i in samples.indices) samples[i] = order.short / 32768f
+                    cutter.push(samples)
+                }
+            }
+        } catch (e: Exception) {
+            trail.failed("keyboard.listen_failed", e)
+        }
+        cutter.flush()
+        hearing.close()
+        runCatching { heard.done() }
+        trail.note("keyboard.listened")
+    }
+
+    private fun rewriteNow(text: String, preset: String, heard: IHeard) {
+        if (text.isBlank() || text.length > MAX_REWRITE) {
+            runCatching { heard.status("failed") }
+            return
+        }
+        val body = JSONObject().put("text", text).put("preset", preset).toString()
+        val result = runCatching { (application as App).box.call("POST", DictateIme.REWRITE, body, DictateIme.REWRITE_TIMEOUT_MS) }
+        val (code, answer) = result.getOrElse {
+            trail.failed("keyboard.rewrite_failed", it)
+            runCatching { heard.status("unreachable") }
+            return
+        }
+        val out = if (code == 200) runCatching { JSONObject(answer).getString("text") }.getOrNull() else null
+        if (out.isNullOrEmpty()) {
+            trail.note("keyboard.rewrite_refused", "status" to code)
+            runCatching { heard.status("failed") }
+        } else {
+            runCatching { heard.rewritten(out) }
+        }
+    }
+
+    private companion object {
+        const val PATH = DictateIme.PATH
+        const val TYPE = "application/octet-stream"
+        const val TIMEOUT_MS = DictateIme.TIMEOUT_MS
+        const val MAX_REWRITE = DictateIme.MAX_REWRITE
+        const val MAX_ANSWER = 64 * 1024
+    }
+}

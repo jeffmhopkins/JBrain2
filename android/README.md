@@ -74,7 +74,12 @@ list) and the Keystore key (`DeviceKey`).
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
   licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its
-  first start it takes the swipe library from the app. It has no internet permission. CI builds it unsigned like the
+  first start it takes the swipe library from the app. Its mic key listens in the keyboard itself,
+  keys up, as Gboard's does: it records and hands the audio to `dictate/VoiceService` (`IVoice`,
+  answering only the app's own signer), which cuts phrases with `Ear.Cutter` and streams each to
+  `POST /api/dictate` while it is still being said (`Hearing`, `BoxLink.upload`, the watch's way),
+  so a pause leaves only the box's hearing to wait for; spoken punctuation ("comma", "new line")
+  becomes marks (`Spoken`). The AI presets go through it too. It has no internet permission. CI builds it unsigned like the
   other two (`jbrain-keyboard-unsigned`), and the box signs it with the phone app's key.
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.

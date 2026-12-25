@@ -1,0 +1,488 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// JBrain Keyboard: not in upstream HeliBoard.
+package helium314.keyboard.latin
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Binder
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.os.SystemClock
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import com.jbrain.voice.IHeard
+import com.jbrain.voice.IVoice
+import helium314.keyboard.latin.utils.Log
+import java.io.IOException
+import kotlin.math.sqrt
+
+/** Voice typing inside the keyboard, as Gboard's mic key does it: the keys stay up and the strip
+ * above them says it is listening ([JBrainBar]). This keyboard records, as the input method on
+ * screen may, and hands the audio to the JBrain app (`IVoice`), which cuts it into phrases, streams
+ * each to the owner's box while it is still being said, and hands back the words; this keyboard
+ * has no internet permission, so that is its only road out. The AI presets (Clean up, Shorten,
+ * More formal) go the same way. */
+class JBrainVoice(private val ime: LatinIME) {
+    enum class State { OFF, STARTING, LISTENING }
+
+    var state = State.OFF
+        private set
+
+    /** The meter, 0..1, while listening. */
+    var level = 0f
+        private set
+
+    /** When [level] was last heard, so each reading is drawn once. */
+    var levelAt = 0L
+        private set
+
+    /** A short line for the strip (what failed, what was done), or null for the usual words. */
+    var note: String? = null
+        private set
+
+    /** Something the strip shows changed. */
+    var changed: () -> Unit = {}
+
+    private val main = Handler(Looper.getMainLooper())
+    private var service: IVoice? = null
+    private var bound = false
+    private var startWhenBound = false
+
+    /** Bumped when the keyboard leaves a field: words still coming for it are dropped, while words
+     * from a listening just stopped in the same field still land. */
+    private var session = 0
+
+    /** Each mic thread's own token: a quick stop and start can't leave an old one recording. */
+    @Volatile private var micId = 0
+    private var rewriteId = 0
+    private var lastRewrite: Rewrite? = null
+    private var rewriting = false
+
+    private class Rewrite(val original: String, val replacement: String)
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            // The package may have been replaced since it was checked at bind.
+            if (!genuine()) return unbind()
+            service = IVoice.Stub.asInterface(binder)
+            if (startWhenBound) {
+                startWhenBound = false
+                begin()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            service = null
+            rewriting = false
+            if (state != State.OFF) stop()
+        }
+
+        // The JBrain app was updated or removed: this binding is over for good; the next show binds afresh.
+        override fun onBindingDied(name: ComponentName) = unbind()
+
+        override fun onNullBinding(name: ComponentName) = unbind()
+    }
+
+    private fun unbind() {
+        if (bound) runCatching { ime.unbindService(connection) }
+        bound = false
+        service = null
+        rewriting = false
+        if (state != State.OFF) stop()
+    }
+
+    /** The JBrain app is there to hear for it: installed, and signed with this keyboard's own key
+     * (the box signs both). Anything else holding its name gets no audio, no text, and no way to
+     * type into a field. */
+    fun available(): Boolean = genuine() && ime.packageManager.resolveService(Intent().setComponent(SERVICE), 0) != null
+
+    private fun genuine(): Boolean = runCatching {
+        ime.packageManager.checkSignatures(ime.packageName, SERVICE.packageName) == PackageManager.SIGNATURE_MATCH
+    }.getOrDefault(false)
+
+    /** A callback from the JBrain app itself, not from whatever else got hold of the binder. */
+    private fun fromApp(): Boolean = runCatching {
+        ime.packageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()) == PackageManager.SIGNATURE_MATCH
+    }.getOrDefault(false)
+
+    /** The keyboard came up: the app is bound now, so a tap on the mic starts at once. */
+    fun shown() {
+        if (!bound && available()) bound = runCatching { ime.bindService(Intent().setComponent(SERVICE), connection, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
+        // Only back in the app that asked, and soon after: never a mic that turns on elsewhere.
+        val asked = askedIn
+        if (asked != null) {
+            askedIn = null
+            if (granted() && asked.first == ime.currentInputEditorInfo?.packageName && SystemClock.elapsedRealtime() - asked.second < ASK_MS) start()
+        }
+    }
+
+    /** The keyboard went down or moved to another field: the mic stops, and the words still coming
+     * for what was said land only if they would land in the same place, which they can't now. */
+    fun hidden() {
+        stop()
+        session++
+        note = null
+        lastRewrite = null
+        lastTyped = null
+        lastTypedEnd = -1
+        if (rewriting) {
+            rewriting = false
+            rewriteId++
+        }
+    }
+
+    fun destroyed() {
+        hidden()
+        unbind()
+    }
+
+    fun toggle() = if (state == State.OFF) start() else stop()
+
+    fun start() {
+        val editor = ime.currentInputEditorInfo
+        if (keepsOut(editor?.inputType ?: 0)) return show(ime.getString(R.string.jbrain_voice_not_here))
+        if (!granted()) {
+            askedIn = (editor?.packageName ?: "") to SystemClock.elapsedRealtime()
+            ime.startActivity(Intent(ime, JBrainMicActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        if (!genuine()) return show(ime.getString(R.string.jbrain_voice_no_app))
+        note = null
+        state = State.STARTING
+        changed()
+        if (service == null) {
+            startWhenBound = true
+            shown()
+            if (!bound) {
+                state = State.OFF
+                show(ime.getString(R.string.jbrain_voice_no_app))
+            }
+            return
+        }
+        begin()
+    }
+
+    fun stop() {
+        startWhenBound = false
+        micId++
+        if (state != State.OFF) {
+            state = State.OFF
+            level = 0f
+            changed()
+        }
+    }
+
+    private fun begin() {
+        val voice = service ?: return stop()
+        // Half-typed words first: a phrase would otherwise land inside the composing one.
+        ime.mInputLogic.finishInput()
+        val pipe = try {
+            ParcelFileDescriptor.createPipe()
+        } catch (e: IOException) {
+            return stop()
+        }
+        val mine = session
+        try {
+            voice.listen(pipe[0], heard(mine))
+        } catch (e: Exception) {
+            pipe.forEach { it.close() }
+            stop()
+            return show(ime.getString(R.string.jbrain_voice_no_app))
+        }
+        pipe[0].close()
+        state = State.LISTENING
+        changed()
+        val id = ++micId
+        Thread({ record(pipe[1], id) }, "jbrain-mic").start()
+    }
+
+    private fun record(out: ParcelFileDescriptor, id: Int) {
+        val recording = { micId == id }
+        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val recorder = try {
+            @Suppress("MissingPermission") // asked for in start()
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME * 8))
+        } catch (e: Exception) {
+            null
+        }
+        val frame = ShortArray(FRAME)
+        val bytes = ByteArray(FRAME * 2)
+        var quietSince = SystemClock.elapsedRealtime()
+        var shownAt = 0L
+        try {
+            ParcelFileDescriptor.AutoCloseOutputStream(out).use { pipe ->
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) throw IOException("no mic")
+                recorder.startRecording()
+                while (recording()) {
+                    val n = recorder.read(frame, 0, FRAME)
+                    if (n <= 0) throw IOException("mic gave out")
+                    var sum = 0.0
+                    for (i in 0 until n) {
+                        val s = frame[i].toInt()
+                        bytes[2 * i] = s.toByte()
+                        bytes[2 * i + 1] = (s shr 8).toByte()
+                        sum += (s / 32768.0) * (s / 32768.0)
+                    }
+                    pipe.write(bytes, 0, n * 2)
+                    val rms = sqrt(sum / n)
+                    val now = SystemClock.elapsedRealtime()
+                    if (rms > QUIET) quietSince = now
+                    // A mic left on in a pocket is what this guards against.
+                    if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop() }
+                    if (now - shownAt > METER_MS) {
+                        shownAt = now
+                        val shown = minOf(1.0, rms * 8).toFloat()
+                        main.post {
+                            if (state == State.LISTENING) {
+                                level = shown
+                                levelAt = SystemClock.elapsedRealtime()
+                                changed()
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "mic: ${e.message}")
+            main.post {
+                if (recording()) {
+                    stop()
+                    show(ime.getString(R.string.jbrain_voice_no_mic))
+                }
+            }
+        } finally {
+            runCatching { recorder?.stop() }
+            recorder?.release()
+        }
+    }
+
+    private fun heard(mine: Int) = object : IHeard.Stub() {
+        override fun phrase(text: String) {
+            if (fromApp()) main.post { if (mine == session) type(text) }
+        }
+
+        override fun status(what: String) {
+            if (fromApp()) main.post { if (mine == session) trouble(what) }
+        }
+        override fun rewritten(text: String) = Unit
+        override fun done() = Unit
+    }
+
+    private fun trouble(what: String) {
+        val words = when (what) {
+            "no_stt" -> R.string.jbrain_voice_no_stt
+            "refused" -> R.string.jbrain_voice_refused
+            "unreachable" -> R.string.jbrain_voice_unreachable
+            else -> R.string.jbrain_voice_failed
+        }
+        show(ime.getString(words))
+    }
+
+    private fun show(words: String) {
+        note = words
+        changed()
+        main.removeCallbacks(clearNote)
+        main.postDelayed(clearNote, NOTE_MS)
+    }
+
+    private val clearNote = Runnable {
+        note = null
+        changed()
+    }
+
+    // ---- The words into the field ----
+
+    // The last phrase typed and where it ended: a WebView (the box's own page) can answer the text
+    // before the cursor from before that phrase landed, which ran two phrases together.
+    private var lastTyped: String? = null
+    private var lastTypedEnd = -1
+
+    private fun type(text: String) {
+        val connection = ime.mInputLogic.mConnection
+        if (!connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
+        ime.mInputLogic.finishInput()
+        var before = connection.getTextBeforeCursor(CONTEXT, 0)?.toString().orEmpty()
+        val after = connection.getTextAfterCursor(CONTEXT, 0)?.toString().orEmpty()
+        val selected = connection.hasSelection()
+        val at = connection.expectedSelectionStart
+        val last = lastTyped
+        if (last != null && at == lastTypedEnd && !before.endsWith(last)) before += last
+        val place = place(before, after, selected, text)
+        connection.beginBatchEdit()
+        // Through the cache-keeping connection, so where the cursor is stays known to it.
+        if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore)
+        if (place.deleteAfter > 0) ime.currentInputConnection?.deleteSurroundingText(0, place.deleteAfter)
+        connection.commitText(place.text, 1)
+        connection.endBatchEdit()
+        lastTyped = place.text
+        lastTypedEnd = at - place.deleteBefore + place.text.length
+        lastRewrite = null
+    }
+
+    // ---- The AI presets ----
+
+    fun canUndo() = lastRewrite != null && !rewriting
+
+    /** The selection if there is one, else the whole field, rewritten by the box's model. */
+    fun rewrite(preset: String) {
+        val ic = ime.currentInputConnection ?: return
+        val editor = ime.currentInputEditorInfo
+        if (rewriting || keepsOut(editor?.inputType ?: 0)) return
+        if (isPrivate(editor?.imeOptions ?: 0)) return show(ime.getString(R.string.jbrain_rewrite_private))
+        val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
+        ime.mInputLogic.finishInput()
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val whole = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        val text = selected.ifEmpty { whole }
+        if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
+        if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
+        // A phrase landing mid-rewrite would be lost under the replacement.
+        stop()
+        rewriting = true
+        note = ime.getString(R.string.jbrain_rewriting)
+        changed()
+        val mine = ++rewriteId
+        // A reply that never comes (the app ended mid-rewrite) must not leave the presets stuck.
+        main.postDelayed({
+            if (rewriting && rewriteId == mine) {
+                rewriting = false
+                show(ime.getString(R.string.jbrain_voice_unreachable))
+            }
+        }, REWRITE_WAIT_MS)
+        val answer = object : IHeard.Stub() {
+            override fun phrase(text: String) = Unit
+            override fun status(what: String) {
+                if (!fromApp()) return
+                main.post {
+                    if (rewriteId != mine || !rewriting) return@post
+                    rewriting = false
+                    trouble(what)
+                }
+            }
+            override fun rewritten(out: String) {
+                if (!fromApp()) return
+                main.post {
+                    if (rewriteId != mine || !rewriting) return@post
+                    rewriting = false
+                    replace(text, out, wasSelection = selected.isNotEmpty())
+                }
+            }
+            override fun done() = Unit
+        }
+        try {
+            voice.rewrite(text, preset, answer)
+        } catch (e: Exception) {
+            rewriting = false
+            show(ime.getString(R.string.jbrain_voice_no_app))
+        }
+    }
+
+    private fun replace(original: String, out: String, wasSelection: Boolean) {
+        val ic = ime.currentInputConnection ?: return
+        ic.beginBatchEdit()
+        if (!wasSelection) {
+            val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            // Changed while the box was thinking: replacing it all would throw that away.
+            if (now != original) {
+                ic.endBatchEdit()
+                return show(ime.getString(R.string.jbrain_rewrite_moved))
+            }
+            ic.setSelection(0, original.length)
+        } else if (ic.getSelectedText(0)?.toString() != original) {
+            ic.endBatchEdit()
+            return show(ime.getString(R.string.jbrain_rewrite_moved))
+        }
+        ic.commitText(out, 1)
+        ic.endBatchEdit()
+        lastRewrite = Rewrite(original, out)
+        lastTyped = null
+        show(ime.getString(R.string.jbrain_rewritten))
+    }
+
+    fun undo() {
+        val ic = ime.currentInputConnection ?: return
+        val last = lastRewrite ?: return show(ime.getString(R.string.jbrain_nothing_to_undo))
+        lastRewrite = null
+        if (ic.getTextBeforeCursor(last.replacement.length, 0)?.toString() != last.replacement) {
+            return show(ime.getString(R.string.jbrain_undo_moved))
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(last.replacement.length, 0)
+        ic.commitText(last.original, 1)
+        ic.endBatchEdit()
+        show(ime.getString(R.string.jbrain_undone))
+    }
+
+    private fun granted() = ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** What to do to the field so a phrase lands at the cursor, as the JBrain composer's
+     * `placePhrase` does: a selection is replaced, a cursor strictly inside a word replaces that
+     * word (a misheard word is fixed by tapping into it and saying it again), and otherwise the
+     * words go in with a space either side. */
+    class Place(val deleteBefore: Int, val deleteAfter: Int, val text: String)
+
+    companion object {
+        private const val TAG = "JBrainVoice"
+        val SERVICE = ComponentName("com.jbrain.app", "com.jbrain.app.dictate.VoiceService")
+        private const val RATE = 16_000
+        private const val FRAME = RATE * 20 / 1000
+        private const val METER_MS = 50L
+        private const val IDLE_OFF_MS = 120_000L
+        private const val QUIET = 0.01
+        private const val NOTE_MS = 4_000L
+        private const val CONTEXT = 64
+        private const val MAX_REWRITE = 4000
+
+        /** The app the mic permission was asked for in, and when: granted, listening starts as the
+         * keyboard comes back there. */
+        @Volatile var askedIn: Pair<String, Long>? = null
+        private const val ASK_MS = 60_000L
+        private const val REWRITE_WAIT_MS = 100_000L
+
+        fun place(before: String, after: String, selected: Boolean, phrase: String): Place {
+            var cutBefore = 0
+            var cutAfter = 0
+            if (!selected && isWord(before.lastOrNull()) && isWord(after.firstOrNull())) {
+                cutBefore = before.takeLastWhile(::isWord).length
+                cutAfter = after.takeWhile(::isWord).length
+            }
+            val head = before.dropLast(cutBefore)
+            val tail = after.drop(cutAfter)
+            // A mark said on its own ("comma") or a new line sits against what came before.
+            val lead = if (head.isEmpty() || head.last().isWhitespace() || phrase.firstOrNull()?.let { it in ".,?!;:\n" } == true) "" else " "
+            val trail = if (tail.isEmpty() || tail.first().isWhitespace()) "" else " "
+            // An engine ends every phrase with a full stop; mid-sentence it would split the sentence.
+            val words = if (tail.trimStart().firstOrNull()?.isLetterOrDigit() == true) phrase.removeSuffix(".") else phrase
+            return Place(cutBefore, cutAfter, lead + words + trail)
+        }
+
+        private fun isWord(c: Char?) = c != null && (c.isLetterOrDigit() || c == '\'' || c == '’')
+
+        /** A field that asks for an incognito keyboard: nothing in it is sent for a rewrite. */
+        fun isPrivate(imeOptions: Int): Boolean = imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+
+        /** Passwords, and numbers, dates and phone numbers, which a spoken phrase would only garble. */
+        fun keepsOut(inputType: Int): Boolean {
+            val cls = inputType and InputType.TYPE_MASK_CLASS
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            return when (cls) {
+                InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> true
+                else -> false
+            }
+        }
+    }
+}

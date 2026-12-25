@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardTest {
-    private val ready = Phone(7, true, true, true, true, true, true)
+    private val ready = Phone(7, true, true, true, true)
 
     @Test fun only_this_apps_own_key_alone_counts_as_ours() {
         val ours = listOf(byteArrayOf(1, 2, 3))
@@ -21,11 +21,11 @@ class KeyboardTest {
     @Test fun a_set_up_phone_has_nothing_left() = assertEquals(emptyList<Step>(), Keyboard.todo(ready))
 
     @Test fun each_missing_piece_is_a_step_in_order() {
-        val bare = Phone(null, false, false, false, false, false, false)
+        val bare = Phone(null, false, false, false, false)
         assertEquals(Step.entries.toList(), Keyboard.todo(bare))
         assertEquals(listOf(Step.INSTALL), Keyboard.todo(ready.copy(genuine = false)))
         assertEquals(listOf(Step.SWIPE), Keyboard.todo(ready.copy(swipe = false)))
-        assertEquals(listOf(Step.ENABLE), Keyboard.todo(ready.copy(voiceEnabled = false)))
+        assertEquals(listOf(Step.ENABLE), Keyboard.todo(ready.copy(keyboardEnabled = false)))
     }
 
     @Test fun a_build_is_wanted_when_missing_foreign_or_newer() {

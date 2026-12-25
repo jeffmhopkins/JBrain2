@@ -1347,8 +1347,14 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         final int nextRepeatCount = repeatCount + 1;
         startKeyRepeatTimer(nextRepeatCount);
         callListenerOnPressAndCheckKeyboardLayoutChange(key, repeatCount);
-        callListenerOnCodeInput(key, code, mKeyX, mKeyY, SystemClock.uptimeMillis(), true);
+        // JBrain Keyboard: Backspace held goes letter by letter for a moment, then word by word,
+        // as Gboard's does.
+        final int sent = code == KeyCode.DELETE && repeatCount >= JBRAIN_WORD_DELETE_AFTER ? KeyCode.DELETE_WORD : code;
+        callListenerOnCodeInput(key, sent, mKeyX, mKeyY, SystemClock.uptimeMillis(), true);
     }
+
+    // JBrain Keyboard: about a second of single letters at the usual repeat pace.
+    private static final int JBRAIN_WORD_DELETE_AFTER = 12;
 
     private void startKeyRepeatTimer(final int repeatCount) {
         final int delay = (repeatCount == 1) ? sParams.mKeyRepeatStartTimeout : sParams.mKeyRepeatInterval;

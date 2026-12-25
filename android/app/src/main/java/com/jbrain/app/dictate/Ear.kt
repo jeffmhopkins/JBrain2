@@ -49,9 +49,18 @@ object Ear {
     /** 16 kHz mono s16, little-endian: the body `POST /api/dictate` takes. */
     class Phrase(val pcm: ByteArray, val startMs: Long, val endMs: Long)
 
+    /** A phrase as it is said, for sending it while it is still being spoken (the watch's way):
+     * [began] at its first sound, with the pre-roll in [audio] at once, [audio] for each frame
+     * after, and [ended] with whether it held enough speech to keep. */
+    interface Live {
+        fun began()
+        fun audio(pcm: ByteArray)
+        fun ended(kept: Boolean)
+    }
+
     /** Cuts a stream of 16 kHz samples (-1..1) into phrases at each pause, with the gate following
      * the room's own level as the web app's does, so a fan is not an endless phrase. */
-    class Cutter(startMs: Long = 0, private val gate: Gate = Gate.DEFAULT) {
+    class Cutter(startMs: Long = 0, private val gate: Gate = Gate.DEFAULT, private val live: Live? = null) {
         private var floor = gate.minLevel / gate.overRoom
         private var pending = FloatArray(0)
         private val preroll = ArrayDeque<FloatArray>()
@@ -102,6 +111,7 @@ object Ear {
             }
             if (open != null) {
                 open += f
+                live?.audio(pcm16(listOf(f)))
                 if (voiced) {
                     voicedMs += FRAME_MS
                     lastVoice = now
@@ -112,6 +122,8 @@ object Ear {
             while (preroll.size * FRAME_MS > PREROLL_MS) preroll.removeFirst()
             if (voiced) {
                 phrase = preroll.toMutableList()
+                live?.began()
+                live?.audio(pcm16(phrase!!))
                 preroll.clear()
                 phraseStart = now - phrase!!.size * FRAME_MS
                 voicedMs = FRAME_MS
@@ -126,6 +138,7 @@ object Ear {
             val voiced = voicedMs
             phrase = null
             voicedMs = 0
+            live?.ended(voiced >= gate.minVoicedMs)
             if (voiced < gate.minVoicedMs) return null
             val end = min(now, lastVoice + FRAME_MS)
             lastEnd = end
@@ -159,7 +172,8 @@ object Ear {
         }
         val head = before.dropLast(cutBefore)
         val tail = after.drop(cutAfter)
-        val lead = if (head.isEmpty() || head.last().isWhitespace()) "" else " "
+        // A mark said on its own ("comma") or a new line sits against what came before.
+        val lead = if (head.isEmpty() || head.last().isWhitespace() || phrase.firstOrNull()?.let { it in ".,?!;:\n" } == true) "" else " "
         val trail = if (tail.isEmpty() || tail.first().isWhitespace()) "" else " "
         // An engine ends every phrase with a full stop; mid-sentence it would split the sentence.
         val words = if (tail.trimStart().firstOrNull()?.isLetterOrDigit() == true) phrase.removeSuffix(".") else phrase

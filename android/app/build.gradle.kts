@@ -25,6 +25,8 @@ android {
     }
 
     buildFeatures.buildConfig = true
+    // JBrain Keyboard talks to the app through IVoice (src/main/aidl).
+    buildFeatures.aidl = true
 
     // The box signs it (backend owner_tunnel/apk.py), and refuses a file with a signing block.
     dependenciesInfo.includeInApk = false

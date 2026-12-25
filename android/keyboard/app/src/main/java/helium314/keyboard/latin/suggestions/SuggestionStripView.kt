@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnLongClickListener
 import android.view.ViewGroup
+import helium314.keyboard.latin.JBrainBar
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -248,11 +249,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         )
         isExternalSuggestionVisible = false
         updateKeys()
+        // JBrain Keyboard: a word being typed shows its suggestions in place of JBrain's bar.
+        jbrainBar()?.suggesting(!suggestions.isEmpty() && !suggestions.isPrediction)
     }
+
+    private fun jbrainBar() = (parent as? ViewGroup)?.let { p -> (0 until p.childCount).map(p::getChildAt).filterIsInstance<JBrainBar>().firstOrNull() }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
         clear()
         isExternalSuggestionVisible = true
+        // JBrain Keyboard: autofill and clipboard suggestions show over JBrain's bar.
+        jbrainBar()?.suggesting(view != null)
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)
@@ -296,8 +303,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onVisibilityChanged(view: View, visibility: Int) {
         super.onVisibilityChanged(view, visibility)
         // workaround for a bug with inline suggestions views that just keep showing up otherwise, https://github.com/HeliBorg/HeliBoard/pull/386
-        if (view === this)
+        if (view === this) {
             suggestionsStrip.visibility = visibility
+            jbrainBar()?.stripShown(visibility == VISIBLE)
+        }
     }
 
     override fun onDetachedFromWindow() {

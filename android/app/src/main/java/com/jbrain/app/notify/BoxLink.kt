@@ -61,6 +61,23 @@ class BoxLink(
         readTimeoutMs: Int,
         held: (Closeable) -> Unit,
     ): Response {
+        val (raw, tls) = line(readTimeoutMs, held)
+        try {
+            tls.outputStream.run {
+                write(Http.request(method, path, host, headers, body))
+                flush()
+            }
+            val input = BufferedInputStream(tls.inputStream)
+            val (status, heads) = Http.head(input)
+            return Response(status, heads, Http.body(input, heads), tls)
+        } catch (e: Exception) {
+            raw.close()
+            throw e as? IOException ?: IOException(e)
+        }
+    }
+
+    /** Dialed, handshaken and checked: the box's own name under the owner CA, the phone's key offered. */
+    private fun line(readTimeoutMs: Int, held: (Closeable) -> Unit): Pair<Socket, SSLSocket> {
         val me = identity() ?: throw IOException("not paired")
         val raw = dial()
         // The plain socket, so a stop can cut the line at any stage, handshake included, and
@@ -76,17 +93,47 @@ class BoxLink(
             if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
                 throw SSLPeerUnverifiedException(host)
             }
-            tls.outputStream.run {
-                write(Http.request(method, path, host, headers, body))
-                flush()
-            }
-            val input = BufferedInputStream(tls.inputStream)
-            val (status, heads) = Http.head(input)
-            return Response(status, heads, Http.body(input, heads), tls)
+            return raw to tls
         } catch (e: Exception) {
             raw.close()
             throw e as? IOException ?: IOException(e)
         }
+    }
+
+    /** A POST whose body is sent as it is made: dialed now, so the handshake is done while the owner
+     * is still speaking, and only the answer is left to wait for at the end (the watch's talk works
+     * the same way). */
+    fun upload(path: String, headers: Map<String, String>, readTimeoutMs: Int = READ_MS, held: (Closeable) -> Unit = {}): Upload {
+        val (raw, tls) = line(readTimeoutMs, held)
+        try {
+            val out = java.io.BufferedOutputStream(tls.outputStream, 16 * 1024)
+            out.write(Http.streaming("POST", path, host, headers))
+            out.flush()
+            return Upload(raw, tls, out)
+        } catch (e: Exception) {
+            raw.close()
+            throw e as? IOException ?: IOException(e)
+        }
+    }
+
+    class Upload internal constructor(private val raw: Socket, private val tls: SSLSocket, private val out: java.io.OutputStream) : Closeable {
+        fun write(data: ByteArray) {
+            if (data.isEmpty()) return
+            out.write(Http.chunk(data))
+            out.flush()
+        }
+
+        /** The last chunk, then the box's answer, read by the caller and closed with it. */
+        fun finish(): Response {
+            out.write(Http.LAST)
+            out.flush()
+            val input = BufferedInputStream(tls.inputStream)
+            val (status, heads) = Http.head(input)
+            return Response(status, heads, Http.body(input, heads), tls)
+        }
+
+        /** Given up: the box sees the body cut short and hears nothing. */
+        override fun close() = raw.close()
     }
 
     private fun context(me: Identity): SSLContext =
