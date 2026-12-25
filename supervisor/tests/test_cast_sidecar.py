@@ -2125,3 +2125,29 @@ def test_a_volume_change_waits_only_so_long_behind_a_launch(
     finally:
         done.set()
         t.join()
+
+
+def test_the_volume_follows_a_replace_and_leaves_an_ended_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, _cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    second = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=first)["cast_id"]
+    # The replaced cast's id no longer moves anything; the one in its place does.
+    assert fleet.volume(TV, first, 0.5)["why"] == "not_ours"
+    assert fleet.volume(TV, second, 0.5)["set"] is True
+    # Our YouTube video ended, still loaded in the app: somebody may be browsing.
+    tv = fleet._tvs[TV]
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    tv.cc.status.app_id = tvs.APP_YOUTUBE
+    tv.cc.media_controller.status.content_id = "abcdefghijk"
+    tv.cc.media_controller.status.player_state = "IDLE"
+    assert fleet.volume(TV, "y1", 0.9)["why"] == "not_ours"
+    tv.cc.media_controller.status.player_state = "PAUSED"
+    assert fleet.volume(TV, "y1", 0.9)["set"] is True

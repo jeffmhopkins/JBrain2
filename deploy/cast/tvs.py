@@ -444,16 +444,7 @@ class Fleet:
         }
         if level is None:
             return out
-        # Stricter than the floating button's reading, which counts a cast still loading as
-        # up whatever app is open: the app we started must be the one up. The lock is an
-        # RLock, so this thread's own hold doesn't read as busy in `_on_screen`.
-        casting = tv.casting
-        if (
-            casting is None
-            or casting[0] != cast_id
-            or before.app_id != casting[2]
-            or self._on_screen(tv) != cast_id
-        ):
+        if not self._volume_ours(tv, cast_id):
             return {**out, "why": "not_ours"}
         if before.volume_control == "fixed":
             return {**out, "why": "fixed"}
@@ -466,7 +457,8 @@ class Fleet:
             return {**out, "why": "no_answer"}
         tv.history.note("volume", level=round(level, 2))
         muted = before.volume_muted
-        if unmute:
+        # Looked at again: the level took seconds, and somebody may have cast over it.
+        if unmute and self._volume_ours(tv, cast_id):
             try:
                 tv.cc.set_volume_muted(False, timeout=VOLUME_ANSWER_S)
                 muted = False
@@ -474,6 +466,22 @@ class Fleet:
                 # The level did change: said as set, still muted.
                 tv.history.note("unmute_failed", error=type(exc).__name__)
         return {**out, "set": True, "volume": level, "muted": muted}
+
+    def _volume_ours(self, tv: Tv, cast_id: str) -> bool:
+        """Whether `cast_id` is ours to set the volume under: as strict as a quit (our
+        own content, playing in the app we started), or a cast just sent and not yet
+        seen playing, with that app up and nobody else's media in it. Not the floating
+        button's laxer reading: a YouTube video of ours that has ended is not, since
+        somebody may be browsing the app's home by now."""
+        casting = tv.casting
+        if casting is None or casting[0] != cast_id:
+            return False
+        if reading(tv).app_id != casting[2]:
+            return False
+        if self._ours_on_screen(tv):
+            return True
+        loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
+        return loading and tv.shown != cast_id and not tv.foreign
 
     def _play(
         self,

@@ -22,6 +22,8 @@ const CONFIRM_MS = 4_000;
 const VOLUME_STEP = 5;
 /** How long a level asked for is shown over a TV reading that doesn't match it. */
 const VOLUME_HOLD_MS = 6_000;
+/** How long a refused change's reason stays under the slider. */
+const VOLUME_NOTE_MS = 8_000;
 /** Said under the slider when the TV didn't take a change. */
 const VOLUME_WHY: Record<string, string> = {
   fixed: "Only the TV's remote changes its volume",
@@ -212,6 +214,11 @@ function Volume({ row }: { row: CastNow }): ReactNode {
     const id = window.setTimeout(() => setAsked(null), VOLUME_HOLD_MS);
     return () => window.clearTimeout(id);
   }, [asked, sending]);
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), VOLUME_NOTE_MS);
+    return () => window.clearTimeout(id);
+  }, [note]);
   if (read === null) return null;
   const level = drag ?? asked ?? read;
   const fixed = row.volume_fixed === true;
