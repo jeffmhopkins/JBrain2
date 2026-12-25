@@ -14,7 +14,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncGenerator, Callable, Generator
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -34,6 +34,41 @@ _TIMEOUT = 30.0
 
 class OvertureError(Exception):
     """The release could not be listed or read; the message is shown to the owner."""
+
+
+Step = Literal["release", "reading", "saving"]
+
+
+class Progress:
+    """How far a download has got, as far as the box can know it: the step, the places read
+    so far, and DuckDB's own measure of the scan done. Overture says nothing of a state's size
+    up front, so the share is DuckDB's count of the row groups it has worked through, and it
+    is None until DuckDB reports one (it can't for the first second or so)."""
+
+    def __init__(self) -> None:
+        self.step: Step = "release"
+        self.places = 0
+        self._probe: Callable[[], float] | None = None
+        self._best: float | None = None
+
+    def watch(self, probe: Callable[[], float] | None) -> None:
+        self._probe = probe
+
+    @property
+    def percent(self) -> float | None:
+        if self.step == "release":
+            return None
+        # Through the save the bar holds where the read left it rather than restart a sweep.
+        probe = self._probe if self.step == "reading" else None
+        if probe is not None:
+            try:
+                now = probe()
+            except Exception:  # the read closed its connection between the check and the call
+                now = -1.0
+            # DuckDB's figure can step back as a new pipeline starts; the bar never does.
+            if now >= 0:
+                self._best = max(self._best or 0.0, min(now, 99.0))
+        return self._best
 
 
 async def _list(client: httpx.AsyncClient, prefix: str, *, folders: bool) -> list[str]:
@@ -123,7 +158,9 @@ def _clean(value: object, limit: int) -> str:
     return _CONTROL.sub(" ", str(value or "")).strip()[:limit]
 
 
-def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
+def _rows(
+    files: list[str], state: State, progress: Progress | None = None
+) -> Generator[list[PlaceRow]]:
     import duckdb  # a 60 MB native module, loaded only when a download runs
 
     con = duckdb.connect()
@@ -131,11 +168,16 @@ def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
         # The api process shares the box with Postgres and the models: cap what one read takes.
         con.execute("SET memory_limit = '1GB'")
         con.execute("SET threads = 2")
+        # query_progress() answers -1 unless the progress bar is on; its printing stays off.
+        con.execute("SET enable_progress_bar = true")
+        con.execute("SET enable_progress_bar_print = false")
         if any(f.startswith("https://") for f in files):
             # Baked into the image; INSTALL is a no-op there and fetches it on a dev box.
             con.execute("INSTALL httpfs")
             con.execute("LOAD httpfs")
         sql, params = query(state)
+        if progress is not None:
+            progress.watch(con.query_progress)
         cursor = con.execute(sql, [files, *params])
         while batch := cursor.fetchmany(BATCH):
             yield [
@@ -151,17 +193,25 @@ def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
                 for r in batch
             ]
     finally:
+        if progress is not None:
+            progress.watch(None)
         con.close()
 
 
 async def read_state(
-    files: list[str], state: State, *, rows: Callable[..., Generator[list[PlaceRow]]] = _rows
+    files: list[str],
+    state: State,
+    progress: Progress | None = None,
+    *,
+    rows: Callable[..., Generator[list[PlaceRow]]] = _rows,
 ) -> AsyncGenerator[list[PlaceRow]]:
     """A state's places in batches. DuckDB blocks, so each batch is fetched on a worker thread
     and the event loop keeps serving while a state streams in."""
     started = time.monotonic()
     error = ""
-    iterator = rows(files, state)
+    if progress is not None:
+        progress.step = "reading"
+    iterator = rows(files, state, progress)
     # A cancel (shutdown) lands while a worker thread is inside the generator; closing it
     # then would raise "generator already executing", so that thread is left to finish and
     # the generator closes when it is collected.
@@ -172,7 +222,12 @@ async def read_state(
             batch = await asyncio.to_thread(next, iterator, None)
             fetching = False
             if batch is None:
+                # What is left is the insert's commit, which says nothing of how far it is.
+                if progress is not None:
+                    progress.step = "saving"
                 return
+            if progress is not None:
+                progress.places += len(batch)
             yield batch
     except asyncio.CancelledError:
         error = "CancelledError"

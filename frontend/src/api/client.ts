@@ -4800,10 +4800,20 @@ export interface MapRegion {
   finished_at: string | null;
 }
 
+/** How far the running download has got, as the box knows it. `percent` is DuckDB's share of
+ *  the scan done, null while it has no figure yet; it holds its last figure through the save. */
+export interface MapPlacesProgress {
+  step: "release" | "reading" | "saving";
+  places: number;
+  percent: number | null;
+}
+
 export interface MapPlaces {
   regions: MapRegion[];
   states: { code: string; name: string }[];
   busy: string;
+  /** Absent from a box older than the bar. */
+  progress?: MapPlacesProgress | null;
 }
 
 export class ApiError extends Error {

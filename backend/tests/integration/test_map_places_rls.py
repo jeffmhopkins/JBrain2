@@ -14,6 +14,7 @@ from sqlalchemy.pool import NullPool
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.mapplaces import PlaceRow, SqlMapPlaces, State
 from jbrain.mapplaces.loader import PlaceLoader, _Source
+from jbrain.mapplaces.overture import Progress
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -56,7 +57,7 @@ def _source(*rows: PlaceRow, fail: bool = False) -> _Source:
     async def files(_: httpx.AsyncClient, __: str) -> list[str]:
         return ["https://example.test/a.parquet"]
 
-    async def read(_: list[str], __: State) -> AsyncGenerator[list[PlaceRow]]:
+    async def read(_: list[str], __: State, ___: Progress) -> AsyncGenerator[list[PlaceRow]]:
         yield list(rows)
         if fail:
             raise RuntimeError("cut off")
