@@ -85,7 +85,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         // Asked 36 ms after the hold on build 251, the screen flags came back stripped (flags 0):
         // Android's foreground check lags the sheet's resume, so give it a moment to count.
         main.postDelayed({
-            if (!waiting || !asking || holdNo != mine) return@postDelayed
+            if (!waiting || !asking || holdNo != mine || !AssistShot.expecting) return@postDelayed
             val args = Bundle().apply { putInt(AGAIN, mine) }
             val flags = SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT
             val service = AssistService.running?.get()
