@@ -58,15 +58,11 @@
 static const char *TAG = "audio";
 
 #define I2S_PORT I2S_NUM_0
-/* The round 1.75 takes MCLK on 42; the rest of its link is where the 1.8 has it
-   (waveshare_boards 0.4.1, esp32_s3_touch_amoled_1_75/board_peripherals.yaml). Its microphones
-   are on an ES7210 that shares this I2S port and drives DIN, so there the ES8311 is the speaker
-   alone and the capture is read from the ES7210 (`s_mic`, below). */
-#if JP_ROUND
-#define PIN_MCLK GPIO_NUM_42
-#else
-#define PIN_MCLK GPIO_NUM_16
-#endif
+/* The round boards' master clock is on 42 (the 1.75) or 16 (the 1.75C), chosen at start-up from
+   what answers on the bus (`board_round_mclk_gpio`); the rest of the link is where the 1.8 has it.
+   Their microphones are on an ES7210 that shares this I2S port and drives DIN, so there the
+   ES8311 is the speaker alone and the capture is read from the ES7210 (`s_mic`, below). */
+#define PIN_MCLK_18 GPIO_NUM_16
 #define PIN_BCLK GPIO_NUM_9
 #define PIN_WS GPIO_NUM_45
 #define PIN_DOUT GPIO_NUM_8 /* ESP -> codec: the speaker */
@@ -234,6 +230,14 @@ bool audio_start(void)
     i2c_master_bus_handle_t bus = i2c_bus_get();
     if (bus == NULL) return false;
 
+#if JP_ROUND
+    const bool expander = i2c_master_probe(bus, BOARD_ROUND_EXPANDER_ADDR, 30) == ESP_OK;
+    const gpio_num_t pin_mclk = (gpio_num_t)board_round_mclk_gpio(expander);
+    ESP_LOGI(TAG, "round board: %s, MCLK on GPIO%d", expander ? "1.75 (expander at 0x20)" :
+             "1.75C (no expander)", (int)pin_mclk);
+#else
+    const gpio_num_t pin_mclk = PIN_MCLK_18;
+#endif
     i2s_chan_handle_t tx = NULL;
     i2s_chan_handle_t rx = NULL;
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_PORT, I2S_ROLE_MASTER);
@@ -247,7 +251,7 @@ bool audio_start(void)
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                         I2S_SLOT_MODE_MONO),
         .gpio_cfg = {
-            .mclk = PIN_MCLK,
+            .mclk = pin_mclk,
             .bclk = PIN_BCLK,
             .ws = PIN_WS,
             .dout = PIN_DOUT,

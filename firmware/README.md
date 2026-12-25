@@ -1,6 +1,6 @@
 # Room endpoint firmware — ESP32-S3-Touch-AMOLED-1.8
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The firmware for the two Waveshare panels, one per twin. Plan:
 `../docs/plans/ROOM_ENDPOINT_PLAN.md` (§10 is the bring-up design this implements).
@@ -995,8 +995,11 @@ suites and the bench pass `-DJP_ROUND=1` instead).
 - **The first unit (2026-12-24)** flashed from the box and touch worked. Three things it
   taught: the QMI8658's Y axis is mirrored against the 1.8's (`imu.c` flips it, so the lean and
   the quarter turns go the right way); the codecs need their I2S clocks running before they are
-  set up, as Waveshare's own stacks do it (`audio.c` enables both channels first on this board;
-  the other order played nothing and recorded exact zeros); and the **top** side button (with the
+  set up, as Waveshare's own stacks do it (`audio.c` enables both channels first on this board);
+  that alone did not bring the sound back, because the unit is the **1.75C**, whose I2S MCLK is
+  GPIO 16 where the 1.75's is 42, and with 42 driven both codecs took every setting and played
+  and recorded nothing. `audio.c` now picks the pin at boot (`board.h`'s `board_round_mclk_gpio`):
+  an expander at 0x20 is the 1.75, none is the 1.75C, and the log names which. And the **top** side button (with the
   cable at the bottom) is PWR, wired to the AXP2101: hold it to cut power, tap it to start. At
   boot the round build logs one register line per codec and a `mic self-check` line, so a dead
   audio path shows itself in the console.
