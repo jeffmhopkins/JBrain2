@@ -547,13 +547,17 @@ async def take_down(
 def _volume_arg(raw: Any, name: str, low: int) -> int | str | None:
     if raw is None or raw == "":
         return None
+    wrong = f"`{name}` must be a whole number ({low} to 100)."
+    # A bool is an int to Python, and 0.5 truncated would silence the TV.
+    if isinstance(raw, bool):
+        return wrong
     try:
-        value = int(raw)
+        number = float(raw)
     except (TypeError, ValueError):
-        return f"`{name}` must be a whole number ({low} to 100)."
-    if not low <= value <= 100:
-        return f"`{name}` must be a whole number ({low} to 100)."
-    return value
+        return wrong
+    if not number.is_integer() or not low <= number <= 100:
+        return wrong
+    return int(number)
 
 
 _VOLUME_WHY = {

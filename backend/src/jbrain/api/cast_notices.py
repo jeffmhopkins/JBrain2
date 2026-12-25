@@ -130,7 +130,7 @@ class StopIn(BaseModel):
 class VolumeIn(BaseModel):
     tv_id: str = Field(min_length=1, max_length=64)
     #: 0-100; absent, the volume is only read.
-    level: int | None = Field(default=None, ge=0, le=100)
+    level: int | None = Field(default=None, ge=0, le=100, strict=True)
 
 
 def _out(v: CastView) -> CastOut:

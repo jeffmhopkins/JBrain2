@@ -332,6 +332,8 @@ def route(
                 asked = json.loads(body or b"{}")
                 cast_id = str(asked["cast_id"])
                 raw = asked.get("level")
+                if isinstance(raw, bool):
+                    raise TypeError(raw)
                 level = None if raw is None else float(raw)
             except (ValueError, TypeError, KeyError, AttributeError):
                 return _json(400, {"error": 'body must be {"cast_id"[, "level"]}'})

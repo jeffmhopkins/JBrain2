@@ -445,6 +445,7 @@ class FakeCc:
         #: How many asks for a status an app takes to list its own namespace.
         self.ready_after = 0
         self.volume_fails = False
+        self.unmute_fails = False
 
     def start_app(self, app_id: str, timeout: float) -> None:
         # As pychromecast does without force_launch: an app already up is left be.
@@ -485,6 +486,8 @@ class FakeCc:
         return volume
 
     def set_volume_muted(self, muted: bool, timeout: float) -> None:
+        if self.unmute_fails:
+            raise tvs.PyChromecastError("mute volume timed out")
         self.status.volume_muted = muted
 
 
@@ -2046,6 +2049,7 @@ def test_the_volume_route_reads_or_sets_and_checks_its_body() -> None:
         b'{"cast_id": "c1", "level": 2}',
         b'{"cast_id": "c1", "level": "loud"}',
         b"[]",
+        b'{"cast_id": "c1", "level": true}',
     ):
         assert _route("POST", path, body=bad, fleet=fleet)[0] == 400
     other = "/tvs/00000000-0000-0000-0000-000000000000/volume"
@@ -2082,16 +2086,21 @@ def test_the_volume_moves_only_under_our_own_cast(
     cc.volume_fails = True
     assert fleet.volume(TV, cast_id, 0.3)["why"] == "no_answer"
     cc.volume_fails = False
+    # The level taken but the unmute lost: said as set, and still muted.
+    cc.status.volume_muted = True
+    cc.unmute_fails = True
+    out = fleet.volume(TV, cast_id, 0.4)
+    assert (out["set"], out["volume"], out["muted"]) == (True, 0.4, True)
+    cc.unmute_fails = False
+    cc.status.volume_muted = False
     cc.status.volume_control_type = "fixed"
     assert fleet.volume(TV, cast_id, 0.3)["why"] == "fixed"
     cc.status.volume_control_type = "attenuation"
-    # Somebody opened Netflix over it: no longer ours to turn up.
+    # Somebody opened Netflix over it, still inside the cast's loading grace and with no
+    # media status of its own: no longer ours to turn up.
     cc.status.app_id = "Netflix"
-    cc.media_controller.status.content_id = "netflix://show"
-    tv = fleet._tvs[TV]
-    tv.foreign = True
     assert fleet.volume(TV, cast_id, 0.9)["why"] == "not_ours"
-    assert cc.status.volume_level == 0.1
+    assert cc.status.volume_level == 0.4
 
 
 def test_a_volume_change_waits_only_so_long_behind_a_launch(

@@ -980,6 +980,7 @@ def test_a_tvs_volume_moves_only_while_the_notice_is_on_it(box: Box) -> None:
     read = owner.post(path, json={"tv_id": IDLE}).json()
     assert read["volume"] == 30 and read["set"] is False
     assert owner.post(path, json={"tv_id": IDLE, "level": 101}).status_code == 422
+    assert owner.post(path, json={"tv_id": IDLE, "level": True}).status_code == 422
     assert owner.post(path, json={"tv_id": OFF, "level": 10}).status_code == 404
     other = "/api/cast/00000000-0000-4000-8000-0000000000ff/volume"
     assert owner.post(other, json={"tv_id": IDLE, "level": 10}).status_code == 404

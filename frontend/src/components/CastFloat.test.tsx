@@ -171,6 +171,24 @@ describe("CastFloat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn Parents down" }));
     await settle();
     expect(castVolume).toHaveBeenLastCalledWith("n1", "parents", 15);
+    // A TV that rounded it to its own step: after a while the slider shows what the TV says.
+    await act(async () => {
+      vi.advanceTimersByTime(7_000);
+    });
+    expect(slider.value).toBe("40");
+  });
+
+  it("sends a drag that ended without a release", async () => {
+    castNow.mockResolvedValue([row({ volume: 40 })]);
+    castVolume.mockResolvedValue({ set: true, volume: 60, why: "" });
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    const slider = screen.getByLabelText("Parents volume");
+    fireEvent.change(slider, { target: { value: "60" } });
+    fireEvent.pointerCancel(slider);
+    await settle();
+    expect(castVolume).toHaveBeenCalledWith("n1", "parents", 60);
   });
 
   it("says why a TV kept its volume, and offers no slider for a fixed one", async () => {

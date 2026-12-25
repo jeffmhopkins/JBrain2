@@ -1514,6 +1514,10 @@ async def test_volume_is_never_touched_under_somebody_elses_show() -> None:
     [
         ({"level": 120}, "`level` must be a whole number (0 to 100)"),
         ({"level": "loud"}, "`level` must be"),
+        ({"level": 0.5}, "`level` must be"),
+        ({"level": True}, "`level` must be"),
+        ({"level": "50.5"}, "`level` must be"),
+        ({"level": float("inf")}, "`level` must be"),
         ({"change": -101}, "`change` must be a whole number (-100 to 100)"),
         ({"level": 10, "change": 5}, "not both"),
         ({"tv": ""}, "Name the `tv`"),

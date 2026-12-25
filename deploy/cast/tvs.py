@@ -444,8 +444,16 @@ class Fleet:
         }
         if level is None:
             return out
-        # The lock is an RLock, so this thread's own hold doesn't read as busy there.
-        if self._on_screen(tv) != cast_id:
+        # Stricter than the floating button's reading, which counts a cast still loading as
+        # up whatever app is open: the app we started must be the one up. The lock is an
+        # RLock, so this thread's own hold doesn't read as busy in `_on_screen`.
+        casting = tv.casting
+        if (
+            casting is None
+            or casting[0] != cast_id
+            or before.app_id != casting[2]
+            or self._on_screen(tv) != cast_id
+        ):
             return {**out, "why": "not_ours"}
         if before.volume_control == "fixed":
             return {**out, "why": "fixed"}
@@ -453,13 +461,18 @@ class Fleet:
         unmute = level > 0 and bool(before.volume_muted)
         try:
             tv.cc.set_volume(level, timeout=VOLUME_ANSWER_S)
-            if unmute:
-                tv.cc.set_volume_muted(False, timeout=VOLUME_ANSWER_S)
         except PyChromecastError as exc:
             tv.history.note("volume_failed", error=type(exc).__name__)
             return {**out, "why": "no_answer"}
         tv.history.note("volume", level=round(level, 2))
-        muted = False if unmute else before.volume_muted
+        muted = before.volume_muted
+        if unmute:
+            try:
+                tv.cc.set_volume_muted(False, timeout=VOLUME_ANSWER_S)
+                muted = False
+            except PyChromecastError as exc:
+                # The level did change: said as set, still muted.
+                tv.history.note("unmute_failed", error=type(exc).__name__)
         return {**out, "set": True, "volume": level, "muted": muted}
 
     def _play(

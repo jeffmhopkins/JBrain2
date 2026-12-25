@@ -20,6 +20,8 @@ const OPEN_POLL_MS = 3_000;
 const CONFIRM_MS = 4_000;
 /** How far one tap of − or + moves a TV's volume. */
 const VOLUME_STEP = 5;
+/** How long a level asked for is shown over a TV reading that doesn't match it. */
+const VOLUME_HOLD_MS = 6_000;
 /** Said under the slider when the TV didn't take a change. */
 const VOLUME_WHY: Record<string, string> = {
   fixed: "Only the TV's remote changes its volume",
@@ -193,34 +195,37 @@ export function CastFloat(): ReactNode {
   );
 }
 
-/** The TV's volume: a slider sent when it is let go, and − / + for a step at a time. While a
- *  change is in flight, or was just taken, the TV's own reading may lag it, so the level
- *  shown is the one asked for until the next change. */
+/** The TV's volume: a slider sent when it is let go, and − / + for a step at a time. The TV's
+ *  own reading lags a change (and a set may round it to its own steps), so the level asked for
+ *  is shown until the reading matches it or a few seconds pass, then the TV's reading again. */
 function Volume({ row }: { row: CastNow }): ReactNode {
   const [drag, setDrag] = useState<number | null>(null);
   const [asked, setAsked] = useState<number | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const read = row.volume ?? null;
-  // A reading that has caught up with the change hands the level back to the TV.
   useEffect(() => {
     if (asked !== null && read === asked) setAsked(null);
   }, [read, asked]);
-  if (read === null || read === undefined) return null;
+  useEffect(() => {
+    if (asked === null || sending) return;
+    const id = window.setTimeout(() => setAsked(null), VOLUME_HOLD_MS);
+    return () => window.clearTimeout(id);
+  }, [asked, sending]);
+  if (read === null) return null;
   const level = drag ?? asked ?? read;
   const fixed = row.volume_fixed === true;
 
   const send = async (to: number) => {
     const next = Math.max(0, Math.min(100, Math.round(to)));
     setDrag(null);
-    if (next === (asked ?? read)) return;
+    if (sending || next === (asked ?? read)) return;
     setAsked(next);
     setSending(true);
     try {
       const out = await api.castVolume(row.notice_id, row.tv_id, next);
       if (out.set) {
         setNote("");
-        setAsked(out.volume ?? next);
       } else {
         setNote(VOLUME_WHY[out.why] ?? "The volume wasn't changed");
         setAsked(null);
@@ -231,6 +236,11 @@ function Volume({ row }: { row: CastNow }): ReactNode {
     } finally {
       setSending(false);
     }
+  };
+  // A drag that ends any way but a release (a touch turned scroll, focus moving off) still
+  // sends where it was left, so the slider never sits at a level the TV was never told.
+  const settle = () => {
+    if (drag !== null) void send(drag);
   };
 
   const name = `${row.tv_name} volume`;
@@ -256,8 +266,11 @@ function Volume({ row }: { row: CastNow }): ReactNode {
             max={100}
             value={level}
             aria-label={name}
+            disabled={sending}
             onChange={(e) => setDrag(Number(e.target.value))}
             onPointerUp={(e) => void send(Number(e.currentTarget.value))}
+            onPointerCancel={settle}
+            onBlur={settle}
             onKeyUp={(e) => void send(Number(e.currentTarget.value))}
           />
           <button
