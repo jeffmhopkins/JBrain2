@@ -132,6 +132,20 @@ class AssistTest {
     }
 
     @Test
+    fun `a sheet closed while it waits keeps no late shot, and draws nothing on the close`() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        AssistShot.clear()
+        val mine = AssistShot.generation
+        AssistShot.expect()
+        var drawn = 0
+        AssistShot.afterShot(main, 4_000) { drawn++ }
+        AssistShot.clear(mine)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(0, drawn)
+        assertEquals(false, AssistShot.expecting)
+    }
+
+    @Test
     fun `only the sheet's page gets the shot`() {
         AssistShot.hold(byteArrayOf(1))
         assertEquals(404, AssistShot.missing().statusCode)

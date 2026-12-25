@@ -752,7 +752,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         const val WORDS_NOTE = 1
         const val POLL_MS = 2_500L
         // Past the hold's own wait for the screen (AssistSession), so its answer always comes first.
-        const val SHOT_WAIT_MS = 4_000L
+        const val SHOT_WAIT_MS = 5_000L
         const val READ_MS = 4_000L
         const val SIGN_IN_AGAIN_MS = 30_000L
         const val DAY_MS = 86_400_000L

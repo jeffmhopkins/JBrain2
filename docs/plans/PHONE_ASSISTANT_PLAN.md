@@ -24,7 +24,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   an assistant's own ask unless its app is in the foreground ("VIS self trigger not allowed"). So
   with no screen offered the sheet opens first, still see-through and drawing nothing, and once it
   is resumed asks through the session (`AssistSession.askForScreen`, `show(…, SHOW_WITH_ASSIST |
-  SHOW_WITH_SCREENSHOT)`); the page waits for that answer (`AssistShot.afterShot`, at most 4 s)
+  SHOW_WITH_SCREENSHOT)`); the page waits for that answer (`AssistShot.afterShot`, at most 5 s)
   before it draws anything the picture would catch. The owner's switch still decides: off,
   Android answers with no picture. A hold dismissed while it asks stays dismissed. `AssistShot`
   keeps it in memory only (JPEG, at most 2560 px, five

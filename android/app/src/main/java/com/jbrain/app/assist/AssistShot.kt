@@ -90,9 +90,11 @@ object AssistShot {
             generation++
             held = null
             missed = null
+            // The sheet that waited is closing or being replaced: it draws nothing more, and a
+            // late answer finds nobody expecting it ([AssistSession] then keeps no picture).
+            expecting = false
+            waiters.clear()
         }
-        // A sheet still waiting on the last hold's shot goes on without it.
-        settle()
     }
 
     fun miss(why: String) {

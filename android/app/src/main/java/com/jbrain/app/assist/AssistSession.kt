@@ -24,22 +24,27 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private var waiting = false
     // This hold asked again from the foreground; the next show is that ask's answer.
     private var asking = false
+    // This hold's sheet is open (it may have closed since; it is never opened twice).
+    private var sheetOpen = false
+    // Which hold an ask belongs to: a second hold mid-ask must not take the first's answer.
+    private var holdNo = 0
     private val giveUp = Runnable {
         AssistShot.miss("late")
-        // Waiting on a shot offered with the hold, the sheet isn't open yet.
-        if (!AssistShot.expecting) startSheet()
+        if (!sheetOpen) startSheet()
         finishHold()
     }
     private val trail get() = com.jbrain.app.Trail.of(context)
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        val again = args?.getBoolean(AGAIN) == true
+        val again = args?.containsKey(AGAIN) == true
         val offered = showFlags and SHOW_WITH_SCREENSHOT != 0
         trail.note("assist.show", "screenshot" to offered, "flags" to showFlags, "again" to again)
         if (again) {
+            // Another hold's answer, now stale: this hold goes on waiting for its own.
+            if (args?.getInt(AGAIN) != holdNo) return
             // Closed meanwhile: the answer brings back nothing the owner dismissed.
-            if (!asking) return hide()
+            if (!asking || !AssistShot.expecting) return finishHold()
             if (!offered) {
                 AssistShot.miss("off")
                 return finishHold()
@@ -49,9 +54,12 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
             main.postDelayed(giveUp, WAIT_MS)
             return
         }
+        main.removeCallbacks(giveUp)
         AssistShot.clear()
         current = WeakReference(this)
+        holdNo++
         asking = false
+        sheetOpen = false
         waiting = true
         if (offered) {
             // Android offered the screen with the hold itself: take it, then open the sheet.
@@ -68,13 +76,15 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     fun askForScreen() {
         if (!waiting || asking || !AssistShot.expecting) return
         asking = true
-        show(Bundle().apply { putBoolean(AGAIN, true) }, SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+        show(Bundle().apply { putInt(AGAIN, holdNo) }, SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
         // Only that one came, never what it shows.
         trail.note("assist.shot", "got" to (screenshot != null), "late" to !waiting, "asked" to asking)
         if (!waiting) return
+        // The sheet that asked has closed: the picture would outlive it with nobody to show it.
+        if (asking && !AssistShot.expecting) return finishHold()
         // Asked again, Android answers an off switch with no picture rather than no flag.
         if (screenshot != null) AssistShot.hold(screenshot) else AssistShot.miss(if (asking) "off" else "none")
         if (AssistShot.expecting || asking) finishHold() else open()
@@ -101,6 +111,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     }
 
     private fun startSheet() {
+        sheetOpen = true
         trail.shipSoon()
         // A second hold while a sheet is up replaces it rather than stacking another under it.
         startAssistantActivity(
