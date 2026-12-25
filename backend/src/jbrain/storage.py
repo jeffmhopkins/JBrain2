@@ -420,6 +420,9 @@ OWNER_KEY_FILES: dict[str, bool] = {
     # The watch app (docs/plans/WATCH_APP_PLAN.md W3), signed with the same key.
     "watch.apk": True,
     "watch.json": True,
+    # The phone keyboard (android/keyboard), signed with the same key.
+    "keyboard.apk": True,
+    "keyboard.json": True,
 }
 
 

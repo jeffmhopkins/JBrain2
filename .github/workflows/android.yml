@@ -52,9 +52,10 @@ jobs:
       # platform-37 + build-tools the app compiles against. Named explicitly because
       # the action's default list includes the retired `tools` package, which the
       # SDK repository no longer serves, so the default install fails the job.
+      # The NDK is for JBrain Keyboard alone (android/keyboard), whose typing engine is C++.
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.0.13004108
       # The version is this workflow's run number, which only grows: a phone or a watch refuses an
       # older one. Every module's release: the phone app, the shared boxlink and the watch app
       # (android/watch, shrunk by R8), both apps left unsigned for the box.
@@ -70,6 +71,18 @@ jobs:
           done
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
+      # JBrain Keyboard: its own Gradle build (GPL-3.0, android/keyboard/README.md), left unsigned
+      # for the box like the apps above.
+      - working-directory: android/keyboard
+        run: |
+          for wait in 90 240 0; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::keyboard assembleRelease failed; trying again in ${wait}s"
+            sleep "$wait"
+          done
+        env:
+          JBRAIN_VERSION_CODE: ${{ github.run_number }}
       # Each app with its own `source`, what it is made of (boxlink in both). Publishing an app only
       # when its own source changes is what keeps a change to its tests, docs or CI, or to the
       # other app, from asking the owner to install the same app again. Its version is the run
@@ -81,6 +94,7 @@ jobs:
           mkdir out
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jbrain-unsigned.apk
           cp android/watch/build/outputs/apk/release/watch-release-unsigned.apk out/jbrain-watch-unsigned.apk
+          cp android/keyboard/app/build/outputs/apk/release/HeliBoard_*-release.apk out/jbrain-keyboard-unsigned.apk
           shared="android/settings.gradle.kts android/boxlink/src/main android/boxlink/build.gradle.kts \
             android/build.gradle.kts android/gradle android/gradle.properties"
           describe() {
@@ -90,8 +104,14 @@ jobs:
           }
           describe jbrain-unsigned "android/app/src/main android/app/build.gradle.kts"
           describe jbrain-watch-unsigned "android/watch/src/main android/watch/build.gradle.kts"
+          # The keyboard shares nothing with the other two, so none of their files are its source.
+          shared=""
+          describe jbrain-keyboard-unsigned "android/keyboard/app/src/main android/keyboard/app/build.gradle.kts \
+            android/keyboard/build.gradle.kts android/keyboard/settings.gradle android/keyboard/gradle \
+            android/keyboard/gradle.properties"
           echo "sum=$(cd out && sha256sum jbrain-unsigned.apk jbrain-unsigned.json \
-            jbrain-watch-unsigned.apk jbrain-watch-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+            jbrain-watch-unsigned.apk jbrain-watch-unsigned.json \
+            jbrain-keyboard-unsigned.apk jbrain-keyboard-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -183,6 +203,9 @@ jobs:
           python scripts/check-apk-signer.py jbrain-watch-unsigned.apk watch-signed.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 37 watch-signed.apk
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 watch-signed.apk
+          python scripts/check-apk-signer.py jbrain-keyboard-unsigned.apk keyboard-signed.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 33 keyboard-signed.apk
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 keyboard-signed.apk
 
   # The box's Ops → Update fetches each app's pair and signs it (owner_tunnel/app_release.py).
   publish:
@@ -208,14 +231,15 @@ jobs:
         run: |
           test -n "$SUM"
           test "$(sha256sum jbrain-unsigned.apk jbrain-unsigned.json jbrain-watch-unsigned.apk \
-            jbrain-watch-unsigned.json | sha256sum | cut -d' ' -f1)" = "$SUM"
+            jbrain-watch-unsigned.json jbrain-keyboard-unsigned.apk jbrain-keyboard-unsigned.json \
+            | sha256sum | cut -d' ' -f1)" = "$SUM"
       - run: |
           gh release view android-latest >/dev/null 2>&1 \
             || gh release create android-latest --prerelease --title "JBrain Android app" --notes ""
           gh release edit android-latest --prerelease --title "JBrain Android app (unsigned)" \
             --notes "Built from main for the box, which signs it. It can't be installed as it is."
           mkdir have
-          # Each app on its own: the phone app's pair, then the watch app's.
+          # Each app on its own: the phone app's pair, the watch app's, then the keyboard's.
           publish() {
             gh release download android-latest --dir have --pattern "$1.*" || true
             if [ -f "have/$1.json" ] && [ -f "have/$1.apk" ] \
@@ -239,6 +263,7 @@ jobs:
           }
           publish jbrain-unsigned
           publish jbrain-watch-unsigned
+          publish jbrain-keyboard-unsigned
           # The retired family app and the tunnel spike.
           for old in jbrain360-debug.apk jbrain-tunnel-spike.apk; do
             gh release delete-asset android-latest "$old" --yes 2>/dev/null || true

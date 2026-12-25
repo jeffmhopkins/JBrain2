@@ -2,8 +2,9 @@
 here (docs/plans/ANDROID_APP_PLAN.md, design change 8). `owner-keys ensure` runs `sync` for each on
 every update, once it has made the signing key.
 
-Two builds, one key: the phone app (`PHONE`) and the watch app (`WATCH`,
-docs/plans/WATCH_APP_PLAN.md W3). The watch's is signed with the phone app's key, so there is one
+Three builds, one key: the phone app (`PHONE`), the watch app (`WATCH`,
+docs/plans/WATCH_APP_PLAN.md W3) and the phone keyboard (`KEYBOARD`, android/keyboard). The
+watch's is signed with the phone app's key, so there is one
 key to keep and one identity that can update either; each is fetched, kept and offered apart, so a
 watch build that fails to sign never holds back the phone's. Sharing a signer makes the two apps
 one trust domain to Android: a signature-level permission, a `sharedUserId` or a `knownSigners`
@@ -41,6 +42,9 @@ class Build:
 
 PHONE = Build("jbrain-unsigned", "app")
 WATCH = Build("jbrain-watch-unsigned", "watch")
+#: The phone keyboard (android/keyboard, our HeliBoard build, GPL-3.0), signed with the same key so
+#: the phone app may install and update it as its installer of record.
+KEYBOARD = Build("jbrain-keyboard-unsigned", "keyboard")
 
 
 @dataclass(frozen=True)

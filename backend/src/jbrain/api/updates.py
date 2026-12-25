@@ -129,7 +129,7 @@ async def update_now(request: Request, settings: SettingsDep, principal: Princip
         builds_waiting = behind == 0 and any(
             [
                 await box_updates.app_build_waiting(github, files, b)
-                for b in (app_release.PHONE, app_release.WATCH)
+                for b in (app_release.PHONE, app_release.WATCH, app_release.KEYBOARD)
             ]
         )
     if behind == 0 and not builds_waiting:

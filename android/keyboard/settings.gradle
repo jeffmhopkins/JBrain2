@@ -1,0 +1,12 @@
+// JBrain Keyboard: its own Gradle build, apart from android/settings.gradle.kts, so the GPL-3.0
+// code here stays its own work (see README.md).
+pluginManagement {
+    repositories {
+        google()
+        // Google's mirror of Maven Central first: Central answers CI runners 429 for minutes.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+include ':app'

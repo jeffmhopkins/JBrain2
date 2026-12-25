@@ -1,7 +1,7 @@
 # JBrain Android apps
 
 The box's web app in a phone shell (`app`, `com.jbrain.app`), for the owner's own phones, and the watch's voice
-app (`watch`, `com.jbrain.watch`, below). Plan, threat model and what comes next: `docs/plans/ANDROID_APP_PLAN.md`
+app (`watch`, `com.jbrain.watch`, below), and the phone keyboard (`keyboard`, `com.jbrain.keyboard`, below). Plan, threat model and what comes next: `docs/plans/ANDROID_APP_PLAN.md`
 and `docs/plans/WATCH_APP_PLAN.md`. What both speak to the box with lives in `boxlink`, one library both use: the
 post-quantum TLS (`BoxTls`, bundled Conscrypt), the owner CA (`OwnerCaTrust`, `BoxProver`), the road (`BoxPath`,
 `HomePath`, `Tunnel`), the owner site's own requests (`OwnerSite`), pairing (`Enrollment`, `Csr`, `BoxClient`, the word
@@ -64,10 +64,17 @@ list) and the Keystore key (`DeviceKey`).
   presets (Clean up, Shorten, More formal) send the selection, or the whole field, to `POST /api/keyboard/rewrite`
   (`keyboard.rewrite` on the box's model) and replace it, with Undo while the rewrite is still behind the cursor.
   Device settings → This phone → Phone keyboard calls `window.__jbrainKeyboard.open()`, which opens
-  `dictate/KeyboardActivity`: HeliBoard from its own GitHub releases, installed only if Android reports it signed by
-  HeliBoard's key (`HeliBoard.SIGNER_SHA256`, the one F-Droid pins); the steps to turn both keyboards on, pick HeliBoard
-  and free the mic key; and Google's swipe library from where HeliBoard's docs point, saved to Downloads only if it
-  matches the checksum HeliBoard's code expects, for the owner to load in HeliBoard (which has no internet permission).
+  `dictate/KeyboardActivity`: JBrain Keyboard (below) from the box (`/api/owner-devices/app/keyboard`), handed to
+  Android's installer, which asks the owner the first time; after that `dictate/KeyboardUpdate` updates it unasked at
+  the app's own update cues, since the app installed it and the box signs both with one key. The screen then walks
+  the steps to turn both keyboards on and pick JBrain Keyboard. Google's swipe library comes from where HeliBoard's docs
+  point, kept in the app only if it matches the checksum the keyboard's code expects, and handed to the keyboard by
+  `dictate/SwipeLibrary`, a provider that answers only an app signed with the app's own key.
+- **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
+  licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
+  commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its
+  first start it takes the swipe library from the app. It has no internet permission. CI builds it unsigned like the
+  other two (`jbrain-keyboard-unsigned`), and the box signs it with the phone app's key.
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.
   It goes to `POST /api/app/logs` with the phone's key alone, so it still gets through when signing in is what fails,
