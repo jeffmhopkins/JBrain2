@@ -89,7 +89,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         trail.note("assist.shot", "got" to (screenshot != null), "late" to !waiting, "asked" to asking)
         if (!waiting) return
         // A sheet open ahead of its shot hasn't asked yet: this is an earlier hold's answer.
-        if (AssistShot.expecting && !asking) return
+        if (sheetOpen && !asking) return
         // The sheet that asked has closed: the picture would outlive it with nobody to show it.
         if (asking && !AssistShot.expecting) return finishHold()
         // Asked again, Android answers an off switch with no picture rather than no flag.
