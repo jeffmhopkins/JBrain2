@@ -179,7 +179,9 @@ export function CastFloat(): ReactNode {
                       <button
                         type="button"
                         className="cast-float-remote-toggle"
+                        aria-label={`Remote for ${r.tv_name}`}
                         aria-expanded={remotes.has(key(r))}
+                        aria-controls={remoteId(r)}
                         onClick={() =>
                           setRemotes((s) => {
                             const next = new Set(s);
@@ -209,7 +211,7 @@ export function CastFloat(): ReactNode {
                     )}
                     {busy ? null : <Volume row={r} />}
                     {!busy && hasPlayer(r) && remotes.has(key(r)) ? (
-                      <Remote row={r} readAt={readAt} now={now} onDone={load} />
+                      <Remote id={remoteId(r)} row={r} readAt={readAt} now={now} onDone={load} />
                     ) : null}
                   </li>
                 );
@@ -353,7 +355,22 @@ const REMOTE_WHY: Record<string, string> = {
   fixed: "Only the TV's remote mutes it",
   busy: "The TV is busy starting a cast; try again",
   no_answer: "The TV didn't answer; try again",
+  refused: "The TV's player turned it down",
 };
+
+/** The keys that move a range input: a scrub commits on these, not on Tab or Shift. */
+const SCRUB_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+/** Arrow presses close together are one seek. */
+const SCRUB_KEY_MS = 400;
 
 function hasPlayer(r: CastNow): boolean {
   const state = r.player_state ?? "";
@@ -372,11 +389,13 @@ function clock(seconds: number): string {
  *  and pause, back 10 s and ahead 30 s, and mute. Each press waits for the TV and then reads
  *  the TV's state again; a playing video's place runs on between reads. */
 function Remote({
+  id,
   row,
   readAt,
   now,
   onDone,
 }: {
+  id: string;
   row: CastNow;
   readAt: number;
   now: number;
@@ -399,8 +418,14 @@ function Remote({
       : Math.min(duration ?? Number.POSITIVE_INFINITY, row.position + ran);
   const seekable = !!row.can_seek && duration !== null && at !== null;
 
+  const keyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(keyTimer.current), []);
+
   const press = async (op: CastControlOp, seconds?: number) => {
-    if (sending) return;
+    if (sending) {
+      setScrub(null);
+      return;
+    }
     setSending(true);
     try {
       const out = await api.castControl(row.notice_id, row.tv_id, op, seconds);
@@ -414,11 +439,18 @@ function Remote({
     }
   };
   const letGo = () => {
+    window.clearTimeout(keyTimer.current);
     if (scrub !== null) void press("seek", scrub);
+  };
+  const keyed = (e: { key: string; currentTarget: HTMLInputElement }) => {
+    if (!SCRUB_KEYS.has(e.key)) return;
+    const to = Number(e.currentTarget.value);
+    window.clearTimeout(keyTimer.current);
+    keyTimer.current = window.setTimeout(() => void press("seek", to), SCRUB_KEY_MS);
   };
 
   return (
-    <fieldset className="cast-float-remote" aria-label={`${row.tv_name} remote`}>
+    <fieldset id={id} className="cast-float-remote" aria-label={`${row.tv_name} remote`}>
       {seekable ? (
         <div className="cast-float-scrub">
           <span>{clock(scrub ?? at ?? 0)}</span>
@@ -428,11 +460,12 @@ function Remote({
             max={Math.floor(duration ?? 0)}
             value={Math.floor(scrub ?? at ?? 0)}
             aria-label={`Where ${row.title} is on ${row.tv_name}`}
-            disabled={sending}
             onChange={(e) => setScrub(Number(e.target.value))}
             onPointerUp={letGo}
             onPointerCancel={letGo}
-            onKeyUp={letGo}
+            onTouchEnd={letGo}
+            onMouseUp={letGo}
+            onKeyUp={keyed}
             onBlur={letGo}
           />
           <span>{clock(duration ?? 0)}</span>
@@ -489,6 +522,10 @@ function Remote({
       {note ? <div className="cast-float-vol-why">{note}</div> : null}
     </fieldset>
   );
+}
+
+function remoteId(r: CastNow): string {
+  return `cast-remote-${key(r).replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
 function key(r: CastNow): string {

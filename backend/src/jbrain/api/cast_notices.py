@@ -145,7 +145,9 @@ class ControlIn(BaseModel):
     tv_id: str = Field(min_length=1, max_length=64)
     op: Literal["play", "pause", "seek", "jump", "mute", "unmute"]
     #: For seek, where to (seconds from the start); for jump, how far (negative is back).
-    seconds: float | None = Field(default=None, ge=-86400, le=86400, allow_inf_nan=False)
+    seconds: float | None = Field(
+        default=None, ge=-86400, le=86400, allow_inf_nan=False, strict=True
+    )
 
 
 def _out(v: CastView) -> CastOut:
@@ -421,7 +423,10 @@ async def owner_control(
 ) -> dict[str, Any]:
     """The remote: play, pause, seek, jump, mute or unmute the player of a TV this notice is
     on, only while the notice is still the one on that screen."""
-    if body.op in ("seek", "jump") and body.seconds is None:
+    seconds = body.seconds
+    if body.op in ("seek", "jump") and seconds is None:
+        raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})
+    if body.op == "seek" and seconds is not None and seconds < 0:
         raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})
     out = await service(request).control(_uuid(notice_id), body.tv_id, body.op, body.seconds)
     if out is None:

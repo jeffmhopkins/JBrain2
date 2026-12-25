@@ -1023,6 +1023,8 @@ def test_the_remote_works_the_player_of_a_tv_the_notice_is_on(box: Box) -> None:
         {"tv_id": IDLE, "op": "eject"},
         {"tv_id": IDLE, "op": "seek"},
         {"tv_id": IDLE, "op": "seek", "seconds": 10**6},
+        {"tv_id": IDLE, "op": "seek", "seconds": True},
+        {"tv_id": IDLE, "op": "seek", "seconds": -5},
     ):
         assert owner.post(path, json=bad).status_code == 422
     assert owner.post(path, json={"tv_id": OFF, "op": "play"}).status_code == 404

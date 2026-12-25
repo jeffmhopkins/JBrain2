@@ -232,7 +232,7 @@ describe("CastFloat", () => {
     render(<CastFloat />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
     expect(screen.getByText("1:40")).toBeInTheDocument();
     expect(screen.getByText("10:00")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pause Starbase pad cam on Parents" }));
@@ -249,6 +249,17 @@ describe("CastFloat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mute Parents" }));
     await settle();
     expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "mute", undefined);
+    // Arrow keys move the bar and send once they stop; Tab sends nothing.
+    castControl.mockClear();
+    fireEvent.change(bar, { target: { value: "310" } });
+    fireEvent.keyUp(bar, { key: "ArrowRight" });
+    fireEvent.change(bar, { target: { value: "320" } });
+    fireEvent.keyUp(bar, { key: "ArrowRight" });
+    fireEvent.keyUp(bar, { key: "Tab" });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(castControl.mock.calls).toEqual([["n1", "parents", "seek", 320]]);
   });
 
   it("offers no remote for a still, and no scrub bar for a live stream", async () => {
@@ -269,7 +280,7 @@ describe("CastFloat", () => {
     render(<CastFloat />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /Casting to 2 TVs/ }));
-    const toggles = screen.getAllByRole("button", { name: "Remote" });
+    const toggles = screen.getAllByRole("button", { name: /^Remote for/ });
     expect(toggles).toHaveLength(1);
     fireEvent.click(toggles[0] as HTMLElement);
     expect(screen.getByText("Paused · live")).toBeInTheDocument();

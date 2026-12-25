@@ -164,7 +164,8 @@ class VolumeOut:
 @dataclass(frozen=True)
 class ControlOut:
     """A remote button's outcome. `why` is empty when done, else "not_ours", "cant_pause",
-    "cant_seek", "fixed", "busy" or "no_answer"; `player` is the player after (`_player_of`)."""
+    "cant_seek", "fixed", "busy", "no_answer" or "refused"; `player` is the player after
+    (`_player_of`)."""
 
     done: bool
     why: str

@@ -110,6 +110,24 @@ CONTROL_ANSWER_S = 8.0
 OURS_KEPT = 8
 
 
+class ControlRefused(Exception):
+    """The player answered a remote's command with an error rather than doing it."""
+
+
+#: How a receiver says no to a media command: an answer, so pychromecast's own wait
+#: reads it as done.
+_REFUSALS = frozenset({"INVALID_REQUEST", "ERROR", "LOAD_FAILED", "LOAD_CANCELLED"})
+
+
+def _media_command(mc: Any, command: dict[str, Any]) -> None:
+    """One command on the media channel, waited on, an error answer raised."""
+    waiter = WaitResponse(CONTROL_ANSWER_S, str(command["type"]))
+    mc._send_command(command, waiter.callback)  # noqa: SLF001 - its seek always resumes
+    waiter.wait_response()
+    if (waiter.response or {}).get("type") in _REFUSALS:
+        raise ControlRefused(command["type"])
+
+
 class AppNotReady(Exception):
     """The app opened but never said it speaks what the cast needs."""
 
@@ -528,21 +546,34 @@ class Fleet:
                     return answer(False, "fixed")
                 tv.cc.set_volume_muted(op == "mute", timeout=VOLUME_ANSWER_S)
             elif op == "play":
-                mc.play(timeout=CONTROL_ANSWER_S)
+                _media_command(mc, {"type": "PLAY"})
             elif op == "pause":
                 if not r.can_pause:
                     return answer(False, "cant_pause")
-                mc.pause(timeout=CONTROL_ANSWER_S)
+                _media_command(mc, {"type": "PAUSE"})
             else:
-                if not r.can_seek or seconds is None:
+                at = r.media_position
+                if not r.can_seek or seconds is None or (op == "jump" and at is None):
                     return answer(False, "cant_seek")
-                to = seconds if op == "seek" else (r.media_position or 0.0) + seconds
+                to = seconds if op == "seek" else (at or 0.0) + seconds
                 end = r.media_duration
                 # Short of the very end: a seek past it ends the video, and the box's
                 # watch would then quit the app.
                 if end:
                     to = min(to, max(0.0, end - 5))
-                mc.seek(max(0.0, to), timeout=CONTROL_ANSWER_S)
+                to = max(0.0, to)
+                # A jump ahead that the end leaves no room for stays put, never back.
+                if op == "jump" and seconds > 0 and at is not None and to <= at:
+                    return answer(True)
+                # pychromecast's own seek always resumes; a paused video stays paused.
+                paused = r.player_state == "PAUSED"
+                resume = "PLAYBACK_PAUSE" if paused else "PLAYBACK_START"
+                _media_command(
+                    mc, {"type": "SEEK", "currentTime": to, "resumeState": resume}
+                )
+        except ControlRefused:
+            tv.history.note(f"{op}_refused")
+            return answer(False, "refused")
         except PyChromecastError as exc:
             tv.history.note(f"{op}_failed", error=type(exc).__name__)
             return answer(False, "no_answer")

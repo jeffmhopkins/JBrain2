@@ -665,6 +665,7 @@ _REMOTE_WHY = {
     "fixed": "that TV's sound is fixed: only its own remote mutes it",
     "busy": "a cast to it is still starting; try again in a few seconds",
     "no_answer": "the TV didn't confirm it",
+    "refused": "the TV's player turned it down",
 }
 
 

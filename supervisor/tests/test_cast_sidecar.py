@@ -2321,7 +2321,8 @@ def test_the_control_route_checks_its_body() -> None:
 
 
 def _youtube_up(fleet: Any, cc: Any) -> str:
-    """Our YouTube video, playing at 100 s of 600, as the TV reports it."""
+    """Our YouTube video, playing at 100 s of 600, as the TV reports it; every media
+    command it is sent lands in `cc.media_controller.sent`, answered `cc.answer`."""
     tv = fleet._tvs[TV]
     tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
     tv.shown = "y1"
@@ -2330,36 +2331,67 @@ def _youtube_up(fleet: Any, cc: Any) -> str:
     st.content_id, st.player_state = "abcdefghijk", "PLAYING"
     st.adjusted_current_time, st.duration = 100.0, 600.0
     st.supports_pause = st.supports_seek = True
-    sent: list[tuple[str, float | None]] = []
+    sent: list[dict[str, Any]] = []
     cc.media_controller.sent = sent
-    cc.media_controller.play = lambda timeout: sent.append(("play", None))
-    cc.media_controller.pause = lambda timeout: sent.append(("pause", None))
-    cc.media_controller.seek = lambda position, timeout: sent.append(("seek", position))
+    cc.answer = {"type": "MEDIA_STATUS"}
+
+    def send(command: dict[str, Any], callback: Any) -> None:
+        sent.append(command)
+        if cc.answer is not None:
+            callback(True, cc.answer)
+
+    cc.media_controller._send_command = send
     return "y1"
+
+
+def _seeks(sent: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    return [(c["currentTime"], c["resumeState"]) for c in sent if c["type"] == "SEEK"]
 
 
 def test_the_remote_plays_pauses_and_seeks_our_own_video() -> None:
     fleet, cc = _fleet_with_tv()
     cast_id = _youtube_up(fleet, cc)
-    sent = cc.media_controller.sent
+    sent, st = cc.media_controller.sent, cc.media_controller.status
     assert fleet.control(TV, cast_id, "pause")["done"] is True
     assert fleet.control(TV, cast_id, "play")["done"] is True
+    assert [c["type"] for c in sent] == ["PAUSE", "PLAY"]
     out = fleet.control(TV, cast_id, "jump", 30)
     assert out["done"] is True and out["player"]["duration"] == 600.0
+    st.adjusted_current_time = 130.0
     fleet.control(TV, cast_id, "jump", -500)
     # Never past the very end: the video would end, and the box would quit the app.
     fleet.control(TV, cast_id, "seek", 9999)
-    assert sent == [
-        ("pause", None),
-        ("play", None),
-        ("seek", 130.0),
-        ("seek", 0.0),
-        ("seek", 595.0),
+    assert _seeks(sent) == [
+        (130.0, "PLAYBACK_START"),
+        (0.0, "PLAYBACK_START"),
+        (595.0, "PLAYBACK_START"),
     ]
     assert fleet.control(TV, cast_id, "mute")["done"] is True
     assert cc.status.volume_muted is True
     fleet.control(TV, cast_id, "unmute")
     assert cc.status.volume_muted is False
+
+
+def test_a_paused_video_stays_paused_through_a_seek() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    cc.media_controller.status.player_state = "PAUSED"
+    fleet.control(TV, cast_id, "jump", -10)
+    assert _seeks(cc.media_controller.sent) == [(90.0, "PLAYBACK_PAUSE")]
+
+
+def test_a_jump_needs_to_know_where_it_is_and_never_goes_backwards() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    st = cc.media_controller.status
+    st.adjusted_current_time = 598.0
+    # Ahead 30 s at 9:58 of 10:00 would land at the 9:55 cap: it stays put.
+    assert fleet.control(TV, cast_id, "jump", 30)["done"] is True
+    st.adjusted_current_time = None
+    assert fleet.control(TV, cast_id, "jump", 30)["why"] == "cant_seek"
+    # A seek to a time needs no position.
+    fleet.control(TV, cast_id, "seek", 60)
+    assert _seeks(cc.media_controller.sent) == [(60.0, "PLAYBACK_START")]
 
 
 def test_the_remote_touches_nothing_it_does_not_own() -> None:
@@ -2383,12 +2415,13 @@ def test_the_remote_touches_nothing_it_does_not_own() -> None:
         fleet.control(TV, cast_id, "eject")
 
 
-def test_a_remote_button_the_tv_never_answered_says_so() -> None:
+def test_a_remote_button_the_tv_never_answered_or_refused_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     fleet, cc = _fleet_with_tv()
     cast_id = _youtube_up(fleet, cc)
-
-    def lost(timeout: float) -> None:
-        raise tvs.PyChromecastError("pause timed out")
-
-    cc.media_controller.pause = lost
+    cc.answer = {"type": "INVALID_REQUEST", "reason": "INVALID_MEDIA_SESSION_ID"}
+    assert fleet.control(TV, cast_id, "pause")["why"] == "refused"
+    cc.answer = None
+    monkeypatch.setattr(tvs, "CONTROL_ANSWER_S", 0.05)
     assert fleet.control(TV, cast_id, "pause")["why"] == "no_answer"
