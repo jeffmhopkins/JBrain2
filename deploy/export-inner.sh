@@ -22,8 +22,9 @@ echo "[export] dumping database"
 docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$WORK/db.dump"
 
 echo "[export] archiving blobs"
+# Not the phone's speech model (ns-phone-models): 660 MB the box fetches again from its pin.
 docker run --rm -v jbrain_blobs:/blobs:ro -v "$(pwd)/$WORK:/out" alpine \
-  tar czf /out/blobs.tar.gz -C /blobs .
+  tar czf /out/blobs.tar.gz --exclude=./ns-phone-models -C /blobs .
 
 SCHEMA="$(docker compose exec -T db psql -U jbrain -d jbrain -tA \
   -c 'SELECT version_num FROM alembic_version')"

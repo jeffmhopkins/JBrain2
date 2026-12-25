@@ -22,7 +22,8 @@ class KeyboardTest {
 
     @Test fun each_missing_piece_is_a_step_in_order() {
         val bare = Phone(null, false, false, false, false)
-        assertEquals(Step.entries.toList(), Keyboard.todo(bare))
+        // Hearing on the phone is a choice, never a step left to do.
+        assertEquals(Step.entries - Step.PHONE, Keyboard.todo(bare))
         assertEquals(listOf(Step.INSTALL), Keyboard.todo(ready.copy(genuine = false)))
         assertEquals(listOf(Step.SWIPE), Keyboard.todo(ready.copy(swipe = false)))
         assertEquals(listOf(Step.ENABLE), Keyboard.todo(ready.copy(keyboardEnabled = false)))

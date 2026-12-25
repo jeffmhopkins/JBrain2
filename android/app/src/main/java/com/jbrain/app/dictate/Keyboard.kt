@@ -40,7 +40,8 @@ object Keyboard {
 
     // No step for voice typing: the keyboard listens itself and asks for the microphone at its first
     // mic tap, and this app hears for it with no input method of its own turned on (VoiceService).
-    enum class Step { INSTALL, SWIPE, ENABLE, PICK }
+    // PHONE (hearing on the phone) is a choice, never a step left to do.
+    enum class Step { INSTALL, SWIPE, ENABLE, PICK, PHONE }
 
     /** The steps still to do, in order. */
     fun todo(p: Phone): List<Step> = buildList {

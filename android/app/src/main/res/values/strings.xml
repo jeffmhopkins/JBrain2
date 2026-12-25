@@ -225,6 +225,17 @@
     <string name="keyboard_swipe_get">Get the swipe library</string>
     <string name="keyboard_swipe_wrong">That file didn\'t match the one the keyboard expects, so it wasn\'t kept.</string>
     <string name="keyboard_working">Working on it…</string>
+    <string name="keyboard_step_phone">Hear on this phone</string>
+    <string name="keyboard_phone_body">Your words can be heard by your box, or by this phone itself, so nothing you say leaves it. The phone runs the same Parakeet model the box does: a one-time %1$d MB download from your box, which fetches it once and checks every file.</string>
+    <string name="keyboard_phone_none">Not downloaded. Your box hears for now.</string>
+    <string name="keyboard_phone_on">On. This phone hears your words.</string>
+    <string name="keyboard_phone_off">Downloaded. Your box hears for now.</string>
+    <string name="keyboard_phone_fetched">Downloading… %1$d%%</string>
+    <string name="keyboard_phone_last">Last phrase: %1$.1f s of speech, heard in %2$.1f s.</string>
+    <string name="keyboard_phone_get">Download and use it</string>
+    <string name="keyboard_phone_use_box">Use the box instead</string>
+    <string name="keyboard_phone_use_phone">Use this phone</string>
+    <string name="keyboard_phone_failed">The download didn\'t finish: %1$s. Tap to try again.</string>
     <string name="keyboard_look">It starts with key borders and the emoji key on, like Gboard. Everything else is in the keyboard\'s own settings.</string>
     <string name="dictate_private">A private field. Tap the mic to talk.</string>
     <string name="dictate_private_rewrite">This field is private, so nothing in it goes to your box.</string>

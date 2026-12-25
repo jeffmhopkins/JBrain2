@@ -956,3 +956,70 @@ def test_every_tuned_name_is_one_an_app_reads() -> None:
             bars = ("begin", "keep", "min_begin", "min_keep", "gain")
             read |= {f"mic.{m}.{b}" for m in ("low", "medium", "high") for b in bars}
         assert set(values) == read, app
+
+
+def test_the_phones_speech_model_comes_from_the_box_checked(
+    client: TestClient, phones: FakeOwnerDeviceRepo, tmp_path: Any
+) -> None:
+    from jbrain import phone_models
+    from jbrain.storage import FsBlobStore
+
+    good = {"a.onnx": b"weights", "tokens.txt": b"t"}
+    bundle = phone_models.Bundle(
+        "parakeet",
+        "https://models.example/",
+        tuple(
+            phone_models.ModelFile(n, hashlib.sha256(b).hexdigest(), len(b))
+            for n, b in good.items()
+        ),
+    )
+    served = dict(good)
+    asked: list[str] = []
+
+    async def get(url: str) -> Any:
+        asked.append(url)
+        yield served[url.rsplit("/", 1)[1]]
+
+    client.app.state.blob_store = FsBlobStore(tmp_path / "blobs")  # type: ignore[attr-defined]
+    client.app.state.phone_model_fetches = phone_models.Fetches(get=get)  # type: ignore[attr-defined]
+    phone_models.BUNDLES["parakeet"] = bundle
+    try:
+        phones.add(PHONE)
+        # Only an enrolled phone may ask: above all the fetch, which reaches out and fills disk.
+        assert client.get("/api/owner-devices/models/parakeet").status_code == 403
+        assert client.post("/api/owner-devices/models/parakeet/fetch").status_code == 403
+        assert client.get("/api/owner-devices/models/parakeet/a.onnx").status_code == 403
+        assert asked == []
+        assert client.get("/api/owner-devices/models/nope", headers=_site(PHONE)).status_code == 404
+        got = client.get("/api/owner-devices/models/parakeet", headers=_site(PHONE)).json()
+        assert got["ready"] is False and got["size"] == 8
+        path = "/api/owner-devices/models/parakeet/a.onnx"
+        assert client.get(path, headers=_site(PHONE)).status_code == 404
+
+        # A file that isn't the pinned one is thrown away, never handed out.
+        served["a.onnx"] = b"tampered"
+        client.post("/api/owner-devices/models/parakeet/fetch", headers=_site(PHONE))
+        for _ in range(50):
+            got = client.get("/api/owner-devices/models/parakeet", headers=_site(PHONE)).json()
+            if not got["fetching"]:
+                break
+        assert got["ready"] is False and got["failed"] == "Mismatch"
+        assert client.get(path, headers=_site(PHONE)).status_code == 404
+
+        served["a.onnx"] = good["a.onnx"]
+        client.post("/api/owner-devices/models/parakeet/fetch", headers=_site(PHONE))
+        for _ in range(50):
+            got = client.get("/api/owner-devices/models/parakeet", headers=_site(PHONE)).json()
+            if got["ready"]:
+                break
+        assert got["ready"] is True and got["failed"] is None
+        assert client.get(path, headers=_site(PHONE)).content == b"weights"
+        unpinned = "/api/owner-devices/models/parakeet/other.onnx"
+        assert client.get(unpinned, headers=_site(PHONE)).status_code == 404
+        # Held already: asking again fetches nothing.
+        before = len(asked)
+        client.post("/api/owner-devices/models/parakeet/fetch", headers=_site(PHONE))
+        assert len(asked) == before
+        assert all(u.startswith("https://models.example/") for u in asked)
+    finally:
+        phone_models.BUNDLES["parakeet"] = phone_models.PARAKEET

@@ -14,3 +14,4 @@ captures
 /keyboard/app/build
 /keyboard/.kotlin
 /keyboard/app/.cxx
+/app/libs

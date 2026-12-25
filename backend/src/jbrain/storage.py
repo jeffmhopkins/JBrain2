@@ -86,7 +86,8 @@ class FsBlobStore:
         (GrowBot's visual memories: faces). Its digests address nothing in this store, so no
         attachment can name one, and its deletes need consult only its own feature's rows,
         not `blob_refs`. It lives on the same volume, so it is backed up and exported with
-        everything else. `ns-` cannot collide with a shard directory, which is two hex digits.
+        everything else, save `ns-phone-models` (`jbrain.phone_models`), which the box can fetch
+        again. `ns-` cannot collide with a shard directory, which is two hex digits.
         """
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name):
             raise ValueError(f"not a namespace name: {name!r}")
