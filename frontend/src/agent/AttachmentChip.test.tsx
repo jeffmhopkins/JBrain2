@@ -13,6 +13,8 @@ describe("AttachmentChip", () => {
     fireEvent.click(screen.getByRole("button", { name: "open camera.jpg" }));
     const img = screen.getByAltText("camera.jpg") as HTMLImageElement;
     expect(img.getAttribute("src")).toBe("/api/chat-attachments/a1");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByAltText("camera.jpg")).toBeNull();
   });
 
   it("keeps a non-image file as a link", () => {

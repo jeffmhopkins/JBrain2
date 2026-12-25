@@ -10967,7 +10967,6 @@ button.small {
   border: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-micro);
-  font-family: inherit;
   text-decoration: none;
   cursor: pointer;
 }
