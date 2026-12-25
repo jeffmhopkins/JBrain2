@@ -7,7 +7,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ReadAloudPatch, emitReadAloudSettings } from "../agent/readAloudBus";
 import { type AppSettings, type BrainTtsHealth, api } from "../api/client";
 import { PickOne } from "../components/PickOne";
-import { SettingLine, SettingsSub } from "../components/SettingsList";
+import {
+  AddForm,
+  AddRow,
+  ItemList,
+  ItemRow,
+  SettingHint,
+  SettingSlider,
+  SettingSwitch,
+} from "../components/SettingsControls";
+import { SettingLine } from "../components/SettingsList";
 import { voiceLabel } from "../voices";
 import { ReadTextScreen } from "./ReadTextScreen";
 
@@ -19,13 +28,8 @@ const VOICE_SAMPLE_TEXT = "This is how the assistant will sound when it reads yo
 // "piper" engine marker), "native" is the device's own voice.
 type ReadAloudModel = "kokoro" | "native";
 
-// Two lines over two flags, never one pick: `brain_read_aloud` is also the play button on every
-// chat answer, so read-aloud on with the wall off is the ordinary state, not a gap.
-type OnOff = "on" | "off";
-
-function onOff(v: boolean | null): OnOff | null {
-  return v === null ? null : v ? "on" : "off";
-}
+// Two switches over two flags, never one pick: `brain_read_aloud` is also the play button on
+// every chat answer, so read-aloud on with the wall off is the ordinary state, not a gap.
 
 export const WALL_CAUTION =
   "That screen has no login: it shows your real prompts and answers. Use it only on the box's own monitor, never a screen others on the network can open.";
@@ -184,26 +188,14 @@ export function WallLines({ v }: { v: VoiceSettings }): ReactNode {
   return (
     <>
       <SyncError error={v.syncError} />
-      <SettingsSub title="The neural-brain screen on the box (:8800)" />
-      <SettingLine
-        id="wall"
+      <SettingSwitch
         title="Show chats on the wall"
-        value={v.stream === null ? "…" : v.stream ? "Show" : "Off"}
-        changed={v.stream === true}
-        hint="With Read answers aloud on (in Voice), the box also speaks each turn."
+        sub="On the box's own neural-brain screen (:8800). With Read answers aloud on (in Voice), the box also speaks each turn."
+        checked={v.stream}
+        onChange={pickStream}
       >
-        <PickOne
-          label="Wall display"
-          value={v.stream === null ? null : v.stream ? "show" : "off"}
-          onPick={(k) => pickStream(k === "show")}
-          options={(["off", "show"] as const).map((k) => ({
-            key: k,
-            label: k === "show" ? "Show" : "Off",
-            disabled: v.stream === null,
-          }))}
-        />
-        <p className="sl-hint">{WALL_CAUTION}</p>
-      </SettingLine>
+        {v.stream === true && <SettingHint>{WALL_CAUTION}</SettingHint>}
+      </SettingSwitch>
     </>
   );
 }
@@ -224,6 +216,7 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     },
   };
   const sampleAudio = useRef<HTMLAudioElement | null>(null);
+  const playSeq = useRef(0);
   const [readTextOpen, setReadTextOpen] = useState(false);
   // Which row is auditioning (a word, or "" for the add form), so only its Test shows playing.
   const [playingKey, setPlayingKey] = useState<string | null>(null);
@@ -303,10 +296,16 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
     setSampleError(null);
     sampleAudio.current?.pause();
     sampleAudio.current = null;
+    const seq = ++playSeq.current;
     onStart();
     void api
       .brainTts(voice, text, undefined, v.speed ?? 1, undefined, fx())
       .then((blob) => {
+        // Stopped, or another play began, while this one was rendering.
+        if (seq !== playSeq.current) {
+          onDone();
+          return;
+        }
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         sampleAudio.current = audio;
@@ -339,6 +338,13 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
       () => setSamplePlaying(true),
       () => setSamplePlaying(false),
     );
+  }
+
+  function stopPlaying() {
+    playSeq.current++;
+    sampleAudio.current?.pause();
+    sampleAudio.current = null;
+    setPlayingKey(null);
   }
 
   function playWord(text: string, key: string) {
@@ -388,25 +394,12 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
   return (
     <>
       <SyncError error={v.syncError} />
-      <SettingsSub title="Reading answers aloud" />
-      <SettingLine
-        id="readaloud"
+      <SettingSwitch
         title="Read answers aloud"
-        value={v.readAloud === null ? "…" : v.readAloud ? "On" : "Off"}
-        changed={v.readAloud === true}
-        hint="The play button on chat answers, and speaking on the wall when it shows chats."
-      >
-        <PickOne
-          label="Read answers aloud"
-          value={onOff(v.readAloud)}
-          onPick={(k) => pickReadAloud(k === "on")}
-          options={(["on", "off"] as const).map((k) => ({
-            key: k,
-            label: k === "on" ? "On" : "Off",
-            disabled: v.readAloud === null,
-          }))}
-        />
-      </SettingLine>
+        sub="The play button on chat answers, and speaking on the wall when it shows chats."
+        checked={v.readAloud}
+        onChange={pickReadAloud}
+      />
       <SettingLine
         id="engine"
         title="Voice engine"
@@ -492,39 +485,29 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         changed={(v.speed ?? 1) !== 1 || (v.pitch ?? 0) !== 0}
         hint="Both engines. Applies to chat read-aloud and the wall display."
       >
-        <label className="settings-field">
-          Reading speed: {(v.speed ?? 1).toFixed(2)}×
-          <input
-            type="range"
-            min={0.5}
-            max={2}
-            step={0.05}
-            value={v.speed ?? 1}
-            aria-label="Reading speed"
-            disabled={v.speed === null}
-            onChange={(e) => onSpeedInput(Number(e.target.value))}
-            onPointerUp={(e) => saveSpeed(Number(e.currentTarget.value))}
-            onKeyUp={(e) => saveSpeed(Number(e.currentTarget.value))}
-            onBlur={(e) => saveSpeed(Number(e.currentTarget.value))}
-          />
-        </label>
-        <label className="settings-field">
-          Pitch: {signed(v.pitch ?? 0)} semitones
-          {/* Quarter-semitone steps: a whole semitone was too coarse to tune a voice by ear. */}
-          <input
-            type="range"
-            min={-12}
-            max={12}
-            step={0.25}
-            value={v.pitch ?? 0}
-            aria-label="Pitch"
-            disabled={v.pitch === null}
-            onChange={(e) => onPitchInput(Number(e.target.value))}
-            onPointerUp={(e) => savePitch(Number(e.currentTarget.value))}
-            onKeyUp={(e) => savePitch(Number(e.currentTarget.value))}
-            onBlur={(e) => savePitch(Number(e.currentTarget.value))}
-          />
-        </label>
+        <SettingSlider
+          label="Reading speed"
+          display={`${(v.speed ?? 1).toFixed(2)}×`}
+          min={0.5}
+          max={2}
+          step={0.05}
+          value={v.speed ?? 1}
+          disabled={v.speed === null}
+          onInput={onSpeedInput}
+          onCommit={saveSpeed}
+        />
+        {/* Quarter-semitone steps: a whole semitone was too coarse to tune a voice by ear. */}
+        <SettingSlider
+          label="Pitch"
+          display={`${signed(v.pitch ?? 0)} semitones`}
+          min={-12}
+          max={12}
+          step={0.25}
+          value={v.pitch ?? 0}
+          disabled={v.pitch === null}
+          onInput={onPitchInput}
+          onCommit={savePitch}
+        />
       </SettingLine>
       <SettingLine
         id="fx"
@@ -568,107 +551,94 @@ export function VoiceLines({ v: hook }: { v: VoiceSettings }): ReactNode {
         title="How to say a word"
         value={v.lexicon === null ? "…" : words === 1 ? "1 word" : `${words} words`}
         hint={
-          <>
-            Spell it how it sounds, with spaces between chunks: “GIF → jiff”.
-            {v.ttsHealth && v.ttsHealth.g2p !== "unavailable" && (
-              <>
-                {" "}
-                {/* The box's word-to-sound step, not the Voice engine above: named apart so
-                    "espeak" under a Kokoro pick doesn't read as the wrong voice. */}
-                {v.ttsHealth.g2p === "misaki"
-                  ? "Pronunciation engine: misaki (full) ✓"
-                  : "Pronunciation engine: espeak (basic) — your spellings still apply."}
-              </>
-            )}
-          </>
+          v.ttsHealth && v.ttsHealth.g2p !== "unavailable"
+            ? // The box's word-to-sound step, not the Voice engine above: named apart so
+              // "espeak" under a Kokoro pick doesn't read as the wrong voice.
+              v.ttsHealth.g2p === "misaki"
+              ? "Pronunciation engine: misaki (full) ✓"
+              : "Pronunciation engine: espeak (basic). Your spellings still apply."
+            : undefined
         }
       >
-        <div aria-label="Pronunciations">
-          {v.lexicon !== null && words === 0 && (
-            <p className="sl-hint">No custom pronunciations yet.</p>
-          )}
+        <SettingHint>Spell it how it sounds, with spaces between chunks: “GIF → jiff”.</SettingHint>
+        <ItemList label="Pronunciations">
           {Object.entries(v.lexicon ?? {}).map(([w, s]) => (
-            <div className="sl-item" key={w}>
-              <span className="sl-item-t">
-                {w}
-                <span className="sl-item-s">{s}</span>
-              </span>
-              <button
-                type="button"
-                className="seg"
-                aria-label={`Test ${w}`}
-                onClick={() => playWord(s, w)}
-              >
-                {playingKey === w ? "Playing…" : "Test"}
-              </button>
-              <button
-                type="button"
-                className="seg"
-                aria-label={`Remove ${w}`}
-                onClick={() => removeWord(w)}
-              >
-                Remove
-              </button>
-            </div>
+            <ItemRow
+              key={w}
+              name={w}
+              sub={<em>{s}</em>}
+              action={
+                playingKey === w
+                  ? { icon: "stop", on: true, label: `Stop ${w}`, onClick: stopPlaying }
+                  : { icon: "play", label: `Test ${w}`, onClick: () => playWord(s, w) }
+              }
+              remove={{ onRemove: () => removeWord(w) }}
+            />
           ))}
-        </div>
-        {adding ? (
-          <>
-            <label className="settings-field">
-              Word
-              <input
-                value={word}
-                placeholder="Titusville"
-                aria-label="Word"
-                onChange={(e) => setWord(e.target.value)}
-              />
-            </label>
-            <label className="settings-field">
-              Say it like
-              <input
-                value={say}
-                placeholder="Tight us ville"
-                aria-label="Say it like"
-                onChange={(e) => setSay(e.target.value)}
-              />
-            </label>
-            <div className="settings-actions">
-              <button
-                type="button"
-                className="seg"
-                disabled={!say.trim()}
-                onClick={() => playWord(say, "")}
-              >
-                {playingKey === "" ? "Playing…" : "Test"}
-              </button>
-              <button
-                type="button"
-                className="seg"
-                disabled={!word.trim() || !say.trim()}
-                onClick={addWord}
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                className="seg"
-                onClick={() => {
-                  setAdding(false);
-                  setWord("");
-                  setSay("");
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="settings-actions">
-            <button type="button" className="seg" onClick={() => setAdding(true)}>
-              Add a pronunciation
-            </button>
-          </div>
-        )}
+          {adding ? (
+            <AddForm>
+              <label className="settings-field">
+                Word
+                <input
+                  value={word}
+                  placeholder="Titusville"
+                  aria-label="Word"
+                  onChange={(e) => setWord(e.target.value)}
+                />
+              </label>
+              <label className="settings-field">
+                Say it like
+                <input
+                  value={say}
+                  placeholder="Tight us ville"
+                  aria-label="Say it like"
+                  onChange={(e) => setSay(e.target.value)}
+                />
+              </label>
+              <div className="sl-btns">
+                <button
+                  type="button"
+                  className={`sl-icon-btn play${playingKey === "" ? " on" : ""}`}
+                  aria-label={playingKey === "" ? "Stop" : "Test it"}
+                  disabled={!say.trim()}
+                  onClick={() => (playingKey === "" ? stopPlaying() : playWord(say, ""))}
+                >
+                  <span>
+                    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      {playingKey === "" ? (
+                        <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
+                      ) : (
+                        <path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z" />
+                      )}
+                    </svg>
+                  </span>
+                </button>
+                <span className="sl-btns-gap" />
+                <button
+                  type="button"
+                  className="sl-btn-sm ghost"
+                  onClick={() => {
+                    setAdding(false);
+                    setWord("");
+                    setSay("");
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="sl-btn-sm"
+                  disabled={!word.trim() || !say.trim()}
+                  onClick={addWord}
+                >
+                  Save
+                </button>
+              </div>
+            </AddForm>
+          ) : (
+            <AddRow label="Add a pronunciation" onClick={() => setAdding(true)} />
+          )}
+        </ItemList>
         {sampleError && <p className="settings-meta settings-error">{sampleError}</p>}
       </SettingLine>
 

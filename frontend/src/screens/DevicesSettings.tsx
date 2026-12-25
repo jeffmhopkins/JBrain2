@@ -8,7 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type CastTv, type OwnerApp, type OwnerDevice, api } from "../api/client";
 import { AddWatchSheet } from "../components/AddWatchSheet";
-import { SettingLine, SettingsSub } from "../components/SettingsList";
+import { AddForm, ItemList, ItemRow, SettingSwitch } from "../components/SettingsControls";
+import { SettingLine } from "../components/SettingsList";
 import { watchBridge } from "../watchWalk";
 
 export const APP_URL = "/api/owner-devices/app/jbrain.apk";
@@ -231,33 +232,29 @@ export function NotificationsLine() {
     }
   };
   return (
-    <SettingLine
-      id="notif"
-      title="When jerv answers"
-      value={replies === null ? "…" : replies ? "On" : "Off"}
-      hint="For chats you wrote in. Questions for you always come."
-    >
-      <div className="settings-switch-row">
-        <span className="settings-meta" style={{ margin: 0 }}>
-          Notify this phone
-        </span>
+    <>
+      <SettingSwitch
+        title="Notify when jerv answers"
+        sub="For chats you wrote in. Questions for you always come."
+        checked={replies}
+        onChange={() => void toggleReplies()}
+      />
+      <SettingLine
+        id="notif"
+        title="Test notification"
+        hint="Says whether a phone was listening for it: the first thing to check when one shows nothing."
+      >
         <button
           type="button"
-          role="switch"
-          aria-label="Notify when jerv answers"
-          aria-checked={replies === true}
-          className={`settings-switch${replies ? " on" : ""}`}
-          disabled={replies === null}
-          onClick={() => void toggleReplies()}
+          className="devices-primary"
+          disabled={busy}
+          onClick={() => void send()}
         >
-          <span className="knob" />
+          Send a test notification
         </button>
-      </div>
-      <button type="button" className="devices-primary" disabled={busy} onClick={() => void send()}>
-        Send a test notification
-      </button>
-      {msg && <p className={`settings-meta${msg.error ? " settings-error" : ""}`}>{msg.text}</p>}
-    </SettingLine>
+        {msg && <p className={`settings-meta${msg.error ? " settings-error" : ""}`}>{msg.text}</p>}
+      </SettingLine>
+    </>
   );
 }
 
@@ -276,7 +273,6 @@ export function PhonesAndWatch() {
   const [shownOn, setShownOn] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
-  const [revoking, setRevoking] = useState<string | null>(null);
   // Pending phones already there when the window opened, so only a new one ends the countdown.
   const pendingAtArm = useRef<Set<string>>(new Set());
   // The code on the card was up before this page opened, so only the box knows when it ends.
@@ -497,96 +493,92 @@ export function PhonesAndWatch() {
         </div>
       )}
 
-      <SettingsSub title={`Your phones · ${active.length}`} />
-      {active.length === 0 && (
-        <div className="sl-nest-block">
+      {/* The phones themselves, first and with no heading: the category is their name. */}
+      <div className="sl-nest-block sl-body-fields">
+        {active.length === 0 && lapsed.length === 0 ? (
           <p className="settings-meta">None yet.</p>
-        </div>
-      )}
-      {active.map((d) => (
-        <SettingLine
-          key={d.id}
-          id={`phone:${d.id}`}
-          title={d.label}
-          value={d.last_seen_at ? `seen ${seenText(d.last_seen_at, Date.now())}` : "never seen"}
-        >
-          {renaming?.id === d.id ? (
-            <div className="devices-rename">
-              <input
-                value={renaming.value}
-                maxLength={LABEL_MAX}
-                aria-label="Phone name"
-                onChange={(e) => setRenaming({ id: d.id, value: e.currentTarget.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveRename();
-                  if (e.key === "Escape") setRenaming(null);
+        ) : (
+          <ItemList label={`Your phones · ${active.length}`}>
+            {active.map((d) =>
+              renaming?.id === d.id ? (
+                <AddForm key={d.id}>
+                  <label className="settings-field">
+                    Phone name
+                    <input
+                      value={renaming.value}
+                      maxLength={LABEL_MAX}
+                      onChange={(e) => setRenaming({ id: d.id, value: e.currentTarget.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveRename();
+                        if (e.key === "Escape") setRenaming(null);
+                      }}
+                    />
+                  </label>
+                  <div className="sl-btns">
+                    <span className="sl-btns-gap" />
+                    <button
+                      type="button"
+                      className="sl-btn-sm ghost"
+                      onClick={() => setRenaming(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="sl-btn-sm"
+                      disabled={!renameValid}
+                      onClick={saveRename}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </AddForm>
+              ) : (
+                <ItemRow
+                  key={d.id}
+                  name={d.label}
+                  sub={
+                    d.last_seen_at
+                      ? `last seen ${seenText(d.last_seen_at, Date.now())}${
+                          d.last_ingress ? ` · via ${d.last_ingress}` : ""
+                        }`
+                      : "never seen"
+                  }
+                  action={{
+                    icon: "edit",
+                    label: `Rename ${d.label}`,
+                    onClick: () => setRenaming({ id: d.id, value: d.label }),
+                  }}
+                  remove={{
+                    label: `Revoke ${d.label}`,
+                    confirm: "Revoke",
+                    note: "It can't reach the box again until it pairs anew.",
+                    onRemove: () => act(api.revokeOwnerDevice(d.id)),
+                  }}
+                />
+              ),
+            )}
+            {lapsed.map((d) => (
+              <ItemRow
+                key={d.id}
+                name={d.label}
+                sub="Not confirmed in time. Scan again to add it."
+                remove={{
+                  label: `Remove ${d.label}`,
+                  confirm: "Remove",
+                  onRemove: () => act(api.revokeOwnerDevice(d.id)),
                 }}
               />
-              <div className="devices-actions">
-                <button type="button" disabled={!renameValid} onClick={saveRename}>
-                  Save
-                </button>
-                <button type="button" onClick={() => setRenaming(null)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              <p className="settings-meta">
-                <span className="devices-pill">connected</span>{" "}
-                {d.last_seen_at
-                  ? `last seen ${seenText(d.last_seen_at, Date.now())}${
-                      d.last_ingress ? ` · via ${d.last_ingress}` : ""
-                    }`
-                  : "never seen"}
-              </p>
-              <div className="devices-row-actions">
-                <button type="button" onClick={() => setRenaming({ id: d.id, value: d.label })}>
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  className="btn-destructive"
-                  onClick={() => {
-                    if (revoking === d.id) {
-                      setRevoking(null);
-                      act(api.revokeOwnerDevice(d.id));
-                    } else setRevoking(d.id);
-                  }}
-                  onBlur={() => setRevoking(null)}
-                >
-                  {revoking === d.id ? "Tap to confirm" : "Revoke"}
-                </button>
-              </div>
-            </>
-          )}
-        </SettingLine>
-      ))}
-      {lapsed.map((d) => (
-        <SettingLine
-          key={d.id}
-          id={`phone:${d.id}`}
-          title={d.label}
-          value="not confirmed"
-          hint="Not confirmed in time. Scan again to add it."
-        >
-          <div className="devices-row-actions">
-            <button type="button" onClick={() => act(api.revokeOwnerDevice(d.id))}>
-              Remove
-            </button>
-          </div>
-        </SettingLine>
-      ))}
-      {revoked.length > 0 && (
-        <div className="sl-nest-block">
+            ))}
+          </ItemList>
+        )}
+        {revoked.length > 0 && (
           <p className="settings-meta devices-revoked">
             Revoked: {revoked.map((d) => d.label).join(", ")}
           </p>
-        </div>
-      )}
+        )}
+      </div>
 
-      <SettingsSub title="Add one" />
       <SettingLine
         id="addphone"
         title="Add a phone"

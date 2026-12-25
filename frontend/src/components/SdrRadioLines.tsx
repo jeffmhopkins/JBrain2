@@ -27,7 +27,7 @@ import {
   outcomeFor,
   roleLabel,
 } from "../sdrRadios";
-import { SettingLine, SettingsSub } from "./SettingsList";
+import { SettingLine } from "./SettingsList";
 
 /** One radio's editable fields, held as typed so a half-written name is legal.
  *
@@ -172,7 +172,6 @@ export function SdrRadioLines(): ReactNode {
 
   return (
     <>
-      <SettingsSub title="Radios" sub="Remembered by serial, so a different USB port is fine." />
       {!state.scan_ok && (
         <div className="sl-nest-block">
           <output className="settings-meta">
@@ -400,6 +399,9 @@ export function SdrRadioLines(): ReactNode {
           </p>
         </div>
       )}
+      <div className="sl-nest-block">
+        <p className="sl-hint">Radios are remembered by serial, so a different USB port is fine.</p>
+      </div>
     </>
   );
 }

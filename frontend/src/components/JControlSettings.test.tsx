@@ -32,11 +32,13 @@ function AccessHarness() {
   return <JControlAccessLine j={useJControlAccess()} />;
 }
 
-/** Server settings → Connections → JControl, opened. */
+/** Server settings → Connections: the JControl switch, and its "What jerv may do" line opened. */
 function access() {
   render(<AccessHarness />);
-  fireEvent.click(line("JControl"));
+  fireEvent.click(line("What jerv may do"));
 }
+
+const accessSwitch = () => screen.getByRole("switch", { name: "JControl" });
 
 function pc(over: Partial<JControlPc> = {}): JControlPc {
   return { pc: "Desk PC", running: true, exit_code: null, pairing: "paired", log: [], ...over };
@@ -161,12 +163,13 @@ describe("Jerv's access switch", () => {
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: false, write: false, text: "ask" });
     access();
-    const group = await screen.findByLabelText("Jerv's access to JControl");
-    await waitFor(() => expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("On"));
-    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    // A plain on/off: the switch is the row, flipped in one tap.
+    await waitFor(() => expect(accessSwitch()).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(accessSwitch());
     await waitFor(() => expect(set).toHaveBeenCalledWith({ enabled: false }));
     expect(await screen.findByText(/Your PCs stay paired/)).toBeInTheDocument();
-    expect(line("JControl")).toHaveTextContent("Off");
+    expect(accessSwitch()).toHaveAttribute("aria-checked", "false");
+    expect(line("What jerv may do")).toHaveTextContent("Off");
   });
 
   it("still works with no sidecar on the box", async () => {
@@ -181,7 +184,7 @@ describe("Jerv's access switch", () => {
       .mockResolvedValue({ enabled: true, write: false, text: "ask" });
     access();
     await screen.findByText(/Your PCs stay paired/);
-    fireEvent.click(screen.getByRole("button", { name: "On" }));
+    fireEvent.click(accessSwitch());
     await waitFor(() => expect(set).toHaveBeenCalledWith({ enabled: true }));
   });
 });
@@ -261,7 +264,8 @@ describe("text and Windows-key shortcuts", () => {
     // Always allow is the one access with a caution: plain hint text beside the pick, never
     // amber on the row (owner, 2026-12-24).
     expect(screen.getByText(/could get it to run a command/)).toHaveClass("sl-hint");
-    expect(line("JControl")).not.toHaveTextContent(/run a command/);
+    expect(accessSwitch()).not.toHaveTextContent(/run a command/);
+    expect(line("What jerv may do")).not.toHaveTextContent(/run a command/);
   });
 
   it("is hidden while Jerv is read only", async () => {

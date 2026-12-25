@@ -4,8 +4,8 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { type BoxUpdates, type UpdateTarget, api } from "../api/client";
-import { PickOne } from "../components/PickOne";
-import { SettingLine, SettingsSub } from "../components/SettingsList";
+import { SettingSwitch } from "../components/SettingsControls";
+import { SettingsSub } from "../components/SettingsList";
 
 /** Whether a switch on also means "updates by itself" (backend `box_updates.ON_MEANS_BY_ITSELF`).
  *  Off: a switch only picks what Update now does (owner 2026-12-24: "Only when I tap Update now"). */
@@ -106,31 +106,22 @@ export function AutoUpdateLines({ a }: { a: AutoUpdates }): ReactNode {
       {LINES.map((l) => {
         const on = auto ? auto[l.id] : null;
         return (
-          <SettingLine
+          <SettingSwitch
             key={l.id}
-            id={`auto-${l.id}`}
             title={l.title}
-            value={on === null ? "…" : on ? "On" : "Off"}
-            changed={on === false}
-            hint={on === false ? l.off : ON_MEANS_BY_ITSELF ? l.on : "On: Update now updates it."}
-          >
-            <PickOne
-              label={`${l.title} in Update now`}
-              value={on === null ? null : on ? "on" : "off"}
-              onPick={(k) => a.pick(l.id, k === "on")}
-              options={[
-                { key: "on", label: "On", disabled: on === null },
-                { key: "off", label: "Off", disabled: on === null },
-              ]}
-            />
-            {a.error && (
-              <p className="settings-meta settings-error" role="alert">
-                {a.error}
-              </p>
-            )}
-          </SettingLine>
+            sub={on === false ? l.off : ON_MEANS_BY_ITSELF ? l.on : "On: Update now updates it."}
+            checked={on}
+            onChange={(next) => a.pick(l.id, next)}
+          />
         );
       })}
+      {a.error && (
+        <div className="sl-nest-block">
+          <p className="settings-meta settings-error" role="alert">
+            {a.error}
+          </p>
+        </div>
+      )}
     </>
   );
 }

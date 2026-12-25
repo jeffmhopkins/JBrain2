@@ -76,7 +76,8 @@ function fakeBox(
 function row(title: string): HTMLElement {
   const names = [...document.querySelectorAll(".sl-name")].filter((n) => n.textContent === title);
   if (names.length !== 1) throw new Error(`${names.length} rows titled ${title}`);
-  return names[0]?.closest("button") as HTMLElement;
+  // A read-only value is no button: it doesn't open.
+  return (names[0]?.closest("button") ?? names[0]?.closest(".sl-row")) as HTMLElement;
 }
 
 function tap(title: string) {
@@ -227,18 +228,37 @@ describe("DeviceSettingsScreen this phone", () => {
     expect(row("Text size")).toHaveTextContent("90%");
   });
 
-  it("tags notes with where you are by default, and remembers Off", () => {
+  it("sorts this phone into four groups, each heading over two or more lines", () => {
+    fakeBox();
+    setup("phone");
+    const headings = [...document.querySelectorAll(".sl-nest > .sl-nsec")].map(
+      (h) => h.textContent,
+    );
+    expect(headings).toEqual(["Look", "Launcher & map", "Notes & reading", "This device"]);
+    for (const h of document.querySelectorAll(".sl-nest > .sl-nsec")) {
+      let lines = 0;
+      for (let n = h.nextElementSibling; n && !n.matches(".sl-nsec"); n = n.nextElementSibling)
+        if (n.matches(".sl-line")) lines++;
+      expect(lines).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("tags notes with where you are by default, and remembers Off in one tap", () => {
     fakeBox();
     const first = setup("phone");
-    tap("Tag notes with where you are");
-    const group = within(screen.getByRole("group", { name: "Location tag" }));
-    expect(group.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(group.getByRole("button", { name: "Off" }));
+    const sw = screen.getByRole("switch", { name: "Tag notes with where you are" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    // A plain on/off flips on the row: it opens nothing.
+    expect(sw).not.toHaveAttribute("aria-expanded");
+    fireEvent.click(sw);
     expect(localStorage.getItem("jbrain.captureLocation")).toBe("off");
     expect(isLocationCaptureEnabled()).toBe(false);
     first.unmount();
     setup("phone");
-    expect(row("Tag notes with where you are")).toHaveTextContent("Off");
+    expect(screen.getByRole("switch", { name: "Tag notes with where you are" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
   });
 
   it("brings a hidden launcher tile back, and starts the tile order over on a second tap", () => {
@@ -282,13 +302,10 @@ describe("DeviceSettingsScreen this phone", () => {
     const listen = (e: Event) => heard.push((e as CustomEvent<boolean>).detail);
     window.addEventListener("jb-readaloud-autoplay", listen);
     setup("phone");
-    expect(row("Read answers out loud")).toHaveTextContent("Off");
-    tap("Read answers out loud");
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Read answers" })).getByRole("button", {
-        name: "On",
-      }),
-    );
+    const sw = screen.getByRole("switch", { name: "Read answers out loud" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(sw);
+    expect(sw).toHaveAttribute("aria-checked", "true");
     expect(localStorage.getItem("readAloudAutoPlay")).toBe("1");
     // A chat already open follows it.
     expect(heard).toEqual([true]);
@@ -306,12 +323,22 @@ describe("DeviceSettingsScreen this phone", () => {
   it("logs out only on the second tap", () => {
     fakeBox();
     setup("phone");
+    // Who is signed in only reads: no chevron, nothing to open. Log out sits last, on its own.
     expect(row("Signed in as")).toHaveTextContent("Test device");
-    tap("Signed in as");
+    expect(row("Signed in as").tagName).not.toBe("BUTTON");
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(logout).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Tap again to confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to log out" }));
     expect(logout).toHaveBeenCalledOnce();
+  });
+
+  it("disarms Log out when the owner taps away", () => {
+    fakeBox();
+    setup("phone");
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(logout).not.toHaveBeenCalled();
   });
 });
 
@@ -371,5 +398,6 @@ describe("DeviceSettingsScreen app build", () => {
     setup("phone");
     expect(row("App build")).toHaveTextContent(buildLabel(BUILD_SHA, BUILD_TIME));
     expect(row("App build")).not.toHaveTextContent(/unknown/i);
+    expect(row("App build").querySelector(".sl-chev")).toBeNull();
   });
 });

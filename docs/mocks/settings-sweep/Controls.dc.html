@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings controls, refreshed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.cv{--bg:#0e0f11;--sf:#17181b;--sf2:#1e2024;--bd:#26282c;--tx:#e6e7e9;--t2:#9a9da3;--t3:#7a7e86;--st:#7fa7c9;--stt:rgba(127,167,201,.13);--am:#c9a36a;--amt:rgba(201,163,106,.13);--ro:#cf8a8f;--rot:rgba(207,138,143,.13);width:900px;box-sizing:border-box;padding:44px 48px 56px;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;gap:30px}
+.cv h1{margin:0;font-size:32px}.cv h2{margin:0;font-size:21px}.lede{margin:0;font-size:15.5px;line-height:1.5;color:var(--t2)}
+.part{display:flex;flex-direction:column;gap:14px}.ptop{display:flex;flex-direction:column;gap:4px}.psub{margin:0;font-size:14px;line-height:1.45;color:var(--t2)}
+.pair{display:flex;gap:84px;align-items:flex-start;justify-content:center}.col{display:flex;flex-direction:column;gap:8px;width:360px}
+.lab{margin:0 4px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}.lab.pro{color:var(--st)}
+.fix{margin:2px 4px 0;padding-left:16px;display:flex;flex-direction:column;gap:5px;font-size:13px;line-height:1.4;color:var(--t2)}.fix b{color:var(--tx);font-weight:600}
+.ph{width:360px;box-sizing:border-box;background:var(--bg);border:1px solid var(--bd);border-radius:28px;overflow:hidden;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:4px;padding:12px 10px 10px 4px;border-bottom:1px solid var(--bd)}.ib{min-width:44px;min-height:44px;background:none;border:0;color:var(--tx);font:inherit;font-size:22px}.ttl{flex:1;font-size:19px;font-weight:600}
+.scr{padding:0 12px 22px}
+.sec{margin:16px 4px 6px;font-size:14px;color:var(--t2)}
+.grp{background:var(--sf);border:1px solid var(--bd);border-radius:16px;overflow:hidden}.grp>*+*{border-top:1px solid var(--bd)}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;box-sizing:border-box;padding:10px 14px;background:none;border:0;border-radius:0;color:var(--tx);text-align:left;font:inherit;cursor:pointer}
+.rt{flex:1;min-width:0;font-size:16px}.rs{display:block;font-size:12.5px;line-height:1.35;color:var(--t2);margin-top:2px}.rv{flex:none;max-width:52%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;color:var(--t2)}.rv.ch{color:var(--st);font-weight:600}.rv.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13.5px}
+.chev{color:var(--t3);font-size:18px;transition:transform .15s}.chev.open{transform:rotate(90deg)}
+.nest{background:var(--sf2);border-top:1px solid var(--bd);padding-bottom:4px}.nest .row{padding-left:22px;min-height:48px}.nest .rt{font-size:15px}
+.nsec{margin:12px 22px 2px;font-size:12.5px;font-weight:600;color:var(--t2)}.ni{border-top:1px solid var(--bd)}.nsec+.ni{border-top:0}
+.bd{display:flex;flex-direction:column;gap:10px;padding:0 14px 14px 22px}
+.hint{margin:0;font-size:13.5px;line-height:1.45;color:var(--t2)}
+.seg{display:flex;border:1px solid var(--bd);border-radius:14px;overflow:hidden}.seg button{flex:1;min-height:44px;padding:0 4px;background:none;border:0;border-radius:0;color:var(--t2);font:inherit;font-size:14px;cursor:pointer}.seg button+button{border-left:1px solid var(--bd)}.seg button.on{background:var(--sf);color:var(--tx);font-weight:600}
+.old-li{display:flex;align-items:center;gap:8px;padding:6px 0}.old-li+.old-li{border-top:1px solid var(--bd)}.old-t{flex:1;min-width:0;font-size:15px}.old-s{display:block;font-size:12.5px;color:var(--t2);margin-top:2px}
+.oldcell{flex:1;min-height:44px;padding:0 6px;border:1px solid var(--bd);border-radius:12px;background:var(--sf2);color:var(--tx);font:inherit;font-size:14px}
+.ilist{background:var(--bg);border:1px solid var(--bd);border-radius:14px;overflow:hidden}.ilist>*+*{border-top:1px solid var(--bd)}
+.irow{display:flex;align-items:center;gap:4px;min-height:56px;box-sizing:border-box;padding:6px 4px 6px 14px;transition:background .15s}.irow.arm{background:var(--rot)}
+.it{flex:1;min-width:0;font-size:15px}.is{display:block;font-size:12.5px;color:var(--t2);margin-top:2px;font-style:italic}
+.icb{flex:none;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;background:none;border:0;border-radius:999px;color:var(--t3);cursor:pointer}.icb svg{width:18px;height:18px}
+.icb.play span{width:32px;height:32px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--stt);color:var(--st)}.icb.play svg{width:14px;height:14px}.icb.play.on span{background:var(--st);color:var(--bg)}
+.btn{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--bd);background:var(--sf2);color:var(--tx);font:inherit;font-size:14px;cursor:pointer}.btn.sm{min-height:36px;padding:0 12px;font-size:13.5px}.btn.ghost{background:none;border-color:transparent;color:var(--t2)}.btn.pri{background:var(--stt);border-color:var(--st);color:var(--st);font-weight:600}
+.btn-destructive{background:var(--rot);border:1px solid var(--ro);color:var(--ro);font-weight:600}
+.addrow{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 14px;background:none;border:0;border-radius:0;color:var(--st);font:inherit;font-size:15px;font-weight:600;text-align:left;cursor:pointer}.addrow .plus{width:24px;height:24px;border-radius:999px;border:1.5px solid var(--st);display:inline-flex;align-items:center;justify-content:center;font-size:17px;line-height:1}
+.addf{display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:var(--sf)}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--t2)}.fld input{min-height:44px;box-sizing:border-box;border:1px solid var(--bd);border-radius:12px;background:var(--bg);color:var(--tx);padding:0 12px;font:inherit;font-size:15px}
+.btns{display:flex;gap:8px;align-items:center}
+.sw{position:relative;flex:none;width:46px;height:26px;padding:0;border-radius:999px;border:1px solid var(--bd);background:var(--sf);cursor:pointer;transition:background .15s,border-color .15s}.sw .knob{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--t2);transition:left .15s,background .15s}.sw.on{background:var(--stt);border-color:var(--st)}.sw.on .knob{left:22px;background:var(--st)}
+.gb+.gb{border-top:1px solid var(--bd);margin-top:6px}.gh{margin:12px 22px 0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t3)}
+.lo{display:flex;flex-direction:column;gap:8px;padding:10px 14px 12px 22px}.lo button{width:100%;min-height:44px;border-radius:12px;font:inherit;font-size:15px;cursor:pointer}
+.warn{display:block;font-size:12.5px;line-height:1.35;color:var(--am);margin-top:3px}
+.kit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.kc{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--bd);border-radius:16px;background:var(--sf)}.kn{margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}.kn b{color:var(--st);font-weight:600}.ks{background:var(--sf2);border:1px solid var(--bd);border-radius:12px;overflow:hidden}.kd{margin:0;font-size:12.5px;line-height:1.4;color:var(--t3)}
+.kv{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}.kv span+span{color:var(--st);font-weight:600;font-size:14px}.rng{width:100%;accent-color:#7fa7c9;margin:6px 0 0}
+.rules{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;color:#c4c6ca}.rules b{color:var(--tx)}
+</style>
+</helmet>
+<div class="cv">
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <h1>Inside an opened line</h1>
+    <p class="lede">The controls under a setting line, on Server settings and Device settings. Same rows, tokens and type as today; only what sits inside changes. A plain on/off is a switch on the row, a choice opens to one segmented bar, a list is set apart with quiet icons, and anything that deletes looks like it and takes two taps.</p>
+  </div>
+
+  <section class="part">
+    <div class="ptop"><h2>1. How to say a word</h2><p class="psub">Server settings → Voice → How to say a word. Tap play, the trash, “+ Add a pronunciation” on the right.</p></div>
+    <div class="pair">
+      <div class="col">
+        <p class="lab">Now</p>
+        <div class="ph">
+          <div class="top"><button type="button" class="ib">‹</button><span class="ttl">Server settings</span></div>
+          <div class="scr">
+            <p class="sec">The assistant</p>
+            <div class="grp">
+              <div>
+                <div class="row"><span class="rt">Voice</span><span class="rv">Kokoro · Lewis</span><span class="chev open">›</span></div>
+                <div class="nest">
+                  <div class="ni"><div class="row"><span class="rt">Voice and speed</span><span class="rv">1.0×</span><span class="chev">›</span></div></div>
+                  <div class="ni">
+                    <div class="row"><span class="rt">How to say a word</span><span class="rv">4 words</span><span class="chev open">›</span></div>
+                    <div class="bd">
+                      <p class="hint">Spell it how it sounds, with spaces between chunks: “GIF → jiff”. Pronunciation engine: espeak (basic) — your spellings still apply.</p>
+                      <div>
+                        <div class="old-li"><span class="old-t">Kokoro<span class="old-s">koh koh roh</span></span><button type="button" class="oldcell">Test</button><button type="button" class="oldcell">Remove</button></div>
+                        <div class="old-li"><span class="old-t">Quorra<span class="old-s">kwor uh</span></span><button type="button" class="oldcell">Test</button><button type="button" class="oldcell">Remove</button></div>
+                        <div class="old-li"><span class="old-t">jerv<span class="old-s">jurv</span></span><button type="button" class="oldcell">Test</button><button type="button" class="oldcell">Remove</button></div>
+                        <div class="old-li"><span class="old-t">GrowBot<span class="old-s">grow bot</span></span><button type="button" class="oldcell">Test</button><button type="button" class="oldcell">Remove</button></div>
+                      </div>
+                      <div class="btns"><button type="button" class="oldcell" style="flex: none; padding: 0 16px">Add a pronunciation</button></div>
+                    </div>
+                  </div>
+                  <div class="ni"><div class="row"><span class="rt">Voice effects</span><span class="rv">None</span><span class="chev">›</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="fix"><li>Test and Remove are the same big cell, so the one that deletes doesn’t look it.</li><li>The add button reads as one more cell; the list runs into the hint.</li></ul>
+      </div>
+      <div class="col">
+        <p class="lab pro">Proposed</p>
+        <div class="ph">
+          <div class="top"><button type="button" class="ib">‹</button><span class="ttl">Server settings</span></div>
+          <div class="scr">
+            <p class="sec">The assistant</p>
+            <div class="grp">
+              <div>
+                <div class="row"><span class="rt">Voice</span><span class="rv">Kokoro · Lewis</span><span class="chev open">›</span></div>
+                <div class="nest">
+                  <div class="ni"><div class="row"><span class="rt">Voice and speed</span><span class="rv">1.0×</span><span class="chev">›</span></div></div>
+                  <div class="ni">
+                    <div class="row"><span class="rt">How to say a word</span><span class="rv">{{pr.count}}</span><span class="chev open">›</span></div>
+                    <div class="bd">
+                      <p class="hint">Spell it how it sounds, with spaces between chunks: “GIF → jiff”.</p>
+                      <div class="ilist" aria-label="Pronunciations">
+                        <sc-for list="{{pr.words}}" as="w" hint-placeholder-count="4">
+                          <div class="{{w.cls}}">
+                            <span class="it">{{w.w}}<span class="is">{{w.s}}</span></span>
+                            <sc-if value="{{w.idle}}" hint-placeholder-val="{{ true }}">
+                              <button type="button" class="{{w.playCls}}" aria-label="{{w.playLabel}}" onClick="{{w.play}}"><span><sc-if value="{{w.playing}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg></sc-if><sc-if value="{{w.still}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg></sc-if></span></button>
+                              <button type="button" class="icb" aria-label="{{w.delLabel}}" onClick="{{w.arm}}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.5 5.5l.8 10.6a1 1 0 0 0 1 .9h5.4a1 1 0 0 0 1-.9l.8-10.6M8.5 9v5M11.5 9v5"/></svg></button>
+                            </sc-if>
+                            <sc-if value="{{w.armed}}" hint-placeholder-val="{{ false }}">
+                              <button type="button" class="btn sm ghost" onClick="{{w.cancel}}">Cancel</button>
+                              <button type="button" class="btn sm btn-destructive" onClick="{{w.del}}">Delete</button>
+                            </sc-if>
+                          </div>
+                        </sc-for>
+                        <sc-if value="{{pr.notAdding}}" hint-placeholder-val="{{ true }}">
+                          <button type="button" class="addrow" onClick="{{pr.startAdd}}"><span class="plus">+</span>Add a pronunciation</button>
+                        </sc-if>
+                        <sc-if value="{{pr.adding}}" hint-placeholder-val="{{ false }}">
+                          <div class="addf">
+                            <label class="fld">Word<input value="{{pr.word}}" placeholder="Titusville" onChange="{{pr.setWord}}"></label>
+                            <label class="fld">Say it like<input value="{{pr.say}}" placeholder="Tight us ville" onChange="{{pr.setSay}}"></label>
+                            <div class="btns">
+                              <button type="button" class="icb play" aria-label="Test it"><span><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg></span></button>
+                              <span style="flex: 1"></span>
+                              <button type="button" class="btn sm ghost" onClick="{{pr.cancelAdd}}">Cancel</button>
+                              <button type="button" class="btn sm pri" onClick="{{pr.save}}">Save</button>
+                            </div>
+                          </div>
+                        </sc-if>
+                      </div>
+                      <p class="hint">Pronunciation engine: espeak (basic). Your spellings still apply.</p>
+                    </div>
+                  </div>
+                  <div class="ni"><div class="row"><span class="rt">Voice effects</span><span class="rv">None</span><span class="chev">›</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="fix"><li><b>Set apart:</b> the words sit in their own inset list.</li><li><b>Play</b> is a small steel button; the <b>trash</b> is quiet until tapped, then the row turns rose with <b>Delete</b>. A left swipe shows the same.</li><li><b>+ Add</b> is the list’s last row, in steel.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="ptop"><h2>2. This phone</h2><p class="psub">Device settings → This phone. Flip the switches, open Theme, Text size or Map style, tap Log out twice.</p></div>
+    <div class="pair">
+      <div class="col">
+        <p class="lab">Now</p>
+        <div class="ph">
+          <div class="top"><button type="button" class="ib">‹</button><span class="ttl">Device settings</span></div>
+          <div class="scr">
+            <div class="grp" style="margin-top: 16px">
+              <div>
+                <div class="row"><span class="rt">This phone</span><span class="rv">Dark · 1.2 GB</span><span class="chev open">›</span></div>
+                <div class="nest">
+                  <p class="nsec">Look</p>
+                  <div class="ni"><div class="row"><span class="rt">Theme</span><span class="rv">Dark</span><span class="chev">›</span></div></div>
+                  <div class="ni"><div class="row"><span class="rt">Text size</span><span class="rv">75%</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Launcher</p>
+                  <div class="ni"><div class="row"><span class="rt">Hidden tiles</span><span class="rv">2</span><span class="chev">›</span></div></div>
+                  <div class="ni"><div class="row"><span class="rt">Tile order</span><span class="rv">Your own</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Map style</p>
+                  <div class="ni"><div class="row"><span class="rt">Map style</span><span class="rv">Dark</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Reading aloud</p>
+                  <div class="ni"><div class="row"><span class="rt">Read answers out loud</span><span class="rv">Off</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Notes you write here</p>
+                  <div class="ni">
+                    <div class="row"><span class="rt">Tag notes with where you are</span><span class="rv">On</span><span class="chev open">›</span></div>
+                    <div class="bd"><div class="seg"><button type="button" class="on">On</button><button type="button">Off</button></div><p class="hint">Only when the phone already has a fresh fix. Writing a note never waits for GPS.</p></div>
+                  </div>
+                  <div class="ni"><div class="row"><span class="rt">Time zone</span><span class="rv">Europe/Lisbon</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Storage</p>
+                  <div class="ni"><div class="row"><span class="rt">Storage</span><span class="rv">1.2 GB kept</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Notifications</p>
+                  <div class="ni"><div class="row"><span class="rt">Notifications</span><span class="rv">On</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Keyboard</p>
+                  <div class="ni"><div class="row"><span class="rt">Phone keyboard</span><span class="chev">›</span></div></div>
+                  <p class="nsec">Signed in</p>
+                  <div class="ni"><div class="row"><span class="rt">Signed in as</span><span class="rv">Jeff’s phone</span><span class="chev">›</span></div></div>
+                  <div class="ni"><div class="row"><span class="rt">App build</span><span class="rv">3f9c2e1</span><span class="chev">›</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="fix"><li>On/off settings open a submenu with On / Off.</li><li>Nine headings, five over one line (“Map style” over Map style).</li><li>A line under a heading has no divider, the next one has one.</li><li>Log out hides inside “Signed in as”; App build opens to nothing.</li></ul>
+      </div>
+      <div class="col">
+        <p class="lab pro">Proposed</p>
+        <div class="ph">
+          <div class="top"><button type="button" class="ib">‹</button><span class="ttl">Device settings</span></div>
+          <div class="scr">
+            <div class="grp" style="margin-top: 16px">
+              <div>
+                <div class="row"><span class="rt">This phone</span><span class="rv">{{tp.closed}}</span><span class="chev open">›</span></div>
+                <div class="nest">
+                  <sc-for list="{{tp.groups}}" as="g" hint-placeholder-count="4">
+                    <div class="gb">
+                      <p class="gh">{{g.t}}</p>
+                      <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+                        <div>
+                          <sc-if value="{{r.isSwitch}}" hint-placeholder-val="{{ true }}">
+                            <div class="row"><span class="rt">{{r.t}}<sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ false }}"><span class="rs">{{r.sub}}</span></sc-if></span><button type="button" class="{{r.swCls}}" role="switch" aria-checked="{{r.on}}" aria-label="{{r.t}}" onClick="{{r.flip}}"><span class="knob"></span></button></div>
+                          </sc-if>
+                          <sc-if value="{{r.isNav}}" hint-placeholder-val="{{ false }}">
+                            <button type="button" class="row" aria-expanded="{{r.open}}" onClick="{{r.toggle}}"><span class="rt">{{r.t}}</span><span class="{{r.vCls}}">{{r.v}}</span><span class="{{r.chevCls}}" aria-hidden="true">›</span></button>
+                            <sc-if value="{{r.open}}" hint-placeholder-val="{{ false }}">
+                              <div class="bd">
+                                <sc-if value="{{r.hasOpts}}" hint-placeholder-val="{{ true }}"><div class="seg" role="group" aria-label="{{r.t}}"><sc-for list="{{r.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.on}}" onClick="{{o.pick}}">{{o.l}}</button></sc-for></div></sc-if>
+                                <sc-if value="{{r.hasBtn}}" hint-placeholder-val="{{ false }}"><div class="btns"><button type="button" class="btn">{{r.btn}}</button></div></sc-if>
+                                <sc-if value="{{r.hasHint}}" hint-placeholder-val="{{ true }}"><p class="hint">{{r.hint}}</p></sc-if>
+                              </div>
+                            </sc-if>
+                          </sc-if>
+                          <sc-if value="{{r.isRead}}" hint-placeholder-val="{{ false }}">
+                            <div class="row" style="cursor: default"><span class="rt">{{r.t}}</span><span class="{{r.vCls}}">{{r.v}}</span></div>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-for>
+                  <div class="lo">
+                    <button type="button" class="btn-destructive" onClick="{{tp.logout}}" onBlur="{{tp.disarm}}">{{tp.logoutLabel}}</button>
+                    <p class="hint" style="font-size: 12.5px">Signs out this phone only.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p class="sec">Your other devices</p>
+            <div class="grp">
+              <div class="row"><span class="rt">Phones &amp; watch</span><span class="rv">3</span><span class="chev">›</span></div>
+              <div class="row"><span class="rt">Desk panels</span><span class="rv">2</span><span class="chev">›</span></div>
+            </div>
+          </div>
+        </div>
+        <ul class="fix"><li><b>Switches</b> on the row for Tag notes, Read answers out loud and Notifications.</li><li><b>Four groups</b>, each heading over two or more lines; one divider between groups, none inside.</li><li>Theme, Text size, Map style open to one segmented bar.</li><li>Time zone, Signed in as and App build are read-only text. <b>Log out</b> is rose, last, two taps.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="ptop"><h2>3. Control kit</h2><p class="psub">One of each, for every opened line on both screens. Live: flip, open, slide, arm.</p></div>
+    <div class="kit">
+      <div class="kc">
+        <p class="kn">Row with switch</p>
+        <div class="ks"><div class="row"><span class="rt">Read answers out loud</span><button type="button" class="{{kit.swCls}}" role="switch" aria-checked="{{kit.swOn}}" aria-label="Read answers out loud" onClick="{{kit.flip}}"><span class="knob"></span></button></div></div>
+        <p class="kd">Any plain on/off. Flips at once, no submenu.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Value + chevron → segmented</p>
+        <div class="ks">
+          <button type="button" class="row" onClick="{{kit.toggleSeg}}"><span class="rt">Theme</span><span class="rv">{{kit.theme}}</span><span class="{{kit.chevCls}}">›</span></button>
+          <sc-if value="{{kit.segOpen}}" hint-placeholder-val="{{ true }}"><div class="bd" style="padding-left: 14px"><div class="seg"><sc-for list="{{kit.opts}}" as="o" hint-placeholder-count="4"><button type="button" class="{{o.cls}}" onClick="{{o.pick}}">{{o.l}}</button></sc-for></div></div></sc-if>
+        </div>
+        <p class="kd">Two to four choices. Five or more get a list.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Slider with value</p>
+        <div class="ks" style="padding: 12px 14px"><div class="kv"><span>Speed</span><span>{{kit.speedLabel}}</span></div><input class="rng" type="range" min="5" max="20" step="1" value="{{kit.speed}}" onChange="{{kit.setSpeed}}"></div>
+        <p class="kd">The value in steel beside its name, live while sliding.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">List with item actions</p>
+        <div class="ilist">
+          <div class="irow"><span class="it">Kokoro<span class="is">koh koh roh</span></span><button type="button" class="icb play" aria-label="Test Kokoro"><span><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg></span></button><button type="button" class="icb" aria-label="Delete Kokoro"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.5 5.5l.8 10.6a1 1 0 0 0 1 .9h5.4a1 1 0 0 0 1-.9l.8-10.6M8.5 9v5M11.5 9v5"/></svg></button></div>
+          <div class="irow arm"><span class="it">GrowBot<span class="is">grow bot</span></span><button type="button" class="btn sm ghost">Cancel</button><button type="button" class="btn sm btn-destructive">Delete</button></div>
+        </div>
+        <p class="kd">Inset on the page color. Main action steel, delete quiet; armed row turns rose.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Add row</p>
+        <div class="ilist"><div class="irow"><span class="it">jerv<span class="is">jurv</span></span></div><button type="button" class="addrow"><span class="plus">+</span>Add a pronunciation</button></div>
+        <p class="kd">The last row of its list, steel, with a plus. Opens a form in place.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Destructive, two taps</p>
+        <div class="lo" style="padding: 0"><button type="button" class="btn-destructive" onClick="{{kit.arm}}" onBlur="{{kit.disarm}}">{{kit.dLabel}}</button></div>
+        <p class="kd">Rose tint, rose border, full width, last in its group. The first tap only arms it; tapping away disarms.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Plain hint</p>
+        <div class="ks" style="padding: 12px 14px"><p class="hint">Pronunciation engine: espeak (basic). Your spellings still apply.</p></div>
+        <p class="kd">One per opened line, muted. Standing cautions go here too, never amber.</p>
+      </div>
+      <div class="kc">
+        <p class="kn">Real problem, <b style="color: #c9a36a">the only amber</b></p>
+        <div class="ks"><div class="row"><span class="rt">Kitchen<span class="warn">Not reporting since 9:12 AM.</span></span><span class="rv">Offline</span><span class="chev">›</span></div></div>
+        <p class="kd">Something wrong now, under the title, also on the closed category row.</p>
+      </div>
+    </div>
+    <ul class="rules">
+      <li><b>Dividers:</b> one between groups, none between the lines inside a group, none under a heading.</li>
+      <li><b>Headings:</b> only over two or more lines. A lone line joins a neighboring group.</li>
+      <li><b>Read-only values</b> (time zone, build) have no chevron and don’t open.</li>
+    </ul>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":900,"height":3643}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      words: [['Kokoro', 'koh koh roh'], ['Quorra', 'kwor uh'], ['jerv', 'jurv'], ['GrowBot', 'grow bot']],
+      armed: null, playing: null, adding: false, word: '', say: '',
+      sw: { loc: true, read: false, notif: true }, open: null,
+      vals: { theme: 'Dark', text: '75%', map: 'Dark', order: 'Your own' }, logout: false,
+      kSw: true, kSeg: true, kTheme: 'Dark', kSpeed: 11, kArm: false,
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const set = (o) => this.setState(o);
+    const n = s.words.length;
+    const words = s.words.map(([w, sp]) => {
+      const armed = s.armed === w;
+      const playing = s.playing === w;
+      return {
+        w, s: sp, idle: !armed, armed, playing, still: !playing,
+        cls: armed ? 'irow arm' : 'irow',
+        playCls: playing ? 'icb play on' : 'icb play',
+        playLabel: playing ? 'Stop ' + w : 'Test ' + w,
+        delLabel: 'Delete ' + w,
+        play: () => set({ playing: playing ? null : w, armed: null }),
+        arm: () => set({ armed: w, playing: null }),
+        cancel: () => set({ armed: null }),
+        del: () => set({ armed: null, words: this.state.words.filter((x) => x[0] !== w) }),
+      };
+    });
+    const pr = {
+      count: n === 1 ? '1 word' : n + ' words', words,
+      adding: s.adding, notAdding: !s.adding, word: s.word, say: s.say,
+      startAdd: () => set({ adding: true, armed: null, word: 'Titusville', say: 'tight us ville' }),
+      cancelAdd: () => set({ adding: false, word: '', say: '' }),
+      setWord: (e) => set({ word: e.target.value }),
+      setSay: (e) => set({ say: e.target.value }),
+      save: () => {
+        const w = this.state.word.trim(), sp = this.state.say.trim();
+        if (!w || !sp) return;
+        set({ adding: false, word: '', say: '', words: this.state.words.filter((x) => x[0] !== w).concat([[w, sp]]) });
+      },
+    };
+    const v = s.vals;
+    const DEF = { theme: 'Dark', text: '75%', map: 'Dark', order: 'Your own' };
+    const sw = (key, t, sub) => ({ isSwitch: true, isNav: false, isRead: false, t, sub: sub || '', hasSub: !!sub, on: !!s.sw[key], swCls: s.sw[key] ? 'sw on' : 'sw', flip: () => set({ sw: Object.assign({}, this.state.sw, { [key]: !this.state.sw[key] }) }) });
+    const nav = (id, t, val, o) => {
+      const open = s.open === id;
+      const opts = (o.opts || []).map((x) => ({ l: x, on: v[o.key] === x, cls: v[o.key] === x ? 'on' : '', pick: () => set({ vals: Object.assign({}, this.state.vals, { [o.key]: x }) }) }));
+      return {
+        isSwitch: false, isNav: true, isRead: false, t, v: val, open,
+        vCls: o.key && v[o.key] !== DEF[o.key] ? 'rv ch' : 'rv', chevCls: open ? 'chev open' : 'chev',
+        opts, hasOpts: opts.length > 0, hint: o.hint || '', hasHint: !!o.hint, btn: o.btn || '', hasBtn: !!o.btn,
+        toggle: () => set({ open: open ? null : id }),
+      };
+    };
+    const ro = (t, val, mono) => ({ isSwitch: false, isNav: false, isRead: true, t, v: val, vCls: mono ? 'rv mono' : 'rv' });
+    const tp = {
+      closed: v.theme + ' · 1.2 GB',
+      groups: [
+        { t: 'Look', rows: [
+          nav('theme', 'Theme', v.theme, { key: 'theme', opts: ['System', 'Dark', 'Dark+', 'Light'], hint: 'Dark+ raises contrast for bright rooms.' }),
+          nav('text', 'Text size', v.text, { key: 'text', opts: ['65%', '75%', '90%', '100%'] }),
+        ] },
+        { t: 'Launcher & map', rows: [
+          nav('hidden', 'Hidden tiles', '2', { hint: 'Radio and PCs are hidden. Long-press a tile on the launcher to hide or move it.', btn: 'Show all' }),
+          nav('order', 'Tile order', v.order, { key: 'order', opts: ['Your own', 'Default'] }),
+          nav('map', 'Map style', v.map, { key: 'map', opts: ['Dark', 'Light'], hint: 'For the Location map on this phone.' }),
+        ] },
+        { t: 'Notes & reading', rows: [
+          sw('loc', 'Tag notes with where you are', 'Only with a fresh fix. Never waits for GPS.'),
+          sw('read', 'Read answers out loud'),
+          ro('Time zone', 'Europe/Lisbon'),
+        ] },
+        { t: 'This device', rows: [
+          nav('storage', 'Storage', '1.2 GB', { hint: 'Offline notes and cached audio kept on this phone.', btn: 'Clear cached audio' }),
+          sw('notif', 'Notifications'),
+          nav('kbd', 'Phone keyboard', '', { hint: 'Voice typing and the swipe keyboard live on the app’s own screen.', btn: 'Set up the keyboard' }),
+          ro('Signed in as', 'Jeff’s phone'),
+          ro('App build', '3f9c2e1 · Dec 23', true),
+        ] },
+      ],
+      logoutLabel: s.logout ? 'Tap again to log out' : 'Log out',
+      logout: () => { if (this.state.logout) set({ logout: false }); else set({ logout: true }); },
+      disarm: () => set({ logout: false }),
+    };
+    const kit = {
+      swOn: s.kSw, swCls: s.kSw ? 'sw on' : 'sw', flip: () => set({ kSw: !this.state.kSw }),
+      segOpen: s.kSeg, chevCls: s.kSeg ? 'chev open' : 'chev', theme: s.kTheme, toggleSeg: () => set({ kSeg: !this.state.kSeg }),
+      opts: ['System', 'Dark', 'Dark+', 'Light'].map((x) => ({ l: x, cls: s.kTheme === x ? 'on' : '', pick: () => set({ kTheme: x }) })),
+      speed: String(s.kSpeed), speedLabel: (s.kSpeed / 10).toFixed(1) + '×', setSpeed: (e) => set({ kSpeed: Number(e.target.value) }),
+      dLabel: s.kArm ? 'Tap again to delete' : 'Delete this word', arm: () => set({ kArm: !this.state.kArm }), disarm: () => set({ kArm: false }),
+    };
+    return { pr, tp, kit };
+  }
+}
+</script>
+</body>
+</html>

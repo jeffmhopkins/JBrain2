@@ -167,7 +167,7 @@ describe("PhonesAndWatch", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull(),
     );
-    expect(screen.getByText("Your phones · 2")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Your phones · 2" })).toBeInTheDocument();
   });
 
   it("keeps one waiting phone's error out of the other's banner", async () => {
@@ -286,12 +286,12 @@ describe("PhonesAndWatch", () => {
   it("drops a phone nobody confirmed in time from the banners, and can remove it", async () => {
     const { calls } = fakeBox({ devices: [{ ...PENDING, lapsed: true }] });
     render(<PhonesAndWatch />);
-    await openLine("Pixel 9 Pro");
-    expect(row("Pixel 9 Pro")).toHaveTextContent("not confirmed");
+    expect(await screen.findByText(/Not confirmed in time/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Pixel 9 Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Pixel 9 Pro" }));
     expect(await screen.findByText("Revoked: Pixel 9 Pro")).toBeInTheDocument();
-    expect(screen.queryByText("not confirmed")).toBeNull();
+    expect(screen.queryByText(/Not confirmed in time/)).toBeNull();
     expect(calls.some((c) => c.path === "/api/owner-devices/p2/revoke")).toBe(true);
   });
 
@@ -303,10 +303,9 @@ describe("PhonesAndWatch", () => {
       ],
     });
     const { unmount } = render(<PhonesAndWatch />);
-    await openLine("Pixel 9");
-    expect(row("Pixel 9")).toHaveTextContent("seen 2 min ago");
-    expect(screen.getByText("last seen 2 min ago · via lan")).toBeInTheDocument();
-    expect(screen.getByText("connected")).toBeInTheDocument();
+    // In the list as soon as the category opens: nothing to open first.
+    expect(await screen.findByText("last seen 2 min ago · via lan")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Your phones · 1" })).toHaveTextContent("Pixel 9");
     expect(screen.getByText("Revoked: Old Pixel 6")).toBeInTheDocument();
     unmount();
     fakeBox({ devices: [] });
@@ -317,11 +316,10 @@ describe("PhonesAndWatch", () => {
   it("renames a phone inline, refusing a blank name", async () => {
     const { calls } = fakeBox();
     render(<PhonesAndWatch />);
-    await openLine("Pixel 9");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rename Pixel 9" }));
     const input = screen.getByLabelText("Phone name");
     fireEvent.change(input, { target: { value: "  " } });
-    const line = input.closest(".sl-line") as HTMLElement;
+    const line = input.closest(".sl-addform") as HTMLElement;
     expect(within(line).getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "Quorra's Pixel" } });
     fireEvent.click(within(line).getByRole("button", { name: "Save" }));
@@ -338,10 +336,11 @@ describe("PhonesAndWatch", () => {
   it("revokes a phone only on the second tap", async () => {
     const { calls } = fakeBox();
     render(<PhonesAndWatch />);
-    await openLine("Pixel 9");
-    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    // The trash only arms the row; its Revoke is the second tap.
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke Pixel 9" }));
     expect(calls.some((c) => c.path.endsWith("/revoke"))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Tap to confirm" }));
+    expect(screen.getByText(/can't reach the box again/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Pixel 9" }));
     await waitFor(() =>
       expect(calls).toContainEqual(
         expect.objectContaining({ method: "POST", path: "/api/owner-devices/p1/revoke" }),
@@ -541,7 +540,7 @@ describe("When jerv answers", () => {
       .spyOn(api, "setNotificationSettings")
       .mockImplementation(async (b) => ({ replies: b.replies }));
     render(<NotificationsLine />);
-    fireEvent.click(row("When jerv answers"));
+    // A plain on/off: the switch is the row, with nothing to open.
     const sw = screen.getByRole("switch", { name: "Notify when jerv answers" });
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
     fireEvent.click(sw);
@@ -557,7 +556,7 @@ describe("When jerv answers", () => {
       .mockResolvedValueOnce({ channel: "replies", listening: 0 })
       .mockRejectedValueOnce(new Error("down"));
     render(<NotificationsLine />);
-    fireEvent.click(row("When jerv answers"));
+    fireEvent.click(row("Test notification"));
     const button = screen.getByRole("button", { name: "Send a test notification" });
     fireEvent.click(button);
     expect(await screen.findByText(/so it should pop up now/)).toBeInTheDocument();

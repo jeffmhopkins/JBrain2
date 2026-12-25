@@ -15,6 +15,7 @@ import {
 } from "../api/client";
 import { QUIET_MODES } from "../cameraMotion";
 import { PickOne } from "../components/PickOne";
+import { ConfirmButton } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 
 interface Draft {
@@ -99,7 +100,6 @@ function CameraForm({
   const [draft, setDraft] = useState<Draft>(initial);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<CameraTestResult | null>(null);
-  const [removing, setRemoving] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -180,25 +180,16 @@ function CameraForm({
         >
           {busy ? "Saving…" : "Save"}
         </button>
-        {onRemove &&
-          (removing ? (
-            <button
-              type="button"
-              className="seg settings-error"
-              disabled={busy}
-              onClick={() => {
-                setRemoving(false);
-                onRemove();
-              }}
-            >
-              Remove {saved?.name ?? draft.name}?
-            </button>
-          ) : (
-            <button type="button" className="seg" disabled={busy} onClick={() => setRemoving(true)}>
-              Remove
-            </button>
-          ))}
       </div>
+      {onRemove && (
+        <ConfirmButton
+          confirmLabel={`Remove ${saved?.name ?? draft.name}?`}
+          disabled={busy}
+          onConfirm={onRemove}
+        >
+          Remove
+        </ConfirmButton>
+      )}
       {test && (
         <>
           {test.image && (

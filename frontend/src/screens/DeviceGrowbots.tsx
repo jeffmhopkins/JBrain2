@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { type GrowbotOverview, type GrowbotRobot, type GrowbotStatus, api } from "../api/client";
 import { GrowbotLegs } from "../components/GrowbotBodyControls";
 import { stopCreature } from "../components/GrowbotMovePanel";
+import { SettingValue } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 import { type Places, handover, onPhone, riderOf, robotName, storedThisPhone } from "../growbot";
 import "./growbot.css";
@@ -92,7 +93,6 @@ export function DeviceGrowbots(): ReactNode {
   }
   return (
     <>
-      <SettingsSub title="Robots" sub="Personas and walks stay on the GrowBot screen." />
       {robots.length === 0 && (
         <div className="sl-nest-block">
           <p className="settings-meta">No robots yet. Add one from GrowBot → Body.</p>
@@ -101,6 +101,9 @@ export function DeviceGrowbots(): ReactNode {
       {robots.map((r) => (
         <RobotLine key={r.code} robot={r} overview={overview} pl={pl} asked={asked} take={take} />
       ))}
+      <div className="sl-nest-block">
+        <p className="sl-hint">Personas and walks stay on the GrowBot screen.</p>
+      </div>
     </>
   );
 }
@@ -140,8 +143,7 @@ function RobotLine({
 
   if (r.revoked_at) {
     return (
-      <SettingLine
-        id={`gb:${r.code}`}
+      <SettingValue
         title={name}
         value="key revoked"
         warn="Its key is revoked. Reflash it from GrowBot → Body."

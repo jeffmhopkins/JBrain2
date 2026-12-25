@@ -219,8 +219,10 @@ describe("the Desk panels category", () => {
       }),
     );
     await renderPanels();
-    openLine("Debug overlay");
-    fireEvent.click(await screen.findByRole("switch", { name: "Debug overlay" }));
+    // A plain on/off: its switch is the row, flipped in one tap once the settings are read.
+    const overlay = await screen.findByRole("switch", { name: "Debug overlay" });
+    await waitFor(() => expect(overlay).toBeEnabled());
+    fireEvent.click(overlay);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ debug_overlay: true, volume: 70, mic_gain_db: 30 });
   });

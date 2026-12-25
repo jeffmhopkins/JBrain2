@@ -12,6 +12,7 @@ import {
   type TavilyUsage,
   api,
 } from "../api/client";
+import { SettingValue } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 
 export function useWebSearch() {
@@ -379,11 +380,10 @@ export function WebSearchLines({ w }: { w: WebSearch }): ReactNode {
         title="Searched in this order"
         sub="The box's own SearXNG, then Brave, then Tavily."
       />
-      <SettingLine
-        id="searx"
+      <SettingValue
         title="SearXNG"
+        sub="Always on. Runs on the box, costs nothing."
         value="On the box"
-        hint="Always on. Runs on the box, costs nothing."
       />
       <BraveLine w={w} />
       <TavilyLine w={w} />

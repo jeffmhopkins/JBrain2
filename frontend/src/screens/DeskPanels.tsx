@@ -21,6 +21,7 @@ import {
   type PanelStatusOut,
   api,
 } from "../api/client";
+import { SettingSwitch } from "../components/SettingsControls";
 import { SettingLine, SettingsSub } from "../components/SettingsList";
 import { agoLabel, panelHealth } from "../panelStatus";
 import { PanelAlarms } from "./PanelAlarms";
@@ -98,9 +99,8 @@ export function DeskPanels({
 }): ReactNode {
   return (
     <>
-      <SettingsSub title="Shared by every panel" />
-      <SharedLines />
-      <SettingsSub title="Each panel" />
+      {/* The panels first and with no heading of their own: there may be just one, and a
+          heading over a single line only repeats it. */}
       {error !== null && panels === null && (
         <div className="sl-nest-block">
           <p className="settings-meta settings-error">{error}</p>
@@ -125,6 +125,8 @@ export function DeskPanels({
           onNoticesShown={onNoticesShown}
         />
       ))}
+      <SettingsSub title="Shared by every panel" />
+      <SharedLines />
     </>
   );
 }
@@ -137,6 +139,9 @@ function SharedLines(): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // The debug overlay is a switch on its row, always in view, so its save note and error sit
+  // under it alone; the sliders' sit in the opened line.
+  const [bySwitch, setBySwitch] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,7 +165,8 @@ function SharedLines(): ReactNode {
     return () => clearTimeout(t);
   }, [saved]);
 
-  async function save(next: EndpointSettings): Promise<void> {
+  async function save(next: EndpointSettings, fromSwitch = false): Promise<void> {
+    setBySwitch(fromSwitch);
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -183,7 +189,7 @@ function SharedLines(): ReactNode {
         {error ?? "Reading the settings…"}
       </p>
     ) : null;
-  const note = (
+  const note = bySwitch ? null : (
     <>
       {saved && <p className="jp-unit-saved">Saved. Panels pick this up within 15 minutes.</p>}
       {error !== null && cfg !== null && <p className="jp-unit-error">{error}</p>}
@@ -288,35 +294,20 @@ function SharedLines(): ReactNode {
         )}
         {note}
       </SettingLine>
-      <SettingLine
-        id="pdebug"
+      <SettingSwitch
         title="Debug overlay"
-        value={cfg === null ? "…" : cfg.debug_overlay ? "On" : "Off"}
-        changed={cfg?.debug_overlay === true}
-        hint="Draws the panel's own numbers over its screen, for chasing a fault."
+        sub="Draws the panel's own numbers over its screen, for chasing a fault."
+        checked={cfg === null ? null : cfg.debug_overlay}
+        disabled={busy}
+        onChange={(on) => {
+          if (cfg !== null) void save({ ...cfg, debug_overlay: on }, true);
+        }}
       >
-        {cfg === null ? (
-          waiting
-        ) : (
-          <div className="settings-switch-row">
-            <span className="settings-meta" style={{ margin: 0 }}>
-              Debug overlay
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-label="Debug overlay"
-              aria-checked={cfg.debug_overlay}
-              className={`settings-switch${cfg.debug_overlay ? " on" : ""}`}
-              disabled={busy}
-              onClick={() => void save({ ...cfg, debug_overlay: !cfg.debug_overlay })}
-            >
-              <span className="knob" />
-            </button>
-          </div>
+        {bySwitch && saved && (
+          <p className="jp-unit-saved">Saved. Panels pick this up within 15 minutes.</p>
         )}
-        {note}
-      </SettingLine>
+        {bySwitch && error !== null && <p className="jp-unit-error">{error}</p>}
+      </SettingSwitch>
     </>
   );
 }
