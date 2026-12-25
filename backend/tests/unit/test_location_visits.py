@@ -151,3 +151,21 @@ def test_two_nearby_stays_with_a_quiet_hop_are_one() -> None:
     fixes = [_fix(m, HOME) for m in range(0, 9, 2)] + [_fix(14 + m, near) for m in range(0, 9, 2)]
     visits = segment(fixes)
     assert len(visits) == 1 and isinstance(visits[0], Stay)
+
+
+def test_a_red_light_before_a_quiet_drive_is_no_stay() -> None:
+    # Two fixes a minute apart, 12 quiet minutes, then the next fix 6 km on with no speed:
+    # a minute held is a light, not an errand, whatever the drive after it was.
+    fixes = [_fix(m, HOME) for m in (0, 10, 20, 30)]
+    fixes += [_fix(31, (HOME[0] + 0.02, HOME[1]), vel=10.0)]
+    fixes += [_fix(m, (HOME[0] + 0.03, HOME[1])) for m in (35, 36)]
+    fixes += [_fix(48, (HOME[0] + 0.084, HOME[1]))]
+    stays = [v for v in segment(fixes) if isinstance(v, Stay)]
+    assert len(stays) == 1 and stays[0].latitude == HOME[0]
+
+
+def test_a_wild_departure_speed_cannot_stretch_a_stay_to_the_next_fix() -> None:
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 9, 2)]
+    fixes += [_fix(20, (HOME[0] + 0.03, HOME[1]), vel=300.0)]
+    home = segment(fixes)[0]
+    assert isinstance(home, Stay) and home.ended_at < T0 + timedelta(minutes=19)

@@ -24,6 +24,11 @@ MIN_STAY = timedelta(minutes=5)
 HEARTBEAT = timedelta(minutes=15)
 # A town driving speed, for a departure fix that carries none.
 _DRIVE_MPS = 13.0
+# A departure speed past this is a bad reading.
+_MAX_MPS = 40.0
+# How long the fixes themselves must show the phone held still before the quiet after them
+# counts: longer than a traffic light, shorter than the shortest errand seen (3 minutes).
+_HELD_SEEN = timedelta(minutes=2)
 # A quiet span longer than this inside a trip means the route across it is unknown.
 MAX_TRIP_GAP = timedelta(minutes=30)
 # Worse than this, a fix says too little about where the phone was.
@@ -98,13 +103,16 @@ def _held_until(fixes: list[FixPoint], i: int, j: int) -> datetime:
     10-minute store visits were measured as 4 and 3 minutes, under `MIN_STAY`, and never
     listed). When the next fix came within one heartbeat, the phone left about as long
     before it as the distance to it takes to drive, and not before its last fix in place.
-    One fix is no stay to extend: a sparse drive is a run of single fixes. After a longer
+    Only a run the fixes show held for `_HELD_SEEN` is extended: a sparse drive is a run of
+    single fixes, and a red light a minute or two. After a longer
     silence when it left is unknown, and the stay ends at its last fix."""
     last = fixes[j - 1]
-    if j - i < 2 or j >= len(fixes) or fixes[j].captured_at - last.captured_at > HEARTBEAT:
+    held = last.captured_at - fixes[i].captured_at
+    if held < _HELD_SEEN or j >= len(fixes) or fixes[j].captured_at - last.captured_at > HEARTBEAT:
         return last.captured_at
     nxt = fixes[j]
     speed = nxt.velocity_mps if nxt.velocity_mps and nxt.velocity_mps > 1 else _DRIVE_MPS
+    speed = min(speed, _MAX_MPS)
     gone = haversine_m(last.latitude, last.longitude, nxt.latitude, nxt.longitude) / speed
     return max(last.captured_at, nxt.captured_at - timedelta(seconds=gone))
 
