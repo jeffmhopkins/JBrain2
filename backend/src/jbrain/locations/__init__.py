@@ -29,6 +29,19 @@ _FIXES_WITHIN_MAX_WINDOW = timedelta(days=31)
 _FIXES_WITHIN_MAX_RADIUS_M = 50_000.0
 _FIXES_WITHIN_MAX_LIMIT = 50_000
 
+_SCOPES = "string_to_array(nullif(current_setting('app.domain_scopes', true), ''), ',')"
+
+
+def _named_in_scope(column: str) -> str:
+    """SQL that holds when a place's domain is one the session names, or it names none.
+
+    A full owner reads every fence, which is what the location rows need; a chat that was
+    widened to one for them (`agent/locationtools._owner_only`) still carries its own
+    scopes, and a fence or place name from a domain it doesn't hold must not reach its
+    answer. A plain full owner carries no scopes, so nothing is filtered for it."""
+    return f"({_SCOPES} IS NULL OR {column} = ANY({_SCOPES}))"
+
+
 __all__ = [
     "LocationToolRefusal",
     "require_full_owner",
@@ -466,7 +479,9 @@ class SqlLocationRepo:
                         " JOIN app.place_geofence pg ON pg.id = gs.place_geofence_id"
                         " LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
                         " WHERE gs.subject_id = cast(:sid AS uuid) AND gs.state = 'inside'"
-                        " ORDER BY gs.since DESC NULLS LAST LIMIT 1"
+                        "   AND "
+                        + _named_in_scope("pg.domain_code")
+                        + " ORDER BY gs.since DESC NULLS LAST LIMIT 1"
                     ),
                     {"sid": subject_id},
                 )
@@ -513,7 +528,9 @@ class SqlLocationRepo:
                         " FROM app.events e"
                         " LEFT JOIN app.entities ent"
                         "   ON ent.id = cast(e.payload->>'place_entity_id' AS uuid)"
-                        " WHERE e.type = 'location.geofence_transition'"
+                        "   AND "
+                        + _named_in_scope("ent.domain_code")
+                        + " WHERE e.type = 'location.geofence_transition'"
                         "   AND e.domain_code = 'location'"
                         "   AND e.payload->>'subject_id' = :sid"
                         "   AND e.occurred_at < :until" + clause + " ORDER BY e.occurred_at"
@@ -547,7 +564,9 @@ class SqlLocationRepo:
                         " FROM app.events e"
                         " LEFT JOIN app.entities ent"
                         "   ON ent.id = cast(e.payload->>'place_entity_id' AS uuid)"
-                        " WHERE e.type = 'location.geofence_transition'"
+                        "   AND "
+                        + _named_in_scope("ent.domain_code")
+                        + " WHERE e.type = 'location.geofence_transition'"
                         "   AND e.domain_code = 'location'"
                         "   AND e.occurred_at >= :since AND e.occurred_at < :until"
                         " ORDER BY e.occurred_at DESC LIMIT :lim"
@@ -587,7 +606,7 @@ class SqlLocationRepo:
                         "   ST_AsGeoJSON(pg.polygon::geometry) AS polygon_geojson"
                         " FROM app.place_geofence pg"
                         " LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
-                        " ORDER BY name"
+                        " WHERE " + _named_in_scope("pg.domain_code") + " ORDER BY name"
                     )
                 )
             ).all()
@@ -651,7 +670,9 @@ class SqlLocationRepo:
                         " LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
                         " WHERE o.g IS NOT NULL AND pg.center IS NOT NULL AND pg.enabled"
                         "   AND ST_DWithin(pg.center, o.g, :radius)"
-                        " ORDER BY pg.center <-> o.g LIMIT :lim"
+                        "   AND "
+                        + _named_in_scope("pg.domain_code")
+                        + " ORDER BY pg.center <-> o.g LIMIT :lim"
                     ),
                     params,
                 )
@@ -685,8 +706,9 @@ class SqlLocationRepo:
                         "  FROM app.geofence_state gs"
                         "  JOIN app.place_geofence pg ON pg.id = gs.place_geofence_id"
                         "  LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
-                        "  WHERE gs.state = 'inside'"
-                        "  ORDER BY gs.subject_id, gs.since DESC NULLS LAST"
+                        "  WHERE gs.state = 'inside' AND "
+                        + _named_in_scope("pg.domain_code")
+                        + "  ORDER BY gs.subject_id, gs.since DESC NULLS LAST"
                         "), seen AS ("
                         "  SELECT DISTINCT ON (subject_id) subject_id, captured_at"
                         "  FROM app.location_fixes ORDER BY subject_id, captured_at DESC"

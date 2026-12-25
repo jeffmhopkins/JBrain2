@@ -1003,6 +1003,8 @@ def _location_owner(session: SessionContext) -> SessionContext | None:
         return None
     if session.owner_scoped and "location" not in session.domain_scopes:
         return None
-    full = replace(session, owner_scoped=False, domain_scopes=())
+    # The chat's scopes ride along: the location repo filters place names by them
+    # (`locations._named_in_scope`), so only the location rows themselves read wide.
+    full = replace(session, owner_scoped=False)
     require_full_owner(full)
     return full

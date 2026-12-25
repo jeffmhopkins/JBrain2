@@ -613,7 +613,13 @@ async def _fix_at_coord(
 
 
 async def _fence_at(
-    maker: async_sessionmaker, *, name: str, lat: float, lon: float, radius_m: int = 150
+    maker: async_sessionmaker,
+    *,
+    name: str,
+    lat: float,
+    lon: float,
+    radius_m: int = 150,
+    domain: str = "location",
 ) -> str:
     """A Place entity + circular place_geofence at the given coordinate. Returns its
     place entity id."""
@@ -622,19 +628,19 @@ async def _fence_at(
             await session.execute(
                 text(
                     "INSERT INTO app.entities (id, kind, canonical_name, domain_code)"
-                    " VALUES (gen_random_uuid(), 'Place', :n, 'location') RETURNING id::text"
+                    " VALUES (gen_random_uuid(), 'Place', :n, :d) RETURNING id::text"
                 ),
-                {"n": name},
+                {"n": name, "d": domain},
             )
         ).scalar_one()
         await session.execute(
             text(
                 "INSERT INTO app.place_geofence"
                 " (place_entity_id, domain_code, name, center, radius_m)"
-                " VALUES (cast(:e AS uuid), 'location', :n,"
+                " VALUES (cast(:e AS uuid), :d, :n,"
                 " ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :r)"
             ),
-            {"e": eid, "n": name, "lat": lat, "lon": lon, "r": radius_m},
+            {"e": eid, "d": domain, "n": name, "lat": lat, "lon": lon, "r": radius_m},
         )
     return eid
 
@@ -1010,6 +1016,32 @@ async def test_dwell_tools_answer_a_chat_holding_location(maker: async_sessionma
         ToolContext(session=chat, scopes=("general", "location")),
     )
     assert "at L4 CHAT Place" in out and "1 visit" in out
+
+
+async def test_a_chat_never_hears_a_place_from_a_domain_it_lacks(
+    maker: async_sessionmaker,
+) -> None:
+    # Widened to the full owner for the location rows, the chat still carries its own
+    # scopes: a fence whose place lives in health stays out of a general+location chat's
+    # answer, while the same chat holding health would see it.
+    await _person_with_device(maker, person_name="L4 DOM Jeff", label="L4 DOM")
+    await _fence_at(maker, name="L4 DOM Shown", lat=55.0, lon=65.0)
+    await _fence_at(maker, name="L4 DOM Hidden", lat=55.1, lon=65.1, domain="health")
+    handlers = build_location_handlers(
+        SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
+    )
+
+    async def ask(scopes: tuple[str, ...]) -> str:
+        chat = replace(OWNER, owner_scoped=True, domain_scopes=scopes)
+        return await handlers["find_when_at"](
+            {"place": "L4 DOM", "subject": "L4 DOM Jeff"},
+            ToolContext(session=chat, scopes=scopes),
+        )
+
+    narrow = await ask(("general", "location"))
+    assert "L4 DOM Hidden" not in narrow
+    wide = await ask(("general", "health", "location"))
+    assert "L4 DOM Hidden" in wide and "L4 DOM Shown" in wide
 
 
 # --- L7a: the digest compute over real dwells + the full-owner gate -----------

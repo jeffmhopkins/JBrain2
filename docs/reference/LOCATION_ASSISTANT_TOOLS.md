@@ -21,7 +21,9 @@ This is a **reference list** — only the ✅ items are slated to build now
   `owner_scoped` session sees zero rows. Every chat turn runs narrowed
   (`session.read_context`), so the tools' wrapper (`locationtools._owner_only`) decides:
   the owner in a chat whose scopes hold `location` reads under their un-narrowed
-  session; a chat without `location`, a sub-agent's empty scopes and any non-owner are
+  session, which still carries the chat's scopes, so person, device and place names from
+  a domain the chat lacks stay out (`ToolContext.chat_session`,
+  `locations._named_in_scope`); a chat without `location`, a sub-agent's empty scopes and any non-owner are
   refused before any read, in words (a failed observation, never a raise, which the
   model would read as "hit an internal error"). Until 2026-12-25 the wrapper checked the
   narrowed session itself and so refused every chat.
