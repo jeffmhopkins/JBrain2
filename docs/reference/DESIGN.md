@@ -2151,8 +2151,9 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
-  included). Paused is quiet, never amber (owner, 2026-12-24): the box keeps its plain edge, the
-  mic turns a hollow steel ring, and the strip reads *Paused · not writing anything down* in
+  included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
+  the box keeps its plain edge, the mic turns a hollow `--text-2` gray ring (its focus outline
+  too), and the strip reads *Paused · not writing anything down* in
   `--text-2` with a gray dot and *tap the mic to resume*; nothing heard while paused is sent anywhere, even a phrase still
   going when resume is tapped. Another tap resumes.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv

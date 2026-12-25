@@ -1329,15 +1329,19 @@ button.chip-ask {
   z-index: -1;
 }
 
-/* Paused is quiet, not a warning (owner, 2026-12-24: no orange when dictation is paused): the
-   mic keeps its place as a hollow steel ring, and the box goes back to its plain edge. */
+/* Paused carries no color at all (owner, 2026-12-24: no orange; 2026-12-25: no blue either):
+   the mic keeps its place as a hollow gray ring, and the box goes back to its plain edge. */
 .mic-btn.paused {
-  color: var(--steel-text);
+  color: var(--text-2);
 }
 
 .mic-btn.paused::before {
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1.5px var(--steel);
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+
+.mic-btn.paused:focus-visible {
+  outline-color: var(--text-2);
 }
 
 .omnibox.dictating {
