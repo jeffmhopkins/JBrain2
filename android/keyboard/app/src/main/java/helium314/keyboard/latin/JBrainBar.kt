@@ -21,6 +21,7 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.prefs
 import kotlin.math.roundToInt
 
 /** The strip above the keys, when no word is being suggested: settings, the AI presets and the
@@ -43,6 +44,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val wave = JBrainWave(context, ContextCompat.getColor(context, R.color.jbrain_listening))
     private var lastLevelAt = -1L
     private val undo = chip(R.string.jbrain_undo) { voice.undo() }
+    // Read again at each draw: set up in the keyboard's settings while the bar is up.
+    private val custom = chip(R.string.jbrain_custom_button) {
+        JBrainAi.button(context.prefs())?.let { voice.rewrite(CUSTOM, it.instruction) }
+    }
     private val toolMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) { voice.toggle() }
     private val liveMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) { voice.toggle() }
 
@@ -56,6 +61,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         chips.addView(chip(R.string.jbrain_clean_up, "✦ ") { voice.rewrite("clean_up") })
         chips.addView(chip(R.string.jbrain_shorten) { voice.rewrite("shorten") })
         chips.addView(chip(R.string.jbrain_formal) { voice.rewrite("formal") })
+        chips.addView(custom)
         chips.addView(undo)
         val middle = FrameLayout(context)
         middle.addView(HorizontalScrollView(context).apply {
@@ -100,6 +106,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         toolNote.visibility = if (note != null && !live) VISIBLE else GONE
         chips.visibility = if (note != null && !live) INVISIBLE else VISIBLE
         undo.alpha = if (voice.canUndo()) 1f else 0.4f
+        val mine = JBrainAi.button(context.prefs())
+        custom.visibility = if (mine == null) GONE else VISIBLE
+        if (mine != null && custom.text != mine.name) custom.text = mine.name
         speak.text = note ?: context.getString(
             if (voice.state == JBrainVoice.State.STARTING) R.string.jbrain_starting else R.string.jbrain_speak_now
         )
@@ -156,4 +165,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     }
 
     private fun dp(n: Float) = (n * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        const val CUSTOM = "custom"
+    }
 }

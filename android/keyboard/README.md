@@ -29,7 +29,9 @@ Each is marked `JBrain Keyboard` where it is made.
   and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   `JBrainBar.kt` and `JBrainWave.kt` (new) are the strip over the suggestions (settings, Clean up,
-  Shorten, More formal, Undo, the mic; "Speak now" and a live waveform while listening);
+  Shorten, More formal, the owner's own button, Undo, the mic; "Speak now" and a live waveform
+  while listening); `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are that own button, a name and an
+  instruction under Settings → AI buttons;
   `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
   word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and

@@ -79,7 +79,8 @@ list) and the Keystore key (`DeviceKey`).
   answering only the app's own signer), which cuts phrases with `Ear.Cutter` and streams each to
   `POST /api/dictate` while it is still being said (`Hearing`, `BoxLink.upload`, the watch's way),
   so a pause leaves only the box's hearing to wait for; spoken punctuation ("comma", "new line")
-  becomes marks (`Spoken`). The AI presets go through it too. It has no internet permission. CI builds it unsigned like the
+  becomes marks (`Spoken`). The AI presets go through it too, and so does the owner's own button
+  (`IVoice.rewriteAs`, the `custom` preset with the instruction set in the keyboard's settings). It has no internet permission. CI builds it unsigned like the
   other two (`jbrain-keyboard-unsigned`), and the box signs it with the phone app's key.
 - **The trail.** `Trail` keeps a short log of what the app's services did (listening started or stopped and why, each
   sign-in and stream answer, each location upload) in a file that survives a restart and works before the first unlock.
