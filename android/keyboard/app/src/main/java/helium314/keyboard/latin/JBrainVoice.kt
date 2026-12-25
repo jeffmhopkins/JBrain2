@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import helium314.keyboard.latin.utils.prefs
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -25,6 +24,7 @@ import android.view.inputmethod.ExtractedTextRequest
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.prefs
 import java.io.IOException
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -452,7 +452,8 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val FRAME = RATE * 20 / 1000
         private const val METER_MS = 50L
         private const val IDLE_OFF_MS = 120_000L
-        private const val QUIET = 0.01
+        // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
+        private const val QUIET = 0.003
         private const val NOTE_MS = 4_000L
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000

@@ -154,21 +154,50 @@ class EarTest {
         assertFalse(Ear.isPrivate(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
     }
 
-    private fun lifted(lift: Ear.Lift, vararg parts: FloatArray): List<FloatArray> =
-        parts.map { part -> part.toList().chunked(Ear.FRAME).map { it.toFloatArray().also(lift::apply) } }.flatten()
+    private fun lifted(vararg parts: FloatArray): List<FloatArray> =
+        parts.flatMap { part -> part.toList().chunked(Ear.FRAME).map { it.toFloatArray().also(Ear.Lift::apply) } }
+
+    private val noise = java.util.Random(7)
+    private fun room(ms: Int, rms: Double) = FloatArray(Ear.RATE * ms / 1000) { (noise.nextGaussian() * rms).toFloat() }
+    private fun over(room: Double, vararg parts: FloatArray) = parts.map { p -> FloatArray(p.size) { p[it] + (noise.nextGaussian() * room).toFloat() } }.toTypedArray()
+
+    private fun phrases(gate: Ear.Gate, frames: List<FloatArray>): List<Ear.Phrase> {
+        val cutter = Ear.Cutter(gate = gate)
+        return frames.flatMap { cutter.push(it) } + listOfNotNull(cutter.flush())
+    }
 
     @Test
     fun `quiet speech from the phone's raw mic is lifted over the gate it fell under`() {
         // About -43 dBFS: arm's length on the phone's voice-recognition source.
-        val quiet = arrayOf(silence(500), voice(400, amp = 0.01), silence(1000))
-        assertEquals(0, heard(Ear.Gate.LOW, *quiet))
-        val cutter = Ear.Cutter(gate = Ear.Gate.LOW)
-        assertEquals(1, lifted(Ear.Lift(), *quiet).sumOf { cutter.push(it).size })
+        val quiet = over(0.0015, silence(500), voice(400, amp = 0.01), silence(1000))
+        assertEquals(0, phrases(Ear.Gate.LOW, quiet.toList()).size)
+        assertEquals(1, phrases(Ear.Gate.LOW, lifted(*quiet)).size)
     }
 
     @Test
-    fun `the lift never clips loud speech`() {
-        val loud = lifted(Ear.Lift(), voice(400, amp = 0.5))
-        assertTrue(loud.drop(1).all { f -> f.all { kotlin.math.abs(it) <= 0.9f + 1e-4f } })
+    fun `a quiet room, lifted, is never a phrase`() {
+        for (db in listOf(-60.0, -56.0, -50.0)) {
+            val rms = Math.pow(10.0, db / 20)
+            assertEquals("room at $db dBFS", 0, phrases(Ear.Gate.LOW, lifted(room(10_000, rms))).size)
+        }
+    }
+
+    @Test
+    fun `speech from the first instant over a lifted room still ends at its pause`() {
+        val said = over(0.0015, voice(600, amp = 0.01), silence(2000))
+        val heard = phrases(Ear.Gate.LOW, lifted(*said))
+        assertEquals(1, heard.size)
+        assertTrue(heard.single().endMs < 1_500)
+    }
+
+    @Test
+    fun `a loud word does not deafen the next quiet one`() {
+        val said = over(0.0015, silence(500), voice(400, amp = 0.3), silence(1000), voice(400, amp = 0.01), silence(1000))
+        assertEquals(2, phrases(Ear.Gate.LOW, lifted(*said)).size)
+    }
+
+    @Test
+    fun `the lift never goes past full scale`() {
+        assertTrue(lifted(voice(400, amp = 0.9)).all { f -> f.all { it in -1f..1f } })
     }
 }

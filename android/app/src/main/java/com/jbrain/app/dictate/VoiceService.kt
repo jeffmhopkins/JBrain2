@@ -87,7 +87,6 @@ class VoiceService : Service() {
             },
         )
         val cutter = Ear.Cutter(gate = gate, live = hearing)
-        val lift = Ear.Lift()
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
@@ -101,7 +100,7 @@ class VoiceService : Service() {
                     }
                     order.rewind()
                     for (i in samples.indices) samples[i] = order.short / 32768f
-                    lift.apply(samples)
+                    Ear.Lift.apply(samples)
                     cutter.push(samples)
                 }
             }

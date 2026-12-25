@@ -2,10 +2,10 @@ package com.jbrain.app.dictate
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /** The voice keyboard's pure half: where phrases end, where their words land, and which fields it
  * keeps out of. A port of the web app's `dictation.ts`, with the same numbers, so dictating in the
@@ -28,6 +28,8 @@ object Ear {
     internal const val FRAME = RATE * 20 / 1000
     private const val FRAME_MS = 20L
     private const val LONG_PHRASE_MS = 5_000L
+    private const val WARMUP_FRAMES = 15 // 300 ms
+    private const val ROOM_CAP = 0.03
 
     /** How hard the mic listens before a sound counts as speech: the web app's `Gate`, with the
      * same three steps, picked in Device settings and handed over by the page ([GateSetting]).
@@ -63,6 +65,10 @@ object Ear {
      * the room's own level as the web app's does, so a fan is not an endless phrase. */
     class Cutter(startMs: Long = 0, private val gate: Gate = Gate.DEFAULT, private val live: Live? = null) {
         private var floor = gate.minLevel / gate.overRoom
+        // The quietest of the first frames: a room louder than the gate's start, as a lifted
+        // phone mic's can be, would otherwise open a phrase of noise at once and hold it.
+        private var quietest = Double.MAX_VALUE
+        private var frames = 0
         private var pending = FloatArray(0)
         private val preroll = ArrayDeque<FloatArray>()
         private var phrase: MutableList<FloatArray>? = null
@@ -99,6 +105,12 @@ object Ear {
             for (s in f) sum += s * s
             val rms = sqrt(sum / f.size)
             level = min(1.0, rms * 8).toFloat()
+            if (frames++ < WARMUP_FRAMES) {
+                quietest = min(quietest, rms)
+                // Never asking more than -30 dBFS of a sound, whatever the step, so speech from
+                // the first instant is not taken for the room.
+                floor = max(floor, min(quietest, ROOM_CAP / gate.overRoom))
+            }
             val voiced = rms >= max(gate.minLevel, floor * gate.overRoom)
             clock += FRAME_MS
             val now = clock
@@ -149,25 +161,15 @@ object Ear {
 
     /** The phone's raw mic brought up to the level the gate was set for. The web app's gate hears
      * the browser's mic with its automatic gain on; Android's voice-recognition source has none,
-     * so speech at arm's length sat under even the Low gate. Up to [MAX_GAIN], but never so far
-     * that the loudest of the last few seconds clips. */
-    class Lift {
-        private var peak = 0f
+     * so speech at arm's length sat under even the Low gate. A fixed gain, so the gate's sense
+     * never drifts with what was just said, rounded off near full scale rather than clipped. */
+    object Lift {
+        private const val GAIN = 6f // about +16 dB
+        private val TOP = tanh(GAIN)
 
         /** [samples], lifted in place. */
-        fun apply(samples: FloatArray, n: Int = samples.size) {
-            var top = 0f
-            for (i in 0 until n) top = max(top, abs(samples[i]))
-            peak = max(top, peak * DECAY)
-            val gain = min(MAX_GAIN, LIMIT / max(peak, 1e-6f))
-            for (i in 0 until n) samples[i] = (samples[i] * gain).coerceIn(-1f, 1f)
-        }
-
-        private companion object {
-            const val MAX_GAIN = 8f // +18 dB
-            const val LIMIT = 0.9f
-            // Per call, about a frame: the gain comes back up over a few seconds after a loud word.
-            const val DECAY = 0.995f
+        fun apply(samples: FloatArray) {
+            for (i in samples.indices) samples[i] = tanh(samples[i] * GAIN) / TOP
         }
     }
 
