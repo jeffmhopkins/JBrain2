@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     JBrain Keyboard: Clean up, a wand with sparkles. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9" android:pathData="M4,20L15,9M13.5,7.5l3,3"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.6" android:pathData="M18,3v3M16.5,4.5h3M20,10v2.4M18.8,11.2h2.4M9,2.5v2.4M7.8,3.7h2.4"/>
+</vector>

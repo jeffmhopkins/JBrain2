@@ -13,15 +13,12 @@
     <string name="jbrain_gate_high">High (only clear, close speech)</string>
     <string name="jbrain_custom_button">Your own button</string>
     <string name="jbrain_custom_name">Button name</string>
-    <string name="jbrain_custom_name_summary">What the button says in the bar, like "Spanish". It shows once it has a name and an instruction.</string>
+    <string name="jbrain_custom_name_summary">Shown in the bar: up to three letters as they are, like "ES", or the first two of a longer name. A long press shows the whole name. The button shows once it has a name and an instruction.</string>
     <string name="jbrain_custom_instruction">What it does</string>
     <string name="jbrain_custom_instruction_summary">Tell your box what to do with the text, like "Translate to Spanish" or "Make it sound like a pirate". Undo puts the text back.</string>
     <string name="jbrain_clear">Clear</string>
     <string name="jbrain_custom_no_answer">No answer. Update the JBrain app, or check your box is reachable.</string>
-    <string name="jbrain_speak_now">Speak now</string>
-    <string name="jbrain_starting">Starting…</string>
     <string name="jbrain_mic">Voice typing</string>
-    <string name="jbrain_stop">Stop voice typing</string>
     <string name="jbrain_settings">Keyboard settings</string>
     <string name="jbrain_clean_up">Clean up</string>
     <string name="jbrain_shorten">Shorten</string>
