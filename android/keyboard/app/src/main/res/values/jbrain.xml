@@ -11,6 +11,7 @@
     <string name="jbrain_custom_instruction">What it does</string>
     <string name="jbrain_custom_instruction_summary">Tell your box what to do with the text, like "Translate to Spanish" or "Make it sound like a pirate". Undo puts the text back.</string>
     <string name="jbrain_clear">Clear</string>
+    <string name="jbrain_custom_no_answer">No answer. Update the JBrain app, or check your box is reachable.</string>
     <string name="jbrain_speak_now">Speak now</string>
     <string name="jbrain_starting">Starting…</string>
     <string name="jbrain_mic">Voice typing</string>

@@ -358,7 +358,8 @@ class JBrainVoice(private val ime: LatinIME) {
         main.postDelayed({
             if (rewriting && rewriteId == mine) {
                 rewriting = false
-                show(ime.getString(R.string.jbrain_voice_unreachable))
+                // A JBrain app older than the own button drops the call without a word.
+                show(ime.getString(if (instruction != null) R.string.jbrain_custom_no_answer else R.string.jbrain_voice_unreachable))
             }
         }, REWRITE_WAIT_MS)
         val answer = object : IHeard.Stub() {
