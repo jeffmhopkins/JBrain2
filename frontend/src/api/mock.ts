@@ -10091,6 +10091,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
           reported_at: new Date(Date.now() - 240_000).toISOString(),
           version: "0.2.94",
           age_s: 240,
+          battery_pct: 64,
+          battery_charging: false,
           report: {
             version: "0.2.94",
             uptime_ms: 7_200_000,
@@ -10112,6 +10114,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
           reported_at: new Date(Date.now() - 9 * 3600_000).toISOString(),
           version: "0.2.89",
           age_s: 9 * 3600,
+          battery_pct: 12,
+          battery_charging: false,
           report: {
             version: "0.2.89",
             uptime_ms: 400_000,
@@ -10140,6 +10144,28 @@ export const mockFetch: typeof fetch = async (input, init) => {
         },
       ],
     });
+  }
+  // A day of a panel draining and charging, with a quiet stretch drawn as a gap, and the
+  // charger-only desk panel with no level at all.
+  const batteryPath = /^\/api\/endpoint\/panels\/([^/]+)\/battery$/.exec(path);
+  if (batteryPath && method === "GET") {
+    const seconds = Number(url.searchParams.get("seconds") ?? 86_400);
+    const buckets = Number(url.searchParams.get("buckets") ?? 96);
+    const step = Math.max(60, Math.ceil(seconds / buckets)) * 1000;
+    const end = (Math.floor(Date.now() / step) + 1) * step;
+    const n = Math.ceil((seconds * 1000) / step);
+    const pct: (number | null)[] = [];
+    const charging: (boolean | null)[] = [];
+    for (let i = 0; i < n; i++) {
+      const quiet = batteryPath[1] === "panel-desk" || (i > n * 0.55 && i < n * 0.65);
+      const phase = (i / n) * 3;
+      const rising = phase % 1 > 0.7;
+      pct.push(
+        quiet ? null : Math.round(rising ? 46 + ((phase % 1) - 0.7) * 180 : 95 - (phase % 1) * 70),
+      );
+      charging.push(quiet ? null : rising);
+    }
+    return json({ start_ms: end - n * step, step_ms: step, pct, charging });
   }
   // --- Home network (the fixture above): writes change it, so the screen's round trips show.
   if (path.startsWith("/api/rpg")) {

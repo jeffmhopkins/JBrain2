@@ -6248,6 +6248,18 @@ export interface PanelStatusOut {
    *  debug requests, "offline" once it stopped, null (or absent) for a panel with no debug
    *  surface. */
   look?: "online" | "offline" | null;
+  /** The battery as of the last report, or null (or absent) when that report had no level: no
+   *  cell, or firmware too old. On a quiet panel this is the last level it sent. */
+  battery_pct?: number | null;
+  battery_charging?: boolean | null;
+}
+
+/** One panel's battery in fixed buckets, oldest first; null where it sent nothing. */
+export interface PanelBatteryHistory {
+  start_ms: number;
+  step_ms: number;
+  pct: (number | null)[];
+  charging: (boolean | null)[];
 }
 
 export type PanelLookWhat = "snapshot" | "screenshot";
@@ -12503,6 +12515,17 @@ export const api = {
   async panelStatus(): Promise<PanelStatuses> {
     const response = await request("/api/endpoint/status");
     return (await response.json()) as PanelStatuses;
+  },
+
+  async panelBattery(
+    deviceId: string,
+    seconds: number,
+    buckets: number,
+  ): Promise<PanelBatteryHistory> {
+    const response = await request(
+      `/api/endpoint/panels/${encodeURIComponent(deviceId)}/battery?seconds=${seconds}&buckets=${buckets}`,
+    );
+    return (await response.json()) as PanelBatteryHistory;
   },
 
   // A LOOK AT A LIVE PANEL, without a debug token: the box queues it, the panel collects it on

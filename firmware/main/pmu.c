@@ -291,6 +291,25 @@ bool pmu_on_usb(void)
     return s_usb;
 }
 
+bool pmu_battery(int *pct, bool *charging)
+{
+    uint8_t st0 = 0, st1 = 0, gauge = 0, gauge_ctl = 0, det = 0;
+    *pct = -1;
+    *charging = false;
+    if (!read_reg(s_pmu, 0x00, &st0) || !read_reg(s_pmu, 0x01, &st1) ||
+        !read_reg(s_pmu, 0xA4, &gauge) || !read_reg(s_pmu, 0x18, &gauge_ctl) ||
+        !read_reg(s_pmu, 0x68, &det)) {
+        return false;
+    }
+    /* Nothing here turns the gauge (0x18 bit 3) or battery detection (0x68 bit 0) on, so if
+       either is off the reading is not one: a fitted cell would read a false 0%. */
+    if ((gauge_ctl & 0x08) == 0 || (det & 0x01) == 0) return false;
+    if ((st0 & 0x08) == 0) return false;
+    *pct = gauge > 100 ? 100 : gauge;
+    *charging = ((st1 >> 5) & 0x03) == 0x01;
+    return true;
+}
+
 /* The one PMU write in this file, and only the round board's battery auto-off reaches it. */
 void pmu_power_off(void)
 {
