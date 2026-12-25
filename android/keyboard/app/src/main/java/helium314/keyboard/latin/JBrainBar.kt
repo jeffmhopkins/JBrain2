@@ -17,6 +17,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
@@ -54,7 +55,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         repeatCount = ValueAnimator.INFINITE
         addUpdateListener { busy?.alpha = it.animatedValue as Float }
     }
-    private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) { voice.toggle() }
+    // A buzz on start and stop, as a key gives: the owner's eyes are often off the screen while
+    // talking. It follows the keyboard's own vibration setting.
+    private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+        voice.toggle()
+    }
 
     init {
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
