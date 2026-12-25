@@ -4,7 +4,13 @@
 <resources>
     <string name="jbrain_heliboard_source">HeliBoard source code</string>
     <string name="jbrain_heliboard_credit">JBrain Keyboard is HeliBoard, by Helium314 and its contributors, changed for JBrain.</string>
-    <string name="jbrain_ai_buttons">AI buttons</string>
+    <string name="jbrain_ai_buttons">Voice and AI buttons</string>
+    <string name="jbrain_voice_typing">Voice typing</string>
+    <string name="jbrain_gate">Noise gate</string>
+    <string name="jbrain_gate_summary">How loud a sound must be before it counts as speech. Raise it if background noise turns into words. The JBrain app\'s own voice setting doesn\'t change this.</string>
+    <string name="jbrain_gate_low">Low (picks up the most)</string>
+    <string name="jbrain_gate_medium">Medium</string>
+    <string name="jbrain_gate_high">High (only clear, close speech)</string>
     <string name="jbrain_custom_button">Your own button</string>
     <string name="jbrain_custom_name">Button name</string>
     <string name="jbrain_custom_name_summary">What the button says in the bar, like "Spanish". It shows once it has a name and an instruction.</string>

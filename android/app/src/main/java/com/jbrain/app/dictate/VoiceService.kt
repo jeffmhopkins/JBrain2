@@ -30,7 +30,13 @@ class VoiceService : Service() {
     private val binder = object : IVoice.Stub() {
         override fun listen(audio: ParcelFileDescriptor, heard: IHeard) {
             if (!ours()) return audio.close()
-            Thread({ hear(audio, heard) }, "keyboard-hear").apply { isDaemon = true }.start()
+            Thread({ hear(audio, heard, GateSetting.load(this@VoiceService)) }, "keyboard-hear").apply { isDaemon = true }.start()
+        }
+
+        override fun listenWith(audio: ParcelFileDescriptor, gate: String, heard: IHeard) {
+            if (!ours()) return audio.close()
+            val chosen = Ear.Gate.named(gate) ?: KEYBOARD_GATE
+            Thread({ hear(audio, heard, chosen) }, "keyboard-hear").apply { isDaemon = true }.start()
         }
 
         override fun rewrite(text: String, preset: String, heard: IHeard) {
@@ -54,7 +60,7 @@ class VoiceService : Service() {
     private fun ours() =
         packageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()) == PackageManager.SIGNATURE_MATCH
 
-    private fun hear(audio: ParcelFileDescriptor, heard: IHeard) {
+    private fun hear(audio: ParcelFileDescriptor, heard: IHeard, gate: Ear.Gate) {
         val app = application as App
         trail.note("keyboard.listen")
         val hearing = Hearing(
@@ -80,7 +86,8 @@ class VoiceService : Service() {
                 runCatching { heard.status(why.name.lowercase()) }
             },
         )
-        val cutter = Ear.Cutter(gate = GateSetting.load(this), live = hearing)
+        val cutter = Ear.Cutter(gate = gate, live = hearing)
+        val lift = Ear.Lift()
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
@@ -94,6 +101,7 @@ class VoiceService : Service() {
                     }
                     order.rewind()
                     for (i in samples.indices) samples[i] = order.short / 32768f
+                    lift.apply(samples)
                     cutter.push(samples)
                 }
             }
@@ -135,5 +143,6 @@ class VoiceService : Service() {
         const val MAX_REWRITE = DictateIme.MAX_REWRITE
         const val MAX_ANSWER = 64 * 1024
         const val CUSTOM = "custom"
+        val KEYBOARD_GATE = Ear.Gate.LOW
     }
 }

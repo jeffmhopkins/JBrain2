@@ -22,9 +22,11 @@ import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.dialogs.TextInputDialog
+import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.Preference
 
-/** JBrain Keyboard: the owner's own AI button beside Clean up, Shorten and More formal. */
+/** JBrain Keyboard: its voice typing's noise gate, and the owner's own AI button beside Clean up,
+ * Shorten and More formal. */
 @Composable
 fun JBrainAiScreen(onClickBack: () -> Unit) {
     val b = (LocalContext.current.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
@@ -33,11 +35,27 @@ fun JBrainAiScreen(onClickBack: () -> Unit) {
     SearchSettingsScreen(
         onClickBack = onClickBack,
         title = stringResource(R.string.jbrain_ai_buttons),
-        settings = listOf(R.string.jbrain_custom_button, JBrainAi.PREF_NAME, JBrainAi.PREF_INSTRUCTION)
+        settings = listOf(
+            R.string.jbrain_voice_typing, JBrainAi.PREF_GATE,
+            R.string.jbrain_custom_button, JBrainAi.PREF_NAME, JBrainAi.PREF_INSTRUCTION,
+        )
     )
 }
 
 fun createJBrainAiSettings(context: Context) = listOf(
+    Setting(context, JBrainAi.PREF_GATE, R.string.jbrain_gate, R.string.jbrain_gate_summary) {
+        val ctx = LocalContext.current
+        ListPreference(
+            it,
+            listOf(
+                ctx.getString(R.string.jbrain_gate_low) to "low",
+                ctx.getString(R.string.jbrain_gate_medium) to "medium",
+                ctx.getString(R.string.jbrain_gate_high) to "high",
+            ),
+            JBrainAi.DEFAULT_GATE,
+            description = it.description,
+        )
+    },
     Setting(context, JBrainAi.PREF_NAME, R.string.jbrain_custom_name, R.string.jbrain_custom_name_summary) {
         TextPref(it, singleLine = true, max = JBrainAi.MAX_NAME)
     },

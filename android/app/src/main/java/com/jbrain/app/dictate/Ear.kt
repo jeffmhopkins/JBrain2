@@ -2,6 +2,7 @@ package com.jbrain.app.dictate
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -143,6 +144,30 @@ object Ear {
             val end = min(now, lastVoice + FRAME_MS)
             lastEnd = end
             return Phrase(pcm16(frames), start, end)
+        }
+    }
+
+    /** The phone's raw mic brought up to the level the gate was set for. The web app's gate hears
+     * the browser's mic with its automatic gain on; Android's voice-recognition source has none,
+     * so speech at arm's length sat under even the Low gate. Up to [MAX_GAIN], but never so far
+     * that the loudest of the last few seconds clips. */
+    class Lift {
+        private var peak = 0f
+
+        /** [samples], lifted in place. */
+        fun apply(samples: FloatArray, n: Int = samples.size) {
+            var top = 0f
+            for (i in 0 until n) top = max(top, abs(samples[i]))
+            peak = max(top, peak * DECAY)
+            val gain = min(MAX_GAIN, LIMIT / max(peak, 1e-6f))
+            for (i in 0 until n) samples[i] = (samples[i] * gain).coerceIn(-1f, 1f)
+        }
+
+        private companion object {
+            const val MAX_GAIN = 8f // +18 dB
+            const val LIMIT = 0.9f
+            // Per call, about a frame: the gain comes back up over a few seconds after a loud word.
+            const val DECAY = 0.995f
         }
     }
 

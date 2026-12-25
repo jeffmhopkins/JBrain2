@@ -153,4 +153,22 @@ class EarTest {
         assertTrue(Ear.isPrivate(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
         assertFalse(Ear.isPrivate(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
     }
+
+    private fun lifted(lift: Ear.Lift, vararg parts: FloatArray): List<FloatArray> =
+        parts.map { part -> part.toList().chunked(Ear.FRAME).map { it.toFloatArray().also(lift::apply) } }.flatten()
+
+    @Test
+    fun `quiet speech from the phone's raw mic is lifted over the gate it fell under`() {
+        // About -43 dBFS: arm's length on the phone's voice-recognition source.
+        val quiet = arrayOf(silence(500), voice(400, amp = 0.01), silence(1000))
+        assertEquals(0, heard(Ear.Gate.LOW, *quiet))
+        val cutter = Ear.Cutter(gate = Ear.Gate.LOW)
+        assertEquals(1, lifted(Ear.Lift(), *quiet).sumOf { cutter.push(it).size })
+    }
+
+    @Test
+    fun `the lift never clips loud speech`() {
+        val loud = lifted(Ear.Lift(), voice(400, amp = 0.5))
+        assertTrue(loud.drop(1).all { f -> f.all { kotlin.math.abs(it) <= 0.9f + 1e-4f } })
+    }
 }
