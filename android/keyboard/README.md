@@ -31,14 +31,15 @@ Each is marked `JBrain Keyboard` where it is made.
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own button by its first
   letters, Undo, and the mic, which lights while listening with a ring that grows with the voice;
-  `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate and that own button, a
-  name and an instruction, under Settings → Voice and AI buttons;
+  `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
+  swipe trail, the lit mic, a rewrite's busy button) and that own button, a name and an
+  instruction, under Settings → Voice and AI buttons;
   `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
   word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
-- `PointerTracker.java` `onKeyRepeat`: Backspace held deletes letters for about a second, then
-  whole words.
+- `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new): Backspace held deletes whole
+  words at once, slowly for the first four, then quicker.
 - `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark grey, the
   Rounded style, the suggestion-strip toolbar mode; `ToolbarUtils.kt`: the mic pinned by default.
   The Rounded style's key drawables (`btn_keyboard_key_*rounded*`) have one 7dp corner on every key,

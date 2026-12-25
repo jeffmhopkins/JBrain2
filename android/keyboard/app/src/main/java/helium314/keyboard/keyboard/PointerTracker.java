@@ -30,6 +30,7 @@ import helium314.keyboard.keyboard.internal.TimerProxy;
 import helium314.keyboard.keyboard.internal.TypingTimeRecorder;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.R;
+import helium314.keyboard.latin.JBrainBackspace;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.common.InputPointers;
@@ -1347,17 +1348,17 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         final int nextRepeatCount = repeatCount + 1;
         startKeyRepeatTimer(nextRepeatCount);
         callListenerOnPressAndCheckKeyboardLayoutChange(key, repeatCount);
-        // JBrain Keyboard: Backspace held goes letter by letter for a moment, then word by word,
-        // as Gboard's does.
-        final int sent = code == KeyCode.DELETE && repeatCount >= JBRAIN_WORD_DELETE_AFTER ? KeyCode.DELETE_WORD : code;
+        // JBrain Keyboard: a held Backspace deletes whole words from its first repeat (a tap is
+        // still one letter), at the pace JBrainBackspace sets.
+        final int sent = code == KeyCode.DELETE ? KeyCode.DELETE_WORD : code;
         callListenerOnCodeInput(key, sent, mKeyX, mKeyY, SystemClock.uptimeMillis(), true);
     }
 
-    // JBrain Keyboard: about a second of single letters at the usual repeat pace.
-    private static final int JBRAIN_WORD_DELETE_AFTER = 12;
-
     private void startKeyRepeatTimer(final int repeatCount) {
-        final int delay = (repeatCount == 1) ? sParams.mKeyRepeatStartTimeout : sParams.mKeyRepeatInterval;
+        final Key key = getKey();
+        final boolean backspace = key != null && key.getCode() == KeyCode.DELETE;
+        final int delay = (repeatCount == 1) ? sParams.mKeyRepeatStartTimeout
+                : backspace ? JBrainBackspace.INSTANCE.gap(repeatCount - 1) : sParams.mKeyRepeatInterval;
         sTimerProxy.startKeyRepeatTimerOf(this, repeatCount, delay);
     }
 

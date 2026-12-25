@@ -69,7 +69,13 @@ class JBrainVoice(private val ime: LatinIME) {
     @Volatile private var micId = 0
     private var rewriteId = 0
     private var lastRewrite: Rewrite? = null
-    private var rewriting = false
+    /** The preset being rewritten (its button shows busy), or null. */
+    var rewriting: String? = null
+        private set(now) {
+            if (field == now) return
+            field = now
+            changed()
+        }
 
     private class Rewrite(val original: String, val replacement: String)
 
@@ -86,7 +92,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
         override fun onServiceDisconnected(name: ComponentName) {
             service = null
-            rewriting = false
+            rewriting = null
             if (state != State.OFF) stop()
         }
 
@@ -100,7 +106,7 @@ class JBrainVoice(private val ime: LatinIME) {
         if (bound) runCatching { ime.unbindService(connection) }
         bound = false
         service = null
-        rewriting = false
+        rewriting = null
         if (state != State.OFF) stop()
     }
 
@@ -143,8 +149,8 @@ class JBrainVoice(private val ime: LatinIME) {
         lastRewrite = null
         lastTyped = null
         lastTypedEnd = -1
-        if (rewriting) {
-            rewriting = false
+        if (rewriting != null) {
+            rewriting = null
             rewriteId++
         }
     }
@@ -342,14 +348,14 @@ class JBrainVoice(private val ime: LatinIME) {
 
     // ---- The AI presets ----
 
-    fun canUndo() = lastRewrite != null && !rewriting
+    fun canUndo() = lastRewrite != null && rewriting == null
 
     /** The selection if there is one, else the whole field, rewritten by the box's model: with a
      * preset, or as the owner's own button's [instruction] asks. */
     fun rewrite(preset: String, instruction: String? = null) {
         val ic = ime.currentInputConnection ?: return
         val editor = ime.currentInputEditorInfo
-        if (rewriting || keepsOut(editor?.inputType ?: 0)) return
+        if (rewriting != null || keepsOut(editor?.inputType ?: 0)) return
         if (isPrivate(editor?.imeOptions ?: 0)) return show(ime.getString(R.string.jbrain_rewrite_private))
         val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
         ime.mInputLogic.finishInput()
@@ -360,14 +366,15 @@ class JBrainVoice(private val ime: LatinIME) {
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
         // A phrase landing mid-rewrite would be lost under the replacement.
         stop()
-        rewriting = true
-        note = ime.getString(R.string.jbrain_rewriting)
-        changed()
+        // The tapped button shows it is working; the bar keeps every other button where it is.
+        main.removeCallbacks(clearNote)
+        note = null
+        rewriting = preset
         val mine = ++rewriteId
         // A reply that never comes (the app ended mid-rewrite) must not leave the presets stuck.
         main.postDelayed({
-            if (rewriting && rewriteId == mine) {
-                rewriting = false
+            if (rewriting != null && rewriteId == mine) {
+                rewriting = null
                 // A JBrain app older than the own button drops the call without a word.
                 show(ime.getString(if (instruction != null) R.string.jbrain_custom_no_answer else R.string.jbrain_voice_unreachable))
             }
@@ -377,16 +384,16 @@ class JBrainVoice(private val ime: LatinIME) {
             override fun status(what: String) {
                 if (!fromApp()) return
                 main.post {
-                    if (rewriteId != mine || !rewriting) return@post
-                    rewriting = false
+                    if (rewriteId != mine || rewriting == null) return@post
+                    rewriting = null
                     trouble(what)
                 }
             }
             override fun rewritten(out: String) {
                 if (!fromApp()) return
                 main.post {
-                    if (rewriteId != mine || !rewriting) return@post
-                    rewriting = false
+                    if (rewriteId != mine || rewriting == null) return@post
+                    rewriting = null
                     replace(text, out, wasSelection = selected.isNotEmpty())
                 }
             }
@@ -395,7 +402,7 @@ class JBrainVoice(private val ime: LatinIME) {
         try {
             if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)
         } catch (e: Exception) {
-            rewriting = false
+            rewriting = null
             show(ime.getString(R.string.jbrain_voice_no_app))
         }
     }
@@ -419,7 +426,7 @@ class JBrainVoice(private val ime: LatinIME) {
         ic.endBatchEdit()
         lastRewrite = Rewrite(original, out)
         lastTyped = null
-        show(ime.getString(R.string.jbrain_rewritten))
+        changed() // the text changing is the answer; Undo lights up beside it
     }
 
     fun undo() {
@@ -433,7 +440,7 @@ class JBrainVoice(private val ime: LatinIME) {
         ic.deleteSurroundingText(last.replacement.length, 0)
         ic.commitText(last.original, 1)
         ic.endBatchEdit()
-        show(ime.getString(R.string.jbrain_undone))
+        changed()
     }
 
     private fun granted() = ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

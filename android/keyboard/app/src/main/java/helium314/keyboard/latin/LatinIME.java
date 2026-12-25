@@ -1492,7 +1492,8 @@ public class LatinIME extends InputMethodService implements
             }
             // TODO: Use event time that the last feedback has been generated instead of relying on a repeat count to thin out feedback.
             //  this should be handled in AudioAndHapticFeedbackManager
-            if (repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
+            // JBrain Keyboard: a held Backspace goes a word at a time, slowly enough to feel each one.
+            if (code != KeyCode.DELETE && repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
                 return;
             }
         }

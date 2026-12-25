@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import helium314.keyboard.latin.JBrainAi
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.AllColors
 import helium314.keyboard.latin.common.ColorType
@@ -166,7 +167,8 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     keyboardBackground = backgroundImage
                 )
                 // JBrain Keyboard: matched to Gboard's dark theme on the owner's Pixel. The accent is
-                // the functional keys' grey, so Enter is grey as Gboard's is; the swipe trail is blue.
+                // the functional keys' grey, so Enter is grey as Gboard's is; the swipe trail is the
+                // owner's accent (JBrainAi), the same as the lit mic.
                 THEME_JBRAIN -> DefaultColors(
                     themeStyle,
                     hasBorders,
@@ -177,7 +179,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     "#2A2D2B".toColorInt(),
                     "#E3E3E3".toColorInt(),
                     "#9AA09C".toColorInt(),
-                    gesture = "#A8C7FA".toColorInt(),
+                    gesture = JBrainAi.accent(prefs),
                     keyboardBackground = backgroundImage
                 )
                 THEME_DARK -> DefaultColors(

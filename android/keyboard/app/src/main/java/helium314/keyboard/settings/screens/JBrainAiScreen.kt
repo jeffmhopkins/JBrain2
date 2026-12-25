@@ -37,6 +37,7 @@ fun JBrainAiScreen(onClickBack: () -> Unit) {
         title = stringResource(R.string.jbrain_ai_buttons),
         settings = listOf(
             R.string.jbrain_voice_typing, JBrainAi.PREF_GATE,
+            R.string.jbrain_look, JBrainAi.PREF_ACCENT,
             R.string.jbrain_custom_button, JBrainAi.PREF_NAME, JBrainAi.PREF_INSTRUCTION,
         )
     )
@@ -55,6 +56,16 @@ fun createJBrainAiSettings(context: Context) = listOf(
             JBrainAi.DEFAULT_GATE,
             description = it.description,
         )
+    },
+    Setting(context, JBrainAi.PREF_ACCENT, R.string.jbrain_accent, R.string.jbrain_accent_summary) {
+        val ctx = LocalContext.current
+        val names = ctx.resources.getStringArray(R.array.jbrain_accent_names)
+        ListPreference(
+            it,
+            JBrainAi.ACCENTS.keys.mapIndexed { i, key -> names[i] to key },
+            JBrainAi.DEFAULT_ACCENT,
+            description = it.description,
+        ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
     Setting(context, JBrainAi.PREF_NAME, R.string.jbrain_custom_name, R.string.jbrain_custom_name_summary) {
         TextPref(it, singleLine = true, max = JBrainAi.MAX_NAME)
