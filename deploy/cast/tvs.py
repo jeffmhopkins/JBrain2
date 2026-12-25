@@ -77,6 +77,15 @@ APP_READY_POLL_S = 0.25
 #: second worked. An app the box saw open that closes while it waits, with nothing else up
 #: in its place, is launched again this many times.
 APP_RELAUNCHES = 1
+#: Measured 2026-12-25 19:31 on the Parents set, lit at its home screen though it read
+#: standby: a clip loaded, buffered, played for a second, and the TV closed the receiver
+#: 2 s after the load, back to its home screen. The cast had already answered "up", the
+#: TV had seen it open so nothing resent it, and the second cast a minute later played.
+#: So a cast answers only once its own media has stayed up this long, sends itself again
+#: once if the TV closes it first, and says it is still loading if neither happens.
+CONFIRM_STEADY_S = 4.0
+CONFIRM_S = 15.0
+CONFIRM_POLL_S = 0.25
 MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media"
 #: YouTube takes no upload longer than 12 hours, so a place past that is a live
 #: stream's whatever the receiver calls it. Measured 2026-12-25 on the Big TV, a 24/7
@@ -803,6 +812,7 @@ class Fleet:
         tv.foreign = False
         try:
             start()
+            on_tv = self._confirm(tv, cast_id, kind, start)
         except Exception as exc:
             # Nothing new went up (a YouTube launch that timed out, the box offline for
             # the lounge API): what was ours before still is, and only that.
@@ -831,6 +841,19 @@ class Fleet:
                     name="cast-receiver-close",
                 ).start()
             raise
+        out = {
+            **({"replaced": replaced} if replaced is not None else {}),
+            "state_before": state,
+            "why_before": why,
+            "seconds": seconds,
+            "cast_id": cast_id,
+            "on_tv": on_tv,
+        }
+        if on_tv == "closed":
+            # Nothing of ours is up to time or take down; what was before still is.
+            if tv.casting is not None and tv.casting[0] == cast_id:
+                tv.casting = casting
+            return out
         # Timed from when it was handed over: a YouTube launch alone can take a minute.
         tv.cast_at = time.monotonic()
         # Again once it is up: the old media's statuses kept arriving through the launch.
@@ -842,13 +865,52 @@ class Fleet:
             daemon=True,
             name=f"cast-{kind}",
         ).start()
-        return {
-            **({"replaced": replaced} if replaced is not None else {}),
-            "state_before": state,
-            "why_before": why,
-            "seconds": seconds,
-            "cast_id": cast_id,
-        }
+        return out
+
+    def _confirm(
+        self, tv: Tv, cast_id: str, kind: str, start: Callable[[], None]
+    ) -> str:
+        """What the TV did with a cast just sent (CONFIRM_STEADY_S): "playing" once our
+        media has stayed up, "closed" if the TV closed it again after one resend, and
+        "loading" if neither happened in time, so nobody is told it is up unseen."""
+        resent = False
+        steady_since: float | None = None
+        deadline = time.monotonic() + CONFIRM_S
+        while cast_id not in tv.stopped:
+            now = time.monotonic()
+            if self._ours_on_screen(tv):
+                steady_since = steady_since if steady_since is not None else now
+                if now - steady_since >= CONFIRM_STEADY_S:
+                    return "playing"
+            else:
+                steady_since = None
+                if self._closed_on_us(tv):
+                    if resent:
+                        tv.history.note(f"{kind}_closed_again")
+                        return "closed"
+                    resent = True
+                    tv.history.note(f"{kind}_closed_by_tv")
+                    start()
+                    deadline = time.monotonic() + CONFIRM_S
+                    continue
+            if now >= deadline:
+                tv.history.note(f"{kind}_not_seen_up")
+                return "loading"
+            time.sleep(CONFIRM_POLL_S)
+            self._answers(tv, ANSWER_S)
+        return "loading"
+
+    def _closed_on_us(self, tv: Tv) -> bool:
+        """The TV answers and has nothing open: a cast just sent was closed, not taken
+        over (somebody's media or app is theirs) or cut off (a dropped connection clears
+        the status as well)."""
+        status = tv.cc.status
+        return (
+            tv.connected
+            and status is not None
+            and (status.app_id is None or status.app_id in gate.IDLE_APP_IDS)
+            and not tv.foreign
+        )
 
     def _make_sure_connected(self, tv: Tv) -> None:
         """Before the gate reads the TV: a status round trip proves the connection is
@@ -905,18 +967,9 @@ class Fleet:
         ):
             status = tv.cc.status
             seen = seen or (status is not None and status.app_id == app_id)
-            if (
-                seen
-                and tv.connected
-                and status is not None
-                and (status.app_id is None or status.app_id in gate.IDLE_APP_IDS)
-                and not tv.foreign
-                and relaunches < APP_RELAUNCHES
-            ):
-                # Only a TV that answers and says nothing is up: a dropped connection
-                # clears the status too, and is waited on instead. An app somebody else
-                # opened is theirs. A press of Home in these seconds reads the same as
-                # the TV closing it, and gets the one relaunch.
+            if seen and self._closed_on_us(tv) and relaunches < APP_RELAUNCHES:
+                # A press of Home in these seconds reads the same as the TV closing it,
+                # and gets the one relaunch.
                 relaunches += 1
                 seen = False
                 tv.history.note("app_closed_relaunching", app_id=app_id)

@@ -45,6 +45,15 @@ live = _load("live", "live.py")
 server = _load("cast_server", "server.py")
 tvs = _load("cast_tvs", "tvs.py")
 
+
+@pytest.fixture(autouse=True)
+def _quick_confirm(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A cast's wait to see it stay up is real seconds; tests that pin it set their own.
+    monkeypatch.setattr(tvs, "CONFIRM_STEADY_S", 0.0)
+    monkeypatch.setattr(tvs, "CONFIRM_S", 0.05)
+    monkeypatch.setattr(tvs, "CONFIRM_POLL_S", 0.0)
+
+
 R = gate.Reading
 ON = {"connected": True, "has_status": True}
 
@@ -1918,6 +1927,110 @@ def test_an_app_somebody_opens_over_the_launch_is_never_closed_for_ours(
     with pytest.raises(tvs.AppNotReady):
         fleet.youtube(TV, STARSHIP, 600)
     assert launches == [tvs.APP_YOUTUBE] and cc.status.app_id == "Netflix"
+
+
+def _closes_after_load(cc: Any, times: int) -> None:
+    """The TV closes the receiver on the next look after a load, back to its home
+    screen, for the first `times` loads."""
+    ask = cc.receiver.update_status
+    left = times
+    loaded = len(cc.played)
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal left, loaded
+        if left and len(cc.played) > loaded and cc.status.app_id is not None:
+            left -= 1
+            loaded = len(cc.played)
+            cc.status.app_id = None
+        ask(callback_function)
+
+    cc.receiver.update_status = update_status
+
+
+def _steady(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += max(seconds, 0.5)
+
+    monkeypatch.setattr(tvs, "CONFIRM_STEADY_S", 2.0)
+    monkeypatch.setattr(tvs, "CONFIRM_S", 10.0)
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+
+
+def test_a_clip_the_tv_closes_after_it_played_is_sent_again_and_lands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Parents TV, 2026-12-25 19:31: the clip loaded, played a second, and the TV
+    went back to its home screen, after the cast had already answered that it was up."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    cc.status.is_stand_by = True
+    _closes_after_load(cc, 1)
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert len(cc.played) == 2 and out["on_tv"] == "playing"
+    assert cc.status.app_id == tvs.APP_MEDIA_RECEIVER
+    assert "notice_closed_by_tv" in _events(fleet)
+
+
+def test_a_cast_the_tv_closes_twice_is_not_reported_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[Any] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    _closes_after_load(cc, 2)
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "closed" and len(cc.played) == 2
+    assert fleet._get(TV).casting is None and timers == []
+
+
+def test_a_cast_never_seen_up_says_it_is_loading_rather_than_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    play = cc.media_controller.play_media
+
+    def slow(url: str, mime: str, title: str, **kw: Any) -> None:
+        play(url, mime, title=title, **kw)
+        cc.media_controller.status.content_id = None
+
+    cc.media_controller.play_media = slow
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "loading" and len(cc.played) == 1
+    assert "notice_not_seen_up" in _events(fleet)
+
+
+def test_a_connection_dropped_as_a_cast_loads_is_not_read_as_the_tv_closing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    status, ask = cc.status, cc.receiver.update_status
+    looks = 0
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal looks
+        if cc.played:
+            looks += 1
+            if looks == 1:
+                cc.status, tv.connected = None, False
+                return
+            cc.status, tv.connected = status, True
+        ask(callback_function)
+
+    cc.receiver.update_status = update_status
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "playing" and len(cc.played) == 1
 
 
 def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:

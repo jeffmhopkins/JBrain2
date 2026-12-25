@@ -58,6 +58,7 @@ from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch, artifact_
 from jbrain.cameras.config import CameraConfig, find_camera
 from jbrain.cast import clip as K
 from jbrain.cast import frame as F
+from jbrain.cast.screens import NOT_SEEN_YET
 from jbrain.cast.service import (
     BODY_MAX,
     LIVE_SECONDS_MAX,
@@ -213,7 +214,7 @@ def _youtube_seconds(raw: Any) -> int | str:
 
 def youtube_words(view: CastView) -> tuple[str, bool]:
     """How the one TV took a YouTube cast: it plays until it ends, so no time is promised."""
-    if not view.tvs or view.tvs[0].outcome not in _UP:
+    if not view.tvs or view.tvs[0].outcome not in _UP or _unseen(view):
         return outcome_words(view)
     tv = view.tvs[0]
     said = f"It's playing on {tv.name} in the TV's YouTube app."
@@ -257,7 +258,7 @@ def _live_seconds(raw: Any) -> int | str:
 
 def live_words(view: CastView) -> tuple[str, bool]:
     """How the one TV took a camera's live picture."""
-    if not view.tvs or view.tvs[0].outcome not in _UP:
+    if not view.tvs or view.tvs[0].outcome not in _UP or _unseen(view):
         return outcome_words(view)
     tv = view.tvs[0]
     mins = round(view.seconds / 60)
@@ -399,6 +400,12 @@ def outcome_words(view: CastView) -> tuple[str, bool]:
     if not view.tvs:
         return "Nothing was cast.", False
     tv = view.tvs[0]
+    if _unseen(view):
+        return (
+            f"It was sent to {tv.name}, but the TV hasn't shown it playing yet. Don't say it's"
+            " up: ask the owner to look at the TV, and cast it again if it isn't there.",
+            True,
+        )
     if tv.outcome == "shown":
         return f"It's showing on {tv.name} for {view.seconds} s.", True
     if tv.outcome == "woke":
@@ -410,6 +417,10 @@ def outcome_words(view: CastView) -> tuple[str, bool]:
     if tv.outcome == "skipped":
         return f"{tv.name} didn't take it: {tv.why}. Nothing was cast.", False
     return f"Casting to {tv.name} failed: {tv.why}.", False
+
+
+def _unseen(view: CastView) -> bool:
+    return bool(view.tvs) and view.tvs[0].why == NOT_SEEN_YET
 
 
 def refusal_words(exc: CastRefused) -> str:
