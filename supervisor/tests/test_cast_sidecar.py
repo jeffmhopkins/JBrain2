@@ -2394,6 +2394,145 @@ def test_a_jump_needs_to_know_where_it_is_and_never_goes_backwards() -> None:
     assert _seeks(cc.media_controller.sent) == [(60.0, "PLAYBACK_START")]
 
 
+def _youtube_live(fleet: Any, cc: Any) -> str:
+    """Our 24/7 live stream as the Big TV's YouTube app reported it (2026-12-25): a
+    place 353 h in, a duration fixed an hour past where it started."""
+    cast_id = _youtube_up(fleet, cc)
+    st = cc.media_controller.status
+    st.adjusted_current_time, st.duration = 1272853.0, 1276453.0
+    return cast_id
+
+
+def test_a_live_streams_edge_runs_on_from_where_it_was_first_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_live(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    clock = [1000.0]
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    r = tvs.reading(tv)
+    assert (r.live, r.live_end, r.live_start) == (True, 1272853.0, 1272853.0 - 3600)
+    # Paused for two minutes: live went on without it.
+    clock[0] += 120
+    r = tvs.reading(tv)
+    assert r.live_end == 1272973.0 and r.media_position == 1272853.0
+    # A place past the pinned edge moves the pin up to it, never past live.
+    st.adjusted_current_time = 1273100.0
+    assert tvs.reading(tv).live_end == 1273100.0
+    # Another video is pinned afresh.
+    st.content_id, st.adjusted_current_time = "otherVideo1", 1273000.0
+    assert tvs.reading(tv).live_end == 1273000.0
+
+
+def test_a_live_stream_is_known_by_its_stream_type_or_its_length() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    assert tvs.reading(tv).live is False
+    st.stream_type = "LIVE"
+    r = tvs.reading(tv)
+    assert r.live is True and r.stream_type == "LIVE" and r.live_start == 0.0
+    st.stream_type = "BUFFERED"
+    st.adjusted_current_time = tvs.LIVE_TELL_S + 1.0
+    assert tvs.reading(tv).live is True
+    st.adjusted_current_time = None
+    assert tvs.reading(tv).live is False
+
+
+def test_a_young_youtube_stream_is_known_by_its_duration_set_an_hour_ahead() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    # Two hours into a stream: under the 12 h tell, but loaded with the app's lookahead.
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
+    assert tvs.reading(tv).live is True
+    # And it stays live once judged, as the place runs on.
+    st.adjusted_current_time = 7300.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_video_that_passes_an_hour_from_its_end_is_not_live() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.duration = 7200.0
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time = 3600.0
+    assert tvs.reading(tv).live is False
+    # pychromecast's run-on place past the end, with the TV's own last place inside it:
+    # a status left at PLAYING by a dropped connection, not a stream.
+    st.current_time, st.adjusted_current_time = 7190.0, 7300.0
+    assert tvs.reading(tv).live is False
+    # A place the TV itself puts well past its duration is a stream outrunning it.
+    st.current_time = 7300.0
+    assert tvs.reading(tv).live is True
+    # A new cast is pinned and judged afresh.
+    tv.casting, cc.status.app_id, st.player_state = None, None, None
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert tv.live_mark is None and tv.live_judged is None
+
+
+def test_a_first_status_with_no_duration_leaves_the_young_stream_tell_unspent() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 0.0, None
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_camera_is_live_with_nothing_to_rewind() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    st.stream_type, st.adjusted_current_time, st.duration = "LIVE", 42.0, None
+    r = tvs.reading(tv)
+    assert (r.live, r.live_start, r.live_end) == (True, 42.0, 42.0)
+
+
+def test_a_stream_that_restarts_from_its_own_start_is_judged_afresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_live(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: 1000.0)
+    assert tvs.reading(tv).live is True
+    # The stream ended and the same id plays as a video from its start.
+    st.adjusted_current_time, st.duration = 30.0, 1276453.0
+    assert tvs.reading(tv).live is False
+    assert tv.live_mark is None
+
+
+def test_a_live_streams_end_is_live_not_its_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_live(fleet, cc)
+    st = cc.media_controller.status
+    clock = [1000.0]
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    tvs.reading(fleet._tvs[TV])
+    # Caught up: ahead 30 s stays put.
+    assert fleet.control(TV, cast_id, "jump", 30)["done"] is True
+    assert _seeks(cc.media_controller.sent) == []
+    # An hour and a half on, past the frozen duration: back a minute, then to live.
+    clock[0] += 5400
+    st.adjusted_current_time = 1272853.0 + 5400 - 600
+    out = fleet.control(TV, cast_id, "jump", -60)
+    assert out["player"]["live"] is True
+    fleet.control(TV, cast_id, "jump", 3600)
+    assert _seeks(cc.media_controller.sent) == [
+        (1272853.0 + 5400 - 660, "PLAYBACK_START"),
+        (1272853.0 + 5400, "PLAYBACK_START"),
+    ]
+
+
 def test_the_remote_touches_nothing_it_does_not_own() -> None:
     fleet, cc = _fleet_with_tv()
     cast_id = _youtube_up(fleet, cc)

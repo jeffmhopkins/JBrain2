@@ -371,6 +371,18 @@ const SCRUB_KEYS = new Set([
 ]);
 /** Arrow presses close together are one seek. */
 const SCRUB_KEY_MS = 400;
+/** Within this much of live reads LIVE: live playback always trails a little, and a gap
+ *  smaller than one jump ahead is one that jump couldn't close anyway. */
+const LIVE_MARGIN_S = JUMP_AHEAD_S;
+
+/** "40 s behind", "59 min behind", "2 h 5 min behind". */
+function behindWords(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole} s behind`;
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  return h ? `${h} h${m ? ` ${m} min` : ""} behind` : `${m} min behind`;
+}
 
 function hasPlayer(r: CastNow): boolean {
   const state = r.player_state ?? "";
@@ -386,8 +398,10 @@ function clock(seconds: number): string {
 }
 
 /** The remote for one TV's cast: where it is (a scrub bar when it can be moved through), play
- *  and pause, back 10 s and ahead 30 s, and mute. Each press waits for the TV and then reads
- *  the TV's state again; a playing video's place runs on between reads. */
+ *  and pause, back 10 s and ahead 30 s, and mute. A live stream says LIVE, or how far behind
+ *  live it is with a tap back to live, and its bar spans only what it can rewind. Each press
+ *  waits for the TV and then reads the TV's state again; a playing video's place runs on
+ *  between reads. */
 function Remote({
   id,
   row,
@@ -411,12 +425,22 @@ function Remote({
   }, [note]);
   const playing = row.player_state === "PLAYING";
   const duration = row.duration ?? null;
-  const ran = playing ? Math.max(0, (now - readAt) / 1000) : 0;
+  const since = Math.max(0, (now - readAt) / 1000);
+  const ran = playing ? since : 0;
+  // A live stream's duration is no end (the YouTube app's stays where it was at load):
+  // its end is live, which runs on whether this TV plays or not.
+  const liveEnd = row.live && row.live_end != null ? row.live_end + since : null;
+  const live = liveEnd !== null;
+  const liveStart = liveEnd === null ? null : (row.live_start ?? row.live_end ?? 0) + since;
   const at =
     row.position === null || row.position === undefined
       ? null
-      : Math.min(duration ?? Number.POSITIVE_INFINITY, row.position + ran);
-  const seekable = !!row.can_seek && duration !== null && at !== null;
+      : Math.min(liveEnd ?? duration ?? Number.POSITIVE_INFINITY, row.position + ran);
+  const seekable = !live && !!row.can_seek && duration !== null && at !== null;
+  const liveSeekable =
+    liveEnd !== null && !!row.can_seek && at !== null && liveEnd > (liveStart ?? liveEnd);
+  const behind = liveEnd !== null && at !== null ? liveEnd - (scrub ?? at) : 0;
+  const caughtUp = behind < LIVE_MARGIN_S;
 
   const keyTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(keyTimer.current), []);
@@ -440,43 +464,71 @@ function Remote({
       setScrub(null);
     }
   };
+  // A live stream's place is hours of media time in, past what a seek may name, so it is
+  // moved by how far instead.
+  const goTo = (to: number) => void (live ? press("jump", to - (at ?? to)) : press("seek", to));
   const letGo = () => {
     window.clearTimeout(keyTimer.current);
-    if (scrub !== null) void press("seek", scrub);
+    if (scrub !== null) goTo(scrub);
   };
   const keyed = (e: { key: string; currentTarget: HTMLInputElement }) => {
     if (!SCRUB_KEYS.has(e.key)) return;
     const to = Number(e.currentTarget.value);
     window.clearTimeout(keyTimer.current);
-    keyTimer.current = window.setTimeout(() => void press("seek", to), SCRUB_KEY_MS);
+    keyTimer.current = window.setTimeout(() => goTo(to), SCRUB_KEY_MS);
   };
+  // Held inside the bar: a live stream paused past its window is still somewhere.
+  const bar = (min: number, max: number) => (
+    <input
+      type="range"
+      min={Math.floor(min)}
+      max={Math.floor(max)}
+      value={Math.floor(Math.min(max, Math.max(min, scrub ?? at ?? 0)))}
+      aria-label={`Where ${row.title} is on ${row.tv_name}`}
+      onChange={(e) => setScrub(Number(e.target.value))}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onTouchEnd={letGo}
+      onMouseUp={letGo}
+      onKeyUp={keyed}
+      onBlur={letGo}
+    />
+  );
+  const livePill = <span className="cast-float-live-pill">LIVE</span>;
 
   return (
     <fieldset id={id} className="cast-float-remote" aria-label={`${row.tv_name} remote`}>
       {seekable ? (
         <div className="cast-float-scrub">
           <span>{clock(scrub ?? at ?? 0)}</span>
-          <input
-            type="range"
-            min={0}
-            max={Math.floor(duration ?? 0)}
-            value={Math.floor(scrub ?? at ?? 0)}
-            aria-label={`Where ${row.title} is on ${row.tv_name}`}
-            onChange={(e) => setScrub(Number(e.target.value))}
-            onPointerUp={letGo}
-            onPointerCancel={letGo}
-            onTouchEnd={letGo}
-            onMouseUp={letGo}
-            onKeyUp={keyed}
-            onBlur={letGo}
-          />
+          {bar(0, duration ?? 0)}
           <span>{clock(duration ?? 0)}</span>
         </div>
-      ) : at !== null && !duration ? (
-        <div className="cast-float-scrub-live">{playing ? "Playing" : "Paused"} · live</div>
+      ) : liveSeekable ? (
+        <div className="cast-float-scrub">
+          {bar(liveStart ?? 0, liveEnd ?? 0)}
+          {caughtUp ? (
+            livePill
+          ) : (
+            <button
+              type="button"
+              className="cast-float-behind"
+              aria-label={`${behindWords(behind)} live: jump to live on ${row.tv_name}`}
+              disabled={sending}
+              onClick={() => void press("jump", Math.ceil(behind) + LIVE_MARGIN_S)}
+            >
+              {behindWords(behind)}
+            </button>
+          )}
+        </div>
+      ) : at !== null && (live || !duration) ? (
+        <div className="cast-float-scrub-live">
+          {livePill}
+          {playing ? null : <span>Paused</span>}
+        </div>
       ) : null}
       <div className="cast-float-keys">
-        {seekable ? (
+        {seekable || liveSeekable ? (
           <button
             type="button"
             aria-label={`Back ${JUMP_BACK_S} seconds on ${row.tv_name}`}
@@ -498,11 +550,11 @@ function Remote({
             {playing ? <PauseSolidIcon size={20} /> : <PlaySolidIcon size={20} />}
           </button>
         ) : null}
-        {seekable ? (
+        {seekable || liveSeekable ? (
           <button
             type="button"
             aria-label={`Ahead ${JUMP_AHEAD_S} seconds on ${row.tv_name}`}
-            disabled={sending}
+            disabled={sending || (liveSeekable && caughtUp)}
             onClick={() => void press("jump", JUMP_AHEAD_S)}
           >
             <JumpAheadIcon size={18} />

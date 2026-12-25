@@ -100,6 +100,14 @@ class Reading:
     can_pause: bool = False
     can_seek: bool = False
     has_status: bool = False
+    #: The receiver's own stream type ("LIVE", "BUFFERED" or "UNKNOWN"), kept so a
+    #: history says what a set reported; `live` is what the box concluded (tvs.live_of).
+    stream_type: str | None = None
+    #: A live stream, and the stretch of it the remote offers (media time, as of the
+    #: read): `live_end` is where live is now, `live_start` how far back it rewinds.
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 def verdict(r: Reading) -> tuple[str, str]:

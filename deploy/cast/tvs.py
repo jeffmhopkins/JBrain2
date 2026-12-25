@@ -78,6 +78,25 @@ APP_READY_POLL_S = 0.25
 #: in its place, is launched again this many times.
 APP_RELAUNCHES = 1
 MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media"
+#: YouTube takes no upload longer than 12 hours, so a place past that is a live
+#: stream's whatever the receiver calls it. Measured 2026-12-25 on the Big TV, a 24/7
+#: stream in the YouTube app: it reported its place 353 h in and a duration fixed at
+#: load, exactly an hour past where it started, that never moved while it played. That
+#: duration is no live edge (an hour later the place would pass it), so the edge is
+#: kept by the box instead: where the stream was first seen, run on at real time.
+LIVE_TELL_S = 12 * 3600
+#: How far back a live stream is offered for rewinding: the receiver doesn't say its
+#: own window (pychromecast drops liveSeekableRange), and YouTube's DVR keeps at least
+#: this much of the streams that allow seeking at all.
+LIVE_WINDOW_S = 3600
+#: The rest of that measurement: the duration was set at load exactly this far past the
+#: first place, which tells a live stream younger than 12 h (`_looks_live`); a place under
+#: a minute is a video's start, never a stream's.
+YOUTUBE_LIVE_LOOKAHEAD_S = 3600.0
+LIVE_TELL_MIN_S = 60.0
+#: A place this far past its own duration is a live stream outrunning a duration fixed at
+#: load; a video's place never passes its end by more than a status's rounding.
+LIVE_PAST_END_S = 30.0
 #: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast
 #: that woke a Philips set from off lost its connection as the receiver opened, and the
 #: media never arrived; the receiver then sat open with nothing in it, reading busy,
@@ -171,6 +190,14 @@ class Tv:
     #: while one may still come, not on a TV gone for hours.
     #: A TV just found counts as a fresh drop: its first connection may still come.
     lost_at: float | None = field(default_factory=time.monotonic)
+    #: Where a live stream's live edge was last pinned: the content, its media time
+    #: there, and the monotonic clock then (`live_of`).
+    live_mark: tuple[str, float, float] | None = None
+    #: The content whose first sight `_looks_live` has already judged.
+    live_judged: str | None = None
+    #: `reading` runs on listener and request threads at once, and judging a first sight
+    #: is a read then a write.
+    live_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 def local_address_for(host: str) -> str:
@@ -214,10 +241,80 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         self._on_change()
 
 
+def _looks_live(tv: Tv, media: Any, position: float, content: str, app: str | None) -> bool:
+    # The TV's own last place, not pychromecast's run-on one: a status left at PLAYING
+    # by a dropped connection runs on past any video's end.
+    told = getattr(media, "current_time", None)
+    told = position if told is None else told
+    if getattr(media, "stream_type", None) == "LIVE" or told >= LIVE_TELL_S:
+        return True
+    duration = getattr(media, "duration", None)
+    if not duration:
+        return False
+    if told > duration + LIVE_PAST_END_S:
+        return True
+    # The YouTube app's own tell, on a stream too young for the 12 h one: its first place
+    # with a duration sits exactly the lookahead short of it. Only at the first sight of
+    # a video with a duration, since a video watched through passes that point once.
+    first = getattr(tv, "live_judged", None) != content
+    tv.live_judged = content
+    return bool(
+        first
+        and app == APP_YOUTUBE
+        and position >= LIVE_TELL_MIN_S
+        and abs(duration - position - YOUTUBE_LIVE_LOOKAHEAD_S) < 0.5
+    )
+
+
+def live_of(
+    tv: Tv,
+    media: Any,
+    position: float | None,
+    app: str | None = None,
+    now: float | None = None,
+) -> tuple[bool, float | None, float | None]:
+    """`(live, live_start, live_end)` for what the TV is playing. The edge is pinned
+    where the stream was first seen, since YouTube starts a live cast at live, and runs
+    on from there at real time, paused or not; a place past it moves the pin up to it.
+    Only the YouTube app is offered a rewind: a camera's HLS keeps seconds, not an hour."""
+    if position is None:
+        return False, None, None
+    lock = getattr(tv, "live_lock", None)
+    if lock is None:
+        return _live_of(tv, media, position, app, now)
+    with lock:
+        return _live_of(tv, media, position, app, now)
+
+
+def _live_of(
+    tv: Tv, media: Any, position: float, app: str | None, now: float | None
+) -> tuple[bool, float | None, float | None]:
+    at = time.monotonic() if now is None else now
+    content = str(getattr(media, "content_id", None) or "")
+    mark = getattr(tv, "live_mark", None)
+    edge = mark[1] + (at - mark[2]) if mark and mark[0] == content else None
+    # Far below any live window: the same id restarted from its own start (a stream
+    # that ended and became a video), so it is judged afresh.
+    if edge is not None and position < edge - LIVE_TELL_S:
+        tv.live_mark = edge = None
+        tv.live_judged = None
+    if edge is None and not _looks_live(tv, media, position, content, app):
+        return False, None, None
+    if edge is None or position > edge:
+        tv.live_mark = (content, position, at)
+        edge = position
+    window = LIVE_WINDOW_S if app == APP_YOUTUBE else 0.0
+    return True, max(0.0, edge - window), edge
+
+
 def reading(tv: Tv) -> gate.Reading:
     cc = tv.cc
     st = cc.status
     media = cc.media_controller.status
+    position = (
+        media.adjusted_current_time if st and st.app_id and media.player_state else None
+    )
+    live, live_start, live_end = live_of(tv, media, position, st.app_id if st else None)
     return gate.Reading(
         connected=tv.connected,
         has_status=st is not None,
@@ -236,12 +333,14 @@ def reading(tv: Tv) -> gate.Reading:
         if st and st.app_id and media.player_state
         else None,
         media_title=media.title if st and st.app_id else None,
-        media_position=media.adjusted_current_time
-        if st and st.app_id and media.player_state
-        else None,
+        media_position=position,
         media_duration=media.duration if st and st.app_id else None,
         can_pause=bool(st and st.app_id and media.supports_pause),
         can_seek=bool(st and st.app_id and media.supports_seek),
+        stream_type=getattr(media, "stream_type", None) if st and st.app_id else None,
+        live=live,
+        live_start=live_start,
+        live_end=live_end,
     )
 
 
@@ -254,6 +353,9 @@ def _player(tv: Tv) -> dict[str, Any]:
         "can_pause": r.can_pause,
         "can_seek": r.can_seek,
         "muted": r.volume_muted,
+        "live": r.live,
+        "live_start": r.live_start,
+        "live_end": r.live_end,
     }
 
 
@@ -564,11 +666,14 @@ class Fleet:
                 if not r.can_seek or seconds is None or (op == "jump" and at is None):
                     return answer(False, "cant_seek")
                 to = seconds if op == "seek" else (at or 0.0) + seconds
-                end = r.media_duration
-                # Short of the very end: a seek past it ends the video, and the box's
-                # watch would then quit the app.
-                if end:
-                    to = min(to, max(0.0, end - 5))
+                if r.live and r.live_end is not None:
+                    # A live stream's duration is no end (`LIVE_TELL_S`); its end is
+                    # live, which a seek may reach.
+                    to = min(to, r.live_end)
+                elif r.media_duration:
+                    # Short of the very end: a seek past it ends the video, and the
+                    # box's watch would then quit the app.
+                    to = min(to, max(0.0, r.media_duration - 5))
                 to = max(0.0, to)
                 # A jump ahead that the end leaves no room for stays put, never back.
                 if op == "jump" and seconds > 0 and at is not None and to <= at:
@@ -691,6 +796,9 @@ class Fleet:
         )
         tv.cast_at = time.monotonic()
         tv.casting = (cast_id, content, app_id)
+        # A new cast starts at live: no pin or judgement carries over from the last one.
+        with tv.live_lock:
+            tv.live_mark = tv.live_judged = None
         tv.ours.append(content)
         tv.foreign = False
         try:
@@ -725,6 +833,9 @@ class Fleet:
             raise
         # Timed from when it was handed over: a YouTube launch alone can take a minute.
         tv.cast_at = time.monotonic()
+        # Again once it is up: the old media's statuses kept arriving through the launch.
+        with tv.live_lock:
+            tv.live_mark = tv.live_judged = None
         threading.Thread(
             target=self._end,
             args=(tv, seconds, cast_id, kind, state, start),
@@ -985,6 +1096,8 @@ class Fleet:
             try:
                 start()
                 tv.cast_at = time.monotonic()
+                with tv.live_lock:
+                    tv.live_mark = tv.live_judged = None
             except Exception as exc:  # noqa: BLE001 - the quit at its end still runs
                 tv.history.note(f"{kind}_resend_failed", error=type(exc).__name__)
 

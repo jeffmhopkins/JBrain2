@@ -44295,8 +44295,40 @@ span.cm-link {
   cursor: pointer;
 }
 .cast-float-scrub-live {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
   color: var(--text-2);
   font-size: var(--fs-micro);
+}
+/* A live stream caught up: red, as live reads everywhere. Behind, the same place holds a
+   quiet button back to live. */
+.cast-float-live-pill,
+.cast-float-behind {
+  flex: none;
+  padding: calc(2px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 4px;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cast-float-live-pill {
+  background: var(--danger);
+  color: #1d0d0e;
+  letter-spacing: 0.04em;
+}
+.cast-float-behind {
+  min-height: 32px;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cast-float-behind:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .cast-float-keys {
   display: flex;
