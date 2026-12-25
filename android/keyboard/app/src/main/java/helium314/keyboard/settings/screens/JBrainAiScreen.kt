@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import helium314.keyboard.latin.JBrainButtonActivity
 import helium314.keyboard.latin.JBrainHearing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.Log
@@ -51,17 +53,22 @@ fun JBrainAiScreen(onClickBack: () -> Unit) {
 fun createJBrainAiSettings(context: Context) = listOf(
     Setting(context, JBrainHearing.KEY, R.string.jbrain_hearing) {
         val ctx = LocalContext.current
-        var state by remember { mutableStateOf(JBrainHearing.get(ctx)) }
-        // Asked again each second while a download runs, and when this screen shows: the JBrain
-        // app's setup screen changes the same choice.
-        LaunchedEffect(state?.kept) {
-            if (state?.kept != null) {
-                delay(1_000)
+        val scope = rememberCoroutineScope()
+        var loaded by remember { mutableStateOf(false) }
+        var state by remember { mutableStateOf<JBrainHearing.State?>(null) }
+        // Asked off the main thread (the first ask may start the JBrain app) and again while the
+        // screen shows: the JBrain app's setup screen changes the same choice and runs the download.
+        LaunchedEffect(Unit) {
+            while (true) {
                 state = withContext(Dispatchers.IO) { JBrainHearing.get(ctx) }
+                loaded = true
+                delay(if (state?.kept != null) 1_000 else 3_000)
             }
         }
         val now = state
+        if (!loaded) return@Setting
         Column {
+            val canSwitch = now != null && now.ready && !now.broken
             Preference(
                 name = it.title,
                 description = stringResource(
@@ -72,16 +79,18 @@ fun createJBrainAiSettings(context: Context) = listOf(
                         else -> R.string.jbrain_hearing_box
                     }
                 ),
-                onClick = { if (now != null && now.ready) state = JBrainHearing.choose(ctx, !now.onPhone) ?: now },
-            ) { if (now != null && now.ready) Switch(checked = now.onPhone, onCheckedChange = null) }
+                onClick = {
+                    if (canSwitch) scope.launch {
+                        state = withContext(Dispatchers.IO) { JBrainHearing.choose(ctx, !now.onPhone) } ?: now
+                    }
+                },
+            ) { if (canSwitch) Switch(checked = now.onPhone, onCheckedChange = null) }
             if (now != null && !now.ready) Preference(
                 name = stringResource(R.string.jbrain_hearing_get),
-                description = when {
-                    now.kept != null -> stringResource(R.string.jbrain_hearing_getting, (now.kept * 100 / now.size.coerceAtLeast(1)).toInt())
-                    now.failed != null -> stringResource(R.string.jbrain_hearing_failed, now.failed)
-                    else -> stringResource(R.string.jbrain_hearing_get_summary, (now.size / 1_000_000).toInt())
-                },
-                onClick = { if (now.kept == null) state = JBrainHearing.download(ctx) ?: now },
+                description = now.kept?.let { kept ->
+                    stringResource(R.string.jbrain_hearing_getting, (kept * 100 / now.size.coerceAtLeast(1)).toInt())
+                } ?: stringResource(R.string.jbrain_hearing_get_summary, (now.size / 1_000_000).toInt()),
+                onClick = { JBrainHearing.openSetup(ctx) },
             )
             now?.last?.takeIf { now.onPhone }?.let { (said, took) ->
                 Preference(name = stringResource(R.string.jbrain_hearing_last, said / 1000.0, took / 1000.0), onClick = {})

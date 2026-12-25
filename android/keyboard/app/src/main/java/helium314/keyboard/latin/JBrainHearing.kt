@@ -3,6 +3,7 @@
 package helium314.keyboard.latin
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 
@@ -20,13 +21,19 @@ object JBrainHearing {
         val broken: Boolean,
         val size: Long,
         val kept: Long?,
-        val failed: String?,
         val last: Pair<Long, Long>?,
     )
 
     fun get(context: Context) = call(context, "get")
     fun choose(context: Context, onPhone: Boolean) = call(context, "choose", if (onPhone) "phone" else "box")
-    fun download(context: Context) = call(context, "download")
+    /** The JBrain app's keyboard setup screen, where the model is downloaded: a long download
+     * needs that app in the foreground to keep running. False without the app. */
+    fun openSetup(context: Context): Boolean = runCatching {
+        context.startActivity(
+            Intent().setClassName("com.jbrain.app", "com.jbrain.app.dictate.KeyboardActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.isSuccess
 
     /** Null without the JBrain app (or one that refuses): the box hears, as it always has. */
     private fun call(context: Context, method: String, arg: String? = null): State? = runCatching {
@@ -39,7 +46,6 @@ object JBrainHearing {
         broken = b.getBoolean("broken"),
         size = b.getLong("size"),
         kept = b.getLong("kept", -1).takeIf { it >= 0 },
-        failed = b.getString("failed"),
         last = if (b.containsKey("said_ms")) b.getLong("said_ms") to b.getLong("took_ms") else null,
     )
 }

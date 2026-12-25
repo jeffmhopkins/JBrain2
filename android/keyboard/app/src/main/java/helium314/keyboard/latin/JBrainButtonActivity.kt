@@ -85,11 +85,11 @@ class JBrainButtonActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(accent.icon)
                 background = rounded(accent.fill, 20)
-                minHeight = dp(40)
-                minimumHeight = dp(40)
-                setPadding(dp(22), 0, dp(22), 0)
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                setPadding(dp(22), dp(8), dp(22), dp(8))
                 setOnClickListener { save() }
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(40)).apply { marginStart = dp(8) })
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
         }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -117,6 +117,13 @@ class JBrainButtonActivity : Activity() {
     override fun onResume() {
         super.onResume()
         open = true
+    }
+
+    // Left (Home, another app): with no recents entry there's no way back, so a long press must be
+    // free to open a fresh one.
+    override fun onStop() {
+        if (!isChangingConfigurations) open = false
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -191,7 +198,8 @@ class JBrainButtonActivity : Activity() {
         textSize = 16f
         setTextColor(TEXT)
         setHintTextColor(HINT)
-        background = rounded(FIELD, 12)
+        // Outlined as well as filled: the fill alone barely shows on the dialog.
+        background = rounded(FIELD, 12).apply { setStroke(dp(1), LINE) }
         setPadding(dp(14), dp(12), dp(14), dp(12))
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     }
@@ -214,12 +222,13 @@ class JBrainButtonActivity : Activity() {
             cornerRadius = dp(16).toFloat()
             setStroke(dp(1), LINE)
         }
-        minHeight = dp(32)
-        minimumHeight = dp(32)
+        minHeight = dp(36)
+        minimumHeight = dp(36)
         minWidth = 0
         minimumWidth = 0
-        setPadding(dp(12), 0, dp(12), 0)
-        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(32)).apply { marginStart = dp(6) }
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        // Wrapped, not fixed: a large font size would clip a fixed height.
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) }
         setOnClickListener { tapped() }
     }
 
@@ -237,10 +246,10 @@ class JBrainButtonActivity : Activity() {
         // The keyboard's own dark colors (its JBrain theme), so the editor reads as part of it.
         private val SURFACE = "#1E1F22".toColorInt()
         private val FIELD = "#2B2D31".toColorInt()
-        private val LINE = "#44474E".toColorInt()
+        private val LINE = "#72767E".toColorInt()
         private val TEXT = "#E3E3E3".toColorInt()
         private val MUTED = "#A8ABB2".toColorInt()
-        private val HINT = "#6F737A".toColorInt()
+        private val HINT = "#9A9EA6".toColorInt()
         private val RED = "#F2B8B5".toColorInt()
         // A long press on a button in this window's own keyboard would replace it, unsaved edits and all.
         private var open = false

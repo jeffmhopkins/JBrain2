@@ -8,13 +8,12 @@
     <string name="jbrain_voice_typing">Voice typing</string>
     <string name="jbrain_hearing">Transcribe on</string>
     <string name="jbrain_hearing_box">Your box</string>
-    <string name="jbrain_hearing_phone">This phone: nothing you say leaves it</string>
+    <string name="jbrain_hearing_phone">This phone: what you say stays on it (the box hears only a phrase the phone fails on)</string>
     <string name="jbrain_hearing_no_app">Your box. The choice needs the JBrain app.</string>
     <string name="jbrain_hearing_broken">Your box: the phone\'s model wouldn\'t load, so the box hears until the JBrain app restarts</string>
     <string name="jbrain_hearing_get">Download the phone\'s speech model</string>
-    <string name="jbrain_hearing_get_summary">%1$d MB, from your box. Then this phone transcribes on its own.</string>
+    <string name="jbrain_hearing_get_summary">%1$d MB, from your box, in the JBrain app\'s keyboard setup. Then this phone transcribes on its own.</string>
     <string name="jbrain_hearing_getting">Downloading: %1$d%%</string>
-    <string name="jbrain_hearing_failed">Didn\'t finish: %1$s. Tap to try again.</string>
     <string name="jbrain_hearing_last">Last phrase: %1$.1f s of speech in %2$.1f s</string>
     <string name="jbrain_look">Look</string>
     <string name="jbrain_accent">Accent color</string>

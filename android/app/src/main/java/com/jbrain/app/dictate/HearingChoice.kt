@@ -7,7 +7,6 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import com.jbrain.app.App
 
 /** Where the keyboard's words are heard (the box, or the phone itself: [PhoneEar]), for JBrain
  * Keyboard's own settings, so the owner picks it where they look for it. The same state the setup
@@ -27,7 +26,6 @@ class HearingChoice : ContentProvider() {
             when (method) {
                 GET -> Unit
                 CHOOSE -> PhoneEar.choose(context, arg == PHONE && PhoneEar.ready(context))
-                DOWNLOAD -> PhoneEar.downloadInBackground(context.applicationContext as App)
                 else -> throw IllegalArgumentException(method)
             }
             return state(context)
@@ -42,7 +40,6 @@ class HearingChoice : ContentProvider() {
         putBoolean("broken", PhoneEar.broken)
         putLong("size", PhoneEar.SIZE)
         PhoneEar.kept?.let { putLong("kept", it) }
-        PhoneEar.failure?.let { putString("failed", it) }
         PhoneEar.last?.let { (said, took) ->
             putLong("said_ms", said)
             putLong("took_ms", took)
@@ -58,7 +55,6 @@ class HearingChoice : ContentProvider() {
     companion object {
         const val GET = "get"
         const val CHOOSE = "choose"
-        const val DOWNLOAD = "download"
         const val PHONE = "phone"
     }
 }

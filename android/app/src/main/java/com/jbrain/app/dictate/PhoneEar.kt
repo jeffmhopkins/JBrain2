@@ -80,7 +80,7 @@ object PhoneEar {
     /** The box fetches the model (once, from its pin), then the phone takes each part from the box.
      * Blocks for as long as both take. */
     fun download(app: App) {
-        if (!downloading.compareAndSet(false, true)) throw Busy()
+        if (!downloading.compareAndSet(false, true)) throw IOException("already downloading")
         try {
             kept = 0L
             waitForBox(app)
@@ -89,30 +89,6 @@ object PhoneEar {
             kept = null
             downloading.set(false)
         }
-    }
-
-    private class Busy : IOException("already downloading")
-
-    /** Why the last download stopped short, until the next one starts: for a screen that didn't
-     * start it (the keyboard's settings). */
-    @Volatile var failure: String? = null
-        private set
-
-    /** [download] on a thread of its own, if none runs: one the keyboard's settings can start and
-     * then only watch. Picks the phone once the model is here. */
-    fun downloadInBackground(app: App) {
-        if (downloading.get()) return
-        Thread({
-            try {
-                failure = null
-                download(app)
-                choose(app, true)
-            } catch (_: Busy) {
-                // Another screen's download, already running: its outcome is the one to show.
-            } catch (e: Exception) {
-                failure = e.message ?: e.javaClass.simpleName
-            }
-        }, "phone-ear-download").apply { isDaemon = true }.start()
     }
 
     private fun take(app: App) {
