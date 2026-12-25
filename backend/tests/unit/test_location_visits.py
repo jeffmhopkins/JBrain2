@@ -125,3 +125,29 @@ def test_a_long_silence_before_leaving_is_not_counted_as_the_stay() -> None:
     # Quiet longer than a heartbeat: when it left is unknown, so the stay is only what the
     # fixes show (and three minutes of them is no stay).
     assert [v for v in segment(_errand(0, 3, 20)) if isinstance(v, Stay)] == []
+
+
+def test_a_sparse_drive_is_one_trip_not_a_chain_of_stays() -> None:
+    # A fix every 6 minutes, each about 3 km on: no lone fix is a stay.
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 30, 5)]
+    fixes += [_fix(30 + 6 * k, (HOME[0] + 0.03 * k, HOME[1])) for k in range(1, 6)]
+    visits = segment(fixes)
+    assert [type(v).__name__ for v in visits] == ["Stay", "Trip"]
+
+
+def test_the_drive_to_a_far_next_fix_is_not_counted_as_the_stay() -> None:
+    # Home until minute 8, then the next fix is at work 7 km off at minute 20: the stay
+    # ends about a drive's length before that fix, never at it.
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 9, 2)]
+    fixes += [_fix(20 + m, _jitter(WORK, m)) for m in range(0, 30, 5)]
+    home, trip, _work = segment(fixes)
+    assert isinstance(home, Stay) and isinstance(trip, Trip)
+    assert T0 + timedelta(minutes=8) <= home.ended_at < T0 + timedelta(minutes=12)
+    assert trip.seconds > 8 * 60
+
+
+def test_two_nearby_stays_with_a_quiet_hop_are_one() -> None:
+    near = (HOME[0] + 0.0008, HOME[1])  # about 90 m
+    fixes = [_fix(m, HOME) for m in range(0, 9, 2)] + [_fix(14 + m, near) for m in range(0, 9, 2)]
+    visits = segment(fixes)
+    assert len(visits) == 1 and isinstance(visits[0], Stay)

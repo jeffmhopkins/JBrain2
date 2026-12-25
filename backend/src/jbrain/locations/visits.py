@@ -22,6 +22,8 @@ STAY_RADIUS_M = 75.0
 MIN_STAY = timedelta(minutes=5)
 # The longest the phone stays silent while it sits still.
 HEARTBEAT = timedelta(minutes=15)
+# A town driving speed, for a departure fix that carries none.
+_DRIVE_MPS = 13.0
 # A quiet span longer than this inside a trip means the route across it is unknown.
 MAX_TRIP_GAP = timedelta(minutes=30)
 # Worse than this, a fix says too little about where the phone was.
@@ -90,17 +92,21 @@ def _stay_of(run: list[FixPoint]) -> Stay:
     )
 
 
-def _held_until(fixes: list[FixPoint], j: int) -> datetime:
-    """When a stay whose fixes end before index `j` really ended. The phone goes quiet
-    while it sits still, so its last fix in place can be minutes before it left: a stay
-    runs until the fix that shows it moving, when that came within one heartbeat, so the
-    phone cannot have gone anywhere in between (2026-12-25: two 10-minute store visits
-    were measured as 4 and 3 minutes, under `MIN_STAY`, and never listed). After a longer
+def _held_until(fixes: list[FixPoint], i: int, j: int) -> datetime:
+    """When the stay made of fixes [i, j) really ended. The phone goes quiet while it sits
+    still, so its last fix in place can be minutes before it left (2026-12-25: two
+    10-minute store visits were measured as 4 and 3 minutes, under `MIN_STAY`, and never
+    listed). When the next fix came within one heartbeat, the phone left about as long
+    before it as the distance to it takes to drive, and not before its last fix in place.
+    One fix is no stay to extend: a sparse drive is a run of single fixes. After a longer
     silence when it left is unknown, and the stay ends at its last fix."""
-    last = fixes[j - 1].captured_at
-    if j < len(fixes) and fixes[j].captured_at - last <= HEARTBEAT:
-        return fixes[j].captured_at
-    return last
+    last = fixes[j - 1]
+    if j - i < 2 or j >= len(fixes) or fixes[j].captured_at - last.captured_at > HEARTBEAT:
+        return last.captured_at
+    nxt = fixes[j]
+    speed = nxt.velocity_mps if nxt.velocity_mps and nxt.velocity_mps > 1 else _DRIVE_MPS
+    gone = haversine_m(last.latitude, last.longitude, nxt.latitude, nxt.longitude) / speed
+    return max(last.captured_at, nxt.captured_at - timedelta(seconds=gone))
 
 
 def _find_stays(fixes: list[FixPoint]) -> list[tuple[int, int]]:
@@ -118,7 +124,7 @@ def _find_stays(fixes: list[FixPoint]) -> list[tuple[int, int]]:
             lon_sum += fixes[j].longitude
             count += 1
             j += 1
-        if _held_until(fixes, j) - fixes[i].captured_at >= MIN_STAY:
+        if _held_until(fixes, i, j) - fixes[i].captured_at >= MIN_STAY:
             spans.append((i, j))
             i = j
         else:
@@ -152,7 +158,8 @@ def _merge(spans: list[tuple[int, int]], fixes: list[FixPoint]) -> list[tuple[in
             prev = merged[-1]
             a, b = _stay_of(fixes[prev[0] : prev[1]]), _stay_of(fixes[span[0] : span[1]])
             near = haversine_m(a.latitude, a.longitude, b.latitude, b.longitude)
-            if near <= _MERGE_RADIUS_M and b.started_at - a.ended_at <= _MERGE_HOP:
+            held = _held_until(fixes, *prev)
+            if near <= _MERGE_RADIUS_M and b.started_at - held <= _MERGE_HOP:
                 merged[-1] = (prev[0], span[1])
                 continue
         merged.append(span)
@@ -173,7 +180,7 @@ def segment(fixes: list[FixPoint]) -> list[Visit]:
     out: list[Visit] = []
     prev_end: int | None = None
     for i, j in spans:
-        stay = replace(_stay_of(good[i:j]), ended_at=_held_until(good, j))
+        stay = replace(_stay_of(good[i:j]), ended_at=_held_until(good, i, j))
         if prev_end is not None:
             out.append(_left_at(_trip(good[prev_end:i], good[prev_end - 1], good[i]), out))
         out.append(stay)
