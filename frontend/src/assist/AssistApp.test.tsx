@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
 import { ApiError, api } from "../api/client";
-import { AssistApp, SHOT_REASON, SHOT_URL } from "./AssistApp";
+import { AssistApp, SHOT_REASON, SHOT_URL, statusTop } from "./AssistApp";
 
 vi.mock("../api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -300,6 +300,15 @@ describe("AssistApp", () => {
     await screen.findByRole("region", { name: "Camera" });
     fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
     expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the camera's top row under the status bar the app reports", () => {
+    window.history.replaceState(null, "", "/assist?top=24");
+    expect(statusTop()).toBe(24);
+    window.history.replaceState(null, "", "/assist?top=oops");
+    expect(statusTop()).toBe(0);
+    window.history.replaceState(null, "", "/assist");
+    expect(statusTop()).toBe(0);
   });
 
   it("lays the screenshot under the glass, and goes near solid without one", async () => {

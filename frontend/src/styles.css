@@ -44878,7 +44878,8 @@ button.msgref:focus-visible,
 
 .assist-camera-top {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
+  /* Under Android's status bar, not over its clock (the sheet's window reaches up under it). */
+  top: calc(var(--assist-top, 0px) + 10px);
   left: 10px;
   right: 10px;
   display: flex;

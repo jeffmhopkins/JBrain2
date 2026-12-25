@@ -4,7 +4,14 @@
 // visible past the scrim. It starts a new jerv chat, the snapshot of the screen in its first
 // turn, and Open in JBrain carries that chat into the app as an ordinary one.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -36,6 +43,13 @@ declare global {
 }
 
 export const isAssistPath = (): boolean => window.location.pathname === ASSIST_PATH;
+
+/** The status bar's height, which the app passes as `?top=` (CSS px): the sheet reaches up under
+ * it, so `env(safe-area-inset-top)` reads 0 here. */
+export const statusTop = (): number => {
+  const top = Number(new URLSearchParams(window.location.search).get("top"));
+  return Number.isFinite(top) && top > 0 && top < 200 ? top : 0;
+};
 
 interface Turn {
   role: "user" | "assistant";
@@ -426,7 +440,10 @@ export function AssistApp(): ReactNode {
   const answered = conversing && turns.length > 0;
 
   return (
-    <div className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}>
+    <div
+      className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}
+      style={{ "--assist-top": `${statusTop()}px` } as CSSProperties}
+    >
       {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />

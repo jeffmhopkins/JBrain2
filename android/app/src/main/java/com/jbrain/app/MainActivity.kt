@@ -106,6 +106,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                     WindowInsetsCompat.Type.ime(),
             )
             // The sheet's scrim reaches up under the status bar, over the app it was opened on.
+            statusTop = bars.top
             if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bars.bottom)
             else view.setPadding(0, 0, 0, 0)
             WindowInsetsCompat.CONSUMED
@@ -372,7 +373,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 AssistShot.afterShot(main, SHOT_WAIT_MS) {
                     if (box !== page || isFinishing) return@afterShot
                     show(page.web)
-                    page.web.doOnLayout { if (box === page) page.openAssist() }
+                    page.web.doOnLayout { if (box === page) page.openAssist((statusTop / resources.displayMetrics.density).toInt()) }
                 }
             } else {
                 pairing.confirmed = true
@@ -506,6 +507,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private var unlocking = false
     private var sheetDrawn = false
+    private var statusTop = 0
 
     override fun drawn(path: String) {
         if (path == BoxWebView.ASSIST) sheetDrawn = true
