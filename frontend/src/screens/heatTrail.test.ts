@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type LatLon, heatTrailPoints } from "./heatTrail";
+import { type LatLon, heatTrailPoints, minutesHeld } from "./heatTrail";
 
 const at = (lat: number, lon: number): LatLon => ({ lat, lon });
 // Degrees of latitude for a given distance north (≈ 111.32 km per degree).
@@ -53,5 +53,40 @@ describe("heatTrailPoints", () => {
     // 4 fixes + interior fill on the two 80 m legs (3 each at 20 m spacing), none on the
     // 2 m stop segment.
     expect(pts).toHaveLength(4 + 3 + 3);
+  });
+
+  it("shares a fix's minutes out along its ribbon instead of multiplying them", () => {
+    const pts = heatTrailPoints([at(40, -74), at(40 + deg(100), -74)], [2, 1], 10);
+    const first = pts.slice(0, -1).reduce((sum, p) => sum + p[2], 0);
+    expect(first).toBeCloseTo(2, 9);
+    expect(pts[pts.length - 1]?.[2]).toBe(1);
+  });
+});
+
+describe("minutesHeld", () => {
+  it("weighs each fix by the time to the next, capped at a heartbeat", () => {
+    const min = 60_000;
+    // Parked: a fix every 15 minutes, then off for two hours, then a drive at 2 s a fix,
+    // and two fixes with the same time.
+    const times = [0, 15 * min, 30 * min, 150 * min, 150 * min + 2000, 150 * min + 2000];
+    expect(minutesHeld(times)).toEqual([15, 15, 20, 2000 / min, 0, 1]);
+  });
+
+  it("makes an hour parked outweigh a drive past", () => {
+    const min = 60_000;
+    const parked = minutesHeld([0, 15, 30, 45, 60].map((m) => m * min));
+    const drive = minutesHeld(Array.from({ length: 300 }, (_, k) => k * 2000));
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    expect(sum(parked.slice(0, -1))).toBe(60);
+    expect(sum(drive.slice(0, -1))).toBeLessThan(10);
+  });
+
+  it("keeps a parked fix's minutes on its spot when GPS wanders between heartbeats", () => {
+    // 40 m apart but 15 minutes between: jitter, not a 40 m leg.
+    const pts = heatTrailPoints([at(40, -74), at(40 + deg(40), -74)], [15, 1], 10);
+    expect(pts).toEqual([
+      [40, -74, 15],
+      [40 + deg(40), -74, 1],
+    ]);
   });
 });

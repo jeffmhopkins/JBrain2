@@ -10,7 +10,7 @@
 // (owner 2026-12-24: settings there, using a thing here).
 // Owner-eyes only, and the location domain stays on --steel.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type DeviceAppReport,
   type DeviceSummary,
@@ -22,6 +22,7 @@ import {
   api,
 } from "../api/client";
 import { PickOne } from "../components/PickOne";
+import { SettingSlider } from "../components/SettingsControls";
 import { Sheet } from "../components/Sheet";
 import {
   AlertTriangleIcon,
@@ -39,6 +40,7 @@ import {
   defaultFilePlaceNote,
 } from "./LocationPlaces";
 import { type Band, TimeBar, dayLabel } from "./LocationTimeBar";
+import { DEFAULT_HOT_MINUTES } from "./heatTrail";
 import {
   type LatLon,
   type LocationMapHandle,
@@ -207,6 +209,14 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // Trail or heat, picked in the Map sheet (owner 2026-12-24). Each span opens on its own
   // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
+  const [heat, setHeat] = useState<HeatTuning>(readHeatTuning);
+  const tuneHeat = (next: HeatTuning) => {
+    // The slider commits on every blur and tap too; an unchanged dial must not redraw
+    // a month of heat.
+    if (next.radius === heat.radius && next.hotMinutes === heat.hotMinutes) return;
+    setHeat(next);
+    writeHeatTuning(next);
+  };
   // Saves the box hasn't shown yet (it reads the note first): without these a new place
   // only appeared after leaving and reopening the screen.
   const [waiting, setWaiting] = useState<Waiting[]>([]);
@@ -451,6 +461,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           tileScheme={tileScheme}
           selected={dot}
           fitTo={frame}
+          heat={heat}
         />
         <button
           type="button"
@@ -564,6 +575,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             value={layer}
             onPick={setLayer}
           />
+          {layer === "heat" && <HeatSliders heat={heat} onChange={tuneHeat} />}
           <div className="lr-row lr-switch-row">
             <span className="lr-grow">Show saved places</span>
             <button
@@ -1354,6 +1366,89 @@ function TrackersSheet({
   );
 }
 
+// --- heat tuning ----------------------------------------------------------
+
+// Two dials for the heat map, kept on this device (owner, 2026-12-25: "make it more
+// narrow", and tell a long stay from a drive past). Mock A, docs/mocks/heat-map/.
+export type HeatTuning = { radius: number; hotMinutes: number };
+const HEAT_KEY = "jbrain.location.heat";
+export const HEAT_HOT_STEPS = [15, 30, 60, 120, 240] as const;
+const HEAT_DEFAULT: HeatTuning = { radius: 25, hotMinutes: DEFAULT_HOT_MINUTES };
+
+export function readHeatTuning(): HeatTuning {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HEAT_KEY) ?? "null") as Partial<HeatTuning>;
+    const radius = Number(raw?.radius);
+    const hot = Number(raw?.hotMinutes);
+    return {
+      radius: radius >= 8 && radius <= 60 ? radius : HEAT_DEFAULT.radius,
+      hotMinutes: (HEAT_HOT_STEPS as readonly number[]).includes(hot)
+        ? hot
+        : HEAT_DEFAULT.hotMinutes,
+    };
+  } catch {
+    return HEAT_DEFAULT;
+  }
+}
+
+function writeHeatTuning(t: HeatTuning): void {
+  try {
+    localStorage.setItem(HEAT_KEY, JSON.stringify(t));
+  } catch {
+    // A full or blocked store only costs remembering the dials.
+  }
+}
+
+function spotWord(radius: number): string {
+  return radius < 18 ? "Tight" : radius < 36 ? "Medium" : "Wide";
+}
+
+function hotWord(minutes: number): string {
+  return `${minutes < 60 ? `${minutes} min` : `${minutes / 60} h`} in one spot`;
+}
+
+export function HeatSliders({
+  heat,
+  onChange,
+}: {
+  heat: HeatTuning;
+  onChange: (next: HeatTuning) => void;
+}): ReactNode {
+  // The words follow the drag; the map redraws (and the dials are saved) on release, since a
+  // month of fixes is too much to rebuild on every tick.
+  const [draft, setDraft] = useState(heat);
+  const step = Math.max(
+    0,
+    HEAT_HOT_STEPS.indexOf(draft.hotMinutes as (typeof HEAT_HOT_STEPS)[number]),
+  );
+  const hotAt = (i: number) => HEAT_HOT_STEPS[i] ?? DEFAULT_HOT_MINUTES;
+  return (
+    <div className="lr-heat">
+      <SettingSlider
+        label="Spot size"
+        display={spotWord(draft.radius)}
+        value={draft.radius}
+        min={8}
+        max={60}
+        onInput={(radius) => setDraft({ ...draft, radius })}
+        onCommit={(radius) => onChange({ ...draft, radius })}
+      />
+      <SettingSlider
+        label="Red after"
+        display={hotWord(draft.hotMinutes)}
+        value={step}
+        min={0}
+        max={HEAT_HOT_STEPS.length - 1}
+        onInput={(i) => setDraft({ ...draft, hotMinutes: hotAt(i) })}
+        onCommit={(i) => onChange({ ...draft, hotMinutes: hotAt(i) })}
+      />
+      <p className="lr-heat-note">
+        Each spot counts the time you spent there, so a drive past stays cool.
+      </p>
+    </div>
+  );
+}
+
 // --- the map --------------------------------------------------------------
 
 function LeafletMap({
@@ -1363,6 +1458,7 @@ function LeafletMap({
   tileScheme,
   selected,
   fitTo,
+  heat,
 }: {
   mode: "trail" | "heat";
   fixes: LocationFix[];
@@ -1370,6 +1466,7 @@ function LeafletMap({
   tileScheme: TileScheme;
   selected: { lat: number; lon: number; label: string; color: string } | null;
   fitTo: { lat: number; lon: number }[] | null;
+  heat: HeatTuning;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const handle = useRef<LocationMapHandle | null>(null);
@@ -1391,11 +1488,12 @@ function LeafletMap({
       mode,
       fixes,
       places,
-      heatRadius: 25,
+      heatRadius: heat.radius,
+      heatHotMinutes: heat.hotMinutes,
       selected: latest.current,
       fitTo,
     });
-  }, [mode, fixes, places, fitTo]);
+  }, [mode, fixes, places, fitTo, heat]);
 
   useEffect(() => {
     handle.current?.select(selected);

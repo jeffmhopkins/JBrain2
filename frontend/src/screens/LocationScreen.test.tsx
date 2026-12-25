@@ -18,6 +18,7 @@ import {
   miles,
   pauseUntil,
   pickDevice,
+  readHeatTuning,
   relativeTime,
 } from "./LocationScreen";
 
@@ -934,6 +935,30 @@ describe("LocationScreen, map options and places", () => {
     expect(lastMap().mode).toBe("heat");
     fireEvent.click(screen.getByRole("button", { name: "Trail" }));
     expect(lastMap().mode).toBe("trail");
+  });
+
+  it("tunes the heat map's spot size and red-after, and keeps them on this device", async () => {
+    localStorage.removeItem("jbrain.location.heat");
+    render(<LocationScreen deps={deps()} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    expect(screen.queryByRole("slider", { name: /Spot size/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Heat map" }));
+    const spot = screen.getByRole("slider", { name: /Spot size/ });
+    fireEvent.change(spot, { target: { value: "12" } });
+    // The words follow the drag; the map waits for the release.
+    expect(screen.getByText("Tight")).toBeInTheDocument();
+    expect(lastMap().heatRadius).toBe(25);
+    fireEvent.pointerUp(spot);
+    const red = screen.getByRole("slider", { name: /Red after/ });
+    fireEvent.change(red, { target: { value: "4" } });
+    fireEvent.pointerUp(red);
+    expect(lastMap().heatRadius).toBe(12);
+    expect(lastMap().heatHotMinutes).toBe(240);
+    expect(screen.getByText("4 h in one spot")).toBeInTheDocument();
+    expect(readHeatTuning()).toEqual({ radius: 12, hotMinutes: 240 });
+    localStorage.setItem("jbrain.location.heat", '{"radius": 999, "hotMinutes": 7}');
+    expect(readHeatTuning()).toEqual({ radius: 25, hotMinutes: 60 });
   });
 });
 

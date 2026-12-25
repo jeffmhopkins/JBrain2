@@ -4762,9 +4762,13 @@ through. `LocationScreen` is now one screen, top to bottom:
 - **The map**, full width, sticky under the bar while the page scrolls. It takes all the
   height the controls and stays below it leave (owner 2026-12-23), never less than
   `max(240px, 38vh)`, so a quiet day is mostly map and a long day scrolls under it. Nothing
-  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*, a
-  *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
-  line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
+  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*;
+  with Heat map, two `SettingSlider`s, *Spot size* and *Red after* (15 min to 4 h in one
+  spot), kept on the device and applied on release (owner 2026-12-25, mock A in
+  `../mocks/heat-map/`); a *Show saved places* switch, *Saved places* to add or correct one,
+  and the tiles' credit line) and Leaflet's zoom in the screen's own surfaces. The heat
+  weighs each fix by the minutes it stands for (time to the next fix, at most 20), so an
+  hour parked runs hot and a drive past stays cool. Leaflet's white credit bar is gone
   (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
   text bottom left on load, folds to a small round *i* after five seconds, and a tap opens
   it again. Both OSM's attribution guideline and CARTO's free tiles want it seen on the map

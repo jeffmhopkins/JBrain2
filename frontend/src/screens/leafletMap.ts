@@ -9,7 +9,7 @@ import "leaflet/dist/leaflet.css";
 // Side-effect import: augments L with `heatLayer` (the gradient Heat view).
 import "leaflet.heat";
 import type { LocationFix, PlaceGeofence } from "../api/client";
-import { heatTrailPoints } from "./heatTrail";
+import { DEFAULT_HOT_MINUTES, heatTrailPoints, minutesHeld } from "./heatTrail";
 import { withinAccuracy } from "./locationFilter";
 import { type TrailMetric, bucketColor, computeDwell, metricBucket } from "./trailMetric";
 
@@ -45,9 +45,8 @@ export interface MapState {
   places: PlaceGeofence[];
   // Per-point heat radius in px (the "spot size" the Heat control tunes).
   heatRadius: number;
-  // Per-point heat weight (0..1): how much one fix contributes to the density ramp.
-  // Defaults to 0.4 when absent.
-  heatWeight?: number;
+  // Minutes in one spot that read as full red on the heat ramp (default 60).
+  heatHotMinutes?: number;
   // Current-location pins (member map). Absent on the owner map — additive.
   pins?: MapPin[];
   // Which metric tints the trail (speed default).
@@ -229,9 +228,47 @@ export function createLocationMap(
       .addTo(pick);
   }
 
+  // The heat layer's inputs, kept so a zoom can rebuild it; null when heat is off.
+  let heatSource: {
+    track: { lat: number; lon: number }[];
+    held: number[];
+    radius: number;
+    hotMinutes: number;
+  } | null = null;
+  let heat: L.Layer | null = null;
+
+  // A gradient heat layer. Movement shapes it: traveled segments are filled
+  // point-to-point into a ribbon, while parked spots stay round (see heatTrailPoints).
+  // Each fix weighs the minutes it stands for (heatTrail.minutesHeld), so the ramp is
+  // time spent: a parked hour runs hot and a drive past stays cool however many quick
+  // fixes it sent. `hotMinutes` is how much time in one spot reads as full red.
+  function drawHeat(): void {
+    heat?.remove();
+    heat = null;
+    const src = heatSource;
+    const first = src?.track[0];
+    if (!src || !first) return;
+    const zoom = map.getZoom();
+    const metersPerPixel =
+      (40_075_016.686 * Math.cos((first.lat * Math.PI) / 180)) / 2 ** (zoom + 8);
+    const pts = heatTrailPoints(src.track, src.held, src.radius * metersPerPixel * 0.5);
+    heat = L.heatLayer(pts, {
+      radius: src.radius,
+      blur: Math.round(src.radius * 0.6),
+      max: src.hotMinutes,
+      maxZoom: zoom,
+      // Leaflet.heat floors every point at this alpha, and a drive's ribbon overlaps
+      // dozens of them: a high floor stacked them into red no matter the minutes.
+      minOpacity: 0.05,
+    }).addTo(overlay);
+  }
+  map.on("zoomend", drawHeat);
+
   function update(state: MapState): void {
     overlay.remove();
     overlay = L.layerGroup().addTo(map);
+    heatSource = null;
+    heat = null;
     // Drop low-accuracy fixes so jittery indoor GPS doesn't smear the trail into a
     // star-burst (matches the backend geofence accuracy gate). Keep the fixes (not just
     // the coordinates) so the trail can tint each segment by its speed.
@@ -315,28 +352,16 @@ export function createLocationMap(
         hit.addTo(overlay);
       }
     } else if (state.mode === "heat" && track.length > 0) {
-      // A real gradient heat layer: dwell density reads as the blue→red ramp; the
-      // per-point radius and weight are owner-tunable from the Heat control. A modest
-      // default weight so transit reads cool and only repeated dwell builds to hot.
-      // Movement shapes it: traveled segments are filled point-to-point into a ribbon,
-      // while parked spots stay round (see heatTrailPoints).
-      const weight = state.heatWeight ?? 0.4;
-      // The spot radius is in screen pixels; convert to meters at the current zoom so the
-      // ribbon's fill spacing tracks the blob you actually see (a fraction of the radius).
-      const lat0 = (track[0] as L.LatLng).lat;
-      const metersPerPixel =
-        (40_075_016.686 * Math.cos((lat0 * Math.PI) / 180)) / 2 ** (map.getZoom() + 8);
-      const pts = heatTrailPoints(
-        track.map((ll) => ({ lat: ll.lat, lon: ll.lng })),
-        weight,
-        state.heatRadius * metersPerPixel * 0.5,
-      );
-      L.heatLayer(pts, {
+      // Built for the zoom it is seen at, and rebuilt on every zoom (below): the
+      // ribbon spacing is in metres per screen pixel, and Leaflet.heat fades points by
+      // how far the map sits below `maxZoom`.
+      heatSource = {
+        track: track.map((ll) => ({ lat: ll.lat, lon: ll.lng })),
+        held: minutesHeld(kept.map((f) => Date.parse(f.captured_at))),
         radius: state.heatRadius,
-        blur: Math.round(state.heatRadius * 0.6),
-        maxZoom: 17,
-        minOpacity: 0.3,
-      }).addTo(overlay);
+        hotMinutes: state.heatHotMinutes ?? DEFAULT_HOT_MINUTES,
+      };
+      drawHeat();
     } else if (state.mode === "live" && last) {
       // `last` is the newest fix that passed the accuracy gate — a wide-radius
       // latest fix is intentionally not shown as "latest" (trustworthy fixes only).
