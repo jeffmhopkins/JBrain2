@@ -17,6 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # panel's own write, so the table never needs a sweeper.
 RETENTION_DAYS = 90
 
+# At most one row per panel this often. Reports come every fifteen minutes, but a report-now
+# or a reboot loop can send many more, and a key in the wrong hands could post in a loop; the
+# plot's finest bucket is half an hour, so nothing it draws needs more.
+MIN_GAP_SECONDS = 120
+
 # The plot's widest range and its finest grid. Telemetry arrives every fifteen minutes, so a
 # bucket much narrower than that is mostly gaps.
 MAX_SECONDS = 31 * 86_400
@@ -27,16 +32,22 @@ MIN_STEP_SECONDS = 60
 async def record_battery(
     session: AsyncSession, principal_id: str, pct: int, charging: bool
 ) -> None:
-    """One reading for this panel, and its own rows past retention dropped in the same go."""
+    """One reading for this panel unless it has one from the last `MIN_GAP_SECONDS`, and its
+    own rows past retention dropped in the same go."""
     await session.execute(
         text(
             """
             INSERT INTO app.panel_battery (principal_id, at, pct, charging)
-            VALUES (CAST(:me AS uuid), now(), :pct, :chg)
+            SELECT CAST(:me AS uuid), now(), :pct, :chg
+            WHERE NOT EXISTS (
+                SELECT 1 FROM app.panel_battery
+                WHERE principal_id = CAST(:me AS uuid)
+                  AND at > now() - make_interval(secs => :gap)
+            )
             ON CONFLICT (principal_id, at) DO NOTHING
             """
         ),
-        {"me": principal_id, "pct": pct, "chg": charging},
+        {"me": principal_id, "pct": pct, "chg": charging, "gap": MIN_GAP_SECONDS},
     )
     await session.execute(
         text(

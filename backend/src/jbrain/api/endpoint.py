@@ -1144,7 +1144,12 @@ async def telemetry(principal: PanelDep, request: Request, body: TelemetryIn) ->
             )
             battery = body.battery()
             if battery is not None:
-                await record_battery(session, principal.id, *battery)
+                # In a savepoint, so a failed history write never takes the snapshot with it.
+                try:
+                    async with session.begin_nested():
+                        await record_battery(session, principal.id, *battery)
+                except Exception:
+                    log.warning("endpoint.battery_not_saved", principal=principal.id, exc_info=True)
             await session.commit()
     except Exception:
         # See the docstring: the report is already in the log, and a 500 would make the panel

@@ -67,10 +67,11 @@ void pmu_history_clear(void);
 bool pmu_on_usb(void);
 
 /* THE BATTERY, as the AXP2101's own fuel gauge reads it (register 0xA4, percent), and whether
-   it is charging (0x01 bits 6:5 = 01). Read-only, like everything here but the power-off: the
-   gauge and battery detection are on from the chip's power-on defaults. False when the PMU did
-   not answer or says no cell is fitted (0x00 bit 3), so a panel on a bare charger reports no
-   level rather than a made-up one; `*pct` is then -1. */
+   it is charging (0x01 bits 6:5 = 01). Read-only, like everything here but the power-off, so
+   it relies on the chip's power-on defaults for the gauge (0x18 bit 3) and battery detection
+   (0x68 bit 0) and checks both. False when the PMU did not answer, either of those is off, or
+   no cell is fitted (0x00 bit 3), so a panel reports no level rather than a made-up one;
+   `*pct` is then -1. */
 bool pmu_battery(int *pct, bool *charging);
 
 /* SWITCH THE BOARD OFF through the AXP2101 (register 0x10 bit 0, its software power-off): every

@@ -213,6 +213,21 @@ async def test_a_panel_writes_and_trims_only_its_own_history(
             )
             await s.commit()
 
+    # And the sibling's rows cannot be deleted by asking: RLS hides them from the DELETE.
+    async with scoped_session(two_panels, ONE_CTX) as s:
+        await s.execute(
+            text("DELETE FROM app.panel_battery WHERE principal_id = :two"), {"two": TWO}
+        )
+        await s.commit()
+    async with scoped_session(two_panels, OWNER) as s:
+        kept = (
+            await s.execute(
+                text("SELECT count(*) FROM app.panel_battery WHERE principal_id = :two"),
+                {"two": TWO},
+            )
+        ).scalar_one()
+    assert int(kept) == 1
+
     async with scoped_session(two_panels, ONE_CTX) as s:
         seen = {
             str(r[0])
@@ -240,3 +255,15 @@ async def test_revoking_a_key_takes_its_history_with_it(
             )
         ).scalar_one()
     assert int(left) == 0
+
+
+async def test_a_burst_of_reports_keeps_one_row(
+    two_panels: async_sessionmaker[AsyncSession],
+) -> None:
+    for pct in (50, 49, 48):
+        async with scoped_session(two_panels, ONE_CTX) as s:
+            await record_battery(s, str(ONE), pct, False)
+            await s.commit()
+    async with scoped_session(two_panels, OWNER) as s:
+        rows = (await s.execute(text("SELECT pct FROM app.panel_battery"))).scalars().all()
+    assert list(rows) == [50]

@@ -35,6 +35,9 @@ export function PanelBattery({ panel }: { panel: PanelStatusOut }): ReactNode {
   const [range, setRange] = useState<RangeKey>("24h");
   const [history, setHistory] = useState<PanelBatteryHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Once any range has shown a level the block stays, so a range with none (or a level the
+  // panel stopped sending) never takes the range picker away with it.
+  const [seen, setSeen] = useState(false);
   const label = batteryLabel(panel);
 
   useEffect(() => {
@@ -46,10 +49,14 @@ export function PanelBattery({ panel }: { panel: PanelStatusOut }): ReactNode {
         if (!cancelled) {
           setHistory(h);
           setError(null);
+          if (h.pct.some((v) => v != null)) setSeen(true);
         }
       })
       .catch(() => {
-        if (!cancelled) setError("Could not read the battery history.");
+        if (!cancelled) {
+          setHistory(null);
+          setError("Could not read the battery history.");
+        }
       });
     return () => {
       cancelled = true;
@@ -59,7 +66,7 @@ export function PanelBattery({ panel }: { panel: PanelStatusOut }): ReactNode {
   const any = history?.pct.some((v) => v != null) ?? false;
   // A panel that has never sent a level and has none on record has nothing to show: a panel
   // on a charger with no cell, or firmware that predates the reading.
-  if (label === null && !any) return null;
+  if (label === null && !any && !seen) return null;
   return (
     <div className="panel-battery">
       <p className="settings-meta">{label ?? "Battery not reported lately"}</p>

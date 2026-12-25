@@ -194,8 +194,9 @@ poking, and the sixth poke used to cut the fit off after its first laugh.
 report its battery life now, too?"* Telemetry carries `batt_pct` (the AXP2101's fuel gauge,
 register 0xA4) and `batt_chg` (0x01 bits 6:5 = charging). `-1` when the PMU says no cell is
 fitted (0x00 bit 3) or does not answer, so a panel on a bare charger reports no level rather
-than a made-up one. Read only, like the rest of `pmu.c`: the gauge and battery detection are on
-from the chip's power-on defaults. The box keeps each reading (`app.panel_battery`) and Device
+than a made-up one. Read only, like the rest of `pmu.c`: the gauge (0x18 bit 3) and battery
+detection (0x68 bit 0) are left at the chip's power-on defaults, and if either reads off the
+panel sends `-1` rather than a false 0%. The box keeps each reading (`app.panel_battery`) and Device
 settings → Desk panels shows the level and plots it over 24 h, 7 d or 30 d.
 
 **0.4.21: on its side, the game's field holds still.** Owner, on Jetpack with the panel on its

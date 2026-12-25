@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelStatusOut } from "../api/client";
 import { lineValue } from "./DeskPanels";
@@ -81,5 +81,21 @@ describe("PanelBattery", () => {
     const { container } = render(<PanelBattery panel={panel()} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await waitFor(() => expect(container.innerHTML).toBe(""));
+  });
+
+  it("keeps the range picker after switching to a range with no levels", async () => {
+    fetchMock.mockImplementation(async (input) =>
+      json(
+        String(input).includes("seconds=86400")
+          ? { start_ms: 0, step_ms: 60_000, pct: [70, 71], charging: [] }
+          : { start_ms: 0, step_ms: 60_000, pct: [null, null], charging: [] },
+      ),
+    );
+    // No level on the latest report: the cell was pulled, but the day before had one.
+    render(<PanelBattery panel={panel()} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "30d" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "30d" }));
+    await waitFor(() => expect(screen.getByText("No levels in this range.")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "24h" })).toBeTruthy();
   });
 });
