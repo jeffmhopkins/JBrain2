@@ -29,13 +29,16 @@ Each is marked `JBrain Keyboard` where it is made.
   and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
-  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own button by its first
+  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own buttons by their first
   letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
   amber); a rewrite lights and pulses its own button until the text comes back;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
-  swipe trail, the lit mic, a rewrite's busy button) and that own button, a name and an
-  instruction, under Settings → Voice and AI buttons;
+  swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
+  a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
+  (new) edits one, opened by a long press on it, with Duplicate, New and Delete. A phrase
+  dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
+  word (`LatinIME.jbrainKnowsWord`);
   `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
   word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
