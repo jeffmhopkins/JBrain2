@@ -29,7 +29,7 @@ Each is marked `JBrain Keyboard` where it is made.
   and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
-  formal as icons (`jbrain_ic_*`, a long press names one), the owner's own button by its first
+  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own button by its first
   letters, Undo, and the mic, which lights while listening with a ring that grows with the voice;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate and that own button, a
   name and an instruction, under Settings → Voice and AI buttons;

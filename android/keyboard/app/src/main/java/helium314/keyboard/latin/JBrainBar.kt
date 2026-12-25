@@ -43,8 +43,6 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     // Read again at each draw: set up in the keyboard's settings while the bar is up.
     private val custom = chip(R.string.jbrain_custom_button) {
         JBrainAi.button(context.prefs())?.let { voice.rewrite(CUSTOM, it.instruction) }
-    }.apply {
-        setOnLongClickListener { JBrainAi.button(context.prefs())?.let { voice.tell(it.name) }; true }
     }
     private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) { voice.toggle() }
 
@@ -101,6 +99,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             val short = initials(mine.name)
             if (custom.text != short) custom.text = short
             custom.contentDescription = mine.name
+            custom.tooltipText = mine.name
         }
         lit(mic, live, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
     }
@@ -144,7 +143,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         setOnClickListener { tapped() }
     }
 
-    /** An AI button as an icon; a long press says what it does, in the bar. */
+    /** An AI button as an icon; a long press names it (Android's tooltip, which leaves the bar
+     * as it is). */
     private fun icon(icon: Int, name: Int, plain: Boolean = false, tapped: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon)
         contentDescription = context.getString(name)
@@ -153,7 +153,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         scaleType = android.widget.ImageView.ScaleType.CENTER
         layoutParams = LinearLayout.LayoutParams(dp(44f), dp(34f)).apply { marginStart = dp(4f); marginEnd = dp(2f) }
         setOnClickListener { tapped() }
-        setOnLongClickListener { voice.tell(context.getString(name)); true }
+        tooltipText = context.getString(name)
     }
 
     private fun round(icon: Int, description: Int, tapped: () -> Unit) = ImageButton(context).apply {
@@ -172,8 +172,13 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private companion object {
         const val CUSTOM = "custom"
 
-        /** A short name as it is; a longer one as its first two letters ("Spanish": "SP"). */
-        fun initials(name: String): String =
-            if (name.length <= 3) name else name.take(2).uppercase()
+        /** A short name as it is; a longer one as its first two letters ("Spanish": "SP"), counted
+         * as the eye counts them, so a flag or an emoji is never cut in half. */
+        fun initials(name: String): String {
+            val shown = java.text.BreakIterator.getCharacterInstance().apply { setText(name) }
+            val ends = generateSequence(shown.first()) { shown.next().takeIf { it != java.text.BreakIterator.DONE } }.toList()
+            val count = ends.size - 1
+            return if (count <= 3) name else name.substring(0, ends[2]).uppercase()
+        }
     }
 }

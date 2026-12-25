@@ -2,6 +2,6 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="@color/key_background_normal_lxx_base_border" />
-    <!-- Workaround to always round the functional key -->
+    <!-- JBrain Keyboard: the same 7dp corner as every other key, not upstream's pill -->
     <corners android:radius="7dp" />
 </shape>

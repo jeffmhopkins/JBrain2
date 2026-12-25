@@ -44,7 +44,7 @@ object Defaults {
     }
 
     private const val DEFAULT_SIZE_SCALE = 1.0f // 100%
-    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_ROUNDED // JBrain Keyboard: Gboard's round keys
+    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_ROUNDED // JBrain Keyboard: its drawables squared to one 7dp corner
     fun PREF_ICON_STYLE(prefs: SharedPreferences) = prefs.getString(Settings.PREF_THEME_STYLE, PREF_THEME_STYLE)!!
     const val PREF_ACCENT_SHIFTED_ICON = false
     const val PREF_THEME_COLORS = KeyboardTheme.THEME_LIGHT
