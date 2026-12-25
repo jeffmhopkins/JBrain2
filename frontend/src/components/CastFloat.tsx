@@ -172,6 +172,7 @@ export function CastFloat(): ReactNode {
                       </div>
                       <div className="cast-float-t3">
                         {r.on_screen === "unknown" ? "Can't reach the TV right now · " : ""}
+                        {r.on_screen === "lost" ? "The box restarted and lost track of it · " : ""}
                         {whenWords(r, now)}
                       </div>
                     </div>
@@ -209,7 +210,9 @@ export function CastFloat(): ReactNode {
                         Stop
                       </button>
                     )}
-                    {busy ? null : <Volume row={r} />}
+                    {/* None while the TV can't be read, or our cast isn't on it: the volume
+                        is then somebody else's. */}
+                    {busy || r.volume == null ? null : <Volume row={r} />}
                     {!busy && hasPlayer(r) && remotes.has(key(r)) ? (
                       <Remote id={remoteId(r)} row={r} readAt={readAt} now={now} onDone={load} />
                     ) : null}

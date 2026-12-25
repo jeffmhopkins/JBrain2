@@ -126,7 +126,8 @@ class NowUp:
     until: datetime
     #: "live" for a camera's live picture, else "cast"; a finer kind is the record's to add.
     kind: str
-    #: "yes", "no" (it ended: see `ended_at`) or "unknown" (the TV can't be read now).
+    #: "yes", "no" (it ended: see `ended_at`), "unknown" (the TV can't be read now) or "lost"
+    #: (the box restarted since and can't tell, or take it down; the TV may still show it).
     on_screen: str = "unknown"
     ended_at: datetime | None = None
     ended_why: str | None = None
@@ -193,10 +194,14 @@ def _as_reading(player: Any) -> dict[str, Any]:
     }
 
 
+#: The apps a cast of ours plays in: YouTube and the Default Media Receiver.
+_CAST_APPS = frozenset({"233637DE", "CC1AD845"})
+
+
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
     """Is this record's cast still on that TV, by the sidecar's reading: `("yes" | "no" |
-    "unknown", why it ended)`. A TV the sidecar found only after the cast went up (it
-    restarted since) has lost track of it, which is not the same as the cast ending."""
+    "unknown" | "lost", why it ended)`. "lost" is a cast the sidecar no longer knows (it
+    restarted since) that the TV may still be showing: nothing can stop or turn it down."""
     # No reading of it, or a sidecar a release behind that doesn't report it.
     if tv is None or "on_screen" not in tv:
         return "unknown", ""
@@ -207,7 +212,13 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
         return "yes", ""
     found = tv.get("found_at")
     if isinstance(found, (int, float)) and found > row.created_at.timestamp():
-        return "unknown", ""
+        # The sidecar restarted since and no longer knows the cast, so only the TV can say:
+        # another app, or nothing at all, means ours is over; one of the two apps a cast
+        # plays in may still be showing it. Measured 2026-12-25: a sidecar restart left the
+        # Big TV's fireplace "can't reach the TV" for hours over Disney+ from its remote.
+        app = ((tv.get("reading") or {}).get("app_id")) if tv.get("state") == "busy" else None
+        if tv.get("state") == "unknown" or app in _CAST_APPS:
+            return "lost", ""
     if seen is not None:
         return "no", "replaced by another cast"
     state = tv.get("state")
@@ -781,9 +792,11 @@ class CastService:
                 continue
             tv = screens.get(r.tv_id) if screens else None
             seen, why = _on_screen(tv, r)
-            volume, fixed = _volume_of(tv)
-            player = _player_of(tv)
             seen = self._settle(key, seen, why, at)
+            # The TV's volume and player are only this cast's while it is on the screen:
+            # otherwise they are whatever somebody else is watching.
+            volume, fixed = _volume_of(tv) if seen == "yes" else (None, False)
+            player = _player_of(tv if seen == "yes" else None)
             gone = self._gone.get(key)
             out.append(
                 NowUp(

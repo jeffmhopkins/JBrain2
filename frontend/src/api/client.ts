@@ -6463,9 +6463,10 @@ export interface CastNow {
   until: string;
   /** "live" for a camera's live picture; finer kinds may follow. */
   kind: string;
-  /** The box's own check that the cast is still up on that TV, once it makes one; only
-   *  "unknown" (the TV can't be reached) changes what the row says. A cast seen to leave is
-   *  told by `ended_at`. */
+  /** The box's own check that the cast is still up on that TV, once it makes one: "unknown"
+   *  (the TV can't be reached) and "lost" (the box restarted since: the TV may still show it,
+   *  but nothing can take it down) change what the row says. A cast seen to leave is told by
+   *  `ended_at`. */
   on_screen?: string | null;
   /** When the box saw it leave the TV, once it watches for that. */
   ended_at?: string | null;

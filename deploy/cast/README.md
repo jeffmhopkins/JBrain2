@@ -67,7 +67,10 @@ mid-stream re-pins at the current place, so a stream that was behind reads live 
 `GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
 `"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
 button when the remote took one off. A cast still loading counts as up for 47 s, and
-standby is never read for it: the house's Philips sets report standby while lit.
+standby is never read for it: the house's Philips sets report standby while lit. A sidecar
+restart forgets every cast, so for a TV found after a cast went up the api reads the TV
+itself: another app, or nothing, ends the cast; YouTube or the receiver reads `lost` (it may
+still be showing, but nothing can take it down or turn it down).
 
 | File | What it is |
 | --- | --- |
