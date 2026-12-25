@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.agents import MINECRAFT_DAVE_AGENT
 from jbrain.agent.chatsearchtools import ASK_VIEW
-from jbrain.agent.loop import AWAITING_APPROVAL
+from jbrain.agent.loop import AWAITING_APPROVAL, SYSTEM_STRENGTH
 from jbrain.agent.session import PANEL_PLACEHOLDER_TITLE, AgentSessionRepo
 from jbrain.api.brain import apply_pronunciation
 from jbrain.api.deps import DebugDep, OwnerDep, PanelDep
@@ -44,6 +44,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, panel_context, scoped_session
+from jbrain.llm import local_catalog
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.plaintext import speakable
 from jbrain.settings_store import SqlSettingsStore
@@ -388,6 +389,25 @@ async def chat_turn(request: Request, owner: PrincipalInfo, body: Any) -> Starte
     else:
         started.live = live
     return started
+
+
+async def narration_is_answer(request: Request) -> bool:
+    """Whether what a panel turn streams before its tool calls is answer, and so may be spoken as
+    it is written (`panel_stream`, `early`). A hosted model's narration is, and so is a Qwen's on
+    the box. On a harmony route (gpt-oss) a tool round's content is leaked thinking, streamed as
+    answer and only taken back once the round ends (`AgentLoop._hide_tool_round_text`), by which
+    time it would have been read aloud. Resolved as the turn will be: the panel's `/chat` asks for
+    `agent.turn` with no model of its own. False on any doubt."""
+    from jbrain.api import agent as agent_api
+
+    try:
+        provider, model = await agent_api.get_llm_router(request).effective_spec(
+            "agent.turn", SYSTEM_STRENGTH
+        )
+    except Exception as exc:  # noqa: BLE001 — the whole answer, then its speech, as before
+        log.warning("panel_agent.route_unknown", error=repr(exc))
+        return False
+    return provider != "local" or not local_catalog.tool_round_text_is_analysis(model)
 
 
 async def exchange_ids(

@@ -875,7 +875,7 @@ def test_what_is_written_before_a_tool_is_said_while_the_tool_runs() -> None:
     assert kinds.index(panel_stream.PCM) < kinds.index(panel_stream.STEP_DONE)
 
 
-def test_words_taken_back_are_never_said_and_what_waits_is_said_last() -> None:
+def test_words_taken_back_before_they_are_said_never_are_and_what_waits_is_said_last() -> None:
     frames = [
         *_deltas("Here is the plan. ", "loop loop loop"),
         _frame({"type": "reasoning_reclassify", "text": "loop loop loop"}),
@@ -965,3 +965,55 @@ def test_a_panel_that_goes_away_mid_answer_stops_the_voice_and_not_the_turn() ->
 
     assert asyncio.run(go()) is False, "the agent's turn is never touched"
     assert cancelled, "the piece being synthesized was let go"
+
+
+def test_an_answer_said_whole_while_written_still_fills_the_ring() -> None:
+    parts = ["One thing. ", "Two things.\n"]
+    recs, said, _ = _early_run(_deltas(*parts), "".join(parts))
+    marks = [struct.unpack("<HHI", p) for k, p in recs if k == panel_stream.SPOKEN]
+    assert said == ["One thing.", "Two things."]
+    assert marks[-1][1] == 1000 and marks[-1][2] == 0, "a last mark with no speech fills it"
+
+
+def test_a_piece_that_fails_mid_answer_is_said_again_with_the_rest_after_the_turn() -> None:
+    calls: list[str] = []
+
+    async def synth(started: panel_agent.Started) -> panel_stream.Synth:
+        async def say(words: str, budget: int) -> bytes:
+            calls.append(words)
+            if words == "Two things.":
+                await asyncio.sleep(0.05)
+                raise RuntimeError("kokoro hiccup")
+            return _pcm(100)
+
+        return say
+
+    answer = "One thing. Two things. Three things. Four."
+    parts = ["One thing. ", "Two things. ", "Three things. ", "Four."]
+    turn = _turn(_Live(_deltas(*parts), _acc(answer), gap=0.02))
+    turn.synth = synth
+    turn.early_speech = True
+    recs = _run(turn)
+    spoken = [w for w in calls if w != "Two things."]
+    assert spoken[0] == "One thing."
+    # Nothing after the failed words was sent before them: they lead the speech owed at the end.
+    early = [p[1:].decode() for k, p in recs if k == panel_stream.ANSWER][:-1]
+    assert early == ["One thing."]
+    assert calls[-1].startswith("Two things.") or "Two things." in calls[-2:]
+    assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
+
+
+def test_early_speech_waits_out_a_route_whose_narration_is_thinking() -> None:
+    async def go(provider: str, model: str) -> bool:
+        class Router:
+            async def effective_spec(self, task: str, strength: str | None = None) -> Any:
+                assert task == "agent.turn"
+                return provider, model
+
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(llm_router=Router())))
+        return await panel_agent.narration_is_answer(cast(Any, request))
+
+    assert asyncio.run(go("anthropic", "claude-x")) is True
+    assert asyncio.run(go("local", "gpt-oss-120b")) is False, (
+        "harmony: its tool rounds are thinking"
+    )

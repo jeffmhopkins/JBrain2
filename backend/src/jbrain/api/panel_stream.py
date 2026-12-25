@@ -48,7 +48,10 @@ goes out with the first sentence's speech: the words said so far, which every la
 ANSWER (MORE again) grows. The turn's last ANSWER has no MORE and is the whole answer, as a
 panel that does not ask has always had it, followed by IDS and the speech still owed. A turn
 that finishes before its first sentence is voiced is sent exactly as without `early`. A panel
-before 0.0.28 takes only the first ANSWER and no PCM before it, which is why it must ask.
+before 0.0.28 takes only the first ANSWER and no PCM before it, which is why it must ask. On a route whose
+tool-round text is thinking taken back at the round's end (gpt-oss), the box answers as without
+`early` (`panel_agent.narration_is_answer`): by then it would have been read aloud. A piece the
+voice fails ends speaking early; it and the rest are the speech owed once the turn is over.
 
 THE SPEECH IS THE WHOLE ANSWER, sentence by sentence (owner, 2026-10-12: "longer replies have a
 way to read longer than 30 seconds"): each group of sentences is synthesized while the one
@@ -65,6 +68,7 @@ generator and nothing else: the turn finishes into the thread as it would have.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import contextlib
 import json
 import re
@@ -138,8 +142,11 @@ def sentence_ends(text: str, start: int = 0) -> list[int]:
     """Where a sentence of `text` after `start` ends, as offsets just past its stop: never inside
     a code block (whose words are not said), nor after a title or before a lowercase word."""
     out: list[int] = []
+    # The fences once, not a recount from the top for every stop: a reply still being written is
+    # scanned again with every frame.
+    fences = [m.start() for m in re.finditer(re.escape(_FENCE), text)]
     for m in _STOP.finditer(text, start):
-        if text.count(_FENCE, 0, m.end()) % 2:
+        if bisect.bisect_left(fences, m.end() - len(_FENCE) + 1) % 2:
             continue
         if m.group() != "\n" and (
             _NOT_AN_END.search(text[max(0, m.start() - 6) : m.start() + 1])
@@ -677,7 +684,8 @@ class _Early:
     said: int = 0
     #: What a tool call cut off: the words before it are said whole, punctuated or not.
     held: int = 0
-    pieces: deque[tuple[str, asyncio.Task[bytes]]] = field(default_factory=deque)
+    #: Each piece's words, its synthesis, and where in `raw` the words it was cut from began.
+    pieces: deque[tuple[str, asyncio.Task[bytes], int]] = field(default_factory=deque)
     #: The plain words already sent as speech, which each MORE answer shows.
     voiced: str = ""
     budget: int = field(default_factory=speech_budget)
@@ -735,25 +743,31 @@ class _Early:
             ends = sentence_ends(self.raw, self.said)
             end = min(ends[0], end) if ends else end
         words = speakable(self.raw[self.said : end])
-        self.said = end
+        began, self.said = self.said, end
         for piece in sentences_of(words):
-            self.pieces.append((piece, asyncio.ensure_future(self.synth(piece, self.budget))))
+            synth = asyncio.ensure_future(self.synth(piece, self.budget))
+            self.pieces.append((piece, synth, began))
 
     def busy(self) -> bool:
-        return bool(self.pieces)
+        return bool(self.pieces) and not self.broken
 
     def ready(self) -> list[bytes]:
         """The records for each piece whose speech is ready, in order: an ANSWER (MORE) showing
         all the words said so far, then the piece's SPOKEN mark and PCM."""
         out: list[bytes] = []
-        while self.pieces and self.pieces[0][1].done():
-            words, task = self.pieces.popleft()
+        while not self.broken and self.pieces and self.pieces[0][1].done():
+            words, task, began = self.pieces.popleft()
             try:
                 pcm = task.result()
             except Exception as exc:  # noqa: BLE001 — the words still go, at the end
                 log.warning("panel_stream.early_speech_failed", error=repr(exc))
                 self.stats["speech_failed"] = True
+                # Nothing more is said early, and nothing after the failed words is said before
+                # them: from them on, the rest is the speech owed once the turn is over.
                 self.broken = True
+                self.said = began
+                for _, rest, _ in self.pieces:
+                    rest.cancel()
                 break
             out.extend(self._send(words, pcm))
         return out
@@ -761,7 +775,7 @@ class _Early:
     async def drain(self) -> AsyncIterator[bytes]:
         """Every piece still being synthesized, in order, once the turn is over."""
         while self.pieces and not self.broken:
-            words, task = self.pieces[0]
+            _, task, _ = self.pieces[0]
             async for rec in _alive_until(task):
                 yield rec
             for rec in self.ready():
@@ -800,7 +814,7 @@ class _Early:
 
     async def drop(self) -> None:
         while self.pieces:
-            _, task = self.pieces.popleft()
+            _, task, _ = self.pieces.popleft()
             if not task.done():
                 task.cancel()
                 with contextlib.suppress(BaseException):
@@ -1005,16 +1019,15 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
     stats["cut"] = cut
     tts0 = time.monotonic()
     if synth is not None and early is not None and early.started:
-        if not early.broken:
+        owed = _owed(early, started, turn.agent, answer, full)
+        if owed:
             async for rec in speech(
-                _owed(early, started, turn.agent, answer, full),
-                synth,
-                stats,
-                budget=early.budget,
-                span=(early.mark, 1000),
-                first=False,
+                owed, synth, stats, budget=early.budget, span=(early.mark, 1000), first=False
             ):
                 yield rec
+        elif early.mark < 1000:
+            # All of it was said while it was written: the ring fills the rest of the way.
+            yield spoken_record(early.mark, 1000, 0)
     elif synth is not None:
         async for rec in speech(full, synth, stats):
             yield rec

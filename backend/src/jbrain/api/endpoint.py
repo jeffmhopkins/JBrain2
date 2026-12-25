@@ -2667,11 +2667,13 @@ def _agent_stream(
         voice=voice,
         steps=steps,
         ids=ids,
-        early_speech=early,
     )
 
     async def body() -> AsyncIterator[bytes]:
         cut_off = True
+        if early:
+            turn.early_speech = await panel_agent.narration_is_answer(request)
+            turn.stats["early"] = turn.early_speech
         try:
             async for chunk in panel_stream.agent_turn(turn):
                 yield chunk
