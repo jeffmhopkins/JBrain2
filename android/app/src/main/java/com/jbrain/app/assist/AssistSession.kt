@@ -18,7 +18,9 @@ import java.lang.ref.WeakReference
  * for while it is not in the foreground ("VIS self trigger not allowed"). So with no screen
  * offered, the sheet opens first, still see-through, and once it is in the foreground the session
  * asks again ([askForScreen]); the page waits for that answer before it draws anything that the
- * picture would catch. The owner's switch still decides: off, Android answers with no picture. */
+ * picture would catch. The owner's switch still decides: off, Android answers with no picture.
+ * Android strips it on the owner's Pixel all the same, so with the app's own accessibility
+ * switch on ([AssistScreen]) the hold takes the screen itself, whatever Android's switch says. */
 class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private val main = Handler(Looper.getMainLooper())
     private var waiting = false
@@ -75,7 +77,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         // With the owner's accessibility switch on, the app takes the screen itself, before the
         // sheet draws anything over it.
         val mine = holdNo
-        if (AssistScreen.take { shot -> if (holdNo == mine) screenTaken(shot) }) {
+        if (AssistScreen.take { shot, why -> if (holdNo == mine) screenTaken(shot, why) }) {
             main.postDelayed(giveUp, WAIT_MS)
             return
         }
@@ -115,11 +117,10 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         if (AssistShot.expecting || asking) finishHold() else open()
     }
 
-    private fun screenTaken(shot: Bitmap?) {
-        trail.note("assist.shot", "got" to (shot != null), "late" to !waiting, "switch" to true)
+    private fun screenTaken(shot: Bitmap?, why: String?) {
+        trail.note("assist.shot", "got" to (shot != null), "late" to !waiting, "switch" to true, "why" to (why ?: ""))
         if (!waiting) return
-        // Refused: a window that blocks screenshots is showing.
-        if (shot != null) AssistShot.hold(shot) else AssistShot.miss("none")
+        if (shot != null) AssistShot.hold(shot) else AssistShot.miss(why ?: "late")
         open()
     }
 

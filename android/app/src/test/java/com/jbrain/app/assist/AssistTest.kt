@@ -148,7 +148,7 @@ class AssistTest {
     @Test
     fun `with the screenshot switch off, a hold can't take the screen itself`() {
         assertEquals(false, AssistScreen.on)
-        assertEquals(false, AssistScreen.take { })
+        assertEquals(false, AssistScreen.take { _, _ -> })
     }
 
     @Test

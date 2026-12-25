@@ -36,7 +36,7 @@ class AssistScreen : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
-    private fun take(done: (Bitmap?) -> Unit) {
+    private fun take(done: (Bitmap?, String?) -> Unit) {
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
             mainExecutor,
@@ -45,13 +45,16 @@ class AssistScreen : AccessibilityService() {
                     val buffer = result.hardwareBuffer
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
                     try {
-                        done(bitmap)
+                        done(bitmap, if (bitmap == null) "late" else null)
                     } finally {
                         buffer.close()
                     }
                 }
 
-                override fun onFailure(errorCode: Int) = done(null)
+                // Only a secure window means the app blocks it; a second hold too soon after the
+                // last (Android allows about one a second) or anything else just didn't come.
+                override fun onFailure(errorCode: Int) =
+                    done(null, if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) "none" else "late")
             },
         )
     }
@@ -62,9 +65,9 @@ class AssistScreen : AccessibilityService() {
         /** Whether the owner has turned the switch on (and Android has the service up). */
         val on get() = running?.get() != null
 
-        /** Takes the screen if the switch is on; [done] runs on the main thread, null if Android
-         * refused (a secure window, or asked again too soon). False when the switch is off. */
-        fun take(done: (Bitmap?) -> Unit): Boolean {
+        /** Takes the screen if the switch is on; [done] runs on the main thread with the picture,
+         * or null and why not (`none`, `late`). False when the switch is off. */
+        fun take(done: (Bitmap?, String?) -> Unit): Boolean {
             val screen = running?.get() ?: return false
             screen.take(done)
             return true
@@ -73,7 +76,7 @@ class AssistScreen : AccessibilityService() {
         /** Opens the switch's own page where Android has one, else the Accessibility list. */
         fun openSetup(context: Context) {
             val mine = ComponentName(context, AssistScreen::class.java).flattenToString()
-            // Not public API, but Pixel's Settings answers it with the switch's own page.
+            // Not among this SDK's constants, but Pixel's Settings answers it with the switch's own page.
             val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
                 .putExtra(Intent.EXTRA_COMPONENT_NAME, mine)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -499,7 +499,13 @@ export function AssistApp(): ReactNode {
           <button
             type="button"
             className="assist-note assist-setup"
-            onClick={() => void fetch(SETUP_URL, { cache: "no-store" }).catch(() => undefined)}
+            onClick={() =>
+              // Opening Settings closes the sheet: the owner turns the switch on, then holds again.
+              void fetch(SETUP_URL, {
+                cache: "no-store",
+                headers: { "X-Assist-Setup": "1" },
+              }).catch(() => undefined)
+            }
           >
             Turn on screenshots
           </button>

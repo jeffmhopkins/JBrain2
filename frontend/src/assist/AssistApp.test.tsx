@@ -313,7 +313,10 @@ describe("AssistApp", () => {
     const turnOn = await screen.findByRole("button", { name: "Turn on screenshots" });
     expect(composer().placeholder).toBe("No screenshot yet. Ask anyway…");
     await act(async () => fireEvent.click(turnOn));
-    expect(fetched).toHaveBeenCalledWith(SETUP_URL, { cache: "no-store" });
+    expect(fetched).toHaveBeenCalledWith(SETUP_URL, {
+      cache: "no-store",
+      headers: { "X-Assist-Setup": "1" },
+    });
   });
 
   it("reads the system bars' heights the app reports", () => {
