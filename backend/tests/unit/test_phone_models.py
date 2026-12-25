@@ -46,8 +46,32 @@ def test_a_file_that_is_not_the_pinned_one_is_thrown_away(tmp_path: Path) -> Non
     blobs = FsBlobStore(tmp_path)
     bundle = _bundle(a=b"one")
     with pytest.raises(phone_models.Mismatch):
-        asyncio.run(phone_models.fetch(blobs, bundle, _serving({"a": b"evil"}, [])))
-    assert not asyncio.run(blobs.exists(hashlib.sha256(b"evil").hexdigest()))
+        asyncio.run(phone_models.fetch(blobs, bundle, _serving({"a": b"bad"}, [])))
+    assert not asyncio.run(blobs.exists(hashlib.sha256(b"bad").hexdigest()))
+
+
+def test_a_source_sending_more_than_the_pin_is_cut_off(tmp_path: Path) -> None:
+    blobs = FsBlobStore(tmp_path)
+    sent: list[int] = []
+
+    async def endless(url: str) -> AsyncIterator[bytes]:
+        while True:
+            sent.append(1)
+            yield b"xx"
+
+    with pytest.raises(phone_models.Mismatch):
+        asyncio.run(phone_models.fetch(blobs, _bundle(a=b"one"), endless))
+    assert len(sent) == 2
+    assert not list(p for p in tmp_path.rglob("*") if p.is_file())
+
+
+def test_another_pins_bytes_served_by_mistake_keep_that_file(tmp_path: Path) -> None:
+    blobs = FsBlobStore(tmp_path)
+    bundle = _bundle(a=b"one", b=b"two")
+    asyncio.run(blobs.put(b"one"))
+    with pytest.raises(phone_models.Mismatch):
+        asyncio.run(phone_models.fetch(blobs, bundle, _serving({"b": b"one"}, [])))
+    assert asyncio.run(blobs.exists(hashlib.sha256(b"one").hexdigest()))
 
 
 def test_a_disk_without_room_is_refused_before_anything_is_fetched(

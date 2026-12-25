@@ -73,6 +73,8 @@ jobs:
               - 'android/boxlink/src/test/resources/enrollment.json'
               # test_owner_tunnel.py holds the tunnel's handshake labels to the box's.
               - 'android/boxlink/src/main/java/com/jbrain/boxlink/Tunnel.kt'
+              # test_phone_models.py holds the phone's model pins to the box's.
+              - 'android/app/src/main/java/com/jbrain/app/dictate/PhoneEar.kt'
               # THE BACKEND SUITE READS FIRMWARE SOURCE, and without this a firmware-only PR
               # ran none of the tests that do. `test_endpoint_report_now.py` and
               # `test_jpanel_api.py` pin the panel's behavior by scanning `display.c` and its

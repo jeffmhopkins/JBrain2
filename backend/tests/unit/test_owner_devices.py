@@ -985,7 +985,11 @@ def test_the_phones_speech_model_comes_from_the_box_checked(
     phone_models.BUNDLES["parakeet"] = bundle
     try:
         phones.add(PHONE)
+        # Only an enrolled phone may ask: above all the fetch, which reaches out and fills disk.
         assert client.get("/api/owner-devices/models/parakeet").status_code == 403
+        assert client.post("/api/owner-devices/models/parakeet/fetch").status_code == 403
+        assert client.get("/api/owner-devices/models/parakeet/a.onnx").status_code == 403
+        assert asked == []
         assert client.get("/api/owner-devices/models/nope", headers=_site(PHONE)).status_code == 404
         got = client.get("/api/owner-devices/models/parakeet", headers=_site(PHONE)).json()
         assert got["ready"] is False and got["size"] == 8
@@ -1010,6 +1014,12 @@ def test_the_phones_speech_model_comes_from_the_box_checked(
                 break
         assert got["ready"] is True and got["failed"] is None
         assert client.get(path, headers=_site(PHONE)).content == b"weights"
+        unpinned = "/api/owner-devices/models/parakeet/other.onnx"
+        assert client.get(unpinned, headers=_site(PHONE)).status_code == 404
+        # Held already: asking again fetches nothing.
+        before = len(asked)
+        client.post("/api/owner-devices/models/parakeet/fetch", headers=_site(PHONE))
+        assert len(asked) == before
         assert all(u.startswith("https://models.example/") for u in asked)
     finally:
         phone_models.BUNDLES["parakeet"] = phone_models.PARAKEET

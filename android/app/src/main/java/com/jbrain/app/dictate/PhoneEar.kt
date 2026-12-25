@@ -13,6 +13,10 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /** The keyboard's words heard on the phone itself, by the same Parakeet the box runs (sherpa-onnx's
@@ -44,9 +48,14 @@ object PhoneEar {
     /** Every part is here at its full size (each was hashed as it was kept). */
     fun ready(context: Context) = PARTS.all { File(dir(context), it.name).length() == it.size }
 
-    /** The owner picked the phone, and the model is here: otherwise the box hears. */
-    fun chosen(context: Context) =
+    /** The owner picked the phone, and the model is here (and loads): otherwise the box hears. */
+    fun chosen(context: Context) = !broken &&
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ON_PHONE, false) && ready(context)
+
+    // Set when the model wouldn't load or decode: the box hears until the app starts again, rather
+    // than every phrase failing the same way.
+    @Volatile var broken = false
+        private set
 
     fun choose(context: Context, onPhone: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(ON_PHONE, onPhone) }
@@ -60,60 +69,87 @@ object PhoneEar {
         dir(context).deleteRecursively()
     }
 
+    // One download a process: a setup screen opened again while one runs (or after a rotation)
+    // would otherwise stream a second copy into the same .part file.
+    private val downloading = AtomicBoolean(false)
+
+    /** The bytes kept so far while a download runs, else null: what any setup screen shows. */
+    @Volatile var kept: Long? = null
+        private set
+
     /** The box fetches the model (once, from its pin), then the phone takes each part from the box.
-     * [progress] is the bytes kept so far; blocks for as long as both take. */
-    fun download(app: App, progress: (Long) -> Unit) {
-        waitForBox(app)
+     * Blocks for as long as both take. */
+    fun download(app: App) {
+        if (!downloading.compareAndSet(false, true)) throw IOException("already downloading")
+        try {
+            kept = 0L
+            waitForBox(app)
+            take(app)
+        } finally {
+            kept = null
+            downloading.set(false)
+        }
+    }
+
+    private fun take(app: App) {
         val dir = dir(app).apply { mkdirs() }
-        var kept = 0L
+        var done = 0L
         for (part in PARTS) {
             val file = File(dir, part.name)
             if (file.length() == part.size) {
-                kept += part.size
-                progress(kept)
+                done += part.size
+                kept = done
                 continue
             }
             val partial = File(dir, part.name + ".part")
-            val digest = MessageDigest.getInstance("SHA-256")
-            app.box.open("$MODEL/${part.name}", "application/octet-stream", READ_MS).use { got ->
-                if (got.status != 200) throw IOException("box answered ${got.status}")
-                partial.outputStream().use { out ->
-                    val buffer = ByteArray(256 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = got.body.read(buffer)
-                        if (n < 0) break
-                        total += n
-                        if (total > part.size) throw IOException("longer than pinned")
-                        digest.update(buffer, 0, n)
-                        out.write(buffer, 0, n)
-                        progress(kept + total)
-                    }
-                    if (total != part.size) throw IOException("cut short")
-                }
-            }
-            val sum = digest.digest().joinToString("") { "%02x".format(it) }
-            if (sum != part.sha256) {
+            try {
+                keep(app, part, partial, done)
+            } catch (e: Exception) {
+                // Most of a gigabyte of the phone's storage, of no use half-written.
                 partial.delete()
-                throw IOException("${part.name} is not the pinned file")
+                throw e
             }
             if (!partial.renameTo(file)) throw IOException("not kept")
-            kept += part.size
+            done += part.size
         }
+    }
+
+    private fun keep(app: App, part: Part, partial: File, before: Long) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        app.box.open("$MODEL/${part.name}", "application/octet-stream", READ_MS).use { got ->
+            if (got.status != 200) throw IOException("box answered ${got.status}")
+            partial.outputStream().use { out ->
+                val buffer = ByteArray(256 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = got.body.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > part.size) throw IOException("longer than pinned")
+                    digest.update(buffer, 0, n)
+                    out.write(buffer, 0, n)
+                    kept = before + total
+                }
+                if (total != part.size) throw IOException("cut short")
+            }
+        }
+        val sum = digest.digest().joinToString("") { "%02x".format(it) }
+        if (sum != part.sha256) throw IOException("${part.name} is not the pinned file")
     }
 
     private fun waitForBox(app: App) {
         val deadline = System.currentTimeMillis() + BOX_FETCH_MS
-        var asked = false
+        var ask = true
         while (true) {
-            val (status, body) = app.box.call(if (asked) "GET" else "POST", if (asked) MODEL else "$MODEL/fetch")
-            asked = true
+            val (status, body) = app.box.call(if (ask) "POST" else "GET", if (ask) "$MODEL/fetch" else MODEL)
             if (status != 200) throw IOException("box answered $status")
             val state = JSONObject(body)
             if (state.optBoolean("ready")) return
-            if (!state.optBoolean("fetching")) {
-                throw IOException("the box couldn't fetch it: ${state.optString("failed", "unknown")}")
-            }
+            val failed = if (state.isNull("failed")) null else state.optString("failed")
+            if (failed != null) throw IOException("the box couldn't fetch it: $failed")
+            // Neither fetching nor failed: a box restarted mid-fetch (an update) forgot it, so it is
+            // asked again rather than read as a failure.
+            ask = !state.optBoolean("fetching")
             if (System.currentTimeMillis() > deadline) throw IOException("the box is still fetching it")
             Thread.sleep(POLL_MS)
         }
@@ -121,8 +157,9 @@ object PhoneEar {
 
     // ---- Hearing ----
 
-    // Loaded once, at the first phrase, and kept while the owner keeps the phone: it takes a few
-    // seconds and most of a gigabyte to load, and a phrase shouldn't wait for that each time.
+    // Loaded at the first phrase and kept until the phone has heard nothing for [IDLE_MIN]: it takes
+    // a few seconds and most of a gigabyte to load, too slow to pay each phrase and too big to hold
+    // for as long as the keyboard stays bound (which is nearly always).
     @Volatile private var loaded: OfflineRecognizer? = null
     private val loading = Any()
 
@@ -148,12 +185,32 @@ object PhoneEar {
 
     /** Started ahead of the first phrase, so its load overlaps the speaking. */
     fun warm(context: Context) {
-        Thread({ runCatching { recognizer(context) } }, "phone-ear-load").apply { isDaemon = true }.start()
+        Thread({
+            runCatching { recognizer(context) }
+            idleLater()
+        }, "phone-ear-load").apply { isDaemon = true }.start()
+    }
+
+    // Freeing waits for a phrase mid-decode (and a load), seconds the caller's main thread can't
+    // spend, so it happens here.
+    private val chores = Executors.newSingleThreadScheduledExecutor { Thread(it, "phone-ear").apply { isDaemon = true } }
+    private val idleLock = Any()
+    private var idle: ScheduledFuture<*>? = null
+
+    private fun idleLater() = synchronized(idleLock) {
+        idle?.cancel(false)
+        idle = chores.schedule(Runnable { free() }, IDLE_MIN, TimeUnit.MINUTES)
+    }
+
+    /** Gives the model's memory back, soon and off the caller's thread. */
+    fun release() {
+        synchronized(idleLock) { idle?.cancel(false) }
+        chores.execute(::free)
     }
 
     // On this object's own lock, as [hear] is: never freed mid-phrase.
     @Synchronized
-    fun release() = synchronized(loading) {
+    private fun free() = synchronized(loading) {
         loaded?.release()
         loaded = null
     }
@@ -170,6 +227,7 @@ object PhoneEar {
         val samples = FloatArray(pcm.size / 2)
         val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         for (i in samples.indices) samples[i] = shorts.get(i) / 32768f
+        synchronized(idleLock) { idle?.cancel(false) }
         val model = recognizer(context)
         val stream = model.createStream()
         try {
@@ -180,23 +238,37 @@ object PhoneEar {
             return words
         } finally {
             stream.release()
+            idleLater()
         }
     }
 
-    /** [Hearing]'s road to the words, with the model where the box would be. */
-    class Here(private val context: Context) : Hearing.Box {
-        override fun open(): Hearing.Line = object : Hearing.Line {
+    /** [Hearing]'s road to the words, with the model where the box would be, and the box itself
+     * ([toBox]) once the model won't load or decode, so the owner's words still arrive. */
+    class Here(
+        private val context: Context,
+        private val toBox: Hearing.Box,
+        private val fellBack: (Throwable) -> Unit,
+    ) : Hearing.Box {
+        override fun open(): Hearing.Line = if (broken) toBox.open() else object : Hearing.Line {
             private val pcm = ByteArrayOutputStream()
             override fun write(pcm: ByteArray) = this.pcm.write(pcm)
             override fun finish(): Pair<Int, String> = whole(pcm.toByteArray())
             override fun cancel() = Unit
         }
 
-        override fun whole(pcm: ByteArray): Pair<Int, String> = try {
-            200 to JSONObject().put("text", hear(context, pcm)).toString()
-        } catch (e: Exception) {
-            // As the box's own fault reads: the phrase is lost, the next one is tried afresh.
-            500 to "{}"
+        override fun whole(pcm: ByteArray): Pair<Int, String> {
+            if (!broken) {
+                try {
+                    return 200 to JSONObject().put("text", hear(context, pcm)).toString()
+                } catch (e: Throwable) {
+                    // Throwable, not Exception: a missing native library or no memory for the
+                    // model is an Error, and one escaping here would leave the phrase unanswered.
+                    broken = true
+                    release()
+                    fellBack(e)
+                }
+            }
+            return toBox.whole(pcm)
         }
     }
 
@@ -205,4 +277,5 @@ object PhoneEar {
     // The box downloads 660 MB once; past this the phone stops waiting and says so.
     private const val BOX_FETCH_MS = 45 * 60_000L
     private const val THREADS = 4
+    private const val IDLE_MIN = 5L
 }

@@ -54,7 +54,7 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         rewrites.shutdownNow()
-        // Most of a gigabyte while loaded: given back once no keyboard is bound.
+        // Most of a gigabyte while loaded (it also goes after a few idle minutes).
         PhoneEar.release()
         super.onDestroy()
     }
@@ -68,22 +68,27 @@ class VoiceService : Service() {
         val onPhone = PhoneEar.chosen(this)
         trail.note("keyboard.listen", "on_phone" to onPhone)
         if (onPhone) PhoneEar.warm(this)
-        val hearing = Hearing(
-            box = if (onPhone) PhoneEar.Here(this) else object : Hearing.Box {
-                override fun open(): Hearing.Line {
-                    val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
-                    return object : Hearing.Line {
-                        override fun write(pcm: ByteArray) = upload.write(pcm)
-                        override fun finish(): Pair<Int, String> = upload.finish().use {
-                            // Lapsed: the whole phrase goes again, and signs in afresh first.
-                            if (it.status == 401) app.box.lapsed(session)
-                            it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
-                        }
-                        override fun cancel() = upload.close()
+        val toBox = object : Hearing.Box {
+            override fun open(): Hearing.Line {
+                val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
+                return object : Hearing.Line {
+                    override fun write(pcm: ByteArray) = upload.write(pcm)
+                    override fun finish(): Pair<Int, String> = upload.finish().use {
+                        // Lapsed: the whole phrase goes again, and signs in afresh first.
+                        if (it.status == 401) app.box.lapsed(session)
+                        it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
                     }
+                    override fun cancel() = upload.close()
                 }
+            }
 
-                override fun whole(pcm: ByteArray) = app.box.post(PATH, TYPE, pcm, TIMEOUT_MS)
+            override fun whole(pcm: ByteArray) = app.box.post(PATH, TYPE, pcm, TIMEOUT_MS)
+        }
+        val hearing = Hearing(
+            box = if (onPhone) {
+                PhoneEar.Here(this, toBox) { trail.failed("keyboard.phone_ear_failed", it) }
+            } else {
+                toBox
             },
             heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
             trouble = { why ->

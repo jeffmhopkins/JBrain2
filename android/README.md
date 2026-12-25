@@ -78,7 +78,9 @@ list) and the Keystore key (`DeviceKey`).
   runs, as sherpa-onnx's int8 export (a pinned release AAR, fetched by the app's Gradle build), so nothing said
   leaves the phone. The model (660 MB) comes from the box (`/api/owner-devices/models/parakeet`, backend
   `phone_models.py`), which fetched it once from its pinned source; both ends keep a file only if it hashes to the pin.
-  It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike. The box stays the default.
+  It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike, and hands phrases to the box if
+  the model won't load. The model is freed after five idle minutes. The box stays the default, and leaves the model
+  out of its backups and exports, since it can fetch it again.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
   licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its

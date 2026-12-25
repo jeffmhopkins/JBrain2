@@ -47,7 +47,8 @@ class KeyboardActivity : Activity() {
     @Volatile private var unreachable = false
     @Volatile private var busy: Step? = null
     @Volatile private var problem: Pair<Step, String>? = null
-    @Volatile private var fetched = 0L
+    // While a download runs (this screen's, or one an earlier copy of it started): its progress.
+    private val tick = Runnable { draw() }
 
     private val installed = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -100,6 +101,7 @@ class KeyboardActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(installed)
+        column.removeCallbacks(tick)
         work.shutdownNow()
         super.onDestroy()
     }
@@ -167,6 +169,9 @@ class KeyboardActivity : Activity() {
     private fun phoneStep() {
         val ready = PhoneEar.ready(this)
         val onPhone = ready && PhoneEar.picked(this)
+        val downloading = PhoneEar.kept
+        column.removeCallbacks(tick)
+        if (downloading != null) column.postDelayed(tick, 1_000)
         val body = buildString {
             append(getString(R.string.keyboard_phone_body, PhoneEar.SIZE / 1_000_000))
             append("\n\n")
@@ -175,12 +180,13 @@ class KeyboardActivity : Activity() {
                 onPhone -> R.string.keyboard_phone_on
                 else -> R.string.keyboard_phone_off
             }))
-            if (busy == Step.PHONE) append("\n\n" + getString(R.string.keyboard_phone_fetched, fetched * 100 / PhoneEar.SIZE))
+            downloading?.let { append("\n\n" + getString(R.string.keyboard_phone_fetched, it * 100 / PhoneEar.SIZE)) }
             PhoneEar.last?.takeIf { onPhone }?.let { (said, took) ->
                 append("\n\n" + getString(R.string.keyboard_phone_last, said / 1000.0, took / 1000.0))
             }
         }
         val action = when {
+            downloading != null -> null
             !ready -> R.string.keyboard_phone_get to ::getPhoneModel
             onPhone -> R.string.keyboard_phone_use_box to { PhoneEar.choose(this, false); draw() }
             else -> R.string.keyboard_phone_use_phone to { PhoneEar.choose(this, true); draw() }
@@ -190,17 +196,9 @@ class KeyboardActivity : Activity() {
 
     private fun getPhoneModel() {
         start(Step.PHONE)
-        var shown = 0L
         work.execute {
             try {
-                PhoneEar.download(application as App) { kept ->
-                    fetched = kept
-                    // A redraw a percent, not one a buffer.
-                    if (kept - shown > PhoneEar.SIZE / 100) {
-                        shown = kept
-                        runOnUiThread(::draw)
-                    }
-                }
+                PhoneEar.download(application as App)
                 trail.note("keyboard.phone_model_saved")
                 PhoneEar.choose(this, true)
                 done(Step.PHONE)

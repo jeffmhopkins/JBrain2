@@ -58,20 +58,40 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 }
 
 // sherpa-onnx, the engine the phone hears with on its own (dictate/PhoneEar.kt), ships as a release
-// AAR rather than on Maven Central: fetched once into libs/ (git-ignored, 56 MB) and used only if
-// it is the file pinned here, so a swapped download fails the build instead of shipping.
+// AAR rather than on Maven Central: fetched once into libs/ (git-ignored, 56 MB), and checked
+// against the pin on every build, so a swapped file, downloaded or dropped there, fails the build
+// instead of shipping.
 val sherpaAar: File = file("libs/sherpa-onnx-1.12.40.aar")
+val sherpaSha = "a7699d6a2e638a38791b2459cb0099c7577e6e5fca6b8ae916742c872a618b82"
+fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->
+    f.inputStream().use { input ->
+        val buffer = ByteArray(1 shl 20)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            md.update(buffer, 0, n)
+        }
+    }
+    md.digest().joinToString("") { "%02x".format(it) }
+}
 if (!sherpaAar.isFile) {
     sherpaAar.parentFile.mkdirs()
     val part = File(sherpaAar.path + ".part")
-    URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-1.12.40.aar")
-        .toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
-    val got = MessageDigest.getInstance("SHA-256").digest(part.readBytes()).joinToString("") { "%02x".format(it) }
-    check(got == "a7699d6a2e638a38791b2459cb0099c7577e6e5fca6b8ae916742c872a618b82") {
+    val link = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-1.12.40.aar")
+        .toURL().openConnection().apply {
+            // A stalled download would otherwise hang the build until CI's job timeout.
+            connectTimeout = 30_000
+            readTimeout = 60_000
+        }
+    link.getInputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+    check(sha256(part) == sherpaSha) {
         part.delete()
-        "sherpa-onnx AAR is not the pinned one: $got"
+        "the downloaded sherpa-onnx AAR is not the pinned one"
     }
-    part.renameTo(sherpaAar)
+    check(part.renameTo(sherpaAar)) { "couldn't keep the sherpa-onnx AAR" }
+}
+check(sha256(sherpaAar) == sherpaSha) {
+    "${sherpaAar.path} is not the pinned sherpa-onnx AAR; delete it to fetch it again"
 }
 
 dependencies {

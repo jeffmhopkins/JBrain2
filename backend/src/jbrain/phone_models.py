@@ -75,12 +75,25 @@ PARAKEET = Bundle(
 )
 BUNDLES = {b.id: b for b in (PARAKEET,)}
 
+FETCH_S = 40 * 60
+
 # The bytes of one file, as they arrive.
 Getter = Callable[[str], AsyncIterator[bytes]]
 
 
 class Mismatch(Exception):
     """A fetched file is not the one pinned: it is thrown away, never served."""
+
+
+async def _capped(chunks: AsyncIterator[bytes], f: ModelFile) -> AsyncIterator[bytes]:
+    # The hash is only known at the end, so a source sending more than the pin says (broken, or
+    # endless) would otherwise fill the disk before the mismatch shows.
+    total = 0
+    async for chunk in chunks:
+        total += len(chunk)
+        if total > f.size:
+            raise Mismatch(f"{f.name}: longer than {f.size} bytes")
+        yield chunk
 
 
 async def _http_get(url: str) -> AsyncIterator[bytes]:
@@ -105,9 +118,11 @@ async def fetch(blobs: BlobStore, bundle: Bundle, get: Getter = _http_get) -> No
     if need and blobs.free_bytes() < need * 2:
         raise OSError(f"needs {need * 2} bytes free, has {blobs.free_bytes()}")
     for f in todo:
-        got = await blobs.put_stream(get(bundle.base_url + f.name))
+        got = await blobs.put_stream(_capped(get(bundle.base_url + f.name), f))
         if got != f.sha256:
-            await blobs.delete(got)
+            # Unless it is a file the box already held (another pin's bytes): that one stays.
+            if got not in {g.sha256 for g in bundle.files if g not in todo}:
+                await blobs.delete(got)
             raise Mismatch(f"{f.name}: got {got}")
 
 
@@ -130,7 +145,9 @@ class Fetches:
 
         async def run() -> None:
             try:
-                await fetch(blobs, bundle, self.get)
+                # 660 MB at even a slow line's pace; a source that drips past this is given up on.
+                async with asyncio.timeout(FETCH_S):
+                    await fetch(blobs, bundle, self.get)
                 log.info("phone_models.fetched", bundle=bundle.id)
             except Exception as exc:
                 self.failed[bundle.id] = type(exc).__name__
