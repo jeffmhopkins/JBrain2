@@ -76,6 +76,9 @@ export interface LocationMapHandle {
   // Swap the basemap style in place (the light/dark tile toggle). Re-points the
   // existing tile layer, so overlays/markers stay put.
   setScheme: (scheme: TileScheme) => void;
+  // Redraw only the heat with new dials (the Map sheet's sliders, live while dragged),
+  // leaving the trail, places and view alone. Coalesced to one draw per frame.
+  tuneHeat: (radius: number, hotMinutes: number) => void;
   destroy: () => void;
 }
 
@@ -263,6 +266,7 @@ export function createLocationMap(
     }).addTo(overlay);
   }
   map.on("zoomend", drawHeat);
+  let heatFrame = 0;
 
   function update(state: MapState): void {
     overlay.remove();
@@ -406,12 +410,23 @@ export function createLocationMap(
       lastFit = null;
     },
     select: (sel) => drawPick(sel, lastPins),
+    tuneHeat: (radius, hotMinutes) => {
+      const src = heatSource;
+      if (!src || (src.radius === radius && src.hotMinutes === hotMinutes)) return;
+      heatSource = { ...src, radius, hotMinutes };
+      if (heatFrame) return;
+      heatFrame = requestAnimationFrame(() => {
+        heatFrame = 0;
+        drawHeat();
+      });
+    },
     setScheme: (next) => {
       if (next === currentScheme) return;
       currentScheme = next;
       tiles.setUrl(tileUrl(next)); // re-requests the grid under the new scheme's path
     },
     destroy: () => {
+      cancelAnimationFrame(heatFrame);
       resize.disconnect();
       map.remove();
     },

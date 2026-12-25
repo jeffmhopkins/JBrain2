@@ -97,6 +97,15 @@ describe("the location heat map", () => {
     expect(built).toHaveLength(3);
     expect(built[2]?.opts.maxZoom).toBe(map.getZoom());
     // Back on the trail, a zoom builds no heat.
+    // The dials redraw the heat alone, once per frame, and skip an unchanged pair.
+    const beforeTune = built.length;
+    handle.tuneHeat(40, 120);
+    handle.tuneHeat(44, 120);
+    await vi.waitFor(() => expect(built).toHaveLength(beforeTune + 1));
+    expect(built[beforeTune]?.opts).toMatchObject({ radius: 44, max: 120 });
+    handle.tuneHeat(44, 120);
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(built).toHaveLength(beforeTune + 1);
     // jsdom can't draw the trail's vectors, so an empty day stands in for it.
     handle.update({ mode: "trail", fixes: [], places: [], heatRadius: 20 });
     const afterTrail = built.length;

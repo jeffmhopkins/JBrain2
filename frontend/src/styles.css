@@ -22799,7 +22799,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--text-2);
 }
 .lr-credit-line {
-  margin: 4px 0 0;
+  margin: calc(12px * var(--font-scale)) 0 0;
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
@@ -45494,7 +45494,12 @@ button.msgref:focus-visible,
 .lr-heat {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  /* Clear of the Trail · Heat map bar above, and the two dials apart from each other. */
+  margin: calc(18px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+  gap: calc(16px * var(--font-scale));
+}
+.lr-heat .sl-slider {
+  gap: calc(2px * var(--font-scale));
 }
 .lr-heat-note {
   margin: 0;
