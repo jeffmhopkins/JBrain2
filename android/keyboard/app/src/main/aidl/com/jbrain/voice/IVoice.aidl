@@ -16,4 +16,10 @@ oneway interface IVoice {
     /** [text] rewritten as the owner's own button asks: [instruction] is what they set up in the
      * keyboard's settings ("to Spanish"). Last, so an older app or keyboard keeps its numbering. */
     void rewriteAs(String text, String instruction, IHeard heard);
+
+    /** [listen], with the keyboard's own noise gate ([gate]: low, medium or high), not the one the
+     * web app's Device settings picks for the app's own voice keyboard. An app that has it says so
+     * in its manifest (`com.jbrain.voice.LISTEN_WITH` on the service), as a oneway call to an app
+     * without it would be dropped unheard. */
+    void listenWith(in ParcelFileDescriptor audio, String gate, IHeard heard);
 }

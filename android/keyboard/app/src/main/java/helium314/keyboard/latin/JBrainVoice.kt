@@ -24,7 +24,9 @@ import android.view.inputmethod.ExtractedTextRequest
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.prefs
 import java.io.IOException
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 /** Voice typing inside the keyboard, as Gboard's mic key does it: the keys stay up and the strip
@@ -111,6 +113,11 @@ class JBrainVoice(private val ime: LatinIME) {
         ime.packageManager.checkSignatures(ime.packageName, SERVICE.packageName) == PackageManager.SIGNATURE_MATCH
     }.getOrDefault(false)
 
+    /** The JBrain app takes the keyboard's own noise gate (IVoice.listenWith). */
+    private fun listensWith(): Boolean = runCatching {
+        ime.packageManager.getServiceInfo(SERVICE, PackageManager.GET_META_DATA).metaData?.getBoolean(LISTEN_WITH) == true
+    }.getOrDefault(false)
+
     /** A callback from the JBrain app itself, not from whatever else got hold of the binder. */
     private fun fromApp(): Boolean = runCatching {
         ime.packageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()) == PackageManager.SIGNATURE_MATCH
@@ -194,7 +201,8 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         val mine = session
         try {
-            voice.listen(pipe[0], heard(mine))
+            if (listensWith()) voice.listenWith(pipe[0], JBrainAi.gate(ime.prefs()), heard(mine))
+            else voice.listen(pipe[0], heard(mine))
         } catch (e: Exception) {
             pipe.forEach { it.close() }
             stop()
@@ -242,7 +250,9 @@ class JBrainVoice(private val ime: LatinIME) {
                     if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop() }
                     if (now - shownAt > METER_MS) {
                         shownAt = now
-                        val shown = minOf(1.0, rms * 8).toFloat()
+                        // In decibels, -60 to -15 dBFS: the raw mic is quiet, and speech at arm's length
+                        // barely moved a straight scale.
+                        val shown = ((20 * log10(maxOf(rms, 1e-6)) + 60) / 45).coerceIn(0.0, 1.0).toFloat()
                         main.post {
                             if (state == State.LISTENING) {
                                 level = shown
@@ -437,11 +447,13 @@ class JBrainVoice(private val ime: LatinIME) {
     companion object {
         private const val TAG = "JBrainVoice"
         val SERVICE = ComponentName("com.jbrain.app", "com.jbrain.app.dictate.VoiceService")
+        private const val LISTEN_WITH = "com.jbrain.voice.LISTEN_WITH"
         private const val RATE = 16_000
         private const val FRAME = RATE * 20 / 1000
         private const val METER_MS = 50L
         private const val IDLE_OFF_MS = 120_000L
-        private const val QUIET = 0.01
+        // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
+        private const val QUIET = 0.003
         private const val NOTE_MS = 4_000L
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000

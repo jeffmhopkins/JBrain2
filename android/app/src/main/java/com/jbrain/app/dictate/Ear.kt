@@ -27,6 +27,8 @@ object Ear {
     internal const val FRAME = RATE * 20 / 1000
     private const val FRAME_MS = 20L
     private const val LONG_PHRASE_MS = 5_000L
+    private const val WARMUP_FRAMES = 15 // 300 ms
+    private const val ROOM_CAP = 0.03
 
     /** How hard the mic listens before a sound counts as speech: the web app's `Gate`, with the
      * same three steps, picked in Device settings and handed over by the page ([GateSetting]).
@@ -59,9 +61,23 @@ object Ear {
     }
 
     /** Cuts a stream of 16 kHz samples (-1..1) into phrases at each pause, with the gate following
-     * the room's own level as the web app's does, so a fan is not an endless phrase. */
-    class Cutter(startMs: Long = 0, private val gate: Gate = Gate.DEFAULT, private val live: Live? = null) {
+     * the room's own level as the web app's does, so a fan is not an endless phrase.
+     *
+     * [lift] is how much quieter than the browser's this mic is. The web app's gate hears the
+     * browser's mic with its automatic gain on; Android's raw voice-recognition source has none,
+     * so speech at arm's length sat under even the Low gate. The gate hears the audio [lift] times
+     * louder; the audio itself goes to the box as it came, unshaped. */
+    class Cutter(
+        startMs: Long = 0,
+        private val gate: Gate = Gate.DEFAULT,
+        private val live: Live? = null,
+        private val lift: Double = 1.0,
+    ) {
         private var floor = gate.minLevel / gate.overRoom
+        // The quietest of the first frames, for a lifted mic only: a room louder than the gate's
+        // start would otherwise open a phrase of noise at once and hold it.
+        private var quietest = Double.MAX_VALUE
+        private var frames = 0
         private var pending = FloatArray(0)
         private val preroll = ArrayDeque<FloatArray>()
         private var phrase: MutableList<FloatArray>? = null
@@ -96,8 +112,14 @@ object Ear {
         private fun frame(f: FloatArray): Phrase? {
             var sum = 0.0
             for (s in f) sum += s * s
-            val rms = sqrt(sum / f.size)
+            val rms = sqrt(sum / f.size) * lift
             level = min(1.0, rms * 8).toFloat()
+            if (lift > 1.0 && frames++ < WARMUP_FRAMES) {
+                quietest = min(quietest, rms)
+                // Never asking more than -30 dBFS of a sound, whatever the step, so speech from
+                // the first instant is not taken for the room.
+                floor = max(floor, min(quietest, ROOM_CAP / gate.overRoom))
+            }
             val voiced = rms >= max(gate.minLevel, floor * gate.overRoom)
             clock += FRAME_MS
             val now = clock
