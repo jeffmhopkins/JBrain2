@@ -1526,6 +1526,12 @@ public class LatinIME extends InputMethodService implements
         return mClipboardHistoryManager;
     }
 
+    // JBrain Keyboard: a dictated word's own case (JBrainVoice.place) is whether its lowercase is a
+    // plain word in this keyboard's dictionaries.
+    boolean jbrainKnowsWord(final String word) {
+        return mDictionaryFacilitator.isValidSpellingWord(word);
+    }
+
     public void launchSettings() {
         mInputLogic.commitTyped(mSettings.getCurrent(), LastComposedWord.NOT_A_SEPARATOR);
         requestHideSelf(0);

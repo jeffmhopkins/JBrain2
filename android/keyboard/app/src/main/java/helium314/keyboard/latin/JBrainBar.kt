@@ -45,10 +45,6 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val toolNote = label()
     private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
-    // Read again at each draw: set up in the keyboard's settings while the bar is up.
-    private val custom = chip(R.string.jbrain_custom_button) {
-        JBrainAi.button(context.prefs())?.let { voice.rewrite(CUSTOM, it.instruction) }
-    }
     private val presets = mutableMapOf<String, View>()
     private var busy: View? = null
     // A breath rather than a spinner: the icon stays readable, so it is plain which one is working.
@@ -70,8 +66,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         preset("clean_up", R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up)
         preset("shorten", R.drawable.jbrain_ic_shorten, R.string.jbrain_shorten)
         preset("formal", R.drawable.jbrain_ic_formal, R.string.jbrain_formal)
-        presets[CUSTOM] = custom
-        chips.addView(custom)
+        // Read once: a change to them reloads the keyboard, which builds a new bar.
+        JBrainAi.buttons(context.prefs()).forEachIndexed { i, mine -> own(i, mine) }
         chips.addView(undo)
         val middle = FrameLayout(context)
         middle.addView(HorizontalScrollView(context).apply {
@@ -108,14 +104,6 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         toolNote.visibility = if (note != null) VISIBLE else GONE
         chips.visibility = if (note != null) INVISIBLE else VISIBLE
         undo.alpha = if (voice.canUndo()) 1f else 0.4f
-        val mine = JBrainAi.button(context.prefs())
-        custom.visibility = if (mine == null) GONE else VISIBLE
-        if (mine != null) {
-            val short = initials(mine.name)
-            if (custom.text != short) custom.text = short
-            custom.contentDescription = mine.name
-            custom.tooltipText = mine.name
-        }
         working(presets[voice.rewriting])
         val look = if (voice.transcribing > 0) transcribing else accent
         lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
@@ -123,6 +111,20 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     private fun preset(key: String, icon: Int, name: Int) {
         val button = icon(icon, name) { voice.rewrite(key) }
+        presets[key] = button
+        chips.addView(button)
+    }
+
+    /** One of the owner's own buttons, by its initials; a long press opens it to change, copy or
+     * start a new one (JBrainButtonActivity), so it has no tooltip of its own. */
+    private fun own(i: Int, mine: JBrainAi.Button) {
+        val key = "$CUSTOM:$i"
+        val button = chip(initials(mine.name)) { voice.rewrite(CUSTOM, mine.instruction, key) }
+        button.contentDescription = mine.name
+        button.setOnLongClickListener {
+            JBrainButtonActivity.open(context, i)
+            true
+        }
         presets[key] = button
         chips.addView(button)
     }
@@ -184,8 +186,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         setColor(fill)
     }
 
-    private fun chip(words: Int, tapped: () -> Unit) = TextView(context).apply {
-        text = context.getString(words)
+    private fun chip(words: String, tapped: () -> Unit) = TextView(context).apply {
+        text = words
         setTextColor(ink)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         typeface = android.graphics.Typeface.DEFAULT_BOLD

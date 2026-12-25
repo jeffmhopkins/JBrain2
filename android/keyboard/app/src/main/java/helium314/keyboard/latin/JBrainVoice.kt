@@ -152,7 +152,7 @@ class JBrainVoice(private val ime: LatinIME) {
     fun hidden() {
         stop()
         session++
-        transcribing = 0
+        heardAll(0) // the old field's words are dropped now, so nothing would count it down
         note = null
         lastRewrite = null
         lastTyped = null
@@ -355,7 +355,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val at = connection.expectedSelectionStart
         val last = lastTyped
         if (last != null && at == lastTypedEnd && !before.endsWith(last)) before += last
-        val place = place(before, after, selected, text)
+        val place = place(before, after, selected, text, ime::jbrainKnowsWord)
         connection.beginBatchEdit()
         // Through the cache-keeping connection, so where the cursor is stays known to it.
         if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore)
@@ -373,7 +373,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     /** The selection if there is one, else the whole field, rewritten by the box's model: with a
      * preset, or as the owner's own button's [instruction] asks. */
-    fun rewrite(preset: String, instruction: String? = null) {
+    fun rewrite(preset: String, instruction: String? = null, key: String = preset) {
         val ic = ime.currentInputConnection ?: return
         val editor = ime.currentInputEditorInfo
         if (rewriting != null || keepsOut(editor?.inputType ?: 0)) return
@@ -390,7 +390,7 @@ class JBrainVoice(private val ime: LatinIME) {
         // The tapped button shows it is working; the bar keeps every other button where it is.
         main.removeCallbacks(clearNote)
         note = null
-        rewriting = preset
+        rewriting = key
         val mine = ++rewriteId
         // A reply that never comes (the app ended mid-rewrite) must not leave the presets stuck.
         main.postDelayed({
@@ -495,7 +495,7 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val ASK_MS = 60_000L
         private const val REWRITE_WAIT_MS = 100_000L
 
-        fun place(before: String, after: String, selected: Boolean, phrase: String): Place {
+        fun place(before: String, after: String, selected: Boolean, phrase: String, knows: (String) -> Boolean = { false }): Place {
             var cutBefore = 0
             var cutAfter = 0
             if (!selected && isWord(before.lastOrNull()) && isWord(after.firstOrNull())) {
@@ -506,10 +506,31 @@ class JBrainVoice(private val ime: LatinIME) {
             val tail = after.drop(cutAfter)
             // A mark said on its own ("comma") or a new line sits against what came before.
             val lead = if (head.isEmpty() || head.last().isWhitespace() || phrase.firstOrNull()?.let { it in ".,?!;:\n" } == true) "" else " "
-            val trail = if (tail.isEmpty() || tail.first().isWhitespace()) "" else " "
+            // Nor a space before a mark that follows ("word, then").
+            val trail = if (tail.isEmpty() || tail.first().isWhitespace() || tail.first() in ".,?!;:") "" else " "
             // An engine ends every phrase with a full stop; mid-sentence it would split the sentence.
-            val words = if (tail.trimStart().firstOrNull()?.isLetterOrDigit() == true) phrase.removeSuffix(".") else phrase
+            val next = tail.trimStart().firstOrNull()
+            val ended = if (next != null && (next.isLetterOrDigit() || next in ".,?!;:")) phrase.removeSuffix(".") else phrase
+            val words = if (midSentence(head)) lowerFirst(ended, knows) else ended
             return Place(cutBefore, cutAfter, lead + words + trail)
+        }
+
+        /** Words land inside a sentence: after text that doesn't end one. */
+        private fun midSentence(head: String): Boolean {
+            val last = head.trimEnd(' ', '\t').lastOrNull() ?: return false
+            return last != '\n' && last !in ".?!…"
+        }
+
+        /** An engine capitalises every phrase as if it began a sentence. Mid-sentence the first word
+         * goes lowercase when that is a plain word ([knows], the keyboard's dictionaries); a name
+         * ("Paula"), "I" and its forms, and a word cased inside ("NASA", "iPhone") keep theirs. */
+        private fun lowerFirst(phrase: String, knows: (String) -> Boolean): String {
+            val word = phrase.takeWhile(::isWord)
+            if (word.isEmpty() || !word.first().isUpperCase()) return phrase
+            if (word == "I" || word.startsWith("I'") || word.startsWith("I’")) return phrase
+            if (word.drop(1).any { it.isUpperCase() }) return phrase
+            val lower = word.lowercase()
+            return if (knows(lower)) lower + phrase.drop(word.length) else phrase
         }
 
         private fun isWord(c: Char?) = c != null && (c.isLetterOrDigit() || c == '\'' || c == '’')

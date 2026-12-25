@@ -2,14 +2,22 @@
 package helium314.keyboard.latin
 
 import android.content.SharedPreferences
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.core.graphics.toColorInt
 
-/** JBrain Keyboard: its voice typing's noise gate, and the owner's own AI button (a name for the
- * bar and what the box's model does with the text, "Translate to Spanish"), both set up in the
- * keyboard's settings (JBrainAiScreen). */
+/** JBrain Keyboard: its voice typing's noise gate, its accent, and the owner's own AI buttons
+ * (each a name for the bar and what the box's model does with the text, "Translate to Spanish"),
+ * set up in the keyboard's settings (JBrainAiScreen) or by a long press on a button
+ * (JBrainButtonActivity). */
 object JBrainAi {
-    const val PREF_NAME = "jbrain_custom_name"
-    const val PREF_INSTRUCTION = "jbrain_custom_instruction"
+    /** The one own button before there could be several: read once, then folded into the list. */
+    private const val PREF_NAME = "jbrain_custom_name"
+    private const val PREF_INSTRUCTION = "jbrain_custom_instruction"
+    const val PREF_BUTTONS = "jbrain_custom_buttons"
+    // The row scrolls, but past this a button is too far along to find.
+    const val MAX_BUTTONS = 8
     // The box refuses more (keyboard/rewrite.py MAX_INSTRUCTION).
     const val MAX_INSTRUCTION = 500
     const val MAX_NAME = 24
@@ -57,12 +65,32 @@ object JBrainAi {
     fun transcribing(accent: Accent): Accent =
         if (accent.key == "orange" || accent.key == "yellow") ACCENTS[0] else AMBER
 
-    class Button(val name: String, val instruction: String)
+    data class Button(val name: String, val instruction: String)
 
-    /** The button, or null until both its name and what it does are set. */
-    fun button(prefs: SharedPreferences): Button? {
-        val name = prefs.getString(PREF_NAME, "")!!.trim()
-        val instruction = prefs.getString(PREF_INSTRUCTION, "")!!.trim()
-        return if (name.isEmpty() || instruction.isEmpty()) null else Button(name, instruction)
+    /** The owner's buttons in the order they sit on the bar; one shows once it has both a name
+     * and what it does. */
+    fun buttons(prefs: SharedPreferences): List<Button> {
+        val saved = prefs.getString(PREF_BUTTONS, null)
+            ?: return listOfNotNull(button(prefs.getString(PREF_NAME, ""), prefs.getString(PREF_INSTRUCTION, "")))
+        val all = runCatching { JSONArray(saved) }.getOrElse { JSONArray() }
+        return (0 until all.length()).mapNotNull { i ->
+            all.optJSONObject(i)?.let { button(it.optString("name"), it.optString("instruction")) }
+        }.take(MAX_BUTTONS)
+    }
+
+    fun save(prefs: SharedPreferences, buttons: List<Button>) {
+        val all = JSONArray()
+        buttons.take(MAX_BUTTONS).forEach { all.put(JSONObject().put("name", it.name).put("instruction", it.instruction)) }
+        prefs.edit {
+            putString(PREF_BUTTONS, all.toString())
+            remove(PREF_NAME)
+            remove(PREF_INSTRUCTION)
+        }
+    }
+
+    private fun button(name: String?, instruction: String?): Button? {
+        val n = name.orEmpty().trim().take(MAX_NAME)
+        val i = instruction.orEmpty().trim().take(MAX_INSTRUCTION)
+        return if (n.isEmpty() || i.isEmpty()) null else Button(n, i)
     }
 }

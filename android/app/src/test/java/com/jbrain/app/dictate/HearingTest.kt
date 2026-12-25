@@ -111,10 +111,13 @@ class HearingTest {
             override fun whole(pcm: ByteArray) = throw AssertionError("not again")
         }
         val trouble = Collections.synchronizedList(mutableListOf<Hearing.Trouble>())
-        val h = Hearing(box, { throw AssertionError(it) }, { trouble += it })
+        val counts = Collections.synchronizedList(mutableListOf<Int>())
+        val h = Hearing(box, { throw AssertionError(it) }, { trouble += it }, waiting = { counts += it })
         say(h, byteArrayOf(1, 2))
         h.close()
         assertEquals(listOf(Hearing.Trouble.NO_STT), trouble)
+        // A phrase that fails is still counted off, so the keyboard's mic doesn't stay amber.
+        assertEquals(listOf(1, 0), counts)
     }
 
     @Test fun the_cutter_tells_a_live_listener_where_a_phrase_begins_and_ends() {
