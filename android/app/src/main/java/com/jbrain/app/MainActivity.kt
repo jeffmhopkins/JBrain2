@@ -45,6 +45,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.assist.AssistSession
 import com.jbrain.app.assist.AssistShot
 import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.Tapped
@@ -137,6 +138,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun onResume() {
         super.onResume()
         if (!assistant) updater.shown(true)
+        // In the foreground now, the hold may ask Android for the screen under the sheet.
+        if (assistant) AssistSession.current?.get()?.askForScreen()
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
     }
@@ -365,8 +368,12 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                     }
                     true
                 }
-                show(page.web)
-                page.web.doOnLayout { if (box === page) page.openAssist() }
+                // Nothing drawn until the screen under the sheet is taken, or it would be in it.
+                AssistShot.afterShot(main, SHOT_WAIT_MS) {
+                    if (box !== page || isFinishing) return@afterShot
+                    show(page.web)
+                    page.web.doOnLayout { if (box === page) page.openAssist() }
+                }
             } else {
                 pairing.confirmed = true
                 notifications().cancel(WORDS_NOTE)
@@ -744,6 +751,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         const val CHANNEL = "pairing"
         const val WORDS_NOTE = 1
         const val POLL_MS = 2_500L
+        // Past the hold's own wait for the screen (AssistSession), so its answer always comes first.
+        const val SHOT_WAIT_MS = 5_000L
         const val READ_MS = 4_000L
         const val SIGN_IN_AGAIN_MS = 30_000L
         const val DAY_MS = 86_400_000L
