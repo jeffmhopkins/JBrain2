@@ -8,12 +8,17 @@ rewritten, never obeyed. The phone never sends a password field's text (`Ear.kee
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Literal, Protocol
+
+import structlog
 
 from jbrain import model_calls
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.llm.promptfile import load_prompt
+
+log = structlog.get_logger()
 
 TASK = "keyboard.rewrite"
 _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "keyboard_rewrite.prompt")
@@ -43,6 +48,54 @@ class Completer(Protocol):
     ) -> Any: ...
 
 
+# A local model that loses its chat template can write the whole exchange back out (seen
+# 2026-12-25: "# System … # User … # Assistant <rewrite>"), and the phone would type all of it
+# into the owner's message. Any of these in an answer means the prompt came back with it. The
+# price: a message of the owner's own with a line that is only a role label ("User:", "## System")
+# can't be rewritten, which beats typing a prompt into a text.
+# A role as a heading ("# User", "**User:**") or a label ("User:"), never a bare word
+# ("Model trains").
+_ROLE = (
+    r"(?:(?:\*\*|#+)\s*{role}\b(?:\s+(?:prompt|message|turn))?\s*:?"
+    r"|{role}(?:\s+(?:prompt|message|turn))?\s*:)\s*(?:\*\*)?"
+)
+_LABEL = r"(?:" + _ROLE.format(role="User") + r"\s*)?"
+_TOKEN = r"<\|[a-z_]+\|>|&lt;\|[a-z_]+\|&gt;|<(?:start|end)_of_turn>|\[/?INST\]"
+_LEAK = re.compile(
+    rf"untrusted_external_data|{_TOKEN}|You rewrite a short piece of text"
+    rf"|^\s*{_LABEL}Rewrite:\s*(?:clean_up|shorten|formal|custom)\s*$"
+    rf"|^\s*{_ROLE.format(role='(?:System|User)')}\s*$"
+    r"|^\s*\*\*(?:System|User)\s*:?\s*\*\*",
+    re.IGNORECASE | re.MULTILINE,
+)
+# Where the model's own turn starts in such a transcript: what follows is the rewrite.
+_TURN = (
+    rf"(?:{_ROLE.format(role='(?:Assistant|Model)')}"
+    r"|(?:<\|im_start\|>|<\|start_header_id\|>|<start_of_turn>)\s*(?:assistant|model)"
+    r"(?:<\|end_header_id\|>)?)[ \t]*\n?"
+)
+_ASSISTANT = re.compile(rf"^\s*{_TURN}", re.IGNORECASE | re.MULTILINE)
+# Only an assistant label opening the answer is cut without other evidence: one further in can be
+# the owner's own text ("Assistant: Dave").
+_OPENS_WITH_TURN = re.compile(rf"\A\s*{_TURN}", re.IGNORECASE)
+# One more ask after a leaked answer: the slip is the engine's, rarely twice in a row.
+_ATTEMPTS = 2
+
+
+def _unleak(answer: str) -> str | None:
+    """The answer without any of the prompt in it, or None when it can't be told apart."""
+    if not _LEAK.search(answer) and not _OPENS_WITH_TURN.match(answer):
+        return answer
+    turns = list(_ASSISTANT.finditer(answer))
+    if not turns:
+        return None
+    tail = answer[turns[-1].end() :]
+    tail = re.split(_TOKEN, tail, flags=re.IGNORECASE)[0]
+    if not tail.strip() or _LEAK.search(tail) or _OPENS_WITH_TURN.match(tail):
+        return None  # a turn cut off empty is the same slip: ask again
+    return tail
+
+
 def _strip(answer: str) -> str:
     text = answer.strip()
     # A model that ignores "no quotes" wraps the whole answer in them.
@@ -62,17 +115,24 @@ async def rewrite(
         # The owner typed this into their own keyboard's settings, so it is theirs to follow;
         # kept to one line so it can't close the text's fence or add a line of its own.
         ask += f"\nInstruction: {' '.join(neutralize_boundary(instruction or '').split())}"
-    with model_calls.about(
-        activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
-    ):
-        result = await router.complete(
-            TASK,
-            system=_PROMPT.render(),
-            user_text=f"{ask}\n\n{fenced}",
-            max_tokens=_MAX_TOKENS,
-            effort_override="none",
-        )
-    out = _strip(str(getattr(result, "text", "") or ""))
-    if not out:
-        raise ValueError("empty rewrite")
-    return out
+    for _ in range(_ATTEMPTS):
+        with model_calls.about(
+            activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
+        ):
+            result = await router.complete(
+                TASK,
+                system=_PROMPT.render(),
+                user_text=f"{ask}\n\n{fenced}",
+                max_tokens=_MAX_TOKENS,
+                effort_override="none",
+            )
+        clean = _unleak(str(getattr(result, "text", "") or ""))
+        if clean is None:
+            log.warning("keyboard.rewrite_leaked_prompt", preset=preset)
+            continue
+        out = _strip(clean)
+        if not out:
+            raise ValueError("empty rewrite")
+        return out
+    # Never hand the phone a prompt to type into a message; it says the rewrite failed instead.
+    raise ValueError("rewrite carried the prompt")
