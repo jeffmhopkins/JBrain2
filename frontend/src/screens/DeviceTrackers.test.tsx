@@ -87,6 +87,35 @@ describe("Device settings → Location trackers", () => {
     await waitFor(() => expect(rename).toHaveBeenCalledWith("old", "Spare phone"));
   });
 
+  // iOS Safari never focuses a tapped button, so it never blurs one: a tap elsewhere has to
+  // disarm Revoke without any blur.
+  it("disarms Revoke on a tap elsewhere or Escape, with no blur", async () => {
+    const revoke = vi.spyOn(api, "revokeDevice").mockResolvedValue();
+    open([device(), OLD]);
+    await listed("Old tracker");
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Old tracker" }));
+    fireEvent.pointerDown(document.body);
+    expect(screen.getByRole("button", { name: "Revoke Old tracker" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Old tracker" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Old tracker" }));
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  // One arm at a time: arming the trash forgets an armed Revoke, so a Cancel doesn't bring
+  // back a Revoke one tap from firing.
+  it("disarms Revoke when the row's trash arms", async () => {
+    const revoke = vi.spyOn(api, "revokeDevice").mockResolvedValue();
+    open([device(), OLD]);
+    await listed("Old tracker");
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Old tracker" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Old tracker" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Tap again to revoke Old tracker" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Old tracker" }));
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
   it("says so when a delete fails, instead of doing nothing", async () => {
     vi.spyOn(api, "deleteDevice").mockRejectedValue(new Error("409"));
     open([device(), { ...OLD, revoked: true }]);

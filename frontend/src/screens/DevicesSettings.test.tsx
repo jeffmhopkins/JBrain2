@@ -304,7 +304,9 @@ describe("PhonesAndWatch", () => {
     });
     const { unmount } = render(<PhonesAndWatch />);
     // In the list as soon as the category opens: nothing to open first.
-    expect(await screen.findByText("last seen 2 min ago · via lan")).toBeInTheDocument();
+    expect(
+      await screen.findByText("connected · last seen 2 min ago · via lan"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Your phones · 1" })).toHaveTextContent("Pixel 9");
     expect(screen.getByText("Revoked: Old Pixel 6")).toBeInTheDocument();
     unmount();
@@ -340,7 +342,9 @@ describe("PhonesAndWatch", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Revoke Pixel 9" }));
     expect(calls.some((c) => c.path.endsWith("/revoke"))).toBe(false);
     expect(screen.getByText(/can't reach the box again/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Revoke Pixel 9" }));
+    // Armed, the confirm is named apart from the trash it replaced.
+    expect(screen.queryByRole("button", { name: "Revoke Pixel 9" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm revoke Pixel 9" }));
     await waitFor(() =>
       expect(calls).toContainEqual(
         expect.objectContaining({ method: "POST", path: "/api/owner-devices/p1/revoke" }),

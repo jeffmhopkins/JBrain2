@@ -190,6 +190,52 @@ describe("ItemList with item actions", () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
+  // Disarming unmounts the confirm that held focus; a keyboard user lands back on the trash, not
+  // the page body. A tap elsewhere already chose where focus goes, so it's left there.
+  it("returns focus to the trash on Escape and Cancel, but not on a tap elsewhere", () => {
+    render(<Words />);
+    const trash = () => screen.getByRole("button", { name: "Delete GrowBot" });
+    const row = () => screen.getByText("GrowBot").closest(".sl-irow") as HTMLElement;
+
+    fireEvent.click(trash());
+    expect(within(row()).getByRole("button", { name: "Delete GrowBot" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(trash()).toHaveFocus();
+
+    fireEvent.click(trash());
+    fireEvent.click(within(row()).getByRole("button", { name: "Cancel" }));
+    expect(trash()).toHaveFocus();
+
+    fireEvent.click(trash());
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(row()).not.toHaveClass("armed");
+    expect(trash()).not.toHaveFocus();
+  });
+
+  it("names the armed button apart from the trash when asked", () => {
+    const onArm = vi.fn();
+    render(
+      <ItemList label="Phones">
+        <ItemRow
+          name="Pixel"
+          remove={{
+            label: "Revoke Pixel",
+            confirm: "Revoke",
+            confirmLabel: "Confirm revoke Pixel",
+            onArm,
+            onRemove: () => {},
+          }}
+        />
+      </ItemList>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Pixel" }));
+    expect(onArm).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Revoke Pixel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm revoke Pixel" })).toHaveTextContent(
+      "Revoke",
+    );
+  });
+
   it("ends the list with an add row that opens its form in place", () => {
     render(<Words />);
     const list = screen.getByRole("group", { name: "Pronunciations" });

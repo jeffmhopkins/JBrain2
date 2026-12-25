@@ -537,13 +537,13 @@ export function PhonesAndWatch() {
                 <ItemRow
                   key={d.id}
                   name={d.label}
-                  sub={
+                  sub={`connected · ${
                     d.last_seen_at
                       ? `last seen ${seenText(d.last_seen_at, Date.now())}${
                           d.last_ingress ? ` · via ${d.last_ingress}` : ""
                         }`
                       : "never seen"
-                  }
+                  }`}
                   action={{
                     icon: "edit",
                     label: `Rename ${d.label}`,
@@ -552,6 +552,7 @@ export function PhonesAndWatch() {
                   remove={{
                     label: `Revoke ${d.label}`,
                     confirm: "Revoke",
+                    confirmLabel: `Confirm revoke ${d.label}`,
                     note: "It can't reach the box again until it pairs anew.",
                     onRemove: () => act(api.revokeOwnerDevice(d.id)),
                   }}

@@ -16,23 +16,27 @@ import {
 } from "react";
 import type { PickOption } from "./PickOne";
 
+export type DisarmCause = "pointer" | "focus" | "escape";
+
 /** Disarms a two-tap control when a tap or focus lands anywhere else. Blur alone misses it:
  *  iOS Safari never focuses a tapped button, so it never blurs one either; and an armed row
- *  swaps the trash that had focus for its confirm, which some browsers report as a blur. */
-function useDisarmOutside(
+ *  swaps the trash that had focus for its confirm, which some browsers report as a blur. The
+ *  cause says whether focus already went somewhere (a tap or focus elsewhere) or not (Escape). */
+export function useDisarmOutside(
   ref: RefObject<HTMLElement | null>,
   armed: boolean,
-  disarm: () => void,
+  disarm: (cause: DisarmCause) => void,
 ): void {
   const cb = useRef(disarm);
   cb.current = disarm;
   useEffect(() => {
     if (!armed) return;
     const away = (e: Event) => {
-      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) cb.current();
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target))
+        cb.current(e.type === "pointerdown" ? "pointer" : "focus");
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cb.current();
+      if (e.key === "Escape") cb.current("escape");
     };
     document.addEventListener("pointerdown", away);
     document.addEventListener("focusin", away);
@@ -250,8 +254,13 @@ export interface ItemRemove {
   label?: string;
   /** The word on the armed button: Delete, Revoke, Remove. */
   confirm?: string;
+  /** The armed button's accessible name, "<confirm> <name>" when left out. Give one when
+   *  `label` already says that, so the arm and the confirm don't share a name. */
+  confirmLabel?: string;
   /** Said under the name while armed: what the second tap also takes. */
   note?: ReactNode;
+  /** Called as the trash arms, so a row's other two-tap control can disarm: one arm at a time. */
+  onArm?: () => void;
   disabled?: boolean;
   onRemove: () => void;
 }
@@ -276,9 +285,21 @@ export function ItemRow({
   const [armed, setArmed] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   const confirmBtn = useRef<HTMLButtonElement>(null);
-  useDisarmOutside(row, armed, () => setArmed(false));
+  const trashBtn = useRef<HTMLButtonElement>(null);
+  // Disarming unmounts the confirm that held focus; without this it drops to the body. A tap
+  // or focus that landed elsewhere already put it where the owner meant.
+  const refocus = useRef(false);
+  const disarm = (toTrash: boolean) => {
+    refocus.current = toTrash;
+    setArmed(false);
+  };
+  useDisarmOutside(row, armed, (cause) => disarm(cause === "escape"));
   useEffect(() => {
     if (armed) confirmBtn.current?.focus();
+    else if (refocus.current) {
+      refocus.current = false;
+      trashBtn.current?.focus();
+    }
   }, [armed]);
   const word = remove?.confirm ?? "Delete";
   const named = typeof name === "string" ? name : "";
@@ -291,14 +312,14 @@ export function ItemRow({
       </span>
       {armed && remove ? (
         <>
-          <button type="button" className="sl-btn-sm ghost" onClick={() => setArmed(false)}>
+          <button type="button" className="sl-btn-sm ghost" onClick={() => disarm(true)}>
             Cancel
           </button>
           <button
             ref={confirmBtn}
             type="button"
             className="sl-btn-sm btn-destructive"
-            aria-label={`${word} ${named}`.trim()}
+            aria-label={remove.confirmLabel ?? `${word} ${named}`.trim()}
             onClick={() => {
               setArmed(false);
               remove.onRemove();
@@ -327,11 +348,15 @@ export function ItemRow({
           )}
           {remove && (
             <button
+              ref={trashBtn}
               type="button"
               className="sl-icon-btn"
               aria-label={remove.label ?? `${word} ${named}`.trim()}
               disabled={remove.disabled}
-              onClick={() => setArmed(true)}
+              onClick={() => {
+                remove.onArm?.();
+                setArmed(true);
+              }}
             >
               <TrashIcon />
             </button>

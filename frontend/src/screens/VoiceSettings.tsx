@@ -194,7 +194,7 @@ export function WallLines({ v }: { v: VoiceSettings }): ReactNode {
         checked={v.stream}
         onChange={pickStream}
       >
-        {v.stream === true && <SettingHint>{WALL_CAUTION}</SettingHint>}
+        <SettingHint>{WALL_CAUTION}</SettingHint>
       </SettingSwitch>
     </>
   );

@@ -5,7 +5,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type DeviceSummary, api } from "../api/client";
-import { AddForm, ItemList, ItemRow } from "../components/SettingsControls";
+import { AddForm, ItemList, ItemRow, useDisarmOutside } from "../components/SettingsControls";
 import { pickDevice, relativeTime } from "./LocationScreen";
 
 export function trackersSummary(devices: DeviceSummary[] | null): string {
@@ -108,6 +108,9 @@ function TrackerRow({
   const [draft, setDraft] = useState(device.label);
   const [failed, setFailed] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const revokeBtn = useRef<HTMLButtonElement>(null);
+  // Blur alone never disarms it on iOS Safari, which doesn't focus a tapped button.
+  useDisarmOutside(revokeBtn, revoking, () => setRevoking(false));
   useEffect(() => {
     if (renaming) input.current?.focus();
   }, [renaming]);
@@ -190,19 +193,20 @@ function TrackerRow({
                 device.fix_count > 0
                   ? `This also deletes its ${device.fix_count.toLocaleString()} ${device.fix_count === 1 ? "fix" : "fixes"}, for good.`
                   : "This can't be undone.",
+              onArm: () => setRevoking(false),
               onRemove: () => void act(() => api.deleteDevice(device.id), "delete it"),
             }
       }
     >
       {!device.revoked && !followed && (
         <button
+          ref={revokeBtn}
           type="button"
           className={`sl-btn-sm${revoking ? " btn-destructive" : " ghost"}`}
           aria-label={revoking ? `Tap again to revoke ${device.label}` : `Revoke ${device.label}`}
           onClick={() =>
             revoking ? void act(() => api.revokeDevice(device.id), "revoke it") : setRevoking(true)
           }
-          onBlur={() => setRevoking(false)}
         >
           {revoking ? "Tap again" : "Revoke"}
         </button>

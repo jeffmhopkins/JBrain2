@@ -398,7 +398,7 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
   });
 
   // The no-login caution is about a choice, not something wrong: plain hint text under the
-  // switch while it is on, never amber and never on a closed row (owner, 2026-12-24).
+  // switch, never amber and never on a closed row (owner, 2026-12-24).
   it("keeps the no-login caution inside the opened category, off every closed row", async () => {
     const { state } = stubSettingsFetch();
     state.brainStream = true;
@@ -410,6 +410,17 @@ describe("ServerSettingsScreen wall display and read-aloud", () => {
     expect(sw("Show chats on the wall")).not.toHaveTextContent(/no login/);
     const caution = await screen.findByText(/That screen has no login/);
     expect(caution).toHaveClass("sl-hint");
+    expect(document.querySelector(".sl-warn")).toBeNull();
+  });
+
+  // It is read before the one-tap switch is flipped, so it shows while the wall is still off.
+  it("shows the no-login caution before Show is chosen", async () => {
+    stubSettingsFetch();
+    render(<ServerSettingsScreen />);
+    await waitFor(() => expect(row("Wall display")).toHaveTextContent("Off"));
+    tap("Wall display");
+    expect(sw("Show chats on the wall")).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByText(/That screen has no login/)).toHaveClass("sl-hint");
     expect(document.querySelector(".sl-warn")).toBeNull();
   });
 
