@@ -9,6 +9,7 @@ place-name resolution on the timeline are checked under the owner.
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent.locationtools import build_location_handlers
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.analysis.device_binding import reconcile_device_bindings
 from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -976,9 +977,9 @@ async def test_find_when_at_no_visits_owner(maker: async_sessionmaker) -> None:
     assert "No recorded visits to L4 NV Cafe" in out
 
 
-async def test_dwell_tools_refuse_a_narrowed_session(maker: async_sessionmaker) -> None:
-    # dwells reads WEAK-RLS app.events; the full-owner gate (wrapper) must refuse a
-    # narrowed/owner_scoped session for BOTH tools before any read.
+async def test_dwell_tools_refuse_a_chat_without_location(maker: async_sessionmaker) -> None:
+    # dwells reads WEAK-RLS app.events; the wrapper must refuse a narrowed session whose
+    # scopes leave location out, for BOTH tools, before any read.
     pid, sid = await _person_with_device(maker, person_name="L4 REF Jeff", label="L4 REF")
     place_eid = await _fence_at(maker, name="L4 REF Place", lat=53.0, lon=63.0)
     await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="enter", minute=0)
@@ -986,10 +987,29 @@ async def test_dwell_tools_refuse_a_narrowed_session(maker: async_sessionmaker) 
     handlers = build_location_handlers(
         SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
     )
-    narrowed = ToolContext(session=NARROWED_LOCATION, scopes=())
+    narrowed = ToolContext(session=NARROWED_GENERAL, scopes=())
     for tool in ("time_at_place", "find_when_at"):
-        with pytest.raises(LocationToolRefusal):
-            await handlers[tool]({"place": "L4 REF Place"}, narrowed)
+        out = await handlers[tool]({"place": "L4 REF Place"}, narrowed)
+        assert isinstance(out, ToolOutput) and out.failed
+        assert "L4 REF Place" not in out
+
+
+async def test_dwell_tools_answer_a_chat_holding_location(maker: async_sessionmaker) -> None:
+    # A chat turn always runs owner_scoped (session.read_context); one whose scopes hold
+    # location reaches the real repos under the owner's full session and gets the answer.
+    pid, sid = await _person_with_device(maker, person_name="L4 CHAT Jeff", label="L4 CHAT")
+    place_eid = await _fence_at(maker, name="L4 CHAT Place", lat=54.0, lon=64.0)
+    await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="enter", minute=0)
+    await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="exit", minute=30)
+    handlers = build_location_handlers(
+        SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
+    )
+    chat = replace(OWNER, owner_scoped=True, domain_scopes=("general", "location"))
+    out = await handlers["time_at_place"](
+        {"place": "L4 CHAT Place", "subject": "L4 CHAT Jeff", "hours": 24 * 365},
+        ToolContext(session=chat, scopes=("general", "location")),
+    )
+    assert "at L4 CHAT Place" in out and "1 visit" in out
 
 
 # --- L7a: the digest compute over real dwells + the full-owner gate -----------

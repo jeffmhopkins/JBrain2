@@ -5,11 +5,13 @@ These read the location domain — a domain firewalled in Postgres. But TWO of t
 tables behind these answers (`app.events`, `place_geofence`) are gated in RLS by
 only `has_domain_scope`, which passes for ANY owner session (including a narrowed
 `owner_scoped` agent context) and even a non-owner holding the `location` scope.
-RLS therefore does NOT fail-close those reads. So the full-owner gate is the
-PRIMARY barrier here, not a backstop — and it is applied as a registration-time
-WRAPPER around every handler (`_owner_only`), so a new location tool added later
-*cannot forget* it: the structural guarantee is the wrapper, not handler
-discipline (mirrors `agent/geocodetools.py::_is_full_owner`, but un-forgettable).
+RLS therefore does NOT fail-close those reads. So the owner gate is the PRIMARY
+barrier here, not a backstop — and it is applied as a registration-time WRAPPER
+around every handler (`_owner_only`), so a new location tool added later *cannot
+forget* it: the structural guarantee is the wrapper, not handler discipline. The
+wrapper admits the owner in a chat whose scopes hold `location` and runs the read
+under the owner's un-narrowed session, which is what the repo's own
+`require_full_owner` asks for.
 
 Tools return names / times / distances only. A coordinate never crosses into
 model-facing text: where a position is needed (e.g. `nearby_now`) it is resolved
@@ -17,6 +19,7 @@ inside the repo query and only the resulting place names + distances come back.
 """
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -567,9 +570,9 @@ def build_location_handlers(
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
 ) -> dict[str, ToolHandler]:
-    """The location read tools, each bound with the registration-time full-owner
-    wrapper so a narrowed/`owner_scoped`/non-owner session is refused BEFORE any
-    location read runs — the un-forgettable primary barrier the weak-table reads
+    """The location read tools, each bound with the registration-time owner wrapper
+    (`_owner_only`), so a non-owner session or one without the `location` scope is refused
+    BEFORE any location read runs — the un-forgettable primary barrier the weak-table reads
     (`app.events`, `place_geofence`) depend on."""
 
     async def where_is_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -956,14 +959,43 @@ def _paused_now(handler: ToolHandler, sharing: ReadsSharing | None) -> ToolHandl
 
 
 def _owner_only(handler: ToolHandler) -> ToolHandler:
-    """Wrap a location handler so it refuses any non-full-owner session BEFORE
-    running — the registration-time gate that makes the full-owner barrier
-    un-forgettable. `require_full_owner` raises `LocationToolRefusal`, which the
-    loop's dispatcher surfaces to the model as a safe, recoverable observation
-    (the message is owner-safe: location is simply not available in this session)."""
+    """Wrap a location handler so it runs only for the owner in a chat that holds the
+    `location` scope, and refuses everything else BEFORE any read — the registration-time
+    gate that makes the barrier un-forgettable.
+
+    A chat turn never runs as a full owner: `session.read_context` always narrows it with
+    `owner_scoped`, and the location repo (rightly) refuses a narrowed session. So the scope
+    decision is made here, the way `api/agent.py::_presence_block` makes it — the chat's own
+    scopes must name `location` (a health-only chat, a sub-agent's empty scopes and every
+    non-owner principal are refused) — and the read then runs under that owner's
+    un-narrowed session. Until 2026-12-25 the handler got the narrowed session itself, so
+    every location tool refused every chat it was offered in.
+
+    A refusal is returned as a failed observation in plain words, not raised: a raise
+    reaches the loop's generic "hit an internal error", which sends the model hunting
+    through the other location tools for an answer none of them can give."""
 
     async def gated(arguments: dict, ctx: ToolContext) -> str:
-        require_full_owner(ctx.session)
-        return await handler(arguments, ctx)
+        owner = _location_owner(ctx.session)
+        if owner is None:
+            return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
+        return await handler(arguments, replace(ctx, session=owner))
 
     return gated
+
+
+_REFUSAL = (
+    "Location isn't available in this chat: it is owner-only and this chat doesn't include"
+    " the location domain. Don't try the other location tools; say so plainly."
+)
+
+
+def _location_owner(session: SessionContext) -> SessionContext | None:
+    """The owner's un-narrowed session when this one may read location, else None."""
+    if session.principal_kind != "owner":
+        return None
+    if session.owner_scoped and "location" not in session.domain_scopes:
+        return None
+    full = replace(session, owner_scoped=False, domain_scopes=())
+    require_full_owner(full)
+    return full

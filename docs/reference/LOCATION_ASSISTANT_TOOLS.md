@@ -1,6 +1,6 @@
 # Location assistant — tool catalog (reference)
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 
 Candidate AI-assistant tools, inline UI components, and automations for the Phase 7
 **location** domain, so the assistant can answer questions ("what was Jeff's battery
@@ -18,8 +18,13 @@ This is a **reference list** — only the ✅ items are slated to build now
 
 ## Cross-cutting invariants (apply to every location tool)
 - **Full-owner only.** Location reads need `app.is_full_owner()`; a narrowed /
-  `owner_scoped` / sub-agent session sees zero rows. Every tool refuses such a
-  session (e.g. `where_is`, `home_status`) and says so in its `.tool` prose.
+  `owner_scoped` session sees zero rows. Every chat turn runs narrowed
+  (`session.read_context`), so the tools' wrapper (`locationtools._owner_only`) decides:
+  the owner in a chat whose scopes hold `location` reads under their un-narrowed
+  session; a chat without `location`, a sub-agent's empty scopes and any non-owner are
+  refused before any read, in words (a failed observation, never a raise, which the
+  model would read as "hit an internal error"). Until 2026-12-25 the wrapper checked the
+  narrowed session itself and so refused every chat.
 - **Names, not coordinates.** Tools return names / times / distances / render-only
   GeoJSON to the owner UI — never raw lat/lon into the model's text, never the
   `raw` jsonb / SSID metadata.
