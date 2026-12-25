@@ -98,3 +98,30 @@ def test_stays_are_named_by_the_saved_place_they_sit_in() -> None:
     stays = [v for v in named if isinstance(v, Stay)]
     assert [s.place_name for s in stays] == ["Home", "Work"]
     assert stays[0].place_entity_id == "p-home"
+
+
+def _errand(start: float, held: float, quiet: float) -> list[FixPoint]:
+    """Arrive at WORK, report for `held` minutes, go quiet for `quiet`, then drive off."""
+    fixes = [_fix(start + k / 3, _jitter(WORK, k)) for k in range(int(held * 3) + 1)]
+    leave = start + held + quiet
+    fixes += [_fix(leave + k / 30, (WORK[0] + 0.003 * k, WORK[1]), vel=15.0) for k in (1, 2, 3)]
+    return fixes
+
+
+def test_a_quick_errand_lasts_until_the_phone_moves_away() -> None:
+    # The owner's two store visits: the phone reported for 4 and 3 minutes, went quiet as it
+    # does while still, and next spoke as it drove off. Both were 10 minutes in the store.
+    fixes = [_fix(m, _jitter(HOME, m)) for m in range(0, 30, 5)]
+    fixes += _errand(40, 4, 7) + _errand(70, 3, 7)
+    stays = [v for v in segment(fixes) if isinstance(v, Stay)]
+    errands = [s for s in stays if abs(s.latitude - WORK[0]) < 0.001]
+    assert [round(s.seconds / 60) for s in errands] == [11, 10]
+    visits = segment(fixes)
+    for before, after in zip(visits, visits[1:], strict=False):
+        assert after.started_at >= before.ended_at
+
+
+def test_a_long_silence_before_leaving_is_not_counted_as_the_stay() -> None:
+    # Quiet longer than a heartbeat: when it left is unknown, so the stay is only what the
+    # fixes show (and three minutes of them is no stay).
+    assert [v for v in segment(_errand(0, 3, 20)) if isinstance(v, Stay)] == []
