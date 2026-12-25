@@ -118,8 +118,12 @@ class BoxWebView(
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
             ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
                 override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
-                    val shot = request.url.path == AssistShot.PATH && NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())
-                    return if (shot) AssistShot.forWorker() else null
+                    if (!NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())) return null
+                    return when (request.url.path) {
+                        AssistShot.PATH -> AssistShot.forWorker()
+                        AssistShot.SETUP -> if (AssistShot.sheets > 0) AssistShot.setupResponse(app) else null
+                        else -> null
+                    }
                 }
             })
         }
@@ -253,6 +257,7 @@ class BoxWebView(
             // work on this site.
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
             if (request.url.path == AssistShot.PATH) return if (assistant) AssistShot.response() else AssistShot.missing()
+            if (request.url.path == AssistShot.SETUP && assistant) return AssistShot.setupResponse(app)
             if (request.url.path != StartPage.PATH) return null
             return WebResourceResponse(
                 "text/html", "utf-8", 200, "OK",

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The assistant's screenshot switch (assist/AssistScreen.kt). No event types and no window
+     content: it can only take the screen, and only when a hold of the power button asks. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/assist_screen_description"
+    android:summary="@string/assist_screen_summary"
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="0" />
