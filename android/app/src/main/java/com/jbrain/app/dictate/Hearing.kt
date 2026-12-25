@@ -1,5 +1,6 @@
 package com.jbrain.app.dictate
 
+import com.jbrain.app.notify.BoxSession
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
@@ -79,7 +80,8 @@ class Hearing(
     /** Every phrase answered (or given up on); then nothing more is heard. */
     fun close() {
         order.shutdown()
-        order.awaitTermination(ANSWER_S + 5, TimeUnit.SECONDS)
+        // Each phrase's wait is bounded already, so this ends once the last is answered.
+        order.awaitTermination(Long.MAX_VALUE, TimeUnit.SECONDS)
         lines.shutdownNow()
     }
 
@@ -119,6 +121,8 @@ class Hearing(
                 phrase.words.complete(words(status, body))
             } catch (lost: Lost) {
                 phrase.words.completeExceptionally(lost)
+            } catch (_: BoxSession.Refused) {
+                phrase.words.completeExceptionally(Lost(Trouble.REFUSED))
             } catch (_: Exception) {
                 phrase.words.completeExceptionally(Lost(Trouble.UNREACHABLE))
             }
@@ -136,7 +140,8 @@ class Hearing(
     private companion object {
         val END = ByteArray(0)
 
-        /** Past the box's own 20 s for hearing a phrase, with a line's worth on top. */
-        const val ANSWER_S = 40L
+        /** A line that dies at the end waits out its read (25 s), then the whole phrase goes again on
+         * a new one (a dial, a sign-in, another read): long enough for both. */
+        const val ANSWER_S = 75L
     }
 }

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -103,7 +102,6 @@ class KeyboardActivity : Activity() {
         work.shutdownNow()
         super.onDestroy()
     }
-
 
     // ---- What the phone has ----
 

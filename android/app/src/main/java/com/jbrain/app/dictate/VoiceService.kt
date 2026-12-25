@@ -55,10 +55,14 @@ class VoiceService : Service() {
         val hearing = Hearing(
             box = object : Hearing.Box {
                 override fun open(): Hearing.Line {
-                    val (_, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
+                    val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
                     return object : Hearing.Line {
                         override fun write(pcm: ByteArray) = upload.write(pcm)
-                        override fun finish(): Pair<Int, String> = upload.finish().use { it.status to it.body.readNBytes(MAX_ANSWER).decodeToString() }
+                        override fun finish(): Pair<Int, String> = upload.finish().use {
+                            // Lapsed: the whole phrase goes again, and signs in afresh first.
+                            if (it.status == 401) app.box.lapsed(session)
+                            it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                        }
                         override fun cancel() = upload.close()
                     }
                 }

@@ -258,6 +258,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {
         clear()
         isExternalSuggestionVisible = true
+        // JBrain Keyboard: autofill and clipboard suggestions show over JBrain's bar.
+        jbrainBar()?.suggesting(view != null)
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)

@@ -16,6 +16,7 @@ from typing import cast
 import structlog
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from starlette.requests import ClientDisconnect
 
 from jbrain.api.deps import OwnerDep
 from jbrain.api.endpoint import PANEL_RATE, _wav
@@ -54,10 +55,15 @@ async def dictate(owner: OwnerDep, request: Request) -> Heard:
     # Read as it comes: JBrain Keyboard streams a phrase while it is being said (chunked, no
     # length), so a runaway upload is cut here rather than held whole.
     body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > 2 * MAX_PHRASE_BYTES:
-            raise HTTPException(status_code=413, detail="phrase too long")
+    try:
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > 2 * MAX_PHRASE_BYTES:
+                raise HTTPException(status_code=413, detail="phrase too long")
+    except ClientDisconnect:
+        # The phone gave up on the phrase mid-way (too little of it was speech): nothing to hear.
+        log.info("dictate.dropped", bytes=len(body))
+        return Heard(text="")
     pcm = bytes(body)
     if len(pcm) > MAX_PHRASE_BYTES:
         log.info("dictate.trimmed", bytes=len(pcm), kept=MAX_PHRASE_BYTES)
