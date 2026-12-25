@@ -36,6 +36,9 @@ LIVE_TIMEOUT_S = CAST_TIMEOUT_S
 #: hold for about 160 s (deploy/cast/tvs.py). One that times out is still remembered by the
 #: sidecar and taken down at the cast's next look.
 STOP_TIMEOUT_S = 180.0
+#: A volume change waits up to 10 s behind a cast launching, then the TV has 5 s for the
+#: level and 5 s more for an unmute (deploy/cast/tvs.py).
+VOLUME_TIMEOUT_S = 30.0
 #: Said for a TV the sidecar can't see (a 404, or missing from its list).
 NOT_ON_NETWORK = "not on the network"
 
@@ -154,6 +157,16 @@ class Screens:
             log.warning("cast.stop_failed", status=exc.status_code)
             return False
         return bool(out.get("stopped"))
+
+    async def volume(self, tv_id: str, cast_id: str, level: float | None) -> dict[str, Any]:
+        """The TV's volume (0..1), read, or set to `level` while that cast is still the one on
+        its screen (the sidecar checks): `{"set", "volume", "muted", "why"}`."""
+        body: dict[str, Any] = {"cast_id": cast_id}
+        if level is not None:
+            body["level"] = level
+        return await self._sidecar.call(
+            "POST", f"/tvs/{tv_id}/volume", json=body, timeout_s=VOLUME_TIMEOUT_S
+        )
 
     async def _outcome(self, tv_id: str, name: str, call: Awaitable[dict[str, Any]]) -> TvOutcome:
         try:

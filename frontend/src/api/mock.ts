@@ -4681,6 +4681,7 @@ const MOCK_CAST_NOW: CastNow[] = [
     started_at: mockAgo(24),
     until: mockAgo(24 - 12 * 60),
     kind: "cast",
+    volume: 40,
   },
   {
     notice_id: "mock-now-cam",
@@ -4691,6 +4692,8 @@ const MOCK_CAST_NOW: CastNow[] = [
     started_at: mockAgo(2),
     until: mockAgo(2 - 120),
     kind: "live",
+    volume: 25,
+    volume_fixed: true,
   },
   {
     notice_id: "mock-now-note",
@@ -10314,6 +10317,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
       }
     }
     return json({ id: nowStop[1], stopped });
+  }
+  const nowVolume = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/volume$/);
+  if (nowVolume && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { tv_id: string; level?: number };
+    const c = MOCK_CAST_NOW.find((r) => r.notice_id === nowVolume[1] && r.tv_id === body.tv_id);
+    if (!c) return json({ detail: { reason: "no_such_notice" } }, 404);
+    if (body.level === undefined) return json({ set: false, volume: c.volume ?? null, why: "" });
+    if (c.volume_fixed) return json({ set: false, volume: c.volume ?? null, why: "fixed" });
+    c.volume = body.level;
+    return json({ set: true, volume: c.volume, why: "" });
   }
   if (path === "/api/cast/send" && method === "POST") {
     const body = JSON.parse(String(init?.body ?? "{}")) as CastSendIn;

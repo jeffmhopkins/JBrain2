@@ -6654,6 +6654,12 @@ done and I can bring it down if I want to."*
   **Stop** quits that TV alone and reads *stopping…* until the box's next read drops it.
   **Stop all** sits in the foot past one TV and takes a second tap within four seconds. The
   scrim, the chevron and Escape close it.
+- **Each row has the TV's volume** under it (owner 2026-12-24: *"add volume control to … the
+  little cast button"*): the speaker glyph, − and + a step of 5, a slider sent when it is let
+  go, and the level. It is the set's own volume, so it reaches a YouTube video in the TV's own
+  app, and it only moves while that row's cast is still the one on the screen. A set whose
+  volume only its remote moves says so in place of the slider; a refused change says why under
+  it. No slider for a TV whose volume can't be read.
 - It reads `GET /api/cast/now` every 15 s while nothing is up, 8 s while something is and 3 s
   with the panel open, and not at all with the app in the background. A TV the box can't
   reach says so on its row and stays listed. A row drops the moment the box sees its cast

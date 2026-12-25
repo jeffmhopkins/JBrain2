@@ -5,7 +5,8 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
 
 - `router` — the owner (`OwnerDep`): `GET /cast/tvs`, `POST /cast/send`, `GET /cast/sent`,
   `GET /cast/now` (what each TV is showing, for the floating cast button), `GET /cast/{id}`,
-  `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given), and
+  `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
+  `POST /cast/{id}/volume` (a TV's volume while the notice is on it), and
   `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
   cast card's "This chat", agent/casttools.py), and `GET /cast/chat/{chat}` with
   `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}` (a chat's Settings: the TVs
@@ -109,6 +110,10 @@ class NowOut(BaseModel):
     #: "turned off or closed", "something else took over", "replaced by another cast" or
     #: "closed on the TV".
     ended_why: str | None
+    #: The TV's own volume, 0-100 (None while it can't be read), and whether only its remote
+    #: moves it.
+    volume: int | None = None
+    volume_fixed: bool = False
 
 
 class NowList(BaseModel):
@@ -120,6 +125,12 @@ class StopIn(BaseModel):
     tv_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
         default=None, min_length=1, max_length=32
     )
+
+
+class VolumeIn(BaseModel):
+    tv_id: str = Field(min_length=1, max_length=64)
+    #: 0-100; absent, the volume is only read.
+    level: int | None = Field(default=None, ge=0, le=100, strict=True)
 
 
 def _out(v: CastView) -> CastOut:
@@ -375,6 +386,18 @@ async def owner_stop(
     if stopped is None:
         raise HTTPException(404, detail={"reason": "no_such_notice"})
     return {"id": notice_id, "stopped": stopped}
+
+
+@router.post("/{notice_id}/volume")
+async def owner_volume(
+    notice_id: str, body: VolumeIn, request: Request, _o: OwnerDep
+) -> dict[str, Any]:
+    """The volume of a TV this notice is on: read, or set to `level` (0-100). Only while the
+    notice is still the one on that screen, never under somebody else's show."""
+    out = await service(request).volume(_uuid(notice_id), body.tv_id, body.level)
+    if out is None:
+        raise HTTPException(404, detail={"reason": "no_such_notice"})
+    return {"id": notice_id, "tv_id": body.tv_id, **asdict(out)}
 
 
 def _uuid(value: str) -> str:

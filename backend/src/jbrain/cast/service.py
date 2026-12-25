@@ -130,11 +130,26 @@ class NowUp:
     on_screen: str = "unknown"
     ended_at: datetime | None = None
     ended_why: str | None = None
+    #: The TV's own volume, 0-100, or None while it can't be read; and whether only its own
+    #: remote moves it (the set reports its volume "fixed").
+    volume: int | None = None
+    volume_fixed: bool = False
 
 
 #: How long a cast must read gone from its TV before the floating cast button is told it
 #: ended (the phone reads every few seconds while it shows one).
 END_AFTER = timedelta(seconds=10)
+
+
+@dataclass(frozen=True)
+class VolumeOut:
+    """A TV's volume after a read or a change. `why` is empty when set, else "not_ours" (our
+    cast is no longer on that screen), "fixed" (only its remote moves it), "busy" (a cast to
+    it is still launching) or "no_answer" (the TV didn't confirm)."""
+
+    set: bool
+    volume: int | None
+    why: str = ""
 
 
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
@@ -161,6 +176,16 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
     if state == "busy":
         return "no", "something else took over"
     return "no", "closed on the TV"
+
+
+def _volume_of(tv: dict[str, Any] | None) -> tuple[int | None, bool]:
+    """The TV's volume as 0-100 from the sidecar's reading, and whether it is fixed."""
+    reading = (tv or {}).get("reading") or {}
+    level = reading.get("volume_level")
+    fixed = reading.get("volume_control") == "fixed"
+    if not isinstance(level, (int, float)) or isinstance(level, bool):
+        return None, fixed
+    return round(max(0.0, min(1.0, float(level))) * 100), fixed
 
 
 #: How many replaced live notices `handed_on` remembers: far more than are ever up at once.
@@ -623,6 +648,24 @@ class CastService:
         await self._mark_stopped(notice_id)
         return stopped
 
+    async def volume(self, notice_id: str, tv_id: str, level: int | None) -> VolumeOut | None:
+        """The volume (0-100) of a TV this notice went to, read, or set to `level`. Only while
+        the notice is still the one on its screen: the volume is the set's own, whatever app
+        plays, so it must never move under a show somebody else put on (the sidecar checks
+        that, as it does for a stop). None for an unknown notice, or a TV it never reached."""
+        view = await self.get(notice_id)
+        if view is None:
+            return None
+        tv = next((t for t in view.tvs if t.tv_id == tv_id and t.cast_id), None)
+        if tv is None or tv.cast_id is None:
+            return None
+        if view.stopped_at is not None or (notice_id, tv_id) in self._ended:
+            return VolumeOut(set=False, volume=None, why="not_ours")
+        out = await self.screens.volume(tv_id, tv.cast_id, None if level is None else level / 100)
+        raw = out.get("volume")
+        got = round(float(raw) * 100) if isinstance(raw, (int, float)) else None
+        return VolumeOut(set=bool(out.get("set")), volume=got, why=str(out.get("why") or ""))
+
     async def now(self) -> list[NowUp]:
         """Every TV showing a cast of ours: the newest cast that went up on it (a later one
         replaced the rest), not taken down and still within its time. Newest first."""
@@ -650,7 +693,9 @@ class CastService:
             key = (str(r.id), r.tv_id)
             if r.stopped_at is not None or r.until <= at or key in self._ended:
                 continue
-            seen, why = _on_screen(screens.get(r.tv_id) if screens else None, r)
+            tv = screens.get(r.tv_id) if screens else None
+            seen, why = _on_screen(tv, r)
+            volume, fixed = _volume_of(tv)
             seen = self._settle(key, seen, why, at)
             gone = self._gone.get(key)
             out.append(
@@ -667,6 +712,8 @@ class CastService:
                     on_screen="no" if gone else seen,
                     ended_at=gone[0] if gone else None,
                     ended_why=gone[1] if gone else None,
+                    volume=volume,
+                    volume_fixed=fixed,
                 )
             )
         # A pair whose TV has a newer cast since can never be listed again.

@@ -102,6 +102,8 @@ LIVE_GIVE_UP_S = 30
 #: How long a cast sent but not yet seen up still reads as on the screen: past its
 #: resend and a live cast's give-up, after which the box itself has stopped waiting.
 LOADING_GRACE_S = RESEND_AFTER_S + LIVE_GIVE_UP_S + 5
+#: How long the TV has to confirm a volume change.
+VOLUME_ANSWER_S = 5.0
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
@@ -198,6 +200,8 @@ def reading(tv: Tv) -> gate.Reading:
         is_stand_by=st.is_stand_by if st else None,
         is_active_input=st.is_active_input if st else None,
         volume_level=st.volume_level if st else None,
+        volume_muted=st.volume_muted if st else None,
+        volume_control=st.volume_control_type if st else None,
         # The media controller keeps its last status after the app that sent it has
         # gone, so it only counts while the receiver still runs an app that could own
         # it.
@@ -418,6 +422,73 @@ class Fleet:
                 return False
             self._quit(tv, "stop")
             return True
+
+    def volume(self, key: str, cast_id: str, level: float | None) -> dict[str, Any]:
+        """The TV's own volume, 0..1, read, or set to `level` while the cast named is
+        the one on its screen. The Cast volume is the set's, whatever app plays (the
+        TV's YouTube app included), so the same rule as a quit keeps it to our own cast:
+        it never turns up or down a show somebody else put on. A level above zero also
+        unmutes, or the change would be silent. `set` is False when it was refused, and
+        `why` says why."""
+        tv = self._get(key)
+        # Not behind a YouTube launch, which can hold the lock for over a minute.
+        if not tv.lock.acquire(timeout=LOCK_WAIT_S):
+            return {"id": key, "set": False, "why": "busy"}
+        try:
+            return self._volume_locked(tv, key, cast_id, level)
+        finally:
+            tv.lock.release()
+
+    def _volume_locked(
+        self, tv: Tv, key: str, cast_id: str, level: float | None
+    ) -> dict[str, Any]:
+        before = reading(tv)
+        out: dict[str, Any] = {
+            "id": key,
+            "set": False,
+            "volume": before.volume_level,
+            "muted": before.volume_muted,
+        }
+        if level is None:
+            return out
+        if not self._volume_ours(tv, cast_id):
+            return {**out, "why": "not_ours"}
+        if before.volume_control == "fixed":
+            return {**out, "why": "fixed"}
+        level = max(0.0, min(1.0, level))
+        unmute = level > 0 and bool(before.volume_muted)
+        try:
+            tv.cc.set_volume(level, timeout=VOLUME_ANSWER_S)
+        except PyChromecastError as exc:
+            tv.history.note("volume_failed", error=type(exc).__name__)
+            return {**out, "why": "no_answer"}
+        tv.history.note("volume", level=round(level, 2))
+        muted = before.volume_muted
+        # Looked at again: the level took seconds, and somebody may have cast over it.
+        if unmute and self._volume_ours(tv, cast_id):
+            try:
+                tv.cc.set_volume_muted(False, timeout=VOLUME_ANSWER_S)
+                muted = False
+            except PyChromecastError as exc:
+                # The level did change: said as set, still muted.
+                tv.history.note("unmute_failed", error=type(exc).__name__)
+        return {**out, "set": True, "volume": level, "muted": muted}
+
+    def _volume_ours(self, tv: Tv, cast_id: str) -> bool:
+        """Whether `cast_id` is ours to set the volume under: as strict as a quit (our
+        own content, playing in the app we started), or a cast just sent and not yet
+        seen playing, with that app up and nobody else's media in it. Not the floating
+        button's laxer reading: a YouTube video of ours that has ended is not, since
+        somebody may be browsing the app's home by now."""
+        casting = tv.casting
+        if casting is None or casting[0] != cast_id:
+            return False
+        if reading(tv).app_id != casting[2]:
+            return False
+        if self._ours_on_screen(tv):
+            return True
+        loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
+        return loading and tv.shown != cast_id and not tv.foreign
 
     def _play(
         self,

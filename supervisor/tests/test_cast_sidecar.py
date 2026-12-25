@@ -134,6 +134,7 @@ class FakeFleet:
         self.replaces: list[bool | str] = []
         self.videos: list[tuple[str, int, bool]] = []
         self.lives: list[tuple[str, str, int, str]] = []
+        self.volumes: list[tuple[str, float | None]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -202,6 +203,12 @@ class FakeFleet:
         if key != TV:
             raise KeyError(key)
         return cast_id == "c1"
+
+    def volume(self, key: str, cast_id: str, level: float | None) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        self.volumes.append((cast_id, level))
+        return {"id": key, "set": level is not None, "volume": level or 0.4}
 
 
 TV = "0f4e6b0a-6c1e-4b0a-9a5e-3f1a2b3c4d5e"
@@ -422,6 +429,8 @@ class FakeCc:
             is_stand_by=False,
             is_active_input=True,
             volume_level=0.2,
+            volume_muted=False,
+            volume_control_type="attenuation",
         )
         self.played: list[tuple[str, str]] = []
         self.quits = 0
@@ -435,6 +444,8 @@ class FakeCc:
         )
         #: How many asks for a status an app takes to list its own namespace.
         self.ready_after = 0
+        self.volume_fails = False
+        self.unmute_fails = False
 
     def start_app(self, app_id: str, timeout: float) -> None:
         # As pychromecast does without force_launch: an app already up is left be.
@@ -467,6 +478,17 @@ class FakeCc:
     def quit_app(self) -> None:
         self.quits += 1
         self.status.app_id = None
+
+    def set_volume(self, volume: float, timeout: float) -> float:
+        if self.volume_fails:
+            raise tvs.PyChromecastError("set volume timed out")
+        self.status.volume_level = volume
+        return volume
+
+    def set_volume_muted(self, muted: bool, timeout: float) -> None:
+        if self.unmute_fails:
+            raise tvs.PyChromecastError("mute volume timed out")
+        self.status.volume_muted = muted
 
 
 def _fleet_with_tv() -> tuple[Any, Any]:
@@ -606,6 +628,8 @@ def test_the_reading_ignores_media_left_behind_by_a_closed_app() -> None:
             is_stand_by=False,
             is_active_input=None,
             volume_level=0.3,
+            volume_muted=False,
+            volume_control_type="attenuation",
         )
         media = NS(player_state=player_state, title="old")
         cc = NS(status=status, media_controller=NS(status=media))
@@ -2117,3 +2141,125 @@ def test_our_youtube_video_idle_between_an_ad_and_it_still_reads_as_ours() -> No
     assert fleet._on_screen(tv) == "y1"
     cc.media_controller.status.content_id = "theirVideo1"
     assert fleet._on_screen(tv) is None
+
+
+# --- the TV's volume, while our cast is on it ---
+
+
+def test_the_volume_route_reads_or_sets_and_checks_its_body() -> None:
+    fleet = FakeFleet()
+    path = f"/tvs/{TV}/volume"
+    code, _, raw = _route("POST", path, body=b'{"cast_id": "c1"}', fleet=fleet)
+    assert code == 200 and json.loads(raw)["set"] is False
+    code, _, raw = _route(
+        "POST", path, body=b'{"cast_id": "c1", "level": 0.25}', fleet=fleet
+    )
+    assert code == 200 and json.loads(raw)["volume"] == 0.25
+    assert fleet.volumes == [("c1", None), ("c1", 0.25)]
+    for bad in (
+        b"{}",
+        b'{"cast_id": "c1", "level": 2}',
+        b'{"cast_id": "c1", "level": "loud"}',
+        b"[]",
+        b'{"cast_id": "c1", "level": true}',
+    ):
+        assert _route("POST", path, body=bad, fleet=fleet)[0] == 400
+    other = "/tvs/00000000-0000-0000-0000-000000000000/volume"
+    assert _route("POST", other, body=b'{"cast_id": "c1"}', fleet=fleet)[0] == 404
+
+
+def test_the_volume_moves_only_under_our_own_cast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The volume is the set's, whatever app plays, so it is ours to move only while our
+    own cast is on the screen: never under a show somebody else put on."""
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    # Nothing of ours up: read, never set.
+    assert fleet.volume(TV, "c0", None)["volume"] == 0.2
+    assert fleet.volume(TV, "c0", 0.5) == {
+        "id": TV,
+        "set": False,
+        "volume": 0.2,
+        "muted": False,
+        "why": "not_ours",
+    }
+    cast_id = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    cc.status.volume_muted = True
+    out = fleet.volume(TV, cast_id, 0.1)
+    assert out["set"] is True and out["volume"] == 0.1 and out["muted"] is False
+    assert cc.status.volume_level == 0.1 and cc.status.volume_muted is False
+    # Another cast's id is refused, even while ours is up.
+    assert fleet.volume(TV, "someone-else", 0.9)["why"] == "not_ours"
+    cc.volume_fails = True
+    assert fleet.volume(TV, cast_id, 0.3)["why"] == "no_answer"
+    cc.volume_fails = False
+    # The level taken but the unmute lost: said as set, and still muted.
+    cc.status.volume_muted = True
+    cc.unmute_fails = True
+    out = fleet.volume(TV, cast_id, 0.4)
+    assert (out["set"], out["volume"], out["muted"]) == (True, 0.4, True)
+    cc.unmute_fails = False
+    cc.status.volume_muted = False
+    cc.status.volume_control_type = "fixed"
+    assert fleet.volume(TV, cast_id, 0.3)["why"] == "fixed"
+    cc.status.volume_control_type = "attenuation"
+    # Somebody opened Netflix over it, still inside the cast's loading grace and with no
+    # media status of its own: no longer ours to turn up.
+    cc.status.app_id = "Netflix"
+    assert fleet.volume(TV, cast_id, 0.9)["why"] == "not_ours"
+    assert cc.status.volume_level == 0.4
+
+
+def test_a_volume_change_waits_only_so_long_behind_a_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, _cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    held = threading.Event()
+    done = threading.Event()
+
+    def hold() -> None:
+        with tv.lock:
+            held.set()
+            done.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    monkeypatch.setattr(tvs, "LOCK_WAIT_S", 0.05)
+    try:
+        assert fleet.volume(TV, "c1", 0.5) == {"id": TV, "set": False, "why": "busy"}
+    finally:
+        done.set()
+        t.join()
+
+
+def test_the_volume_follows_a_replace_and_leaves_an_ended_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, _cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    second = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=first)["cast_id"]
+    # The replaced cast's id no longer moves anything; the one in its place does.
+    assert fleet.volume(TV, first, 0.5)["why"] == "not_ours"
+    assert fleet.volume(TV, second, 0.5)["set"] is True
+    # Our YouTube video ended, still loaded in the app: somebody may be browsing.
+    tv = fleet._tvs[TV]
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    tv.cc.status.app_id = tvs.APP_YOUTUBE
+    tv.cc.media_controller.status.content_id = "abcdefghijk"
+    tv.cc.media_controller.status.player_state = "IDLE"
+    assert fleet.volume(TV, "y1", 0.9)["why"] == "not_ours"
+    tv.cc.media_controller.status.player_state = "PAUSED"
+    assert fleet.volume(TV, "y1", 0.9)["set"] is True

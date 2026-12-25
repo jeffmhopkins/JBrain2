@@ -28,7 +28,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.proposals import LeafRefused, NodeRow, ProposalRow
 from jbrain.api import cast_notices as cast_api
 from jbrain.cameras.config import CameraConfig
-from jbrain.cast.service import CastRefused, CastView, TvOutcome
+from jbrain.cast.service import CastRefused, CastView, TvOutcome, VolumeOut
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.stream import ChannelVideo, StreamError
@@ -851,6 +851,9 @@ class LiveCasts(FakeCasts):
         self.views = views
         self.stopped = {} if stopped is None else stopped
         self.stops: list[tuple[str, list[str] | None]] = []
+        self.volumes: list[tuple[str, str, int | None]] = []
+        self.level: int | None = 40
+        self.refuse_volume = ""
         went = {t.tv_id for v in views for t in v.tvs if t.outcome in ("shown", "woke")}
         self.busy = (went | {TWINS}) - set(idle)
         self.broken = broken
@@ -870,10 +873,19 @@ class LiveCasts(FakeCasts):
         self.stops.append((notice_id, tv_ids))
         return self.stopped
 
+    async def volume(self, notice_id: str, tv_id: str, level: int | None) -> VolumeOut | None:
+        self.volumes.append((notice_id, tv_id, level))
+        if level is None:
+            return VolumeOut(set=False, volume=self.level)
+        if self.refuse_volume:
+            return VolumeOut(set=False, volume=self.level, why=self.refuse_volume)
+        self.level = level
+        return VolumeOut(set=True, volume=level)
+
 
 VIEWS = [
-    _view("aaaa1111-0000", "Dinner", [(PARENTS, "woke"), (TWINS, "skipped")], 60, 10),
-    _view("bbbb2222-0000", "Song", [(BIG, "shown")], 300, 30),
+    _view("aaaa1111-0000", "Dinner", [(PARENTS, "woke"), (TWINS, "skipped")], 3600, 10),
+    _view("bbbb2222-0000", "Song", [(BIG, "shown")], 3600, 30),
     _view("cccc3333-0000", "Old", [(BIG, "shown")], 30, 600),  # its time is over
     _view("dddd4444-0000", "Gone", [(DEN, "shown")], 300, 5, stopped=True),
     _view("eeee5555-0000", "Never", [(TWINS, "skipped")], 300, 5),  # no TV took it
@@ -1474,3 +1486,71 @@ async def test_a_bare_id_is_cast_when_the_search_is_down(kept: list[bytes]) -> N
 async def test_a_handle_with_another_tab_is_refused(kept: list[bytes]) -> None:
     out = _text(await _tool()({"tv": "Big TV", "youtube": "@NASA/videos"}, _ctx()))
     assert "isn't a YouTube video, channel or search" in out
+
+
+# ---- the TV's volume, while the box's cast is up ---------------------------------------------
+
+
+async def test_volume_reads_then_sets_the_tv_the_box_has_up() -> None:
+    casts = LiveCasts(VIEWS)
+    tool = _tool(casts)
+    out = str(await tool({"action": "volume", "tv": "parents TV"}, _ctx()))
+    assert out == "Parents's volume is 40 out of 100."
+    out = str(await tool({"action": "volume", "tv": "Parents", "level": 20}, _ctx()))
+    assert out == "Set Parents's volume from 40 to 20 out of 100."
+    out = str(await tool({"action": "volume", "tv": "Parents", "change": -30}, _ctx()))
+    assert out == "Set Parents's volume from 20 to 0 out of 100."
+    assert casts.volumes[-1] == ("aaaa1111-0000", PARENTS, 0) and casts.sent == []
+
+
+async def test_volume_is_never_touched_under_somebody_elses_show() -> None:
+    casts = LiveCasts(VIEWS)
+    out = str(await _tool(casts)({"action": "volume", "tv": "Twins Room", "level": 90}, _ctx()))
+    assert "Nothing the box cast is up on Twins Room" in out and casts.volumes == []
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"level": 120}, "`level` must be a whole number (0 to 100)"),
+        ({"level": "loud"}, "`level` must be"),
+        ({"level": 0.5}, "`level` must be"),
+        ({"level": True}, "`level` must be"),
+        ({"level": "50.5"}, "`level` must be"),
+        ({"level": float("inf")}, "`level` must be"),
+        ({"change": -101}, "`change` must be a whole number (-100 to 100)"),
+        ({"level": 10, "change": 5}, "not both"),
+        ({"tv": ""}, "Name the `tv`"),
+        ({"tv": "Kitchen"}, "No one TV"),
+    ],
+)
+async def test_a_bad_volume_call_is_told_what_to_fix(args: dict[str, Any], said: str) -> None:
+    casts = LiveCasts(VIEWS)
+    out = str(await _tool(casts)({"action": "volume", "tv": "Parents", **args}, _ctx()))
+    assert said in out and casts.volumes == []
+
+
+@pytest.mark.parametrize(
+    ("why", "said"),
+    [("fixed", "only its own remote"), ("not_ours", "no longer on its screen"), ("x", "wasn't")],
+)
+async def test_a_refused_volume_change_says_why(why: str, said: str) -> None:
+    casts = LiveCasts(VIEWS)
+    casts.refuse_volume = why
+    out = str(await _tool(casts)({"action": "volume", "tv": "Parents", "level": 5}, _ctx()))
+    assert out.startswith("Parents's volume is unchanged") and said in out
+
+
+async def test_status_lists_each_tvs_volume() -> None:
+    casts = LiveCasts(VIEWS)
+    tvs = [{**t, "reading": {"volume_level": 0.55, "volume_muted": t["id"] == BIG}} for t in TVS]
+
+    async def listed() -> dict[str, Any]:
+        return {
+            "tvs": [{**t, "state": "busy" if t["id"] in casts.busy else t["state"]} for t in tvs]
+        }
+
+    casts.tvs = listed  # type: ignore[method-assign]
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "- Parents: in use (off), won't take it; volume 55\n" in out
+    assert "- Big TV: in use (nothing open), won't take it; volume 55, muted" in out

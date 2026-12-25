@@ -6428,6 +6428,18 @@ export interface CastNow {
   /** How it left: "turned off or closed", "something else took over", "replaced by another cast" or
    *  "closed on the TV". */
   ended_why?: string | null;
+  /** The TV's own volume, 0-100, or null while it can't be read. */
+  volume?: number | null;
+  /** Only the TV's own remote moves its volume. */
+  volume_fixed?: boolean;
+}
+
+/** POST /api/cast/{id}/volume: `why` is "" when set, else "not_ours", "fixed", "busy" or
+ *  "no_answer". */
+export interface CastVolume {
+  set: boolean;
+  volume: number | null;
+  why: string;
 }
 
 export interface CastNoticeList {
@@ -12660,6 +12672,15 @@ export const api = {
       jsonInit("POST", tvIds ? { tv_ids: tvIds } : {}),
     );
     return (await response.json()) as { id: string; stopped: Record<string, boolean> };
+  },
+
+  /** Read a TV's volume, or set it (0-100), while this cast is the one on its screen. */
+  async castVolume(id: string, tvId: string, level?: number): Promise<CastVolume> {
+    const response = await request(
+      `/api/cast/${encodeURIComponent(id)}/volume`,
+      jsonInit("POST", level === undefined ? { tv_id: tvId } : { tv_id: tvId, level }),
+    );
+    return (await response.json()) as CastVolume;
   },
 
   async setPanelAgentAccess(deviceId: string, agentAccess: boolean): Promise<PanelAgentAccess> {
