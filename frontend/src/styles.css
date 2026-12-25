@@ -11008,7 +11008,8 @@ button.small {
 /* rich text in an assistant answer (agent/markdown.tsx) — and the research-library
    report reader (.rl-md), which renders the same <Markdown> and so shares its block flow. */
 .fb-shell .bubble.ai .md,
-.rl-md .md {
+.rl-md .md,
+.assist-jerv .md {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--font-scale));
@@ -11017,35 +11018,37 @@ button.small {
 /* `.plan-sheet` is in the markdown scope because the omnibox plan popover renders the same
    <Markdown> (a plan's step text + notes prose) but the Sheet is portaled OUTSIDE `.fb-shell`,
    so without it inline code/tables/etc. rendered unstyled there while the inline card (inside
-   `.fb-shell`) got the chip treatment — the "code renders as plain mono in the modal" bug. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-p {
+   `.fb-shell`) got the chip treatment — the "code renders as plain mono in the modal" bug.
+   The phone's assistant sheet (`.assist-jerv`) is its own app, outside `.fb-shell` too: without
+   it a citation drew as a bare full-size button. */
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-p {
   margin: 0;
   line-height: 1.45;
 }
 /* Headings scale with the prose they sit in (em, not a fixed token): a fixed --fs-note made
    every heading SMALLER than the 20px chat body, which read as fine while the models wrote
    bold lines and broke once Flash-Next wrote real `###` headings. `#` → h3, `##` → h4. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-h {
   margin: calc(6px * var(--font-scale)) 0 0;
   font-size: 1.05em;
   font-weight: 600;
   line-height: 1.3;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) h3.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) h3.md-h {
   font-size: 1.25em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) h4.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) h4.md-h {
   font-size: 1.15em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-ul,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-ol {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-ul,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-ol {
   margin: 0;
   padding-left: calc(20px * var(--font-scale));
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-code {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--surface-2);
@@ -11053,7 +11056,7 @@ button.small {
   border-radius: 5px;
   padding: 0 calc(4px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre {
   margin: 0;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -11061,7 +11064,7 @@ button.small {
   padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
   overflow-x: auto;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre code {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre code {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
   line-height: 1.5;
@@ -11074,12 +11077,12 @@ button.small {
    dim gutter column that a selection skips, so copying takes only the code. Both columns
    are one line per row and never wrap, so they align; the gutter sticks to the left edge
    while a long line scrolls under it. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre-numbered {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre-numbered {
   display: grid;
   grid-template-columns: auto 1fr;
   padding-left: 0;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-gutter {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-gutter {
   position: sticky;
   left: 0;
   font-family: var(--font-mono);
@@ -11117,7 +11120,7 @@ button.small {
 :is(.md-pre, .fb-code) .hl-m {
   color: var(--syn-meta);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-quote {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-quote {
   margin: 0;
   padding: calc(2px * var(--font-scale)) 0 calc(2px * var(--font-scale))
     calc(12px * var(--font-scale));
@@ -11127,19 +11130,19 @@ button.small {
 /* A recognized pipe table — rendered as a real grid (models emit these as
    ragged ASCII that never lines up; the renderer reflows them here). The wrapper
    scrolls horizontally so a wide table stays inside the bubble on a phone. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--r-input);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table {
   border-collapse: collapse;
   width: 100%;
   font-size: var(--fs-head);
   line-height: 1.4;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table th,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table td {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table th,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table td {
   padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
   text-align: left;
   vertical-align: top;
@@ -11156,11 +11159,11 @@ button.small {
   min-width: 4em;
   max-width: 22em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table th:last-child,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table td:last-child {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table th:last-child,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table td:last-child {
   border-right: none;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table thead th {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table thead th {
   background: var(--surface-2);
   font-weight: 600;
   color: var(--text-2);
@@ -11168,31 +11171,31 @@ button.small {
      single no-wrap line — a long header ("Expected range in a classic
      presentation") no longer blows its column out to the full sentence width. */
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table tbody tr:last-child td {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table tbody tr:last-child td {
   border-bottom: none;
 }
 /* KaTeX-typeset math. Inline math sits in the prose at the surrounding size;
    display math is centered on its own line in a horizontally scrollable wrapper so
    a wide equation stays bounded inside the bubble on a phone (mirrors the table
    treatment). KaTeX ships its own font sizing, so we only set flow/scroll here. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math {
   font-size: 1.05em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-wrap {
   overflow-x: auto;
   overflow-y: hidden;
   padding: calc(2px * var(--font-scale)) 0;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-block {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-block {
   display: block;
 }
 /* A formula whose LaTeX hasn't fully streamed in yet — a quiet stand-in held until
    the body completes, so the bubble never flashes KaTeX's red parse error. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-pending {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-pending {
   color: var(--text-3);
   font-style: italic;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-link {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-link {
   color: var(--steel);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -11784,13 +11787,13 @@ button.small {
   cursor: pointer;
 }
 /* a quiet temporal chip — styled, not yet tappable (calendar is unbuilt) */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-temporal {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-temporal {
   border-bottom: 1px dotted var(--text-3);
   cursor: help;
 }
 /* an inline entity link — the name reads as prose with a domain-tinted dotted
    underline (border color set per entity), tapping opens its page */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-entity {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-entity {
   border: none;
   border-bottom: 1.5px dotted var(--text-3);
   background: none;
@@ -11802,7 +11805,7 @@ button.small {
   border-radius: 2px;
   transition: background 0.12s;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-entity:hover {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-entity:hover {
   background: var(--surface-2);
 }
 /* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
@@ -11824,11 +11827,11 @@ button.small {
   color: var(--text-2);
 }
 /* a tappable [^n] source citation superscript */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite {
   vertical-align: super;
   margin-left: calc(1px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite button {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite button {
   font: inherit;
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
@@ -11846,12 +11849,12 @@ button.small {
    number, so the icon reads as provenance while the number keeps the source nameable
    and matchable to the roster. The favicon is served on-box (no third-party load); a
    load failure drops the icon and keeps the number, so the link is never lost. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite {
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
   line-height: 1;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11865,13 +11868,13 @@ button.small {
   text-decoration: none;
   cursor: pointer;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn-on {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite-n {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-favicon {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-favicon {
   width: calc(11px * var(--font-scale));
   height: calc(11px * var(--font-scale));
   border-radius: 3px;
@@ -11881,14 +11884,14 @@ button.small {
 /* a place pin trailing a detected address / GPS pair — taps through to Google
    Maps; the glyph follows the steel link color and nudges down to sit on the
    text baseline */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-place {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-place {
   display: inline-flex;
   align-items: center;
   vertical-align: -2px;
   margin-left: calc(3px * var(--font-scale));
   color: var(--steel);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-place:hover {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-place:hover {
   color: var(--text);
 }
 /* Full Brain glyphs are inlined line-art SVGs that carry no fill/stroke
@@ -11944,18 +11947,18 @@ button.small {
    reader sees which prose is unverified, without a solid highlight block —
    warning=amber (DESIGN.md). Paired with the inline ⚠; the end-of-bubble fallback
    carries no .md-claim. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-claim {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-claim {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--amber) 70%, transparent);
   text-underline-offset: 2px;
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   border-radius: 3px;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-wrap {
   position: relative;
   white-space: nowrap;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11972,15 +11975,15 @@ button.small {
   color: var(--amber);
   cursor: pointer;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag svg {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag svg {
   width: 1em;
   height: 1em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag[aria-expanded="true"] {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag[aria-expanded="true"] {
   outline: 1px solid var(--amber);
 }
 /* the reason note: a calm amber-tinted inline aside the tap reveals */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-note {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-note {
   display: inline-block;
   white-space: normal;
   margin-left: calc(6px * var(--font-scale));
@@ -11994,7 +11997,7 @@ button.small {
 }
 /* the graceful fallback row: an end-of-bubble flag when a claim couldn't anchor
    in the prose */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-fallback {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-fallback {
   margin: calc(6px * var(--font-scale)) 0 0;
 }
 
@@ -44714,7 +44717,8 @@ button.msgref:focus-visible,
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
   max-height: 92dvh;
-  padding: 0 calc(12px * var(--font-scale));
+  /* Clear of Android's navigation bar, which the sheet's window reaches under. */
+  padding: 0 calc(12px * var(--font-scale)) var(--assist-bottom, 0px);
   pointer-events: none;
 }
 
@@ -44797,33 +44801,25 @@ button.msgref:focus-visible,
   color: var(--warn-text);
 }
 
+/* A way out, not the point: a quiet link in the card's corner, not a full-width button. */
 .assist-actions {
   display: flex;
-  gap: 10px;
+  justify-content: flex-end;
 }
 
 .assist-btn {
-  flex: 1;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--border);
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
   border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text);
+  background: transparent;
+  color: var(--steel);
   font: inherit;
   font-size: var(--fs-secondary);
   font-weight: 500;
   cursor: pointer;
-}
-
-.assist-pri {
-  border-color: var(--steel);
-  background: var(--steel);
-  color: var(--bg);
 }
 
 /* The app's own omnibox, in Home's gutters (its dock carries them). */
@@ -44859,13 +44855,13 @@ button.msgref:focus-visible,
   height: auto;
 }
 
-/* No picture of what is under: a page can't blur another app's window, so the glass is near
-   solid rather than leave the box's words over sharp icons. */
+/* No picture of what is under: a page can't blur another app's window, so the glass is solid
+   rather than leave the box's words over sharp icons (92% still let them show through). */
 .assist-solid .assist-card,
 .assist-solid .assist-sheet > .assist-error,
 .assist-solid .assist-sheet > .assist-note,
 .assist-solid .assist-box .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 92%, transparent);
+  background: var(--surface-composer);
 }
 
 .assist-camera {
@@ -44876,6 +44872,14 @@ button.msgref:focus-visible,
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* Hidden until its first frame plays: before that a WebView draws its grey play-button poster,
+   stretched over the whole viewfinder. */
+.assist-camera video.on {
+  opacity: 1;
 }
 
 .assist-camera video.mirror {
@@ -44884,7 +44888,8 @@ button.msgref:focus-visible,
 
 .assist-camera-top {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
+  /* Under Android's status bar, not over its clock (the sheet's window reaches up under it). */
+  top: calc(var(--assist-top, 0px) + 10px);
   left: 10px;
   right: 10px;
   display: flex;

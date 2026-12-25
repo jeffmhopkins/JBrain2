@@ -81,7 +81,17 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     fun askForScreen() {
         if (!waiting || asking || !AssistShot.expecting) return
         asking = true
-        show(Bundle().apply { putInt(AGAIN, holdNo) }, SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+        val mine = holdNo
+        // Asked 36 ms after the hold on build 251, the screen flags came back stripped (flags 0):
+        // Android's foreground check lags the sheet's resume, so give it a moment to count.
+        main.postDelayed({
+            if (!waiting || !asking || holdNo != mine || !AssistShot.expecting) return@postDelayed
+            val args = Bundle().apply { putInt(AGAIN, mine) }
+            val flags = SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT
+            val service = AssistService.running?.get()
+            trail.note("assist.ask", "service" to (service != null))
+            if (service != null) service.showSession(args, flags) else show(args, flags)
+        }, ASK_DELAY_MS)
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
@@ -149,6 +159,9 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     companion object {
         // Usually a few hundred ms; past this the sheet opens without the screen rather than lag.
         const val WAIT_MS = 1_200L
+
+        // From the sheet's resume to its ask: long enough for Android to see the app in front.
+        const val ASK_DELAY_MS = 400L
 
         // Marks the show the session asked for itself.
         private const val AGAIN = "jbrain.assist.again"

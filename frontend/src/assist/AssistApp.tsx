@@ -4,7 +4,14 @@
 // visible past the scrim. It starts a new jerv chat, the snapshot of the screen in its first
 // turn, and Open in JBrain carries that chat into the app as an ordinary one.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -36,6 +43,13 @@ declare global {
 }
 
 export const isAssistPath = (): boolean => window.location.pathname === ASSIST_PATH;
+
+/** A system bar's height, which the app passes as `?top=` / `?bottom=` (CSS px): the sheet
+ * reaches under both bars, so `env(safe-area-inset-*)` reads 0 here. */
+export const barHeight = (side: "top" | "bottom"): number => {
+  const px = Number(new URLSearchParams(window.location.search).get(side));
+  return Number.isFinite(px) && px > 0 && px < 200 ? px : 0;
+};
 
 interface Turn {
   role: "user" | "assistant";
@@ -145,6 +159,13 @@ export function AssistApp(): ReactNode {
   // The screen under the sheet, drawn exactly over it: a page can't blur another app's window,
   // so the box's glass blurs this picture of it instead. Without one the glass goes near solid.
   const [screenUrl, setScreenUrl] = useState<string | null>(null);
+  // On the root, where the app updates it as the keyboard comes and goes (MainActivity).
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (!root.getPropertyValue("--assist-bottom")) {
+      root.setProperty("--assist-bottom", `${barHeight("bottom")}px`);
+    }
+  }, []);
   useEffect(
     () => () => {
       if (screenUrl) URL.revokeObjectURL(screenUrl);
@@ -426,7 +447,10 @@ export function AssistApp(): ReactNode {
   const answered = conversing && turns.length > 0;
 
   return (
-    <div className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}>
+    <div
+      className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}
+      style={{ "--assist-top": `${barHeight("top")}px` } as CSSProperties}
+    >
       {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
@@ -456,11 +480,7 @@ export function AssistApp(): ReactNode {
             </div>
             {session && (
               <div className="assist-actions">
-                <button
-                  type="button"
-                  className="assist-btn assist-pri"
-                  onClick={() => openChat(session.id)}
-                >
+                <button type="button" className="assist-btn" onClick={() => openChat(session.id)}>
                   Open in JBrain
                 </button>
               </div>
