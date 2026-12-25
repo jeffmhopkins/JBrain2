@@ -456,11 +456,7 @@ export function AssistApp(): ReactNode {
             </div>
             {session && (
               <div className="assist-actions">
-                <button
-                  type="button"
-                  className="assist-btn assist-pri"
-                  onClick={() => openChat(session.id)}
-                >
+                <button type="button" className="assist-btn" onClick={() => openChat(session.id)}>
                   Open in JBrain
                 </button>
               </div>

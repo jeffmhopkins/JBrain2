@@ -2179,7 +2179,7 @@ whatever is on screen, not the app.
   underneath stays as it is, and the box floats over its foot in Home's glass
   (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
   screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
-  the glass is 92% solid (`.assist-solid`). A tap anywhere else closes it.
+  the glass is solid (`.assist-solid`). A tap anywhere else closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
@@ -2192,7 +2192,7 @@ whatever is on screen, not the app.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
   *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
-  *Open in JBrain* (steel). Errors and *Saved to your notes.* are small glass pills.
+  *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
