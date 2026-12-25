@@ -277,6 +277,37 @@ async def watch_app_download(request: Request, settings: SettingsDep) -> Respons
     )
 
 
+@router.get("/app/keyboard")
+async def keyboard_app_offered(request: Request, settings: SettingsDep) -> AppOut | None:
+    """The phone keyboard this box has signed (android/keyboard), or null before an update has made
+    one: asked by the phone app, which installs and updates it. Only an enrolled device may ask.
+    The phone app's own switch holds it too: the keyboard updates as part of the phone's app."""
+    _device_only(request)
+    release = app_release.current(_key_files(settings), app_release.KEYBOARD)
+    if release is None:
+        return None
+    held = await box_updates.held(_store(request), "phone")
+    return AppOut(version=release.version, size=release.size, held=held)
+
+
+@router.get("/app/jbrain-keyboard.apk")
+async def keyboard_app_download(request: Request, settings: SettingsDep) -> Response:
+    _device_only(request)
+    found = await asyncio.to_thread(
+        app_release.signed_apk, _key_files(settings), app_release.KEYBOARD
+    )
+    if found is None:
+        raise HTTPException(404, "this box has no keyboard to hand out yet")
+    return Response(
+        found[1],
+        media_type="application/vnd.android.package-archive",
+        headers={
+            "Content-Disposition": 'attachment; filename="jbrain-keyboard.apk"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 def _device_only(request: Request) -> None:
     if _phone(request) is None:
         raise HTTPException(status_code=403, detail="only from an enrolled device")

@@ -271,6 +271,29 @@ def test_the_watch_app_is_signed_apart_with_the_phone_apps_key(files: FsOwnerKey
     assert phone is not None and phone[1] != watch[1]
 
 
+def test_the_keyboard_is_signed_apart_with_the_phone_apps_key(files: FsOwnerKeyFiles) -> None:
+    keys.ensure(files)
+    board = _apk(6)
+    meta = json.dumps({"version": 11, "sha256": hashlib.sha256(board).hexdigest()}).encode()
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        name = str(request.url).rsplit("/", 1)[1]
+        asked.append(name)
+        assert name.startswith("jbrain-keyboard-unsigned")
+        return httpx.Response(200, content=meta if name.endswith("json") else board)
+
+    client = httpx.Client(transport=httpx.MockTransport(answer))
+    assert app_release.sync(files, client, app_release.KEYBOARD) == "signed version 11"
+    assert asked == ["jbrain-keyboard-unsigned.json", "jbrain-keyboard-unsigned.apk"]
+    signed = app_release.signed_apk(files, app_release.KEYBOARD)
+    assert signed is not None and signed[0].version == 11
+    # The phone app's key, so the app can see the keyboard is its own and update it unasked.
+    assert _verify(signed[1]) == keys.app_signer(files)[1]
+    assert app_release.signed_apk(files) is None
+    assert app_release.signed_apk(files, app_release.WATCH) is None
+
+
 def test_a_watch_build_that_wont_sign_keeps_neither_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

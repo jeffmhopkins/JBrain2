@@ -308,8 +308,9 @@ fi
 # --- Android app build (opt-in, NOT bootstrapped here) ---
 # The JBrain app (android/) builds against the Android SDK — ~1 GB of
 # downloads a web/CI container never needs — so it is provisioned separately by
-# android/setup-android-sdk.sh, and CI's `android` job sets up its own SDK.
-# Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
+# android/setup-android-sdk.sh, and CI's `android` job sets up its own SDK. JBrain
+# Keyboard (android/keyboard, its own Gradle build) also needs the NDK, which that
+# script installs. Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
 
 # --- Local-network access / mDNS (production host only, NOT bootstrapped here) ---
 # LAN access (docs/runbooks/LOCAL_ACCESS.md, on by default) installs avahi-daemon +

@@ -10,3 +10,7 @@ local.properties
 .idea
 captures
 /.kotlin
+/keyboard/build
+/keyboard/app/build
+/keyboard/.kotlin
+/keyboard/app/.cxx

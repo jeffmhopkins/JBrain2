@@ -27,10 +27,10 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- The keyboard setup (dictate/KeyboardActivity.kt) reads whether HeliBoard is installed,
-         its signer, and opens it; package visibility hides it otherwise. -->
+    <!-- The keyboard setup (dictate/KeyboardActivity.kt) reads whether JBrain Keyboard is
+         installed and its signer; package visibility hides it otherwise. -->
     <queries>
-        <package android:name="helium314.keyboard" />
+        <package android:name="com.jbrain.keyboard" />
     </queries>
 
     <!-- No backup: a pairing is useless without the key, which never leaves this phone. -->
@@ -184,6 +184,18 @@
             android:exported="false"
             android:label="@string/keyboard_title"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
+        <!-- JBrain Keyboard's quiet updates: Android's answer, from the installer's PendingIntent alone. -->
+        <receiver
+            android:name=".dictate.KeyboardUpdate$Answer"
+            android:exported="false" />
+
+        <!-- The checked swipe library, for JBrain Keyboard alone (dictate/SwipeLibrary.kt checks
+             the caller's signer). -->
+        <provider
+            android:name=".dictate.SwipeLibrary"
+            android:authorities="com.jbrain.app.swipe"
+            android:exported="true" />
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider

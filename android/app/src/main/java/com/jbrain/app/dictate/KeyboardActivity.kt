@@ -23,20 +23,20 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import com.jbrain.app.Downloads
+import com.jbrain.app.App
+import com.jbrain.app.AutoUpdate
 import com.jbrain.app.R
 import com.jbrain.app.Trail
-import com.jbrain.app.dictate.HeliBoard.Step
+import com.jbrain.app.dictate.Keyboard.Step
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
-/** Device settings → This phone → Phone keyboard: HeliBoard installed and set up, with JBrain's voice
- * typing behind its mic key. Each step reads the phone afresh whenever the screen shows, since most
+/** Device settings → This phone → Phone keyboard: JBrain Keyboard installed from the box and set up,
+ * with JBrain's voice typing behind its mic key. Each step reads the phone afresh whenever the screen shows, since most
  * are done in Android's own settings and the owner comes back here after. What Android insists on
  * asking (installing another app, turning a keyboard on, picking one) it still asks; this links
  * straight to each place. */
@@ -45,10 +45,11 @@ class KeyboardActivity : Activity() {
     private val trail by lazy { Trail.of(this) }
     private lateinit var column: LinearLayout
 
-    @Volatile private var latest: HeliBoard.Release? = null
+    @Volatile private var latest: AutoUpdate.Offered? = null
+    @Volatile private var asked = false
+    @Volatile private var unreachable = false
     @Volatile private var busy: Step? = null
     @Volatile private var problem: Pair<Step, String>? = null
-    @Volatile private var swipeSaved = false
 
     private val installed = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -87,8 +88,9 @@ class KeyboardActivity : Activity() {
         ContextCompat.registerReceiver(this, installed, IntentFilter(ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
         trail.note("keyboard.opened")
         work.execute {
-            latest = runCatching { HeliBoard.release(get(HeliBoard.RELEASES, MAX_JSON).decodeToString()) }
-                .onFailure { trail.failed("keyboard.release_failed", it) }.getOrNull()
+            latest = runCatching { KeyboardUpdate.offered(application as App) }
+                .onFailure { trail.failed("keyboard.offered_failed", it); unreachable = true }.getOrNull()
+            asked = true
             runOnUiThread(::draw)
         }
     }
@@ -108,24 +110,20 @@ class KeyboardActivity : Activity() {
 
     // ---- What the phone has ----
 
-    private fun phone(): HeliBoard.Phone {
+    private fun phone(): Keyboard.Phone {
         val imm = getSystemService(InputMethodManager::class.java)
-        val info = runCatching { packageManager.getPackageInfo(HeliBoard.PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES) }.getOrNull()
-        val signers = info?.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        val (version, genuine) = KeyboardUpdate.installed(this)
         val enabled = imm.enabledInputMethodList
         val mine = ComponentName(this, DictateIme::class.java).flattenToShortString()
         val default = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
-        val otherVoice = enabled.filter { imi ->
-            imi.packageName != packageName && imm.getEnabledInputMethodSubtypeList(imi, true).any { it.mode == "voice" }
-        }.map { it.loadLabel(packageManager).toString() }
-        return HeliBoard.Phone(
-            installed = info?.versionName,
-            genuine = HeliBoard.signedByHeliBoard(signers),
-            heliEnabled = enabled.any { it.packageName == HeliBoard.PACKAGE },
+        return Keyboard.Phone(
+            installed = version,
+            genuine = genuine,
+            keyboardEnabled = enabled.any { it.packageName == Keyboard.PACKAGE },
             voiceEnabled = enabled.any { it.id == mine || it.component.flattenToShortString() == mine },
-            heliDefault = default.startsWith(HeliBoard.PACKAGE + "/"),
-            otherVoice = otherVoice,
+            keyboardDefault = default.startsWith(Keyboard.PACKAGE + "/"),
             mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            swipe = SwipeLibrary.file(this).isFile,
         )
     }
 
@@ -134,24 +132,32 @@ class KeyboardActivity : Activity() {
     private fun draw() {
         if (isDestroyed) return
         val p = phone()
-        val todo = HeliBoard.todo(p)
+        val todo = Keyboard.todo(p)
         column.removeAllViews()
         column.addView(text(getString(R.string.keyboard_title), 24f, R.color.text, bold = true))
         column.addView(text(getString(if (todo.isEmpty()) R.string.keyboard_ready else R.string.keyboard_intro), 15f, R.color.text_2), spaced(8))
 
         val next = latest
+        val wanted = Keyboard.wanted(next?.version, p)
         val installWords = when {
+            next == null && unreachable -> getString(R.string.keyboard_no_release)
+            p.installed == null && next == null && asked -> getString(R.string.keyboard_install_unbuilt)
             p.installed == null -> getString(R.string.keyboard_install_none)
             !p.genuine -> getString(R.string.keyboard_install_other)
-            next != null && newer(next.version, p.installed) -> getString(R.string.keyboard_install_update, p.installed, next.version)
+            wanted && next != null -> getString(R.string.keyboard_install_update, p.installed, next.version)
             else -> getString(R.string.keyboard_install_done, p.installed)
         }
         val installLabel = when {
-            p.installed == null || !p.genuine -> R.string.keyboard_install
-            next != null && newer(next.version, p.installed) -> R.string.keyboard_update
-            else -> null
+            !wanted -> null
+            p.installed == null -> R.string.keyboard_install
+            !p.genuine -> R.string.keyboard_replace
+            else -> R.string.keyboard_update
         }
-        step(Step.INSTALL, R.string.keyboard_step_install, installWords, Step.INSTALL !in todo, installLabel?.let { it to ::install })
+        step(Step.INSTALL, R.string.keyboard_step_install, installWords, !wanted && Step.INSTALL !in todo, installLabel?.let { it to ::install })
+        step(
+            Step.SWIPE, R.string.keyboard_step_swipe, getString(if (p.swipe) R.string.keyboard_swipe_saved else R.string.keyboard_swipe_body),
+            p.swipe, R.string.keyboard_swipe_get to ::getSwipe,
+        )
         step(
             Step.ENABLE, R.string.keyboard_step_enable, getString(R.string.keyboard_enable_body), Step.ENABLE !in todo,
             R.string.keyboard_open_settings to { open(Settings.ACTION_INPUT_METHOD_SETTINGS) },
@@ -160,19 +166,10 @@ class KeyboardActivity : Activity() {
             Step.PICK, R.string.keyboard_step_pick, getString(R.string.keyboard_pick_body), Step.PICK !in todo,
             R.string.keyboard_choose to { getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
         )
-        val micWords = if (p.otherVoice.isEmpty()) getString(R.string.keyboard_mic_key_done)
-        else getString(R.string.keyboard_mic_key_body, p.otherVoice.joinToString(", "))
-        step(
-            Step.MIC_KEY, R.string.keyboard_step_mic_key, micWords, Step.MIC_KEY !in todo,
-            if (p.otherVoice.isEmpty()) null else R.string.keyboard_open_settings to { open(Settings.ACTION_INPUT_METHOD_SETTINGS) },
-        )
         step(
             Step.MICROPHONE, R.string.keyboard_step_microphone, getString(R.string.keyboard_microphone_body), Step.MICROPHONE !in todo,
             R.string.allow to { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) },
         )
-        val swipeWords = getString(if (swipeSaved) R.string.keyboard_swipe_saved else R.string.keyboard_swipe_body)
-        val swipeAction = if (swipeSaved) R.string.keyboard_open_heliboard to ::openHeliBoard else R.string.keyboard_swipe_get to ::getSwipe
-        step(Step.SWIPE, R.string.keyboard_step_swipe, swipeWords, false, if (p.installed != null) swipeAction else null)
         column.addView(text(getString(R.string.keyboard_look), 14f, R.color.text_2), spaced(20))
     }
 
@@ -205,52 +202,23 @@ class KeyboardActivity : Activity() {
     // ---- The steps' work ----
 
     private fun install() {
-        val release = latest ?: return failed(Step.INSTALL, getString(R.string.keyboard_no_release))
+        val build = latest ?: return failed(Step.INSTALL, getString(R.string.keyboard_no_release))
+        // A keyboard with another signer can't be replaced in place: Android refuses the update.
+        if (KeyboardUpdate.installed(this).let { it.first != null && !it.second }) {
+            runCatching { startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:${Keyboard.PACKAGE}"))) }
+            return
+        }
         start(Step.INSTALL)
         work.execute {
-            val apk = File(cacheDir, "heliboard.apk")
             try {
-                download(release.apkUrl, apk, MAX_APK)
-                val info = packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
-                val signers = info?.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-                if (info?.packageName != HeliBoard.PACKAGE || !HeliBoard.signedByHeliBoard(signers)) {
-                    trail.note("keyboard.apk_refused", "package" to info?.packageName)
-                    return@execute failed(Step.INSTALL, getString(R.string.keyboard_not_genuine))
-                }
-                hand(apk)
-                trail.note("keyboard.install_asked", "version" to release.version)
+                // The library first, so the keyboard's first start finds it waiting.
+                if (!SwipeLibrary.file(this).isFile) runCatching { fetchSwipe() }
+                KeyboardUpdate.install(application as App, build, quiet = false, Intent(ACTION).setPackage(packageName))
+                trail.note("keyboard.install_asked", "version" to build.version)
             } catch (e: Exception) {
                 trail.failed("keyboard.download_failed", e)
                 failed(Step.INSTALL, getString(R.string.keyboard_download_failed))
-            } finally {
-                apk.delete()
             }
-        }
-    }
-
-    /** To Android's installer, which asks the owner first: this app may update itself unasked, but
-     * not install another. */
-    private fun hand(apk: File) {
-        val installer = packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        params.setAppPackageName(HeliBoard.PACKAGE)
-        val id = installer.createSession(params)
-        try {
-            installer.openSession(id).use { session ->
-                session.openWrite("heliboard.apk", 0, apk.length()).use { out ->
-                    apk.inputStream().use { it.copyTo(out) }
-                    session.fsync(out)
-                }
-                val answer = PendingIntent.getBroadcast(
-                    this, id, Intent(ACTION).setPackage(packageName),
-                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
-                session.commit(answer.intentSender)
-            }
-        } catch (e: Exception) {
-            // A session left open holds an app's worth of space until something abandons it.
-            runCatching { installer.abandonSession(id) }
-            throw e
         }
     }
 
@@ -258,18 +226,7 @@ class KeyboardActivity : Activity() {
         start(Step.SWIPE)
         work.execute {
             try {
-                val lib = get(HeliBoard.SWIPE_URL, MAX_LIB)
-                if (HeliBoard.sha256(lib) != HeliBoard.SWIPE_SHA256) {
-                    trail.note("keyboard.swipe_refused", "bytes" to lib.size)
-                    return@execute failed(Step.SWIPE, getString(R.string.keyboard_swipe_wrong))
-                }
-                Downloads(this).open(HeliBoard.SWIPE_NAME, "application/octet-stream", lib.size.toLong()).apply {
-                    write(lib)
-                    finish()
-                }
-                trail.note("keyboard.swipe_saved")
-                swipeSaved = true
-                done(Step.SWIPE)
+                if (fetchSwipe()) done(Step.SWIPE) else failed(Step.SWIPE, getString(R.string.keyboard_swipe_wrong))
             } catch (e: Exception) {
                 trail.failed("keyboard.swipe_failed", e)
                 failed(Step.SWIPE, getString(R.string.keyboard_download_failed))
@@ -277,8 +234,20 @@ class KeyboardActivity : Activity() {
         }
     }
 
-    private fun openHeliBoard() {
-        packageManager.getLaunchIntentForPackage(HeliBoard.PACKAGE)?.let(::startActivity)
+    /** From where HeliBoard's docs point, kept only if it hashes right. False for a wrong file. */
+    private fun fetchSwipe(): Boolean {
+        val lib = get(Keyboard.SWIPE_URL, MAX_LIB)
+        if (Keyboard.sha256(lib) != Keyboard.SWIPE_SHA256) {
+            trail.note("keyboard.swipe_refused", "bytes" to lib.size)
+            return false
+        }
+        val file = SwipeLibrary.file(this)
+        file.parentFile?.mkdirs()
+        val part = File(file.path + ".part")
+        part.writeBytes(lib)
+        if (!part.renameTo(file)) throw IOException("not kept")
+        trail.note("keyboard.swipe_saved")
+        return true
     }
 
     private fun open(action: String) = runCatching { startActivity(Intent(action)) }
@@ -300,43 +269,26 @@ class KeyboardActivity : Activity() {
         draw()
     }
 
-    // ---- The internet: HeliBoard's own sources, not the box ----
+    // ---- The internet, for the swipe library alone: the keyboard itself comes from the box ----
 
-    private fun connect(url: String): HttpURLConnection {
+    private fun get(url: String, max: Int): ByteArray {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
         c.setRequestProperty("User-Agent", "JBrain")
-        if (c.responseCode != 200) {
-            c.disconnect()
-            throw IOException("answered ${c.responseCode}")
-        }
-        return c
-    }
-
-    private fun get(url: String, max: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        fetch(url, max, out)
-        return out.toByteArray()
-    }
-
-    /** Straight to the file, so an app's worth never sits in memory. */
-    private fun download(url: String, to: File, max: Int) = to.outputStream().use { fetch(url, max, it) }
-
-    private fun fetch(url: String, max: Int, out: OutputStream) {
-        val c = connect(url)
         try {
+            if (c.responseCode != 200) throw IOException("answered ${c.responseCode}")
+            val out = ByteArrayOutputStream()
             c.inputStream.use { input ->
                 val buf = ByteArray(64 * 1024)
-                var total = 0L
                 while (true) {
                     val n = input.read(buf)
-                    if (n < 0) return
-                    total += n
-                    if (total > max) throw IOException("too big")
+                    if (n < 0) break
+                    if (out.size() + n > max) throw IOException("too big")
                     out.write(buf, 0, n)
                 }
             }
+            return out.toByteArray()
         } finally {
             c.disconnect()
         }
@@ -359,19 +311,6 @@ class KeyboardActivity : Activity() {
     companion object {
         private const val ACTION = "com.jbrain.app.dictate.INSTALLED"
         private const val MIC = 1
-        private const val MAX_JSON = 1024 * 1024
-        private const val MAX_APK = 64 * 1024 * 1024
         private const val MAX_LIB = 8 * 1024 * 1024
-
-        /** "4.10" is newer than "4.9": numbers, part by part. */
-        internal fun newer(a: String, b: String): Boolean {
-            val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-            val y = b.split('.').map { it.toIntOrNull() ?: 0 }
-            for (i in 0 until maxOf(x.size, y.size)) {
-                val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
-                if (d != 0) return d > 0
-            }
-            return false
-        }
     }
 }

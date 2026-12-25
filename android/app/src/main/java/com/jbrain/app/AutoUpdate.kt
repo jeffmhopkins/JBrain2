@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
+import com.jbrain.app.dictate.KeyboardUpdate
 import com.jbrain.app.notify.OnScreen
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -146,6 +147,10 @@ object AutoUpdate {
                 if (settled(next)) prefs.edit { putLong(LAST, now) }
                 if (next != Next.NOTHING) trail.note("update.auto", "why" to why, "next" to next.name, "offered" to offered?.version)
                 if (next == Next.INSTALL && offered != null) install(app, offered, prefs)
+                // Unless the app itself is installing, the keyboard it put on may update now (its own
+                // restart, not this one's), whatever holds the app's own build back.
+                if (next != Next.INSTALL) runCatching { KeyboardUpdate.quiet(app) }
+                    .onFailure { trail.failed("keyboard.update.auto", it) }
             } catch (e: Exception) {
                 trail.failed("update.auto", e, "why" to why)
             } finally {

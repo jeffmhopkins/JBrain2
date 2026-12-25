@@ -319,7 +319,11 @@ def _owner_keys_ensure() -> int:
     # the phones keep the version they have.
     # Each app apart: a watch build that will not sign must not keep the phones' update back.
     with httpx.Client(timeout=30) as client:
-        for name, build in (("android-app", app_release.PHONE), ("watch-app", app_release.WATCH)):
+        for name, build in (
+            ("android-app", app_release.PHONE),
+            ("watch-app", app_release.WATCH),
+            ("keyboard-app", app_release.KEYBOARD),
+        ):
             try:
                 print(f"[{name}] {app_release.sync(files, client, build)}")
             except Exception as exc:  # noqa: BLE001 - a failure here must not hide the keys made

@@ -1,0 +1,35 @@
+# JBrain Keyboard
+
+**Licence: GPL-3.0-only** (`LICENSE`), as HeliBoard is. This folder alone is under it: it is its own
+Gradle build and shares no code with the JBrain apps beside it, which talk to it only through Android
+(an input method's voice shortcut and one content provider). Some upstream assets carry their own
+licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`).
+
+HeliBoard (https://github.com/HeliBorg/HeliBoard), imported at commit
+`106386356f0ff5b13ab6617bca4d1cea4d9513e6` (4.3-beta2), built as `com.jbrain.keyboard` so it sits
+beside any HeliBoard the phone already has. Left out of the import: upstream's CI, docs, fastlane and
+tools folders, and every dictionary but `main_en-US` and `main_en-GB`.
+
+## Patches
+
+Each is marked `JBrain Keyboard` where it is made.
+
+- `app/build.gradle.kts`: the package name; the version is CI's run number (`JBRAIN_VERSION_CODE`), as
+  the JBrain apps' is; 64-bit ARM only; Android 13 and up, since the box signs with APK Signature
+  Scheme v3 alone.
+- `build.gradle.kts`, `settings.gradle`: Google's mirror of Maven Central first (Central answers CI
+  runners 429), jitpack dropped.
+- `RichInputMethodManager.kt` `updateShortcutIme`: the mic key opens JBrain voice typing
+  (`com.jbrain.app/.dictate.DictateIme`) ahead of any other voice input that is on.
+- `Defaults.kt`: key borders and the emoji key on, closer to Gboard.
+- `donottranslate.xml`: the name, JBrain Keyboard.
+- `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
+- `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
+  JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
+  the checksum HeliBoard already expects. The keyboard still has no internet permission.
+
+## Building
+
+`ANDROID_HOME=… ./gradlew assembleRelease` here, with the NDK `android/setup-android-sdk.sh` installs.
+The release build is unsigned; the box signs it (`backend/src/jbrain/owner_tunnel/app_release.py`).
+To take a newer HeliBoard, import it again over `app/` and reapply the patches above.

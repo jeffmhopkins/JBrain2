@@ -856,6 +856,49 @@ def test_the_watch_app_goes_to_enrolled_devices_alone(
     assert files.read("app.apk") is None
 
 
+def test_the_keyboard_goes_to_enrolled_devices_alone(
+    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo, tmp_path: Any
+) -> None:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    paths = ("app/keyboard", "app/jbrain-keyboard.apk")
+    phones.add(PHONE)
+    phones.add(OTHER, confirmed=False)
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    for path in paths:
+        assert client.get(f"/api/owner-devices/{path}").status_code == 403
+    client.cookies.clear()
+    for path in paths:
+        assert client.get(f"/api/owner-devices/{path}", headers=_site(OTHER)).status_code == 403
+    assert client.get("/api/owner-devices/app/keyboard", headers=_site(PHONE)).json() is None
+    got = client.get("/api/owner-devices/app/jbrain-keyboard.apk", headers=_site(PHONE))
+    assert got.status_code == 404
+
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    keys.ensure(files)
+    signer = keys.cert_sha256(keys.app_signer(files)[1])
+    release = app_release.AppRelease(12, hashlib.sha256(b"keys").hexdigest(), 4, signer, "u")
+    files.write("keyboard.apk", b"keys")
+    files.write("keyboard.json", json.dumps(dataclasses.asdict(release)).encode())
+    got = client.get("/api/owner-devices/app/keyboard", headers=_site(PHONE))
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    phone_held = asyncio.run(box_updates.held(store, "phone"))
+    assert got.json() == {"version": 12, "size": 4, "held": phone_held}
+    got = client.get("/api/owner-devices/app/jbrain-keyboard.apk", headers=_site(PHONE))
+    assert got.content == b"keys"
+    assert 'filename="jbrain-keyboard.apk"' in got.headers["content-disposition"]
+    assert files.read("app.apk") is None and files.read("watch.apk") is None
+
+    # The phone app's switch holds the keyboard too: it updates as part of the phone's app.
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    got = client.put("/api/ops/updates/auto", json={"target": "phone", "on": False})
+    assert got.status_code == 200, got.text
+    client.cookies.clear()
+    assert (
+        client.get("/api/owner-devices/app/keyboard", headers=_site(PHONE)).json()["held"] is True
+    )
+
+
 def test_the_app_learns_where_to_dial_the_box_at_home(
     client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
