@@ -191,7 +191,7 @@ index a12f7564..99e6d80b 100644
      reasoning::budget(body, &mut draft.reasoning)?;
      if let Some(text) = non_null(body, "text") {
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index 9d3a1180..c47b0677 100644
+index 9d3a1180..28328653 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
 @@ -608,3 +608,38 @@ fn video_rejections_keep_their_messages() {
@@ -208,7 +208,7 @@ index 9d3a1180..c47b0677 100644
 +    };
 +    let responses = |extra: &str| {
 +        let body = format!("{{\"input\":\"a\"{extra}}}");
-+        run_api(Api::ResponseControls, &body, &mut Fake::default())
++        run_api(Api::Responses, &body, &mut Fake::default())
 +    };
 +    for decode in [&chat as &dyn Fn(&str) -> _, &responses] {
 +        assert_eq!(decode("").unwrap().cache_sacrificial, None);
@@ -498,7 +498,7 @@ index 1447bfa5..ef87f30a 100644
    /// Whether sessions share their demand-mapped state (#715): more sessions
    /// are configured at full context than fit at once. Each request then
 diff --git a/tests/serving/api/openai_chat_test.cpp b/tests/serving/api/openai_chat_test.cpp
-index 6eeed5cd..012d8f97 100644
+index 6eeed5cd..cf2f7741 100644
 --- a/tests/serving/api/openai_chat_test.cpp
 +++ b/tests/serving/api/openai_chat_test.cpp
 @@ -226,6 +226,40 @@ TEST_CASE("TestCacheCaptureOption") {
@@ -509,7 +509,7 @@ index 6eeed5cd..012d8f97 100644
 +  for (bool stream : {false, true}) {
 +    for (const auto value : {"true", "false", "null", "1", "\"true\""}) {
 +      FakeBackend backend;
-+      auto response = gufo::server::HandleOpenAiChat(
++      auto response = gufo::test::HandleOpenAiChat(
 +          Request(
 +              std::string(
 +                  R"({"model":"test-model","messages":[{"role":"user","content":"hello"}],"stream":)") +

@@ -199,7 +199,7 @@ index 99e6d80b..48fa3a31 100644
      reasoning::budget(body, &mut draft.reasoning)?;
      if let Some(text) = non_null(body, "text") {
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index c47b0677..9666ce52 100644
+index 28328653..d9c0f201 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
 @@ -643,3 +643,38 @@ fn cache_sacrificial_is_a_flag_on_chat_and_responses() {
@@ -216,7 +216,7 @@ index c47b0677..9666ce52 100644
 +    };
 +    let responses = |extra: &str| {
 +        let body = format!("{{\"input\":\"a\"{extra}}}");
-+        run_api(Api::ResponseControls, &body, &mut Fake::default())
++        run_api(Api::Responses, &body, &mut Fake::default())
 +    };
 +    for decode in [&chat as &dyn Fn(&str) -> _, &responses] {
 +        assert_eq!(decode("").unwrap().cache_ram, None);
@@ -670,7 +670,7 @@ index dfd0e407..00504235 100644
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
 diff --git a/tests/serving/api/openai_chat_test.cpp b/tests/serving/api/openai_chat_test.cpp
-index 012d8f97..6b301960 100644
+index cf2f7741..cd636d86 100644
 --- a/tests/serving/api/openai_chat_test.cpp
 +++ b/tests/serving/api/openai_chat_test.cpp
 @@ -260,6 +260,37 @@ TEST_CASE("TestCacheSacrificialOption") {
@@ -681,7 +681,7 @@ index 012d8f97..6b301960 100644
 +  for (bool stream : {false, true}) {
 +    for (const auto value : {"true", "false", "null", "1", "\"true\""}) {
 +      FakeBackend backend;
-+      auto response = gufo::server::HandleOpenAiChat(
++      auto response = gufo::test::HandleOpenAiChat(
 +          Request(
 +              std::string(
 +                  R"({"model":"test-model","messages":[{"role":"user","content":"hello"}],"stream":)") +

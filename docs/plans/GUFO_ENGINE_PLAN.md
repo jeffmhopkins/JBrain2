@@ -601,8 +601,11 @@ serve. Four patches needed hands. #2426 gives `AttentionF16Gemm` an input stride
 passes it beside its K/V type (the Q8_0 overload and the staging test take both). #2456 keeps a
 tool call whose values do not fit their type, and its parser test sits beside 0009's. Upstream's
 OpenAI decoder now reads `stop` itself, so 0010's `cache_sacrificial` and 0011's `cache_ram` sit
-before it. #2353 and #2479 add `returns_memory` and `grid_reach` to the retention request beside
-0011's `covered_only`; a request kept out of the RAM cache still plans no grid points. Owed on the
+before it. #2353 adds `returns_memory` to the retention request beside 0011's `covered_only`, and #2479
+adds `grid_reach` to the capture plan; a request kept out of the RAM cache still plans no grid
+points. Upstream's C++ chat route is gone, so 0010's and 0011's API tests call the test helper
+that replaced it, and their Rust tests decode a Responses body, the variant that replaced
+`ResponseControls`. Owed on the
 box: the G1 probe with its GPU tests, and prefill speed before and after on a long chat.
 
 ### G2 — The engine, with slot work off ✅
