@@ -1803,8 +1803,11 @@ sub-agent fan and each child's trace and answer, the research draft and thinking
 intake, a game's new lines (`easeIntoView` in place of `scrollIntoView`), and Vitals' four-line
 page (eased, with no runway in so small a window, and a box-tall spacer ahead of the text so the
 newest line sits at the bottom). A reader who scrolls up still lets go of the follow, but a
-message they send while jerv works takes the chat back down to it and follows again (owner
-2026-12-23: "My comments that interrupt aren't bumping up the chat").
+message they send while jerv works, or a new question, takes the chat back down to it and
+follows again (owner 2026-12-23: "My comments that interrupt aren't bumping up the chat";
+2026-12-25: "It didn't auto scroll after I asked this"). In the chat only the reader lets go: a
+move up counts only with a finger or mouse button on the chat, or just after a wheel turn or a
+scrolling key, so the box clamping as the composer empties never strands the answer below it.
 
 **A turn's foot panel glides between Thinking, Worked and closed** (owner 2026-12-19: "when
 jumping between thinking/worked/complete in an agent turn, they need to smoothly change the chat

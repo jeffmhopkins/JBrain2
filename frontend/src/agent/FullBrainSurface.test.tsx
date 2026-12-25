@@ -139,6 +139,14 @@ function Harness({
   );
 }
 
+/** A scroll the reader makes: their finger is on the chat while it moves. */
+function readerScroll(chat: HTMLElement, top: number): void {
+  fireEvent.touchStart(chat);
+  chat.scrollTop = top;
+  fireEvent.scroll(chat);
+  fireEvent.touchEnd(chat);
+}
+
 describe("FullBrainSurface", () => {
   it("opens the Sessions panel when there is no active session", async () => {
     render(<Harness d={deps({ listSessions: vi.fn(async () => []) })} />);
@@ -1502,16 +1510,36 @@ describe("FullBrainSurface", () => {
 
     // The reader scrolls up to read back — following stops, so the next turn
     // leaves their position untouched.
-    chat.scrollTop = 120;
-    fireEvent.scroll(chat);
-    send("two");
-    await waitFor(() => expect(screen.getByText("two")).toBeInTheDocument());
+    readerScroll(chat, 120);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(chat.scrollTop).toBe(120);
 
     // Returning to the foot re-arms the follow.
-    chat.scrollTop = 700;
-    fireEvent.scroll(chat);
-    send("three");
+    readerScroll(chat, 700);
+    send("two");
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+  });
+
+  it("brings the chat down to a new question the owner asks, even scrolled up", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "reply" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    const send = (text: string) => {
+      fireEvent.change(screen.getByLabelText("Composer"), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "send" }));
+    };
+    send("one");
+    await waitFor(() => expect(screen.getAllByText("reply")).toHaveLength(1));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+    readerScroll(chat, 120);
+    send("two");
+    await waitFor(() => expect(screen.getByText("two")).toBeInTheDocument());
     await waitFor(() => expect(chat.scrollTop).toBe(700));
   });
 
@@ -1540,8 +1568,7 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // A little short of the foot is enough to have let go of the follow.
-    chat.scrollTop = 640;
-    fireEvent.scroll(chat);
+    readerScroll(chat, 640);
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "use a white logo" } });
     fireEvent.click(screen.getByRole("button", { name: "send now" }));
     await waitFor(() => expect(screen.getByText("use a white logo")).toBeInTheDocument());
@@ -1549,8 +1576,7 @@ describe("FullBrainSurface", () => {
 
     // Only a new message pins: scrolled up again, the turn going on with the same message
     // still waiting leaves the view be.
-    chat.scrollTop = 120;
-    fireEvent.scroll(chat);
+    readerScroll(chat, 120);
     act(() => release());
     await waitFor(() => expect(chat.textContent).toContain("and more"));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -1579,8 +1605,7 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // Scrolled up to read back: a resize must not yank the view down.
-    chat.scrollTop = 120;
-    fireEvent.scroll(chat);
+    readerScroll(chat, 120);
     ro?.trigger();
     expect(chat.scrollTop).toBe(120);
   });
@@ -1626,10 +1651,8 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // A slow drag up lets go even inside the foot's slack.
-    chat.scrollTop = 700;
-    fireEvent.scroll(chat);
-    chat.scrollTop = 690;
-    fireEvent.scroll(chat);
+    readerScroll(chat, 700);
+    readerScroll(chat, 690);
     chat.appendChild(document.createElement("pre"));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(chat.scrollTop).toBe(690);
@@ -1653,6 +1676,68 @@ describe("FullBrainSurface", () => {
     fireEvent.scroll(chat);
     chat.appendChild(document.createElement("pre"));
     await waitFor(() => expect(chat.scrollTop).toBe(900));
+  });
+
+  it("lets go for a key scroll with the focus on the page, and a touch ended off the chat", async () => {
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    chat.scrollTop = 700;
+    fireEvent.scroll(chat);
+    fireEvent.keyDown(document.body, { key: "PageUp" });
+    chat.scrollTop = 400;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(chat.scrollTop).toBe(400);
+
+    // A finger on streaming text that was replaced ends its touch on a detached node: the
+    // window still sees it, so the hold does not outlive the finger.
+    readerScroll(chat, 700);
+    const word = document.createElement("span");
+    chat.appendChild(word);
+    fireEvent.touchStart(word);
+    word.remove();
+    fireEvent.touchEnd(window);
+    await new Promise((r) => setTimeout(r, 450));
+    chat.scrollTop = 500;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+  });
+
+  it("keeps following when a clamp and a new turn land in one scroll event", async () => {
+    // The composer empties as a question is sent, so the box clamps its scroll up, and the
+    // answer's first row lands before that scroll's event: one event that moved up and is
+    // far from the foot, with nobody touching the chat (owner, 2026-12-25).
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    let height = 1000;
+    Object.defineProperty(chat, "scrollHeight", { get: () => height, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    chat.scrollTop = 700;
+    fireEvent.scroll(chat);
+
+    chat.scrollTop = 660;
+    height = 1300;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+
+    // A finger lifting off Send, not the chat, leaves the clamp still nobody's.
+    fireEvent.touchEnd(document.body);
+    chat.scrollTop = 960;
+    height = 1400;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(1100));
+
+    // The same move with the reader's finger on the chat is theirs, and lets go.
+    readerScroll(chat, 600);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(chat.scrollTop).toBe(600);
   });
 
   it("drops the live answer's runway once the model moves on to tools or reasoning", async () => {
