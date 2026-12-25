@@ -2154,8 +2154,14 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
   the box keeps its plain edge, the mic turns a hollow `--text-2` gray ring (its focus outline
   too), and the strip reads *Paused · not writing anything down* in
-  `--text-2` with a gray dot and *tap the mic to resume*; nothing heard while paused is sent anywhere, even a phrase still
-  going when resume is tapped. Another tap resumes.
+  `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
+  (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
+  phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
+  again and resumes.
+- **Leaving the app pauses it** (owner, 2026-12-25: *"when the app goes away to the background,
+  it should release the microphone"*). Another app in front or the screen locked turns
+  listening to paused, keeping the words so far, and coming back finds it still paused: the
+  mic never reopens without a tap.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
   dim to `--text-3`.
