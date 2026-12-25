@@ -1348,11 +1348,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "e3f5e739c4c5e663d4d337dfacb0aa18ed118552c69543e70fa89e42fc0f8d59",
         ),
-        # v2: chat-scope refusal wording, stops listed, show opts into the card (2026-12-25).
+        # v3: stops off every saved place are named from the on-box map (2026-12-25).
         "location_history.tool": (
             "location_history",
-            2,
-            "9b6c680310d0494b60c5b03a71f29abb75a43228efde9b9f866a8e396ded18e1",
+            3,
+            "c5e4f153889e762bb29906dcdc1cd1d9b4a4ffea90cc220babb4b1a6930af9fd",
         ),
         # v2: chat-scope refusal wording; show opts into the card (2026-12-25).
         "location_query.tool": (

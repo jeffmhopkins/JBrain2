@@ -18,6 +18,7 @@ model-facing text: where a position is needed (e.g. `nearby_now`) it is resolved
 inside the repo query and only the resulting place names + distances come back.
 """
 
+import re
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -26,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
+from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ProposalRef, ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
@@ -49,6 +51,7 @@ from jbrain.locations.visits import Stay, name_stays, segment, usable
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
+    from jbrain.mapplaces import MapPlace
 
 log = structlog.get_logger()
 
@@ -372,18 +375,75 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
 _STOPS_LISTED = 20
 
 
-def _name_stops(stays: list[Stay], cities: "CityGeocoder | None") -> list[tuple[Stay, str]]:
+class NearestPlaces(Protocol):
+    """The on-box map places (`mapplaces.SqlMapPlaces`), narrowed to the one read naming uses."""
+
+    async def nearest(
+        self, ctx: SessionContext, lat: float, lon: float, *, radius_m: float, limit: int = 3
+    ) -> list["MapPlace"]: ...
+
+
+# How far a map place may sit from a stay's centre and still be what the stay is told as.
+# A store's point is its building's middle and a parked phone is often across the lot.
+_PLACE_RADIUS_M = 100.0
+
+
+async def _name_stops(
+    stays: list[Stay],
+    cities: "CityGeocoder | None",
+    places: NearestPlaces | None,
+    session: SessionContext,
+) -> list[tuple[Stay, str, bool]]:
     """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
     `visits.name_stays`, as the Location screen does) with the name each is told by: the
-    saved place, else the nearest town (offline, `citygeocode`), else "an unsaved spot".
-    Only the listed ones are named, since the town lookup scans every city; nothing here
-    leaves the box."""
-    return [(stay, _stop_name(stay, cities)) for stay in stays[-_STOPS_LISTED:]]
+    saved place, else the map place nearest it (`mapplaces`, a state downloaded to the box),
+    else the nearest town (offline, `citygeocode`), else "an unsaved spot". Only the listed
+    ones are named; nothing here leaves the box. The flag marks a map place's name, which
+    is crowd-sourced text the model must read as data."""
+    named: list[tuple[Stay, str, bool]] = []
+    for stay in stays[-_STOPS_LISTED:]:
+        if stay.place_name:
+            named.append((stay, stay.place_name, False))
+        elif mapped := await _map_place(stay, places, session):
+            named.append((stay, mapped, True))
+        else:
+            named.append((stay, _town_name(stay, cities), False))
+    return named
 
 
-def _stop_name(stay: Stay, cities: "CityGeocoder | None") -> str:
-    if stay.place_name:
-        return stay.place_name
+async def _map_place(
+    stay: Stay, places: NearestPlaces | None, session: SessionContext
+) -> str | None:
+    if places is None:
+        return None
+    try:
+        hits = await places.nearest(
+            session, stay.latitude, stay.longitude, radius_m=_PLACE_RADIUS_M, limit=2
+        )
+    except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the place name
+        log.warning("agent.stop_place_failed", error=repr(exc))
+        return None
+    if not hits:
+        return None
+    told = [f"{h.name} ({h.address})" if h.address else h.name for h in hits]
+    return _CONTROL.sub(" ", told[0] + (f", or next door {told[1]}" if len(told) > 1 else ""))
+
+
+# A map place's name is third-party text: a newline in it could forge another stop line.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _told_name(name: str, from_map: bool) -> tuple[str, str]:
+    """The stop's name as the prose says it and as the card shows it. A map place is
+    "probably" (the nearest door, not proof the owner went in), and in the prose it is
+    fenced as outside data so its words are never read as instructions."""
+    if not from_map:
+        return name, name
+    fenced = f'<{FEED_TAG} source="map-places">{neutralize_boundary(name)}</{FEED_TAG}>'
+    return f"probably {fenced}", f"probably {name}"
+
+
+def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
     if cities is not None:
         try:
             hit = cities.nearest(stay.latitude, stay.longitude)
@@ -452,7 +512,7 @@ _EDGE_SLACK = timedelta(minutes=30)
 
 
 def _stops_told(
-    named: list[tuple[Stay, str]],
+    named: list[tuple[Stay, str, bool]],
     total: int,
     fixes: list[FixPoint],
     since: datetime,
@@ -467,12 +527,13 @@ def _stops_told(
     # The stays' own fixes: a poor first or last fix is dropped by `segment` too.
     good = usable(fixes) or fixes
     edges = (good[0].captured_at, good[-1].captured_at)
-    for stop, name in named:
+    for stop, name, from_map in named:
         first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
-        lines.append(_stop_line(stop, name, tz, quiet, first=first, last=last))
-        rows.append(_stop_row(stop, name, first=first, last=last))
+        prose, shown = _told_name(name, from_map)
+        lines.append(_stop_line(stop, prose, tz, quiet, first=first, last=last))
+        rows.append(_stop_row(stop, shown, first=first, last=last))
     head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows
@@ -691,6 +752,7 @@ def build_location_handlers(
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
     cities: "CityGeocoder | None" = None,
+    map_places: NearestPlaces | None = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
@@ -804,7 +866,7 @@ def build_location_handlers(
         if not trail.is_empty:
             visits = name_stays(segment(fixes), await locations.places(ctx.session))
             stays = [v for v in visits if isinstance(v, Stay)]
-            named = _name_stops(stays, cities)
+            named = await _name_stops(stays, cities, map_places, ctx.session)
             told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
             data["stops_total"] = len(stays)
             summary += told

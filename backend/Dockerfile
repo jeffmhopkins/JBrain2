@@ -71,6 +71,9 @@ RUN mkdir -p /run/jbrain-owner-keys /run/jbrain-owner-site \
  && chown appuser /run/jbrain-owner-keys /run/jbrain-owner-site \
  && chmod 0700 /run/jbrain-owner-keys
 USER appuser
+# DuckDB's https reader, baked in so a state download never fetches an extension at run time
+# (jbrain/mapplaces/overture.py loads it from here).
+RUN python -c "import duckdb; duckdb.sql('INSTALL httpfs')"
 
 EXPOSE 8000
 CMD ["uvicorn", "jbrain.main:app", "--host", "0.0.0.0", "--port", "8000"]

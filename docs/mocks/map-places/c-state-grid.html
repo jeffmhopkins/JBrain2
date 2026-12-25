@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C · A grid of states</title><style>:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--green:#8fbc9a;--violet:#a493c9;--amber:#c9a36a;--scrim:rgba(14,15,17,.6)}
+*{box-sizing:border-box}body{margin:0;background:#000;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:16px;padding:16px}
+.phone{width:min(390px,100%);min-height:780px;background:var(--bg);border:1px solid var(--border);border-radius:28px;overflow:hidden;position:relative}
+.top{display:flex;align-items:center;gap:10px;padding:16px;border-bottom:1px solid var(--border)}.top b{font-weight:600}.back{color:var(--text-2);font-size:20px}
+.body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:0 0 10px}
+.meta{color:var(--text-2);font-size:13px;margin:0 0 12px}
+.segs{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.seg{flex:1;min-height:44px;white-space:nowrap;background:transparent;border:0;color:var(--text-2);font:500 14px system-ui;cursor:pointer}.seg+.seg{border-left:1px solid var(--border)}
+.seg.on{color:var(--text);font-weight:600;background:var(--steel-tint)}
+.bar{height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden;display:flex}.bar i{display:block;height:100%}
+.big{font-size:22px;font-weight:600}.row{display:flex;justify-content:space-between;align-items:baseline}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:500 14px system-ui;cursor:pointer}
+.btn.danger{color:var(--rose);border-color:var(--rose-tint);background:var(--rose-tint)}
+.legend{display:flex;flex-direction:column;gap:6px;margin-top:12px;font-size:13px;color:var(--text-2)}.legend div{display:flex;justify-content:space-between}.dot{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:8px}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:none;align-items:flex-end}.scrim.open{display:flex}
+.sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:20px 16px 28px;width:100%;display:flex;flex-direction:column;gap:12px}
+.toast{position:absolute;left:16px;right:16px;bottom:20px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;font-size:13px;display:none}.toast.show{display:block}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;align-items:center;gap:12px;cursor:pointer}
+.note{max-width:390px;color:#9a9da3;font-size:13px}
+
+.lrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border)}.lrow:first-of-type{border-top:0}
+.lrow .grow{flex:1}.lrow b{font-weight:600}.sub{color:var(--text-2);font-size:13px}
+.prog{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden;margin-top:6px}.prog i{display:block;height:100%;background:var(--steel);width:0}
+select{min-height:44px;flex:1;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:0 10px;font:14px system-ui}
+.chips{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}.chip{min-height:40px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text-2);font:600 12px system-ui;cursor:pointer}
+.chip.on{background:var(--steel-tint);color:var(--text);border-color:var(--steel)}.chip.busy{border-style:dashed;color:var(--steel)}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--surface-2);border:1px solid var(--border);position:relative;cursor:pointer;flex:none}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:9px;background:var(--text-3);transition:.15s}.sw.on{background:var(--steel-tint);border-color:var(--steel)}.sw.on::after{left:21px;background:var(--steel)}
+.mapbg{height:300px;background:linear-gradient(160deg,#1b2430,#141a22);position:relative}.fab{position:absolute;right:12px;top:12px;width:44px;height:44px;border-radius:22px;background:var(--surface);border:1px solid var(--border);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px}
+</style></head><body><div class="note"><b style="color:#e6e7e9">C · A grid of states</b><br>Every state as a two-letter tile; filled means on the box. Quick to scan, but a tap downloads at once.</div><div class="phone"><div class="top"><span class="back">‹</span><b>Server settings</b></div><div class="body">
+<section class="card"><h2 class="label">Map places</h2><p class="meta">Tap a state to download its shops and addresses; tap a loaded one to refresh or remove it.</p><div class="chips" id="chips"></div><p class="meta" id="sum" style="margin:12px 0 0"></p></section></div>
+<div class="scrim" id="sc" onclick="if(event.target===this)this.classList.remove('open')"><div class="sheet"><b id="st"></b><p class="meta" id="sm" style="margin:0"></p><button class="btn" id="rf">Refresh</button><button class="btn danger" id="rm">Remove</button><button class="btn" onclick="sc.classList.remove('open')">Cancel</button></div></div><div class="toast" id="toast"></div></div><script>
+const STATES=[["US-AL", "Alabama"], ["US-AK", "Alaska"], ["US-AZ", "Arizona"], ["US-AR", "Arkansas"], ["US-CA", "California"], ["US-CO", "Colorado"], ["US-CT", "Connecticut"], ["US-DE", "Delaware"], ["US-DC", "District of Columbia"], ["US-FL", "Florida"], ["US-GA", "Georgia"], ["US-HI", "Hawaii"], ["US-ID", "Idaho"], ["US-IL", "Illinois"], ["US-IN", "Indiana"], ["US-IA", "Iowa"], ["US-KS", "Kansas"], ["US-KY", "Kentucky"], ["US-LA", "Louisiana"], ["US-ME", "Maine"], ["US-MD", "Maryland"], ["US-MA", "Massachusetts"], ["US-MI", "Michigan"], ["US-MN", "Minnesota"], ["US-MS", "Mississippi"], ["US-MO", "Missouri"], ["US-MT", "Montana"], ["US-NE", "Nebraska"], ["US-NV", "Nevada"], ["US-NH", "New Hampshire"], ["US-NJ", "New Jersey"], ["US-NM", "New Mexico"], ["US-NY", "New York"], ["US-NC", "North Carolina"], ["US-ND", "North Dakota"], ["US-OH", "Ohio"], ["US-OK", "Oklahoma"], ["US-OR", "Oregon"], ["US-PA", "Pennsylvania"], ["US-RI", "Rhode Island"], ["US-SC", "South Carolina"], ["US-SD", "South Dakota"], ["US-TN", "Tennessee"], ["US-TX", "Texas"], ["US-UT", "Utah"], ["US-VT", "Vermont"], ["US-VA", "Virginia"], ["US-WA", "Washington"], ["US-WV", "West Virginia"], ["US-WI", "Wisconsin"], ["US-WY", "Wyoming"]];
+let loaded={"US-FL":{n:1415074,at:"Dec 16"}};let busy={};
+const fmtN=n=>n>=1e6?(n/1e6).toFixed(1)+"M":Math.round(n/1e3)+"k";
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("show"),2600)}
+function start(code){if(loaded[code]||busy[code])return;busy[code]=0;draw();const t=setInterval(()=>{busy[code]+=20;if(busy[code]>=100){clearInterval(t);delete busy[code];loaded[code]={n:200000+Math.round(Math.random()*900000),at:"Dec 25"};toast(name(code)+" places are on the box")}draw()},500)}
+function drop(code){delete loaded[code];draw();toast(name(code)+" removed")}
+function name(c){return (STATES.find(s=>s[0]===c)||[c,c])[1]}
+</script><script>function open1(c){if(!loaded[c]){start(c);return}st.textContent=name(c);sm.textContent=fmtN(loaded[c].n)+" places, from "+loaded[c].at;rf.onclick=()=>{sc.classList.remove('open');toast('Refreshing '+name(c))};rm.onclick=()=>{sc.classList.remove('open');drop(c)};sc.classList.add('open')}
+function draw(){chips.innerHTML=STATES.map(s=>{const c=s[0];return `<button class="chip${loaded[c]?" on":""}${busy[c]!==undefined?" busy":""}" onclick="open1('${c}')">${busy[c]!==undefined?busy[c]+"%":c.slice(3)}</button>`}).join("");const n=Object.keys(loaded);sum.textContent=n.length?"On the box: "+n.map(name).join(", "):"No states yet"}draw()</script></body></html>
