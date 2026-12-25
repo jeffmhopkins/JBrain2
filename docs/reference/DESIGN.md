@@ -2176,8 +2176,9 @@ whatever is on screen, not the app.
 
 - **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
   background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
-  underneath stays as it is, and the box floats over its foot in Home's glass
-  (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
+  underneath stays as it is, and the box floats over its foot in a thicker cut of Home's glass
+  (80% tint, 24px blur: the words must read over a screen of icons). A staged picture's chips
+  sit in the box's bottom row, left of its icons. A page can't blur another app's window, so the hold's
   screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
   the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
   *Turn on screenshots* (`.assist-setup`), sits above the box. Text handed over by *Ask JBrain*
