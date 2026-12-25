@@ -29,6 +29,7 @@ the Caddy root below).
 from __future__ import annotations
 
 import array
+import asyncio
 import base64
 import hashlib
 import json
@@ -2641,7 +2642,14 @@ def _agent_stream(
     async def transcribe() -> str:
         return await _panel_transcribe(settings, audio)
 
+    # Whether the route's narration may be spoken as it is written, asked beside the transcription
+    # rather than ahead of it.
+    route: asyncio.Future[bool] | None = None
+
     async def start(heard: str) -> panel_agent.Started:
+        if route is not None:
+            turn.early_speech = await route
+            turn.stats["early"] = turn.early_speech
         return await panel_agent.start_turn(request, principal, agent, heard, fresh=fresh)
 
     async def synth(turn: panel_agent.Started) -> panel_stream.Synth | None:
@@ -2670,15 +2678,17 @@ def _agent_stream(
     )
 
     async def body() -> AsyncIterator[bytes]:
+        nonlocal route
         cut_off = True
         if early:
-            turn.early_speech = await panel_agent.narration_is_answer(request)
-            turn.stats["early"] = turn.early_speech
+            route = asyncio.ensure_future(panel_agent.narration_is_answer(request))
         try:
             async for chunk in panel_stream.agent_turn(turn):
                 yield chunk
             cut_off = False
         finally:
+            if route is not None and not route.done():
+                route.cancel()
             # ONE LINE PER TURN, however it ended: a panel that went away mid-answer (BOOT, a
             # stop, the radio) is `cut_off`, and the agent's turn is unharmed by it.
             log.info(

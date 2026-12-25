@@ -48,10 +48,10 @@ goes out with the first sentence's speech: the words said so far, which every la
 ANSWER (MORE again) grows. The turn's last ANSWER has no MORE and is the whole answer, as a
 panel that does not ask has always had it, followed by IDS and the speech still owed. A turn
 that finishes before its first sentence is voiced is sent exactly as without `early`. A panel
-before 0.0.28 takes only the first ANSWER and no PCM before it, which is why it must ask. On a route whose
-tool-round text is thinking taken back at the round's end (gpt-oss), the box answers as without
-`early` (`panel_agent.narration_is_answer`): by then it would have been read aloud. A piece the
-voice fails ends speaking early; it and the rest are the speech owed once the turn is over.
+before 0.0.28 takes only the first ANSWER and no PCM before it, which is why it must ask. On a
+route whose tool-round text is thinking taken back at the round's end (gpt-oss), the box answers
+as without `early` (`panel_agent.narration_is_answer`): by then it would have been read aloud. A
+piece the voice fails ends speaking early; it and the rest are the speech owed after the turn.
 
 THE SPEECH IS THE WHOLE ANSWER, sentence by sentence (owner, 2026-10-12: "longer replies have a
 way to read longer than 30 seconds"): each group of sentences is synthesized while the one
@@ -742,11 +742,14 @@ class _Early:
         else:
             ends = sentence_ends(self.raw, self.said)
             end = min(ends[0], end) if ends else end
-        words = speakable(self.raw[self.said : end])
-        began, self.said = self.said, end
-        for piece in sentences_of(words):
-            synth = asyncio.ensure_future(self.synth(piece, self.budget))
-            self.pieces.append((piece, synth, began))
+        # A piece per sentence of `raw`, each knowing where it began, so a failed one rewinds
+        # to its own words and never to ones already said.
+        cuts = [e for e in sentence_ends(self.raw, self.said) if e < end]
+        for began, upto in zip([self.said, *cuts], [*cuts, end], strict=True):
+            for piece in sentences_of(speakable(self.raw[began:upto])):
+                synth = asyncio.ensure_future(self.synth(piece, self.budget))
+                self.pieces.append((piece, synth, began))
+        self.said = end
 
     def busy(self) -> bool:
         return bool(self.pieces) and not self.broken
@@ -817,8 +820,8 @@ class _Early:
             _, task, _ = self.pieces.popleft()
             if not task.done():
                 task.cancel()
-                with contextlib.suppress(BaseException):
-                    await task
+            with contextlib.suppress(BaseException):
+                await task
 
 
 #: A filler line is a few seconds of speech; past this it is not one.

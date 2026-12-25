@@ -989,17 +989,21 @@ def test_a_piece_that_fails_mid_answer_is_said_again_with_the_rest_after_the_tur
         return say
 
     answer = "One thing. Two things. Three things. Four."
-    parts = ["One thing. ", "Two things. ", "Three things. ", "Four."]
+    # Two sentences in one delta: one cut, two pieces, the second failing.
+    parts = ["One thing. ", "Three things. Two things. ", "Four."]
+    answer = "".join(parts)
     turn = _turn(_Live(_deltas(*parts), _acc(answer), gap=0.02))
     turn.synth = synth
     turn.early_speech = True
     recs = _run(turn)
-    spoken = [w for w in calls if w != "Two things."]
-    assert spoken[0] == "One thing."
-    # Nothing after the failed words was sent before them: they lead the speech owed at the end.
     early = [p[1:].decode() for k, p in recs if k == panel_stream.ANSWER][:-1]
-    assert early == ["One thing."]
-    assert calls[-1].startswith("Two things.") or "Two things." in calls[-2:]
+    assert early == ["One thing.", "One thing. Three things."]
+    # The failed words lead the speech owed at the end, and nothing said is said again.
+    assert calls[:3] == ["One thing.", "Three things.", "Two things."]
+    assert calls[3:] == ["Two things. Four."]
+    kinds = [k for k, _ in recs]
+    last = len(kinds) - 1 - kinds[::-1].index(panel_stream.ANSWER)
+    assert panel_stream.PCM in kinds[last:], "the owed speech went out"
     assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
 
 
