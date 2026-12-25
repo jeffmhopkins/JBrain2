@@ -545,7 +545,9 @@ function LocationMap({ data }: ViewProps): ReactNode {
       {stops.length > 0 && (
         <div className="loc-segs">
           <div className="loc-segs-head">
-            {stops.length} stop{stops.length === 1 ? "" : "s"}
+            {typeof data.stops_total === "number" && data.stops_total > stops.length
+              ? `Newest ${stops.length} of ${data.stops_total} stops`
+              : `${stops.length} stop${stops.length === 1 ? "" : "s"}`}
           </div>
           {stops.map((stop) => (
             <div className="loc-seg" key={`stop-${stop.started_at}`}>

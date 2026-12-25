@@ -45,7 +45,7 @@ from jbrain.locations import (
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
-from jbrain.locations.visits import Stay, name_stays, segment
+from jbrain.locations.visits import Stay, name_stays, segment, usable
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
@@ -446,8 +446,17 @@ def _stop_line(
     return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
 
 
+# A stay that begins at the window's first fix was "already there" only if that fix came
+# soon after the window opened; after a long silence it is just when the record starts.
+_EDGE_SLACK = timedelta(minutes=30)
+
+
 def _stops_told(
-    named: list[tuple[Stay, str]], total: int, fixes: list[FixPoint], tz: str | None
+    named: list[tuple[Stay, str]],
+    total: int,
+    fixes: list[FixPoint],
+    since: datetime,
+    tz: str | None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The stops as prose (newest last) and as card rows. The model reads "an unsaved
     spot" as a place it can't name, not as nowhere."""
@@ -455,9 +464,12 @@ def _stops_told(
         return " No stops of 5 minutes or more.", []
     lines: list[str] = []
     rows: list[dict[str, Any]] = []
+    # The stays' own fixes: a poor first or last fix is dropped by `segment` too.
+    good = usable(fixes) or fixes
+    edges = (good[0].captured_at, good[-1].captured_at)
     for stop, name in named:
-        first = stop.started_at == fixes[0].captured_at
-        last = stop.ended_at == fixes[-1].captured_at
+        first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
+        last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
         lines.append(_stop_line(stop, name, tz, quiet, first=first, last=last))
         rows.append(_stop_row(stop, name, first=first, last=last))
@@ -793,7 +805,8 @@ def build_location_handlers(
             visits = name_stays(segment(fixes), await locations.places(ctx.session))
             stays = [v for v in visits if isinstance(v, Stay)]
             named = _name_stops(stays, cities)
-            told, data["stops"] = _stops_told(named, len(stays), fixes, ctx.timezone)
+            told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
+            data["stops_total"] = len(stays)
             summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).

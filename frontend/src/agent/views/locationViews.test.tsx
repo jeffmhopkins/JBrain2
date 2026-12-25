@@ -180,6 +180,17 @@ describe("location_map (Option B answer-first)", () => {
     expect(screen.queryByText("No signal — route unknown")).toBeNull();
   });
 
+  it("says when it lists only the newest of the stops", () => {
+    const stop = {
+      name: "Home",
+      started_at: "2026-06-10T13:05:00-06:00",
+      ended_at: "2026-06-10T15:05:00-06:00",
+      seconds: 7200,
+    };
+    render(<ToolView payload={mapPayload({ stops: [stop], stops_total: 31 })} />);
+    expect(screen.getByText("Newest 1 of 31 stops")).toBeTruthy();
+  });
+
   it("draws a second (interactive) map only after tap-to-expand", () => {
     render(<ToolView payload={mapPayload()} />);
     expect(trailSpy).toHaveBeenCalledTimes(1); // thumbnail only
