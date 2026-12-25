@@ -10,7 +10,8 @@ import android.view.View
  * fields, their text included: the box's pages are notes, chats and health, and the owner's rule is
  * that none of it goes to anyone but their own box. Set on each window's root, so the WebView and
  * every native field under it are left out too. No screen here needs autofill: the app signs in by
- * its paired device key, never a typed password. */
+ * its paired device key, never a typed password; the only password fields are Wi-Fi ones (a sensor's,
+ * GrowBot's), which a password manager doesn't fill. */
 object Unseen : Application.ActivityLifecycleCallbacks {
     fun keep(view: View) {
         view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

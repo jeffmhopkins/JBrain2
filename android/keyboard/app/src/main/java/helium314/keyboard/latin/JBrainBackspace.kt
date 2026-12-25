@@ -43,7 +43,9 @@ object JBrainBackspace {
     }
 
     // Letters, digits and an apostrophe inside a word ("don't"): one word, not three.
-    private fun isWordChar(cp: Int) = Character.isLetterOrDigit(cp) || cp == '\''.code || cp == '\u2019'.code || cp == '_'.code
+    // Letters' marks too (an accent typed apart, Indic vowel signs): part of their letter's word.
+    private fun isWordChar(cp: Int) = Character.isLetterOrDigit(cp) || cp == '\''.code || cp == '\u2019'.code || cp == '_'.code ||
+        Character.getType(cp).let { it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt() || it == Character.ENCLOSING_MARK.toInt() }
 
     /** A field that takes key presses, not text (a terminal's): it can't delete a word, so a held
      * Backspace there repeats letters at the usual pace, as upstream's does. */

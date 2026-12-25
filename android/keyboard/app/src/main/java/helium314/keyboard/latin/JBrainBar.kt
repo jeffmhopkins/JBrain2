@@ -79,7 +79,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
         voice.toggle()
     }
-    private val field = JBrainAskField(context, ime) { said -> ask(said) }.apply {
+    private val field = JBrainAskField(context, ime) { said -> if (asking) ask(said) }.apply {
         setTextColor(ink)
         setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)

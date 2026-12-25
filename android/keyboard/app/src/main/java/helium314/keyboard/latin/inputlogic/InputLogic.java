@@ -1207,17 +1207,18 @@ public final class InputLogic {
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
     }
 
-    /**
-     * Handle a press on the backspace key.
-     * @param event The event to handle.
-     * @param inputTransaction The transaction in progress.
-     */
+    // JBrain Keyboard: one step of a held Backspace (JBrainBackspace.wordStep).
     private int jbrainWordStep() {
         final CharSequence before = mConnection.getTextBeforeCursor(Constants.EDITOR_CONTENTS_CACHE_SIZE, 0);
         return before == null || before.length() == 0 ? 1 : JBrainBackspace.INSTANCE.wordStep(before);
     }
 
-        private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
+    /**
+     * Handle a press on the backspace key.
+     * @param event The event to handle.
+     * @param inputTransaction The transaction in progress.
+     */
+    private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
         mSpaceState = SpaceState.NONE;
         mDeleteCount++;
         SettingsValues sv = inputTransaction.getSettingsValues();
@@ -1373,9 +1374,7 @@ public final class InputLogic {
                 hasUnlearnedWordBeingDeleted |= unlearnWordBeingDeleted(sv);
                 int codePointBeforeCursorToDeleteAgain = mConnection.getCodePointBeforeCursor();
                 if (codePointBeforeCursorToDeleteAgain != Constants.NOT_A_CODE) {
-                    int lengthToDeleteAgain = deleteWord
-                        ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
-                        : mConnection.getGraphemeLengthBeforeCursor();
+                    int lengthToDeleteAgain = mConnection.getGraphemeLengthBeforeCursor();
                     mConnection.deleteTextBeforeCursor(lengthToDeleteAgain);
                     totalDeletedLength += lengthToDeleteAgain;
                 }

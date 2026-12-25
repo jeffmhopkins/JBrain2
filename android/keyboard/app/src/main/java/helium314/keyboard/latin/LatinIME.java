@@ -994,7 +994,7 @@ public class LatinIME extends InputMethodService implements
     public void jbrainAskInto(@Nullable InputConnection to, int selStart, int selEnd) {
         if (to == mJBrainAsk) return;
         mInputLogic.finishInput();
-        // Ended here, not left to the box: an edit that closed the box (Enter) is still in its batch.
+        // Ended here: the box's connection is done with once the keys go back.
         if (mJBrainAsk != null) mJBrainAsk.closeConnection();
         if (to != null && mJBrainAsk == null) {
             mJBrainAppSelStart = mInputLogic.mConnection.getExpectedSelectionStart();
@@ -1036,7 +1036,10 @@ public class LatinIME extends InputMethodService implements
             mJBrainAppSelEnd = newSelEnd;
             return;
         }
-        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        // The box's own moves are not the app's: the framework's copy (a fullscreen extract view)
+        // follows only the app's field.
+        if (!mJBrainFromAsk)
+            super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd

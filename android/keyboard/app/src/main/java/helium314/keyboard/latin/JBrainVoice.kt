@@ -185,7 +185,10 @@ class JBrainVoice(private val ime: LatinIME) {
      * false when they can. */
     fun refusesHere(): Boolean {
         val editor = ime.currentInputEditorInfo
-        if (keepsOut(editor?.inputType ?: 0)) return true.also { show(ime.getString(R.string.jbrain_voice_not_here)) }
+        // A field of key presses (a terminal's) has no text to rewrite, and the box can't be typed
+        // into through it.
+        val keys = (editor?.inputType ?: 0) and android.text.InputType.TYPE_MASK_CLASS == 0
+        if (keys || keepsOut(editor?.inputType ?: 0)) return true.also { show(ime.getString(R.string.jbrain_voice_not_here)) }
         if (isPrivate(editor?.imeOptions ?: 0)) return true.also { show(ime.getString(R.string.jbrain_rewrite_private)) }
         return false
     }
