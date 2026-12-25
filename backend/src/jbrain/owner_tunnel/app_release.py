@@ -6,12 +6,14 @@ Three builds, one key: the phone app (`PHONE`), the watch app (`WATCH`,
 docs/plans/WATCH_APP_PLAN.md W3) and the phone keyboard (`KEYBOARD`, android/keyboard). The
 watch's is signed with the phone app's key, so there is one
 key to keep and one identity that can update either; each is fetched, kept and offered apart, so a
-watch build that fails to sign never holds back the phone's. Sharing a signer makes the two apps
-one trust domain to Android: a signature-level permission, a `sharedUserId` or a `knownSigners`
-entry added to either manifest would let one reach into the other, so none may be added between
-them without that being the point of the change. Since 2026-12-24 they also share one package name
-(`com.jbrain.app`), which the watch's Bluetooth link to the phone app needs: so either signed build
-would install over the other on one device, and only these two routes keep each to its own."""
+watch build that fails to sign never holds back the phone's. Sharing a signer makes the three
+apps one trust domain to Android: a signature-level permission, a `sharedUserId` or a
+`knownSigners` entry added to any manifest would let one reach into another, so none may be added
+between them without that being the point of the change. The keyboard sees every keystroke, so
+that goes doubly for it; the phone app's swipe-library provider is the one deliberate link.
+Since 2026-12-24 the phone and watch apps also share one package name (`com.jbrain.app`), which
+the watch's Bluetooth link to the phone app needs: so either signed build would install over the
+other on one device, and only their two routes keep each to its own."""
 
 import hashlib
 import json

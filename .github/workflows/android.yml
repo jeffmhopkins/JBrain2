@@ -106,9 +106,9 @@ jobs:
           describe jbrain-watch-unsigned "android/watch/src/main android/watch/build.gradle.kts"
           # The keyboard shares nothing with the other two, so none of their files are its source.
           shared=""
-          describe jbrain-keyboard-unsigned "android/keyboard/app/src/main android/keyboard/app/build.gradle.kts \
-            android/keyboard/build.gradle.kts android/keyboard/settings.gradle android/keyboard/gradle \
-            android/keyboard/gradle.properties"
+          # The whole folder (proguard rules and the JNI build included) but its README and licences.
+          describe jbrain-keyboard-unsigned "$(git ls-files android/keyboard | grep -v -e '^android/keyboard/README.md$' \
+            -e '^android/keyboard/LICENSE' | tr '\n' ' ')"
           echo "sum=$(cd out && sha256sum jbrain-unsigned.apk jbrain-unsigned.json \
             jbrain-watch-unsigned.apk jbrain-watch-unsigned.json \
             jbrain-keyboard-unsigned.apk jbrain-keyboard-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

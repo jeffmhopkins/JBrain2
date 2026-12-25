@@ -147,8 +147,9 @@ object AutoUpdate {
                 if (settled(next)) prefs.edit { putLong(LAST, now) }
                 if (next != Next.NOTHING) trail.note("update.auto", "why" to why, "next" to next.name, "offered" to offered?.version)
                 if (next == Next.INSTALL && offered != null) install(app, offered, prefs)
-                // The app is current, so the keyboard it put on may update now (its own restart, not this one's).
-                if (next == Next.NOTHING) runCatching { KeyboardUpdate.quiet(app) }
+                // Unless the app itself is installing, the keyboard it put on may update now (its own
+                // restart, not this one's), whatever holds the app's own build back.
+                if (next != Next.INSTALL) runCatching { KeyboardUpdate.quiet(app) }
                     .onFailure { trail.failed("keyboard.update.auto", it) }
             } catch (e: Exception) {
                 trail.failed("update.auto", e, "why" to why)

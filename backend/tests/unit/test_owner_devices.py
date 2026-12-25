@@ -881,11 +881,22 @@ def test_the_keyboard_goes_to_enrolled_devices_alone(
     files.write("keyboard.apk", b"keys")
     files.write("keyboard.json", json.dumps(dataclasses.asdict(release)).encode())
     got = client.get("/api/owner-devices/app/keyboard", headers=_site(PHONE))
-    assert got.json() == {"version": 12, "size": 4, "held": False}
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    phone_held = asyncio.run(box_updates.held(store, "phone"))
+    assert got.json() == {"version": 12, "size": 4, "held": phone_held}
     got = client.get("/api/owner-devices/app/jbrain-keyboard.apk", headers=_site(PHONE))
     assert got.content == b"keys"
     assert 'filename="jbrain-keyboard.apk"' in got.headers["content-disposition"]
     assert files.read("app.apk") is None and files.read("watch.apk") is None
+
+    # The phone app's switch holds the keyboard too: it updates as part of the phone's app.
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    got = client.put("/api/ops/updates/auto", json={"target": "phone", "on": False})
+    assert got.status_code == 200, got.text
+    client.cookies.clear()
+    assert (
+        client.get("/api/owner-devices/app/keyboard", headers=_site(PHONE)).json()["held"] is True
+    )
 
 
 def test_the_app_learns_where_to_dial_the_box_at_home(

@@ -47,6 +47,7 @@ class KeyboardActivity : Activity() {
 
     @Volatile private var latest: AutoUpdate.Offered? = null
     @Volatile private var asked = false
+    @Volatile private var unreachable = false
     @Volatile private var busy: Step? = null
     @Volatile private var problem: Pair<Step, String>? = null
 
@@ -88,7 +89,7 @@ class KeyboardActivity : Activity() {
         trail.note("keyboard.opened")
         work.execute {
             latest = runCatching { KeyboardUpdate.offered(application as App) }
-                .onFailure { trail.failed("keyboard.offered_failed", it) }.getOrNull()
+                .onFailure { trail.failed("keyboard.offered_failed", it); unreachable = true }.getOrNull()
             asked = true
             runOnUiThread(::draw)
         }
@@ -139,6 +140,7 @@ class KeyboardActivity : Activity() {
         val next = latest
         val wanted = Keyboard.wanted(next?.version, p)
         val installWords = when {
+            next == null && unreachable -> getString(R.string.keyboard_no_release)
             p.installed == null && next == null && asked -> getString(R.string.keyboard_install_unbuilt)
             p.installed == null -> getString(R.string.keyboard_install_none)
             !p.genuine -> getString(R.string.keyboard_install_other)

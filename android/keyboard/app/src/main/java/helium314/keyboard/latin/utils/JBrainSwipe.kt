@@ -33,6 +33,9 @@ object JBrainSwipe {
         if (sum != checksum) return@runCatching false
         val part = File(into.path + ".part")
         part.writeBytes(bytes)
+        // Read-only, as upstream's own library import leaves it: Android 14 refuses to load
+        // writable code.
+        part.setReadOnly()
         part.renameTo(into)
     }.getOrDefault(false)
 }

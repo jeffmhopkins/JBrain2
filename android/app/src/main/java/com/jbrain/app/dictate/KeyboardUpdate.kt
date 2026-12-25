@@ -10,6 +10,7 @@ import androidx.core.content.edit
 import com.jbrain.app.App
 import com.jbrain.app.AutoUpdate
 import com.jbrain.app.Trail
+import java.io.File
 import java.io.IOException
 
 /** JBrain Keyboard from the box to Android's installer: the setup screen's Install, where Android
@@ -25,6 +26,8 @@ object KeyboardUpdate {
 
     fun offered(app: App): AutoUpdate.Offered? {
         val (status, body) = app.box.call("GET", Keyboard.OFFERED)
+        // Not "no keyboard yet": the setup screen tells the owner the box is out of reach instead.
+        if (status != 200) throw IOException("box answered $status")
         return AutoUpdate.offered(status, body)
     }
 
@@ -55,9 +58,51 @@ object KeyboardUpdate {
         }
     }
 
-    /** Off the main thread. The box's build, streamed into the session, never into memory or a
-     * file; Android checks the signer against an installed keyboard's before replacing it. */
+    /** Off the main thread. The box's build, to a file first: a first install has no installed
+     * keyboard for Android to hold its signer to, so it is checked here to be this app's own key,
+     * package and version before Android sees it. */
     fun install(app: App, build: AutoUpdate.Offered, quiet: Boolean, answer: Intent) {
+        val apk = File(app.noBackupFilesDir, "keyboard.apk")
+        try {
+            fetch(app, build, apk)
+            check(app, build, apk)
+            hand(app, build, apk, quiet, answer)
+        } finally {
+            apk.delete()
+        }
+    }
+
+    private fun fetch(app: App, build: AutoUpdate.Offered, apk: File) {
+        app.box.open(Keyboard.APK, APK_TYPE, READ_MS).use { got ->
+            if (got.status != 200) throw IOException("box answered ${got.status}")
+            apk.outputStream().use { out ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = got.body.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > build.size) throw IOException("longer than offered")
+                    out.write(buffer, 0, n)
+                }
+                if (total != build.size) throw IOException("cut short")
+            }
+        }
+    }
+
+    private fun check(app: App, build: AutoUpdate.Offered, apk: File) {
+        val pm = app.packageManager
+        val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: throw IOException("not an app")
+        val theirs = info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        val ours = pm.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            .signingInfo?.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        if (info.packageName != Keyboard.PACKAGE || info.longVersionCode != build.version.toLong() || !Keyboard.sameSigner(theirs, ours)) {
+            throw IOException("not our keyboard: ${info.packageName} ${info.longVersionCode}")
+        }
+    }
+
+    private fun hand(app: App, build: AutoUpdate.Offered, apk: File, quiet: Boolean, answer: Intent) {
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(Keyboard.PACKAGE)
@@ -67,21 +112,9 @@ object KeyboardUpdate {
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                app.box.open(Keyboard.APK, APK_TYPE, READ_MS).use { got ->
-                    if (got.status != 200) throw IOException("box answered ${got.status}")
-                    session.openWrite("keyboard.apk", 0, build.size).use { out ->
-                        val buffer = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            val n = got.body.read(buffer)
-                            if (n < 0) break
-                            total += n
-                            if (total > build.size) throw IOException("longer than offered")
-                            out.write(buffer, 0, n)
-                        }
-                        if (total != build.size) throw IOException("cut short")
-                        session.fsync(out)
-                    }
+                session.openWrite("keyboard.apk", 0, build.size).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
                 }
                 // Mutable: the installer adds its answer to it.
                 val pending = PendingIntent.getBroadcast(app, id, answer, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

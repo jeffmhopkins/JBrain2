@@ -280,12 +280,14 @@ async def watch_app_download(request: Request, settings: SettingsDep) -> Respons
 @router.get("/app/keyboard")
 async def keyboard_app_offered(request: Request, settings: SettingsDep) -> AppOut | None:
     """The phone keyboard this box has signed (android/keyboard), or null before an update has made
-    one: asked by the phone app, which installs and updates it. Only an enrolled device may ask."""
+    one: asked by the phone app, which installs and updates it. Only an enrolled device may ask.
+    The phone app's own switch holds it too: the keyboard updates as part of the phone's app."""
     _device_only(request)
     release = app_release.current(_key_files(settings), app_release.KEYBOARD)
     if release is None:
         return None
-    return AppOut(version=release.version, size=release.size, held=False)
+    held = await box_updates.held(_store(request), "phone")
+    return AppOut(version=release.version, size=release.size, held=held)
 
 
 @router.get("/app/jbrain-keyboard.apk")

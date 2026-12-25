@@ -220,7 +220,7 @@
     <string name="keyboard_microphone_body">Only while the voice panel is showing.</string>
     <string name="keyboard_step_swipe">Swipe typing</string>
     <string name="keyboard_swipe_body">Swiping needs Google\'s swipe library, which runs on the phone. JBrain fetches it, checks it against the copy the keyboard expects, and hands it over. The keyboard has no internet access, so the library can\'t send anything.</string>
-    <string name="keyboard_swipe_saved">Ready. The keyboard picks it up the next time it starts (a phone restart does it now).</string>
+    <string name="keyboard_swipe_saved">Ready. The keyboard takes it when it next starts. If swiping doesn\'t work yet, open the keyboard\'s App info and tap Force stop.</string>
     <string name="keyboard_swipe_get">Get the swipe library</string>
     <string name="keyboard_swipe_wrong">That file didn\'t match the one the keyboard expects, so it wasn\'t kept.</string>
     <string name="keyboard_working">Working on it…</string>
