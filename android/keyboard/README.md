@@ -39,10 +39,11 @@ Each is marked `JBrain Keyboard` where it is made.
   (new) edits one, opened by a long press on it, with Duplicate, New and Delete. A phrase
   dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
   word (`LatinIME.jbrainKnowsWord`);
-  `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
+  `JBrainMicActivity.kt` (new) asks for the microphone. The bar's mic buzzes on start and stop under
+  the keys' vibration setting (the strip's toolbar keys already do), and its accent color is offered
+  in Appearance too (`AppearanceScreen.kt`). Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
-  word is typed, and its pinned mic buzzes as the bar's does, on start and stop, under the keys'
-  vibration setting), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
+  word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
 - `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
   per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
