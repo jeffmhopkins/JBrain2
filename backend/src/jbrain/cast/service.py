@@ -196,6 +196,7 @@ def _as_reading(player: Any) -> dict[str, Any]:
 
 #: The apps a cast of ours plays in: YouTube and the Default Media Receiver.
 _CAST_APPS = frozenset({"233637DE", "CC1AD845"})
+_ACTIVE = frozenset({"PLAYING", "PAUSED", "BUFFERING"})
 
 
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
@@ -216,8 +217,9 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
         # another app, or nothing at all, means ours is over; one of the two apps a cast
         # plays in may still be showing it. Measured 2026-12-25: a sidecar restart left the
         # Big TV's fireplace "can't reach the TV" for hours over Disney+ from its remote.
-        app = ((tv.get("reading") or {}).get("app_id")) if tv.get("state") == "busy" else None
-        if tv.get("state") == "unknown" or app in _CAST_APPS:
+        # Playing, too: the app sitting open on its home screen is not our video any more.
+        r = tv.get("reading") or {}
+        if r.get("app_id") in _CAST_APPS and r.get("player_state") in _ACTIVE:
             return "lost", ""
     if seen is not None:
         return "no", "replaced by another cast"

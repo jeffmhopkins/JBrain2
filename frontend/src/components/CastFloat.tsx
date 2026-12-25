@@ -203,11 +203,12 @@ export function CastFloat(): ReactNode {
                       <button
                         type="button"
                         className="cast-float-stop"
-                        aria-label={`Stop ${r.title} on ${r.tv_name}`}
+                        aria-label={`${r.on_screen === "lost" ? "Dismiss" : "Stop"} ${r.title} on ${r.tv_name}`}
                         onClick={() => void stop(new Map([[r.notice_id, [r.tv_id]]]))}
                       >
                         <StopIcon size={12} />
-                        Stop
+                        {/* A lost cast can't be taken down from here, only off this list. */}
+                        {r.on_screen === "lost" ? "Dismiss" : "Stop"}
                       </button>
                     )}
                     {/* None while the TV can't be read, or our cast isn't on it: the volume

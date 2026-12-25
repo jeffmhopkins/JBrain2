@@ -158,6 +158,7 @@ describe("CastFloat", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
     expect(screen.getByText(/^The box restarted and lost track of it · /)).toBeInTheDocument();
     expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Dismiss Starbase pad cam/ })).toBeInTheDocument();
   });
 
   it("sets the TV's volume from the slider and the steps", async () => {

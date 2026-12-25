@@ -69,8 +69,9 @@ mid-stream re-pins at the current place, so a stream that was behind reads live 
 button when the remote took one off. A cast still loading counts as up for 47 s, and
 standby is never read for it: the house's Philips sets report standby while lit. A sidecar
 restart forgets every cast, so for a TV found after a cast went up the api reads the TV
-itself: another app, or nothing, ends the cast; YouTube or the receiver reads `lost` (it may
-still be showing, but nothing can take it down or turn it down).
+itself: another app, or nothing playing, ends the cast; something playing in YouTube or the
+receiver reads `lost` (it may be ours, but nothing can take it down or turn it down, so the
+floating button offers Dismiss).
 
 | File | What it is |
 | --- | --- |
