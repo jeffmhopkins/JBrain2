@@ -421,11 +421,12 @@ function Remote({
   const keyTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(keyTimer.current), []);
 
+  // Set before the state is: a drag's pointerup and its mouseup or touchend come as two
+  // events, and the second must find the first already sending.
+  const inFlight = useRef(false);
   const press = async (op: CastControlOp, seconds?: number) => {
-    if (sending) {
-      setScrub(null);
-      return;
-    }
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSending(true);
     try {
       const out = await api.castControl(row.notice_id, row.tv_id, op, seconds);
@@ -434,6 +435,7 @@ function Remote({
     } catch {
       setNote("Couldn't reach the box; try again");
     } finally {
+      inFlight.current = false;
       setSending(false);
       setScrub(null);
     }

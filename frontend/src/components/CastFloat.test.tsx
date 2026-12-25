@@ -243,8 +243,11 @@ describe("CastFloat", () => {
     expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "jump", 30);
     const bar = screen.getByLabelText("Where Starbase pad cam is on Parents");
     fireEvent.change(bar, { target: { value: "300" } });
+    // One drag ends as a pointerup and then a mouseup: one seek.
     fireEvent.pointerUp(bar);
+    fireEvent.mouseUp(bar);
     await settle();
+    expect(castControl.mock.calls.filter((c) => c[2] === "seek")).toHaveLength(1);
     expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "seek", 300);
     fireEvent.click(screen.getByRole("button", { name: "Mute Parents" }));
     await settle();

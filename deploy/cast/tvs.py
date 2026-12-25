@@ -116,7 +116,15 @@ class ControlRefused(Exception):
 
 #: How a receiver says no to a media command: an answer, so pychromecast's own wait
 #: reads it as done.
-_REFUSALS = frozenset({"INVALID_REQUEST", "ERROR", "LOAD_FAILED", "LOAD_CANCELLED"})
+_REFUSALS = frozenset(
+    {
+        "INVALID_PLAYER_STATE",
+        "INVALID_REQUEST",
+        "ERROR",
+        "LOAD_FAILED",
+        "LOAD_CANCELLED",
+    }
+)
 
 
 def _media_command(mc: Any, command: dict[str, Any]) -> None:

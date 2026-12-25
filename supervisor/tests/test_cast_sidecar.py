@@ -2422,6 +2422,8 @@ def test_a_remote_button_the_tv_never_answered_or_refused_says_so(
     cast_id = _youtube_up(fleet, cc)
     cc.answer = {"type": "INVALID_REQUEST", "reason": "INVALID_MEDIA_SESSION_ID"}
     assert fleet.control(TV, cast_id, "pause")["why"] == "refused"
+    cc.answer = {"type": "INVALID_PLAYER_STATE"}
+    assert fleet.control(TV, cast_id, "play")["why"] == "refused"
     cc.answer = None
     monkeypatch.setattr(tvs, "CONTROL_ANSWER_S", 0.05)
     assert fleet.control(TV, cast_id, "pause")["why"] == "no_answer"
