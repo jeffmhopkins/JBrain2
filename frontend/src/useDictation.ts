@@ -96,8 +96,6 @@ export function useDictation(handlers: Handlers): Dictation {
     setStateRaw(s);
   }, []);
 
-  // `hear` and `tick` read only refs and stable setters, so a hook closing over an
-  // earlier render's copy behaves the same as the current one.
   const clearPausedIdle = useCallback(() => {
     if (pausedIdle.current) clearTimeout(pausedIdle.current);
     pausedIdle.current = null;
@@ -113,6 +111,8 @@ export function useDictation(handlers: Handlers): Dictation {
     setLevel(0);
   }, []);
 
+  // `hear` and `tick` read only refs and stable setters, so a hook closing over an
+  // earlier render's copy behaves the same as the current one.
   const stop = useCallback(() => {
     const c = cutter.current;
     clearPausedIdle();
@@ -205,6 +205,7 @@ export function useDictation(handlers: Handlers): Dictation {
           // A browser out of audio contexts (iOS caps them) must not keep the mic it granted.
           for (const t of stream.getTracks()) t.stop();
           void ctx?.close();
+          clearPausedIdle();
           setError("The microphone couldn't start");
           setState("off");
           return;
@@ -215,10 +216,8 @@ export function useDictation(handlers: Handlers): Dictation {
         lastTick.current = Date.now();
         tap.onaudioprocess = (ev) => {
           if (cutter.current !== c) return;
-          for (const phrase of c.push(down.push(ev.inputBuffer.getChannelData(0)))) {
-            // Paused, what the room says goes nowhere, not even to the box.
-            if (stateRef.current === "listening") hear(phrase);
-          }
+          // Only ever runs listening: pausing closes the mic and clears `cutter` first.
+          for (const phrase of c.push(down.push(ev.inputBuffer.getChannelData(0)))) hear(phrase);
           setLevel(Math.round(c.level * 20) / 20);
           tick(c);
         };

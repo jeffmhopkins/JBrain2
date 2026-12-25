@@ -178,6 +178,48 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("paused");
   });
 
+  it("forgets the paused countdown once resumed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      await act(async () => {
+        hook.result.current.resume();
+        await Promise.resolve();
+      });
+      // Keep audio arriving so the stall watch stays quiet past the old deadline.
+      for (let s = 0; s < IDLE_OFF_MS / 1_000 + 5; s++) {
+        play("quiet", 100);
+        act(() => vi.advanceTimersByTime(1_000));
+      }
+      expect(hook.result.current.state).toBe("listening");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets the paused countdown when a resume can't build the audio graph", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      class Broken extends FakeCtx {
+        override createScriptProcessor(): never {
+          throw new Error("no more contexts");
+        }
+      }
+      Object.defineProperty(window, "AudioContext", { value: Broken, configurable: true });
+      await act(async () => {
+        hook.result.current.resume();
+        await Promise.resolve();
+      });
+      expect(hook.result.current.state).toBe("off");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("turns off after two minutes paused", async () => {
     vi.useFakeTimers();
     try {
