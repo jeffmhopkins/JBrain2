@@ -1,7 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type MapPlaces, type MapRegion, api } from "../api/client";
-import { MapPlacesLines, mapPlacesSummary, regionMeta, useMapPlaces } from "./MapPlacesSettings";
+import {
+  MapPlacesLines,
+  mapPlacesSummary,
+  progressMeta,
+  regionMeta,
+  useMapPlaces,
+} from "./MapPlacesSettings";
 
 const READY: MapRegion = {
   code: "US-FL",
@@ -75,6 +81,38 @@ describe("Map places", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeDisabled();
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2), { timeout: 5000 });
     await waitFor(() => expect(screen.getByTestId("summary")).toHaveTextContent("Georgia"));
+  });
+
+  // The owner asked for a progress bar, drawn from what the box reports rather than a timer.
+  it("draws the box's own progress as a bar, and sweeps while it has no figure", async () => {
+    const loading = { ...READY, status: "loading" as const, place_count: 0 };
+    vi.spyOn(api, "mapPlaces").mockResolvedValue({
+      ...places([loading], "US-FL"),
+      progress: { step: "reading", places: 240_000, percent: 37.6 },
+    });
+    render(<Harness />);
+    const bar = await screen.findByRole("progressbar", { name: "Downloading Florida" });
+    expect(bar).toHaveAttribute("aria-valuenow", "37");
+    expect(screen.getByText("240K places so far · 37%")).toBeInTheDocument();
+    expect(screen.getByTestId("summary")).toHaveTextContent("Downloading Florida · 37%");
+
+    expect(progressMeta({ step: "release", places: 0, percent: null })).toBe(
+      "Finding the newest Overture release…",
+    );
+    expect(progressMeta({ step: "reading", places: 0, percent: null })).toBe("Starting the read…");
+    expect(progressMeta({ step: "saving", places: 1_458_309, percent: null })).toBe(
+      "Saving 1.5M places…",
+    );
+  });
+
+  it("sweeps the bar for a box older than the progress report", async () => {
+    const loading = { ...READY, status: "loading" as const, place_count: 0 };
+    vi.spyOn(api, "mapPlaces").mockResolvedValue(places([loading], "US-FL"));
+    render(<Harness />);
+    const bar = await screen.findByRole("progressbar", { name: "Downloading Florida" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveClass("sweep");
+    expect(screen.getByText(/a big state takes a few minutes/)).toBeInTheDocument();
   });
 
   it("removes a state only on a second tap", async () => {

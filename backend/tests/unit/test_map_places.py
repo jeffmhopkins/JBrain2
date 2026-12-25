@@ -106,8 +106,31 @@ def test_the_state_query_keeps_its_own_region_and_drops_weak_places(tmp_path: An
     assert sorted((r[0], r[2]) for r in rows) == [("a", "cafe"), ("b", "bakery"), ("c", "cafe")]
     assert rows[0][3:6] == ("1 Way", "Town", "1")
     # The real reader, over the same file: control characters in a name become a space.
-    streamed = [row for batch in ov._rows([path], florida) for row in batch]
+    progress = ov.Progress()
+    streamed = [row for batch in ov._rows([path], florida, progress) for row in batch]
     assert sorted(r[1] for r in streamed) == ["Shop A", "Shop B", "Shop C"]
+    # The read let go of its connection, so the bar no longer asks a closed one.
+    assert progress._probe is None
+
+
+def test_progress_reports_the_scan_share_only_while_reading_and_never_steps_back() -> None:
+    progress = ov.Progress()
+    readings = iter([-1.0, 40.0, 25.0, 100.0])
+    progress.watch(lambda: next(readings))
+    assert progress.percent is None  # still finding the release
+    progress.step = "reading"
+    assert progress.percent is None  # DuckDB has no figure yet
+    assert progress.percent == 40.0
+    assert progress.percent == 40.0  # a new pipeline's lower figure is not shown
+    assert progress.percent == 99.0  # done only once the insert is in
+
+    def closed() -> float:
+        raise RuntimeError("connection already closed")
+
+    progress.watch(closed)
+    assert progress.percent == 99.0
+    progress.step = "saving"
+    assert progress.percent is None
 
 
 async def test_a_state_streams_in_batches_and_is_counted_as_one_outside_call(
@@ -117,15 +140,17 @@ async def test_a_state_streams_in_batches_and_is_counted_as_one_outside_call(
     monkeypatch.setattr(external_calls, "record_call", lambda *a, **kw: told.append(kw))
     row: PlaceRow = ("a", "A", "cafe", "", "", "", 0.9, 0.0, 0.0)
 
-    def rows(files: list[str], st: State) -> Generator[list[PlaceRow]]:
+    def rows(files: list[str], st: State, *_: Any) -> Generator[list[PlaceRow]]:
         yield [row]
         yield [row, row]
 
-    got = [b async for b in ov.read_state(["f"], state("US-DC"), rows=rows)]  # type: ignore[arg-type]
+    progress = ov.Progress()
+    got = [b async for b in ov.read_state(["f"], state("US-DC"), progress, rows=rows)]  # type: ignore[arg-type]
     assert [len(b) for b in got] == [1, 2]
+    assert (progress.step, progress.places) == ("saving", 3)
     assert told[0]["ok"] is True
 
-    def broken(files: list[str], st: State) -> Generator[list[PlaceRow]]:
+    def broken(files: list[str], st: State, *_: Any) -> Generator[list[PlaceRow]]:
         yield [row]
         raise OSError("connection reset")
 
@@ -189,7 +214,7 @@ def _hanging_source() -> _Source:
     async def files(_: httpx.AsyncClient, __: str) -> list[str]:
         return []
 
-    async def read(_: list[str], __: State) -> AsyncGenerator[list[PlaceRow]]:
+    async def read(_: list[str], __: State, *___: Any) -> AsyncGenerator[list[PlaceRow]]:
         yield []
 
     return _Source(release, files, read)
@@ -239,7 +264,7 @@ async def test_a_cancelled_read_leaves_its_thread_and_counts_as_failed(
     monkeypatch.setattr(external_calls, "record_call", lambda *a, **kw: told.append(kw))
     inside, release = threading.Event(), threading.Event()
 
-    def slow(files: list[str], st: State) -> Generator[list[PlaceRow]]:
+    def slow(files: list[str], st: State, *_: Any) -> Generator[list[PlaceRow]]:
         inside.set()
         release.wait(5)
         yield []
@@ -307,6 +332,22 @@ def test_the_routes_list_download_and_remove(
     assert client.delete("/api/map-places/US-GA").status_code == 409
     assert client.delete("/api/map-places/US-FL").status_code == 200
     assert client.delete("/api/map-places/US-TX").status_code == 404
+
+
+def test_the_list_carries_the_running_download_s_progress(
+    wired: tuple[TestClient, _Repo, PlaceLoader],
+) -> None:
+    client, _, loader = wired
+    assert client.get("/api/map-places").json()["progress"] is None
+    client.post("/api/map-places/US-GA")
+    assert loader.progress is not None
+    loader.progress.step, loader.progress.places = "reading", 12_000
+    loader.progress.watch(lambda: 37.25)
+    assert client.get("/api/map-places").json()["progress"] == {
+        "step": "reading",
+        "places": 12_000,
+        "percent": 37.2,
+    }
 
 
 def test_a_download_a_restart_cut_off_reads_as_failed(

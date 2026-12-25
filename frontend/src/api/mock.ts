@@ -5885,6 +5885,48 @@ function mockHnSummary(): HomeNetSummary {
 
 const mockShelf: Record<string, ChatAttachment[]> = {};
 
+// Map places: Florida downloading (its bar climbs on each poll) and Georgia on the box.
+let MOCK_MP_POLLS = 0;
+function mockMapPlaces(): Response {
+  MOCK_MP_POLLS += 1;
+  const at = "2026-12-20T15:00:00Z";
+  return json({
+    regions: [
+      {
+        code: "US-FL",
+        name: "Florida",
+        status: "loading",
+        release: "",
+        place_count: 0,
+        error: "",
+        started_at: at,
+        finished_at: null,
+      },
+      {
+        code: "US-GA",
+        name: "Georgia",
+        status: "ready",
+        release: "2026-12-16.0",
+        place_count: 612_000,
+        error: "",
+        started_at: at,
+        finished_at: at,
+      },
+    ],
+    states: [
+      { code: "US-AK", name: "Alaska" },
+      { code: "US-FL", name: "Florida" },
+      { code: "US-GA", name: "Georgia" },
+    ],
+    busy: "US-FL",
+    progress: {
+      step: "reading",
+      places: Math.min(MOCK_MP_POLLS * 40_000, 900_000),
+      percent: Math.min(20 + MOCK_MP_POLLS * 6, 99),
+    },
+  });
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -8462,6 +8504,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return new Response(null, { status: 204 });
     }
   }
+  if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;

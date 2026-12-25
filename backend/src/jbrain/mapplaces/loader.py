@@ -15,6 +15,7 @@ import structlog
 from jbrain.db.session import SessionContext
 from jbrain.mapplaces import PlaceRow, SqlMapPlaces, State, state
 from jbrain.mapplaces import overture as default_overture
+from jbrain.mapplaces.overture import Progress
 
 log = structlog.get_logger()
 
@@ -34,7 +35,7 @@ class _Source:
         self,
         latest_release: Callable[[httpx.AsyncClient], Awaitable[str]],
         place_files: Callable[[httpx.AsyncClient, str], Awaitable[list[str]]],
-        read_state: Callable[[list[str], State], AsyncGenerator[list[PlaceRow]]],
+        read_state: Callable[[list[str], State, Progress], AsyncGenerator[list[PlaceRow]]],
     ) -> None:
         self.latest_release = latest_release
         self.place_files = place_files
@@ -60,12 +61,18 @@ class PlaceLoader:
         self._task: asyncio.Task[None] | None = None
         self._code = ""
         self._claimed = False
+        self._progress: Progress | None = None
 
     @property
     def busy(self) -> str:
         """The state downloading (or starting to) now, or ""."""
         running = self._task is not None and not self._task.done()
         return self._code if running or self._claimed else ""
+
+    @property
+    def progress(self) -> Progress | None:
+        """How far the running download has got; None when none runs."""
+        return self._progress if self.busy else None
 
     async def start(self, ctx: SessionContext, code: str) -> None:
         target = state(code)
@@ -76,6 +83,7 @@ class PlaceLoader:
         # Claimed before the first await: a double tap must not slip in while `begin` runs.
         self._claimed = True
         self._code = target.code
+        self._progress = Progress()
         try:
             await self._repo.begin(ctx, target.code, target.name)
             self._task = asyncio.create_task(self._run(ctx, target), name=f"map-places-{code}")
@@ -94,12 +102,13 @@ class PlaceLoader:
             await asyncio.gather(self._task, return_exceptions=True)
 
     async def _run(self, ctx: SessionContext, target: State) -> None:
+        progress = self._progress or Progress()
         try:
             async with self._client() as client:
                 release = await self._source.latest_release(client)
                 files = await self._source.place_files(client, release)
             count = await self._repo.replace(
-                ctx, target.code, self._source.read_state(files, target)
+                ctx, target.code, self._source.read_state(files, target, progress)
             )
         except Exception as exc:
             log.warning("map_places.download_failed", region=target.code, error=str(exc))

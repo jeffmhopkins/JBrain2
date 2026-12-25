@@ -54,7 +54,9 @@ This is a **reference list** — only the ✅ items are slated to build now
   kinds that are usually a home office left out. The point is looked up on the box and never
   leaves it. The download sends only which public files to read and the byte ranges for the state's
   bounding box, starts only from the owner's tap, and is counted on the outside-calls
-  screen as `overture-maps`.
+  screen as `overture-maps`. While it runs, the list route carries `progress` (the step,
+  places read so far, and DuckDB's own share of the scan done), which the line draws as a bar;
+  Overture gives no size up front, so there is no time-based estimate.
 
 ## The catalog
 
