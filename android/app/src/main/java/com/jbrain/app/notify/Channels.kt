@@ -81,6 +81,7 @@ object Channels {
             // domain) and adds an "Open link" button to Chrome. A tap opens the chat instead.
             .setAllowSystemGeneratedContextualActions(false)
             .setContentIntent(tap(context, note.open, note.tag.hashCode(), note.tag))
+            .setLocalOnly(note.local)
         // A firewalled chat's replayed note comes without its words; say only that there is one.
         val body = note.body.ifEmpty { if (note.private) context.getString(R.string.private_body) else "" }
         if (body.isNotEmpty()) builder.setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))

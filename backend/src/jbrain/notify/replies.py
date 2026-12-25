@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.item_edits import EDIT_PLACED
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import TASK_ORIGIN
+from jbrain.agent.session import TASK_ORIGIN, WATCH_ORIGIN
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.notify.bus import Notification, NotifyBus, notify_owner
@@ -179,6 +179,7 @@ def reply_notification(
         open=f"chat:{session_id}",
         collapse=f"reply:{session_id}",
         private=not SENSITIVE_SCOPES.isdisjoint(end.scopes),
+        local=end.origin == WATCH_ORIGIN,
     )
 
 

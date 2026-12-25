@@ -14,6 +14,8 @@ data class Note(
     val private: Boolean,
     val signal: Boolean,
     val seq: Long,
+    /** The phone's alone: a watch talk's reply, kept off the watch that just spoke it. */
+    val local: Boolean,
     val id: String,
 ) {
     /** What the system keys it by: one slot per collapse key, else one per notification. */
@@ -32,6 +34,7 @@ data class Note(
                 private = o.optBoolean("private", false),
                 signal = o.optBoolean("signal", false),
                 seq = if (o.isNull("seq")) 0 else o.optLong("seq", 0),
+                local = o.optBoolean("local", false),
                 id = o.text("id"),
             )
         } catch (_: JSONException) {
