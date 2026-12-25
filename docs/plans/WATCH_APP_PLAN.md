@@ -32,7 +32,10 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   box when the turn ends (`agent/reply_fields.py`, ASSISTANT.md `jerv_light`): the box's clock,
   `calculate`'s grammar, and the `reminder` tool's own set with every limit, its prompt the
   owner's heard words; each reminder set comes to the watch as a JT2 `REMINDER` chip
-  (`0x0B`, "6:00 PM · call Mum") before the ANSWER. A watch reminder's turn runs in the Watch
+  (`0x0B`, "6:00 PM · call Mum") before the ANSWER. Each tag is filed as a step named for the
+  tool it stands in for ("Set a reminder", "Worked out a number"), marked `shown_only` so no
+  replay hands the model a call it never made; a timer is a reminder tag (owner, 2026-12-24).
+  A watch reminder's turn runs in the Watch
   chat with no tools. `POST /api/owner-devices/enroll/show` returns `qr_text`, the QR's
   contents, beside `qr_svg` for the phone app to pass to the watch.
 - **W2 (watch app) 🟡** The phone app's connection code moved into a shared module, the `android/watch`

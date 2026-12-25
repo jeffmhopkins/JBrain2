@@ -40,6 +40,11 @@ async def test_a_watch_turn_sets_the_reminder_on_his_words_and_files_the_filled_
     assert (row.session_id, row.message, row.prompt) == ("watch-chat", "the bread", HEARD)
     assert "[[" not in acc.answer_text and acc.answer_text.startswith("Okay, I'll remind you at ")
     assert [r.id for r in live.reminders_set] == [row.id]
+    # The chat shows the reminder as a step though the model called no tool (owner, 2026-12-24).
+    (step,) = acc.tool_steps()
+    assert (step["name"], step["ok"], step["shown_only"]) == ("reminder", True, True)
+    assert step["args"] == {"action": "set", "message": "the bread", "when": "in 10 min"}
+    assert step["summary"].endswith("the bread") and step["text_offset"] == 0
 
 
 @pytest.mark.asyncio

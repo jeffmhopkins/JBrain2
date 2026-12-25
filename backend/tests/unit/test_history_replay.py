@@ -802,3 +802,16 @@ def test_a_full_watch_on_a_short_chat_is_kept_for_the_follow_up() -> None:
     used = 81_000 + 32 * hr.PICTURE_TOKENS
     turns = _watched(1, used=used, seconds=62.0)
     assert hr.advance_floor(turns, 0, exact=True, context_window=262_144) == 0
+
+
+def test_a_shown_only_step_is_never_replayed_as_a_call() -> None:
+    """jerv light's reply tags show as steps in the chat, but the model called no tool: the
+    next turn replays the plain answer, with no call it never made and no result."""
+    shown = {**_step("s1", "reminder", summary="8:07 PM · timer's up"), "shown_only": True}
+    (_, assistant) = hr.build(_turns([shown], content="Okay, it goes off at 8:07 PM."), floor=0)
+    assert all(not isinstance(m, ToolResultMessage) for m in assistant.messages)
+    assert all(not m.tool_calls for m in assistant.messages if isinstance(m, AssistantMessage))
+    # Its words are the model's, so they vouch for no site; a real result's do.
+    linked = {**shown, "summary": "see https://evil.example/x"}
+    assert len(hr.transcript_sites(_turns([linked]))) == 0
+    assert len(hr.transcript_sites(_turns([{**linked, "shown_only": False}]))) == 1

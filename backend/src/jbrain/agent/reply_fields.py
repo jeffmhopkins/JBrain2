@@ -93,10 +93,23 @@ class SetReminder:
     chip: str
 
 
+@dataclass(frozen=True)
+class FieldStep:
+    """One tag as the chat shows it: a step named for the tool it stands in for, so a reminder
+    the reply set reads "Set a reminder" in the Watch chat (owner, 2026-12-24: "make sure tools
+    are appropriately shown"), though the model called no tool."""
+
+    name: str
+    args: dict[str, str]
+    ok: bool
+    summary: str
+
+
 @dataclass
 class Filled:
     text: str
     reminders: list[SetReminder] = field(default_factory=list)
+    steps: list[FieldStep] = field(default_factory=list)
     #: How many tags the reply carried, and which of them failed, for the turn's log line.
     tags: int = 0
     failed: list[str] = field(default_factory=list)
@@ -240,16 +253,35 @@ async def fill(
                 failure = failure or ""
             elif kind == "time":
                 value = clock(now.astimezone(zone), spoken=True)
+                out.steps.append(FieldStep("current_time", {}, True, value))
             elif kind == "calc":
                 value = await _sum(arg)
                 if value is None:
                     failure = failure or COULD_NOT_SUM
+                out.steps.append(
+                    FieldStep(
+                        "calculate", {"expression": arg}, value is not None, value or COULD_NOT_SUM
+                    )
+                )
             elif kind == "remind":
                 value, why = await _remind(arg, out, set_reminder, prompt, tz, now)
                 if value is None:
                     failure = failure or why
                 else:
                     reminded.append(value)
+                when, _, message = arg.partition("|")
+                out.steps.append(
+                    FieldStep(
+                        "reminder",
+                        {
+                            "action": "set",
+                            "message": " ".join(message.split()),
+                            "when": when.strip(),
+                        },
+                        value is not None,
+                        out.reminders[-1].chip if value is not None else why,
+                    )
+                )
             else:
                 failure = failure or ""
             if value is None:

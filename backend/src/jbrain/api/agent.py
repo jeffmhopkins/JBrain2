@@ -321,6 +321,14 @@ async def fill_reply_fields(
         final, tz=owner_tz, set_reminder=setter, owner_words=body.message
     )
     acc.refill(" ".join(p for p in (prior, filled.text) if p), final=filled.text)
+    for step in filled.steps:
+        acc.add_shown_step(
+            step.name,
+            dict(step.args),
+            ok=step.ok,
+            summary=step.summary,
+            text_offset=len(prior) + 1 if prior else 0,
+        )
     live.reminders_set = filled.reminders
     log.info(
         "agent.reply_fields",
