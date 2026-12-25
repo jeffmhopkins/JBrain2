@@ -480,7 +480,7 @@ class SqlLocationRepo:
                         " LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
                         " WHERE gs.subject_id = cast(:sid AS uuid) AND gs.state = 'inside'"
                         "   AND "
-                        + _named_in_scope("pg.domain_code")
+                        + _named_in_scope("COALESCE(ent.domain_code, pg.domain_code)")
                         + " ORDER BY gs.since DESC NULLS LAST LIMIT 1"
                     ),
                     {"sid": subject_id},
@@ -606,7 +606,9 @@ class SqlLocationRepo:
                         "   ST_AsGeoJSON(pg.polygon::geometry) AS polygon_geojson"
                         " FROM app.place_geofence pg"
                         " LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
-                        " WHERE " + _named_in_scope("pg.domain_code") + " ORDER BY name"
+                        " WHERE "
+                        + _named_in_scope("COALESCE(ent.domain_code, pg.domain_code)")
+                        + " ORDER BY name"
                     )
                 )
             ).all()
@@ -671,7 +673,7 @@ class SqlLocationRepo:
                         " WHERE o.g IS NOT NULL AND pg.center IS NOT NULL AND pg.enabled"
                         "   AND ST_DWithin(pg.center, o.g, :radius)"
                         "   AND "
-                        + _named_in_scope("pg.domain_code")
+                        + _named_in_scope("COALESCE(ent.domain_code, pg.domain_code)")
                         + " ORDER BY pg.center <-> o.g LIMIT :lim"
                     ),
                     params,
@@ -707,7 +709,7 @@ class SqlLocationRepo:
                         "  JOIN app.place_geofence pg ON pg.id = gs.place_geofence_id"
                         "  LEFT JOIN app.entities ent ON ent.id = pg.place_entity_id"
                         "  WHERE gs.state = 'inside' AND "
-                        + _named_in_scope("pg.domain_code")
+                        + _named_in_scope("COALESCE(ent.domain_code, pg.domain_code)")
                         + "  ORDER BY gs.subject_id, gs.since DESC NULLS LAST"
                         "), seen AS ("
                         "  SELECT DISTINCT ON (subject_id) subject_id, captured_at"

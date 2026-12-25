@@ -1039,7 +1039,7 @@ async def test_a_chat_never_hears_a_place_from_a_domain_it_lacks(
         )
 
     narrow = await ask(("general", "location"))
-    assert "L4 DOM Hidden" not in narrow
+    assert "L4 DOM Hidden" not in narrow and "No recorded visits to L4 DOM Shown" in narrow
     wide = await ask(("general", "health", "location"))
     assert "L4 DOM Hidden" in wide and "L4 DOM Shown" in wide
 
