@@ -86,7 +86,7 @@ class VoiceService : Service() {
                 runCatching { heard.status(why.name.lowercase()) }
             },
         )
-        val cutter = Ear.Cutter(gate = gate, live = hearing)
+        val cutter = Ear.Cutter(gate = gate, live = hearing, lift = LIFT)
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
@@ -100,7 +100,6 @@ class VoiceService : Service() {
                     }
                     order.rewind()
                     for (i in samples.indices) samples[i] = order.short / 32768f
-                    Ear.Lift.apply(samples)
                     cutter.push(samples)
                 }
             }
@@ -143,5 +142,7 @@ class VoiceService : Service() {
         const val MAX_ANSWER = 64 * 1024
         const val CUSTOM = "custom"
         val KEYBOARD_GATE = Ear.Gate.LOW
+        // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
+        const val LIFT = 4.0
     }
 }

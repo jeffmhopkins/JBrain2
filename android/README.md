@@ -79,7 +79,7 @@ list) and the Keystore key (`DeviceKey`).
   answering only the app's own signer), which cuts phrases with `Ear.Cutter` and streams each to
   `POST /api/dictate` while it is still being said (`Hearing`, `BoxLink.upload`, the watch's way),
   so a pause leaves only the box's hearing to wait for. The phone's raw mic has no automatic gain
-  (the browser's has), so `Ear.Lift` brings it up before the gate, and the keyboard keeps its own
+  (the browser's has), so the gate hears it lifted (`Ear.Cutter` `lift`, +12 dB; the audio itself is sent as it came), and the keyboard keeps its own
   gate in its settings (`IVoice.listenWith`, Low by default), apart from Device settings'; spoken punctuation ("comma", "new line")
   becomes marks (`Spoken`). The AI presets go through it too, and so does the owner's own button
   (`IVoice.rewriteAs`, the `custom` preset with the instruction set in the keyboard's settings). It has no internet permission. CI builds it unsigned like the
