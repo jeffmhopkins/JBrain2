@@ -69,9 +69,9 @@ typedef enum { TK_AGENT_JERV, TK_AGENT_DAVE, TK_AGENT__COUNT } tk_agent_t;
 const char *tk_agent_id(tk_agent_t a);
 /* The agent a thread id names. False for anything else (a person's thread). */
 bool tk_agent_from(const char *id, tk_agent_t *out);
-/* `/endpoint/converse?persona=<id>&voice=<v>&jt=2&steps=1` (the JT2 stream, 0.0.12, with its
- * step records, 0.0.14), and `&new_thread=true` for a new conversation (Clear chat, or KEY held
- * outside the conversation). */
+/* `/endpoint/converse?persona=<id>&voice=<v>&jt=2&steps=1&early=1` (the JT2 stream, 0.0.12, with
+ * its step records, 0.0.14, and each sentence spoken as the agent writes it, 0.0.28), and
+ * `&new_thread=true` for a new conversation (Clear chat, or KEY held outside the conversation). */
 void tk_converse_path(tk_agent_t a, bool voice, bool fresh, char *out, size_t cap);
 
 /* What an exchange is (0.0.16): a talk to an agent; a voice message to a twin (POST: recorded
@@ -178,6 +178,8 @@ uint8_t talk_level(uint16_t peak);
 #define TS_IDS 0x0A        /* asked: u64 | answer: u64 — the exchange's turns on the box (0.0.21) */
 #define TS_ANSWER_SPEECH 0x01 /* the answer's speech follows */
 #define TS_ANSWER_CUT 0x02    /* the box cut the text to fit; the speech says all of it */
+#define TS_ANSWER_MORE 0x04   /* still being written (0.0.28, `early=1`): its speech starts now,
+                                 and each later ANSWER replaces these words, the last with all */
 #define TS_END_OK 0
 #define TS_END_NOTHING 1
 #define TS_END_FAILED 2
@@ -209,6 +211,13 @@ typedef struct {
     uint32_t records, skipped;
     char text[TS_TEXT_CAP];
 } tk_stream_t;
+
+/* What an ANSWER record is to the reply being read (0.0.28): its first (the words, and whether
+ * speech follows), more words of one the box began speaking while it was still being written,
+ * or one to ignore — a box sends no second ANSWER for a finished one. `*more` says whether the
+ * reply is still being written, and is updated. */
+typedef enum { TK_ANS_FIRST, TK_ANS_GROW, TK_ANS_IGNORE } tk_ans_t;
+tk_ans_t tk_answer_take(bool answered, bool *more, uint8_t flags);
 
 void tk_stream_init(tk_stream_t *s);
 /* Consumes bytes of `b` up to and including the one that finishes a record (or a PCM slice), and

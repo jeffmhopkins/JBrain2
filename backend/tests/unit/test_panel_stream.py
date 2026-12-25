@@ -785,3 +785,239 @@ def test_extras_go_just_before_the_answer_and_a_broken_one_costs_only_itself() -
     recs = _run(turn)
     assert panel_stream.REMINDER not in [k for k, _ in recs]
     assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
+
+
+# ---- speech while it is still being written (`early=1`, firmware-c6 0.0.28) -------------------
+
+
+def test_a_sentence_ends_at_its_stop_never_in_a_name_code_or_before_a_lowercase_word() -> None:
+    ends = panel_stream.sentence_ends
+    text = "Dr. Ruiz is in. See St. Augustine! Use e.g. this one. Done"
+    assert [text[:e] for e in ends(text)] == [
+        "Dr. Ruiz is in.",
+        "Dr. Ruiz is in. See St. Augustine!",
+        "Dr. Ruiz is in. See St. Augustine! Use e.g. this one.",
+    ]
+    code = "Run this:\n```\nx = 1. y = 2. z\n```\nThat is all. "
+    assert [code[:e].rsplit("\n", 1)[-1] for e in ends(code)][-1] == "That is all."
+    assert all(code.count("```", 0, e) % 2 == 0 for e in ends(code)), "never inside the fence"
+    assert ends('He said "stop." Then') == [len('He said "stop."')]
+
+
+def test_a_long_first_sentence_is_voiced_from_its_first_clause() -> None:
+    long = "High tide at Port St John is at 4:12 pm, and the low is at 10:30 tonight."
+    assert panel_stream.speech_groups(long) == [
+        "High tide at Port St John is at 4:12 pm,",
+        "and the low is at 10:30 tonight.",
+    ]
+    # Too few words before the comma, or too few after it, and the sentence goes whole.
+    assert panel_stream.speech_groups("Yes, it is.") == ["Yes, it is."]
+    assert panel_stream.first_clause("It is four o'clock, now.") == 0
+    assert panel_stream.first_clause("Done. Then it rains, and so on and on.") == 0
+
+
+def _deltas(*parts: str) -> list[bytes]:
+    return [_frame({"type": "text_delta", "text": p}) for p in parts]
+
+
+def _early_run(
+    frames: list[bytes], answer: str, *, gap: float = 0.05, **kw: Any
+) -> tuple[list[tuple[int, bytes]], list[str], dict[str, Any]]:
+    said: list[str] = []
+    turn = _turn(_Live(frames, _acc(answer, **kw), gap=gap), synth_log=said, steps=True)
+    turn.early_speech = True
+
+    async def ids(started: panel_agent.Started) -> tuple[int, int] | None:
+        return (7, 8)
+
+    turn.ids = ids
+    return _run(turn), said, turn.stats
+
+
+def test_each_sentence_is_spoken_as_it_is_written_and_the_last_answer_is_the_whole() -> None:
+    parts = ["High tide is", " at 4:12 pm. ", "Low tide is at", " 10:30 pm. ", "Sleep well."]
+    answer = "".join(parts)
+    recs, said, stats = _early_run(_deltas(*parts), answer)
+    kinds = [k for k, _ in recs]
+    answers = [(p[0], p[1:].decode()) for k, p in recs if k == panel_stream.ANSWER]
+    more = panel_stream.ANSWER_SPEECH | panel_stream.ANSWER_MORE
+    # The first ANSWER carries the first sentence, and its speech follows it at once, long
+    # before the turn is over.
+    assert answers[0] == (more, "High tide is at 4:12 pm.")
+    assert kinds[kinds.index(panel_stream.ANSWER) + 1] == panel_stream.SPOKEN
+    assert all(flags == more for flags, _ in answers[:-1])
+    # Each MORE answer is the words said so far; the last is the whole answer, as without early.
+    assert answers[1][1] == "High tide is at 4:12 pm. Low tide is at 10:30 pm."
+    assert answers[-1] == (panel_stream.ANSWER_SPEECH, answer.strip())
+    assert said == ["High tide is at 4:12 pm.", "Low tide is at 10:30 pm.", "Sleep well."]
+    # IDS follows the last ANSWER; the speech still owed follows IDS.
+    last = len(kinds) - 1 - kinds[::-1].index(panel_stream.ANSWER)
+    assert kinds[last + 1] == panel_stream.IDS and kinds[-1] == panel_stream.END
+    assert panel_stream.PCM in kinds[last:]
+    # The ring only moves forward, and ends full.
+    marks = [struct.unpack("<HHI", p)[:2] for k, p in recs if k == panel_stream.SPOKEN]
+    assert [lo for lo, _ in marks] == sorted(lo for lo, _ in marks)
+    assert all(lo <= hi for lo, hi in marks) and marks[-1][1] == 1000
+    assert stats["early_pieces"] == 2 and "voice_ms" in stats and "voice_at" not in stats
+
+
+def test_what_is_written_before_a_tool_is_said_while_the_tool_runs() -> None:
+    frames = [
+        *_deltas("Let me check the weather"),
+        _frame({"type": "tool_call", "id": "1", "name": "weather", "arguments": {}}),
+        _frame({"type": "tool_result", "tool_call_id": "1"}),
+        *_deltas("It is 72 and sunny."),
+    ]
+    recs, said, _ = _early_run(frames, "Let me check the weatherIt is 72 and sunny.", gap=0.2)
+    kinds = [k for k, _ in recs]
+    assert said == ["Let me check the weather.", "It is 72 and sunny."]
+    # Its speech went out before the tool's step did: the voice covers the wait.
+    assert kinds.index(panel_stream.PCM) < kinds.index(panel_stream.STEP_DONE)
+
+
+def test_words_taken_back_before_they_are_said_never_are_and_what_waits_is_said_last() -> None:
+    frames = [
+        *_deltas("Here is the plan. ", "loop loop loop"),
+        _frame({"type": "reasoning_reclassify", "text": "loop loop loop"}),
+        *_deltas("Thing one is done."),
+    ]
+    steps = [{"name": "ask_owner", "args": {"questions": [{"question": "Which day?"}]}}]
+    recs, said, _ = _early_run(
+        frames, "Here is the plan. Thing one is done.", stop=AWAITING_OWNER, steps=steps
+    )
+    assert "loop" not in " ".join(said)
+    assert said[0] == "Here is the plan."
+    assert said[-1] == "Thing one is done. Jerv asks: Which day? Answer it in the app."
+    final = [p[1:].decode() for k, p in recs if k == panel_stream.ANSWER][-1]
+    assert final.endswith("Answer it in the app.")
+
+
+def test_an_answer_rewritten_after_some_was_said_is_not_said_again() -> None:
+    recs, said, _ = _early_run(_deltas("First part. ", "Second part. "), "Something else entirely.")
+    assert said[0] == "First part." and "Something else entirely." not in said
+    assert [p[1:].decode() for k, p in recs if k == panel_stream.ANSWER][-1] == (
+        "Something else entirely."
+    )
+
+
+def test_a_turn_done_before_its_first_sentence_is_the_same_bytes_as_without_early() -> None:
+    def go(early: bool) -> bytes:
+        turn = _turn(_Live([], _acc("Done. All of it.")))
+        turn.early_speech = early
+        return asyncio.run(collect(panel_stream.agent_turn(turn)))
+
+    assert go(True) == go(False)
+
+
+def test_a_voice_that_fails_before_its_first_word_falls_back_to_the_whole_answer() -> None:
+    calls: list[str] = []
+
+    async def synth(started: panel_agent.Started) -> panel_stream.Synth:
+        async def say(words: str, budget: int) -> bytes:
+            calls.append(words)
+            if len(calls) == 1:
+                raise RuntimeError("kokoro hiccup")
+            return _pcm(100)
+
+        return say
+
+    turn = _turn(
+        _Live(_deltas("One thing. ", "Two things."), _acc("One thing. Two things."), gap=0.1)
+    )
+    turn.synth = synth
+    turn.early_speech = True
+    recs = _run(turn)
+    answers = [p for k, p in recs if k == panel_stream.ANSWER]
+    assert len(answers) == 1 and answers[0][0] == panel_stream.ANSWER_SPEECH
+    assert calls[0] == "One thing." and calls[1:] == ["One thing.", "Two things."]
+    assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
+
+
+def test_a_panel_that_goes_away_mid_answer_stops_the_voice_and_not_the_turn() -> None:
+    cancelled: list[str] = []
+    live = _Live(
+        _deltas("One. ", "Two. ", "Three. ", "Four."), _acc("One. Two. Three. Four."), gap=0.05
+    )
+
+    async def synth(started: panel_agent.Started) -> panel_stream.Synth:
+        async def say(words: str, budget: int) -> bytes:
+            try:
+                await asyncio.sleep(0.2 if words == "One." else 5.0)
+                return _pcm(100)
+            except asyncio.CancelledError:
+                cancelled.append(words)
+                raise
+
+        return say
+
+    turn = _turn(live)
+    turn.synth = synth
+    turn.early_speech = True
+
+    async def go() -> bool:
+        gen = panel_stream.agent_turn(turn)
+        async for chunk in gen:
+            if chunk[:1] == bytes([panel_stream.PCM]):
+                break
+        await asyncio.sleep(0.1)
+        await gen.aclose()
+        return live.task.cancelled()
+
+    assert asyncio.run(go()) is False, "the agent's turn is never touched"
+    assert cancelled, "the piece being synthesized was let go"
+
+
+def test_an_answer_said_whole_while_written_still_fills_the_ring() -> None:
+    parts = ["One thing. ", "Two things.\n"]
+    recs, said, _ = _early_run(_deltas(*parts), "".join(parts))
+    marks = [struct.unpack("<HHI", p) for k, p in recs if k == panel_stream.SPOKEN]
+    assert said == ["One thing.", "Two things."]
+    assert marks[-1][1] == 1000 and marks[-1][2] == 0, "a last mark with no speech fills it"
+
+
+def test_a_piece_that_fails_mid_answer_is_said_again_with_the_rest_after_the_turn() -> None:
+    calls: list[str] = []
+
+    async def synth(started: panel_agent.Started) -> panel_stream.Synth:
+        async def say(words: str, budget: int) -> bytes:
+            calls.append(words)
+            if words == "Two things.":
+                await asyncio.sleep(0.05)
+                raise RuntimeError("kokoro hiccup")
+            return _pcm(100)
+
+        return say
+
+    answer = "One thing. Two things. Three things. Four."
+    # Two sentences in one delta: one cut, two pieces, the second failing.
+    parts = ["One thing. ", "Three things. Two things. ", "Four."]
+    answer = "".join(parts)
+    turn = _turn(_Live(_deltas(*parts), _acc(answer), gap=0.02))
+    turn.synth = synth
+    turn.early_speech = True
+    recs = _run(turn)
+    early = [p[1:].decode() for k, p in recs if k == panel_stream.ANSWER][:-1]
+    assert early == ["One thing.", "One thing. Three things."]
+    # The failed words lead the speech owed at the end, and nothing said is said again.
+    assert calls[:3] == ["One thing.", "Three things.", "Two things."]
+    assert calls[3:] == ["Two things. Four."]
+    kinds = [k for k, _ in recs]
+    last = len(kinds) - 1 - kinds[::-1].index(panel_stream.ANSWER)
+    assert panel_stream.PCM in kinds[last:], "the owed speech went out"
+    assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
+
+
+def test_early_speech_waits_out_a_route_whose_narration_is_thinking() -> None:
+    async def go(provider: str, model: str) -> bool:
+        class Router:
+            async def effective_spec(self, task: str, strength: str | None = None) -> Any:
+                assert task == "agent.turn"
+                return provider, model
+
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(llm_router=Router())))
+        return await panel_agent.narration_is_answer(cast(Any, request))
+
+    assert asyncio.run(go("anthropic", "claude-x")) is True
+    assert asyncio.run(go("local", "gpt-oss-120b")) is False, (
+        "harmony: its tool rounds are thinking"
+    )

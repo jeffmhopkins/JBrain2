@@ -29,6 +29,7 @@ the Caddy root below).
 from __future__ import annotations
 
 import array
+import asyncio
 import base64
 import hashlib
 import json
@@ -2552,6 +2553,7 @@ async def _agent_turn(
     fresh: bool,
     jt: int = 1,
     steps: bool = False,
+    early: bool = False,
 ) -> Response:
     """One spoken turn with the real Jerv or Dave: 204 when nothing was heard, else the same
     reply frame as the persona's — what was heard, the answer condensed to what the panel
@@ -2560,7 +2562,15 @@ async def _agent_turn(
         audio = audio[:PANEL_JERV_AUDIO_MAX]
     if jt == 2:
         return _agent_stream(
-            principal, request, audio, started, agent=agent, voice=voice, fresh=fresh, steps=steps
+            principal,
+            request,
+            audio,
+            started,
+            agent=agent,
+            voice=voice,
+            fresh=fresh,
+            steps=steps,
+            early=early,
         )
     held_ms = len(audio) * 1000 // (PANEL_RATE * 2)
     audio = _trim_to_speech(audio)
@@ -2618,11 +2628,12 @@ def _agent_stream(
     voice: bool,
     fresh: bool,
     steps: bool = False,
+    early: bool = False,
 ) -> StreamingResponse:
-    """The same turn as JT2 (`panel_stream`): the transcript the moment Whisper has it, a status
+    """The same turn as JT2 (`panel_stream`): the transcript the moment Parakeet has it, a status
     line for each tool the agent starts, keep-alives, then the whole answer and its speech
-    sentence by sentence. The headers go at once, so the panel's wait is for records, never for
-    the turn."""
+    sentence by sentence — with `early` (0.0.28), each sentence spoken as soon as it is
+    written. The headers go at once, so the panel's wait is for records, never for the turn."""
     held_ms = len(audio) * 1000 // (PANEL_RATE * 2)
     audio = _trim_to_speech(audio)
     settings = cast(Settings, request.app.state.settings)
@@ -2631,7 +2642,14 @@ def _agent_stream(
     async def transcribe() -> str:
         return await _panel_transcribe(settings, audio)
 
+    # Whether the route's narration may be spoken as it is written, asked beside the transcription
+    # rather than ahead of it.
+    route: asyncio.Future[bool] | None = None
+
     async def start(heard: str) -> panel_agent.Started:
+        if route is not None:
+            turn.early_speech = await route
+            turn.stats["early"] = turn.early_speech
         return await panel_agent.start_turn(request, principal, agent, heard, fresh=fresh)
 
     async def synth(turn: panel_agent.Started) -> panel_stream.Synth | None:
@@ -2660,12 +2678,17 @@ def _agent_stream(
     )
 
     async def body() -> AsyncIterator[bytes]:
+        nonlocal route
         cut_off = True
+        if early:
+            route = asyncio.ensure_future(panel_agent.narration_is_answer(request))
         try:
             async for chunk in panel_stream.agent_turn(turn):
                 yield chunk
             cut_off = False
         finally:
+            if route is not None and not route.done():
+                route.cancel()
             # ONE LINE PER TURN, however it ended: a panel that went away mid-answer (BOOT, a
             # stop, the radio) is `cut_off`, and the agent's turn is unharmed by it.
             log.info(
@@ -2696,6 +2719,7 @@ async def converse(
     new_thread: bool = False,
     jt: int = 1,
     steps: bool = False,
+    early: bool = False,
 ) -> Response:
     """A child holds the panel, talks, and the panel answers out loud.
 
@@ -2728,7 +2752,10 @@ async def converse(
     `jt=2` (the desk panel from 0.0.12) asks for the reply as a JT2 stream (`panel_stream`)
     instead of JT1's single frame: progress while the agent works, the whole answer, speech
     sentence by sentence. The pet path never streams; it ignores `jt`. `steps=1` (0.0.14) adds
-    a STEP_START/STEP_DONE pair per tool the agent runs, so the panel lists them.
+    a STEP_START/STEP_DONE pair per tool the agent runs, so the panel lists them. `early=1`
+    (0.0.28) has each sentence of the answer spoken as soon as the agent writes it, as GrowBot's
+    Dave speaks, rather than once the whole answer is in (`panel_stream`, "Speech while it is
+    still being written").
     """
     started = time.monotonic()
     try:
@@ -2753,6 +2780,7 @@ async def converse(
                 fresh=new_thread,
                 jt=jt,
                 steps=steps,
+                early=early,
             )
         if persona == "dave":
             log.warning("endpoint.converse_agent_refused", persona=persona, device=principal.id)

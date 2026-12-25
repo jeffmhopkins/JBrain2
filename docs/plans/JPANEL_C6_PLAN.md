@@ -1,6 +1,6 @@
 # Jeff's jpanel — the ESP32-C6 panel as a set of small apps
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** C0✅ C1✅ C2🟡 C2d🟡 C2r🟡 C3🟡 C3b🟡 C4🟡
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** C0✅ C1✅ C2🟡 C2d🟡 C2r🟡 C3🟡 C3b🟡 C4🟡
 > — C0 and C1 are proven on the board (2026-10-11): USB-flashed 0.0.1 from the PWA's board
 > picker, it joined Wi-Fi 6, reached the box over TLS, and took 0.0.2 over the air and kept it
 > across a reset. The deliberate bad-image test is dropped at the owner's call. C2's framework
@@ -117,6 +117,10 @@
 > README "What 0.0.26 adds"). It is the panel's half of **Send to panel** (§2 "The composer"),
 > the PWA's composer for a photo, words drawn on it, or a question, approved on mocks 45-59
 > on 2026-10-14.
+> **0.0.28 (built, awaiting the board)** has Jerv and Dave speak each sentence as they write it,
+> as GrowBot's Dave does (owner, 2026-12-25): the panel asks `early=1`, the first ANSWER comes
+> flagged MORE with the first sentence's speech behind it, later ones grow the bubble, and the
+> last is the whole answer (firmware README "What 0.0.28 adds"; box side `panel_stream`).
 > **C2d's Ops → Panels buttons are built (2026-10-15):** a C6 that is picking up has Snapshot and
 > Screenshot on its Ops row, through the owner's own `/api/panel/look` (§4 "The box side"); no
 > firmware change.
