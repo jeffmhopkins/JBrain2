@@ -491,3 +491,104 @@ describe("speakable: dates, money, years and links", () => {
     );
   });
 });
+
+// The screen for "a pause mid-name": every abbreviation the utterance pass reads through, in every
+// way a reply decorates a name. Two properties per phrase — the flushed one-shot pass keeps it in
+// ONE clip, and the streaming committer (fed in uneven prefixes, as deltas arrive) cuts the exact
+// same clips. A new abbreviation rule goes in this table so both paths are held to it.
+const RUN_ON = [
+  ["St.", "Saint"],
+  ["Mr.", "Mister"],
+  ["Mrs.", "Missus"],
+  ["Ms.", "Miz"],
+  ["Dr.", "Doctor"],
+  ["Prof.", "Professor"],
+  ["Mt.", "Mount"],
+  ["Ft.", "Fort"],
+  ["Gen.", "General"],
+  ["Gov.", "Governor"],
+  ["Sen.", "Senator"],
+  ["Rep.", "Representative"],
+  ["Capt.", "Captain"],
+  ["Lt.", "Lieutenant"],
+  ["Sgt.", "Sergeant"],
+  ["Cpl.", "Corporal"],
+  ["Col.", "Colonel"],
+  ["Maj.", "Major"],
+  ["Adm.", "Admiral"],
+  ["Rev.", "Reverend"],
+  ["Fr.", "Father"],
+  ["Hon.", "Honorable"],
+  ["Pres.", "President"],
+] as const;
+const DECORATIONS = [
+  (s: string) => s,
+  (s: string) => `**${s}**`,
+  (s: string) => `*${s}*`,
+  (s: string) => `_${s}_`,
+  (s: string) => `~~${s}~~`,
+  (s: string) => `[${s}](https://example.com)`,
+  (s: string) => `Santa/${s}`,
+  (s: string) => `"${s}"`,
+  (s: string) => `(${s})`,
+  (s: string) => `well...${s}`,
+];
+
+describe("abbreviation pause screen", () => {
+  it("reads the reported 'St. Nicholas' as one clip when the reply bolds the name", () => {
+    const md = "Merry Christmas! **St. Nicholas** is on his way tonight.";
+    const want = ["Merry Christmas!", "Saint Nicholas is on his way tonight."];
+    expect(chunkStream(md, true).chunks).toEqual(want);
+    for (const steps of [3, 7, md.length]) expect(drive(md, steps)).toEqual(want);
+  });
+
+  for (const [abbr, word] of RUN_ON) {
+    it(`keeps "${abbr} Nicholas" in one clip, streaming and flushed, however it's marked up`, () => {
+      for (const deco of DECORATIONS) {
+        const md = `Today ${deco(`${abbr} Nicholas`)} came by and left.`;
+        const once = chunkStream(md, true).chunks;
+        expect(once, md).toHaveLength(1);
+        expect(once[0], md).toContain(`${word} Nicholas`);
+        for (const steps of [2, 5, md.length]) expect(drive(md, steps), md).toEqual(once);
+      }
+    });
+  }
+
+  it("runs on through a run-on-or-stop abbreviation only when a lowercase word follows", () => {
+    for (const [md, want] of [
+      ["Acme Inc. said yes and left.", ["Acme Incorporated said yes and left."]],
+      [
+        "We work at Acme Inc. The pay is fine.",
+        ["We work at Acme Incorporated.", "The pay is fine."],
+      ],
+      ["Apples, pears, etc. are on sale.", ["Apples, pears, et cetera are on sale."]],
+      ["Turn onto Park Ave. near the bank.", ["Turn onto Park Avenue near the bank."]],
+      ["Acme Inc.'s revenue rose.", ["Acme Incorporated's revenue rose."]],
+      ["Apple Inc., Google, and Meta agreed.", ["Apple Incorporated, Google, and Meta agreed."]],
+      ["Fruit (apples, etc.) and more.", ["Fruit, apples, et cetera, and more."]],
+    ] as const) {
+      expect(chunkStream(md, true).chunks, md).toEqual(want);
+      for (const steps of [3, md.length]) expect(drive(md, steps), md).toEqual(want);
+    }
+  });
+
+  it("leaves Col./Rev./Fr. alone before a lone letter (column, revision, French)", () => {
+    expect(speakable("PCB Rev. B fixed it")).toContain("Rev");
+    expect(speakable("Use Col. B for totals")).not.toContain("Colonel");
+    expect(speakable("Rev. J. Smith and Col. Mustard")).toBe(
+      "Reverend J Smith and Colonel Mustard.",
+    );
+  });
+
+  it("expands a month or No./Vol. only before a number, and holds the stream for it", () => {
+    expect(speakable("Due Jan. 5 at noon")).toBe("Due January fifth at noon.");
+    expect(speakable("See Vol. 2, No. 3 today")).toBe("See volume two, number three today.");
+    for (const md of ["It ships Dec. 24 this year.", "Ask for No. 9 at the counter."]) {
+      const once = chunkStream(md, true).chunks;
+      expect(once, md).toHaveLength(1);
+      for (const steps of [2, 5, md.length]) expect(drive(md, steps), md).toEqual(once);
+    }
+    // A real sentence-ending "no." still commits as soon as the next sentence starts.
+    expect(chunkStream("I said no. Then ", false).chunks).toEqual(["I said no."]);
+  });
+});
