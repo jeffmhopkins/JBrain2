@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RATE } from "./dictation";
+import { IDLE_OFF_MS, RATE } from "./dictation";
 
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
@@ -45,6 +45,16 @@ function play(kind: "voice" | "quiet", n: number) {
   }
 }
 
+function hide(hidden: boolean) {
+  Object.defineProperty(document, "visibilityState", {
+    value: hidden ? "hidden" : "visible",
+    configurable: true,
+  });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
 async function settle() {
   await act(async () => {
     await Promise.resolve();
@@ -64,6 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, "mediaDevices");
+  Reflect.deleteProperty(document, "visibilityState");
 });
 
 async function listen() {
@@ -101,16 +112,18 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("listening");
   });
 
-  it("sends nothing to the box while paused, and writes again on resume", async () => {
+  it("lets the mic go while paused, and opens it again on resume", async () => {
     dictate.mockResolvedValue("back again");
     const { hook, onText } = await listen();
+    stopTrack.mockClear();
     act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
-    play("voice", 800);
-    play("quiet", 900);
-    await settle();
-    expect(dictate).not.toHaveBeenCalled();
-    act(() => hook.result.current.resume());
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onChunk).toBeNull();
+    await act(async () => {
+      hook.result.current.resume();
+      await Promise.resolve();
+    });
     expect(hook.result.current.state).toBe("listening");
     play("voice", 600);
     play("quiet", 900);
@@ -128,16 +141,55 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("paused");
   });
 
-  it("sends nothing heard while paused, even a phrase still going when resume is tapped", async () => {
-    dictate.mockResolvedValue("room talk");
+  it("pauses and lets the mic go when the app leaves the foreground", async () => {
+    dictate.mockResolvedValue("said before leaving");
     const { hook, onText } = await listen();
-    act(() => hook.result.current.pause());
-    play("voice", 800);
-    act(() => hook.result.current.resume());
-    play("quiet", 900);
+    stopTrack.mockClear();
+    play("voice", 400);
+    hide(true);
     await settle();
-    expect(dictate).not.toHaveBeenCalled();
-    expect(onText).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("paused");
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onText).toHaveBeenCalledWith("said before leaving");
+    hide(false);
+    await settle();
+    expect(hook.result.current.state).toBe("paused");
+    expect(onChunk).toBeNull();
+  });
+
+  it("lets go of a mic granted after the app left, and waits paused", async () => {
+    stopTrack.mockClear();
+    let grant: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
+    act(() => hook.result.current.start());
+    hide(true);
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onChunk).toBeNull();
+    expect(hook.result.current.state).toBe("paused");
+  });
+
+  it("turns off after two minutes paused", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      act(() => vi.advanceTimersByTime(IDLE_OFF_MS - 1_000));
+      expect(hook.result.current.state).toBe("paused");
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(hook.result.current.state).toBe("off");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("settles the phrase in progress before a tapped send goes", async () => {
