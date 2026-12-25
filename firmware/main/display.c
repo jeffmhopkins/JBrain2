@@ -2374,7 +2374,14 @@ static void face_task(void *arg)
             dirty = true;
             if (!facts.pet_only || rig_holds_pokes(action)) {
                 /* the flinch alone */
-            } else if (label_hit(ox, oy, over_y0)) {
+            } else if (label_hit(ox, oy, over_y0)
+#if JP_ROUND
+                       /* The round name sits just above the head, so where the two meet the
+                          head keeps the poke. */
+                       && face_zone(fst.form, s_fig_x, s_fig_y, s_upside_down, s_lean) ==
+                              ZONE_NONE
+#endif
+            ) {
                 /* THE LABEL IS ITS OWN BUTTON, checked before the zones so a corner of the glass
                    that says something cannot also be a poke. */
                 s_show_version = !s_show_version;

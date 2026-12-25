@@ -49,7 +49,8 @@ bool rim_hit(rim_band_t b, int dy, int fx, int fy, int pad);
    antenna own the top middle from row ~7, and the head's top edge comes up to row ~46 at the top
    of its bob. Frame row `RIM_LEVEL_Y` keeps the name above the head while the glass still reaches
    far enough left (x ~58) for 9 letters at scale 2 to end before the crest and the antenna. Drawn
-   straight into `fb`, `dy` lower, as the corner text is. */
+   into `fb`, `dy` lower, as the corner text is, but only onto black: when a jump or a tilt brings
+   the head up here, the pet passes in front of the name. */
 #define RIM_LEVEL_Y 32
 void rim_level_text(uint16_t *fb, int dy, int scale, const char *s, uint16_t colour);
 

@@ -6230,9 +6230,9 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
-/* The name is level, every lit pixel on the round glass, and clear of the pet: slanted along the
-   rim it made a pet standing straight look tilted (owner, 2026-12-25), and centred at the top it
-   sat on the crest and took the taps meant for the head. */
+/* The name is level, every lit pixel on the round glass, clear of the pet at rest and behind him
+   when he reaches up: slanted along the rim it made a pet standing straight look tilted (owner,
+   2026-12-25), and centred at the top it sat on the crest. */
 static void test_the_round_name_is_level_inside_the_circle(void)
 {
     static uint16_t pet[FACE_W * FACE_H];
@@ -6256,7 +6256,8 @@ static void test_the_round_name_is_level_inside_the_circle(void)
             }
         }
         CHECK(lit > 50, "the name is drawn");
-        CHECK(rows_hi - rows_lo < FONT_H * 2, "it is one level line, not a slant");
+        CHECK(rows_lo >= RIM_LEVEL_Y && rows_hi < RIM_LEVEL_Y + FONT_H * 2,
+              "it is one level line, not a slant");
         CHECK(off_glass == 0, "it is wholly on the round glass, up to 16 letters");
         if (k == 2) continue; /* past 9 letters it may reach the crest */
         int over = 0;
@@ -6273,6 +6274,15 @@ static void test_the_round_name_is_level_inside_the_circle(void)
         }
         CHECK(over == 0, "a name of up to 9 letters never lands on the pet at rest");
     }
+    /* A jump or a tilt brings the head up into the name's row: the pet stays in front. */
+    for (int i = 0; i < FACE_W * FACE_H; i++) fb[i] = (i & 1) ? 0x1234 : 0;
+    rim_level_text(fb, 0, 2, "QUORRA TAMSIN QQ", ink);
+    int painted_over = 0, drawn = 0;
+    for (int i = 0; i < FACE_W * FACE_H; i++) {
+        painted_over += (i & 1) && fb[i] != 0x1234;
+        drawn += fb[i] == ink;
+    }
+    CHECK(painted_over == 0 && drawn > 50, "the name goes behind the pet, never over it");
     CHECK(rim_level_hit(0, 60, RIM_LEVEL_Y + 7, 0, 2, "QUORRA"), "the name is a hit");
     CHECK(!rim_level_hit(0, FACE_W / 2, 20, 14, 2, "QUORRA"), "the crest is not");
     CHECK(!rim_level_hit(0, FACE_W / 2, FACE_H / 2, 14, 2, "QUORRA"), "the pet's middle is not");

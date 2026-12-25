@@ -125,7 +125,24 @@ static int level_x(int dy)
 
 void rim_level_text(uint16_t *fb, int dy, int scale, const char *s, uint16_t colour)
 {
-    font_draw(fb, FACE_W, FACE_H, level_x(dy), RIM_LEVEL_Y + dy, scale, s, colour);
+    /* BEHIND THE PET: a jump, a boing or a tilted head reaches up here, and the name painted
+       over his head looks like damage. Drawn into the scratch and laid only on black, the
+       background face_draw leaves, so he passes in front of it. */
+    const int x0 = level_x(dy), y0 = RIM_LEVEL_Y + dy;
+    const int w = font_text_w(s, scale), h = FONT_H * scale;
+    if (w <= 0 || w * h > SCRATCH_MAX) return;
+    memset(s_scratch, 0, (size_t)w * (size_t)h * sizeof(uint16_t));
+    font_draw(s_scratch, w, h, 0, 0, scale, s, colour);
+    for (int v = 0; v < h; v++) {
+        const int y = y0 + v;
+        if (y < 0 || y >= FACE_H) continue;
+        for (int u = 0; u < w; u++) {
+            const int x = x0 + u;
+            if (x < 0 || x >= FACE_W) continue;
+            const uint16_t p = s_scratch[v * w + u];
+            if (p != 0 && fb[y * FACE_W + x] == 0) fb[y * FACE_W + x] = p;
+        }
+    }
 }
 
 bool rim_level_hit(int dy, int fx, int fy, int pad, int scale, const char *s)
