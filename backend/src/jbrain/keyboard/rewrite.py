@@ -8,12 +8,17 @@ rewritten, never obeyed. The phone never sends a password field's text (`Ear.kee
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Literal, Protocol
+
+import structlog
 
 from jbrain import model_calls
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.llm.promptfile import load_prompt
+
+log = structlog.get_logger()
 
 TASK = "keyboard.rewrite"
 _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "keyboard_rewrite.prompt")
@@ -43,6 +48,36 @@ class Completer(Protocol):
     ) -> Any: ...
 
 
+# A local model that loses its chat template can write the whole exchange back out (seen
+# 2026-12-25: "# System … # User … # Assistant <rewrite>"), and the phone would type all of it
+# into the owner's message. Any of these in an answer means the prompt came back with it.
+_LEAK = re.compile(
+    r"untrusted_external_data|<\|im_(?:start|end)\|>|You rewrite a short piece of text"
+    r"|^\s*Rewrite:\s*(?:clean_up|shorten|formal|custom)\s*$"
+    r"|^\s*(?:#+\s*(?:System|User)\s*:?|(?:System|User)\s*:)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+# Where the model's own turn starts in such a transcript: what follows is the rewrite.
+_ASSISTANT = re.compile(
+    r"^\s*(?:#+\s*Assistant\s*:?|Assistant\s*:|<\|im_start\|>\s*assistant)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+# One more ask after a leaked answer: the slip is the engine's, rarely twice in a row.
+_ATTEMPTS = 2
+
+
+def _unleak(answer: str) -> str | None:
+    """The answer without any of the prompt in it, or None when it can't be told apart."""
+    if not _LEAK.search(answer):
+        return answer
+    turns = list(_ASSISTANT.finditer(answer))
+    if not turns:
+        return None
+    tail = answer[turns[-1].end() :]
+    tail = re.sub(r"<\|im_end\|>.*", "", tail, flags=re.DOTALL)
+    return None if _LEAK.search(tail) or _ASSISTANT.search(tail) else tail
+
+
 def _strip(answer: str) -> str:
     text = answer.strip()
     # A model that ignores "no quotes" wraps the whole answer in them.
@@ -62,17 +97,24 @@ async def rewrite(
         # The owner typed this into their own keyboard's settings, so it is theirs to follow;
         # kept to one line so it can't close the text's fence or add a line of its own.
         ask += f"\nInstruction: {' '.join(neutralize_boundary(instruction or '').split())}"
-    with model_calls.about(
-        activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
-    ):
-        result = await router.complete(
-            TASK,
-            system=_PROMPT.render(),
-            user_text=f"{ask}\n\n{fenced}",
-            max_tokens=_MAX_TOKENS,
-            effort_override="none",
-        )
-    out = _strip(str(getattr(result, "text", "") or ""))
-    if not out:
-        raise ValueError("empty rewrite")
-    return out
+    for _ in range(_ATTEMPTS):
+        with model_calls.about(
+            activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
+        ):
+            result = await router.complete(
+                TASK,
+                system=_PROMPT.render(),
+                user_text=f"{ask}\n\n{fenced}",
+                max_tokens=_MAX_TOKENS,
+                effort_override="none",
+            )
+        clean = _unleak(str(getattr(result, "text", "") or ""))
+        if clean is None:
+            log.warning("keyboard.rewrite_leaked_prompt", preset=preset)
+            continue
+        out = _strip(clean)
+        if not out:
+            raise ValueError("empty rewrite")
+        return out
+    # Never hand the phone a prompt to type into a message; it says the rewrite failed instead.
+    raise ValueError("rewrite carried the prompt")
