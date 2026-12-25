@@ -1837,7 +1837,7 @@ function Bubble({
     // entirely — but only when it also carries no attachment. Returning early here would
     // skip the bubble below, and with it the `att-chips` a photo sent alongside his
     // answers rides in; losing his file to a rendering rule is not a tidier screen.
-    if (typed === "" && attachments.length === 0) return shelvedLines;
+    if (typed === "" && attachments.length === 0 && !message.refs?.length) return shelvedLines;
     // Matched WHOLE, never by prefix: this branch sees every user message in every
     // session, so `startsWith` turned any message of his that happened to open with the
     // marker into a channel event with the marker stripped — his words, wearing the
