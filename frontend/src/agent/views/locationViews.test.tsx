@@ -162,11 +162,19 @@ describe("location_map (Option B answer-first)", () => {
               ended_at: "2026-06-10T12:45:00-06:00",
               seconds: 2400,
             },
+            {
+              name: "Home",
+              started_at: "2026-06-10T13:05:00-06:00",
+              ended_at: "2026-06-10T15:05:00-06:00",
+              seconds: 7200,
+              to_last_fix: true,
+            },
           ],
         })}
       />,
     );
-    expect(screen.getByText("1 stop")).toBeTruthy();
+    expect(screen.getByText("2 stops")).toBeTruthy();
+    expect(screen.getByText(/since .* · still there · 2 h/)).toBeTruthy();
     expect(screen.getByText("an unsaved spot near Springfield")).toBeTruthy();
     expect(screen.getByText(/40 min/)).toBeTruthy();
     expect(screen.queryByText("No signal — route unknown")).toBeNull();

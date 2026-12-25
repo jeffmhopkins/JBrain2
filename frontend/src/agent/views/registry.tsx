@@ -402,6 +402,8 @@ interface MapStop {
   started_at: string;
   ended_at: string;
   seconds: number;
+  fromStart: boolean;
+  toLast: boolean;
 }
 function asStops(value: unknown): MapStop[] {
   if (!Array.isArray(value)) return [];
@@ -414,9 +416,17 @@ function asStops(value: unknown): MapStop[] {
         started_at: o.started_at,
         ended_at: typeof o.ended_at === "string" ? o.ended_at : o.started_at,
         seconds: typeof o.seconds === "number" ? o.seconds : 0,
+        fromStart: o.from_window_start === true,
+        toLast: o.to_last_fix === true,
       },
     ];
   });
+}
+/** A stop the window cut is no arrival or departure: say "until" or "since" instead. */
+function stopSpan(stop: MapStop, tz: string | null): string {
+  if (stop.toLast && !stop.fromStart) return `since ${fmtTime(stop.started_at, tz)} · still there`;
+  if (stop.fromStart && !stop.toLast) return `until ${fmtTime(stop.ended_at, tz)}`;
+  return `${fmtTime(stop.started_at, tz)} – ${fmtTime(stop.ended_at, tz)}`;
 }
 function fmtStay(seconds: number): string {
   const minutes = Math.round(seconds / 60);
@@ -543,8 +553,7 @@ function LocationMap({ data }: ViewProps): ReactNode {
               <div>
                 <div className="loc-seg-title">{stop.name}</div>
                 <div className="loc-seg-meta">
-                  {fmtTime(stop.started_at, tz)} – {fmtTime(stop.ended_at, tz)} ·{" "}
-                  {fmtStay(stop.seconds)}
+                  {stopSpan(stop, tz)} · {fmtStay(stop.seconds)}
                 </div>
               </div>
             </div>

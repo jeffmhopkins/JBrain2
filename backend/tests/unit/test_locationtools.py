@@ -613,6 +613,38 @@ async def test_location_history_names_each_stop_by_saved_place_or_town() -> None
     ]
 
 
+async def test_stops_say_where_the_window_cut_them_and_a_long_silence() -> None:
+    # The first stop began before the window and the last one is still going: neither is
+    # told as an arrival and a departure. A long silence inside a stay is said aloud.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    fixes = _stay(0, 20, 40.0) + _stay(40, 30, 41.0) + _stay(90, 150, 42.0)
+    loc = FakeLocations(fixes=fixes, places=[_fence("Home")])
+    out = await _handlers(locations=loc, devices=devices, cities=_Cities("Springfield"))[
+        "location_history"
+    ]({"show": True}, FULL_OWNER)
+    assert "(already there when the window starts) (20 min): Home" in out
+    assert "(still there at the last fix) (2 h 30 min, no fixes for 2 h 30 min of it)" in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    rows = out.view.data["stops"]
+    assert rows[0]["from_window_start"] and rows[-1]["to_last_fix"]
+    assert not rows[1]["from_window_start"] and not rows[1]["to_last_fix"]
+
+
+async def test_a_stop_takes_the_tightest_saved_place_holding_it() -> None:
+    devices = FakeDevices(owner_subjects=["s-me"])
+    wide = PlaceGeofence(
+        place_entity_id="p2",
+        name="Neighborhood",
+        enabled=True,
+        center=(40.0, -105.0),
+        radius_m=5000.0,
+        polygon=None,
+    )
+    loc = FakeLocations(fixes=_stay(0, 20, 40.0), places=[wide, _fence("Home")])
+    out = await _handlers(locations=loc, devices=devices)["location_history"]({}, FULL_OWNER)
+    assert "(20 min): Home" in out
+
+
 async def test_a_stop_with_no_town_near_is_still_listed() -> None:
     devices = FakeDevices(owner_subjects=["s-me"])
     loc = FakeLocations(fixes=_stay(0, 20, 45.0))

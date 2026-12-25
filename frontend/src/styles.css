@@ -17018,6 +17018,7 @@ button.small {
 .fb-shell .loc-segs-head {
   /* A button now (it folds the legs list): drop the button chrome, keep the label look. */
   display: block;
+  text-align: left;
   background: none;
   border: 0;
   padding: 0;

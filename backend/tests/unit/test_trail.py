@@ -150,3 +150,20 @@ def test_find_stops_keeps_stays_of_ten_minutes_or_more() -> None:
 def test_find_stops_is_empty_for_a_drive_or_no_fixes() -> None:
     assert find_stops([]) == []
     assert find_stops([_fix(i, lat=40.0 + i * 0.01) for i in range(30)]) == []
+
+
+def test_a_stray_fix_or_a_short_hop_does_not_split_a_stay() -> None:
+    # A 2 h stay with one poor reading far off in the middle stays one stop: the inaccurate
+    # fix is skipped, and two runs at the same spot a few minutes apart merge.
+    stay = [_fix(m, lat=41.0) for m in range(0, 121, 5)]
+    stray = _fix(60.5, lat=41.005, accuracy=400)
+    hop = _fix(61, lat=41.01, accuracy=10)  # one accurate fix ~1 km off, then back
+    stops = find_stops(sorted([*stay, stray, hop], key=lambda f: f.captured_at))
+    assert len(stops) == 1
+    assert stops[0].seconds == 120 * 60
+
+
+def test_a_stop_carries_its_longest_silence() -> None:
+    stops = find_stops([_fix(0, lat=41.0), _fix(5, lat=41.0), _fix(185, lat=41.0)])
+    (stop,) = stops
+    assert stop.longest_quiet_seconds == 180 * 60
