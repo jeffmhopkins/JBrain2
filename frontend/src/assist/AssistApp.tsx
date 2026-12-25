@@ -44,11 +44,11 @@ declare global {
 
 export const isAssistPath = (): boolean => window.location.pathname === ASSIST_PATH;
 
-/** The status bar's height, which the app passes as `?top=` (CSS px): the sheet reaches up under
- * it, so `env(safe-area-inset-top)` reads 0 here. */
-export const statusTop = (): number => {
-  const top = Number(new URLSearchParams(window.location.search).get("top"));
-  return Number.isFinite(top) && top > 0 && top < 200 ? top : 0;
+/** A system bar's height, which the app passes as `?top=` / `?bottom=` (CSS px): the sheet
+ * reaches under both bars, so `env(safe-area-inset-*)` reads 0 here. */
+export const barHeight = (side: "top" | "bottom"): number => {
+  const px = Number(new URLSearchParams(window.location.search).get(side));
+  return Number.isFinite(px) && px > 0 && px < 200 ? px : 0;
 };
 
 interface Turn {
@@ -159,6 +159,13 @@ export function AssistApp(): ReactNode {
   // The screen under the sheet, drawn exactly over it: a page can't blur another app's window,
   // so the box's glass blurs this picture of it instead. Without one the glass goes near solid.
   const [screenUrl, setScreenUrl] = useState<string | null>(null);
+  // On the root, where the app updates it as the keyboard comes and goes (MainActivity).
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (!root.getPropertyValue("--assist-bottom")) {
+      root.setProperty("--assist-bottom", `${barHeight("bottom")}px`);
+    }
+  }, []);
   useEffect(
     () => () => {
       if (screenUrl) URL.revokeObjectURL(screenUrl);
@@ -442,7 +449,7 @@ export function AssistApp(): ReactNode {
   return (
     <div
       className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}
-      style={{ "--assist-top": `${statusTop()}px` } as CSSProperties}
+      style={{ "--assist-top": `${barHeight("top")}px` } as CSSProperties}
     >
       {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}

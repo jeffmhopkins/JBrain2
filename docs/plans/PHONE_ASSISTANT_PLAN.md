@@ -73,7 +73,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   foreground check hadn't caught up. The sheet now waits 400 ms after it resumes, then asks through
   the service's own `showSession` (what the snipsearch project used on Android 17), falling back to
   the session's. The answer's citations, which drew as bare full-size buttons, now share the chat's
-  markdown styles (`.assist-jerv` in the markdown scope). Open in JBrain shrinks to a quiet corner link, and the glass with no screenshot is fully solid. The camera's top row sat over the status bar's clock (the sheet reaches up under it and the app's padding zeroes `env(safe-area-inset-top)`), so the app passes the bar's height as `/assist?top=`.
+  markdown styles (`.assist-jerv` in the markdown scope). Open in JBrain shrinks to a quiet corner link, and the glass with no screenshot is fully solid. The camera's top row sat over the status bar's clock (the sheet reaches up under it and the app's padding zeroes `env(safe-area-inset-top)`), so the app passes the bar's height as `/assist?top=`. The sheet now reaches under the navigation bar too (the camera's picture stopped short of it): the app passes its height as `?bottom=` and updates `--assist-bottom` as the keyboard comes and goes. The viewfinder stays hidden until its first frame plays, and the app's WebView has a blank default video poster, so the grey play button no longer flashes.
 - **A4 ✅ After the third try:** the screen asked for from the foreground, and the glass. A page
   can't blur another app's window, so the box's glass blurs the screenshot laid exactly over the
   app instead; with no screenshot the glass goes near solid (92%) so its words stay readable.

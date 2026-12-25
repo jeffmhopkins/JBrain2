@@ -105,10 +105,19 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime(),
             )
-            // The sheet's scrim reaches up under the status bar, over the app it was opened on.
+            // The sheet's scrim reaches up under the status bar, over the app it was opened on, and
+            // down under the navigation bar too (the camera's picture would stop short of it): the
+            // page keeps its box clear of the bar itself, unless the keyboard already lifts it.
             statusTop = bars.top
-            if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bars.bottom)
+            val keyboard = insets.isVisible(WindowInsetsCompat.Type.ime())
+            navBottom = if (assistant && !keyboard) bars.bottom else 0
+            val bottom = if (assistant && !keyboard) 0 else bars.bottom
+            if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bottom)
             else view.setPadding(0, 0, 0, 0)
+            if (assistant) box?.web?.evaluateJavascript(
+                "document.documentElement.style.setProperty('--assist-bottom','${css(navBottom)}px')",
+                null,
+            )
             WindowInsetsCompat.CONSUMED
         }
         if (!assistant) updater.start()
@@ -373,7 +382,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 AssistShot.afterShot(main, SHOT_WAIT_MS) {
                     if (box !== page || isFinishing) return@afterShot
                     show(page.web)
-                    page.web.doOnLayout { if (box === page) page.openAssist((statusTop / resources.displayMetrics.density).toInt()) }
+                    page.web.doOnLayout { if (box === page) page.openAssist(css(statusTop), css(navBottom)) }
                 }
             } else {
                 pairing.confirmed = true
@@ -508,6 +517,9 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     private var unlocking = false
     private var sheetDrawn = false
     private var statusTop = 0
+    private var navBottom = 0
+
+    private fun css(px: Int) = (px / resources.displayMetrics.density).toInt()
 
     override fun drawn(path: String) {
         if (path == BoxWebView.ASSIST) sheetDrawn = true

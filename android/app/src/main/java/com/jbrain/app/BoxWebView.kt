@@ -145,11 +145,12 @@ class BoxWebView(
     }
 
     /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app.
-     * [top] is the status bar's height in CSS px: the sheet reaches up under it, so the page
-     * can't learn it from `env(safe-area-inset-top)`, which the app's own padding zeroes. */
-    fun openAssist(top: Int) {
+     * [top] and [bottom] are the status and navigation bars' heights in CSS px: the sheet reaches
+     * under both, so the page can't learn them from `env(safe-area-inset-*)`, which the app's own
+     * padding zeroes. */
+    fun openAssist(top: Int, bottom: Int) {
         opening = true
-        web.loadUrl("$OWNER_ORIGIN$ASSIST?top=$top")
+        web.loadUrl("$OWNER_ORIGIN$ASSIST?top=$top&bottom=$bottom")
     }
 
     private fun openCreature(url: String) {
@@ -321,6 +322,11 @@ class BoxWebView(
 
     private inner class Chrome : WebChromeClient() {
         private var leave: CustomViewCallback? = null
+
+        // A video with no frame yet otherwise shows the WebView's grey play button, stretched
+        // (the assistant's viewfinder flashed it for a second while the camera started).
+        override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+            android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
 
         override fun onShowFileChooser(
             view: WebView,
