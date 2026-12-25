@@ -74,6 +74,8 @@ class BoxWebView(
     }
 
     init {
+        // Also on the WebView itself: the power button's sheet may host it outside an activity's root.
+        Unseen.keep(web)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

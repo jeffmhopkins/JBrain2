@@ -86,6 +86,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(Unseen)
         runCatching { OldAlarms.clear(this) }
         runCatching { com.jbrain.app.watch.WatchNudge.onStart(this) }
         // A new process: a gap before this line is the system having ended the app.

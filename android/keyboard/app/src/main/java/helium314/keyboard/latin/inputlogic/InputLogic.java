@@ -41,6 +41,7 @@ import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.dictionary.Dictionary;
 import helium314.keyboard.latin.DictionaryFacilitator;
 import helium314.keyboard.latin.LastComposedWord;
+import helium314.keyboard.latin.JBrainBackspace;
 import helium314.keyboard.latin.LatinIME;
 import helium314.keyboard.latin.NgramContext;
 import helium314.keyboard.latin.RichInputConnection;
@@ -1206,6 +1207,12 @@ public final class InputLogic {
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
     }
 
+    // JBrain Keyboard: one step of a held Backspace (JBrainBackspace.wordStep).
+    private int jbrainWordStep() {
+        final CharSequence before = mConnection.getTextBeforeCursor(Constants.EDITOR_CONTENTS_CACHE_SIZE, 0);
+        return before == null || before.length() == 0 ? 1 : JBrainBackspace.INSTANCE.wordStep(before);
+    }
+
     /**
      * Handle a press on the backspace key.
      * @param event The event to handle.
@@ -1353,21 +1360,21 @@ public final class InputLogic {
                 else mConnection.deleteTextBeforeCursor(1);
                 return;
             }
+            // JBrain Keyboard: a held Backspace's word takes its spaces and marks with it
+            // (JBrainBackspace.wordStep), and keeps its own pace rather than doubling up below.
             int lengthToDelete = deleteWord
-                ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
+                ? jbrainWordStep()
                 : mConnection.getGraphemeLengthBeforeCursor();
             mConnection.deleteTextBeforeCursor(lengthToDelete);
             int totalDeletedLength = lengthToDelete;
-            if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
+            if (!deleteWord && mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
                 // If this is an accelerated (i.e., double) deletion, then we need to
                 // consider unlearning here because we may have already reached
                 // the previous word, and will lose it after next deletion.
                 hasUnlearnedWordBeingDeleted |= unlearnWordBeingDeleted(sv);
                 int codePointBeforeCursorToDeleteAgain = mConnection.getCodePointBeforeCursor();
                 if (codePointBeforeCursorToDeleteAgain != Constants.NOT_A_CODE) {
-                    int lengthToDeleteAgain = deleteWord
-                        ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
-                        : mConnection.getGraphemeLengthBeforeCursor();
+                    int lengthToDeleteAgain = mConnection.getGraphemeLengthBeforeCursor();
                     mConnection.deleteTextBeforeCursor(lengthToDeleteAgain);
                     totalDeletedLength += lengthToDeleteAgain;
                 }

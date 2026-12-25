@@ -17,4 +17,35 @@ class JBrainBackspaceTest {
         assertTrue(JBrainBackspace.gap(JBrainBackspace.STEADY_WORDS + 1) < JBrainBackspace.SLOW_MS)
         assertEquals(JBrainBackspace.FAST_MS, JBrainBackspace.gap(40))
     }
+
+    // Each step of a hold, from the end, until the text is gone.
+    private fun steps(text: String): List<String> {
+        val out = mutableListOf<String>()
+        var left = text
+        while (left.isNotEmpty()) {
+            val n = JBrainBackspace.wordStep(left)
+            out += left.takeLast(n)
+            left = left.dropLast(n)
+        }
+        return out
+    }
+
+    @Test fun aWordGoesWithTheSpaceAfterItNeverASpaceAlone() {
+        assertEquals(listOf("world ", "hello "), steps("hello world "))
+        assertEquals(listOf("stop", "don't  "), steps("don't  stop"))
+    }
+
+    @Test fun punctuationGoesWithItsWord() {
+        assertEquals(listOf("there.", "Hi, "), steps("Hi, there."))
+    }
+
+    @Test fun aLineBreakIsAStepOfItsOwn() {
+        assertEquals(listOf("two", "line ", "\n", "one", "line "), steps("line one\nline two"))
+    }
+
+    @Test fun anEmojiOrMarksAloneAreTheirOwnStep() {
+        assertEquals(listOf("\uD83D\uDE00", "a "), steps("a \uD83D\uDE00"))
+        assertEquals(listOf("--", "x "), steps("x --"))
+        assertEquals(listOf("   "), steps("   "))
+    }
 }

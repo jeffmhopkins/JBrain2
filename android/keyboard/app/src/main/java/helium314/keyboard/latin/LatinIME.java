@@ -26,6 +26,7 @@ import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
 import android.view.inputmethod.InputMethodSubtype;
+import android.view.inputmethod.InputConnection;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.compat.ConfigurationCompatKt;
@@ -672,6 +673,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setInputView(final View view) {
+        jbrainAskClosed(); // JBrain Keyboard: the bar its box was in is being replaced
         super.setInputView(view);
         // updateSoftInputWindowLayoutParameters needs to happen after setInputView
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
@@ -775,6 +777,7 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        jbrainAskClosed(); // JBrain Keyboard: the Ask box belongs to the field it opened over
         // JBrain Keyboard: another field ends what was being heard for the last one.
         if (!restarting) mJBrainVoice.hidden();
         mJBrainVoice.shown();
@@ -948,6 +951,7 @@ public class LatinIME extends InputMethodService implements
 
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
+        jbrainAskClosed(); // JBrain Keyboard
         mJBrainVoice.hidden(); // JBrain Keyboard
         Log.i(TAG, "onFinishInputView");
         cleanupInternalStateForFinishInput();
@@ -965,10 +969,77 @@ public class LatinIME extends InputMethodService implements
         mKeyboardSwitcher.deallocateMemory();
     }
 
+    // ---- JBrain Keyboard: the Ask box (JBrainBar), a field of the keyboard's own ----
+
+    // While it is open, every key, swipe and dictated phrase goes into it rather than the app's
+    // field: RichInputConnection fetches its connection afresh for each edit, from here. The
+    // framework's own getCurrentInputConnection is left alone, so a restart (a rotation) still
+    // hands the framework the app's field. The app's field, its selection included, is left exactly
+    // as it was.
+    @Nullable private InputConnection mJBrainAsk;
+    private boolean mJBrainFromAsk;
+    private int mJBrainAppSelStart, mJBrainAppSelEnd;
+
+    /** Where typing goes: the Ask box while it is open, else the app's field. */
+    public InputConnection jbrainTypingConnection() {
+        return mJBrainAsk != null ? mJBrainAsk : getCurrentInputConnection();
+    }
+
+    /** The app's own field, whatever is open: what the AI buttons read and rewrite. */
+    public InputConnection jbrainAppConnection() {
+        return getCurrentInputConnection();
+    }
+
+    /** Typing goes to [to] (the Ask box, its cursor at [selStart]) or, given null, back to the app. */
+    public void jbrainAskInto(@Nullable InputConnection to, int selStart, int selEnd) {
+        if (to == mJBrainAsk) return;
+        mInputLogic.finishInput();
+        // Ended here: the box's connection is done with once the keys go back.
+        if (mJBrainAsk != null) mJBrainAsk.closeConnection();
+        if (to != null && mJBrainAsk == null) {
+            mJBrainAppSelStart = mInputLogic.mConnection.getExpectedSelectionStart();
+            mJBrainAppSelEnd = mInputLogic.mConnection.getExpectedSelectionEnd();
+        }
+        mJBrainAsk = to;
+        if (to == null) {
+            selStart = mJBrainAppSelStart;
+            selEnd = mJBrainAppSelEnd;
+        }
+        mInputLogic.mConnection.resetCachesUponCursorMoveAndReturnSuccess(selStart, selEnd, false);
+        setNeutralSuggestionStrip();
+    }
+
+    /** The Ask box goes, whichever bar opened it (a new configuration builds a new bar). */
+    public void jbrainAskClosed() {
+        mJBrainVoice.askDone();
+        jbrainAskInto(null, 0, 0);
+    }
+
+    /** The Ask box's cursor moved: told to the input logic as the app's own field would tell it. */
+    public void jbrainAskMoved(int oldStart, int oldEnd, int newStart, int newEnd, int composingStart, int composingEnd) {
+        if (mJBrainAsk == null) return;
+        mJBrainFromAsk = true;
+        try {
+            onUpdateSelection(oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd);
+        } finally {
+            mJBrainFromAsk = false;
+        }
+    }
+
     @Override
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
-        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        // JBrain Keyboard: the app's field moving while the Ask box has the keys is noted for when
+        // they go back, not mixed into the box's.
+        if (mJBrainAsk != null && !mJBrainFromAsk) {
+            mJBrainAppSelStart = newSelStart;
+            mJBrainAppSelEnd = newSelEnd;
+            return;
+        }
+        // The box's own moves are not the app's: the framework's copy (a fullscreen extract view)
+        // follows only the app's field.
+        if (!mJBrainFromAsk)
+            super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1153,6 +1224,13 @@ public class LatinIME extends InputMethodService implements
     public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(@NonNull Bundle uiExtras) {
         Log.d(TAG,"onCreateInlineSuggestionsRequest called");
         if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
+            return null;
+        }
+        // JBrain Keyboard: no autofill chips over a message box (multi-line: a chat or a note), where
+        // the phone's autofill offers the owner's own name and covers the AI buttons. Logins,
+        // addresses and cards are single-line fields, and keep them.
+        final EditorInfo editor = getCurrentInputEditorInfo();
+        if (editor != null && (editor.inputType & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
             return null;
         }
 
