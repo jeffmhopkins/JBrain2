@@ -30,7 +30,8 @@ class HearingTest {
 
                 override fun finish(): Pair<Int, String> {
                     streamed += got.toByteArray()
-                    val answer = synchronized(answers) { answers.removeAt(0) }
+                    // By the phrase's own place: lines finish in parallel, in any order.
+                    val answer = synchronized(answers) { answers[n] }
                     return 200 to """{"text": "${answer()}"}"""
                 }
 
