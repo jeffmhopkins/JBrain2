@@ -20,7 +20,8 @@ def test_sse_event_frame() -> None:
 def test_a_phone_only_note_says_so_on_the_wire() -> None:
     # The phone reads it to keep a watch talk's reply off the watch.
     assert '"local": false' in sse_event(NOTE).decode()
-    assert '"local": true' in sse_event(Notification(kind="reply", title="t", body="b", local=True)).decode()
+    local = Notification(kind="reply", title="t", body="b", local=True)
+    assert '"local": true' in sse_event(local).decode()
 
 
 def _disconnect_after(n: int):  # type: ignore[no-untyped-def]
