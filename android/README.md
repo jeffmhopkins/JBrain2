@@ -42,7 +42,10 @@ list) and the Keystore key (`DeviceKey`).
   `AssistRecognizer` is a stub that refuses (the page's own dictation goes through the box). Each hold starts an
   `AssistSession`, which waits up to 1.2 s for the screenshot Android offers when its screen-sharing switch is on ("Use screen and app data" on a Pixel), keeps it in
   memory only (`AssistShot`: a JPEG at most 2560 px on its long side, gone after 5 minutes or when the sheet closes),
-  and starts `AssistActivity`. That is `MainActivity` with `assistant` set: the same sign-in and WebView on a
+  and starts `AssistActivity`. A power-button hold never gets that screenshot on the owner's Pixel (Android strips
+  the screen flags from every show the assistant asks for), so `AssistScreen`, an accessibility service the owner
+  turns on once ("JBrain screenshot" under Settings → Accessibility; the box's *Turn on screenshots* opens it),
+  takes the screen itself at the hold. It reads no events and no window content. `AssistActivity` is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
   answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes

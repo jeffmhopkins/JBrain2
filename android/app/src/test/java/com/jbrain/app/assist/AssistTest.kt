@@ -146,6 +146,12 @@ class AssistTest {
     }
 
     @Test
+    fun `with the screenshot switch off, a hold can't take the screen itself`() {
+        assertEquals(false, AssistScreen.on)
+        assertEquals(false, AssistScreen.take { _, _ -> })
+    }
+
+    @Test
     fun `only the sheet's page gets the shot`() {
         AssistShot.hold(byteArrayOf(1))
         assertEquals(404, AssistShot.missing().statusCode)

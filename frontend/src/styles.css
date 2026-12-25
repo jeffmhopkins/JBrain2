@@ -44999,6 +44999,14 @@ button.msgref:focus-visible,
   color: var(--warn-text);
 }
 
+/* The accessibility switch's way in: a glass pill like the notes, but a button. */
+.assist-setup {
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--steel);
+  cursor: pointer;
+}
+
 /* A way out, not the point: a quiet link in the card's corner, not a full-width button. */
 .assist-actions {
   display: flex;

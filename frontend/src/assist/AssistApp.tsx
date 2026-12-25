@@ -31,7 +31,7 @@ export const SHOT_URL = "/__assist/shot.jpg";
 /** Why the app had no picture to give (AssistShot.kt): the owner's switch is off, the app on
  * screen blocks capture, or the picture came too late. */
 export const SHOT_REASON = "X-Assist-Shot";
-type Missed = "off" | "none" | "late";
+type Missed = "off" | "none" | "late" | "setup";
 
 declare global {
   interface Window {
@@ -96,7 +96,12 @@ const MISSED: Record<Missed, string> = {
   off: "No screenshot: Android didn’t share the screen. Ask anyway…",
   none: "No screenshot: this app blocks them. Ask anyway…",
   late: "No screenshot: it came too late. Ask anyway…",
+  // Android won't hand a power-button assistant the screen; the app's accessibility switch can.
+  setup: "No screenshot yet. Ask anyway…",
 };
+
+/** The app opens its accessibility switch's own page for this path (AssistShot.SETUP). */
+export const SETUP_URL = "/__assist/screen-setup";
 
 type Saved = "sent" | "queued" | "failed";
 
@@ -208,7 +213,9 @@ export function AssistApp(): ReactNode {
       .then(async (r) => {
         if (r.ok) return r.blob();
         const why = r.headers.get(SHOT_REASON);
-        if (live && (why === "off" || why === "none" || why === "late")) setMissed(why);
+        if (live && (why === "off" || why === "none" || why === "late" || why === "setup")) {
+          setMissed(why);
+        }
         return null;
       })
       .then((blob) => {
@@ -486,6 +493,22 @@ export function AssistApp(): ReactNode {
               </div>
             )}
           </div>
+        )}
+        {missed === "setup" && conversing && !answered && !camera && (
+          // The one thing besides the box: a one-time switch, gone for good once it's on.
+          <button
+            type="button"
+            className="assist-note assist-setup"
+            onClick={() =>
+              // Opening Settings closes the sheet: the owner turns the switch on, then holds again.
+              void fetch(SETUP_URL, {
+                cache: "no-store",
+                headers: { "X-Assist-Setup": "1" },
+              }).catch(() => undefined)
+            }
+          >
+            Turn on screenshots
+          </button>
         )}
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}

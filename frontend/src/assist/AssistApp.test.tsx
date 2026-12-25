@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
 import { ApiError, api } from "../api/client";
-import { AssistApp, SHOT_REASON, SHOT_URL, barHeight } from "./AssistApp";
+import { AssistApp, SETUP_URL, SHOT_REASON, SHOT_URL, barHeight } from "./AssistApp";
 
 vi.mock("../api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -300,6 +300,23 @@ describe("AssistApp", () => {
     await screen.findByRole("region", { name: "Camera" });
     fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
     expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
+  });
+
+  it("offers the screenshot switch when only it can get the screen, and opens it", async () => {
+    const fetched = vi.fn(async (url: string) =>
+      url === SHOT_URL
+        ? new Response("", { status: 404, headers: { [SHOT_REASON]: "setup" } })
+        : new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal("fetch", fetched);
+    render(<AssistApp />);
+    const turnOn = await screen.findByRole("button", { name: "Turn on screenshots" });
+    expect(composer().placeholder).toBe("No screenshot yet. Ask anyway…");
+    await act(async () => fireEvent.click(turnOn));
+    expect(fetched).toHaveBeenCalledWith(SETUP_URL, {
+      cache: "no-store",
+      headers: { "X-Assist-Setup": "1" },
+    });
   });
 
   it("reads the system bars' heights the app reports", () => {

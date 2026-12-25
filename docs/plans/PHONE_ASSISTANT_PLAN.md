@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -69,6 +69,18 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A6 ✅ The accessibility switch:** build 274 asked through the service 427 ms after the sheet
+  resumed and still got flags 0, so Android won't hand a power-button assistant the screen however
+  it asks. `AssistScreen` is an accessibility service that can do one thing, take the screen
+  (`canTakeScreenshot`, no event types, no window content), and only when a hold asks. The owner
+  turns it on once ("JBrain screenshot" under Settings → Accessibility). With it on, the hold takes
+  the screen before the sheet draws, as if Android had offered it. With it off, the foreground
+  ask still runs (other phones may answer it); when that comes back stripped the box says *No
+  screenshot yet* and shows one glass pill, *Turn on screenshots*, which the app answers
+  (`/__assist/screen-setup`) by opening the switch's own settings page. On Android 13+ an app
+  installed outside a store may find the switch greyed out until App info → ⋮ → *Allow restricted
+  settings*. Opening Settings closes the sheet; the owner holds the power button again after. Only the
+  sheet's own fetch (GET with `X-Assist-Setup: 1`) opens it, so no frame or `<img>` can.
 - **A5 ✅ After the fourth try:** build 251 asked 36 ms after the hold and got flags 0, so the
   foreground check hadn't caught up. The sheet now waits 400 ms after it resumes, then asks through
   the service's own `showSession` (what the snipsearch project used on Android 17), falling back to
