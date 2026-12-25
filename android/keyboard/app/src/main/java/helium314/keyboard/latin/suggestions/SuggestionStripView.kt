@@ -338,6 +338,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onClick(view: View) {
         val tag = view.tag
         if (tag is ToolbarKey) {
+            // The pinned mic opens JBrain voice typing: it buzzes as the bar's mic does.
+            if (tag == ToolbarKey.VOICE)
+                AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
             onClickToolbarKey(view) { listener.onCodeInput(it, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false) }
             return
         }

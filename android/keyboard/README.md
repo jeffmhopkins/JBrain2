@@ -41,7 +41,8 @@ Each is marked `JBrain Keyboard` where it is made.
   word (`LatinIME.jbrainKnowsWord`);
   `JBrainMicActivity.kt` (new) asks for the microphone. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
-  word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
+  word is typed, and its pinned mic buzzes as the bar's does, on start and stop, under the keys'
+  vibration setting), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
 - `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
   per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
