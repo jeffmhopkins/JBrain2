@@ -13,7 +13,7 @@
  * But audio already captured is still on its way through the page's audio graph, the last block
  * of it not yet handed to the cutter; closing the graph with the tracks threw that away, and the
  * last words with it (owner: tapped off "before the transcription comes in", they never
- * showed). So the graph runs on for `DRAIN_MS` with the mic already off, hearing only silence
+ * showed). So the graph runs on for `DRAIN_BLOCKS` more blocks with the mic already off, hearing only silence
  * after what was captured, and that is written down in the tap's place.
  *
  * IN ORDER, WHICH TAKES A QUEUE. Phrases are transcribed concurrently and a short one can come
@@ -64,8 +64,12 @@ interface Slot {
 // No audio for this long means the capture died under us; listening is turned off.
 const STALL_MS = 5_000;
 
-/** How long the audio graph runs on after the mic is off, to hand over what it already captured. */
-export const DRAIN_MS = 250;
+/** Blocks the audio graph hands over after the mic is off: the one being filled at the tap and
+ *  the one queued behind it, whatever the block's length at this device's sample rate. */
+export const DRAIN_BLOCKS = 2;
+
+/** The drain's limit, for a graph that hands over nothing more (a suspended context). */
+export const DRAIN_MS = 800;
 
 type Ctor = typeof AudioContext;
 
@@ -251,10 +255,13 @@ export function useDictation(handlers: Handlers): Dictation {
         lastTick.current = Date.now();
         // Set once the mic is off and the graph drains: what it hands over is kept for the tap.
         let draining: Phrase[] | null = null;
+        let drainedBlocks = 0;
+        let drainDone: (() => void) | null = null;
         tap.onaudioprocess = (ev) => {
           const phrases = c.push(down.push(ev.inputBuffer.getChannelData(0)));
           if (draining) {
             draining.push(...phrases);
+            if (++drainedBlocks >= DRAIN_BLOCKS) drainDone?.();
             return;
           }
           if (cutter.current !== c) return;
@@ -304,13 +311,18 @@ export function useDictation(handlers: Handlers): Dictation {
             clearTimeout(timer);
             close();
           };
-          const timer = setTimeout(() => {
+          const done = () => {
+            drainDone = null;
+            clearTimeout(timer);
             drains.current.delete(kill);
             close();
             const last = c.flush();
             if (last) caught.push(last);
             fill(slot, caught);
-          }, DRAIN_MS);
+          };
+          // Counted in blocks, not time: a 4096-sample block is 256 ms at a headset's 16 kHz.
+          drainDone = done;
+          const timer = setTimeout(done, DRAIN_MS);
           drains.current.add(kill);
         };
         clearPausedIdle();
@@ -387,6 +399,8 @@ export function useDictation(handlers: Handlers): Dictation {
       cutter.current = null;
       for (const kill of drains.current) kill();
       drains.current.clear();
+      // A drain cut short never fills its slot, so a Send waiting on it is let go.
+      for (const done of settlers.current.splice(0)) done();
     };
   }, []);
 

@@ -75,7 +75,8 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   moves nothing. A pause or stop tapped while the last words were still in the page's audio
   graph lost them. The mic now stops at the tap (an early 600 ms listening tail was reverted at
   the owner's word: "I don't want you listening after I turn off the mic"), and the graph runs on
-  `DRAIN_MS` with the mic already off to hand over what it had captured (`useDictation.ts`).
+  two more audio blocks (`DRAIN_BLOCKS`) with the mic already off to hand over what it had
+  captured (`useDictation.ts`).
   The answer card scrolls over a glass layer of its own, fades at its
   edges, and stops following a reply once scrolled back up.
 - **A9 ✅ Readable box, one bottom row (owner, 2026-12-25):** over a busy home screen the box's

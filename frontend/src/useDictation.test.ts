@@ -5,7 +5,7 @@ import { IDLE_OFF_MS, RATE } from "./dictation";
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
 
-const { DRAIN_MS, useDictation } = await import("./useDictation");
+const { DRAIN_BLOCKS, DRAIN_MS, useDictation } = await import("./useDictation");
 
 // A fake mic: the processor's handler is captured so the test can play audio into it at 16 kHz.
 let onChunk: ((ev: { inputBuffer: { getChannelData: () => Float32Array } }) => void) | null;
@@ -186,6 +186,32 @@ describe("useDictation", () => {
     expect(onChunk).toBeNull();
   });
 
+  it("ends the drain once the graph has handed over its last blocks, not on a clock", async () => {
+    dictate.mockResolvedValue("handed over");
+    const { hook, onText } = await listen();
+    play("voice", 400);
+    act(() => hook.result.current.pause());
+    for (let i = 0; i < DRAIN_BLOCKS; i++) play("quiet", 100);
+    await settle();
+    expect(onText).toHaveBeenCalledWith("handed over");
+  });
+
+  it("lets a waiting Send go when the composer goes away mid-drain", async () => {
+    dictate.mockResolvedValue("x");
+    const { hook } = await listen();
+    play("voice", 400);
+    act(() => hook.result.current.pause());
+    let settled = false;
+    act(() => {
+      void hook.result.current.settle().then(() => {
+        settled = true;
+      });
+    });
+    hook.unmount();
+    await settle();
+    expect(settled).toBe(true);
+  });
+
   it("keeps listening after a resume when the paused stream's track ends as it drains", async () => {
     const ended: (() => void)[] = [];
     const track = {
@@ -319,9 +345,10 @@ describe("useDictation", () => {
   it("drops what was said while paused when Stop ends it", async () => {
     const { hook } = await listen();
     act(() => hook.result.current.pause());
+    await drained();
     play("voice", 400);
     act(() => hook.result.current.stop());
-    await settle();
+    await drained();
     expect(dictate).not.toHaveBeenCalled();
     expect(hook.result.current.state).toBe("off");
   });
@@ -363,7 +390,9 @@ describe("useDictation", () => {
     dictate.mockResolvedValue("last words");
     const { hook, onText } = await listen();
     play("voice", 400);
+    stopTrack.mockClear();
     act(() => hook.result.current.stop());
+    expect(stopTrack).toHaveBeenCalled();
     await drained();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("off");
