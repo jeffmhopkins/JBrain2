@@ -9,7 +9,8 @@ Every read and write runs on the caller's RLS-scoped session; both tables are ow
 """
 
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import resources
@@ -29,6 +30,7 @@ SKIPPED_KINDS = frozenset(
         "real_estate_agent",
         "professional_service",
         "attorney_or_law_firm",
+        "legal_service",
         "contractor",
         "event_or_party_service",
         "b2b_service",
@@ -156,33 +158,34 @@ class SqlMapPlaces:
         return int(getattr(result, "rowcount", 0) or 0)
 
     async def replace(
-        self, ctx: SessionContext, code: str, batches: AsyncIterator[list[PlaceRow]]
+        self, ctx: SessionContext, code: str, batches: AsyncGenerator[list[PlaceRow]]
     ) -> int:
         """Swap a state's places for a new download in one transaction, so the old ones keep
         answering until the new ones are all in."""
         count = 0
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(text("DELETE FROM app.map_places WHERE region = :c"), {"c": code})
-            async for batch in batches:
-                if not batch:
-                    continue
-                cols = list(zip(*batch, strict=True))
-                await session.execute(
-                    _INSERT,
-                    {
-                        "region": code,
-                        "ids": list(cols[0]),
-                        "names": list(cols[1]),
-                        "kinds": list(cols[2]),
-                        "streets": list(cols[3]),
-                        "cities": list(cols[4]),
-                        "postcodes": list(cols[5]),
-                        "confidences": list(cols[6]),
-                        "lons": list(cols[7]),
-                        "lats": list(cols[8]),
-                    },
-                )
-                count += len(batch)
+            async with aclosing(batches):
+                async for batch in batches:
+                    if not batch:
+                        continue
+                    cols = list(zip(*batch, strict=True))
+                    await session.execute(
+                        _INSERT,
+                        {
+                            "region": code,
+                            "ids": list(cols[0]),
+                            "names": list(cols[1]),
+                            "kinds": list(cols[2]),
+                            "streets": list(cols[3]),
+                            "cities": list(cols[4]),
+                            "postcodes": list(cols[5]),
+                            "confidences": list(cols[6]),
+                            "lons": list(cols[7]),
+                            "lats": list(cols[8]),
+                        },
+                    )
+                    count += len(batch)
         return count
 
     async def remove(self, ctx: SessionContext, code: str) -> bool:
@@ -211,10 +214,15 @@ class SqlMapPlaces:
                     text(
                         "WITH o AS (SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography"
                         " AS g)"
-                        " SELECT p.name, p.kind, p.street, p.city, ST_Distance(p.geog, o.g) AS d"
-                        " FROM app.map_places p CROSS JOIN o"
-                        " WHERE ST_DWithin(p.geog, o.g, :r) AND p.kind <> ALL(:skip)"
-                        " ORDER BY p.geog <-> o.g LIMIT :lim"
+                        # A place with no region on its address lands in each neighbouring
+                        # state downloaded: one answer per place.
+                        " SELECT name, kind, street, city, d FROM ("
+                        "  SELECT DISTINCT ON (p.id) p.name, p.kind, p.street, p.city,"
+                        "   ST_Distance(p.geog, o.g) AS d"
+                        "  FROM app.map_places p CROSS JOIN o"
+                        "  WHERE ST_DWithin(p.geog, o.g, :r) AND p.kind <> ALL(:skip)"
+                        "  ORDER BY p.id) near"
+                        " ORDER BY d LIMIT :lim"
                     ),
                     {
                         "lat": lat,

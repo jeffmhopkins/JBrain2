@@ -7,7 +7,7 @@ the insert hold, for no faster finish.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 import httpx
 import structlog
@@ -34,7 +34,7 @@ class _Source:
         self,
         latest_release: Callable[[httpx.AsyncClient], Awaitable[str]],
         place_files: Callable[[httpx.AsyncClient, str], Awaitable[list[str]]],
-        read_state: Callable[[list[str], State], AsyncIterator[list[PlaceRow]]],
+        read_state: Callable[[list[str], State], AsyncGenerator[list[PlaceRow]]],
     ) -> None:
         self.latest_release = latest_release
         self.place_files = place_files
@@ -59,11 +59,13 @@ class PlaceLoader:
         self._client = client
         self._task: asyncio.Task[None] | None = None
         self._code = ""
+        self._claimed = False
 
     @property
     def busy(self) -> str:
-        """The state downloading now, or ""."""
-        return self._code if self._task is not None and not self._task.done() else ""
+        """The state downloading (or starting to) now, or ""."""
+        running = self._task is not None and not self._task.done()
+        return self._code if running or self._claimed else ""
 
     async def start(self, ctx: SessionContext, code: str) -> None:
         target = state(code)
@@ -71,9 +73,14 @@ class PlaceLoader:
             raise UnknownState(code)
         if self.busy:
             raise Busy(self.busy)
-        await self._repo.begin(ctx, target.code, target.name)
+        # Claimed before the first await: a double tap must not slip in while `begin` runs.
+        self._claimed = True
         self._code = target.code
-        self._task = asyncio.create_task(self._run(ctx, target), name=f"map-places-{code}")
+        try:
+            await self._repo.begin(ctx, target.code, target.name)
+            self._task = asyncio.create_task(self._run(ctx, target), name=f"map-places-{code}")
+        finally:
+            self._claimed = False
 
     async def wait(self) -> None:
         """Let the running download finish (tests, and a clean shutdown)."""

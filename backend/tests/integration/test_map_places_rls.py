@@ -2,7 +2,7 @@
 3), a download swaps a state's places in one go, a failed refresh keeps the old ones, and the
 nearest read skips home-office kinds and anything past the radius."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 
 import httpx
 import pytest
@@ -44,7 +44,7 @@ async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa
     await engine.dispose()
 
 
-async def _batches(*batches: list[PlaceRow]) -> AsyncIterator[list[PlaceRow]]:
+async def _batches(*batches: list[PlaceRow]) -> AsyncGenerator[list[PlaceRow]]:
     for batch in batches:
         yield batch
 
@@ -56,7 +56,7 @@ def _source(*rows: PlaceRow, fail: bool = False) -> _Source:
     async def files(_: httpx.AsyncClient, __: str) -> list[str]:
         return ["https://example.test/a.parquet"]
 
-    async def read(_: list[str], __: State) -> AsyncIterator[list[PlaceRow]]:
+    async def read(_: list[str], __: State) -> AsyncGenerator[list[PlaceRow]]:
         yield list(rows)
         if fail:
             raise RuntimeError("cut off")
@@ -77,6 +77,19 @@ async def test_both_tables_are_owner_only(maker: async_sessionmaker) -> None:
             await session.execute(
                 text("INSERT INTO app.map_regions (code, name, status) VALUES ('X', 'X', 'ready')")
             )
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, NON_OWNER) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.map_places (region, id, name, geog)"
+                    " VALUES ('US-DC', 'z', 'Z', ST_GeogFromText('POINT(20 10)'))"
+                )
+            )
+    async with scoped_session(maker, NON_OWNER) as session:
+        for sql in ("UPDATE app.{} SET name = 'x'", "DELETE FROM app.{}"):
+            for table in ("map_regions", "map_places"):
+                result = await session.execute(text(sql.format(table)))
+                assert getattr(result, "rowcount", None) == 0
     assert await SqlMapPlaces(maker).regions(NON_OWNER) == []
     assert await SqlMapPlaces(maker).nearest(NON_OWNER, LAT, LON, radius_m=100) == []
 
@@ -98,6 +111,17 @@ async def test_nearest_skips_home_offices_and_far_places(maker: async_sessionmak
     assert [h.name for h in hits] == ["Corner Grocer", "Next Door"]
     assert hits[0].address == "1 Test Way, Testville"
     assert 15 < hits[0].distance_m < 25
+
+
+async def test_a_place_in_two_downloaded_states_is_told_once(
+    maker: async_sessionmaker,
+) -> None:
+    # An address with no region lands in each neighbouring state's box.
+    repo = SqlMapPlaces(maker)
+    for code in ("US-DC", "US-VA"):
+        await repo.begin(OWNER, code, code)
+        await repo.replace(OWNER, code, _batches([_row("same", "Border Cafe", "cafe", 10)]))
+    assert [h.name for h in await repo.nearest(OWNER, LAT, LON, radius_m=100)] == ["Border Cafe"]
 
 
 async def test_a_download_swaps_and_a_failed_refresh_keeps(maker: async_sessionmaker) -> None:

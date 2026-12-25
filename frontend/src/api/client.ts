@@ -11884,9 +11884,6 @@ export const api = {
     ).json();
   },
 
-  /** External-LLM sessions (owner only): a token-gated public endpoint exposing the
-   * on-box coder to a remote client. List metadata + cumulative usage. The path keeps its jcode
-   * name; jcode itself is retired (CODER_SESSIONS_PLAN C5). */
   /** Map places on the box (Server settings → Map places): the states downloaded, every
    *  state that can be, and the one downloading now. */
   async mapPlaces(): Promise<MapPlaces> {
@@ -11906,6 +11903,9 @@ export const api = {
     ).json();
   },
 
+  /** External-LLM sessions (owner only): a token-gated public endpoint exposing the
+   * on-box coder to a remote client. List metadata + cumulative usage. The path keeps its jcode
+   * name; jcode itself is retired (CODER_SESSIONS_PLAN C5). */
   async externalSessions(): Promise<ExternalSession[]> {
     return (await request("/api/jcode/external")).json();
   },

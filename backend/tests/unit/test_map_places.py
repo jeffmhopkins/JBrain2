@@ -2,7 +2,7 @@
 read query, the batch stream and its outside-call row, the loader's one-at-a-time rule, and
 the owner-only settings routes."""
 
-from collections.abc import AsyncIterator, Generator, Iterator
+from collections.abc import AsyncGenerator, Generator, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -81,26 +81,33 @@ def test_the_state_query_keeps_its_own_region_and_drops_weak_places(tmp_path: An
     con = duckdb.connect()
     con.execute(
         "CREATE TABLE p AS SELECT * FROM (VALUES"
-        " ('a', 'Shop A', 'cafe', 'US-FL', 0.9, 1.0),"
-        " ('b', 'Shop B', NULL, 'FL', 0.9, 1.0),"
-        " ('c', 'Shop C', 'cafe', NULL, 0.9, 1.0),"
-        " ('d', 'Border', 'cafe', 'GA', 0.9, 1.0),"
-        " ('e', 'Weak', 'cafe', 'US-FL', 0.2, 1.0),"
-        " ('f', NULL, 'cafe', 'US-FL', 0.9, 1.0),"
-        " ('g', 'Outside', 'cafe', 'US-FL', 0.9, 50.0)"
-        ") t(id, nm, cat, region, confidence, x)"
+        " ('a', 'Shop A', 'cafe', 'US-FL', 0.9, 1.0, 'open'),"
+        " ('b', E'Shop\\nB', 'bakery', 'FL', 0.9, 1.0, NULL),"
+        " ('c', 'Shop C', 'cafe', NULL, 0.9, 1.0, 'open'),"
+        " ('d', 'Border', 'cafe', 'GA', 0.9, 1.0, 'open'),"
+        " ('e', 'Weak', 'cafe', 'US-FL', 0.2, 1.0, 'open'),"
+        " ('f', NULL, 'cafe', 'US-FL', 0.9, 1.0, 'open'),"
+        " ('g', 'Outside', 'cafe', 'US-FL', 0.9, 50.0, 'open'),"
+        " ('h', 'Gone', 'cafe', 'US-FL', 0.9, 1.0, 'permanently_closed'),"
+        " ('i', 'Plumber', 'home_service', 'US-FL', 0.9, 1.0, 'open'),"
+        " ('j', 'Untyped', NULL, 'US-FL', 0.9, 1.0, 'open')"
+        ") t(id, nm, cat, region, confidence, x, operating_status)"
     )
     con.execute(
         f"COPY (SELECT id, {{'primary': nm}} AS names, cat AS basic_category,"
         " [{'freeform': '1 Way', 'locality': 'Town', 'region': region, 'postcode': '1'}]"
-        " AS addresses, confidence,"
+        " AS addresses, confidence, operating_status,"
         " {'xmin': x, 'xmax': x, 'ymin': 1.0, 'ymax': 1.0} AS bbox FROM p)"
         f" TO '{path}' (FORMAT parquet)"
     )
-    sql, params = ov.query(State("US-FL", "Florida", (0.0, 0.0, 2.0, 2.0)))
+    florida = State("US-FL", "Florida", (0.0, 0.0, 2.0, 2.0))
+    sql, params = ov.query(florida)
     rows = con.execute(sql, [[path], *params]).fetchall()
-    assert sorted((r[0], r[2]) for r in rows) == [("a", "cafe"), ("b", ""), ("c", "cafe")]
+    assert sorted((r[0], r[2]) for r in rows) == [("a", "cafe"), ("b", "bakery"), ("c", "cafe")]
     assert rows[0][3:6] == ("1 Way", "Town", "1")
+    # The real reader, over the same file: control characters in a name become a space.
+    streamed = [row for batch in ov._rows([path], florida) for row in batch]
+    assert sorted(r[1] for r in streamed) == ["Shop A", "Shop B", "Shop C"]
 
 
 async def test_a_state_streams_in_batches_and_is_counted_as_one_outside_call(
@@ -182,7 +189,7 @@ def _hanging_source() -> _Source:
     async def files(_: httpx.AsyncClient, __: str) -> list[str]:
         return []
 
-    async def read(_: list[str], __: State) -> AsyncIterator[list[PlaceRow]]:
+    async def read(_: list[str], __: State) -> AsyncGenerator[list[PlaceRow]]:
         yield []
 
     return _Source(release, files, read)
@@ -201,6 +208,71 @@ async def test_one_state_downloads_at_a_time() -> None:
     assert repo.begun == ["US-FL"]
     await loader.stop()
     assert loader.busy == ""
+
+
+async def test_a_double_tap_starts_one_download() -> None:
+    import asyncio
+
+    class _SlowRepo(_Repo):
+        async def begin(self, ctx: SessionContext, code: str, name: str) -> None:
+            await asyncio.sleep(0.01)
+            await super().begin(ctx, code, name)
+
+    repo = _SlowRepo()
+    loader = PlaceLoader(repo, source=_hanging_source())  # type: ignore[arg-type]
+    owner = SessionContext(principal_kind="owner")
+    results = await asyncio.gather(
+        loader.start(owner, "US-FL"), loader.start(owner, "US-FL"), return_exceptions=True
+    )
+    assert sum(isinstance(r, Busy) for r in results) == 1
+    assert repo.begun == ["US-FL"] and loader.busy == "US-FL"
+    await loader.stop()
+
+
+async def test_a_cancelled_read_leaves_its_thread_and_counts_as_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+
+    told: list[dict[str, Any]] = []
+    monkeypatch.setattr(external_calls, "record_call", lambda *a, **kw: told.append(kw))
+    inside, release = threading.Event(), threading.Event()
+
+    def slow(files: list[str], st: State) -> Generator[list[PlaceRow]]:
+        inside.set()
+        release.wait(5)
+        yield []
+
+    async def consume() -> None:
+        async for _ in ov.read_state(["f"], state("US-DC"), rows=slow):  # type: ignore[arg-type]
+            pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.to_thread(inside.wait, 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    release.set()
+    assert told == [told[0]] and told[0]["ok"] is False
+    assert told[0]["error"] == "CancelledError"
+
+
+def test_only_plain_parquet_keys_become_urls() -> None:
+    def odd(request: httpx.Request) -> httpx.Response:
+        keys = ["a.parquet", "../x.parquet", "b c.parquet", "sub/d.parquet"]
+        body = "".join(
+            f"<Contents><Key>release/R/theme=places/type=place/{k}</Key></Contents>" for k in keys
+        )
+        return httpx.Response(200, text=f"{_S3}{body}</ListBucketResult>")
+
+    async def run() -> list[str]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(odd)) as client:
+            return await ov.place_files(client, "R")
+
+    import asyncio
+
+    assert asyncio.run(run()) == [f"{ov.BASE}/release/R/theme=places/type=place/a.parquet"]
 
 
 @pytest.fixture

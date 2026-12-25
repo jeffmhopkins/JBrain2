@@ -175,9 +175,9 @@ ensure_uv() {
 # screen shows, §3.5), guarded by tests/unit/test_owner_enrollment.py; and `numpy` with
 # `soundfile` (the music loop toolkit, docs/plans/MUSIC_GEN_PLAN.md M2; soundfile's wheel bundles
 # libsndfile with MP3), guarded by tests/unit/test_music_loop.py; and `duckdb` (reads one
-state's slice of the public Overture Maps places for the on-box stop names, jbrain/mapplaces;
-its `httpfs` extension is baked into the api image and fetched on first use here), guarded by
-tests/unit/test_map_places.py. All are pure pip deps
+# state's slice of the public Overture Maps places for the on-box stop names, jbrain/mapplaces;
+# its `httpfs` extension is baked into the api image and fetched on first use here), guarded by
+# tests/unit/test_map_places.py. All are pure pip deps
 # synced here (yt-dlp reuses the ffmpeg installed above); the smoke tests enforce CLAUDE.md
 # rule #8.
 #

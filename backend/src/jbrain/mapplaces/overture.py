@@ -13,13 +13,13 @@ import asyncio
 import re
 import time
 import xml.etree.ElementTree as ET
-from collections.abc import AsyncIterator, Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from typing import Any
 
 import httpx
 
 from jbrain import external_calls
-from jbrain.mapplaces import PlaceRow, State
+from jbrain.mapplaces import SKIPPED_KINDS, PlaceRow, State
 
 HOST = "overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 BASE = f"https://{HOST}"
@@ -67,8 +67,11 @@ async def latest_release(client: httpx.AsyncClient) -> str:
 
 
 async def place_files(client: httpx.AsyncClient, release: str) -> list[str]:
-    keys = await _list(client, f"release/{release}/theme=places/type=place/", folders=False)
-    urls = [f"{BASE}/{k}" for k in keys if k.endswith(".parquet")]
+    prefix = f"release/{release}/theme=places/type=place/"
+    keys = await _list(client, prefix, folders=False)
+    # Only plain file names under the prefix become URLs DuckDB opens.
+    shape = re.compile(re.escape(prefix) + r"[\w.=-]+\.parquet")
+    urls = [f"{BASE}/{k}" for k in keys if shape.fullmatch(k)]
     if not urls:
         raise OvertureError(f"Overture release {release} has no place files.")
     return urls
@@ -95,8 +98,29 @@ def query(state: State) -> tuple[str, list[Any]]:
         " WHERE bbox.xmin >= ? AND bbox.xmax <= ? AND bbox.ymin >= ? AND bbox.ymax <= ?"
         " AND confidence >= ? AND names.primary IS NOT NULL"
         " AND (addresses[1].region IS NULL OR addresses[1].region IN (?, ?))"
+        # A closed shop would name a stop after somewhere that is gone.
+        " AND operating_status IS DISTINCT FROM 'permanently_closed'"
+        # Kinds naming never uses are not worth storing.
+        " AND NOT list_contains(?, coalesce(basic_category, ''))"
     )
-    return sql, [west, east, south, north, MIN_CONFIDENCE, state.code, _short(state.code)]
+    return sql, [
+        west,
+        east,
+        south,
+        north,
+        MIN_CONFIDENCE,
+        state.code,
+        _short(state.code),
+        sorted(SKIPPED_KINDS),
+    ]
+
+
+# Crowd-sourced text: no control character (a newline could forge a line where it is shown).
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _clean(value: object, limit: int) -> str:
+    return _CONTROL.sub(" ", str(value or "")).strip()[:limit]
 
 
 def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
@@ -107,14 +131,23 @@ def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
         # The api process shares the box with Postgres and the models: cap what one read takes.
         con.execute("SET memory_limit = '1GB'")
         con.execute("SET threads = 2")
-        # Baked into the image; INSTALL is a no-op there and fetches it on a dev box.
-        con.execute("INSTALL httpfs")
-        con.execute("LOAD httpfs")
+        if any(f.startswith("https://") for f in files):
+            # Baked into the image; INSTALL is a no-op there and fetches it on a dev box.
+            con.execute("INSTALL httpfs")
+            con.execute("LOAD httpfs")
         sql, params = query(state)
         cursor = con.execute(sql, [files, *params])
         while batch := cursor.fetchmany(BATCH):
             yield [
-                (str(r[0]), str(r[1])[:200], r[2], r[3][:200], r[4][:100], r[5][:20], *r[6:])
+                (
+                    str(r[0])[:64],
+                    _clean(r[1], 200),
+                    _clean(r[2], 64),
+                    _clean(r[3], 200),
+                    _clean(r[4], 100),
+                    _clean(r[5], 20),
+                    *r[6:],
+                )
                 for r in batch
             ]
     finally:
@@ -123,23 +156,33 @@ def _rows(files: list[str], state: State) -> Generator[list[PlaceRow]]:
 
 async def read_state(
     files: list[str], state: State, *, rows: Callable[..., Generator[list[PlaceRow]]] = _rows
-) -> AsyncIterator[list[PlaceRow]]:
+) -> AsyncGenerator[list[PlaceRow]]:
     """A state's places in batches. DuckDB blocks, so each batch is fetched on a worker thread
     and the event loop keeps serving while a state streams in."""
     started = time.monotonic()
     error = ""
     iterator = rows(files, state)
+    # A cancel (shutdown) lands while a worker thread is inside the generator; closing it
+    # then would raise "generator already executing", so that thread is left to finish and
+    # the generator closes when it is collected.
+    fetching = False
     try:
         while True:
+            fetching = True
             batch = await asyncio.to_thread(next, iterator, None)
+            fetching = False
             if batch is None:
                 return
             yield batch
+    except asyncio.CancelledError:
+        error = "CancelledError"
+        raise
     except Exception as exc:
         error = type(exc).__name__
         raise OvertureError(f"Reading {state.name} from Overture failed ({exc}).") from exc
     finally:
-        await asyncio.to_thread(iterator.close)
+        if not fetching:
+            iterator.close()
         external_calls.record_call(
             SERVICE,
             HOST,

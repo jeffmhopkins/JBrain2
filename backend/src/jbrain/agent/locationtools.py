@@ -18,6 +18,7 @@ model-facing text: where a position is needed (e.g. `nearby_now`) it is resolved
 inside the repo query and only the resulting place names + distances come back.
 """
 
+import re
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -26,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
+from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ProposalRef, ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
@@ -391,16 +393,21 @@ async def _name_stops(
     cities: "CityGeocoder | None",
     places: NearestPlaces | None,
     session: SessionContext,
-) -> list[tuple[Stay, str]]:
+) -> list[tuple[Stay, str, bool]]:
     """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
     `visits.name_stays`, as the Location screen does) with the name each is told by: the
     saved place, else the map place nearest it (`mapplaces`, a state downloaded to the box),
     else the nearest town (offline, `citygeocode`), else "an unsaved spot". Only the listed
-    ones are named; nothing here leaves the box."""
-    named: list[tuple[Stay, str]] = []
+    ones are named; nothing here leaves the box. The flag marks a map place's name, which
+    is crowd-sourced text the model must read as data."""
+    named: list[tuple[Stay, str, bool]] = []
     for stay in stays[-_STOPS_LISTED:]:
-        name = stay.place_name or await _map_place(stay, places, session)
-        named.append((stay, name or _town_name(stay, cities)))
+        if stay.place_name:
+            named.append((stay, stay.place_name, False))
+        elif mapped := await _map_place(stay, places, session):
+            named.append((stay, mapped, True))
+        else:
+            named.append((stay, _town_name(stay, cities), False))
     return named
 
 
@@ -418,9 +425,22 @@ async def _map_place(
         return None
     if not hits:
         return None
-    # "probably": the map is the nearest door, not proof the owner went in.
     told = [f"{h.name} ({h.address})" if h.address else h.name for h in hits]
-    return f"probably {told[0]}" + (f", or next door {told[1]}" if len(told) > 1 else "")
+    return _CONTROL.sub(" ", told[0] + (f", or next door {told[1]}" if len(told) > 1 else ""))
+
+
+# A map place's name is third-party text: a newline in it could forge another stop line.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _told_name(name: str, from_map: bool) -> tuple[str, str]:
+    """The stop's name as the prose says it and as the card shows it. A map place is
+    "probably" (the nearest door, not proof the owner went in), and in the prose it is
+    fenced as outside data so its words are never read as instructions."""
+    if not from_map:
+        return name, name
+    fenced = f'<{FEED_TAG} source="map-places">{neutralize_boundary(name)}</{FEED_TAG}>'
+    return f"probably {fenced}", f"probably {name}"
 
 
 def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
@@ -492,7 +512,7 @@ _EDGE_SLACK = timedelta(minutes=30)
 
 
 def _stops_told(
-    named: list[tuple[Stay, str]],
+    named: list[tuple[Stay, str, bool]],
     total: int,
     fixes: list[FixPoint],
     since: datetime,
@@ -507,12 +527,13 @@ def _stops_told(
     # The stays' own fixes: a poor first or last fix is dropped by `segment` too.
     good = usable(fixes) or fixes
     edges = (good[0].captured_at, good[-1].captured_at)
-    for stop, name in named:
+    for stop, name, from_map in named:
         first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
         last = stop.ended_at == edges[1]
         quiet = _longest_quiet(stop, fixes)
-        lines.append(_stop_line(stop, name, tz, quiet, first=first, last=last))
-        rows.append(_stop_row(stop, name, first=first, last=last))
+        prose, shown = _told_name(name, from_map)
+        lines.append(_stop_line(stop, prose, tz, quiet, first=first, last=last))
+        rows.append(_stop_row(stop, shown, first=first, last=last))
     head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows

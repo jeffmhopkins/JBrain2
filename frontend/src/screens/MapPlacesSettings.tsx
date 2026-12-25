@@ -23,8 +23,12 @@ function shaped(d: MapPlaces): MapPlaces | null {
 
 export function useMapPlaces(): MapPlacesState {
   const [data, setRaw] = useState<MapPlaces | null>(null);
-  const setData = useCallback((d: MapPlaces) => setRaw(shaped(d)), []);
   const [error, setError] = useState<string | null>(null);
+  const setData = useCallback((d: MapPlaces) => {
+    setRaw(shaped(d));
+    // A read that worked clears a blip an earlier poll reported.
+    setError(null);
+  }, []);
   const load = useCallback(() => {
     void api
       .mapPlaces()
