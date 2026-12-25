@@ -20,6 +20,9 @@ list) and the Keystore key (`DeviceKey`).
 - **Home or away.** `BoxPath` goes straight to the box's `:8443` whenever the box is on the phone's Wi-Fi (`HomePath`,
   `Networks`), and otherwise through `Tunnel`: a WebSocket through Cloudflare to `/api/owner-tunnel`, which pipes the same
   end-to-end TLS to the same `:8443`. The page, notifications and location all use it.
+- **Out of autofill and content capture (`Unseen.kt`).** Every window's root, and each `BoxWebView`, is marked not
+  for the phone's autofill service or content capture, so neither is handed the box's pages or the native fields; the
+  app signs in by its device key, so no screen needs autofill.
 - **Sign-in.** `StartPage` is served by the app itself on the box's origin and trades the certificate for a session.
 - **The bridge.** `PageBridge` gives the page what WebView lacks: sharing, saving a file to Downloads (with a progress notification
   that, once done, opens the file on a tap: `DownloadNote`), a held picture's
