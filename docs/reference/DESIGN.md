@@ -2152,8 +2152,8 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
-  the box keeps its plain edge, the mic turns a hollow `--text-2` gray ring (its focus outline
-  too), and the strip reads *Paused · not writing anything down* in
+  the box keeps its plain edge, the mic goes back to the plain `--text-2` icon, no ring or disc,
+  like the paperclip beside it (its focus outline gray too), and the strip reads *Paused · not writing anything down* in
   `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
   (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
   phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
