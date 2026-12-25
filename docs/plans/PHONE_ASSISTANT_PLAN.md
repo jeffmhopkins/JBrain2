@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -69,6 +69,13 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A10 ✅ Leaving, the last words, a smooth answer (owner, 2026-12-25):** a back gesture slid
+  the sheet away with its screenshot like a picture; the theme now has no window animation, and
+  the sheet empties a frame before it finishes, so whatever Android animates moves nothing. A
+  pause or stop tapped while the last words were still on their way from the phone's mic lost
+  them, so the mic runs on 600 ms behind the paused button (`TAIL_MS`, `useDictation.ts`) and
+  writes down what it caught. The answer card scrolls over a glass layer of its own, fades at its
+  edges, and stops following a reply once scrolled back up.
 - **A9 ✅ Readable box, one bottom row (owner, 2026-12-25):** over a busy home screen the box's
   glass still let icons through its words, so the sheet's glass is thicker than Home's (80%
   tint, 24px blur). A staged picture's chips (*screen.jpg*, *Mark up*) share the bottom row with

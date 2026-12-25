@@ -442,6 +442,31 @@ describe("AssistApp", () => {
     expect(api.createSession).toHaveBeenCalledTimes(1);
   });
 
+  it("follows the answer as it comes, but not once the reader scrolls back up", async () => {
+    serveShot(false);
+    let more: () => void = () => undefined;
+    vi.mocked(api.chat).mockImplementationOnce(async function* () {
+      yield { type: "text_delta", text: "First part. " } as ChatEvent;
+      await new Promise<void>((done) => {
+        more = done;
+      });
+      yield { type: "text_delta", text: "Second part." } as ChatEvent;
+      yield { type: "done", stop_reason: "end" } as ChatEvent;
+    });
+    const { container } = render(<AssistApp />);
+    type("Tell me");
+    await send();
+    await screen.findByText(/First part/);
+    const turns = container.querySelector(".assist-turns") as HTMLDivElement;
+    Object.defineProperty(turns, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(turns, "clientHeight", { value: 300, configurable: true });
+    turns.scrollTop = 120;
+    fireEvent.scroll(turns);
+    await act(async () => more());
+    await screen.findByText(/Second part/);
+    expect(turns.scrollTop).toBe(120);
+  });
+
   it("stops the turn at the box too", async () => {
     serveShot(false);
     let release: () => void = () => undefined;

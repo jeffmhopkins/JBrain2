@@ -21,7 +21,23 @@ class AssistActivity : MainActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    private var leaving = false
+
     override fun finish() {
+        // Android still slid the window away on a back gesture (owner, build 305): closing the
+        // sheet's task is a task transition, which the activity's own overrides don't reach. So
+        // the window empties first and goes a frame later; whatever animation runs moves nothing.
+        if (!leaving && !isFinishing) {
+            leaving = true
+            window.decorView.alpha = 0f
+            window.decorView.post { finishNow() }
+            return
+        }
+        finishNow()
+    }
+
+    private fun finishNow() {
+        if (isFinishing) return
         super.finish()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             @Suppress("DEPRECATION")

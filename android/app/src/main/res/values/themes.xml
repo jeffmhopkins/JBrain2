@@ -13,5 +13,8 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- No window animation: a slide would carry the screenshot laid under the glass with it
+             (assist/AssistActivity.kt). -->
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>
