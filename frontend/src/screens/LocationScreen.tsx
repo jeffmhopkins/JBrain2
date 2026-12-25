@@ -210,13 +210,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // default (a day's trail, a week's heat) and keeps the owner's pick while it's shown.
   const [layer, setLayer] = useState<"trail" | "heat">("trail");
   const [heat, setHeat] = useState<HeatTuning>(readHeatTuning);
-  const tuneHeat = (next: HeatTuning) => {
-    // The slider commits on every blur and tap too; an unchanged dial must not redraw
-    // a month of heat.
-    if (next.radius === heat.radius && next.hotMinutes === heat.hotMinutes) return;
-    setHeat(next);
-    writeHeatTuning(next);
-  };
+  // The dials move the heat live as they're dragged (owner 2026-12-25); they're saved
+  // on release.
   // Saves the box hasn't shown yet (it reads the note first): without these a new place
   // only appeared after leaving and reopening the screen.
   const [waiting, setWaiting] = useState<Waiting[]>([]);
@@ -575,7 +570,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             value={layer}
             onPick={setLayer}
           />
-          {layer === "heat" && <HeatSliders heat={heat} onChange={tuneHeat} />}
+          {layer === "heat" && (
+            <HeatSliders heat={heat} onInput={setHeat} onCommit={writeHeatTuning} />
+          )}
           <div className="lr-row lr-switch-row">
             <span className="lr-grow">Show saved places</span>
             <button
@@ -1409,38 +1406,37 @@ function hotWord(minutes: number): string {
 
 export function HeatSliders({
   heat,
-  onChange,
+  onInput,
+  onCommit,
 }: {
   heat: HeatTuning;
-  onChange: (next: HeatTuning) => void;
+  onInput: (next: HeatTuning) => void;
+  onCommit: (next: HeatTuning) => void;
 }): ReactNode {
-  // The words follow the drag; the map redraws (and the dials are saved) on release, since a
-  // month of fixes is too much to rebuild on every tick.
-  const [draft, setDraft] = useState(heat);
   const step = Math.max(
     0,
-    HEAT_HOT_STEPS.indexOf(draft.hotMinutes as (typeof HEAT_HOT_STEPS)[number]),
+    HEAT_HOT_STEPS.indexOf(heat.hotMinutes as (typeof HEAT_HOT_STEPS)[number]),
   );
   const hotAt = (i: number) => HEAT_HOT_STEPS[i] ?? DEFAULT_HOT_MINUTES;
   return (
     <div className="lr-heat">
       <SettingSlider
         label="Spot size"
-        display={spotWord(draft.radius)}
-        value={draft.radius}
+        display={spotWord(heat.radius)}
+        value={heat.radius}
         min={8}
         max={60}
-        onInput={(radius) => setDraft({ ...draft, radius })}
-        onCommit={(radius) => onChange({ ...draft, radius })}
+        onInput={(radius) => onInput({ ...heat, radius })}
+        onCommit={(radius) => onCommit({ ...heat, radius })}
       />
       <SettingSlider
         label="Red after"
-        display={hotWord(draft.hotMinutes)}
+        display={hotWord(heat.hotMinutes)}
         value={step}
         min={0}
         max={HEAT_HOT_STEPS.length - 1}
-        onInput={(i) => setDraft({ ...draft, hotMinutes: hotAt(i) })}
-        onCommit={(i) => onChange({ ...draft, hotMinutes: hotAt(i) })}
+        onInput={(i) => onInput({ ...heat, hotMinutes: hotAt(i) })}
+        onCommit={(i) => onCommit({ ...heat, hotMinutes: hotAt(i) })}
       />
       <p className="lr-heat-note">
         Each spot counts the time you spent there, so a drive past stays cool.
@@ -1481,19 +1477,26 @@ function LeafletMap({
   }, []);
 
   // The slider's dot moves on its own layer; the trail redraws only when its data does.
+  // The heat dials too: a drag redraws the heat alone (tuneHeat), not the whole map.
   const latest = useRef(selected);
   latest.current = selected;
+  const dials = useRef(heat);
+  dials.current = heat;
   useEffect(() => {
     handle.current?.update({
       mode,
       fixes,
       places,
-      heatRadius: heat.radius,
-      heatHotMinutes: heat.hotMinutes,
+      heatRadius: dials.current.radius,
+      heatHotMinutes: dials.current.hotMinutes,
       selected: latest.current,
       fitTo,
     });
-  }, [mode, fixes, places, fitTo, heat]);
+  }, [mode, fixes, places, fitTo]);
+
+  useEffect(() => {
+    handle.current?.tuneHeat(heat.radius, heat.hotMinutes);
+  }, [heat]);
 
   useEffect(() => {
     handle.current?.select(selected);

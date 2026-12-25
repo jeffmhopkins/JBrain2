@@ -24,9 +24,10 @@ import {
 
 // Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
 // under test. The `update` spy shows the state handed to the map.
-const { mapUpdate, mapSelect, pinMap } = vi.hoisted(() => ({
+const { mapUpdate, mapSelect, mapTune, pinMap } = vi.hoisted(() => ({
   mapUpdate: vi.fn(),
   mapSelect: vi.fn(),
+  mapTune: vi.fn(),
   // The place editor's pin map: the test drags the pin by calling its onMove.
   pinMap: {
     start: null as { lat: number; lon: number } | null,
@@ -48,6 +49,7 @@ vi.mock("./leafletMap", () => ({
   createLocationMap: () => ({
     update: mapUpdate,
     select: mapSelect,
+    tuneHeat: mapTune,
     centerOn: vi.fn(),
     setScheme: vi.fn(),
     destroy: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock("./leafletMap", () => ({
 beforeEach(() => {
   mapUpdate.mockClear();
   mapSelect.mockClear();
+  mapTune.mockClear();
   pinMap.moveTo.mockClear();
 });
 
@@ -945,16 +948,19 @@ describe("LocationScreen, map options and places", () => {
     expect(screen.queryByRole("slider", { name: /Spot size/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Heat map" }));
     const spot = screen.getByRole("slider", { name: /Spot size/ });
+    const updates = mapUpdate.mock.calls.length;
     fireEvent.change(spot, { target: { value: "12" } });
-    // The words follow the drag; the map waits for the release.
+    // The heat follows the drag, alone: the rest of the map isn't rebuilt, and nothing
+    // is saved until the release.
     expect(screen.getByText("Tight")).toBeInTheDocument();
-    expect(lastMap().heatRadius).toBe(25);
+    expect(mapTune).toHaveBeenLastCalledWith(12, 60);
+    expect(mapUpdate.mock.calls.length).toBe(updates);
+    expect(readHeatTuning()).toEqual({ radius: 25, hotMinutes: 60 });
     fireEvent.pointerUp(spot);
     const red = screen.getByRole("slider", { name: /Red after/ });
     fireEvent.change(red, { target: { value: "4" } });
+    expect(mapTune).toHaveBeenLastCalledWith(12, 240);
     fireEvent.pointerUp(red);
-    expect(lastMap().heatRadius).toBe(12);
-    expect(lastMap().heatHotMinutes).toBe(240);
     expect(screen.getByText("4 h in one spot")).toBeInTheDocument();
     expect(readHeatTuning()).toEqual({ radius: 12, hotMinutes: 240 });
     localStorage.setItem("jbrain.location.heat", '{"radius": 999, "hotMinutes": 7}');
