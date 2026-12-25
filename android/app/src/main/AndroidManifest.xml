@@ -220,6 +220,13 @@
             android:authorities="com.jbrain.app.swipe"
             android:exported="true" />
 
+        <!-- Box or phone for the keyboard's words, picked in JBrain Keyboard's own settings
+             (dictate/HearingChoice.kt checks the caller's signer). -->
+        <provider
+            android:name=".dictate.HearingChoice"
+            android:authorities="com.jbrain.app.hearing"
+            android:exported="true" />
+
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider
             android:name="androidx.core.content.FileProvider"

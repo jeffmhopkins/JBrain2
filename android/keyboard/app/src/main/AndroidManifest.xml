@@ -22,6 +22,7 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
     <queries>
         <package android:name="com.jbrain.app" />
         <provider android:authorities="com.jbrain.app.swipe" />
+        <provider android:authorities="com.jbrain.app.hearing" />
     </queries>
 
     <application android:label="@string/english_ime_name"

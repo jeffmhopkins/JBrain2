@@ -6,6 +6,16 @@
     <string name="jbrain_heliboard_credit">JBrain Keyboard is HeliBoard, by Helium314 and its contributors, changed for JBrain.</string>
     <string name="jbrain_ai_buttons">Voice and AI buttons</string>
     <string name="jbrain_voice_typing">Voice typing</string>
+    <string name="jbrain_hearing">Transcribe on</string>
+    <string name="jbrain_hearing_box">Your box</string>
+    <string name="jbrain_hearing_phone">This phone: nothing you say leaves it</string>
+    <string name="jbrain_hearing_no_app">Your box. The choice needs the JBrain app.</string>
+    <string name="jbrain_hearing_broken">Your box: the phone\'s model wouldn\'t load, so the box hears until the JBrain app restarts</string>
+    <string name="jbrain_hearing_get">Download the phone\'s speech model</string>
+    <string name="jbrain_hearing_get_summary">%1$d MB, from your box. Then this phone transcribes on its own.</string>
+    <string name="jbrain_hearing_getting">Downloading: %1$d%%</string>
+    <string name="jbrain_hearing_failed">Didn\'t finish: %1$s. Tap to try again.</string>
+    <string name="jbrain_hearing_last">Last phrase: %1$.1f s of speech in %2$.1f s</string>
     <string name="jbrain_look">Look</string>
     <string name="jbrain_accent">Accent color</string>
     <string name="jbrain_accent_summary">The swipe trail (in the JBrain colors), the mic while it listens, and an AI button while it works. The mic turns amber while the box is still writing out what you said, or blue if your accent is orange or yellow.</string>
@@ -29,7 +39,9 @@
     <string name="jbrain_custom_buttons_summary">Each one does what you tell it with the text, like "Translate to Spanish". It shows in the bar by up to three letters of its name, like "ES", or the first two of a longer one. Long-press it in the bar to change it, copy it, or start a new one.</string>
     <string name="jbrain_custom_add">Add a button</string>
     <string name="jbrain_custom_instruction_hint">What it does, like "Translate to Spanish"</string>
-    <string name="jbrain_button_title_edit">Your button</string>
+    <string name="jbrain_button_title_edit">Edit button</string>
+    <string name="jbrain_button_label_name">Name on the bar</string>
+    <string name="jbrain_button_label_instruction">What it does to your text</string>
     <string name="jbrain_button_title_new">New button</string>
     <string name="jbrain_button_save">Save</string>
     <string name="jbrain_button_delete">Delete</string>
