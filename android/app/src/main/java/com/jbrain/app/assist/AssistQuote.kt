@@ -65,6 +65,12 @@ object AssistQuote {
         held = null
     }
 
+    /** Clears the quote only if it is still the one of [of]: a sheet closing late must not take
+     * the next one's, picked as it was being replaced. */
+    fun clear(of: Long) {
+        if (held?.of == of) held = null
+    }
+
     // ClipDescription.EXTRA_IS_SENSITIVE, by its value so it reads on every Android version.
     private const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
 }

@@ -192,7 +192,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
             AssistShot.sheets--
             AssistShot.clear(shotOf)
             // Gone with its sheet, not just hidden: it may be what the owner copied.
-            if (AssistShot.sheets == 0) AssistQuote.clear()
+            AssistQuote.clear(shotOf)
             stopWatchingScreen()
         } else {
             updater.stop()
