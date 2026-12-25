@@ -509,7 +509,7 @@ class JBrainVoice(private val ime: LatinIME) {
             // Nor a space before a mark that follows ("word, then").
             val trail = if (tail.isEmpty() || tail.first().isWhitespace() || tail.first() in ".,?!;:") "" else " "
             // An engine ends every phrase with a full stop; mid-sentence it would split the sentence.
-            val next = tail.trimStart().firstOrNull()
+            val next = tail.trimStart(' ', '\t').firstOrNull()
             val ended = if (next != null && (next.isLetterOrDigit() || next in ".,?!;:")) phrase.removeSuffix(".") else phrase
             val words = if (midSentence(head)) lowerFirst(ended, knows) else ended
             return Place(cutBefore, cutAfter, lead + words + trail)
@@ -517,7 +517,8 @@ class JBrainVoice(private val ime: LatinIME) {
 
         /** Words land inside a sentence: after text that doesn't end one. */
         private fun midSentence(head: String): Boolean {
-            val last = head.trimEnd(' ', '\t').lastOrNull() ?: return false
+            // Past a closing quote or bracket: `He said "Go."` has ended its sentence.
+            val last = head.trimEnd(' ', '\t').trimEnd('"', '\'', '”', '’', ')', ']').lastOrNull() ?: return false
             return last != '\n' && last !in ".?!…"
         }
 

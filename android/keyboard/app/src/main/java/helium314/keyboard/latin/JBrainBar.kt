@@ -122,6 +122,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         val button = chip(initials(mine.name)) { voice.rewrite(CUSTOM, mine.instruction, key) }
         button.contentDescription = mine.name
         button.setOnLongClickListener {
+            // Opening it takes the keyboard from this field, which would drop words still coming and
+            // a rewrite still out: it waits for them.
+            if (voice.transcribing > 0 || voice.rewriting != null) return@setOnLongClickListener false
             JBrainButtonActivity.open(context, i)
             true
         }

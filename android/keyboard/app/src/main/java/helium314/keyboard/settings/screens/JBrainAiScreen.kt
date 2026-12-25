@@ -63,6 +63,10 @@ fun createJBrainAiSettings(context: Context) = listOf(
     },
     Setting(context, JBrainAi.PREF_BUTTONS, R.string.jbrain_custom_buttons, R.string.jbrain_custom_buttons_summary) {
         val ctx = LocalContext.current
+        // Its own watch on the prefs: the editor saves in another window, and this list must not
+        // send a tap to a button that has moved.
+        val changed = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+        if ((changed?.value ?: 0) < 0) Log.v("irrelevant", "read to recompose on a change")
         val mine = JBrainAi.buttons(ctx.prefs())
         mine.forEachIndexed { i, button ->
             Preference(name = button.name, description = button.instruction, onClick = { JBrainButtonActivity.open(ctx, i) })

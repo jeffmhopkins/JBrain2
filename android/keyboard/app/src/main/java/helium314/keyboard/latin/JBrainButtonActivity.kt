@@ -36,13 +36,16 @@ class JBrainButtonActivity : Activity() {
         val saved = JBrainAi.buttons(prefs())
         index = (savedInstanceState?.getInt(INDEX) ?: intent.getIntExtra(INDEX, -1)).takeIf { it in saved.indices } ?: -1
         title = TextView(this).apply { textSize = 20f; setPadding(0, 0, 0, dp(12)) }
+        // Ids, so a rotation keeps what was typed.
         name = EditText(this).apply {
+            id = android.R.id.text1
             hint = getString(R.string.jbrain_custom_name)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             filters = arrayOf(InputFilter.LengthFilter(JBrainAi.MAX_NAME))
             isSingleLine = true
         }
         instruction = EditText(this).apply {
+            id = android.R.id.text2
             hint = getString(R.string.jbrain_custom_instruction_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             filters = arrayOf(InputFilter.LengthFilter(JBrainAi.MAX_INSTRUCTION))
@@ -69,6 +72,16 @@ class JBrainButtonActivity : Activity() {
         show()
     }
 
+    override fun onResume() {
+        super.onResume()
+        open = true
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) open = false
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(INDEX, index)
@@ -82,8 +95,9 @@ class JBrainButtonActivity : Activity() {
     /** The open one as a new button, its name marked so the two tell apart; saved only on Save. */
     private fun duplicate() {
         index = -1
-        val copy = getString(R.string.jbrain_button_copy_of, name.text.toString().trim())
-        name.setText(copy.take(JBrainAi.MAX_NAME))
+        // The name is cut to make room, so " copy" always shows.
+        val room = JBrainAi.MAX_NAME - getString(R.string.jbrain_button_copy_of, "").length
+        name.setText(getString(R.string.jbrain_button_copy_of, name.text.toString().trim().take(room).trimEnd()))
         name.setSelection(name.text.length)
         show()
     }
@@ -135,9 +149,12 @@ class JBrainButtonActivity : Activity() {
 
     companion object {
         private const val INDEX = "index"
+        // A long press on a button in this window's own keyboard would replace it, unsaved edits and all.
+        private var open = false
 
         /** From the keyboard (no activity of its own under it), so in a task of its own. */
         fun open(context: Context, index: Int) {
+            if (open) return
             context.startActivity(
                 Intent(context, JBrainButtonActivity::class.java)
                     .putExtra(INDEX, index)
