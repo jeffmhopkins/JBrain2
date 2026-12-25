@@ -45378,3 +45378,15 @@ button.msgref:focus-visible,
   flex: none;
   padding: 0 calc(14px * var(--font-scale));
 }
+
+/* Location → Map sheet → Heat map dials (screens/LocationScreen.tsx HeatSliders). */
+.lr-heat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lr-heat-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
