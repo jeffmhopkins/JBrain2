@@ -41,6 +41,7 @@ import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.dictionary.Dictionary;
 import helium314.keyboard.latin.DictionaryFacilitator;
 import helium314.keyboard.latin.LastComposedWord;
+import helium314.keyboard.latin.JBrainBackspace;
 import helium314.keyboard.latin.LatinIME;
 import helium314.keyboard.latin.NgramContext;
 import helium314.keyboard.latin.RichInputConnection;
@@ -1211,7 +1212,12 @@ public final class InputLogic {
      * @param event The event to handle.
      * @param inputTransaction The transaction in progress.
      */
-    private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
+    private int jbrainWordStep() {
+        final CharSequence before = mConnection.getTextBeforeCursor(Constants.EDITOR_CONTENTS_CACHE_SIZE, 0);
+        return before == null || before.length() == 0 ? 1 : JBrainBackspace.INSTANCE.wordStep(before);
+    }
+
+        private void handleBackspaceEvent(Event event, InputTransaction inputTransaction, boolean deleteWord) {
         mSpaceState = SpaceState.NONE;
         mDeleteCount++;
         SettingsValues sv = inputTransaction.getSettingsValues();
@@ -1353,12 +1359,14 @@ public final class InputLogic {
                 else mConnection.deleteTextBeforeCursor(1);
                 return;
             }
+            // JBrain Keyboard: a held Backspace's word takes its spaces and marks with it
+            // (JBrainBackspace.wordStep), and keeps its own pace rather than doubling up below.
             int lengthToDelete = deleteWord
-                ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
+                ? jbrainWordStep()
                 : mConnection.getGraphemeLengthBeforeCursor();
             mConnection.deleteTextBeforeCursor(lengthToDelete);
             int totalDeletedLength = lengthToDelete;
-            if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
+            if (!deleteWord && mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
                 // If this is an accelerated (i.e., double) deletion, then we need to
                 // consider unlearning here because we may have already reached
                 // the previous word, and will lose it after next deletion.

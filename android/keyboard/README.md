@@ -43,7 +43,10 @@ Each is marked `JBrain Keyboard` where it is made.
   for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
   button; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
   buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for
-  no autofill chips over a multi-line (message) field. The bar's mic buzzes on start and stop under
+  no autofill chips over a multi-line (message) field. `JBrainUnseen.kt` (new) keeps the keyboard's own screens and
+  the Ask box out of the phone's autofill and content capture. `JBrainBackspace.wordStep`: each step of
+  a held Backspace takes a word with the spaces and marks after it (a line break is a step of its own),
+  through `InputLogic`'s word delete, which no longer doubles up on a long hold. The bar's mic buzzes on start and stop under
   the keys' vibration setting (the strip's toolbar keys already do), and its accent color is offered
   in Appearance too (`AppearanceScreen.kt`). Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a

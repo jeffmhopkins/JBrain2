@@ -673,6 +673,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setInputView(final View view) {
+        jbrainAskClosed(); // JBrain Keyboard: the bar its box was in is being replaced
         super.setInputView(view);
         // updateSoftInputWindowLayoutParameters needs to happen after setInputView
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
@@ -776,7 +777,7 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
-        mJBrainVoice.askDone(); // JBrain Keyboard: the Ask box belongs to the field it opened over
+        jbrainAskClosed(); // JBrain Keyboard: the Ask box belongs to the field it opened over
         // JBrain Keyboard: another field ends what was being heard for the last one.
         if (!restarting) mJBrainVoice.hidden();
         mJBrainVoice.shown();
@@ -950,7 +951,7 @@ public class LatinIME extends InputMethodService implements
 
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
-        mJBrainVoice.askDone(); // JBrain Keyboard
+        jbrainAskClosed(); // JBrain Keyboard
         mJBrainVoice.hidden(); // JBrain Keyboard
         Log.i(TAG, "onFinishInputView");
         cleanupInternalStateForFinishInput();
@@ -971,26 +972,30 @@ public class LatinIME extends InputMethodService implements
     // ---- JBrain Keyboard: the Ask box (JBrainBar), a field of the keyboard's own ----
 
     // While it is open, every key, swipe and dictated phrase goes into it rather than the app's
-    // field: HeliBoard fetches the connection afresh for each edit, so this is the one place to
-    // turn it. The app's field, its selection included, is left exactly as it was.
+    // field: RichInputConnection fetches its connection afresh for each edit, from here. The
+    // framework's own getCurrentInputConnection is left alone, so a restart (a rotation) still
+    // hands the framework the app's field. The app's field, its selection included, is left exactly
+    // as it was.
     @Nullable private InputConnection mJBrainAsk;
     private boolean mJBrainFromAsk;
     private int mJBrainAppSelStart, mJBrainAppSelEnd;
 
-    @Override
-    public InputConnection getCurrentInputConnection() {
-        return mJBrainAsk != null ? mJBrainAsk : super.getCurrentInputConnection();
+    /** Where typing goes: the Ask box while it is open, else the app's field. */
+    public InputConnection jbrainTypingConnection() {
+        return mJBrainAsk != null ? mJBrainAsk : getCurrentInputConnection();
     }
 
     /** The app's own field, whatever is open: what the AI buttons read and rewrite. */
     public InputConnection jbrainAppConnection() {
-        return super.getCurrentInputConnection();
+        return getCurrentInputConnection();
     }
 
     /** Typing goes to [to] (the Ask box, its cursor at [selStart]) or, given null, back to the app. */
     public void jbrainAskInto(@Nullable InputConnection to, int selStart, int selEnd) {
         if (to == mJBrainAsk) return;
         mInputLogic.finishInput();
+        // Ended here, not left to the box: an edit that closed the box (Enter) is still in its batch.
+        if (mJBrainAsk != null) mJBrainAsk.closeConnection();
         if (to != null && mJBrainAsk == null) {
             mJBrainAppSelStart = mInputLogic.mConnection.getExpectedSelectionStart();
             mJBrainAppSelEnd = mInputLogic.mConnection.getExpectedSelectionEnd();
@@ -1002,6 +1007,12 @@ public class LatinIME extends InputMethodService implements
         }
         mInputLogic.mConnection.resetCachesUponCursorMoveAndReturnSuccess(selStart, selEnd, false);
         setNeutralSuggestionStrip();
+    }
+
+    /** The Ask box goes, whichever bar opened it (a new configuration builds a new bar). */
+    public void jbrainAskClosed() {
+        mJBrainVoice.askDone();
+        jbrainAskInto(null, 0, 0);
     }
 
     /** The Ask box's cursor moved: told to the input logic as the app's own field would tell it. */

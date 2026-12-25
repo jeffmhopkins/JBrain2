@@ -69,6 +69,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private var asking = false
     private val askRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val recent = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    // A share of the row, not what the chips want: wrapped, they would squeeze the box to nothing.
+    private val recentScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(recent)
+        layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 0.8f)
+    }
     private val askMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
         AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
         voice.toggle()
@@ -77,20 +83,22 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         setTextColor(ink)
         setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setPadding(dp(10f), 0, dp(10f), 0)
+        setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+        minHeight = dp(34f)
         background = chipBackground()
         addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             // The recent ones are a shortcut for an empty box: typing gives the box their room.
             override fun afterTextChanged(s: android.text.Editable?) {
-                recent.visibility = if (s.isNullOrEmpty()) VISIBLE else GONE
+                recentScroll.visibility = if (s.isNullOrEmpty() && recent.childCount > 0) VISIBLE else GONE
             }
         })
     }
 
     init {
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        JBrainUnseen.keep(this) // the Ask box's instruction is the owner's, not the autofill service's
         isClickable = true // nothing under it is tapped through it
 
         tools.addView(round(R.drawable.sym_keyboard_settings_rounded, R.string.jbrain_settings) {
@@ -120,11 +128,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         addView(tools, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         askRow.visibility = GONE
         askRow.addView(icon(R.drawable.ic_close_rounded, R.string.jbrain_ask_close, plain = true) { closeAsk() })
-        askRow.addView(field, LinearLayout.LayoutParams(0, dp(34f), 1f).apply { marginStart = dp(2f) })
-        askRow.addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(recent)
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { weight = 0f })
+        askRow.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(2f) })
+        askRow.addView(recentScroll)
         askRow.addView(askMic)
         askRow.addView(icon(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) { field.onEditorAction(EditorInfo.IME_ACTION_SEND) })
         addView(askRow, LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -142,6 +147,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     /** The suggestion strip itself is up (not the emoji or clipboard strips in its place). */
     fun stripShown(now: Boolean) {
+        // The emoji or clipboard view in its place would type, unseen, into the box.
+        if (!now) closeAsk()
         stripShown = now
         draw()
     }
@@ -164,7 +171,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     // ---- Ask ----
 
     private fun openAsk() {
-        if (voice.rewriting != null || asking) return
+        if (voice.rewriting != null || asking || voice.refusesHere()) return
         val app = ime.jbrainAppConnection() ?: return
         val selected = app.getSelectedText(0)?.toString().orEmpty()
         val lines = selected.trimEnd('\n').count { it == '\n' } + 1
@@ -178,9 +185,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         JBrainAskRecent.all(context.prefs()).forEach { said ->
             recent.addView(chip(said.take(RECENT_CHARS).let { if (it.length < said.length) "$it…" else it }) { ask(said) })
         }
-        recent.visibility = VISIBLE
+        recentScroll.visibility = if (recent.childCount > 0) VISIBLE else GONE
         // A phrase still coming would land in the box, not where it was said.
-        voice.stop()
+        voice.crossing()
         asking = true
         tools.visibility = GONE
         askRow.visibility = VISIBLE
@@ -192,7 +199,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private fun closeAsk() {
         if (!asking) return
         asking = false
-        voice.stop()
+        voice.crossing()
         ime.jbrainAskInto(null, 0, 0)
         askRow.visibility = GONE
         tools.visibility = VISIBLE

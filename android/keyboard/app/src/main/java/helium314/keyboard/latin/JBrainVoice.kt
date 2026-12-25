@@ -171,6 +171,25 @@ class JBrainVoice(private val ime: LatinIME) {
         asking?.invoke()
     }
 
+    /** Typing moves between the app's field and the Ask box: the mic stops, and words still
+     * coming for what was said are dropped, never landing on the other side. */
+    fun crossing() {
+        stop()
+        session++
+        heardAll(0)
+        lastTyped = null
+        lastTypedEnd = -1
+    }
+
+    /** Why the AI buttons can't work in this field (a password, a number, a private field), shown;
+     * false when they can. */
+    fun refusesHere(): Boolean {
+        val editor = ime.currentInputEditorInfo
+        if (keepsOut(editor?.inputType ?: 0)) return true.also { show(ime.getString(R.string.jbrain_voice_not_here)) }
+        if (isPrivate(editor?.imeOptions ?: 0)) return true.also { show(ime.getString(R.string.jbrain_rewrite_private)) }
+        return false
+    }
+
     fun destroyed() {
         hidden()
         unbind()
@@ -367,7 +386,7 @@ class JBrainVoice(private val ime: LatinIME) {
         connection.beginBatchEdit()
         // Through the cache-keeping connection, so where the cursor is stays known to it.
         if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore)
-        if (place.deleteAfter > 0) ime.currentInputConnection?.deleteSurroundingText(0, place.deleteAfter)
+        if (place.deleteAfter > 0) ime.jbrainTypingConnection()?.deleteSurroundingText(0, place.deleteAfter)
         connection.commitText(place.text, 1)
         connection.endBatchEdit()
         lastTyped = place.text

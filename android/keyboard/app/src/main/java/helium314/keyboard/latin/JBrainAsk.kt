@@ -20,6 +20,8 @@ import androidx.core.content.edit
 class JBrainAskField(context: Context, private val ime: LatinIME, private val sent: (String) -> Unit) : EditText(context) {
     private var lastStart = 0
     private var lastEnd = 0
+    // EditText's own constructor moves the selection before [ime] is set: those moves are its own.
+    private var built = false
 
     init {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -28,6 +30,7 @@ class JBrainAskField(context: Context, private val ime: LatinIME, private val se
         // Never asks for a keyboard of its own: this keyboard is already up, and is the one typing.
         showSoftInputOnFocus = false
         setOnEditorActionListener { _, _, _ -> send(); true }
+        built = true
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -45,10 +48,14 @@ class JBrainAskField(context: Context, private val ime: LatinIME, private val se
     /** A connection that edits this field, for LatinIME to type through. */
     fun connection(): InputConnection = onCreateInputConnection(EditorInfo())
 
-    private fun send() = sent(text.toString().trim())
+    // After the key that sent it is done with this field: it is closed in the middle of that edit.
+    private fun send() {
+        post { sent(text.toString().trim()) }
+    }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
+        if (!built) return
         val t = text ?: return
         ime.jbrainAskMoved(lastStart, lastEnd, selStart, selEnd, BaseInputConnection.getComposingSpanStart(t), BaseInputConnection.getComposingSpanEnd(t))
         lastStart = selStart
