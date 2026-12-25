@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -69,6 +69,10 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A9 ✅ Readable box, one bottom row (owner, 2026-12-25):** over a busy home screen the box's
+  glass still let icons through its words, so the sheet's glass is thicker than Home's (80%
+  tint, 24px blur). A staged picture's chips (*screen.jpg*, *Mark up*) share the bottom row with
+  the camera, paperclip, mic and send instead of a row of their own.
 - **A8 ✅ Ask about selected or copied text (owner, 2026-12-25; mock
   `docs/mocks/phone-assistant/e-ask-text.html`):** *Ask JBrain* in other apps' text-selection
   menus (Android's `PROCESS_TEXT`, `assist/AskText.kt`) opens the same sheet, the same box with

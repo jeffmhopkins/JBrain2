@@ -44974,9 +44974,45 @@ button.msgref:focus-visible,
 .assist-sheet > .assist-error,
 .assist-sheet > .assist-note,
 .assist-box .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 45%, transparent);
-  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
-  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  /* Thicker than Home's (45%, 10px): over a busy screen of icons and labels the words must
+     still read (owner, 2026-12-25). */
+  background: color-mix(in srgb, var(--surface-composer) 80%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2) brightness(var(--glass-dim));
+  backdrop-filter: blur(24px) saturate(1.2) brightness(var(--glass-dim));
+}
+
+/* The staged picture's chips share the bottom row with the camera, paperclip, mic and send
+   (owner, 2026-12-25), rather than a row of their own: the words stay right above them. */
+.assist-box .omnibox-body {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+.assist-box .omnibox-body > * {
+  flex: 0 0 100%;
+}
+
+.assist-box .omnibox-body > .staged-files {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: calc(8px * var(--font-scale));
+}
+
+/* A long file name from the paperclip ellipsises rather than run under the icons. */
+.assist-box .omnibox-body > .staged-files .chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assist-box .omnibox-body > .staged-files > button {
+  max-width: 100%;
+}
+
+.assist-box .omnibox-body > .staged-files ~ .composer-foot {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .assist-card {
