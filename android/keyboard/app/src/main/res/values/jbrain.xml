@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only
      JBrain Keyboard: the words of its bar and voice typing (JBrainBar.kt, JBrainVoice.kt). -->
 <resources>
+    <string name="jbrain_heliboard_source">HeliBoard source code</string>
+    <string name="jbrain_heliboard_credit">JBrain Keyboard is HeliBoard, by Helium314 and its contributors, changed for JBrain.</string>
     <string name="jbrain_speak_now">Speak now</string>
     <string name="jbrain_starting">Starting…</string>
     <string name="jbrain_mic">Voice typing</string>
