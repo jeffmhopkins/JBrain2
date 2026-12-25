@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
@@ -17,6 +19,9 @@ android {
         targetSdk = 37
         versionCode = (System.getenv("JBRAIN_VERSION_CODE") ?: "1").toInt()
         versionName = "1.0.$versionCode"
+        // The owner's phones are arm64; sherpa-onnx (on-phone hearing) would add ~100 MB of
+        // engines for chips no phone of theirs has.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     compileOptions {
@@ -30,6 +35,9 @@ android {
 
     // The box signs it (backend owner_tunnel/apk.py), and refuses a file with a signing block.
     dependenciesInfo.includeInApk = false
+
+    // sherpa-onnx's C and C++ APIs are for apps that skip its JNI one; ours loads only that.
+    packaging.jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
@@ -49,7 +57,25 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     }
 }
 
+// sherpa-onnx, the engine the phone hears with on its own (dictate/PhoneEar.kt), ships as a release
+// AAR rather than on Maven Central: fetched once into libs/ (git-ignored, 56 MB) and used only if
+// it is the file pinned here, so a swapped download fails the build instead of shipping.
+val sherpaAar: File = file("libs/sherpa-onnx-1.12.40.aar")
+if (!sherpaAar.isFile) {
+    sherpaAar.parentFile.mkdirs()
+    val part = File(sherpaAar.path + ".part")
+    URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-1.12.40.aar")
+        .toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+    val got = MessageDigest.getInstance("SHA-256").digest(part.readBytes()).joinToString("") { "%02x".format(it) }
+    check(got == "a7699d6a2e638a38791b2459cb0099c7577e6e5fca6b8ae916742c872a618b82") {
+        part.delete()
+        "sherpa-onnx AAR is not the pinned one: $got"
+    }
+    part.renameTo(sherpaAar)
+}
+
 dependencies {
+    implementation(files(sherpaAar))
     // ProxyController (sends only the box's host through the app) and the web message bridge.
     implementation("androidx.webkit:webkit:1.17.1")
     implementation("androidx.activity:activity:1.13.1")

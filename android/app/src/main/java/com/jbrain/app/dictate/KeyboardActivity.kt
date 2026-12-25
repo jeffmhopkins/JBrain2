@@ -47,6 +47,7 @@ class KeyboardActivity : Activity() {
     @Volatile private var unreachable = false
     @Volatile private var busy: Step? = null
     @Volatile private var problem: Pair<Step, String>? = null
+    @Volatile private var fetched = 0L
 
     private val installed = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -158,7 +159,56 @@ class KeyboardActivity : Activity() {
             Step.PICK, R.string.keyboard_step_pick, getString(R.string.keyboard_pick_body), Step.PICK !in todo,
             R.string.keyboard_choose to { getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
         )
+        phoneStep()
         column.addView(text(getString(R.string.keyboard_look), 14f, R.color.text_2), spaced(20))
+    }
+
+    /** Where the keyboard's words are heard: the box, or the phone itself (PhoneEar). */
+    private fun phoneStep() {
+        val ready = PhoneEar.ready(this)
+        val onPhone = ready && PhoneEar.picked(this)
+        val body = buildString {
+            append(getString(R.string.keyboard_phone_body, PhoneEar.SIZE / 1_000_000))
+            append("\n\n")
+            append(getString(when {
+                !ready -> R.string.keyboard_phone_none
+                onPhone -> R.string.keyboard_phone_on
+                else -> R.string.keyboard_phone_off
+            }))
+            if (busy == Step.PHONE) append("\n\n" + getString(R.string.keyboard_phone_fetched, fetched * 100 / PhoneEar.SIZE))
+            PhoneEar.last?.takeIf { onPhone }?.let { (said, took) ->
+                append("\n\n" + getString(R.string.keyboard_phone_last, said / 1000.0, took / 1000.0))
+            }
+        }
+        val action = when {
+            !ready -> R.string.keyboard_phone_get to ::getPhoneModel
+            onPhone -> R.string.keyboard_phone_use_box to { PhoneEar.choose(this, false); draw() }
+            else -> R.string.keyboard_phone_use_phone to { PhoneEar.choose(this, true); draw() }
+        }
+        step(Step.PHONE, R.string.keyboard_step_phone, body, false, action)
+    }
+
+    private fun getPhoneModel() {
+        start(Step.PHONE)
+        var shown = 0L
+        work.execute {
+            try {
+                PhoneEar.download(application as App) { kept ->
+                    fetched = kept
+                    // A redraw a percent, not one a buffer.
+                    if (kept - shown > PhoneEar.SIZE / 100) {
+                        shown = kept
+                        runOnUiThread(::draw)
+                    }
+                }
+                trail.note("keyboard.phone_model_saved")
+                PhoneEar.choose(this, true)
+                done(Step.PHONE)
+            } catch (e: Exception) {
+                trail.failed("keyboard.phone_model_failed", e)
+                failed(Step.PHONE, getString(R.string.keyboard_phone_failed, e.message.orEmpty()))
+            }
+        }
     }
 
     private fun step(which: Step, title: Int, body: String, done: Boolean, action: Pair<Int, () -> Unit>?) {

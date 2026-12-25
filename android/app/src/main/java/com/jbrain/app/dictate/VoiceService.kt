@@ -54,6 +54,8 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         rewrites.shutdownNow()
+        // Most of a gigabyte while loaded: given back once no keyboard is bound.
+        PhoneEar.release()
         super.onDestroy()
     }
 
@@ -62,9 +64,12 @@ class VoiceService : Service() {
 
     private fun hear(audio: ParcelFileDescriptor, heard: IHeard, gate: Ear.Gate) {
         val app = application as App
-        trail.note("keyboard.listen")
+        // Picked on the keyboard's setup screen, and only once the model is on the phone.
+        val onPhone = PhoneEar.chosen(this)
+        trail.note("keyboard.listen", "on_phone" to onPhone)
+        if (onPhone) PhoneEar.warm(this)
         val hearing = Hearing(
-            box = object : Hearing.Box {
+            box = if (onPhone) PhoneEar.Here(this) else object : Hearing.Box {
                 override fun open(): Hearing.Line {
                     val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
                     return object : Hearing.Line {

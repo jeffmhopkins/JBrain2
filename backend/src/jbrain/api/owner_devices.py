@@ -15,9 +15,10 @@ import segno
 import structlog
 from cryptography import x509
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from jbrain import box_updates, device_tuning, public_base
+from jbrain import box_updates, device_tuning, phone_models, public_base
 from jbrain.api import client_ip, growbot_flash
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
@@ -35,7 +36,7 @@ from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
 from jbrain.owner_tunnel.pairing_tv import PairingTv, TvRefused
 from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
-from jbrain.storage import FsOwnerKeyFiles
+from jbrain.storage import BlobStore, FsOwnerKeyFiles
 
 log = structlog.get_logger(__name__)
 
@@ -305,6 +306,84 @@ async def keyboard_app_download(request: Request, settings: SettingsDep) -> Resp
             "Content-Disposition": 'attachment; filename="jbrain-keyboard.apk"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+class ModelFileOut(BaseModel):
+    name: str
+    size: int
+    sha256: str
+
+
+class PhoneModelOut(BaseModel):
+    size: int
+    files: list[ModelFileOut]
+    # Every file is on the box and checked: the phone can take it.
+    ready: bool
+    fetching: bool
+    # Why the last fetch ended without it, by kind only ("Mismatch", "OSError", "HTTPError").
+    failed: str | None
+
+
+def _phone_model(name: str) -> phone_models.Bundle:
+    bundle = phone_models.BUNDLES.get(name)
+    if bundle is None:
+        raise HTTPException(404, "no such model")
+    return bundle
+
+
+def _model_blobs(request: Request) -> BlobStore:
+    return cast(BlobStore, request.app.state.blob_store.namespace("phone-models"))
+
+
+def _fetches(request: Request) -> phone_models.Fetches:
+    state = request.app.state
+    if not hasattr(state, "phone_model_fetches"):
+        state.phone_model_fetches = phone_models.Fetches()
+    return cast(phone_models.Fetches, state.phone_model_fetches)
+
+
+async def _model_out(request: Request, bundle: phone_models.Bundle) -> PhoneModelOut:
+    fetches = _fetches(request)
+    return PhoneModelOut(
+        size=bundle.size,
+        files=[ModelFileOut(name=f.name, size=f.size, sha256=f.sha256) for f in bundle.files],
+        ready=not await phone_models.missing(_model_blobs(request), bundle),
+        fetching=fetches.busy(bundle),
+        failed=fetches.failed.get(bundle.id),
+    )
+
+
+@router.get("/models/{name}")
+async def phone_model(name: str, request: Request) -> PhoneModelOut:
+    """A speech model the phone runs itself (`jbrain.phone_models`): whether the box holds it."""
+    _device_only(request)
+    return await _model_out(request, _phone_model(name))
+
+
+@router.post("/models/{name}/fetch")
+async def phone_model_fetch(name: str, request: Request) -> PhoneModelOut:
+    """The box fetches the model once from its pinned source, so the phone never reaches past
+    the box for it; asked again while it runs, it is the same fetch."""
+    _device_only(request)
+    bundle = _phone_model(name)
+    blobs = _model_blobs(request)
+    if await phone_models.missing(blobs, bundle):
+        _fetches(request).start(blobs, bundle)
+    return await _model_out(request, bundle)
+
+
+@router.get("/models/{name}/{file}")
+async def phone_model_file(name: str, file: str, request: Request) -> FileResponse:
+    _device_only(request)
+    wanted = _phone_model(name).file(file)
+    blobs = _model_blobs(request)
+    if wanted is None or not await blobs.exists(wanted.sha256):
+        raise HTTPException(404, "the box doesn't hold that file yet")
+    return FileResponse(
+        blobs.path_for(wanted.sha256),
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "no-store"},
     )
 
 

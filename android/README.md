@@ -73,7 +73,12 @@ list) and the Keystore key (`DeviceKey`).
   the app's own update cues, since the app installed it and the box signs both with one key. The screen then walks
   the steps to turn both keyboards on and pick JBrain Keyboard. Google's swipe library comes from where HeliBoard's docs
   point, kept in the app only if it matches the checksum the keyboard's code expects, and handed to the keyboard by
-  `dictate/SwipeLibrary`, a provider that answers only an app signed with the app's own key.
+  `dictate/SwipeLibrary`, a provider that answers only an app signed with the app's own key. The same screen's "Hear
+  on this phone" lets the keyboard's words be heard on the phone itself (`dictate/PhoneEar`): the same Parakeet the box
+  runs, as sherpa-onnx's int8 export (a pinned release AAR, fetched by the app's Gradle build), so nothing said
+  leaves the phone. The model (660 MB) comes from the box (`/api/owner-devices/models/parakeet`, backend
+  `phone_models.py`), which fetched it once from its pinned source; both ends keep a file only if it hashes to the pin.
+  It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike. The box stays the default.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
   licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its

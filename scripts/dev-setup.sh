@@ -310,7 +310,10 @@ fi
 # downloads a web/CI container never needs — so it is provisioned separately by
 # android/setup-android-sdk.sh, and CI's `android` job sets up its own SDK. JBrain
 # Keyboard (android/keyboard, its own Gradle build) also needs the NDK, which that
-# script installs. Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
+# script installs. The app's first Gradle build also fetches sherpa-onnx's release AAR (on-phone
+# hearing, 56 MB) into android/app/libs and checks it against its pinned sha256
+# (android/app/build.gradle.kts); an --offline build needs that done once with the network on.
+# Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
 
 # --- Local-network access / mDNS (production host only, NOT bootstrapped here) ---
 # LAN access (docs/runbooks/LOCAL_ACCESS.md, on by default) installs avahi-daemon +
