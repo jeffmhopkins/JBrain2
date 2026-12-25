@@ -4682,6 +4682,12 @@ const MOCK_CAST_NOW: CastNow[] = [
     until: mockAgo(24 - 12 * 60),
     kind: "cast",
     volume: 40,
+    player_state: "PLAYING",
+    position: 754,
+    duration: 7200,
+    can_pause: true,
+    can_seek: true,
+    muted: false,
   },
   {
     notice_id: "mock-now-cam",
@@ -10317,6 +10323,25 @@ export const mockFetch: typeof fetch = async (input, init) => {
       }
     }
     return json({ id: nowStop[1], stopped });
+  }
+  const nowControl = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/control$/);
+  if (nowControl && method === "POST") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      tv_id: string;
+      op: string;
+      seconds?: number;
+    };
+    const c = MOCK_CAST_NOW.find((r) => r.notice_id === nowControl[1] && r.tv_id === body.tv_id);
+    if (!c) return json({ detail: { reason: "no_such_notice" } }, 404);
+    if (body.op === "pause") c.player_state = "PAUSED";
+    if (body.op === "play") c.player_state = "PLAYING";
+    if (body.op === "mute" || body.op === "unmute") c.muted = body.op === "mute";
+    if ((body.op === "seek" || body.op === "jump") && c.duration) {
+      const to = body.op === "seek" ? (body.seconds ?? 0) : (c.position ?? 0) + (body.seconds ?? 0);
+      c.position = Math.max(0, Math.min(c.duration - 5, to));
+    }
+    const player = { player_state: c.player_state, position: c.position, duration: c.duration };
+    return json({ done: true, why: "", player: { ...player, muted: c.muted } });
   }
   const nowVolume = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/volume$/);
   if (nowVolume && method === "POST") {

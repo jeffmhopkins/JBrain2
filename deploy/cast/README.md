@@ -47,6 +47,10 @@ level 0..1, or no level to read it), only while that cast is still the one on it
 volume is the set's, whatever app plays, so this reaches a YouTube video in the TV's own app
 too, and the same rule as a quit keeps it from ever moving under somebody else's show. A set
 that reports its volume `fixed` is refused, and setting a level above zero also unmutes.
+A remote works that cast's player under the same rule (`POST /tvs/<id>/control`, the cast's
+id and an `op`: play, pause, seek to `seconds`, jump by `seconds`, mute, unmute). A seek stops
+5 s short of the end, since a video that ends is quit by the box's own watch. The reading
+carries where the player is, how long it runs and whether it can pause and seek.
 `GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
 `"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
 button when the remote took one off. A cast still loading counts as up for 47 s, and

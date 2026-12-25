@@ -134,6 +134,15 @@ class NowUp:
     #: remote moves it (the set reports its volume "fixed").
     volume: int | None = None
     volume_fixed: bool = False
+    #: The player, for the remote: PLAYING / PAUSED / BUFFERING / IDLE or None (a still, or
+    #: nothing read), where it is and how long it runs in seconds (None for a still or a live
+    #: stream), whether it can pause and seek, and whether the TV is muted.
+    player_state: str | None = None
+    position: float | None = None
+    duration: float | None = None
+    can_pause: bool = False
+    can_seek: bool = False
+    muted: bool = False
 
 
 #: How long a cast must read gone from its TV before the floating cast button is told it
@@ -150,6 +159,30 @@ class VolumeOut:
     set: bool
     volume: int | None
     why: str = ""
+
+
+@dataclass(frozen=True)
+class ControlOut:
+    """A remote button's outcome. `why` is empty when done, else "not_ours", "cant_pause",
+    "cant_seek", "fixed", "busy", "no_answer" or "refused"; `player` is the player after
+    (`_player_of`)."""
+
+    done: bool
+    why: str
+    player: dict[str, Any]
+
+
+def _as_reading(player: Any) -> dict[str, Any]:
+    """The sidecar's `player` (control's answer) in its reading's own names."""
+    p = player if isinstance(player, dict) else {}
+    return {
+        "player_state": p.get("state"),
+        "media_position": p.get("position"),
+        "media_duration": p.get("duration"),
+        "can_pause": p.get("can_pause"),
+        "can_seek": p.get("can_seek"),
+        "volume_muted": p.get("muted"),
+    }
 
 
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
@@ -186,6 +219,26 @@ def _volume_of(tv: dict[str, Any] | None) -> tuple[int | None, bool]:
     if not isinstance(level, (int, float)) or isinstance(level, bool):
         return None, fixed
     return round(max(0.0, min(1.0, float(level))) * 100), fixed
+
+
+def _seconds_or_none(raw: Any) -> float | None:
+    if not isinstance(raw, (int, float)) or isinstance(raw, bool) or not math.isfinite(raw):
+        return None
+    return max(0.0, float(raw))
+
+
+def _player_of(tv: dict[str, Any] | None) -> dict[str, Any]:
+    """The player's reading for the remote, from the sidecar's (an older sidecar says none)."""
+    r = (tv or {}).get("reading") or {}
+    state = r.get("player_state")
+    return {
+        "player_state": state if isinstance(state, str) else None,
+        "position": _seconds_or_none(r.get("media_position")),
+        "duration": _seconds_or_none(r.get("media_duration")) or None,
+        "can_pause": r.get("can_pause") is True,
+        "can_seek": r.get("can_seek") is True,
+        "muted": r.get("volume_muted") is True,
+    }
 
 
 #: How many replaced live notices `handed_on` remembers: far more than are ever up at once.
@@ -666,6 +719,28 @@ class CastService:
         got = round(float(raw) * 100) if isinstance(raw, (int, float)) else None
         return VolumeOut(set=bool(out.get("set")), volume=got, why=str(out.get("why") or ""))
 
+    async def control(
+        self, notice_id: str, tv_id: str, op: str, seconds: float | None = None
+    ) -> ControlOut | None:
+        """A remote's button for the player of a TV this notice is on, under the volume's
+        rule: only while the notice is still the one on that screen. None for an unknown
+        notice, or a TV it never reached."""
+        view = await self.get(notice_id)
+        if view is None:
+            return None
+        tv = next((t for t in view.tvs if t.tv_id == tv_id and t.cast_id), None)
+        if tv is None or tv.cast_id is None:
+            return None
+        if view.stopped_at is not None or (notice_id, tv_id) in self._ended:
+            return ControlOut(done=False, why="not_ours", player={})
+        out = await self.screens.control(tv_id, tv.cast_id, op, seconds)
+        player = out.get("player")
+        return ControlOut(
+            done=bool(out.get("done")),
+            why=str(out.get("why") or ""),
+            player=_player_of({"reading": _as_reading(player)}),
+        )
+
     async def now(self) -> list[NowUp]:
         """Every TV showing a cast of ours: the newest cast that went up on it (a later one
         replaced the rest), not taken down and still within its time. Newest first."""
@@ -696,6 +771,7 @@ class CastService:
             tv = screens.get(r.tv_id) if screens else None
             seen, why = _on_screen(tv, r)
             volume, fixed = _volume_of(tv)
+            player = _player_of(tv)
             seen = self._settle(key, seen, why, at)
             gone = self._gone.get(key)
             out.append(
@@ -714,6 +790,7 @@ class CastService:
                     ended_why=gone[1] if gone else None,
                     volume=volume,
                     volume_fixed=fixed,
+                    **player,
                 )
             )
         # A pair whose TV has a newer cast since can never be listed again.

@@ -6432,6 +6432,24 @@ export interface CastNow {
   volume?: number | null;
   /** Only the TV's own remote moves its volume. */
   volume_fixed?: boolean;
+  /** The player, for the remote: PLAYING, PAUSED, BUFFERING, IDLE, or null for none. */
+  player_state?: string | null;
+  /** Seconds into it as of this read, and how long it runs (null: a still or a live stream). */
+  position?: number | null;
+  duration?: number | null;
+  can_pause?: boolean;
+  can_seek?: boolean;
+  muted?: boolean;
+}
+
+export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
+
+/** POST /api/cast/{id}/control: `why` is "" when done, else "not_ours", "cant_pause",
+ *  "cant_seek", "fixed", "busy" or "no_answer". */
+export interface CastControl {
+  done: boolean;
+  why: string;
+  player: Partial<Pick<CastNow, "player_state" | "position" | "duration" | "muted">>;
 }
 
 /** POST /api/cast/{id}/volume: `why` is "" when set, else "not_ours", "fixed", "busy" or
@@ -12672,6 +12690,21 @@ export const api = {
       jsonInit("POST", tvIds ? { tv_ids: tvIds } : {}),
     );
     return (await response.json()) as { id: string; stopped: Record<string, boolean> };
+  },
+
+  /** The remote: play, pause, seek (`seconds` from the start), jump (`seconds`, negative is
+   *  back), mute or unmute, while this cast is the one on that TV's screen. */
+  async castControl(
+    id: string,
+    tvId: string,
+    op: CastControlOp,
+    seconds?: number,
+  ): Promise<CastControl> {
+    const response = await request(
+      `/api/cast/${encodeURIComponent(id)}/control`,
+      jsonInit("POST", seconds === undefined ? { tv_id: tvId, op } : { tv_id: tvId, op, seconds }),
+    );
+    return (await response.json()) as CastControl;
   },
 
   /** Read a TV's volume, or set it (0-100), while this cast is the one on its screen. */

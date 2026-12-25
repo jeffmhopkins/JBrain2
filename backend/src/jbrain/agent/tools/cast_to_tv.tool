@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 10
+version: 11
 permission: web
 side_effecting: true
 params:
@@ -8,10 +8,16 @@ params:
   properties:
     action:
       type: string
-      description: cast (the default) sends something; update sends it in place of what the box already has up on that `tv` (an ordinary cast when nothing is); status says what each TV is doing and what the box has up now, with the time left; stop takes one down (by `tv` or `notice`); volume reads that `tv`'s volume, or sets it with `level` or `change`, while the box's own cast is up there.
+      description: cast (the default) sends something; update sends it in place of what the box already has up on that `tv` (an ordinary cast when nothing is); status says what each TV is doing and what the box has up now, with the time left; stop takes one down (by `tv` or `notice`); volume reads that `tv`'s volume, or sets it with `level` or `change`; pause, resume, seek (with `to` or `by`), mute and unmute work the TV's player. Each of those only while the box's own cast is up on that `tv`.
     notice:
       type: string
       description: For stop, the notice to take down, by the id status shows (8 characters are enough). Or give `tv` for the newest one up there.
+    to:
+      type: string
+      description: For seek, where to go, from the start of the video — seconds ("90") or a clock ("1:30", "1:02:03").
+    by:
+      type: string
+      description: For seek, how far to jump from where it is now — seconds or a clock, negative to go back ("-30", "2:00", "-1:00").
     level:
       type: integer
       description: For volume, the TV's new volume, 0-100.
@@ -79,9 +85,11 @@ To change what is already up on a TV ("show the next slide", "now put the score 
 use `update` rather than stop and cast: a plain cast refuses a TV showing anything, the
 box's own notice included. An update waits on the owner's card like any cast.
 
-`status`, `stop` and `volume` need no approval: each only ever touches a TV while the box's own
-cast is still on its screen. The volume is the TV's own, so it works under a YouTube video in
-the TV's app too ("turn it down", "half the volume"); `status` shows each TV's volume.
+`status`, `stop`, `volume` and the remote (`pause`, `resume`, `seek`, `mute`, `unmute`) need
+no approval: each only ever touches a TV while the box's own cast is still on its screen. They
+work under a YouTube video in the TV's own app too ("turn it down", "half the volume", "skip
+ahead two minutes", "go back to the start": seek `to` 0). `status` shows each TV's volume and
+where what the box cast is playing; a still or a live stream can't be moved through.
 
 The owner approves each cast on a card in the chat, unless he already allowed that TV for
 this chat. When the tool says it is waiting on his approval, stop and say so; the outcome
