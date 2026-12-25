@@ -74,6 +74,14 @@ def test_a_plan_step_still_pings() -> None:
     assert reply_notification(SID, replace(END, continuation={"step": 2, "of": 5}), now=NOW)
 
 
+def test_a_watch_talks_reply_stays_on_the_phone() -> None:
+    # Bridged to the watch, it would ping the wrist that just heard the answer spoken.
+    note = reply_notification(SID, replace(END, origin="watch"), now=NOW)
+    assert note is not None and note.local
+    phone = reply_notification(SID, END, now=NOW)
+    assert phone is not None and not phone.local
+
+
 def test_a_firewalled_chat_is_private_on_the_lock_screen() -> None:
     note = reply_notification(SID, replace(END, scopes=("general", "health")), now=NOW)
     assert note is not None and note.private

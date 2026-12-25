@@ -53,6 +53,9 @@ class Notification:
     # A hint to the phone's app, not a note for the owner. Never stored or shown: a phone that
     # missed it catches up on reconnect.
     signal: bool = False
+    # Shown on the phone only, never bridged to a watch: a watch talk's reply would ping the watch
+    # the owner just heard it on (owner, 2026-12-25). Not stored: a replayed note is bridged.
+    local: bool = False
     # Set by the store: the outbox sequence number (0 = never stored) and the row's id.
     seq: int = 0
     id: str = ""

@@ -157,6 +157,12 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   the owner cut a reply short. Every cut of a voice still sounding (a tap, the talk's end, a lost
   line) now fades it out over 30 ms first, and a tap closes the line before the fade so no more
   voice starts it up again; a voice that played to its end is stopped as before.
+
+  **A watch talk's reply stays off the watch (owner, 2026-12-25).** With the phone app in the
+  background, its "jerv replied" note for a Watch chat was mirrored to the wrist that had just heard
+  the answer. The box marks those notes `local`, and the phone posts them local-only, so they stay
+  on the phone; reminders and every other note still reach the watch. A note replayed after the
+  phone was offline is not marked and can still reach it.
 - **W3 (walkthrough and updates) 🟡** **Built; waiting on the owner's phone and watch** (`android/README.md`
   "Add a watch" and "The watch app"). **CI** builds the watch app's release (unsigned, R8) and publishes
   `jbrain-watch-unsigned.apk` and its `.json` (version, sha256, its own source hash) beside the phone app's

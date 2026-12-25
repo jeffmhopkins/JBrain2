@@ -1,7 +1,9 @@
 package com.jbrain.app.notify
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NoteTest {
@@ -29,6 +31,12 @@ class NoteTest {
     fun `an unknown channel falls back to results`() {
         assertEquals("results", Note.parse("""{"channel":"link"}""")!!.channel)
         assertEquals("results", Note.parse("""{}""")!!.channel)
+    }
+
+    @Test
+    fun `a watch talk's reply is the phone's alone, and others are not`() {
+        assertTrue(Note.parse("""{"channel":"replies","local":true}""")!!.local)
+        assertFalse(Note.parse("""{"channel":"replies"}""")!!.local)
     }
 
     @Test
