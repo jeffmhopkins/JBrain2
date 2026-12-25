@@ -28,6 +28,9 @@ Each is marked `JBrain Keyboard` where it is made.
 - Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records
   and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
+  the mic is opened as a privacy-sensitive capture, so Android gives it the shared mic over an
+  ordinary app's, and when another app holds it anyway (a call always does) it starts once more to
+  take it back, then says another app is using the microphone for as long as that lasts;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own buttons by their first
   letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
