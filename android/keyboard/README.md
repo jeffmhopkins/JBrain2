@@ -45,8 +45,8 @@ Each is marked `JBrain Keyboard` where it is made.
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
-  indicator and test are gone, and `Database.kt` (version 4) drops the `GESTURE_DATA` table and
-  whatever it held. The gesture-data strings stay in the translations, unused.
+  indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
+  `GESTURE_DATA` table and any export zips it left in `files/gesture_data`. The gesture-data strings stay in the translations, unused.
 - Settings trimmed: Toolbar and Secondary layouts leave the main list (the JBrain bar owns the
   toolbar), Advanced loses "Load gesture typing library" (the JBrain app supplies it), and About
   loses HeliBoard's wiki and community links but keeps the licence and a "HeliBoard source code"

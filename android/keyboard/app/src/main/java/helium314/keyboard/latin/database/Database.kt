@@ -10,6 +10,8 @@ import helium314.keyboard.latin.utils.Log
 import java.io.File
 
 class Database private constructor(context: Context, name: String = NAME) : SQLiteOpenHelper(context, name, null, VERSION) {
+    private val filesDir = context.filesDir
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(ClipboardDao.CREATE_TABLE)
         onUpgrade(db, 0, VERSION)
@@ -23,6 +25,8 @@ class Database private constructor(context: Context, name: String = NAME) : SQLi
         // JBrain Keyboard: the HeliBoard gesture-data study is gone, and so is anything it recorded.
         if (oldVersion <= 3) {
             db.execSQL("DROP TABLE IF EXISTS GESTURE_DATA")
+            // and the zips it left behind for an email it never sent
+            File(filesDir, "gesture_data").deleteRecursively()
         }
     }
 
