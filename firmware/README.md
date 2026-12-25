@@ -980,9 +980,11 @@ suites and the bench pass `-DJP_ROUND=1` instead).
 
 - **The picture** is the 1.8's 368 × 448 frame, pixel for pixel, at an offset in the 466 square
   (`display.c`'s `panel_draw`), with the margins cleared black once at bring-up. The frame's top
-  corners are past the rim, so the name, LISTENING and the game scores are drawn through
-  `rim.c`'s two bands and lie along the rim instead. Anything new drawn in a top corner belongs
-  in a band on this board.
+  corners are past the rim, so LISTENING and the game scores are drawn through `rim.c`'s two
+  bands and lie along the rim instead. The name is the exception: it sits level and centred at
+  the top (`rim_level_text`), because slanted along the rim it read as the way up and made a
+  pet standing straight look tilted (owner, 2026-12-25). Anything new drawn in a top corner
+  belongs in a band on this board.
 - **Touch** is a CST9217 (`touch.c`), read the way the C6's CST9220 is, mirrored on both axes
   and moved into frame coordinates, so nothing past `touch.c` knows the glass is round.
 - **The box** knows it as `s3-amoled-175`: the panel asks for its manifest and settings with

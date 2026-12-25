@@ -69,7 +69,9 @@ who-menu and the pet all fit unmoved.
   picks the pin from the bus (`board.h`'s `board_round_mclk_gpio`); PWR is the
   top side button and needs no firmware. Added at the owner's ask: on battery it dims at 5
   minutes and switches off at 7 (the AXP2101's software off, PWR to start), on USB never, and
-  holding BOOT now switches it off the same way. Still to read off the board: the self-check on
+  holding BOOT now switches it off the same way. Sound and microphone confirmed working on
+  0.4.26. From the owner's first look: the name slanted along the rim made the pet look tilted,
+  so 0.4.27 draws it level and centred at the top of the circle. Still to read off the board: the self-check on
   0.4.26, centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
   planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping

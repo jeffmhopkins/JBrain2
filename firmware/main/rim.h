@@ -43,3 +43,13 @@ void rim_text(uint16_t *fb, rim_band_t b, int dy, int x, int y, int scale, const
 
 /* Whether frame point (fx, fy) is on the band as the glass shows it, padded by `pad` px. */
 bool rim_hit(rim_band_t b, int dy, int fx, int fy, int pad);
+
+/* THE NAME, LEVEL, AT THE TOP OF THE CIRCLE. Along the rim it read as the way up, and a pet
+   standing straight under a slanted word looked tilted (owner, 2026-12-25). Centred at frame row
+   `RIM_LEVEL_Y` the glass is ~218 px wide, room for 16 letters at scale 2, and the pet's crest
+   starts well below. Drawn straight into `fb`, `dy` lower, as the corner text is. */
+#define RIM_LEVEL_Y 18
+void rim_level_text(uint16_t *fb, int dy, int scale, const char *s, uint16_t colour);
+
+/* Whether frame point (fx, fy) is on that level text, `s` at `scale`, padded by `pad` px. */
+bool rim_level_hit(int dy, int fx, int fy, int pad, int scale, const char *s);

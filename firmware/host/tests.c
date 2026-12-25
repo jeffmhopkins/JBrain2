@@ -6230,6 +6230,42 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
+/* The name is level and centred at the top, every lit pixel on the round glass: slanted along
+   the rim, it made a pet standing straight look tilted (owner, 2026-12-25). */
+static void test_the_round_name_is_level_inside_the_circle(void)
+{
+    const uint16_t ink = 0xFFFF;
+    const char *longest = "QUORRA TAMSIN QQ"; /* past any real name, 16 letters */
+    for (int k = 0; k < 2; k++) {
+        const char *name = k ? longest : "QUORRA";
+        memset(fb, 0, sizeof(uint16_t) * FACE_W * FACE_H);
+        rim_level_text(fb, 0, 2, name, ink);
+        int lit = 0, off_glass = 0, rows_lo = FACE_H, rows_hi = -1, cols_lo = FACE_W, cols_hi = -1;
+        for (int y = 0; y < FACE_H; y++) {
+            for (int x = 0; x < FACE_W; x++) {
+                if (fb[y * FACE_W + x] != ink) continue;
+                lit++;
+                const float gx = (float)(x + GLASS_ROUND_OX) - GLASS_ROUND_SIDE / 2.0f;
+                const float gy = (float)(y + GLASS_ROUND_OY) - GLASS_ROUND_SIDE / 2.0f;
+                if (gx * gx + gy * gy > (GLASS_ROUND_SIDE / 2.0f) * (GLASS_ROUND_SIDE / 2.0f)) {
+                    off_glass++;
+                }
+                if (y < rows_lo) rows_lo = y;
+                if (y > rows_hi) rows_hi = y;
+                if (x < cols_lo) cols_lo = x;
+                if (x > cols_hi) cols_hi = x;
+            }
+        }
+        CHECK(lit > 50, "the name is drawn");
+        CHECK(rows_hi - rows_lo < FONT_H * 2, "it is one level line, not a slant");
+        CHECK(abs((cols_lo + cols_hi) - (FACE_W - 1)) <= 4, "it is centred");
+        if (!k) CHECK(off_glass == 0, "a real name is wholly on the round glass");
+        if (k) CHECK(off_glass == 0, "even 16 letters stay on the glass");
+    }
+    CHECK(rim_level_hit(0, FACE_W / 2, RIM_LEVEL_Y + 7, 0, 2, "QUORRA"), "the name is a hit");
+    CHECK(!rim_level_hit(0, FACE_W / 2, FACE_H / 2, 14, 2, "QUORRA"), "the pet's middle is not");
+}
+
 /* The 1.75C has no expander at 0x20 and its master clock on 16; with the 1.75's 42 driven
    instead, the first unit's codecs took every setting and played and heard nothing. */
 static void test_the_round_master_clock_follows_the_board(void)
@@ -6490,6 +6526,7 @@ int main(void)
     test_rim_bands_sit_inside_the_circle();
     test_rim_text_moves_the_corner_and_keeps_the_pet();
     test_the_round_master_clock_follows_the_board();
+    test_the_round_name_is_level_inside_the_circle();
 #if JP_ROUND
     test_round_score_survives_the_panel_on_its_side();
 #endif

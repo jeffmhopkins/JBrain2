@@ -1,6 +1,6 @@
 # The twins' panel on the round 1.75" screen: the bench
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The bench for the round build of the twins' panel firmware (`../../../firmware/`, "The round
 board") on the Waveshare **ESP32-S3-Touch-AMOLED-1.75**, a 466 × 466 round AMOLED. Like the
@@ -12,8 +12,9 @@ the circle.
 
 The owner picked this layout on 2026-12-24 from three that were shown here: A (shrink the frame
 to fit the circle), B (fill the circle and lose the top and bottom), and **C, the round edition**
-(the frame unscaled, the corner text turned along the rim). `../../plans/ROUND_PANEL_PLAN.md`
-holds the plan.
+(the frame unscaled, the corner text turned along the rim). After the first board, the name
+moved off the rim to sit level at the top (2026-12-25): slanted, it made the pet look tilted.
+`../../plans/ROUND_PANEL_PLAN.md` holds the plan.
 
 - "Show what the circle hides" tints whatever falls past the rim. The readout under the glass
   counts the share of lit pixels past it right now.
