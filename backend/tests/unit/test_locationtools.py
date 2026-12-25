@@ -603,7 +603,7 @@ async def test_location_history_names_each_stop_by_saved_place_or_town() -> None
     loc = FakeLocations(fixes=fixes, places=[_fence("Home")])  # Home's fence is at 40.0
     handlers = _handlers(locations=loc, devices=devices, cities=_Cities("Springfield"))
     out = await handlers["location_history"]({"show": True}, FULL_OWNER)
-    assert "Stops of 10 minutes or more (2)" in out
+    assert "Stops of 5 minutes or more (2)" in out
     assert "(30 min): Home" in out and "(40 min): an unsaved spot near Springfield" in out
     assert "41.0" not in out and "-105" not in out
     assert isinstance(out, ToolOutput) and out.view is not None
@@ -630,13 +630,13 @@ async def test_stops_say_where_the_window_cut_them_and_a_long_silence() -> None:
     assert not rows[1]["from_window_start"] and not rows[1]["to_last_fix"]
 
 
-async def test_a_stop_takes_the_tightest_saved_place_holding_it() -> None:
+async def test_a_stop_takes_the_closest_saved_place_holding_it() -> None:
     devices = FakeDevices(owner_subjects=["s-me"])
     wide = PlaceGeofence(
         place_entity_id="p2",
         name="Neighborhood",
         enabled=True,
-        center=(40.0, -105.0),
+        center=(40.01, -105.0),
         radius_m=5000.0,
         polygon=None,
     )

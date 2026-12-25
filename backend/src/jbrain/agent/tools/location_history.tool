@@ -21,7 +21,7 @@ Map a person or device's recent location history as a trail. OWNER-ONLY: locatio
 is owner-only and a chat without the location domain is refused. The subject must be a
 linked device (or a person whose device is linked); an unlinked or unknown subject
 is reported as such. The answer leads with a prose summary (distance, time span, and
-any GPS gaps spelled out in words), then the stops of 10 minutes or more: when, how
+any GPS gaps spelled out in words), then the stops of 5 minutes or more: when, how
 long, and the saved place it was at or "an unsaved spot near <town>". That list is how to
 answer "where did I go"; with show=true it also attaches a map card. A GPS
 gap is never drawn across — the trail splits into separate legs where the phone went

@@ -1352,7 +1352,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "location_history.tool": (
             "location_history",
             2,
-            "1e76563c04a12a9918fa634ea2e46e46a064b76a37b8a42dd4b73708c080584e",
+            "9b6c680310d0494b60c5b03a71f29abb75a43228efde9b9f866a8e396ded18e1",
         ),
         # v2: chat-scope refusal wording; show opts into the card (2026-12-25).
         "location_query.tool": (

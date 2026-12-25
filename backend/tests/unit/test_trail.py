@@ -9,9 +9,7 @@ from jbrain.locations import FixPoint
 from jbrain.locations.trail import (
     DEFAULT_MAX_GAP_SECONDS,
     STAY_RADIUS_M,
-    STOP_MIN_SECONDS,
     build_trail,
-    find_stops,
     trail_view_data,
 )
 
@@ -130,40 +128,3 @@ def test_view_data_has_coordinates_only_in_leg_points() -> None:
     gap = data["gaps"][0]
     assert set(gap) == {"after_leg", "started_at", "ended_at", "seconds"}
     assert "lat" not in gap and "points" not in gap
-
-
-def test_find_stops_keeps_stays_of_ten_minutes_or_more() -> None:
-    # A drive (fixes ~1 km apart), a 30-minute stay that reports twice, a short pause
-    # under the minimum, then a second stay: two stops, oldest first, with their times.
-    drive = [_fix(i, lat=40.0 + i * 0.01) for i in range(5)]
-    store = [_fix(10, lat=41.0), _fix(40, lat=41.0001)]  # quiet in between: still a stay
-    pause = [_fix(45, lat=42.0), _fix(47, lat=42.0)]
-    home = [_fix(60, lat=43.0), _fix(75, lat=43.0)]
-    stops = find_stops(drive + store + pause + home)
-    assert [round(s.latitude) for s in stops] == [41, 43]
-    first = stops[0]
-    assert first.started_at == store[0].captured_at and first.ended_at == store[1].captured_at
-    assert first.seconds == 30 * 60 and first.fix_count == 2
-    assert all(s.seconds >= STOP_MIN_SECONDS for s in stops)
-
-
-def test_find_stops_is_empty_for_a_drive_or_no_fixes() -> None:
-    assert find_stops([]) == []
-    assert find_stops([_fix(i, lat=40.0 + i * 0.01) for i in range(30)]) == []
-
-
-def test_a_stray_fix_or_a_short_hop_does_not_split_a_stay() -> None:
-    # A 2 h stay with one poor reading far off in the middle stays one stop: the inaccurate
-    # fix is skipped, and two runs at the same spot a few minutes apart merge.
-    stay = [_fix(m, lat=41.0) for m in range(0, 121, 5)]
-    stray = _fix(60.5, lat=41.005, accuracy=400)
-    hop = _fix(61, lat=41.01, accuracy=10)  # one accurate fix ~1 km off, then back
-    stops = find_stops(sorted([*stay, stray, hop], key=lambda f: f.captured_at))
-    assert len(stops) == 1
-    assert stops[0].seconds == 120 * 60
-
-
-def test_a_stop_carries_its_longest_silence() -> None:
-    stops = find_stops([_fix(0, lat=41.0), _fix(5, lat=41.0), _fix(185, lat=41.0)])
-    (stop,) = stops
-    assert stop.longest_quiet_seconds == 180 * 60

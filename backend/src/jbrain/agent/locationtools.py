@@ -44,13 +44,8 @@ from jbrain.locations import (
     require_full_owner,
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
-from jbrain.locations.trail import (
-    Stop,
-    build_trail,
-    find_stops,
-    metres_between,
-    trail_view_data,
-)
+from jbrain.locations.trail import build_trail, trail_view_data
+from jbrain.locations.visits import Stay, name_stays, segment
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
@@ -377,35 +372,35 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
 _STOPS_LISTED = 20
 
 
-def _name_stops(
-    stops: list[Stop], places: list[PlaceGeofence], cities: "CityGeocoder | None"
-) -> list[tuple[Stop, str]]:
-    """The newest `_STOPS_LISTED` stops with the name each is told by: the tightest saved
-    place whose fence holds it, else the nearest town (offline, `citygeocode`), else a
-    plain "an unsaved spot". Only the listed ones are named, since the town lookup scans
-    every city; nothing here leaves the box."""
-    return [(stop, _stop_name(stop, places, cities)) for stop in stops[-_STOPS_LISTED:]]
+def _name_stops(stays: list[Stay], cities: "CityGeocoder | None") -> list[tuple[Stay, str]]:
+    """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
+    `visits.name_stays`, as the Location screen does) with the name each is told by: the
+    saved place, else the nearest town (offline, `citygeocode`), else "an unsaved spot".
+    Only the listed ones are named, since the town lookup scans every city; nothing here
+    leaves the box."""
+    return [(stay, _stop_name(stay, cities)) for stay in stays[-_STOPS_LISTED:]]
 
 
-def _stop_name(stop: Stop, places: list[PlaceGeofence], cities: "CityGeocoder | None") -> str:
-    holding = [
-        p
-        for p in places
-        if p.center is not None
-        and p.radius_m is not None
-        and metres_between(stop.latitude, stop.longitude, *p.center) <= p.radius_m
-    ]
-    if holding:
-        return min(holding, key=lambda p: p.radius_m or 0.0).name
+def _stop_name(stay: Stay, cities: "CityGeocoder | None") -> str:
+    if stay.place_name:
+        return stay.place_name
     if cities is not None:
         try:
-            hit = cities.nearest(stop.latitude, stop.longitude)
+            hit = cities.nearest(stay.latitude, stay.longitude)
         except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the town name
             log.warning("agent.stop_city_failed", error=repr(exc))
             hit = None
         if hit is not None:
             return f"an unsaved spot near {hit.name}"
     return "an unsaved spot"
+
+
+def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> float:
+    """The longest silence between the fixes inside a stay, in seconds."""
+    inside = [f.captured_at for f in fixes if stay.started_at <= f.captured_at <= stay.ended_at]
+    return max(
+        ((b - a).total_seconds() for a, b in zip(inside, inside[1:], strict=False)), default=0.0
+    )
 
 
 def _stay(seconds: float) -> str:
@@ -421,7 +416,7 @@ def _stay(seconds: float) -> str:
 _QUIET_TOLD_SECONDS = 60 * 60.0
 
 
-def _stop_row(stop: Stop, name: str, *, first: bool, last: bool) -> dict[str, Any]:
+def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, Any]:
     """A stop as the card lists it: times, length, name and whether the window cut it,
     never its centre."""
     return {
@@ -434,7 +429,9 @@ def _stop_row(stop: Stop, name: str, *, first: bool, last: bool) -> dict[str, An
     }
 
 
-def _stop_line(stop: Stop, name: str, tz: str | None, *, first: bool, last: bool) -> str:
+def _stop_line(
+    stop: Stay, name: str, tz: str | None, quiet: float, *, first: bool, last: bool
+) -> str:
     if first and last:
         span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     elif first:
@@ -444,26 +441,27 @@ def _stop_line(stop: Stop, name: str, tz: str | None, *, first: bool, last: bool
     else:
         span = f"{_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
     extra = ""
-    if stop.longest_quiet_seconds > _QUIET_TOLD_SECONDS:
-        extra = f", no fixes for {_stay(stop.longest_quiet_seconds)} of it"
+    if quiet > _QUIET_TOLD_SECONDS:
+        extra = f", no fixes for {_stay(quiet)} of it"
     return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
 
 
 def _stops_told(
-    named: list[tuple[Stop, str]], total: int, fixes: list[FixPoint], tz: str | None
+    named: list[tuple[Stay, str]], total: int, fixes: list[FixPoint], tz: str | None
 ) -> tuple[str, list[dict[str, Any]]]:
     """The stops as prose (newest last) and as card rows. The model reads "an unsaved
     spot" as a place it can't name, not as nowhere."""
     if not named:
-        return " No stops of 10 minutes or more.", []
+        return " No stops of 5 minutes or more.", []
     lines: list[str] = []
     rows: list[dict[str, Any]] = []
     for stop, name in named:
         first = stop.started_at == fixes[0].captured_at
         last = stop.ended_at == fixes[-1].captured_at
-        lines.append(_stop_line(stop, name, tz, first=first, last=last))
+        quiet = _longest_quiet(stop, fixes)
+        lines.append(_stop_line(stop, name, tz, quiet, first=first, last=last))
         rows.append(_stop_row(stop, name, first=first, last=last))
-    head = f"\nStops of 10 minutes or more ({total}"
+    head = f"\nStops of 5 minutes or more ({total}"
     head += f", the newest {len(named)} listed):" if total > len(named) else "):"
     return "\n".join([head, *lines]), rows
 
@@ -792,9 +790,10 @@ def build_location_handlers(
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
         if not trail.is_empty:
-            stops = find_stops(fixes)
-            named = _name_stops(stops, await locations.places(ctx.session), cities)
-            told, data["stops"] = _stops_told(named, len(stops), fixes, ctx.timezone)
+            visits = name_stays(segment(fixes), await locations.places(ctx.session))
+            stays = [v for v in visits if isinstance(v, Stay)]
+            named = _name_stops(stays, cities)
+            told, data["stops"] = _stops_told(named, len(stays), fixes, ctx.timezone)
             summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
