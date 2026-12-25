@@ -242,15 +242,16 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
 
 
 def _looks_live(tv: Tv, media: Any, position: float, content: str, app: str | None) -> bool:
-    if getattr(media, "stream_type", None) == "LIVE" or position >= LIVE_TELL_S:
+    # The TV's own last place, not pychromecast's run-on one: a status left at PLAYING
+    # by a dropped connection runs on past any video's end.
+    told = getattr(media, "current_time", None)
+    told = position if told is None else told
+    if getattr(media, "stream_type", None) == "LIVE" or told >= LIVE_TELL_S:
         return True
     duration = getattr(media, "duration", None)
     if not duration:
         return False
-    # The TV's own last place, not pychromecast's run-on one: a status left at PLAYING
-    # by a dropped connection runs on past any video's end.
-    told = getattr(media, "current_time", position)
-    if told is not None and told > duration + LIVE_PAST_END_S:
+    if told > duration + LIVE_PAST_END_S:
         return True
     # The YouTube app's own tell, on a stream too young for the 12 h one: its first place
     # with a duration sits exactly the lookahead short of it. Only at the first sight of
@@ -832,6 +833,9 @@ class Fleet:
             raise
         # Timed from when it was handed over: a YouTube launch alone can take a minute.
         tv.cast_at = time.monotonic()
+        # Again once it is up: the old media's statuses kept arriving through the launch.
+        with tv.live_lock:
+            tv.live_mark = tv.live_judged = None
         threading.Thread(
             target=self._end,
             args=(tv, seconds, cast_id, kind, state, start),
