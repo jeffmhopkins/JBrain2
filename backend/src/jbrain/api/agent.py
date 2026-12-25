@@ -673,8 +673,12 @@ async def _presence_block(
     if "location" not in session.domain_scopes:
         return ""
     try:
+        # The chat's scopes ride along so a place from a domain it lacks is never named
+        # (`locations._named_in_scope`), the same as the location tools.
         presence = await read_owner_presence(
-            get_location_repo(request), get_device_repo(request), owner_ctx
+            get_location_repo(request),
+            get_device_repo(request),
+            replace(owner_ctx, domain_scopes=tuple(session.domain_scopes)),
         )
     except LocationToolRefusal:
         # The session is not a full owner for location — inject nothing (the gate

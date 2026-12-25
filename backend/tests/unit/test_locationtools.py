@@ -6,9 +6,9 @@ registration-time full-owner WRAPPER refuses every tool for a non-full-owner
 session BEFORE any read, plus field mapping, stale-fix flagging, and the
 unlinked / multiple-device subject paths. They also drive resolution through the
 real method surface (`device_subjects_for_entity` / `owner_device_subjects`), so the
-Person→operatedBy→Device traversal is exercised, not bypassed. The wrapper raises
-`LocationToolRefusal` (which the loop surfaces as a safe error), so the refusal is
-proven by the raise."""
+Person→operatedBy→Device traversal is exercised, not bypassed. The wrapper answers a
+refusal as a failed observation, and admits a narrowed chat only when it holds the
+`location` scope."""
 
 from datetime import UTC, date, datetime, timedelta
 
@@ -24,11 +24,11 @@ from jbrain.locations import (
     Dwell,
     FixPoint,
     LatestPlace,
-    LocationToolRefusal,
     NearbyPlace,
     NearestFix,
     PlaceGeofence,
     RosterEntry,
+    require_full_owner,
 )
 
 # A full owner, a narrowed agent owner, and a non-owner — the three the wrapper
@@ -42,7 +42,28 @@ FULL_OWNER_PID = ToolContext(
 NARROWED_OWNER = ToolContext(
     session=SessionContext(principal_kind="owner", owner_scoped=True), scopes=()
 )
+# What a real chat turn runs as: `session.read_context` narrows every chat, so a chat whose
+# scopes name `location` is the only way the owner reaches these tools.
+CHAT_OWNER = ToolContext(
+    session=SessionContext(
+        principal_kind="owner",
+        principal_id="p1",
+        owner_scoped=True,
+        domain_scopes=("general", "health", "finance", "location"),
+    ),
+    scopes=("general", "health", "finance", "location"),
+)
+HEALTH_CHAT_OWNER = ToolContext(
+    session=SessionContext(
+        principal_kind="owner", principal_id="p1", owner_scoped=True, domain_scopes=("health",)
+    ),
+    scopes=("health",),
+)
 NON_OWNER = ToolContext(session=SessionContext(principal_kind="capability_token"), scopes=())
+SCOPED_NON_OWNER = ToolContext(
+    session=SessionContext(principal_kind="device_key", domain_scopes=("location",)),
+    scopes=("location",),
+)
 
 _NOW = datetime.now(UTC)
 
@@ -223,18 +244,81 @@ def _handlers(*, locations=None, devices=None, entities=None, proposals=None):  
         "save_place",
     ],
 )
-@pytest.mark.parametrize("ctx", [NARROWED_OWNER, NON_OWNER])
-async def test_every_tool_refuses_a_non_full_owner(tool: str, ctx: ToolContext) -> None:
-    # The wrapper raises BEFORE the handler runs — proven both by the raise and by
-    # the repos never being touched (a fresh FakeLocations records no read call), and
-    # (for save_place) the Proposal stager never staging anything for a non-owner.
+@pytest.mark.parametrize("ctx", [NARROWED_OWNER, HEALTH_CHAT_OWNER, NON_OWNER, SCOPED_NON_OWNER])
+async def test_every_tool_refuses_a_session_without_owner_location(
+    tool: str, ctx: ToolContext
+) -> None:
+    # The wrapper refuses BEFORE the handler runs — the repos are never touched (a fresh
+    # FakeLocations records no read call) and save_place stages nothing. The refusal is a
+    # failed observation in words, not a raise: a raise reads to the model as "hit an
+    # internal error" and sends it round the other location tools.
     loc = FakeLocations()
     props = FakeProposals()
     handlers = _handlers(locations=loc, proposals=props)
-    with pytest.raises(LocationToolRefusal):
-        await handlers[tool]({"subject": "Jeff", "place": "Home", "name": "Home"}, ctx)
+    out = await handlers[tool]({"subject": "Jeff", "place": "Home", "name": "Home"}, ctx)
+    assert isinstance(out, ToolOutput) and out.failed
+    assert "isn't available in this chat" in out
     assert loc.nearby_calls == [] and loc.within_calls == [] and loc.dwell_calls == []
-    assert props.staged == []  # the write tool stages NOTHING for a narrowed/non-owner
+    assert loc.latest_subjects == []
+    assert props.staged == []
+
+
+class _ScopedEntities(FakeEntities):
+    """Answers a name only to the session it is asked under, like the entities RLS."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ctxs: list[SessionContext] = []
+
+    async def list_entities(self, ctx, q=None, kind=None, limit=200):  # noqa: ANN001
+        self.ctxs.append(ctx)
+        if ctx.owner_scoped and "health" not in ctx.domain_scopes:
+            return []
+        return [_entity("e-doc", "Health Person", kind="Person")]
+
+
+async def test_name_lookups_stay_in_the_chats_own_domains() -> None:
+    # The read widens to the full owner for location rows only: a name in a domain the chat
+    # doesn't hold (health here) is never matched, so it can't surface in the answer.
+    entities = _ScopedEntities()
+    handlers = _handlers(entities=entities)
+    chat = ToolContext(
+        session=SessionContext(
+            principal_kind="owner", owner_scoped=True, domain_scopes=("general", "location")
+        ),
+        scopes=("general", "location"),
+    )
+    out = await handlers["where_is"]({"subject": "Health"}, chat)
+    assert "Health Person" not in out and "No person or device" in out
+    (seen,) = entities.ctxs
+    assert seen.owner_scoped and seen.domain_scopes == ("general", "location")
+
+
+class _RecordingLocations(FakeLocations):
+    def __init__(self, **kwargs) -> None:  # noqa: ANN003
+        super().__init__(**kwargs)
+        self.ctxs: list[SessionContext] = []
+
+    async def latest_place(self, ctx, *, subject_id):  # noqa: ANN001
+        self.ctxs.append(ctx)
+        return await super().latest_place(ctx, subject_id=subject_id)
+
+
+async def test_a_chat_holding_location_reads_under_the_owners_full_session() -> None:
+    # The regression: every chat runs owner_scoped, so the tools used to refuse every chat.
+    # A chat that holds `location` now answers, and the repo sees the un-narrowed owner its
+    # own require_full_owner asks for.
+    locations = _RecordingLocations(
+        latest=LatestPlace("p1", "Home", _NOW - timedelta(minutes=1)),
+        near=_near(_NOW - timedelta(seconds=30), 30.0),
+    )
+    handlers = _handlers(locations=locations, devices=FakeDevices(owner_subjects=["s-me"]))
+    out = await handlers["where_was_i"]({}, CHAT_OWNER)
+    assert "You is at Home" in out
+    (seen,) = locations.ctxs
+    assert seen.principal_kind == "owner" and seen.principal_id == "p1"
+    assert not seen.owner_scoped
+    require_full_owner(seen)
 
 
 # --- where_is / where_was_i (#5) ----------------------------------------------

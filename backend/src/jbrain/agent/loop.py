@@ -540,6 +540,10 @@ class ToolContext:
     # Why there is no position when the owner's location switch is off or paused, in words
     # the location tools say instead of guessing (locations/appsource.py).
     location_note: str | None = None
+    # The chat's own narrowed session, set only when a tool wrapper widens `session` for
+    # one domain's tables (locationtools._owner_only): name lookups stay on this one, so the
+    # widening reaches the location rows and never a firewalled domain's entity names.
+    chat_session: SessionContext | None = None
     # Sub-agent spawning context (docs/archive/SUBAGENT_SPAWNING_PLAN.md). `depth` is this
     # turn's depth in the agent tree (root=0); spawn is refused unless depth == 0 —
     # only the root jerv fans out, and its children are leaves (nesting removed).
