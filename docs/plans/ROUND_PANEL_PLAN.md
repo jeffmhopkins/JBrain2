@@ -64,8 +64,11 @@ who-menu and the pet all fit unmoved.
   the box and the touch mapping work; the IMU's Y axis is mirrored (fixed in `imu.c`); sound and
   microphone were both dead with every setter reporting success, fixed by starting the I2S
   clocks before the codecs as Waveshare does, with a boot self-check to prove it; PWR is the
-  top side button and needs no firmware. Still to read off the board: the self-check after that
-  fix, centring, brightness, and the BOOT button's deep sleep. The rest, as planned: The facts the documents cannot settle, read off the first
+  top side button and needs no firmware. Added at the owner's ask: on battery it dims at 5
+  minutes and switches off at 7 (the AXP2101's software off, PWR to start), on USB never, and
+  holding BOOT now switches it off the same way. Still to read off the board: the self-check after
+  that fix, centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
+  planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping
   than the vendor's), the image sitting centred (the gap), runtime brightness, the PWR button
   (AXP PEK, or expander pin 4), and the IMU's axes for the lean and the games. Then this plan

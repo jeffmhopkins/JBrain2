@@ -2542,9 +2542,18 @@ static void face_task(void *arg)
                the queue would leave one unacknowledged good-night lighting the room till
                morning. VOICE DOES NOT HOLD IT EITHER (*"you should only be on longer from a poke
                or accelerometer data"*); the pet answering does. */
-            const bool used = tapped || down || woke_by_touch || s_moved || gest.taps > 0 ||
-                              cue > 0.0f || action != ACT_NONE || facts.speaker_busy ||
-                              s_out.arrived || sm_busy(&s_sm, &s_snap);
+#if JP_ROUND
+            /* A CHANGE OF POWER SOURCE IS ACTIVITY: idle keeps counting while the board is on USB,
+               so without this an hour on the cable would switch it off the moment it came out. */
+            static bool s_was_usb = true;
+            const bool usb = pmu_on_usb();
+            const bool replugged = screen_power_changed(&s_was_usb, usb);
+#else
+            const bool replugged = false;
+#endif
+            const bool used = replugged || tapped || down || woke_by_touch || s_moved ||
+                              gest.taps > 0 || cue > 0.0f || action != ACT_NONE ||
+                              facts.speaker_busy || s_out.arrived || sm_busy(&s_sm, &s_snap);
             if (s_moved) {
                 if (s_sleep != SCREEN_AWAKE) {
                     ESP_LOGI(TAG, "screen: movement %d counts (threshold %d)", s_move_mag,
@@ -2567,10 +2576,17 @@ static void face_task(void *arg)
             } else if (s_sm.standby) {
                 /* PINNED, NOT COUNTED DOWN TO: the child asked for off, and off does not expire. */
                 s_sleep = SCREEN_DARK;
+#if JP_ROUND
+                /* On battery a standby is still a radio and a microphone running, so it switches
+                   off on the same clock as an untouched screen. */
+                if (screen_battery_off(now - active_ms, usb) && !s_power_off) {
+                    ESP_LOGW(TAG, "power: standby on battery — switching off");
+                    s_power_off = true;
+                }
+#endif
             } else {
                 const uint32_t idle = now - active_ms;
 #if JP_ROUND
-                const bool usb = pmu_on_usb();
                 const screen_stage_t want = screen_stage_battery(idle, usb);
                 if (screen_battery_off(idle, usb) && !s_power_off) {
                     ESP_LOGW(TAG, "power: %u min idle on battery — switching off",
@@ -2580,11 +2596,14 @@ static void face_task(void *arg)
 #else
                 const screen_stage_t want = screen_stage(idle);
 #endif
+#if JP_ROUND
                 if (want == SCREEN_AWAKE && s_sleep != SCREEN_AWAKE) {
-                    /* Only the round board gets here: plugged into USB, it never sleeps. */
+                    /* Plugged into USB, the round board never sleeps. */
                     sleep_wake("usb power");
                     dirty = true;
-                } else if (want != s_sleep) {
+                } else
+#endif
+                if (want != s_sleep) {
                     /* The same black frame the standby press paints: on an AMOLED "dark" was only
                        ever "stop blitting", which leaves the last frame there. */
                     if (want == SCREEN_DARK) s_blank_pending = true;
@@ -2918,8 +2937,9 @@ static void face_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(BOOT_DEBOUNCE_MS));
 #if JP_ROUND
             /* Off for real on the round board: the AXP2101 drops every rail and the PWR key (the
-               top one) starts it again. Deep sleep below is the fallback, for a write the PMU
-               refused or for USB, where it keeps the power on regardless. */
+               top one) starts it again. Deep sleep below is the fallback for a write the PMU
+               refused, or for a PMU that keeps the rails up on USB, which is not established
+               either way: if it does, BOOT wakes it; if it does not, PWR does. */
             pmu_power_off();
             vTaskDelay(pdMS_TO_TICKS(500));
 #endif

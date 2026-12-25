@@ -2826,6 +2826,13 @@ static void test_the_battery_panel_dims_at_five_and_switches_off_at_seven(void)
         CHECK(!screen_battery_off(t, true), "and never switches off");
     }
     CHECK(!screen_battery_off(0xFFFFFFFFu, true), "not even at the largest idle");
+    /* Unplugging is activity: an hour on the cable must not switch it off the moment it comes
+       out, so the change itself restarts the idle clock (display.c). */
+    bool was = true;
+    CHECK(!screen_power_changed(&was, true), "still on USB: nothing changed");
+    CHECK(screen_power_changed(&was, false), "unplugged: a change, once");
+    CHECK(!screen_power_changed(&was, false), "and not again while it stays on battery");
+    CHECK(screen_power_changed(&was, true), "plugged back in: a change");
 }
 
 static void test_a_long_night_does_not_wrap_back_to_a_lit_screen(void)

@@ -20,6 +20,13 @@ bool screen_battery_off(uint32_t idle_ms, bool on_usb)
     return !on_usb && idle_ms >= SCREEN_BATTERY_OFF_MS;
 }
 
+bool screen_power_changed(bool *was_usb, bool on_usb)
+{
+    const bool changed = *was_usb != on_usb;
+    *was_usb = on_usb;
+    return changed;
+}
+
 uint8_t screen_level(uint8_t configured, screen_stage_t stage, int dim_percent)
 {
     if (stage == SCREEN_DARK) return 0;

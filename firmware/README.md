@@ -210,7 +210,8 @@ is all a power loss can say to the ESP32, whether the charger dropped, a rail sa
 overheated or the power key was held. The AXP2101 keeps its own answer, so `pmu.c` reads it once
 at boot and telemetry carries it: `pwr_on` (register 0x20, why it powered on), `pwr_off` (0x21,
 why it last cut power) and `pwr_irq` (0x48-0x4a, latched events). The box logs the bits by name
-as `pwr_on_why` / `pwr_off_why`. Read only on the 1.8: the one PMU write is the round board's power-off (register 0x10). `pwr_off` of `00`
+as `pwr_on_why` / `pwr_off_why`. Read only on the 1.8: the one PMU write is the round
+board's power-off (register 0x10). `pwr_off` of `00`
 means the PMU itself started from nothing. The bytes record the LAST cause, so the same bytes on
 every boot of a reset run may be the same cause repeating; they cannot by themselves rule out
 the ESP32 being reset from its EN line with the PMU still up.
@@ -1002,7 +1003,8 @@ suites and the bench pass `-DJP_ROUND=1` instead).
 - **Its sleep is the owner's battery rule** (`screen.h`, `SCREEN_BATTERY_OFF_MS`): on battery it
   dims after 5 minutes untouched and switches itself off after 7, through the AXP2101's software
   power-off, so it draws nothing; a tap of the top (PWR) button starts it again. Plugged into USB
-  it never dims and never switches off. Holding BOOT switches it off the same way.
+  it never dims and never switches off, unplugging counts as a touch, and a standby on battery
+  switches off on the same clock. Holding BOOT switches it off the same way.
 
 Both builds share `version.txt`, so **a release rebuilds and copies both** (Building, below), and
 CI byte-compares `dist/` and `dist-round/` and both benches.

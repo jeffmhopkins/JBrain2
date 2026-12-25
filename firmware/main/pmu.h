@@ -68,8 +68,8 @@ bool pmu_on_usb(void);
 
 /* SWITCH THE BOARD OFF through the AXP2101 (register 0x10 bit 0, its software power-off): every
    rail drops, so a battery panel draws nothing, and the PWR key brings it back. Returns only if
-   the write failed or the chip kept the power on (as it does on USB). The round board's auto-off
-   is the only caller (`display.c`). */
+   the write failed or the chip kept the power on, which on USB it may (not yet seen on a board).
+   The round board's power-off is the only caller (`display.c`). */
 void pmu_power_off(void);
 
 /* The surviving samples as hex, oldest first, for sending somewhere that is not a console.

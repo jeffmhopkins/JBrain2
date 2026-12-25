@@ -46,6 +46,10 @@ screen_stage_t screen_stage_battery(uint32_t idle_ms, bool on_usb);
 /* Whether the round board should switch itself off now. */
 bool screen_battery_off(uint32_t idle_ms, bool on_usb);
 
+/* True once each time the power source changes, which the round board counts as activity;
+   `*was_usb` carries the last reading between calls. */
+bool screen_power_changed(bool *was_usb, bool on_usb);
+
 /* One poll in three while dark. Wake latency is the whole cost of the slower cadence, and
    120 ms between a finger and a face is under what a hand notices. The render loop's
    accumulators all run on the interval this returns rather than on a constant, so gesture
