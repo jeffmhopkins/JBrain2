@@ -338,6 +338,44 @@ const ABBREVIATIONS = [
   [/\bCapt\.\s*(?=[A-Z])/g, "Captain "],
   [/\bLt\.\s*(?=[A-Z])/g, "Lieutenant "],
   [/\bSgt\.\s*(?=[A-Z])/g, "Sergeant "],
+  [/\bCpl\.\s*(?=[A-Z])/g, "Corporal "],
+  [/\bCol\.\s*(?=[A-Z])/g, "Colonel "],
+  [/\bMaj\.\s*(?=[A-Z])/g, "Major "],
+  [/\bAdm\.\s*(?=[A-Z])/g, "Admiral "],
+  [/\bRev\.\s*(?=[A-Z])/g, "Reverend "],
+  [/\bFr\.\s*(?=[A-Z])/g, "Father "],
+  [/\bHon\.\s*(?=[A-Z])/g, "Honorable "],
+  [/\bPres\.\s*(?=[A-Z])/g, "President "],
+  // Month and "No."/"Vol." abbreviations only before a number, where they can't end a sentence;
+  // the full month name then flows into the date rule ("Jan. 5" → "January fifth").
+  [/\bJan\.\s*(?=\d)/g, "January "],
+  [/\bFeb\.\s*(?=\d)/g, "February "],
+  [/\bMar\.\s*(?=\d)/g, "March "],
+  [/\bApr\.\s*(?=\d)/g, "April "],
+  [/\bJun\.\s*(?=\d)/g, "June "],
+  [/\bJul\.\s*(?=\d)/g, "July "],
+  [/\bAug\.\s*(?=\d)/g, "August "],
+  [/\bSept?\.\s*(?=\d)/g, "September "],
+  [/\bOct\.\s*(?=\d)/g, "October "],
+  [/\bNov\.\s*(?=\d)/g, "November "],
+  [/\bDec\.\s*(?=\d)/g, "December "],
+  [/\bNo\.\s*(?=\d)/g, "number "],
+  [/\bVol\.\s*(?=\d)/g, "volume "],
+  // These end a sentence about as often as they don't ("Acme Inc. said" vs "…at Acme Inc."):
+  // run on before a lowercase word or comma, keep the stop otherwise — the "ft."/"Jr." shape.
+  [/\betc\.(?=,?\s+[a-z])/g, "et cetera"],
+  [/\betc\./g, "et cetera."],
+  [/\bAve\.(?=,?\s+[a-z])/g, "Avenue"],
+  [/\bAve\./g, "Avenue."],
+  [/\bBlvd\.(?=,?\s+[a-z])/g, "Boulevard"],
+  [/\bBlvd\./g, "Boulevard."],
+  [/\bInc\.(?=,?\s+[a-z])/g, "Incorporated"],
+  [/\bInc\./g, "Incorporated."],
+  [/\bCorp\.(?=,?\s+[a-z])/g, "Corporation"],
+  [/\bCorp\./g, "Corporation."],
+  [/\bLtd\.(?=,?\s+[a-z])/g, "Limited"],
+  [/\bLtd\./g, "Limited."],
+  [/\bcf\.\s*/g, "compare "],
   [/\bJr\.(?=,?\s+[a-z])/g, "Junior"],
   [/\bSr\.(?=,?\s+[a-z])/g, "Senior"],
   [/\bvs\.?\s*/gi, "versus "],
@@ -713,12 +751,19 @@ function splitClips(norm) {
 // drops its period, so the real sentence end follows). The `(?:[a-z]\.)*[a-z]` run also matches a
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
+// The lead-in is any non-alphanumeric, non-dot char, not just space/quote/paren: a reply bolds or
+// slashes names ("**St. Nicholas**", "Santa/St. Nick"), and a narrower class let the committer cut
+// there ("St." ⏸ "Nicholas") while the one-shot pass read it whole. The parity test guards this.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[^\p{L}\p{N}.])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|cpl|col|maj|adm|rev|fr|hon|pres|vs|approx|cf|e\.g|i\.e|ph\.d|(?:[a-z]\.)*[a-z])\.$/iu;
 
-const FORT = /(?:^|[\s("'‘“])Ft\.$/;
+const FORT = /(?:^|[^\p{L}\p{N}.])Ft\.$/u;
 // Lowercase "ft." and "Jr." only: a capital "Ft." is a fort before its name ("Ft. Worth").
-const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|[Jj]r)\.$/;
+const ABBREV_MAYBE_END = /(?:^|[^\p{L}\p{N}.])(?:ft|[Jj]r|etc|Ave|Blvd|Inc|Corp|Ltd)\.$/u;
+// A month or "No."/"Vol." is only expanded before a number, so it's only held when one follows —
+// "said no. Then" still commits at once.
+const ABBREV_BEFORE_NUMBER =
+  /(?:^|[^\p{L}\p{N}.])(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|No|Vol)\.$/u;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
@@ -741,6 +786,10 @@ function intraLineSafe(line) {
     if (line[t] === "." && ABBREV_MAYBE_END.test(line.slice(0, t + 1))) {
       const after = line.slice(re.lastIndex).match(/\S/);
       if (!after || !/[A-Z]/.test(after[0])) continue;
+    }
+    if (line[t] === "." && ABBREV_BEFORE_NUMBER.test(line.slice(0, t + 1))) {
+      const after = line.slice(re.lastIndex).match(/\S/);
+      if (!after || /\d/.test(after[0])) continue;
     }
     last = re.lastIndex;
   }
