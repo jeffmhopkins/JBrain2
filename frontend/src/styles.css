@@ -44477,11 +44477,21 @@ span.cm-link {
    popover's box, one row of actions as wide as the chat column. On a touch screen the hold is
    the menu's, so a bubble takes no native selection or callout there; a mouse still selects. */
 @media (pointer: coarse) {
-  .fb-shell .bubble[data-msg] {
+  .fb-shell .bubble[data-msg]:not([data-selecting]) {
     -webkit-touch-callout: none;
     user-select: none;
     -webkit-user-select: none;
   }
+}
+/* "Select": this one message selectable again, its words only. */
+.fb-shell .bubble[data-selecting] {
+  user-select: text;
+  -webkit-user-select: text;
+  box-shadow: 0 0 0 1.5px rgba(127, 167, 201, 0.45);
+}
+.fb-shell .bubble[data-selecting] :is(.fb-act-foot, .msgref-hooks) {
+  user-select: none;
+  -webkit-user-select: none;
 }
 .fb-shell .bubble[data-msg] {
   transition: box-shadow 0.25s;
@@ -44512,7 +44522,7 @@ span.cm-link {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* Four buttons share the row evenly and never wrap: a narrow phone shrinks their padding,
+/* Up to five buttons share the row evenly and never wrap: a narrow phone shrinks their padding,
    not their count of rows (owner: "fits within a one row version"). */
 .msgmenu-row {
   display: flex;
@@ -44540,11 +44550,52 @@ span.cm-link {
   flex-direction: column;
   max-width: 86%;
 }
+/* Tight to their message, as in the mock: the chat's row gap would leave each hook floating
+   between two bubbles. The hook sits just over its bubble, the backlink just under its own. */
 .msgref-hooks {
   align-self: flex-end;
 }
+.msgref-hooks:not(.in-bubble) {
+  margin-bottom: calc(-8px * var(--font-scale));
+}
+/* Inside the owner's bubble: the quote is the top of his message, ruled off on its left the way
+   a reply quote is, so it can't read as a line hanging off jerv's reply above (owner, 12-25). */
+.msgref-hooks.in-bubble {
+  max-width: none;
+  gap: calc(4px * var(--font-scale));
+  margin: calc(2px * var(--font-scale)) 0 calc(8px * var(--font-scale));
+}
+.in-bubble .msgref {
+  width: 100%;
+  min-height: 0;
+  align-items: baseline;
+  padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-left: 2px solid var(--steel);
+  border-radius: 4px 8px 8px 4px;
+  background: rgba(127, 167, 201, 0.08);
+  text-align: left;
+}
+.in-bubble .msgref.fix {
+  border-left-color: var(--amber);
+}
+.in-bubble .msgref-hook {
+  display: none;
+}
+.in-bubble .msgref-mark,
+.in-bubble .msgref-text,
+.in-bubble .msgref-by {
+  padding-top: 0;
+}
+.in-bubble .msgref-text {
+  flex: 0 1 auto;
+}
+.in-bubble .msgref-by {
+  flex: 1 0 auto;
+  text-align: right;
+}
 .msgref-backs {
   align-self: flex-start;
+  margin-top: calc(-10px * var(--font-scale));
 }
 .msgref-hook {
   flex: none;
@@ -44579,8 +44630,22 @@ button.msgref:focus-visible,
   border-radius: 6px;
 }
 .msgref-backs .msgref {
+  min-height: 30px;
   padding-left: 16px;
   color: var(--steel);
+}
+.msgref-backs.mine {
+  align-self: flex-end;
+}
+.msgref-backs.mine .msgref {
+  flex-direction: row-reverse;
+  padding: 0 16px 0 0;
+}
+.msgref-backs.mine .msgref-hook {
+  border-left: 0;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: calc(10px * var(--font-scale));
 }
 .msgref-mark,
 .msgref-text,
