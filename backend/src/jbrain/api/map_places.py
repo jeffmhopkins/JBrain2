@@ -47,11 +47,20 @@ class StateOut(BaseModel):
     name: str
 
 
+class ProgressOut(BaseModel):
+    step: Literal["release", "reading", "saving"]
+    places: int
+    # DuckDB's share of the scan done, 0-99; None while it reports none.
+    percent: float | None
+
+
 class MapPlacesOut(BaseModel):
     regions: list[RegionOut]
     # Every state that can be downloaded, for the picker.
     states: list[StateOut]
     busy: str
+    # The running download's progress, for the bar; None when none runs.
+    progress: ProgressOut | None = None
 
 
 async def _status(repo: SqlMapPlaces, loader: PlaceLoader, principal: OwnerDep) -> MapPlacesOut:
@@ -78,6 +87,17 @@ async def _status(repo: SqlMapPlaces, loader: PlaceLoader, principal: OwnerDep) 
         ],
         states=[StateOut(code=s.code, name=s.name) for s in states()],
         busy=loader.busy,
+        progress=_progress(loader),
+    )
+
+
+def _progress(loader: PlaceLoader) -> ProgressOut | None:
+    p = loader.progress
+    if p is None:
+        return None
+    percent = p.percent
+    return ProgressOut(
+        step=p.step, places=p.places, percent=None if percent is None else round(percent, 1)
     )
 
 

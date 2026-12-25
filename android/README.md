@@ -48,7 +48,9 @@ list) and the Keystore key (`DeviceKey`).
   and starts `AssistActivity`. A power-button hold never gets that screenshot on the owner's Pixel (Android strips
   the screen flags from every show the assistant asks for), so `AssistScreen`, an accessibility service the owner
   turns on once ("JBrain screenshot" under Settings → Accessibility; the box's *Turn on screenshots* opens it),
-  takes the screen itself at the hold. It reads no events and no window content. `AssistActivity` is `MainActivity` with `assistant` set: the same sign-in and WebView on a
+  takes the screen itself at the hold. It reads no events and no window content. `AskText` puts *Ask JBrain* in other apps' text-selection
+  menus (`PROCESS_TEXT`) and opens the sheet with the text quoted; with focus the sheet also offers a fresh copy
+  (`AssistQuote`). `AssistActivity` is `MainActivity` with `assistant` set: the same sign-in and WebView on a
   see-through window, loading the web app's `/assist`, with no updater, notification prompts or pairing screens (an
   unpaired phone is handed to the app). The page fetches the screenshot from `/__assist/shot.jpg`, which the WebView
   answers from memory (404 when there is none, with `X-Assist-Shot` saying why). The web app's service worker passes
@@ -83,7 +85,8 @@ list) and the Keystore key (`DeviceKey`).
   `phone_models.py`), which fetched it once from its pinned source; both ends keep a file only if it hashes to the pin.
   It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike, and hands phrases to the box if
   the model won't load. The model is freed after five idle minutes. The box stays the default, and leaves the model
-  out of its backups and exports, since it can fetch it again.
+  out of its backups and exports, since it can fetch it again. The same choice and download are offered in JBrain Keyboard's
+  own settings through `dictate/HearingChoice`, a provider that answers only an app signed with the app's key.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
   licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its

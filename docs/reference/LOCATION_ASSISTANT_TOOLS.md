@@ -43,7 +43,9 @@ This is a **reference list** — only the ✅ items are slated to build now
 - **Stays are not gaps.** The trail splits only where the phone went quiet AND turned
   up more than `trail.STAY_RADIUS_M` away; the app reports sparsely while still, so a
   quiet stretch that ends in place is a stay. `location_history` lists the stays from
-  `locations/visits.py` (the Location screen's own stays, 5 minutes or more), named by
+  `locations/visits.py` (the Location screen's own stays, 5 minutes or more; the phone goes quiet while it sits still, so a stay its fixes show
+  for 2 minutes or more lasts until about a drive's length before the next fix, when that
+  came within one 15-minute heartbeat), named by
   the saved place holding them, else the nearest shop on the on-box map (below), else
   the nearest town (offline), in the tool's prose and on the card above the folded legs
   list.
@@ -54,7 +56,9 @@ This is a **reference list** — only the ✅ items are slated to build now
   kinds that are usually a home office left out. The point is looked up on the box and never
   leaves it. The download sends only which public files to read and the byte ranges for the state's
   bounding box, starts only from the owner's tap, and is counted on the outside-calls
-  screen as `overture-maps`.
+  screen as `overture-maps`. While it runs, the list route carries `progress` (the step,
+  places read so far, and DuckDB's own share of the scan done), which the line draws as a bar;
+  Overture gives no size up front, so there is no time-based estimate.
 
 ## The catalog
 

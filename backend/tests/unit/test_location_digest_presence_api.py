@@ -271,7 +271,8 @@ def test_digest_counts_drives_and_hours_from_the_fixes(
     out = client.get("/api/locations/digest", params={"period": "month"}).json()
     assert out["period"] == "month"
     assert out["trips"] == 1 and out["distance_m"] > 5000
-    assert out["places"] == [{"name": "Home", "hours": 1.83, "visits": 1}]
+    # Home lasts until about when the phone drove off toward its next fix (visits._held_until).
+    assert out["places"] == [{"name": "Home", "hours": 2.0, "visits": 1}]
     assert out["unnamed_stays"] == 1
     assert locs.dwells_calls == []
 

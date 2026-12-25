@@ -2390,6 +2390,9 @@ fieldset.settings-field > legend {
 }
 .sl-body input[type="range"] {
   width: 100%;
+  /* The browser's own 2px side margins pushed the track past the body's padding. */
+  margin-left: 0;
+  margin-right: 0;
   accent-color: var(--steel);
   cursor: pointer;
 }
@@ -45009,6 +45012,49 @@ button.msgref:focus-visible,
   color: var(--warn-text);
 }
 
+/* Text handed over from another app (Ask JBrain) or just copied, above the box until it's sent
+   with the question or waved off. */
+.assist-quote {
+  position: relative;
+  margin: 0;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--steel);
+  border-radius: 6px var(--r-box) var(--r-box) 6px;
+  background: var(--surface-composer);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+/* Scrolls rather than clips: another app picks the text, and all of it goes with the question,
+   so none of it may sit out of sight. */
+.assist-quote p {
+  max-height: calc(4 * 1.45em);
+  margin: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.assist-quote-from {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.assist-quote-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 18px;
+}
+
 /* The accessibility switch's way in: a glass pill like the notes, but a button. */
 .assist-setup {
   font: inherit;
@@ -45276,24 +45322,34 @@ button.msgref:focus-visible,
   cursor: pointer;
 }
 
-/* Server settings → Map places (screens/MapPlacesSettings.tsx): a state on the box with its
-   Refresh and Remove, then the picker for the next one. */
+/* Server settings → Map places (screens/MapPlacesSettings.tsx): the hint, each state on the
+   box with its Refresh and Remove (or its download bar), then the picker for the next one.
+   It sits in a .sl-nest-block, so its edges line up with the category's other lines. */
+.mp-block {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+}
 .mp-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .mp-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  gap: calc(10px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) 0;
+}
+.mp-row + .mp-row {
+  border-top: 1px solid var(--border);
 }
 .mp-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: calc(3px * var(--font-scale));
   flex: 1;
   min-width: 0;
 }
@@ -45303,7 +45359,7 @@ button.msgref:focus-visible,
 }
 .mp-acts {
   display: flex;
-  gap: 8px;
+  gap: calc(8px * var(--font-scale));
   flex-shrink: 0;
 }
 .plan-mini.mp-remove {
@@ -45313,12 +45369,55 @@ button.msgref:focus-visible,
   background: var(--danger-tint);
   border-color: var(--danger);
 }
+/* The share DuckDB reports of its scan; with no figure yet the fill sweeps instead. */
+.mp-bar {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: calc(5px * var(--font-scale));
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.mp-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--steel);
+  transition: width 600ms ease-out;
+}
+.mp-bar.sweep .mp-bar-fill {
+  width: 35%;
+  animation: mp-sweep 1.4s ease-in-out infinite;
+}
+@keyframes mp-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-bar-fill {
+    transition: none;
+  }
+  .mp-bar.sweep .mp-bar-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
 .mp-pick {
   display: flex;
-  gap: 8px;
-  padding-top: 10px;
+  align-items: stretch;
+  gap: calc(8px * var(--font-scale));
 }
 .mp-pick select {
   flex: 1;
   min-width: 0;
+}
+.mp-pick .plan-mini {
+  flex: none;
+  padding: 0 calc(14px * var(--font-scale));
 }

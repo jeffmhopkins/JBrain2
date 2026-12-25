@@ -2475,6 +2475,14 @@ as any notice whose window closed.
    badge drops by one.
 3. `notice`'s `lapsed` in the snapshot counts each one taken back.
 
+## What 0.0.29 adds: the battery in the heartbeat
+
+The owner (2026-12-25) asked for each panel to report its battery when it checks in. The
+heartbeat now carries `batt_pct` and `batt_chg`, the same two fields as the S3 panels, from
+`svc_power_info`: the AXP2101's gauge and charge state, or `-1` when no cell is fitted. The box
+shows it in Device settings → Desk panels with a plot over time. Only the app image and its sum
+move in `dist/`.
+
 ## What 0.0.28 adds: Jerv starts talking while he is still writing
 
 The owner (2026-12-25) asked for the panel's voice replies to be as quick as GrowBot's. GrowBot's

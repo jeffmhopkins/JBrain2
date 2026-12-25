@@ -45,6 +45,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistSession
 import com.jbrain.app.assist.AssistShot
 import com.jbrain.app.notify.NotifyService
@@ -145,11 +146,26 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (page != null && page.web.parent === root) page.open(target) else tapped = target
     }
 
+    // Tells this sheet's page a quote came in from its own selection menu (AskText).
+    private val quoteNotice: () -> Unit = {
+        main.post { box?.web?.evaluateJavascript("window.dispatchEvent(new Event('jbrain-quote'))", null) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Only now may the sheet see the clipboard: what was just copied, offered for one tap.
+        if (assistant && hasFocus && AssistQuote.offerCopied(this)) {
+            box?.web?.evaluateJavascript("window.dispatchEvent(new Event('jbrain-quote'))", null)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (!assistant) updater.shown(true)
         // In the foreground now, the hold may ask Android for the screen under the sheet.
         if (assistant) AssistSession.current?.get()?.askForScreen()
+        // Only a sheet in front takes a quote picked in its own selection menu.
+        if (assistant) AssistQuote.onPicked = quoteNotice
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
     }
@@ -161,6 +177,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun onStop() {
         super.onStop()
+        // Not in onPause: Ask JBrain picked in the sheet's own menu pauses it on the way in.
+        if (AssistQuote.onPicked === quoteNotice) AssistQuote.onPicked = null
         // Each hold of the power button starts afresh, on whatever screen is under it then; but not
         // while Android's own unlock, a file picker or a permission question (the camera's, the
         // first time) is over the sheet.
@@ -173,6 +191,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (assistant) {
             AssistShot.sheets--
             AssistShot.clear(shotOf)
+            // Gone with its sheet, not just hidden: it may be what the owner copied.
+            AssistQuote.clear(shotOf)
             stopWatchingScreen()
         } else {
             updater.stop()

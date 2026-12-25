@@ -5885,6 +5885,48 @@ function mockHnSummary(): HomeNetSummary {
 
 const mockShelf: Record<string, ChatAttachment[]> = {};
 
+// Map places: Florida downloading (its bar climbs on each poll) and Georgia on the box.
+let MOCK_MP_POLLS = 0;
+function mockMapPlaces(): Response {
+  MOCK_MP_POLLS += 1;
+  const at = "2026-12-20T15:00:00Z";
+  return json({
+    regions: [
+      {
+        code: "US-FL",
+        name: "Florida",
+        status: "loading",
+        release: "",
+        place_count: 0,
+        error: "",
+        started_at: at,
+        finished_at: null,
+      },
+      {
+        code: "US-GA",
+        name: "Georgia",
+        status: "ready",
+        release: "2026-12-16.0",
+        place_count: 612_000,
+        error: "",
+        started_at: at,
+        finished_at: at,
+      },
+    ],
+    states: [
+      { code: "US-AK", name: "Alaska" },
+      { code: "US-FL", name: "Florida" },
+      { code: "US-GA", name: "Georgia" },
+    ],
+    busy: "US-FL",
+    progress: {
+      step: "reading",
+      places: Math.min(MOCK_MP_POLLS * 40_000, 900_000),
+      percent: Math.min(20 + MOCK_MP_POLLS * 6, 99),
+    },
+  });
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -8462,6 +8504,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return new Response(null, { status: 204 });
     }
   }
+  if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -10048,6 +10091,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
           reported_at: new Date(Date.now() - 240_000).toISOString(),
           version: "0.2.94",
           age_s: 240,
+          battery_pct: 64,
+          battery_charging: false,
           report: {
             version: "0.2.94",
             uptime_ms: 7_200_000,
@@ -10069,6 +10114,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
           reported_at: new Date(Date.now() - 9 * 3600_000).toISOString(),
           version: "0.2.89",
           age_s: 9 * 3600,
+          battery_pct: 12,
+          battery_charging: false,
           report: {
             version: "0.2.89",
             uptime_ms: 400_000,
@@ -10097,6 +10144,28 @@ export const mockFetch: typeof fetch = async (input, init) => {
         },
       ],
     });
+  }
+  // A day of a panel draining and charging, with a quiet stretch drawn as a gap, and the
+  // charger-only desk panel with no level at all.
+  const batteryPath = /^\/api\/endpoint\/panels\/([^/]+)\/battery$/.exec(path);
+  if (batteryPath && method === "GET") {
+    const seconds = Number(url.searchParams.get("seconds") ?? 86_400);
+    const buckets = Number(url.searchParams.get("buckets") ?? 96);
+    const step = Math.max(60, Math.ceil(seconds / buckets)) * 1000;
+    const end = (Math.floor(Date.now() / step) + 1) * step;
+    const n = Math.ceil((seconds * 1000) / step);
+    const pct: (number | null)[] = [];
+    const charging: (boolean | null)[] = [];
+    for (let i = 0; i < n; i++) {
+      const quiet = batteryPath[1] === "panel-desk" || (i > n * 0.55 && i < n * 0.65);
+      const phase = (i / n) * 3;
+      const rising = phase % 1 > 0.7;
+      pct.push(
+        quiet ? null : Math.round(rising ? 46 + ((phase % 1) - 0.7) * 180 : 95 - (phase % 1) * 70),
+      );
+      charging.push(quiet ? null : rising);
+    }
+    return json({ start_ms: end - n * step, step_ms: step, pct, charging });
   }
   // --- Home network (the fixture above): writes change it, so the screen's round trips show.
   if (path.startsWith("/api/rpg")) {

@@ -48,7 +48,11 @@ Each is marked `JBrain Keyboard` where it is made.
   a held Backspace takes a word with the spaces and marks after it (a line break is a step of its own),
   through `InputLogic`'s word delete, which no longer doubles up on a long hold. The bar's mic buzzes on start and stop under
   the keys' vibration setting (the strip's toolbar keys already do), and its accent color is offered
-  in Appearance too (`AppearanceScreen.kt`). Hooked in at `LatinIME.java` (the mic key,
+  in Appearance too (`AppearanceScreen.kt`). `JBrainHearing.kt` (new) puts the JBrain app's box-or-phone choice for voice
+  typing under Voice and AI buttons → Voice typing, through the app's
+  `HearingChoice` provider, which answers only this keyboard's signer; its
+  Download row opens the app's keyboard setup screen (a signature permission of the app's), where the long
+  download runs with that app in front. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
   word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
