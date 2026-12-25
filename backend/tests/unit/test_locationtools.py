@@ -10,7 +10,9 @@ Person→operatedBy→Device traversal is exercised, not bypassed. The wrapper a
 refusal as a failed observation, and admits a narrowed chat only when it holds the
 `location` scope."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -217,12 +219,14 @@ class FakeProposals:
         return "prop-1"
 
 
-def _handlers(*, locations=None, devices=None, entities=None, proposals=None):  # noqa: ANN001
+def _handlers(*, locations=None, devices=None, entities=None, proposals=None, cities=None):  # noqa: ANN001
     return build_location_handlers(
         locations or FakeLocations(),  # type: ignore[arg-type]
         devices or FakeDevices(),  # type: ignore[arg-type]
         entities or FakeEntities(),  # type: ignore[arg-type]
         proposals,  # type: ignore[arg-type]
+        None,
+        cities,  # type: ignore[arg-type]
     )
 
 
@@ -557,7 +561,7 @@ async def test_location_history_summarizes_and_attaches_a_map_view() -> None:
     devices = FakeDevices(owner_subjects=["s-me"])
     locations = FakeLocations(fixes=[_fix(i) for i in range(10)])
     handlers = _handlers(locations=locations, devices=devices)
-    out = await handlers["location_history"]({"hours": 6}, FULL_OWNER)
+    out = await handlers["location_history"]({"hours": 6, "show": True}, FULL_OWNER)
     # Prose leads (distance + fix count); a location_map view rides along.
     assert "covered" in out and "fixes" in out
     assert isinstance(out, ToolOutput)
@@ -568,12 +572,128 @@ async def test_location_history_summarizes_and_attaches_a_map_view() -> None:
     assert out.view.data["legs"][0]["points"]
 
 
+class _Cities:
+    def __init__(self, name: str | None) -> None:
+        self.name = name
+
+    def nearest(self, lat: float, lon: float):  # noqa: ANN201
+        if self.name is None:
+            return None
+        return SimpleNamespace(name=self.name, region="", country="US")
+
+
+def _stay(start: int, minutes: int, lat: float) -> list[FixPoint]:
+    at = _NOW - timedelta(hours=3) + timedelta(minutes=start)
+    return [
+        FixPoint(
+            captured_at=at + timedelta(minutes=m),
+            latitude=lat,
+            longitude=-105.0,
+            accuracy_m=None,
+            battery_pct=None,
+        )
+        for m in (0, minutes)
+    ]
+
+
+async def test_location_history_names_each_stop_by_saved_place_or_town() -> None:
+    # Where the phone stayed is the answer to "where did I go": a stop inside a saved fence
+    # takes its name, one outside every fence the nearest town, and no coordinate is told.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    fixes = _stay(0, 30, 40.0) + _stay(60, 40, 41.0)
+    loc = FakeLocations(fixes=fixes, places=[_fence("Home")])  # Home's fence is at 40.0
+    handlers = _handlers(locations=loc, devices=devices, cities=_Cities("Springfield"))
+    out = await handlers["location_history"]({"show": True}, FULL_OWNER)
+    assert "Stops of 5 minutes or more (2)" in out
+    assert "(30 min): Home" in out and "(40 min): an unsaved spot near Springfield" in out
+    assert "41.0" not in out and "-105" not in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert [s["name"] for s in out.view.data["stops"]] == [
+        "Home",
+        "an unsaved spot near Springfield",
+    ]
+
+
+async def test_stops_say_where_the_window_cut_them_and_a_long_silence() -> None:
+    # The first stop began before the window and the last one is still going: neither is
+    # told as an arrival and a departure. A long silence inside a stay is said aloud.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    fixes = _stay(0, 20, 40.0) + _stay(40, 30, 41.0) + _stay(90, 150, 42.0)
+    # A poor last fix is dropped by the stay finder; the stay still runs to the last good one.
+    poor = replace(fixes[-1], captured_at=fixes[-1].captured_at + timedelta(minutes=1))
+    fixes.append(replace(poor, accuracy_m=900.0))
+    loc = FakeLocations(fixes=fixes, places=[_fence("Home")])
+    out = await _handlers(locations=loc, devices=devices, cities=_Cities("Springfield"))[
+        "location_history"
+    ]({"show": True, "hours": 3.1}, FULL_OWNER)
+    assert "(already there when the window starts) (20 min): Home" in out
+    assert "(still there at the last fix) (2 h 30 min, no fixes for 2 h 30 min of it)" in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    rows = out.view.data["stops"]
+    assert rows[0]["from_window_start"] and rows[-1]["to_last_fix"]
+    assert not rows[1]["from_window_start"] and not rows[1]["to_last_fix"]
+
+
+async def test_a_stay_after_a_long_silence_is_not_told_as_already_there() -> None:
+    # The first fix of a 24-hour window came 21 hours in: the stay starts when the record
+    # does, not "before the window", and the card's total says how many there were.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(fixes=_stay(0, 20, 40.0), places=[_fence("Home")])
+    out = await _handlers(locations=loc, devices=devices)["location_history"](
+        {"show": True}, FULL_OWNER
+    )
+    assert "already there" not in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert not out.view.data["stops"][0]["from_window_start"]
+    assert out.view.data["stops_total"] == 1
+
+
+async def test_a_stop_takes_the_closest_saved_place_holding_it() -> None:
+    devices = FakeDevices(owner_subjects=["s-me"])
+    wide = PlaceGeofence(
+        place_entity_id="p2",
+        name="Neighborhood",
+        enabled=True,
+        center=(40.01, -105.0),
+        radius_m=5000.0,
+        polygon=None,
+    )
+    loc = FakeLocations(fixes=_stay(0, 20, 40.0), places=[wide, _fence("Home")])
+    out = await _handlers(locations=loc, devices=devices)["location_history"]({}, FULL_OWNER)
+    assert "(20 min): Home" in out
+
+
+async def test_a_stop_with_no_town_near_is_still_listed() -> None:
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(fixes=_stay(0, 20, 45.0))
+    handlers = _handlers(locations=loc, devices=devices, cities=_Cities(None))
+    out = await handlers["location_history"]({}, FULL_OWNER)
+    assert "(20 min): an unsaved spot" in out
+
+
+@pytest.mark.parametrize("tool", ["location_history", "location_query"])
+@pytest.mark.parametrize("show", [None, False, "true"])
+async def test_the_map_card_attaches_only_when_the_model_asks(tool: str, show: object) -> None:
+    # The owner wants a card only when the agent chooses one: a run that answers in words
+    # attaches nothing, and only a real `true` counts as asking.
+    devices = FakeDevices(owner_subjects=["s-me"])
+    loc = FakeLocations(fixes=[_fix(i) for i in range(3)], places=[_fence("Walmart")])
+    args: dict = {"place": "Walmart"}
+    if show is not None:
+        args["show"] = show
+    out = await _handlers(locations=loc, devices=devices)[tool](args, FULL_OWNER)
+    assert isinstance(out, ToolOutput) and out
+    assert out.view is None
+
+
 async def test_location_history_explains_a_gap_in_words() -> None:
     devices = FakeDevices(owner_subjects=["s-me"])
     leg1 = [_fix(i) for i in range(3)]
     leg2 = [_fix(60 + i) for i in range(3)]  # a 57-min hole > the 30-min max gap
     locations = FakeLocations(fixes=leg1 + leg2)
-    out = await _handlers(locations=locations, devices=devices)["location_history"]({}, FULL_OWNER)
+    out = await _handlers(locations=locations, devices=devices)["location_history"](
+        {"show": True}, FULL_OWNER
+    )
     assert "gap" in out and "legs" in out
     assert isinstance(out, ToolOutput) and out.view is not None
     assert len(out.view.data["legs"]) == 2
@@ -624,7 +744,7 @@ async def test_location_history_flags_a_stale_trail_in_the_view() -> None:
     ]
     out = await _handlers(locations=FakeLocations(fixes=fixes), devices=devices)[
         "location_history"
-    ]({}, FULL_OWNER)
+    ]({"show": True}, FULL_OWNER)
     assert isinstance(out, ToolOutput)
     assert out.view is not None
     assert out.view.data["freshness"] == "stale"
@@ -660,7 +780,7 @@ async def test_location_query_aggregates_battery_at_a_saved_place() -> None:
     fixes = [_fix(0, battery=80), _fix(1, battery=70), _fix(2, battery=55)]
     loc = FakeLocations(fixes=fixes, places=[_fence("Walmart")])
     out = await _handlers(locations=loc, devices=devices)["location_query"](
-        {"place": "Walmart"}, FULL_OWNER
+        {"place": "Walmart", "show": True}, FULL_OWNER
     )
     assert "3 fixes at Walmart" in out
     assert "battery last 55%" in out and "low 55%" not in out  # last==min here

@@ -21,7 +21,7 @@ inside the repo query and only the resulting place names + distances come back.
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
@@ -45,6 +45,10 @@ from jbrain.locations import (
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
+from jbrain.locations.visits import Stay, name_stays, segment, usable
+
+if TYPE_CHECKING:
+    from jbrain.citygeocode import CityGeocoder
 
 log = structlog.get_logger()
 
@@ -325,6 +329,12 @@ def _freshness(trail_data: dict, *, now: datetime) -> dict:
     return {"freshness": "stale" if age > _STALE_GAP_SECONDS else "fresh", "fresh_label": label}
 
 
+def _shown(arguments: dict) -> bool:
+    """Whether the model asked for the map card. Off unless asked (owner, 2026-12-25): a
+    card that attaches itself whenever the tool runs buries the answer it was fetched for."""
+    return arguments.get("show") is True
+
+
 def _trail_view(trail_data: dict, refs: list | None = None) -> ViewPayload:
     """The `location_map` view payload — render-only coordinates live in
     `trail_data["legs"][*]["points"]`, nothing else."""
@@ -355,6 +365,117 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
             f" separate {leg_word}, never drawn across the gap."
         )
     return head
+
+
+# The most stops the prose lists; a month's window holds hundreds, and the newest are
+# the ones a "where did I go" question is about.
+_STOPS_LISTED = 20
+
+
+def _name_stops(stays: list[Stay], cities: "CityGeocoder | None") -> list[tuple[Stay, str]]:
+    """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
+    `visits.name_stays`, as the Location screen does) with the name each is told by: the
+    saved place, else the nearest town (offline, `citygeocode`), else "an unsaved spot".
+    Only the listed ones are named, since the town lookup scans every city; nothing here
+    leaves the box."""
+    return [(stay, _stop_name(stay, cities)) for stay in stays[-_STOPS_LISTED:]]
+
+
+def _stop_name(stay: Stay, cities: "CityGeocoder | None") -> str:
+    if stay.place_name:
+        return stay.place_name
+    if cities is not None:
+        try:
+            hit = cities.nearest(stay.latitude, stay.longitude)
+        except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the town name
+            log.warning("agent.stop_city_failed", error=repr(exc))
+            hit = None
+        if hit is not None:
+            return f"an unsaved spot near {hit.name}"
+    return "an unsaved spot"
+
+
+def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> float:
+    """The longest silence between the fixes inside a stay, in seconds."""
+    inside = [f.captured_at for f in fixes if stay.started_at <= f.captured_at <= stay.ended_at]
+    return max(
+        ((b - a).total_seconds() for a, b in zip(inside, inside[1:], strict=False)), default=0.0
+    )
+
+
+def _stay(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} h {rest} min" if rest else f"{hours} h"
+
+
+# A silence inside a stop longer than this is said aloud: the phone reports sparsely
+# while still, but a long one could also hide a trip the app missed.
+_QUIET_TOLD_SECONDS = 60 * 60.0
+
+
+def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, Any]:
+    """A stop as the card lists it: times, length, name and whether the window cut it,
+    never its centre."""
+    return {
+        "name": name,
+        "started_at": stop.started_at.isoformat(),
+        "ended_at": stop.ended_at.isoformat(),
+        "seconds": round(stop.seconds),
+        "from_window_start": first,
+        "to_last_fix": last,
+    }
+
+
+def _stop_line(
+    stop: Stay, name: str, tz: str | None, quiet: float, *, first: bool, last: bool
+) -> str:
+    if first and last:
+        span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
+    elif first:
+        span = f"until {_when(stop.ended_at, tz)} (already there when the window starts)"
+    elif last:
+        span = f"since {_when(stop.started_at, tz)} (still there at the last fix)"
+    else:
+        span = f"{_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
+    extra = ""
+    if quiet > _QUIET_TOLD_SECONDS:
+        extra = f", no fixes for {_stay(quiet)} of it"
+    return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
+
+
+# A stay that begins at the window's first fix was "already there" only if that fix came
+# soon after the window opened; after a long silence it is just when the record starts.
+_EDGE_SLACK = timedelta(minutes=30)
+
+
+def _stops_told(
+    named: list[tuple[Stay, str]],
+    total: int,
+    fixes: list[FixPoint],
+    since: datetime,
+    tz: str | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """The stops as prose (newest last) and as card rows. The model reads "an unsaved
+    spot" as a place it can't name, not as nowhere."""
+    if not named:
+        return " No stops of 5 minutes or more.", []
+    lines: list[str] = []
+    rows: list[dict[str, Any]] = []
+    # The stays' own fixes: a poor first or last fix is dropped by `segment` too.
+    good = usable(fixes) or fixes
+    edges = (good[0].captured_at, good[-1].captured_at)
+    for stop, name in named:
+        first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
+        last = stop.ended_at == edges[1]
+        quiet = _longest_quiet(stop, fixes)
+        lines.append(_stop_line(stop, name, tz, quiet, first=first, last=last))
+        rows.append(_stop_row(stop, name, first=first, last=last))
+    head = f"\nStops of 5 minutes or more ({total}"
+    head += f", the newest {len(named)} listed):" if total > len(named) else "):"
+    return "\n".join([head, *lines]), rows
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -569,6 +690,7 @@ def build_location_handlers(
     entities: EntityResolver,
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
+    cities: "CityGeocoder | None" = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
@@ -679,13 +801,20 @@ def build_location_handlers(
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
+        if not trail.is_empty:
+            visits = name_stays(segment(fixes), await locations.places(ctx.session))
+            stays = [v for v in visits if isinstance(v, Stay)]
+            named = _name_stops(stays, cities)
+            told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
+            data["stops_total"] = len(stays)
+            summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
             return ToolOutput(summary, result_brief="no fixes")
         data.update(_freshness(data, now=now))
         return ToolOutput(
             summary,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{len(fixes)} fix{'' if len(fixes) == 1 else 'es'}",
         )
 
@@ -731,7 +860,7 @@ def build_location_handlers(
         data.update(_freshness(data, now=now))
         return ToolOutput(
             text,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{agg['count']} fix{'' if agg['count'] == 1 else 'es'}",
         )
 

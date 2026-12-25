@@ -69,7 +69,8 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * _EARTH_RADIUS_M * asin(min(1.0, sqrt(h)))
 
 
-def _usable(fixes: list[FixPoint]) -> list[FixPoint]:
+def usable(fixes: list[FixPoint]) -> list[FixPoint]:
+    """The fixes `segment` reads: a poor fix is noise, never a stay's edge."""
     return [f for f in fixes if f.accuracy_m is None or f.accuracy_m <= MAX_ACCURACY_M]
 
 
@@ -146,7 +147,7 @@ def _merge(spans: list[tuple[int, int]], fixes: list[FixPoint]) -> list[tuple[in
 def segment(fixes: list[FixPoint]) -> list[Visit]:
     """The fixes (oldest first) as alternating stays and trips. Movement before the first
     stay or after the last is a trip only when it ends or starts at a stay."""
-    good = _usable(fixes)
+    good = usable(fixes)
     spans = _merge(_find_stays(good), good)
     out: list[Visit] = []
     prev_end: int | None = None

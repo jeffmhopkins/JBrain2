@@ -3,7 +3,8 @@
 This is the single place coordinates become render-only map data, so no tool
 hand-rolls coordinate text (the plan's "coordinates-to-UI only" rule). It is
 deliberately pure (no DB, no ctx, no clock): given fixes oldest-first, it splits
-the trail into separate legs at any gap wider than the max-gap threshold — never
+the trail into separate legs at any gap wider than the max-gap threshold that the
+phone moved across (a quiet stretch ending where it began is a stay) — never
 bridging a gap, so a GPS hole is honestly two polylines, not one straight line
 across unknown territory — downsamples each leg so the whole payload stays under
 a bounded point count, and emits the gap/segment metadata Option B's segments
@@ -21,6 +22,11 @@ from jbrain.locations import FixPoint
 # A gap wider than this between consecutive fixes ends a leg: the route across it
 # is unknown (no signal / device off), so the trail must not be drawn across it.
 DEFAULT_MAX_GAP_SECONDS = 30 * 60.0
+# ...unless the phone picked up again where it left off. The owner's app reports
+# sparsely while it sits still, so a long quiet stretch that ends this close to where it
+# began is a stay, not a hole: on the owner's box every one of a two-day window's 27
+# "gaps" ended within 200 m of its start, and the card listed 28 legs for one day at home.
+STAY_RADIUS_M = 250.0
 # The whole payload is bounded to this many coordinates so a wide window can never
 # stream the hypertable into the bubble; each leg gets a share proportional to its
 # size, with a floor so a tiny leg keeps its endpoints.
@@ -78,12 +84,14 @@ def _haversine_m(a: FixPoint, b: FixPoint) -> float:
 
 def _split_into_legs(fixes: list[FixPoint], max_gap_seconds: float) -> list[list[FixPoint]]:
     """Cut the ordered fixes wherever consecutive captures are more than
-    `max_gap_seconds` apart — each cut starts a new leg."""
+    `max_gap_seconds` apart AND the phone moved more than `STAY_RADIUS_M` across the
+    silence — each cut starts a new leg. A quiet stretch that ends where it began is
+    the phone sitting still, so the leg carries on through it."""
     legs: list[list[FixPoint]] = []
     current: list[FixPoint] = []
     for fix in fixes:
         gap = (fix.captured_at - current[-1].captured_at).total_seconds() if current else 0.0
-        if current and gap > max_gap_seconds:
+        if current and gap > max_gap_seconds and _haversine_m(current[-1], fix) > STAY_RADIUS_M:
             legs.append(current)
             current = []
         current.append(fix)

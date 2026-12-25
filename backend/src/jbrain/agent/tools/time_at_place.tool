@@ -1,6 +1,6 @@
 ---
 name: time_at_place
-version: 1
+version: 2
 permission: read
 domains: [location]
 params:
@@ -24,8 +24,7 @@ Total how much time a person or device spent at a saved place over a window, and
 how many separate visits (e.g. "how long was I at the office this week"). With
 nights_away set for a home-style place, also report the nights spent away, bucketed
 by the owner's LOCAL calendar date (so it is correct across daylight-saving
-changes). OWNER-ONLY: location is owner-only and a narrowed or non-owner session is
-refused. The place name must match exactly one saved place — if several match, the
+changes). OWNER-ONLY: location is owner-only and a chat without the location domain is refused. The place name must match exactly one saved place — if several match, the
 tool ASKS which you mean rather than guessing. The subject must be a linked device
 (or a person whose device is linked). Returns names, durations, and counts only —
 never a coordinate.

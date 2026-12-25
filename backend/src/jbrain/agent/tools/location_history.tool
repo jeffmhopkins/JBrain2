@@ -1,6 +1,6 @@
 ---
 name: location_history
-version: 1
+version: 2
 permission: read
 domains: [location]
 params:
@@ -12,12 +12,18 @@ params:
     hours:
       type: number
       description: How far back to look, in hours (default 24, max 744 ≈ 31 days).
+    show:
+      type: boolean
+      description: Show the owner the trail as a map card (default false). Set true when they asked to see it or a map is the answer; leave it off when you only need the facts.
   required: []
 ---
 Map a person or device's recent location history as a trail. OWNER-ONLY: location
-is owner-only and a narrowed or non-owner session is refused. The subject must be a
+is owner-only and a chat without the location domain is refused. The subject must be a
 linked device (or a person whose device is linked); an unlinked or unknown subject
 is reported as such. The answer leads with a prose summary (distance, time span, and
-any GPS gaps spelled out in words) and attaches a map view. A GPS gap is never drawn
-across — the trail splits into separate legs at each gap. Returns names, times, and
+any GPS gaps spelled out in words), then the stops of 5 minutes or more: when, how
+long, and the saved place it was at or "an unsaved spot near <town>". That list is how to
+answer "where did I go"; with show=true it also attaches a map card. A GPS
+gap is never drawn across — the trail splits into separate legs where the phone went
+quiet and turned up somewhere else (a quiet stretch where it sat still is not a gap). Returns names, times, and
 distances only — never a coordinate (coordinates render only on the map).

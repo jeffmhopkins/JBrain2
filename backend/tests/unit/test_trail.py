@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from jbrain.locations import FixPoint
 from jbrain.locations.trail import (
     DEFAULT_MAX_GAP_SECONDS,
+    STAY_RADIUS_M,
     build_trail,
     trail_view_data,
 )
@@ -79,6 +80,20 @@ def test_a_gap_splits_into_separate_legs_never_bridged() -> None:
     assert trail.legs[1].points[0][0] == 41.0
 
 
+def test_a_quiet_stretch_that_ends_where_it_began_is_a_stay_not_a_gap() -> None:
+    # The phone reports sparsely while still: a long silence that picks up within the stay
+    # radius of where it stopped is the same leg, while one that ends farther off splits.
+    gap_min = DEFAULT_MAX_GAP_SECONDS / 60 * 4
+    near = 0.9 * STAY_RADIUS_M / 111_000  # degrees of latitude, just inside the radius
+    far = 1.5 * STAY_RADIUS_M / 111_000
+    still = [_fix(0, lat=40.0), _fix(gap_min, lat=40.0 + near)]
+    trail = build_trail(still)
+    assert len(trail.legs) == 1 and trail.gaps == []
+    moved = [_fix(0, lat=40.0), _fix(gap_min, lat=40.0 + far)]
+    trail = build_trail(moved)
+    assert len(trail.legs) == 2 and len(trail.gaps) == 1
+
+
 def test_downsample_bounds_total_points_keeping_endpoints() -> None:
     # A long continuous leg downsamples to the budget but keeps first + last fix.
     fixes = [_fix(i, lon=-105.0 + i * 0.001) for i in range(500)]
@@ -101,7 +116,7 @@ def test_distance_is_over_full_fixes_not_downsampled() -> None:
 def test_view_data_has_coordinates_only_in_leg_points() -> None:
     gap_min = DEFAULT_MAX_GAP_SECONDS / 60 + 10
     fixes = [_fix(0, battery=80, accuracy=5), _fix(1, battery=78)]
-    fixes += [_fix(gap_min, battery=60), _fix(gap_min + 1, battery=58)]
+    fixes += [_fix(gap_min, lat=41.0, battery=60), _fix(gap_min + 1, lat=41.0, battery=58)]
     data = trail_view_data(build_trail(fixes), timezone="America/Denver")
     assert data["timezone"] == "America/Denver"
     assert len(data["legs"]) == 2 and len(data["gaps"]) == 1

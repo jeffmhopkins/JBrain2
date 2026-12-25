@@ -1335,7 +1335,9 @@ def build_registry(
             **build_merge_handlers(proposals, entities),
             **build_connector_handlers(connectors, proposals),
             **build_geocode_handlers(city_geocoder),
-            **build_location_handlers(locations, devices, entities, proposals, SqlAppSource(maker)),
+            **build_location_handlers(
+                locations, devices, entities, proposals, SqlAppSource(maker), city_geocoder
+            ),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
             # carried via the offline city geocoder (no saved-place / device read),
