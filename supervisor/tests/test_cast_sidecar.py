@@ -2461,8 +2461,27 @@ def test_a_video_that_passes_an_hour_from_its_end_is_not_live() -> None:
     assert tvs.reading(tv).live is False
     st.adjusted_current_time = 3600.0
     assert tvs.reading(tv).live is False
-    # A place well past its own duration is a stream outrunning one fixed at load.
-    st.adjusted_current_time = 7300.0
+    # pychromecast's run-on place past the end, with the TV's own last place inside it:
+    # a status left at PLAYING by a dropped connection, not a stream.
+    st.current_time, st.adjusted_current_time = 7190.0, 7300.0
+    assert tvs.reading(tv).live is False
+    # A place the TV itself puts well past its duration is a stream outrunning it.
+    st.current_time = 7300.0
+    assert tvs.reading(tv).live is True
+    # A new cast is pinned and judged afresh.
+    tv.casting, cc.status.app_id, st.player_state = None, None, None
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert tv.live_mark is None and tv.live_judged is None
+
+
+def test_a_first_status_with_no_duration_leaves_the_young_stream_tell_unspent() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 0.0, None
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
     assert tvs.reading(tv).live is True
 
 

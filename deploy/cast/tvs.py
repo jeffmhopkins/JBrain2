@@ -195,6 +195,9 @@ class Tv:
     live_mark: tuple[str, float, float] | None = None
     #: The content whose first sight `_looks_live` has already judged.
     live_judged: str | None = None
+    #: `reading` runs on listener and request threads at once, and judging a first sight
+    #: is a read then a write.
+    live_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 def local_address_for(host: str) -> str:
@@ -242,17 +245,21 @@ def _looks_live(tv: Tv, media: Any, position: float, content: str, app: str | No
     if getattr(media, "stream_type", None) == "LIVE" or position >= LIVE_TELL_S:
         return True
     duration = getattr(media, "duration", None)
-    if duration and position > duration + LIVE_PAST_END_S:
+    if not duration:
+        return False
+    # The TV's own last place, not pychromecast's run-on one: a status left at PLAYING
+    # by a dropped connection runs on past any video's end.
+    told = getattr(media, "current_time", position)
+    if told is not None and told > duration + LIVE_PAST_END_S:
         return True
     # The YouTube app's own tell, on a stream too young for the 12 h one: its first place
     # with a duration sits exactly the lookahead short of it. Only at the first sight of
-    # a video, since a video watched through passes that point once on its way.
+    # a video with a duration, since a video watched through passes that point once.
     first = getattr(tv, "live_judged", None) != content
     tv.live_judged = content
     return bool(
         first
         and app == APP_YOUTUBE
-        and duration
         and position >= LIVE_TELL_MIN_S
         and abs(duration - position - YOUTUBE_LIVE_LOOKAHEAD_S) < 0.5
     )
@@ -271,6 +278,16 @@ def live_of(
     Only the YouTube app is offered a rewind: a camera's HLS keeps seconds, not an hour."""
     if position is None:
         return False, None, None
+    lock = getattr(tv, "live_lock", None)
+    if lock is None:
+        return _live_of(tv, media, position, app, now)
+    with lock:
+        return _live_of(tv, media, position, app, now)
+
+
+def _live_of(
+    tv: Tv, media: Any, position: float, app: str | None, now: float | None
+) -> tuple[bool, float | None, float | None]:
     at = time.monotonic() if now is None else now
     content = str(getattr(media, "content_id", None) or "")
     mark = getattr(tv, "live_mark", None)
@@ -778,6 +795,9 @@ class Fleet:
         )
         tv.cast_at = time.monotonic()
         tv.casting = (cast_id, content, app_id)
+        # A new cast starts at live: no pin or judgement carries over from the last one.
+        with tv.live_lock:
+            tv.live_mark = tv.live_judged = None
         tv.ours.append(content)
         tv.foreign = False
         try:
@@ -1072,6 +1092,8 @@ class Fleet:
             try:
                 start()
                 tv.cast_at = time.monotonic()
+                with tv.live_lock:
+                    tv.live_mark = tv.live_judged = None
             except Exception as exc:  # noqa: BLE001 - the quit at its end still runs
                 tv.history.note(f"{kind}_resend_failed", error=type(exc).__name__)
 
