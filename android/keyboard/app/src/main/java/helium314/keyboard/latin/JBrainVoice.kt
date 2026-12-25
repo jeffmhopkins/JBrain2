@@ -163,6 +163,14 @@ class JBrainVoice(private val ime: LatinIME) {
         }
     }
 
+    /** The bar's Ask box, open over the app's field: [askDone] closes it. */
+    var asking: (() -> Unit)? = null
+
+    /** The field went away or changed under the Ask box: it closes, the keys back to the app. */
+    fun askDone() {
+        asking?.invoke()
+    }
+
     fun destroyed() {
         hidden()
         unbind()
@@ -374,7 +382,8 @@ class JBrainVoice(private val ime: LatinIME) {
     /** The selection if there is one, else the whole field, rewritten by the box's model: with a
      * preset, or as the owner's own button's [instruction] asks. */
     fun rewrite(preset: String, instruction: String? = null, key: String = preset) {
-        val ic = ime.currentInputConnection ?: return
+        // The app's field, even with the Ask box open: that is the text being rewritten.
+        val ic = ime.jbrainAppConnection() ?: return
         val editor = ime.currentInputEditorInfo
         if (rewriting != null || keepsOut(editor?.inputType ?: 0)) return
         if (isPrivate(editor?.imeOptions ?: 0)) return show(ime.getString(R.string.jbrain_rewrite_private))
@@ -430,7 +439,7 @@ class JBrainVoice(private val ime: LatinIME) {
     }
 
     private fun replace(original: String, out: String, wasSelection: Boolean) {
-        val ic = ime.currentInputConnection ?: return
+        val ic = ime.jbrainAppConnection() ?: return
         ic.beginBatchEdit()
         if (!wasSelection) {
             val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
@@ -454,7 +463,7 @@ class JBrainVoice(private val ime: LatinIME) {
     fun undo() {
         // Greyed while a rewrite is out: the text it would put back is about to be replaced.
         if (rewriting != null) return
-        val ic = ime.currentInputConnection ?: return
+        val ic = ime.jbrainAppConnection() ?: return
         val last = lastRewrite ?: return show(ime.getString(R.string.jbrain_nothing_to_undo))
         lastRewrite = null
         if (ic.getTextBeforeCursor(last.replacement.length, 0)?.toString() != last.replacement) {

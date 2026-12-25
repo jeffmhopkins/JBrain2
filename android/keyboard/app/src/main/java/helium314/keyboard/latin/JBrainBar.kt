@@ -17,6 +17,8 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.inputmethod.EditorInfo
+import androidx.core.graphics.ColorUtils
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
@@ -62,6 +64,31 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         voice.toggle()
     }
 
+    // ---- Ask: its box, laid over the bar while open ----
+
+    private var asking = false
+    private val askRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val recent = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val askMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+        voice.toggle()
+    }
+    private val field = JBrainAskField(context, ime) { said -> ask(said) }.apply {
+        setTextColor(ink)
+        setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(10f), 0, dp(10f), 0)
+        background = chipBackground()
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            // The recent ones are a shortcut for an empty box: typing gives the box their room.
+            override fun afterTextChanged(s: android.text.Editable?) {
+                recent.visibility = if (s.isNullOrEmpty()) VISIBLE else GONE
+            }
+        })
+    }
+
     init {
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
         isClickable = true // nothing under it is tapped through it
@@ -74,6 +101,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         preset("formal", R.drawable.jbrain_ic_formal, R.string.jbrain_formal)
         // Read once: a change to them reloads the keyboard, which builds a new bar.
         JBrainAi.buttons(context.prefs()).forEachIndexed { i, mine -> own(i, mine) }
+        // Ask: an instruction typed or said each time, for the highlighted text (or all of it).
+        chip(context.getString(R.string.jbrain_ask)) { openAsk() }.also {
+            it.contentDescription = context.getString(R.string.jbrain_ask_description)
+            presets[ASK] = it
+            chips.addView(it)
+        }
         chips.addView(undo)
         val middle = FrameLayout(context)
         middle.addView(HorizontalScrollView(context).apply {
@@ -85,6 +118,17 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         tools.addView(mic)
 
         addView(tools, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        askRow.visibility = GONE
+        askRow.addView(icon(R.drawable.ic_close_rounded, R.string.jbrain_ask_close, plain = true) { closeAsk() })
+        askRow.addView(field, LinearLayout.LayoutParams(0, dp(34f), 1f).apply { marginStart = dp(2f) })
+        askRow.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(recent)
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { weight = 0f })
+        askRow.addView(askMic)
+        askRow.addView(icon(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) { field.onEditorAction(EditorInfo.IME_ACTION_SEND) })
+        addView(askRow, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        voice.asking = ::closeAsk
         voice.changed = ::draw
         draw()
     }
@@ -104,7 +148,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
-        visibility = if (stripShown && (live || !suggesting)) VISIBLE else GONE
+        // Words suggested while the Ask box is typed in would hide the box being typed in.
+        visibility = if (stripShown && (asking || live || !suggesting)) VISIBLE else GONE
         val note = voice.note
         toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
@@ -113,6 +158,54 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         working(presets[voice.rewriting])
         val look = if (voice.transcribing > 0) transcribing else accent
         lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+    }
+
+    // ---- Ask ----
+
+    private fun openAsk() {
+        if (voice.rewriting != null || asking) return
+        val app = ime.jbrainAppConnection() ?: return
+        val selected = app.getSelectedText(0)?.toString().orEmpty()
+        val lines = selected.trimEnd('\n').count { it == '\n' } + 1
+        field.hint = when {
+            selected.isEmpty() -> context.getString(R.string.jbrain_ask_hint_all)
+            lines > 1 -> context.getString(R.string.jbrain_ask_hint_lines, lines)
+            else -> context.getString(R.string.jbrain_ask_hint_selection)
+        }
+        field.text.clear()
+        recent.removeAllViews()
+        JBrainAskRecent.all(context.prefs()).forEach { said ->
+            recent.addView(chip(said.take(RECENT_CHARS).let { if (it.length < said.length) "$it…" else it }) { ask(said) })
+        }
+        recent.visibility = VISIBLE
+        // A phrase still coming would land in the box, not where it was said.
+        voice.stop()
+        asking = true
+        tools.visibility = GONE
+        askRow.visibility = VISIBLE
+        field.requestFocus()
+        ime.jbrainAskInto(field.connection(), 0, 0)
+        draw()
+    }
+
+    private fun closeAsk() {
+        if (!asking) return
+        asking = false
+        voice.stop()
+        ime.jbrainAskInto(null, 0, 0)
+        askRow.visibility = GONE
+        tools.visibility = VISIBLE
+        draw()
+    }
+
+    private fun ask(said: String) {
+        if (said.isEmpty()) return
+        closeAsk()
+        JBrainAskRecent.add(context.prefs(), said)
+        // As the owner's own buttons go: the box follows the instruction on the highlighted text,
+        // and puts it back only if that text is still there as it was.
+        voice.rewrite(CUSTOM, said, ASK)
     }
 
     private fun preset(key: String, icon: Int, name: Int) {
@@ -236,6 +329,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     private companion object {
         const val CUSTOM = "custom"
+        const val ASK = "ask"
+        const val RECENT_CHARS = 18
 
         /** A short name as it is; a longer one as its first two letters ("Spanish": "SP"), counted
          * as the eye counts them, so a flag or an emoji is never cut in half. */

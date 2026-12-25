@@ -6,6 +6,13 @@
     <string name="jbrain_heliboard_credit">JBrain Keyboard is HeliBoard, by Helium314 and its contributors, changed for JBrain.</string>
     <string name="jbrain_ai_buttons">Voice and AI buttons</string>
     <string name="jbrain_voice_typing">Voice typing</string>
+    <string name="jbrain_ask">Ask</string>
+    <string name="jbrain_ask_description">Ask: say what to do with the highlighted text</string>
+    <string name="jbrain_ask_close">Close Ask</string>
+    <string name="jbrain_ask_send">Rewrite</string>
+    <string name="jbrain_ask_hint_all">What should it do with all of it?</string>
+    <string name="jbrain_ask_hint_lines">What should it do with these %1$d lines?</string>
+    <string name="jbrain_ask_hint_selection">What should it do with the highlighted text?</string>
     <string name="jbrain_look">Look</string>
     <string name="jbrain_accent">Accent color</string>
     <string name="jbrain_accent_summary">The swipe trail (in the JBrain colors), the mic while it listens, and an AI button while it works. The mic turns amber while the box is still writing out what you said, or blue if your accent is orange or yellow.</string>
