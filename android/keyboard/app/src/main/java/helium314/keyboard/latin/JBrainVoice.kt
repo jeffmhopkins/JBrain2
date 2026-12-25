@@ -299,6 +299,9 @@ class JBrainVoice(private val ime: LatinIME) {
         show(ime.getString(words))
     }
 
+    /** A word in the bar for a moment, as for what a long-pressed button does. */
+    fun tell(words: String) = show(words)
+
     private fun show(words: String) {
         note = words
         changed()
