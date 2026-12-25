@@ -43,7 +43,9 @@ This is a **reference list** — only the ✅ items are slated to build now
 - **Stays are not gaps.** The trail splits only where the phone went quiet AND turned
   up more than `trail.STAY_RADIUS_M` away; the app reports sparsely while still, so a
   quiet stretch that ends in place is a stay. `location_history` lists the stays from
-  `locations/visits.py` (the Location screen's own stays, 5 minutes or more), named by
+  `locations/visits.py` (the Location screen's own stays, 5 minutes or more; the phone goes quiet while it sits still, so a stay its fixes show
+  for 2 minutes or more lasts until about a drive's length before the next fix, when that
+  came within one 15-minute heartbeat), named by
   the saved place holding them, else the nearest shop on the on-box map (below), else
   the nearest town (offline), in the tool's prose and on the card above the folded legs
   list.
