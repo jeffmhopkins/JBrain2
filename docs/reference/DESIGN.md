@@ -2182,7 +2182,7 @@ whatever is on screen, not the app.
   the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
   *Turn on screenshots* (`.assist-setup`), sits above the box. Text handed over by *Ask JBrain*
   in another app's selection menu, or a fresh copy once *Use copied text* is tapped (the same
-  pill), sits above the box as a quote (`.assist-quote`: a steel left rule, four lines at most,
+  pill), sits above the box as a quote (`.assist-quote`: a steel left rule, four lines tall and scrolling past that so none of it is hidden,
   the app's name under it, × to drop it). The window has no open or close
   animation (it would move the screenshot); the box alone rises in, 180 ms. A tap anywhere else
   closes it.

@@ -122,7 +122,9 @@ export const withQuote = (quote: string | null, words: string): string =>
   quote
     ? `${quote
         .trim()
-        .split("\n")
+        // Every line break Markdown honours, or a line could step out of the quote and read as
+        // the owner's own words.
+        .split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/)
         .map((line) => `> ${line}`)
         .join("\n")}\n\n${words}`
     : words;
@@ -321,7 +323,8 @@ export function AssistApp(): ReactNode {
   };
 
   const converse = (typed: string, files: File[]): Promise<boolean> => {
-    const words = withQuote(quote, typed);
+    const sentQuote = quote;
+    const words = withQuote(sentQuote, typed);
     const mode = seg.mode === "fullbrain" ? "fullbrain" : "research";
     const body = newChat(mode);
     // The other tab's chat is another agent's: a send there begins one of its own.
@@ -385,7 +388,9 @@ export function AssistApp(): ReactNode {
           setTurns((t) => t.slice(0, -2));
           if (posted) {
             setShot(files);
-            setRetry(words);
+            setRetry(typed);
+            // The quote was taken off the box once posted: it comes back with the words.
+            setQuote(sentQuote);
           }
           if (!controller.signal.aborted) setError("Couldn’t reach the box. Try again.");
         } else if (controller.signal.aborted) {
@@ -585,7 +590,7 @@ export function AssistApp(): ReactNode {
             Use copied text
           </button>
         )}
-        {quote && !camera && (
+        {quote && (
           <blockquote className="assist-quote">
             <p>{quote}</p>
             {quoteFrom && <span className="assist-quote-from">from {quoteFrom}</span>}

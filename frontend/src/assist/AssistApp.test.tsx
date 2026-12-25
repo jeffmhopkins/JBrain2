@@ -369,6 +369,8 @@ describe("AssistApp", () => {
   it("quotes every line of a quote", () => {
     expect(withQuote("a\nb", "why?")).toBe("> a\n> b\n\nwhy?");
     expect(withQuote(null, "why?")).toBe("why?");
+    // No line break steps outside the quote.
+    expect(withQuote("a\rb\u2028c", "why?")).toBe("> a\n> b\n> c\n\nwhy?");
   });
 
   it("reads the system bars' heights the app reports", () => {

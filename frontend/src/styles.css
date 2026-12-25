@@ -45023,12 +45023,12 @@ button.msgref:focus-visible,
   font-size: var(--fs-secondary);
 }
 
+/* Scrolls rather than clips: another app picks the text, and all of it goes with the question,
+   so none of it may sit out of sight. */
 .assist-quote p {
-  display: -webkit-box;
+  max-height: calc(4 * 1.45em);
   margin: 0;
-  overflow: hidden;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  overflow-y: auto;
   white-space: pre-wrap;
 }
 

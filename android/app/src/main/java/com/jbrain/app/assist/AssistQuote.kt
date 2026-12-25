@@ -30,11 +30,15 @@ object AssistQuote {
      * moment Android lets an app that isn't the keyboard see the clipboard. False if nothing new. */
     fun offerCopied(context: Context, now: Long = System.currentTimeMillis()): Boolean {
         if (held?.of == AssistShot.generation) return false
-        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return false
-        val description = clip.description
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+        // The description first: reading the clip itself shows Android's "pasted from your
+        // clipboard" notice, so it is read only for a fresh copy that will be offered.
+        val description = clipboard.primaryClipDescription ?: return false
         // A password manager marks what it copies as sensitive: never offered.
         if (description.extras?.getBoolean(SENSITIVE) == true) return false
         if (now - description.timestamp > COPIED_MS) return false
+        if (!description.hasMimeType("text/*")) return false
+        val clip = clipboard.primaryClip ?: return false
         if (clip.itemCount == 0) return false
         val text = clip.getItemAt(0).text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return false
@@ -43,6 +47,10 @@ object AssistQuote {
     }
 
     private fun current(): Held? = held?.takeIf { it.of == AssistShot.generation }
+
+    /** The open sheet's page, told when a quote is picked while it is up (its own selection
+     * menu lists Ask JBrain too): restarting it would lose the conversation. */
+    @Volatile var onPicked: (() -> Unit)? = null
 
     /** What the sheet's page gets at [PATH]: the quote as JSON, or 404 when there is none. */
     fun response(): WebResourceResponse {

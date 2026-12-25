@@ -11,7 +11,12 @@ class AskText : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
-        if (!text.isNullOrBlank()) {
+        val open = AssistQuote.onPicked
+        if (!text.isNullOrBlank() && open != null) {
+            // Picked in the open sheet itself: its conversation stays, and the quote joins it.
+            AssistQuote.pick(text, from())
+            open()
+        } else if (!text.isNullOrBlank()) {
             // A new sheet, so neither the last hold's screenshot nor its quote come along.
             AssistShot.clear()
             AssistQuote.pick(text, from())
