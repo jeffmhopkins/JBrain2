@@ -82,7 +82,8 @@ APP_RELAUNCHES = 1
 #: 2 s after the load, back to its home screen. The cast had already answered "up", the
 #: TV had seen it open so nothing resent it, and the second cast a minute later played.
 #: So a cast answers only once its own media has stayed up this long, sends itself again
-#: once if the TV closes it first, and says it is still loading if neither happens.
+#: once if the TV closes it first (a YouTube cast only says so), and says it is still
+#: loading if neither happens.
 CONFIRM_STEADY_S = 4.0
 CONFIRM_S = 15.0
 CONFIRM_POLL_S = 0.25
@@ -850,9 +851,10 @@ class Fleet:
             "on_tv": on_tv,
         }
         if on_tv == "closed":
-            # Nothing of ours is up to time or take down; what was before still is.
+            # Nothing of ours is up to time or take down. What was before still is,
+            # unless this cast replaced it: the TV closed that with the app.
             if tv.casting is not None and tv.casting[0] == cast_id:
-                tv.casting = casting
+                tv.casting = None if replaced is not None else casting
             return out
         # Timed from when it was handed over: a YouTube launch alone can take a minute.
         tv.cast_at = time.monotonic()
@@ -885,7 +887,10 @@ class Fleet:
             else:
                 steady_since = None
                 if self._closed_on_us(tv):
-                    if resent:
+                    # Not YouTube: its launch and lounge pairing again could hold the
+                    # TV's lock for minutes, and its own close is caught before it plays
+                    # (APP_RELAUNCHES).
+                    if resent or kind == "youtube":
                         tv.history.note(f"{kind}_closed_again")
                         return "closed"
                     resent = True

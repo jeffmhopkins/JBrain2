@@ -2033,6 +2033,66 @@ def test_a_connection_dropped_as_a_cast_loads_is_not_read_as_the_tv_closing_it(
     assert out["on_tv"] == "playing" and len(cc.played) == 1
 
 
+class ClosedFleet(FakeFleet):
+    """A fleet whose every cast the TV closed twice (Fleet._confirm's "closed")."""
+
+    def cast(self, *a: Any, **kw: Any) -> dict[str, Any]:
+        return {**super().cast(*a, **kw), "on_tv": "closed"}
+
+    def live(self, *a: Any, **kw: Any) -> dict[str, Any]:
+        return {**super().live(*a, **kw), "on_tv": "closed"}
+
+
+def test_nothing_a_closed_cast_served_is_left_on_offer() -> None:
+    """Nobody stops a cast reported failed: its camera URL, frame and clip go now."""
+    fleet, streams = ClosedFleet(), live.Streams(upstream="http://127.0.0.1:1984")
+    body = b'{"src": "porch", "seconds": 300, "title": "Porch"}'
+    _route("POST", f"/tvs/{TV}/live", body=body, fleet=fleet, streams=streams)
+    path = fleet.lives[0][1].split(":19190", 1)[1]
+    assert streams.resolve(path, "") is None
+    frames = server.Frames()
+    shot = json.dumps(
+        {"image_b64": base64.b64encode(frame.png()).decode(), "seconds": 300}
+    ).encode()
+    _route("POST", f"/tvs/{TV}/cast", body=shot, fleet=fleet, frames=frames)
+    shown = "/frame/" + fleet.casts[0][1].rsplit("/", 1)[1]
+    assert _route("GET", shown, auth="", frames=frames)[0] == 404
+    (code, _, _), _, clips = _play(fleet=ClosedFleet())
+    assert code == 202 and clips.held() == 0
+
+
+def test_a_youtube_video_the_tv_closes_is_reported_not_relaunched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A YouTube resend would run its launch and lounge pairing again under the lock."""
+    _steady(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    ask = cc.receiver.update_status
+
+    def closes(callback_function: Any) -> None:
+        if cc.media_controller.status.content_id == STARSHIP:
+            cc.status.app_id = None
+        ask(callback_function)
+
+    cc.receiver.update_status = closes
+    out = fleet.youtube(TV, STARSHIP, 600)
+    assert out["on_tv"] == "closed" and fleet._get(TV).casting is None
+    assert "youtube_closed_again" in _events(fleet)
+
+
+def test_a_replacing_cast_the_tv_closes_leaves_neither_cast_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    _steady(monkeypatch)
+    _closes_after_load(cc, 2)
+    out = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
+    assert out["on_tv"] == "closed" and out["replaced"] == first
+    assert fleet._get(TV).casting is None
+
+
 def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:
     import importlib
 
