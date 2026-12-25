@@ -10968,6 +10968,7 @@ button.small {
   color: var(--text-2);
   font-size: var(--fs-micro);
   text-decoration: none;
+  cursor: pointer;
 }
 .att-chip svg {
   flex: none;
