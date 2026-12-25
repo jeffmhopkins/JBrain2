@@ -118,6 +118,7 @@ static bool give(const uint8_t *b, uint32_t n)
 typedef struct {
     bool answered; /* the ANSWER record is in */
     bool speech;   /* ... and said speech follows */
+    bool more;     /* ... and it is still being written: a later ANSWER replaces its words (0.0.28) */
     bool ended;    /* END */
     uint32_t *down, *reply_ms, statuses;
 } reading_t;
@@ -146,11 +147,18 @@ static const char *take(reading_t *r, tk_stream_ev_t ev, const uint8_t *pcm, siz
         break;
     }
     case TS_EV_ANSWER:
-        if (r->answered) break;
-        r->answered = true;
-        r->speech = (s_stream.flags & TS_ANSWER_SPEECH) != 0;
-        *r->reply_ms = now_ms() - sent_at;
-        talk_net_reply(s_stream.text, r->speech);
+        switch (tk_answer_take(r->answered, &r->more, s_stream.flags)) {
+        case TK_ANS_FIRST:
+            r->answered = true;
+            r->speech = (s_stream.flags & TS_ANSWER_SPEECH) != 0;
+            *r->reply_ms = now_ms() - sent_at;
+            talk_net_reply(s_stream.text, r->speech);
+            break;
+        /* The words of an answer the box began speaking while it was still being written
+           (0.0.28): the bubble grows; the speech already playing goes on. */
+        case TK_ANS_GROW: talk_net_reply_more(s_stream.text); break;
+        case TK_ANS_IGNORE: break;
+        }
         break;
     case TS_EV_PCM:
         if (!r->answered || !r->speech) break;
@@ -183,6 +191,12 @@ static const char *read_reply(uint32_t sent_at, uint32_t *down, uint32_t *reply_
         /* Before the answer, a hold dropped on the glass (Clear chat) lets the box go; after it, a
            stopped voice is noticed in give(). A text-only answer reads on to END. */
         if (!r.answered && dropped()) {
+            why = "stopped";
+            break;
+        }
+        /* A voice that began before its answer was written (0.0.28) can be stopped while the box
+           is still writing or running a tool, with no speech arriving for give() to notice it. */
+        if (r.answered && r.speech && r.more && !talk_net_wants_audio()) {
             why = "stopped";
             break;
         }

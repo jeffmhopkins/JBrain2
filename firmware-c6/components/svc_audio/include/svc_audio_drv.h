@@ -78,6 +78,9 @@ void talk_net_status(const char *status);
 void talk_net_step_start(uint8_t index, const char *label);
 void talk_net_step_done(uint8_t index, bool ok);
 void talk_net_reply(const char *reply, bool audio_follows);
+/* A later ANSWER of a reply still being written (0.0.28): its words so far, or at the last, all
+ * of them. Only the text moves; the speech already playing goes on. */
+void talk_net_reply_more(const char *reply);
 /* SPOKEN (0.0.21): the speech that follows says the words from `from` to `to` thousandths. */
 void talk_net_spoken(uint16_t from, uint16_t to, uint32_t bytes);
 /* IDS (0.0.21): the exchange's question and answer on the box, which name them from now on. */

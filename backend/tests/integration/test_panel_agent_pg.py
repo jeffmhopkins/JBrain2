@@ -138,8 +138,11 @@ def box(
         fresh: bool,
         jt: int = 1,
         steps: bool = False,
+        early: bool = False,
     ) -> Any:
-        turns.append({"device": principal.id, "agent": agent, "fresh": fresh, "jt": jt})
+        turns.append(
+            {"device": principal.id, "agent": agent, "fresh": fresh, "jt": jt, "early": early}
+        )
         return endpoint_api.Response(status_code=200, content=b"agent")
 
     monkeypatch.setattr(endpoint_api.SttClient, "transcribe", heard)
@@ -186,16 +189,19 @@ def test_the_owner_s_switch_opens_the_real_agent_for_his_display(box: Box) -> No
     assert box.talk("Jeff").content == b"agent"
     assert box.talk("Jeff", "persona=dave&new_thread=true").content == b"agent"
     assert box.talk("Jeff", "persona=jerv&jt=2").content == b"agent"
-    assert [(t["agent"], t["fresh"], t["jt"]) for t in box.turns] == [
-        ("jerv", False, 1),
-        ("dave", True, 1),
-        ("jerv", False, 2),
+    # 0.0.28 asks for each sentence spoken as it is written.
+    assert box.talk("Jeff", "persona=jerv&jt=2&steps=1&early=1").content == b"agent"
+    assert [(t["agent"], t["fresh"], t["jt"], t["early"]) for t in box.turns] == [
+        ("jerv", False, 1, False),
+        ("dave", True, 1, False),
+        ("jerv", False, 2, False),
+        ("jerv", False, 2, True),
     ]
     assert {t["device"] for t in box.turns} == {box.devices["Jeff"]}
 
     assert _owner_put(box, "Jeff", False).json() == {"agent_access": False}
     box.talk("Jeff")
-    assert len(box.turns) == 3, "switched off, the next talk is the persona again"
+    assert len(box.turns) == 4, "switched off, the next talk is the persona again"
 
 
 def test_a_twin_s_panel_never_reaches_the_agent_whatever_it_asks(box: Box) -> None:
