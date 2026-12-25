@@ -19,6 +19,9 @@ class Hearing(
     private val box: Box,
     private val heard: (String) -> Unit,
     private val trouble: (Trouble) -> Unit,
+    /** The phrases said and still waiting for their words, each time that count changes: the
+     * keyboard's mic shows the box is still hearing through a pause. */
+    private val waiting: (Int) -> Unit = {},
 ) : Ear.Live {
     /** The box's `POST /api/dictate`, both ways. */
     interface Box {
@@ -49,6 +52,8 @@ class Hearing(
     private val lines: ExecutorService = Executors.newCachedThreadPool { Thread(it, "hearing-line").apply { isDaemon = true } }
     private val order: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "hearing-order").apply { isDaemon = true } }
     private var now: Phrase? = null
+    private var pending = 0
+    private val counting = Any()
 
     override fun began() {
         val phrase = Phrase()
@@ -68,13 +73,22 @@ class Hearing(
         phrase.kept = kept
         phrase.audio.add(END)
         if (!kept) return
+        count(+1)
         order.execute {
             val words = runCatching { phrase.words.get(ANSWER_S, TimeUnit.SECONDS) }.getOrElse { e ->
                 trouble((e.cause as? Lost)?.why ?: Trouble.UNREACHABLE)
                 null
             }
             if (!words.isNullOrBlank()) heard(words)
+            count(-1)
         }
+    }
+
+    // Counted and told as one step: told apart, a phrase ending as another is answered could be
+    // told 1 then 0 while one still waits.
+    private fun count(by: Int) = synchronized(counting) {
+        pending += by
+        waiting(pending)
     }
 
     /** Every phrase answered (or given up on); then nothing more is heard. */

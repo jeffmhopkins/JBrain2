@@ -85,6 +85,7 @@ class VoiceService : Service() {
                 trail.note("keyboard.trouble", "why" to why.name)
                 runCatching { heard.status(why.name.lowercase()) }
             },
+            waiting = { phrases -> runCatching { heard.working(phrases) } },
         )
         val cutter = Ear.Cutter(gate = gate, live = hearing, lift = LIFT)
         val frame = ByteArray(Ear.FRAME * 2)

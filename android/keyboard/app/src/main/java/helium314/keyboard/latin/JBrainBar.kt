@@ -2,11 +2,13 @@
 // JBrain Keyboard: not in upstream HeliBoard.
 package helium314.keyboard.latin
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.View
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -15,7 +17,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Constants
@@ -25,7 +26,8 @@ import kotlin.math.roundToInt
 
 /** The strip above the keys, when no word is being suggested: settings, the AI presets as icons
  * (a long press names one), the owner's own button, Undo and the mic. While listening every
- * button stays, and the mic lights up with a ring that grows with the voice. Laid over
+ * button stays, and the mic lights up with a ring that grows with the voice; while a rewrite is
+ * out, the tapped button lights and pulses until the text comes back. Laid over
  * HeliBoard's suggestion strip, which still shows while a word is typed (its pinned mic key opens
  * the same listening). */
 @SuppressLint("ViewConstructor")
@@ -33,6 +35,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val colors = Settings.getValues().mColors
     private val ink = colors.get(ColorType.KEY_TEXT)
     private val chipColor = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)
+    // The bar is built afresh when the accent changes (the setting reloads the theme).
+    private val accent = JBrainAi.accent(context.prefs())
+    private val transcribing = JBrainAi.transcribing(accent)
     private var suggesting = false
     private var stripShown = true
 
@@ -40,9 +45,14 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val toolNote = label()
     private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
-    // Read again at each draw: set up in the keyboard's settings while the bar is up.
-    private val custom = chip(R.string.jbrain_custom_button) {
-        JBrainAi.button(context.prefs())?.let { voice.rewrite(CUSTOM, it.instruction) }
+    private val presets = mutableMapOf<String, View>()
+    private var busy: View? = null
+    // A breath rather than a spinner: the icon stays readable, so it is plain which one is working.
+    private val pulse = ValueAnimator.ofFloat(1f, 0.45f).apply {
+        duration = 600
+        repeatMode = ValueAnimator.REVERSE
+        repeatCount = ValueAnimator.INFINITE
+        addUpdateListener { busy?.alpha = it.animatedValue as Float }
     }
     private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) { voice.toggle() }
 
@@ -53,10 +63,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         tools.addView(round(R.drawable.sym_keyboard_settings_rounded, R.string.jbrain_settings) {
             ime.onCodeInput(KeyCode.SETTINGS, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
         })
-        chips.addView(icon(R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up) { voice.rewrite("clean_up") })
-        chips.addView(icon(R.drawable.jbrain_ic_shorten, R.string.jbrain_shorten) { voice.rewrite("shorten") })
-        chips.addView(icon(R.drawable.jbrain_ic_formal, R.string.jbrain_formal) { voice.rewrite("formal") })
-        chips.addView(custom)
+        preset("clean_up", R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up)
+        preset("shorten", R.drawable.jbrain_ic_shorten, R.string.jbrain_shorten)
+        preset("formal", R.drawable.jbrain_ic_formal, R.string.jbrain_formal)
+        // Read once: a change to them reloads the keyboard, which builds a new bar.
+        JBrainAi.buttons(context.prefs()).forEachIndexed { i, mine -> own(i, mine) }
         chips.addView(undo)
         val middle = FrameLayout(context)
         middle.addView(HorizontalScrollView(context).apply {
@@ -93,27 +104,75 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         toolNote.visibility = if (note != null) VISIBLE else GONE
         chips.visibility = if (note != null) INVISIBLE else VISIBLE
         undo.alpha = if (voice.canUndo()) 1f else 0.4f
-        val mine = JBrainAi.button(context.prefs())
-        custom.visibility = if (mine == null) GONE else VISIBLE
-        if (mine != null) {
-            val short = initials(mine.name)
-            if (custom.text != short) custom.text = short
-            custom.contentDescription = mine.name
-            custom.tooltipText = mine.name
+        working(presets[voice.rewriting])
+        val look = if (voice.transcribing > 0) transcribing else accent
+        lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+    }
+
+    private fun preset(key: String, icon: Int, name: Int) {
+        val button = icon(icon, name) { voice.rewrite(key) }
+        presets[key] = button
+        chips.addView(button)
+    }
+
+    /** One of the owner's own buttons, by its initials; a long press opens it to change, copy or
+     * start a new one (JBrainButtonActivity), so it has no tooltip of its own. */
+    private fun own(i: Int, mine: JBrainAi.Button) {
+        val key = "$CUSTOM:$i"
+        val button = chip(initials(mine.name)) { voice.rewrite(CUSTOM, mine.instruction, key) }
+        button.contentDescription = mine.name
+        button.setOnLongClickListener {
+            // Opening it takes the keyboard from this field, which would drop words still coming and
+            // a rewrite still out: it waits for them.
+            if (voice.transcribing > 0 || voice.rewriting != null) return@setOnLongClickListener false
+            JBrainButtonActivity.open(context, i)
+            true
         }
-        lit(mic, live, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        presets[key] = button
+        chips.addView(button)
+    }
+
+    /** Lights [now] (the button whose rewrite is out) and puts the one before it back. */
+    private fun working(now: View?) {
+        if (now == busy) return
+        busy?.let { done ->
+            done.alpha = 1f
+            done.background = chipBackground()
+            (done as? ImageButton)?.setColorFilter(ink)
+            (done as? TextView)?.setTextColor(ink)
+        }
+        busy = now
+        if (now == null) return pulse.cancel()
+        now.background = chipBackground(accent.fill)
+        (now as? ImageButton)?.setColorFilter(accent.icon)
+        (now as? TextView)?.setTextColor(accent.icon)
+        // Only once up: a bar replaced before it ever showed would never be told to stop.
+        if (isAttachedToWindow) pulse.start()
+    }
+
+    // A bar taken down mid-rewrite must not leave the pulse running; the next one picks it up again.
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        working(null)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        working(null) // drawn again from the voice's state, so a rewrite already out pulses now
+        draw()
     }
 
     /** The mic lit while it listens, its ring growing with the voice: thin in silence, wide when
-     * talking, so the three (off, listening, hearing) read apart at a glance. */
-    private fun lit(button: ImageButton, on: Boolean, level: Float) {
+     * talking, so the three (off, listening, hearing) read apart at a glance. While what was said
+     * is still at the box being heard it takes [transcribing]'s color, as the watch turns amber. */
+    private fun lit(button: ImageButton, look: JBrainAi.Accent?, level: Float) {
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (on) ContextCompat.getColor(context, R.color.jbrain_listening) else 0)
-            if (on) setStroke(dp(1.5f + 5f * level), ContextCompat.getColor(context, R.color.jbrain_listening_ring))
+            setColor(look?.fill ?: 0)
+            if (look != null) setStroke(dp(1.5f + 5f * level), look.ring)
         }
         button.background = ring
-        button.setColorFilter(if (on) ContextCompat.getColor(context, R.color.jbrain_listening_icon) else ink)
+        button.setColorFilter(look?.icon ?: ink)
     }
 
     private fun label() = TextView(context).apply {
@@ -125,13 +184,13 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun chipBackground() = GradientDrawable().apply {
+    private fun chipBackground(fill: Int = chipColor) = GradientDrawable().apply {
         cornerRadius = dp(7f).toFloat() // the keys' own corner
-        setColor(chipColor)
+        setColor(fill)
     }
 
-    private fun chip(words: Int, tapped: () -> Unit) = TextView(context).apply {
-        text = context.getString(words)
+    private fun chip(words: String, tapped: () -> Unit) = TextView(context).apply {
+        text = words
         setTextColor(ink)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         typeface = android.graphics.Typeface.DEFAULT_BOLD

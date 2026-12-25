@@ -68,6 +68,14 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- JBrain Keyboard: one of the owner's own AI buttons, edited from a long press on it. -->
+        <activity android:name="helium314.keyboard.latin.JBrainButtonActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateVisible|adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+
         <activity android:name="helium314.keyboard.settings.SettingsActivity"
                 android:theme="@style/platformActivityTheme"
                 android:icon="@mipmap/ic_launcher"

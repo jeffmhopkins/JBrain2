@@ -49,6 +49,11 @@ class JBrainVoice(private val ime: LatinIME) {
     var levelAt = 0L
         private set
 
+    /** Phrases said and still at the box being heard (the JBrain app counts them): the mic shows
+     * it, through a pause and after a stop, until the last words land. */
+    var transcribing = 0
+        private set
+
     /** A short line for the strip (what failed, what was done), or null for the usual words. */
     var note: String? = null
         private set
@@ -69,7 +74,13 @@ class JBrainVoice(private val ime: LatinIME) {
     @Volatile private var micId = 0
     private var rewriteId = 0
     private var lastRewrite: Rewrite? = null
-    private var rewriting = false
+    /** The preset being rewritten (its button shows busy), or null. */
+    var rewriting: String? = null
+        private set(now) {
+            if (field == now) return
+            field = now
+            changed()
+        }
 
     private class Rewrite(val original: String, val replacement: String)
 
@@ -86,7 +97,8 @@ class JBrainVoice(private val ime: LatinIME) {
 
         override fun onServiceDisconnected(name: ComponentName) {
             service = null
-            rewriting = false
+            rewriting = null
+            heardAll(0)
             if (state != State.OFF) stop()
         }
 
@@ -100,7 +112,8 @@ class JBrainVoice(private val ime: LatinIME) {
         if (bound) runCatching { ime.unbindService(connection) }
         bound = false
         service = null
-        rewriting = false
+        rewriting = null
+        heardAll(0) // nothing more will come to count it down
         if (state != State.OFF) stop()
     }
 
@@ -139,12 +152,13 @@ class JBrainVoice(private val ime: LatinIME) {
     fun hidden() {
         stop()
         session++
+        heardAll(0) // the old field's words are dropped now, so nothing would count it down
         note = null
         lastRewrite = null
         lastTyped = null
         lastTypedEnd = -1
-        if (rewriting) {
-            rewriting = false
+        if (rewriting != null) {
+            rewriting = null
             rewriteId++
         }
     }
@@ -286,7 +300,20 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post { if (mine == session) trouble(what) }
         }
         override fun rewritten(text: String) = Unit
-        override fun done() = Unit
+
+        override fun done() {
+            if (fromApp()) main.post { if (mine == session) heardAll(0) }
+        }
+
+        override fun working(phrases: Int) {
+            if (fromApp()) main.post { if (mine == session) heardAll(phrases) }
+        }
+    }
+
+    private fun heardAll(waiting: Int) {
+        if (transcribing == waiting) return
+        transcribing = waiting
+        changed()
     }
 
     private fun trouble(what: String) {
@@ -328,7 +355,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val at = connection.expectedSelectionStart
         val last = lastTyped
         if (last != null && at == lastTypedEnd && !before.endsWith(last)) before += last
-        val place = place(before, after, selected, text)
+        val place = place(before, after, selected, text, ime::jbrainKnowsWord)
         connection.beginBatchEdit()
         // Through the cache-keeping connection, so where the cursor is stays known to it.
         if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore)
@@ -342,14 +369,14 @@ class JBrainVoice(private val ime: LatinIME) {
 
     // ---- The AI presets ----
 
-    fun canUndo() = lastRewrite != null && !rewriting
+    fun canUndo() = lastRewrite != null && rewriting == null
 
     /** The selection if there is one, else the whole field, rewritten by the box's model: with a
      * preset, or as the owner's own button's [instruction] asks. */
-    fun rewrite(preset: String, instruction: String? = null) {
+    fun rewrite(preset: String, instruction: String? = null, key: String = preset) {
         val ic = ime.currentInputConnection ?: return
         val editor = ime.currentInputEditorInfo
-        if (rewriting || keepsOut(editor?.inputType ?: 0)) return
+        if (rewriting != null || keepsOut(editor?.inputType ?: 0)) return
         if (isPrivate(editor?.imeOptions ?: 0)) return show(ime.getString(R.string.jbrain_rewrite_private))
         val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
         ime.mInputLogic.finishInput()
@@ -360,14 +387,15 @@ class JBrainVoice(private val ime: LatinIME) {
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
         // A phrase landing mid-rewrite would be lost under the replacement.
         stop()
-        rewriting = true
-        note = ime.getString(R.string.jbrain_rewriting)
-        changed()
+        // The tapped button shows it is working; the bar keeps every other button where it is.
+        main.removeCallbacks(clearNote)
+        note = null
+        rewriting = key
         val mine = ++rewriteId
         // A reply that never comes (the app ended mid-rewrite) must not leave the presets stuck.
         main.postDelayed({
-            if (rewriting && rewriteId == mine) {
-                rewriting = false
+            if (rewriting != null && rewriteId == mine) {
+                rewriting = null
                 // A JBrain app older than the own button drops the call without a word.
                 show(ime.getString(if (instruction != null) R.string.jbrain_custom_no_answer else R.string.jbrain_voice_unreachable))
             }
@@ -377,25 +405,26 @@ class JBrainVoice(private val ime: LatinIME) {
             override fun status(what: String) {
                 if (!fromApp()) return
                 main.post {
-                    if (rewriteId != mine || !rewriting) return@post
-                    rewriting = false
+                    if (rewriteId != mine || rewriting == null) return@post
+                    rewriting = null
                     trouble(what)
                 }
             }
             override fun rewritten(out: String) {
                 if (!fromApp()) return
                 main.post {
-                    if (rewriteId != mine || !rewriting) return@post
-                    rewriting = false
+                    if (rewriteId != mine || rewriting == null) return@post
+                    rewriting = null
                     replace(text, out, wasSelection = selected.isNotEmpty())
                 }
             }
             override fun done() = Unit
+            override fun working(phrases: Int) = Unit
         }
         try {
             if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)
         } catch (e: Exception) {
-            rewriting = false
+            rewriting = null
             show(ime.getString(R.string.jbrain_voice_no_app))
         }
     }
@@ -419,10 +448,12 @@ class JBrainVoice(private val ime: LatinIME) {
         ic.endBatchEdit()
         lastRewrite = Rewrite(original, out)
         lastTyped = null
-        show(ime.getString(R.string.jbrain_rewritten))
+        changed() // the text changing is the answer; Undo lights up beside it
     }
 
     fun undo() {
+        // Greyed while a rewrite is out: the text it would put back is about to be replaced.
+        if (rewriting != null) return
         val ic = ime.currentInputConnection ?: return
         val last = lastRewrite ?: return show(ime.getString(R.string.jbrain_nothing_to_undo))
         lastRewrite = null
@@ -433,7 +464,7 @@ class JBrainVoice(private val ime: LatinIME) {
         ic.deleteSurroundingText(last.replacement.length, 0)
         ic.commitText(last.original, 1)
         ic.endBatchEdit()
-        show(ime.getString(R.string.jbrain_undone))
+        changed()
     }
 
     private fun granted() = ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -464,7 +495,7 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val ASK_MS = 60_000L
         private const val REWRITE_WAIT_MS = 100_000L
 
-        fun place(before: String, after: String, selected: Boolean, phrase: String): Place {
+        fun place(before: String, after: String, selected: Boolean, phrase: String, knows: (String) -> Boolean = { false }): Place {
             var cutBefore = 0
             var cutAfter = 0
             if (!selected && isWord(before.lastOrNull()) && isWord(after.firstOrNull())) {
@@ -475,10 +506,32 @@ class JBrainVoice(private val ime: LatinIME) {
             val tail = after.drop(cutAfter)
             // A mark said on its own ("comma") or a new line sits against what came before.
             val lead = if (head.isEmpty() || head.last().isWhitespace() || phrase.firstOrNull()?.let { it in ".,?!;:\n" } == true) "" else " "
-            val trail = if (tail.isEmpty() || tail.first().isWhitespace()) "" else " "
+            // Nor a space before a mark that follows ("word, then").
+            val trail = if (tail.isEmpty() || tail.first().isWhitespace() || tail.first() in ".,?!;:") "" else " "
             // An engine ends every phrase with a full stop; mid-sentence it would split the sentence.
-            val words = if (tail.trimStart().firstOrNull()?.isLetterOrDigit() == true) phrase.removeSuffix(".") else phrase
+            val next = tail.trimStart(' ', '\t').firstOrNull()
+            val ended = if (next != null && (next.isLetterOrDigit() || next in ".,?!;:")) phrase.removeSuffix(".") else phrase
+            val words = if (midSentence(head)) lowerFirst(ended, knows) else ended
             return Place(cutBefore, cutAfter, lead + words + trail)
+        }
+
+        /** Words land inside a sentence: after text that doesn't end one. */
+        private fun midSentence(head: String): Boolean {
+            // Past a closing quote or bracket: `He said "Go."` has ended its sentence.
+            val last = head.trimEnd(' ', '\t').trimEnd('"', '\'', '”', '’', ')', ']').lastOrNull() ?: return false
+            return last != '\n' && last !in ".?!…"
+        }
+
+        /** An engine capitalises every phrase as if it began a sentence. Mid-sentence the first word
+         * goes lowercase when that is a plain word ([knows], the keyboard's dictionaries); a name
+         * ("Paula"), "I" and its forms, and a word cased inside ("NASA", "iPhone") keep theirs. */
+        private fun lowerFirst(phrase: String, knows: (String) -> Boolean): String {
+            val word = phrase.takeWhile(::isWord)
+            if (word.isEmpty() || !word.first().isUpperCase()) return phrase
+            if (word == "I" || word.startsWith("I'") || word.startsWith("I’")) return phrase
+            if (word.drop(1).any { it.isUpperCase() }) return phrase
+            val lower = word.lowercase()
+            return if (knows(lower)) lower + phrase.drop(word.length) else phrase
         }
 
         private fun isWord(c: Char?) = c != null && (c.isLetterOrDigit() || c == '\'' || c == '’')

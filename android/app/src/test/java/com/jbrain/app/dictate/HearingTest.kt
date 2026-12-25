@@ -67,6 +67,20 @@ class HearingTest {
         assertTrue(box.wholes.isEmpty())
     }
 
+    @Test fun the_phrases_still_being_heard_are_counted_up_and_back_to_none() {
+        val box = FakeBox(mapOf(1.toByte() to { "one" }, 5.toByte() to { "two" }))
+        val counts = Collections.synchronizedList(mutableListOf<Int>())
+        val h = Hearing(box, {}, { throw AssertionError(it.name) }, waiting = { counts += it })
+        say(h, byteArrayOf(1, 2))
+        say(h, byteArrayOf(5, 6))
+        say(h, byteArrayOf(9), kept = false) // a cough is never waited for
+        h.close()
+        assertEquals(1, counts.first())
+        assertEquals(0, counts.last())
+        assertEquals(4, counts.size)
+        assertTrue(counts.all { it in 0..2 })
+    }
+
     @Test fun a_cough_is_never_finished() {
         val box = FakeBox(emptyMap())
         val heard = mutableListOf<String>()
@@ -97,10 +111,13 @@ class HearingTest {
             override fun whole(pcm: ByteArray) = throw AssertionError("not again")
         }
         val trouble = Collections.synchronizedList(mutableListOf<Hearing.Trouble>())
-        val h = Hearing(box, { throw AssertionError(it) }, { trouble += it })
+        val counts = Collections.synchronizedList(mutableListOf<Int>())
+        val h = Hearing(box, { throw AssertionError(it) }, { trouble += it }, waiting = { counts += it })
         say(h, byteArrayOf(1, 2))
         h.close()
         assertEquals(listOf(Hearing.Trouble.NO_STT), trouble)
+        // A phrase that fails is still counted off, so the keyboard's mic doesn't stay amber.
+        assertEquals(listOf(1, 0), counts)
     }
 
     @Test fun the_cutter_tells_a_live_listener_where_a_phrase_begins_and_ends() {

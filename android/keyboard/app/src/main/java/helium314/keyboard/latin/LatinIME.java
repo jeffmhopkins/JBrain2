@@ -1492,7 +1492,8 @@ public class LatinIME extends InputMethodService implements
             }
             // TODO: Use event time that the last feedback has been generated instead of relying on a repeat count to thin out feedback.
             //  this should be handled in AudioAndHapticFeedbackManager
-            if (repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
+            // JBrain Keyboard: a held Backspace goes a word at a time, slowly enough to feel each one.
+            if ((code != KeyCode.DELETE || !JBrainBackspace.byWord()) && repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
                 return;
             }
         }
@@ -1523,6 +1524,12 @@ public class LatinIME extends InputMethodService implements
 
     public ClipboardHistoryManager getClipboardHistoryManager() {
         return mClipboardHistoryManager;
+    }
+
+    // JBrain Keyboard: a dictated word's own case (JBrainVoice.place) is whether its lowercase is a
+    // plain word in this keyboard's dictionaries.
+    boolean jbrainKnowsWord(final String word) {
+        return mDictionaryFacilitator.isValidSpellingWord(word);
     }
 
     public void launchSettings() {
