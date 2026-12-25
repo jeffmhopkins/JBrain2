@@ -145,6 +145,9 @@ async def test_the_history_runs_across_a_re_flash(
 ) -> None:
     """Every flash mints a fresh key under the same name; the plot is the unit's, not the key's."""
     newer = uuid.uuid4()
+    # Half past the hour: the grid's hour-wide buckets end on the hour holding now, so a
+    # reading ten minutes old fell in the bucket before it in the first ten minutes of one.
+    now = time.time() // 3600 * 3600 - 1800
     async with scoped_session(two_panels, OWNER) as s:
         await s.execute(
             text(
@@ -159,16 +162,16 @@ async def test_the_history_runs_across_a_re_flash(
             text(
                 """
                 INSERT INTO app.panel_battery (principal_id, at, pct, charging) VALUES
-                (:one, now() - interval '3 hours', 90, false),
-                (:newer, now() - interval '10 minutes', 70, false),
-                (:two, now() - interval '10 minutes', 10, true)
+                (:one, to_timestamp(:now) - interval '3 hours', 90, false),
+                (:newer, to_timestamp(:now) - interval '10 minutes', 70, false),
+                (:two, to_timestamp(:now) - interval '10 minutes', 10, true)
                 """
             ),
-            {"one": ONE, "newer": newer, "two": TWO},
+            {"one": ONE, "newer": newer, "two": TWO, "now": now},
         )
         await s.commit()
     async with scoped_session(two_panels, OWNER) as s:
-        h = await battery_history(s, str(newer), 6 * 3600, 6, time.time())
+        h = await battery_history(s, str(newer), 6 * 3600, 6, now)
     levels = [v for v in h.pct if v is not None]
     assert levels == [90, 70], "both keys of Quorra, and none of Tamsin's"
     assert h.pct[-1] == 70
