@@ -122,6 +122,9 @@ class NowOut(BaseModel):
     can_pause: bool = False
     can_seek: bool = False
     muted: bool = False
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 class NowList(BaseModel):

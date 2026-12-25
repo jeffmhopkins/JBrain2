@@ -51,6 +51,13 @@ A remote works that cast's player under the same rule (`POST /tvs/<id>/control`,
 id and an `op`: play, pause, seek to `seconds`, jump by `seconds`, mute, unmute). A seek stops
 5 s short of the end, since a video that ends is quit by the box's own watch. The reading
 carries where the player is, how long it runs and whether it can pause and seek.
+A live stream (the receiver says `LIVE`, or its place is past YouTube's 12 h upload cap) also
+carries `live`, `live_end` (where live is now) and `live_start` (an hour back, how far the remote
+offers to rewind), and a seek on it stops at live instead. Its duration is no end: measured
+2026-12-25 on the Big TV, the YouTube app reported a 24/7 stream's duration fixed at load, an
+hour past where it started, and never moved it. So the box pins live where the stream was
+first seen (YouTube starts a live cast at live) and runs it on at real time. A sidecar restart
+mid-stream re-pins at the current place, so a stream that was behind reads live until a seek.
 `GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
 `"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
 button when the remote took one off. A cast still loading counts as up for 47 s, and

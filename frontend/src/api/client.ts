@@ -6484,6 +6484,11 @@ export interface CastNow {
   can_pause?: boolean;
   can_seek?: boolean;
   muted?: boolean;
+  /** A live stream, and the stretch the remote offers, in the same media time as
+   *  `position` as of this read: `live_end` is live, `live_start` how far back it rewinds. */
+  live?: boolean;
+  live_start?: number | null;
+  live_end?: number | null;
 }
 
 export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
@@ -6493,7 +6498,12 @@ export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmut
 export interface CastControl {
   done: boolean;
   why: string;
-  player: Partial<Pick<CastNow, "player_state" | "position" | "duration" | "muted">>;
+  player: Partial<
+    Pick<
+      CastNow,
+      "player_state" | "position" | "duration" | "muted" | "live" | "live_start" | "live_end"
+    >
+  >;
 }
 
 /** POST /api/cast/{id}/volume: `why` is "" when set, else "not_ours", "fixed", "busy" or

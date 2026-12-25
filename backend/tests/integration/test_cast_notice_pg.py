@@ -125,7 +125,15 @@ class FakeSidecar:
             body = json.loads(request.content)
         if leaf == "control":
             self.controls.append((tv, body))
-            player = {"state": "PAUSED", "position": 42.5, "duration": 600.0, "can_seek": True}
+            player = {
+                "state": "PAUSED",
+                "position": 42.5,
+                "duration": 600.0,
+                "can_seek": True,
+                "live": True,
+                "live_start": 0.0,
+                "live_end": 60.5,
+            }
             return httpx.Response(200, json={"id": tv, "done": True, "player": player})
         if leaf == "volume":
             self.volumes.append((tv, body))
@@ -1014,6 +1022,8 @@ def test_the_remote_works_the_player_of_a_tv_the_notice_is_on(box: Box) -> None:
     path = f"/api/cast/{notice['id']}/control"
     out = owner.post(path, json={"tv_id": IDLE, "op": "pause"}).json()
     assert out["done"] is True and out["player"]["player_state"] == "PAUSED"
+    assert (out["player"]["live"], out["player"]["live_end"]) == (True, 60.5)
+    assert row["live"] is False and row["live_start"] is None
     owner.post(path, json={"tv_id": IDLE, "op": "jump", "seconds": -30})
     assert box.sidecar.controls == [
         (IDLE, {"cast_id": "cast-1", "op": "pause"}),

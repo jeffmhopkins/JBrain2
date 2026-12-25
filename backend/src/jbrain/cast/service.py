@@ -143,6 +143,11 @@ class NowUp:
     can_pause: bool = False
     can_seek: bool = False
     muted: bool = False
+    #: A live stream, and the stretch the remote offers, in the same media time as
+    #: `position` as of the read: `live_end` is live, `live_start` how far back it rewinds.
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 #: How long a cast must read gone from its TV before the floating cast button is told it
@@ -182,6 +187,9 @@ def _as_reading(player: Any) -> dict[str, Any]:
         "can_pause": p.get("can_pause"),
         "can_seek": p.get("can_seek"),
         "volume_muted": p.get("muted"),
+        "live": p.get("live"),
+        "live_start": p.get("live_start"),
+        "live_end": p.get("live_end"),
     }
 
 
@@ -238,6 +246,9 @@ def _player_of(tv: dict[str, Any] | None) -> dict[str, Any]:
         "can_pause": r.get("can_pause") is True,
         "can_seek": r.get("can_seek") is True,
         "muted": r.get("volume_muted") is True,
+        "live": r.get("live") is True,
+        "live_start": _seconds_or_none(r.get("live_start")),
+        "live_end": _seconds_or_none(r.get("live_end")),
     }
 
 

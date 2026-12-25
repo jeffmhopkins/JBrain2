@@ -286,10 +286,56 @@ describe("CastFloat", () => {
     const toggles = screen.getAllByRole("button", { name: /^Remote for/ });
     expect(toggles).toHaveLength(1);
     fireEvent.click(toggles[0] as HTMLElement);
-    expect(screen.getByText("Paused · live")).toBeInTheDocument();
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
     expect(screen.queryByLabelText(/Where News is/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Play News on Den" }));
     await settle();
     expect(screen.getByText(/didn't answer/)).toBeInTheDocument();
+  });
+  it("shows a live stream as live, or how far behind it is, and jumps back to live", async () => {
+    // The Big TV's 24/7 fireplace: hours of media time in, with a duration that is no end.
+    const live = {
+      volume: 40,
+      player_state: "PLAYING",
+      position: 1272853,
+      duration: 1276453,
+      can_pause: true,
+      can_seek: true,
+      live: true,
+      live_start: 1272853 - 3600,
+      live_end: 1272853,
+    };
+    castNow.mockResolvedValue([row(live)]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.queryByText(/353:/)).toBeNull();
+    // At live there is nothing to jump ahead into.
+    expect(screen.getByRole("button", { name: "Ahead 30 seconds on Parents" })).toBeDisabled();
+    const bar = screen.getByLabelText("Where Starbase pad cam is on Parents") as HTMLInputElement;
+    expect([bar.min, bar.max, bar.value]).toEqual(["1269253", "1272853", "1272853"]);
+    // Dragged back ten minutes: moved by how far, since the place is past what a seek names.
+    fireEvent.change(bar, { target: { value: String(1272853 - 600) } });
+    expect(screen.getByText("10 min behind")).toBeInTheDocument();
+    fireEvent.pointerUp(bar);
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "jump", -600);
+    castNow.mockResolvedValue([row({ ...live, position: 1272853 - 3570 })]);
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    await settle();
+    const back = screen.getByRole("button", {
+      name: /^59 min behind live: jump to live on Parents/,
+    });
+    expect(screen.queryByText("LIVE")).toBeNull();
+    fireEvent.click(back);
+    await settle();
+    const [, , op, by] = castControl.mock.calls.at(-1) ?? [];
+    expect(op).toBe("jump");
+    expect(by).toBeGreaterThanOrEqual(3570);
   });
 });
