@@ -11,7 +11,8 @@ import org.junit.Test
 
 class HearingTest {
     private class FakeBox(
-        val answers: MutableList<() -> String>,
+        // Each phrase's answer, by the first byte it streamed.
+        val answers: Map<Byte, () -> String>,
         val failFirstLine: Boolean = false,
     ) : Hearing.Box {
         val streamed = Collections.synchronizedList(mutableListOf<ByteArray>())
@@ -30,8 +31,8 @@ class HearingTest {
 
                 override fun finish(): Pair<Int, String> {
                     streamed += got.toByteArray()
-                    // By the phrase's own place: lines finish in parallel, in any order.
-                    val answer = synchronized(answers) { answers[n] }
+                    // By what the line carried: lines open and finish in parallel, in any order.
+                    val answer = answers.getValue(got.toByteArray().first())
                     return 200 to """{"text": "${answer()}"}"""
                 }
 
@@ -56,7 +57,7 @@ class HearingTest {
     @Test fun each_phrase_streams_and_its_words_come_back_in_the_order_said() {
         val slow = CountDownLatch(1)
         // The first answer is the slower one: the second must still wait for it.
-        val box = FakeBox(mutableListOf({ slow.await(5, TimeUnit.SECONDS); "one" }, { slow.countDown(); "two" }))
+        val box = FakeBox(mapOf(1.toByte() to { slow.await(5, TimeUnit.SECONDS); "one" }, 5.toByte() to { slow.countDown(); "two" }))
         val heard = Collections.synchronizedList(mutableListOf<String>())
         val h = Hearing(box, { heard += it }, { throw AssertionError(it.name) })
         say(h, byteArrayOf(1, 2), byteArrayOf(3, 4))
@@ -67,7 +68,7 @@ class HearingTest {
     }
 
     @Test fun a_cough_is_never_finished() {
-        val box = FakeBox(mutableListOf())
+        val box = FakeBox(emptyMap())
         val heard = mutableListOf<String>()
         val h = Hearing(box, { heard += it }, { throw AssertionError(it.name) })
         say(h, byteArrayOf(1, 2), kept = false)
@@ -77,7 +78,7 @@ class HearingTest {
     }
 
     @Test fun a_line_lost_mid_phrase_sends_it_again_whole() {
-        val box = FakeBox(mutableListOf(), failFirstLine = true)
+        val box = FakeBox(emptyMap(), failFirstLine = true)
         val heard = Collections.synchronizedList(mutableListOf<String>())
         val h = Hearing(box, { heard += it }, { throw AssertionError(it.name) })
         say(h, byteArrayOf(1, 2), byteArrayOf(3, 4))
