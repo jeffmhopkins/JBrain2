@@ -2152,8 +2152,8 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
-  the box keeps its plain edge, the mic turns a hollow `--text-2` gray ring (its focus outline
-  too), and the strip reads *Paused · not writing anything down* in
+  the box keeps its plain edge, the mic goes back to the plain `--text-2` icon, no ring or disc,
+  like the paperclip beside it (its focus outline gray too), and the strip reads *Paused · not writing anything down* in
   `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
   (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
   phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
@@ -2179,7 +2179,7 @@ whatever is on screen, not the app.
   underneath stays as it is, and the box floats over its foot in Home's glass
   (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
   screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
-  the glass is 92% solid (`.assist-solid`). A tap anywhere else closes it.
+  the glass is solid (`.assist-solid`). A tap anywhere else closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
@@ -2192,7 +2192,7 @@ whatever is on screen, not the app.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
   *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
-  *Open in JBrain* (steel). Errors and *Saved to your notes.* are small glass pills.
+  *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
@@ -2802,9 +2802,10 @@ a time (a single turn is in flight — `busy` gates sends).
 A long-press on a message (a right-click on a desktop) opens a menu under it
 (`agent/MessageMenu.tsx`). It is the link popover's box (`.md-linkpop`, the short-link design D):
 a title line ("You · 2m", "jerv · now"), the message's first two lines in quotes, then **one row**
-of equal buttons that never wraps — **Copy**, **Quote**, **Edit** (the owner's own messages only,
-the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads **Stop** while that
-message is speaking). The box is as wide as the chat column, its caret 40px in from the bubble's
+of equal buttons that never wraps — **Copy**, **Select**, **Quote**, **Edit** (the owner's own
+messages only, the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads
+**Stop** while that message is speaking, and **Listen** when all five share the row, where "Read
+aloud" no longer fits a phone). The box is as wide as the chat column, its caret 40px in from the bubble's
 own side, and it opens above the message when the column's foot (above the floating composer)
 has no room. Any tap outside it closes it and goes no further (a dim scrim takes it); so do
 Escape and the message scrolling out of view. Owner: *"In that menu is just that simple little
@@ -2814,15 +2815,24 @@ it"*.
 - **The hold.** 450 ms, cancelled by a finger moving 10px (a scroll); a hold on a link, a
   button or a step's disclosure is that control's own. On a touch screen a bubble takes no
   native selection or callout (`(pointer: coarse)`), so the hold is always the menu's; Copy
-  copies the whole message. A mouse still selects text. One listener serves the whole chat
+  copies the whole message. **Select** (owner, 2026-12-25: *"now I have no way to selectedly
+  copy something"*) makes that one message selectable again (`[data-selecting]`), with the
+  pressed word already chosen, so the phone's own handles and Copy bar take over; its footer
+  and quote lines stay out of the selection, and a tap outside the message ends it. A mouse
+  still selects text. One listener serves the whole chat
   (`useMessageLongPress`), reading the row from the bubble's `data-msg`.
 - **Quote is by reference.** It adds a hook row above the composer's text — the helper files'
   curved stroke, ❝, the message's opening words underlined, "from jerv · 1m", and a × — and the
   send carries it as `refs` (`ChatRequest.refs`: role, words, `seq` when the PWA knows it). The
   box resolves it to the turn (`agent/message_refs.py`), puts the quoted words in front of the
   model, and stores the reference on the owner's turn (`agent_turns.meta`). The sent bubble
-  draws the same hook above it; a tap jumps to the quoted message and flashes it, and under the
-  quoted message a backlink ("↩ you quoted this · 1m") jumps back. Up to four at once.
+  draws it **inside its own top** (owner, 2026-12-25: a hook above the bubble read as hanging
+  off jerv's reply): a ruled-off line, steel for a quote and amber for a correction, ❝ or ✎, the
+  words underlined and who said them. A tap jumps to the quoted message and flashes it. Under
+  the quoted message, on that message's own side (the hook mirrored under the owner's), a
+  backlink ("↩ you quoted this · 1m") jumps back; it is left off when the quoting message comes
+  right after the one it quotes, and an edited message says "edited · ✎ you corrected this" on
+  one line rather than two. Up to four at once.
 - **Edit on the latest message edits in place.** The bubble becomes a small editor (steel
   border, Cancel / **Rerun**). Rerun answers the new words in place of that exchange, which
   the box replaces once the new answer is saved (`ASSISTANT.md` "Quotes and edits"); jerv is
@@ -2833,7 +2843,7 @@ it"*.
   **Send change** goes in as a mid-reply message naming the words it replaces.
 - **Edit on an older message corrects it.** Its words come down to the composer with a ✎ hook
   ("correcting your message · 5m"); the send rides as a `fix` reference, and the bubble keeps the
-  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction; a Coder
+  ✎ line inside its top. In a note's thread or a helper's chat every Edit is a correction; a Coder
   chat offers neither Quote nor Edit.
 
 ### Chat reminders strip (owner's pick C, 2026-12-19 — binding mock: `docs/mocks/reminder-strip/mock.html`, column C)

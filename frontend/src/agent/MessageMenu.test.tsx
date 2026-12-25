@@ -9,6 +9,7 @@ import {
   MessageMenu,
   RefHooks,
   placeMenu,
+  startSelecting,
   useMessageLongPress,
 } from "./MessageMenu";
 
@@ -122,7 +123,7 @@ function menu(over: Partial<Parameters<typeof MessageMenu>[0]> = {}) {
   const bubble = document.createElement("div");
   document.body.append(chat, bubble);
   const props = {
-    open: { index: 0, bubble, at: 0 },
+    open: { index: 0, bubble, at: 0, ax: 0 },
     chat,
     mine: true,
     who: "You · now",
@@ -132,6 +133,7 @@ function menu(over: Partial<Parameters<typeof MessageMenu>[0]> = {}) {
     onRead: vi.fn(),
     onQuote: vi.fn(),
     onEdit: vi.fn(),
+    onSelect: vi.fn(),
     onClose: vi.fn(),
     ...over,
   };
@@ -140,26 +142,38 @@ function menu(over: Partial<Parameters<typeof MessageMenu>[0]> = {}) {
 }
 
 describe("MessageMenu", () => {
-  it("shows Copy, Quote, Edit and Read aloud in one row, the message's words above", () => {
+  it("shows Copy, Select, Quote, Edit and Read aloud in one row, the message's words above", () => {
     const p = menu();
     expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([
       "Copy",
+      "Select",
       "Quote",
       "Edit",
-      "Read aloud",
+      "Listen",
     ]);
     expect(screen.getByText("“Where is it?”")).toBeTruthy();
+    fireEvent.click(screen.getByText("Select"));
+    expect(p.onSelect).toHaveBeenCalled();
     fireEvent.click(screen.getByText("Quote"));
     expect(p.onQuote).toHaveBeenCalled();
     fireEvent.click(screen.getByText("Edit"));
     expect(p.onEdit).toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Read aloud"));
+    fireEvent.click(screen.getByText("Listen"));
     expect(p.onRead).toHaveBeenCalled();
   });
 
   it("leaves Edit off jerv's messages and Read aloud off a chat with no voice", () => {
     menu({ mine: false, canEdit: false, reading: null });
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["Copy", "Quote"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([
+      "Copy",
+      "Select",
+      "Quote",
+    ]);
+  });
+
+  it("keeps Read aloud's full name when the row has room for it", () => {
+    menu({ mine: false, canEdit: false });
+    expect(screen.getByText("Read aloud")).toBeTruthy();
   });
 
   it("reads Stop while this message is being read", () => {
@@ -216,6 +230,38 @@ describe("the hook lines", () => {
     render(<Backlinks links={[{ from: 7, kind: "fix", at: null }]} onJump={onJump} />);
     fireEvent.click(screen.getByText("✎ you corrected this"));
     expect(onJump).toHaveBeenCalledWith(7);
+  });
+
+  it("says edited and corrected on one line under the owner's own message", () => {
+    const { container } = render(
+      <Backlinks links={[{ from: 3, kind: "fix", at: null }]} onJump={() => {}} mine edited />,
+    );
+    expect(container.querySelector(".msgref-backs.mine")).toBeTruthy();
+    expect(screen.getByText(/edited · ✎ you corrected this/)).toBeTruthy();
+  });
+
+  it("draws an owner message's quotes inside its bubble", () => {
+    const { container } = render(
+      <RefHooks
+        refs={[{ kind: "quote", role: "assistant", seq: 2, at: null, excerpt: "the vet" }]}
+        targets={[1]}
+        onJump={() => {}}
+        inBubble
+      />,
+    );
+    expect(container.querySelector(".msgref-hooks.in-bubble .msgref.quote")).toBeTruthy();
+  });
+
+  it("starts selecting the pressed message, and ends on a tap outside it", () => {
+    const bubble = document.createElement("div");
+    bubble.textContent = "hello there";
+    document.body.append(bubble);
+    startSelecting(bubble, 0, 0);
+    expect(bubble.hasAttribute("data-selecting")).toBe(true);
+    fireEvent.pointerDown(bubble);
+    expect(bubble.hasAttribute("data-selecting")).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(bubble.hasAttribute("data-selecting")).toBe(false);
   });
 
   it("drops a composer reference by its ×", () => {

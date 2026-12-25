@@ -1,15 +1,47 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { chatAttachmentUrl } from "../api/client";
 import { FileIcon, ImageIcon } from "../components/icons";
 import { attachmentKind } from "./attachmentKind";
 import type { ChatAttachment } from "./types";
+import { Lightbox } from "./views/Lightbox";
 
 // A compact attachment chip inside a user bubble (mock B): a type-tinted icon, the
-// filename (ellipsized), and a size meta. Tapping it downloads the file. The accent
-// class matches the composer's staged chips so the two read identically.
+// filename (ellipsized), and a size meta. The accent class matches the composer's
+// staged chips so the two read identically. A photo opens in the viewer: the file
+// route sends it as a download (it names the file), so a plain link saved it to the
+// phone instead of showing it (owner, 2026-12-24). Other files stay links.
 export function AttachmentChip({ att }: { att: ChatAttachment }): ReactNode {
   const kind = attachmentKind(att.media_type);
-  const Icon = kind === "img" ? ImageIcon : FileIcon;
+  const [open, setOpen] = useState(false);
+  const body = (
+    <>
+      {kind === "img" ? <ImageIcon size={13} /> : <FileIcon size={13} />}
+      <span className="att-name">{att.filename}</span>
+      <span className="att-meta">{prettySize(att.size_bytes)}</span>
+    </>
+  );
+  if (kind === "img") {
+    return (
+      <>
+        <button
+          type="button"
+          className={`att-chip att-${kind}`}
+          title={att.filename}
+          aria-label={`open ${att.filename}`}
+          onClick={() => setOpen(true)}
+        >
+          {body}
+        </button>
+        {open && (
+          <Lightbox
+            src={chatAttachmentUrl(att.id)}
+            alt={att.filename}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
   return (
     <a
       className={`att-chip att-${kind}`}
@@ -18,9 +50,7 @@ export function AttachmentChip({ att }: { att: ChatAttachment }): ReactNode {
       rel="noreferrer"
       title={att.filename}
     >
-      <Icon size={13} />
-      <span className="att-name">{att.filename}</span>
-      <span className="att-meta">{prettySize(att.size_bytes)}</span>
+      {body}
     </a>
   );
 }

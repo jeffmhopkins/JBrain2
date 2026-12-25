@@ -254,6 +254,30 @@ describe("FullBrainSurface", () => {
     expect(screen.getAllByText("jerv's brief")).toHaveLength(1);
   });
 
+  it("draws an owner message's quote inside the top of his own bubble", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "Where is the portal?", tools: [], seq: 1 },
+        { role: "assistant", content: "At X -5, Z 5.", tools: [], seq: 2 },
+        {
+          role: "user",
+          content: "Testing the quotes",
+          tools: [],
+          seq: 3,
+          meta: {
+            refs: [{ kind: "quote", role: "assistant", seq: 2, at: null, excerpt: "At X -5" }],
+          },
+        },
+        { role: "assistant", content: "Quotes work.", tools: [], seq: 4 },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("Quotes work.")).toBeInTheDocument());
+    const hook = screen.getByText("At X -5").closest(".msgref-hooks");
+    expect(hook).toHaveClass("in-bubble");
+    expect(hook?.closest(".bubble.me")).toHaveTextContent("Testing the quotes");
+  });
+
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [

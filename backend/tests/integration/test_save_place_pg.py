@@ -34,7 +34,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
 from jbrain.ingest.pipeline import IngestPipeline
-from jbrain.locations import LocationToolRefusal, SqlLocationRepo
+from jbrain.locations import SqlLocationRepo
 from jbrain.models.analysis import Entity, Fact
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import SYSTEM_CTX
@@ -260,25 +260,24 @@ async def test_save_place_stages_then_approval_projects_place_geofence(
     assert str(fact.note_id) == note_id
 
 
-async def test_save_place_refuses_a_narrowed_session_and_stages_nothing(
+async def test_save_place_refuses_a_chat_without_location_and_stages_nothing(
     maker: async_sessionmaker,
 ) -> None:
-    # A narrowed (owner_scoped) session is not a full owner — the registration-time
-    # wrapper refuses BEFORE any read or stage, so no Proposal is created.
+    # A chat whose scopes lack `location` is refused by the registration-time wrapper
+    # BEFORE any read or stage, as a failed observation, so no Proposal is created.
     ctx = await _owner_ctx(maker)
     narrowed = SessionContext(
         principal_kind="owner",
         principal_id=ctx.principal_id,
-        domain_scopes=("location",),
+        domain_scopes=("health",),
         owner_scoped=True,
     )
     repo = ProposalRepo(maker)
     handlers = build_location_handlers(
         SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker), repo
     )
-    with pytest.raises(LocationToolRefusal):
-        await handlers["save_place"]({"name": _PLACE}, ToolContext(session=narrowed, scopes=()))
-    # Nothing staged for the narrowed session.
+    out = await handlers["save_place"]({"name": _PLACE}, ToolContext(session=narrowed, scopes=()))
+    assert isinstance(out, ToolOutput) and out.failed and out.proposal is None
     full = SessionContext(principal_kind="owner", principal_id=ctx.principal_id)
     assert await repo.list_open(full) == []
 

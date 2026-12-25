@@ -26,15 +26,16 @@ log = structlog.get_logger()
 #: A clip of hundreds of megabytes crosses to the sidecar in one request.
 CLIP_UPLOAD_TIMEOUT_S = 180.0
 #: The sidecar launches the TV's YouTube app (up to 45 s from off), waits for it to speak
-#: YouTube, and hands it the video over YouTube's lounge API (a few 10 s requests) before it
-#: answers, after the same connection and queue checks as any cast.
-YOUTUBE_TIMEOUT_S = 150.0
+#: YouTube (launching it once more if a waking TV closes it meanwhile), and hands it the video
+#: over YouTube's lounge API (a few 10 s requests) before it answers, after the same
+#: connection and queue checks as any cast.
+YOUTUBE_TIMEOUT_S = 210.0
 #: A live cast opens the receiver like a still does.
 LIVE_TIMEOUT_S = CAST_TIMEOUT_S
 #: A take-down waits on the TV's lock, which a YouTube launch and its lounge pairing can
-#: hold for about 100 s (deploy/cast/tvs.py). One that times out is still remembered by the
+#: hold for about 160 s (deploy/cast/tvs.py). One that times out is still remembered by the
 #: sidecar and taken down at the cast's next look.
-STOP_TIMEOUT_S = 120.0
+STOP_TIMEOUT_S = 180.0
 #: A volume change waits up to 10 s behind a cast launching, then the TV has 5 s for the
 #: level and 5 s more for an unmute (deploy/cast/tvs.py).
 VOLUME_TIMEOUT_S = 30.0

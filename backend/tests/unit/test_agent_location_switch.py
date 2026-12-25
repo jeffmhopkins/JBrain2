@@ -60,13 +60,16 @@ async def test_the_now_tools_say_the_switch_and_the_past_ones_answer() -> None:
 @pytest.mark.asyncio
 async def test_the_handlers_hold_the_now_tools() -> None:
     from jbrain.agent.locationtools import build_location_handlers
+    from jbrain.agent.loop import ToolContext
 
     handlers = build_location_handlers(None, None, None)  # type: ignore[arg-type]
-    ctx = SimpleNamespace(
-        location_note="off", session=SessionContext(principal_id="o", principal_kind="owner")
+    ctx = ToolContext(
+        session=SessionContext(principal_id="o", principal_kind="owner"),
+        scopes=(),
+        location_note="off",
     )
     # Never reaches a repo: the switch answers first.
-    assert await handlers["where_was_i"]({}, ctx) == "off"  # type: ignore[arg-type]
+    assert await handlers["where_was_i"]({}, ctx) == "off"
 
 
 @pytest.mark.asyncio

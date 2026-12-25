@@ -19,9 +19,9 @@ from jbrain.storage import InternalSecrets
 SIDECAR_TIMEOUT_S = 15.0
 #: A cast first makes sure the TV's connection is alive (reconnecting a dead one, up to about
 #: 18 s), waits up to 10 s on another cast to that TV still launching, then opens the
-#: receiver (up to 20 s from off) and waits for it to speak media (up to about 13 s) before
-#: it answers (deploy/cast/tvs.py).
-CAST_TIMEOUT_S = 75.0
+#: receiver (up to 20 s from off) and waits for it to speak media (up to about 13 s), opening
+#: it once more if a waking TV closes it meanwhile, before it answers (deploy/cast/tvs.py).
+CAST_TIMEOUT_S = 105.0
 # Tests swap in an httpx.MockTransport; None is the real network.
 _transport: httpx.AsyncBaseTransport | None = None
 

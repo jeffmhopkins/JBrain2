@@ -9,6 +9,7 @@ place-name resolution on the timeline are checked under the owner.
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent.locationtools import build_location_handlers
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.analysis.device_binding import reconcile_device_bindings
 from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -612,7 +613,13 @@ async def _fix_at_coord(
 
 
 async def _fence_at(
-    maker: async_sessionmaker, *, name: str, lat: float, lon: float, radius_m: int = 150
+    maker: async_sessionmaker,
+    *,
+    name: str,
+    lat: float,
+    lon: float,
+    radius_m: int = 150,
+    domain: str = "location",
 ) -> str:
     """A Place entity + circular place_geofence at the given coordinate. Returns its
     place entity id."""
@@ -621,19 +628,19 @@ async def _fence_at(
             await session.execute(
                 text(
                     "INSERT INTO app.entities (id, kind, canonical_name, domain_code)"
-                    " VALUES (gen_random_uuid(), 'Place', :n, 'location') RETURNING id::text"
+                    " VALUES (gen_random_uuid(), 'Place', :n, :d) RETURNING id::text"
                 ),
-                {"n": name},
+                {"n": name, "d": domain},
             )
         ).scalar_one()
         await session.execute(
             text(
                 "INSERT INTO app.place_geofence"
                 " (place_entity_id, domain_code, name, center, radius_m)"
-                " VALUES (cast(:e AS uuid), 'location', :n,"
+                " VALUES (cast(:e AS uuid), :d, :n,"
                 " ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :r)"
             ),
-            {"e": eid, "n": name, "lat": lat, "lon": lon, "r": radius_m},
+            {"e": eid, "d": domain, "n": name, "lat": lat, "lon": lon, "r": radius_m},
         )
     return eid
 
@@ -976,9 +983,9 @@ async def test_find_when_at_no_visits_owner(maker: async_sessionmaker) -> None:
     assert "No recorded visits to L4 NV Cafe" in out
 
 
-async def test_dwell_tools_refuse_a_narrowed_session(maker: async_sessionmaker) -> None:
-    # dwells reads WEAK-RLS app.events; the full-owner gate (wrapper) must refuse a
-    # narrowed/owner_scoped session for BOTH tools before any read.
+async def test_dwell_tools_refuse_a_chat_without_location(maker: async_sessionmaker) -> None:
+    # dwells reads WEAK-RLS app.events; the wrapper must refuse a narrowed session whose
+    # scopes leave location out, for BOTH tools, before any read.
     pid, sid = await _person_with_device(maker, person_name="L4 REF Jeff", label="L4 REF")
     place_eid = await _fence_at(maker, name="L4 REF Place", lat=53.0, lon=63.0)
     await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="enter", minute=0)
@@ -986,10 +993,55 @@ async def test_dwell_tools_refuse_a_narrowed_session(maker: async_sessionmaker) 
     handlers = build_location_handlers(
         SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
     )
-    narrowed = ToolContext(session=NARROWED_LOCATION, scopes=())
+    narrowed = ToolContext(session=NARROWED_GENERAL, scopes=())
     for tool in ("time_at_place", "find_when_at"):
-        with pytest.raises(LocationToolRefusal):
-            await handlers[tool]({"place": "L4 REF Place"}, narrowed)
+        out = await handlers[tool]({"place": "L4 REF Place"}, narrowed)
+        assert isinstance(out, ToolOutput) and out.failed
+        assert "L4 REF Place" not in out
+
+
+async def test_dwell_tools_answer_a_chat_holding_location(maker: async_sessionmaker) -> None:
+    # A chat turn always runs owner_scoped (session.read_context); one whose scopes hold
+    # location reaches the real repos under the owner's full session and gets the answer.
+    pid, sid = await _person_with_device(maker, person_name="L4 CHAT Jeff", label="L4 CHAT")
+    place_eid = await _fence_at(maker, name="L4 CHAT Place", lat=54.0, lon=64.0)
+    await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="enter", minute=0)
+    await _crossing(maker, pid=pid, sid=sid, eid=place_eid, transition="exit", minute=30)
+    handlers = build_location_handlers(
+        SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
+    )
+    chat = replace(OWNER, owner_scoped=True, domain_scopes=("general", "location"))
+    out = await handlers["time_at_place"](
+        {"place": "L4 CHAT Place", "subject": "L4 CHAT Jeff", "hours": 24 * 365},
+        ToolContext(session=chat, scopes=("general", "location")),
+    )
+    assert "at L4 CHAT Place" in out and "1 visit" in out
+
+
+async def test_a_chat_never_hears_a_place_from_a_domain_it_lacks(
+    maker: async_sessionmaker,
+) -> None:
+    # Widened to the full owner for the location rows, the chat still carries its own
+    # scopes: a fence whose place lives in health stays out of a general+location chat's
+    # answer, while the same chat holding health would see it.
+    await _person_with_device(maker, person_name="L4 DOM Jeff", label="L4 DOM")
+    await _fence_at(maker, name="L4 DOM Shown", lat=55.0, lon=65.0)
+    await _fence_at(maker, name="L4 DOM Hidden", lat=55.1, lon=65.1, domain="health")
+    handlers = build_location_handlers(
+        SqlLocationRepo(maker), SqlDeviceRepo(maker), SqlAnalysisRepo(maker)
+    )
+
+    async def ask(scopes: tuple[str, ...]) -> str:
+        chat = replace(OWNER, owner_scoped=True, domain_scopes=scopes)
+        return await handlers["find_when_at"](
+            {"place": "L4 DOM", "subject": "L4 DOM Jeff"},
+            ToolContext(session=chat, scopes=scopes),
+        )
+
+    narrow = await ask(("general", "location"))
+    assert "L4 DOM Hidden" not in narrow and "No recorded visits to L4 DOM Shown" in narrow
+    wide = await ask(("general", "health", "location"))
+    assert "L4 DOM Hidden" in wide and "L4 DOM Shown" in wide
 
 
 # --- L7a: the digest compute over real dwells + the full-owner gate -----------

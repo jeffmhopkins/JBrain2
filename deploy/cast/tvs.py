@@ -70,6 +70,13 @@ RECEIVER_LAUNCH_S = 20
 #: So the box waits this long for the app's own namespace before sending anything.
 APP_READY_S = 10.0
 APP_READY_POLL_S = 0.25
+#: Measured 2026-12-25 on the Parents set, lit at its home screen though it read standby:
+#: YouTube was reported up 2 s after the launch, then the screen went dark and back to the
+#: home screen 2 s later, with nothing sent to the app yet and nothing else opened. The
+#: cast waited out its 10 s on an app that was gone, so the first cast failed and the
+#: second worked. An app the box saw open that closes while it waits, with nothing else up
+#: in its place, is launched again this many times.
+APP_RELAUNCHES = 1
 MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media"
 #: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast
 #: that woke a Philips set from off lost its connection as the receiver opened, and the
@@ -659,15 +666,38 @@ class Fleet:
     def _open_app(self, tv: Tv, app_id: str, namespace: str, launch_s: float) -> None:
         """Open `app_id` (left be if it is up already) and return once it says it speaks
         `namespace`, asking the TV again meanwhile: the status that lists it is not
-        always pushed. Raises AppNotReady if it never does."""
+        always pushed. One a waking TV closes meanwhile is opened again (APP_RELAUNCHES).
+        Raises AppNotReady if it never does."""
         tv.cc.start_app(app_id, timeout=launch_s)
         deadline = time.monotonic() + APP_READY_S
         waited = False
+        seen = False
+        relaunches = 0
         while not (
             tv.cc.status is not None
             and tv.cc.status.app_id == app_id
             and namespace in tv.cc.socket_client.app_namespaces
         ):
+            status = tv.cc.status
+            seen = seen or (status is not None and status.app_id == app_id)
+            if (
+                seen
+                and tv.connected
+                and status is not None
+                and (status.app_id is None or status.app_id in gate.IDLE_APP_IDS)
+                and not tv.foreign
+                and relaunches < APP_RELAUNCHES
+            ):
+                # Only a TV that answers and says nothing is up: a dropped connection
+                # clears the status too, and is waited on instead. An app somebody else
+                # opened is theirs. A press of Home in these seconds reads the same as
+                # the TV closing it, and gets the one relaunch.
+                relaunches += 1
+                seen = False
+                tv.history.note("app_closed_relaunching", app_id=app_id)
+                tv.cc.start_app(app_id, timeout=launch_s)
+                deadline = time.monotonic() + APP_READY_S
+                continue
             if time.monotonic() >= deadline:
                 tv.history.note("app_not_ready", app_id=app_id)
                 raise AppNotReady(app_id)

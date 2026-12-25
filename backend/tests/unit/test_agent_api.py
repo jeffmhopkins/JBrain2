@@ -6603,3 +6603,29 @@ def test_a_quote_rides_by_reference_and_the_turn_keeps_it(
             "excerpt": "Food, water and her vet records.",
         }
     ]
+
+
+async def test_presence_block_reads_with_the_chats_scopes(monkeypatch) -> None:  # noqa: ANN001
+    # The presence line names a place: the read carries the chat's scopes so a fence from a
+    # domain the chat lacks is filtered out, the same as the location tools' reads.
+    from types import SimpleNamespace
+
+    from jbrain.api import agent as agent_api
+    from jbrain.db.session import SessionContext
+
+    seen: list[SessionContext] = []
+
+    async def read(_loc, _dev, ctx):  # noqa: ANN001, ANN202
+        seen.append(ctx)
+        return None
+
+    monkeypatch.setattr(agent_api, "read_owner_presence", read)
+    monkeypatch.setattr(agent_api, "presence_block", lambda _p: "")
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(location_repo=None, device_repo=None))
+    )
+    session = SimpleNamespace(domain_scopes=["general", "location"])
+    owner = SessionContext(principal_id="p1", principal_kind="owner")
+    assert await agent_api._presence_block(request, owner, session) == ""  # type: ignore[arg-type]
+    (ctx,) = seen
+    assert ctx.domain_scopes == ("general", "location") and not ctx.owner_scoped

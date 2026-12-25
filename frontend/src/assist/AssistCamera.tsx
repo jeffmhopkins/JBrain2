@@ -23,6 +23,7 @@ interface Props {
 
 export function AssistCamera({ grab, onClose, onFail, camera = startCamera }: Props): ReactNode {
   const [facing, setFacing] = useState<Facing>("environment");
+  const [playing, setPlaying] = useState(false);
   const preview = useRef<HTMLVideoElement>(null);
   const failRef = useRef(onFail);
   failRef.current = onFail;
@@ -31,6 +32,7 @@ export function AssistCamera({ grab, onClose, onFail, camera = startCamera }: Pr
   useEffect(() => {
     let live = true;
     let cam: Camera | null = null;
+    setPlaying(false);
     camera(facing, () => failRef.current("The camera stopped."), PHOTO_MAX)
       .then((c) => {
         if (!live) return c.stop();
@@ -58,7 +60,8 @@ export function AssistCamera({ grab, onClose, onFail, camera = startCamera }: Pr
     <section className="assist-camera" aria-label="Camera">
       <video
         ref={preview}
-        className={facing === "user" ? "mirror" : ""}
+        className={[facing === "user" && "mirror", playing && "on"].filter(Boolean).join(" ")}
+        onPlaying={() => setPlaying(true)}
         autoPlay
         muted
         playsInline

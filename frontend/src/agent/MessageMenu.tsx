@@ -27,6 +27,8 @@ export interface MenuOpen {
   /** Where the press landed, as an offset from the bubble's top: a reply taller than the screen
    * gets its menu where the finger was, not at an edge that may be off screen. */
   at: number;
+  /** The press's offset from the bubble's left: "Select" starts on the word under the finger. */
+  ax: number;
 }
 
 /** Long-press (or right-click) on any `[data-msg]` bubble inside `chat` opens the menu. One
@@ -47,6 +49,8 @@ export function useMessageLongPress(
       const t = e.target instanceof Element ? e.target : null;
       if (!t || t.closest(OWN_TAPS)) return null;
       const bubble = t.closest<HTMLElement>("[data-msg]");
+      // A message being selected keeps the phone's own long-press, for its selection handles.
+      if (bubble?.hasAttribute(SELECTING)) return null;
       return bubble && chat.contains(bubble) ? bubble : null;
     };
     const cancel = () => {
@@ -54,14 +58,11 @@ export function useMessageLongPress(
       timer = null;
       start = null;
     };
-    const open = (bubble: HTMLElement, y: number) => {
+    const open = (bubble: HTMLElement, x: number, y: number) => {
       fired = true;
       document.getSelection()?.removeAllRanges();
-      openRef.current({
-        index: Number(bubble.dataset.msg),
-        bubble,
-        at: y - bubble.getBoundingClientRect().top,
-      });
+      const r = bubble.getBoundingClientRect();
+      openRef.current({ index: Number(bubble.dataset.msg), bubble, at: y - r.top, ax: x - r.left });
     };
     const down = (e: PointerEvent) => {
       fired = false;
@@ -71,13 +72,14 @@ export function useMessageLongPress(
       if (!bubble) return;
       cancel();
       start = { x: e.clientX, y: e.clientY };
+      const x = e.clientX;
       const y = e.clientY;
       timer = setTimeout(() => {
         timer = null;
         try {
           navigator.vibrate?.(12);
         } catch {}
-        open(bubble, y);
+        open(bubble, x, y);
       }, HOLD_MS);
     };
     const move = (e: PointerEvent) => {
@@ -90,7 +92,7 @@ export function useMessageLongPress(
       // over this one a beat after it.
       e.preventDefault();
       cancel();
-      if (!fired) open(bubble, e.clientY);
+      if (!fired) open(bubble, e.clientX, e.clientY);
     };
     const click = (e: MouseEvent) => {
       if (!fired) return;
@@ -116,6 +118,54 @@ export function useMessageLongPress(
       chat.removeEventListener("click", click, true);
     };
   }, [chat]);
+}
+
+const SELECTING = "data-selecting";
+
+/** "Select" (owner, 12-25: the hold opens this menu, so it no longer selects): the message turns
+ * selectable again, alone, with the pressed word already chosen, and the phone's own handles and
+ * Copy bar take it from there. A tap anywhere outside the message ends it. */
+export function startSelecting(bubble: HTMLElement, x: number, y: number): void {
+  bubble.setAttribute(SELECTING, "");
+  const sel = document.getSelection();
+  const word = wordAt(bubble, x, y);
+  if (sel && word) {
+    sel.removeAllRanges();
+    sel.addRange(word);
+  }
+  const end = (e: PointerEvent) => {
+    if (e.target instanceof Node && bubble.contains(e.target)) return;
+    document.removeEventListener("pointerdown", end, true);
+    bubble.removeAttribute(SELECTING);
+    const s = document.getSelection();
+    if (s?.anchorNode && bubble.contains(s.anchorNode)) s.removeAllRanges();
+  };
+  document.addEventListener("pointerdown", end, true);
+}
+
+function wordAt(bubble: HTMLElement, x: number, y: number): Range | null {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+  };
+  const pos = doc.caretPositionFromPoint?.(x, y);
+  const caret = pos
+    ? { node: pos.offsetNode, offset: pos.offset }
+    : (() => {
+        const r = document.caretRangeFromPoint?.(x, y);
+        return r ? { node: r.startContainer, offset: r.startOffset } : null;
+      })();
+  if (!caret || !(caret.node instanceof Text) || !bubble.contains(caret.node)) return null;
+  const text = caret.node.data;
+  for (const seg of new Intl.Segmenter(undefined, { granularity: "word" }).segment(text)) {
+    const end = seg.index + seg.segment.length;
+    if (seg.isWordLike && caret.offset >= seg.index && caret.offset <= end) {
+      const range = document.createRange();
+      range.setStart(caret.node, seg.index);
+      range.setEnd(caret.node, end);
+      return range;
+    }
+  }
+  return null;
 }
 
 interface Place {
@@ -166,6 +216,7 @@ export function MessageMenu({
   onRead,
   onQuote,
   onEdit,
+  onSelect,
   onClose,
 }: {
   open: MenuOpen;
@@ -181,6 +232,7 @@ export function MessageMenu({
   onRead: () => void;
   onQuote: () => void;
   onEdit: () => void;
+  onSelect: () => void;
   onClose: () => void;
 }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
@@ -234,6 +286,8 @@ export function MessageMenu({
     );
   };
   const flat = plain(text);
+  // Five actions leave a phone's row too narrow for "Read aloud" (owner: one row, always).
+  const full = canQuote && canEdit && reading !== null;
   return createPortal(
     <>
       {/* Any tap outside the box closes it, and goes no further (owner, 2026-12-24). */}
@@ -256,6 +310,10 @@ export function MessageMenu({
             {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
             {copied ? "Copied" : "Copy"}
           </button>
+          <button type="button" role="menuitem" className="md-linkpop-btn" onClick={onSelect}>
+            <SelectIcon />
+            Select
+          </button>
           {canQuote && (
             <button type="button" role="menuitem" className="md-linkpop-btn" onClick={onQuote}>
               <QuoteIcon />
@@ -271,13 +329,30 @@ export function MessageMenu({
           {reading !== null && (
             <button type="button" role="menuitem" className="md-linkpop-btn" onClick={onRead}>
               <SpeakerIcon size={14} />
-              {reading ? "Stop" : "Read aloud"}
+              {reading ? "Stop" : full ? "Listen" : "Read aloud"}
             </button>
           )}
         </div>
       </div>
     </>,
     document.body,
+  );
+}
+
+function SelectIcon(): ReactNode {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M9 4h6M9 20h6M12 4v16" />
+    </svg>
   );
 }
 
@@ -325,24 +400,27 @@ export function RefHooks({
   refs,
   targets,
   onJump,
+  inBubble = false,
 }: {
   refs: MessageRef[];
   targets: readonly number[] | undefined;
   onJump: (index: number) => void;
+  /** Drawn inside the top of the owner's own bubble, ruled off from his words. */
+  inBubble?: boolean;
 }): ReactNode {
   return (
-    <div className="msgref-hooks">
+    <div className={inBubble ? "msgref-hooks in-bubble" : "msgref-hooks"}>
       {refs.map((r, i) => {
         const to = targets?.[i] ?? -1;
         const go = to >= 0 ? () => onJump(to) : null;
         return go ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
-          <button key={i} type="button" className="msgref" onClick={go}>
+          <button key={i} type="button" className={`msgref ${r.kind}`} onClick={go}>
             <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </button>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a message's refs never change
-          <div key={i} className="msgref gone">
+          <div key={i} className={`msgref gone ${r.kind}`}>
             <RefLine kind={r.kind} text={plain(r.excerpt)} by={refBy(r.kind, r.role, r.at)} />
           </div>
         );
@@ -355,12 +433,18 @@ export function RefHooks({
 export function Backlinks({
   links,
   onJump,
+  mine = false,
+  edited = false,
 }: {
   links: readonly BackRef[];
   onJump: (index: number) => void;
+  /** Under the owner's own message: on his side, the hook mirrored to curve up into it. */
+  mine?: boolean;
+  /** That message was also edited: one line says both, not a second label stacked over it. */
+  edited?: boolean;
 }): ReactNode {
   return (
-    <div className="msgref-backs">
+    <div className={mine ? "msgref-backs mine" : "msgref-backs"}>
       {links.map((b, i) => {
         const when = ago(b.at);
         return (
@@ -368,6 +452,7 @@ export function Backlinks({
           <button key={i} type="button" className="msgref back" onClick={() => onJump(b.from)}>
             <span className="msgref-hook" aria-hidden="true" />
             <span className="msgref-text">
+              {edited && i === 0 ? "edited · " : ""}
               {b.kind === "fix" ? "✎ you corrected this" : "↩ you quoted this"}
               {when ? ` · ${when}` : ""}
             </span>
