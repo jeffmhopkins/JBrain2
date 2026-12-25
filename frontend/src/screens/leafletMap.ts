@@ -269,6 +269,9 @@ export function createLocationMap(
   let heatFrame = 0;
 
   function update(state: MapState): void {
+    // Whatever a dial left waiting is drawn by this rebuild, or is moot.
+    cancelAnimationFrame(heatFrame);
+    heatFrame = 0;
     overlay.remove();
     overlay = L.layerGroup().addTo(map);
     heatSource = null;
