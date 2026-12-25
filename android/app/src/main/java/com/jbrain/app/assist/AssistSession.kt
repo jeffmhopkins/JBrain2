@@ -41,10 +41,15 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         val offered = showFlags and SHOW_WITH_SCREENSHOT != 0
         trail.note("assist.show", "screenshot" to offered, "flags" to showFlags, "again" to again)
         if (again) {
+            // An answer arriving after its hold ended re-shows the session: put it away again.
+            if (!waiting) return hide()
             // Another hold's answer, now stale: this hold goes on waiting for its own.
             if (args?.getInt(AGAIN) != holdNo) return
             // Closed meanwhile: the answer brings back nothing the owner dismissed.
-            if (!asking || !AssistShot.expecting) return finishHold()
+            if (!asking || !AssistShot.expecting) {
+                finishHold()
+                return hide()
+            }
             if (!offered) {
                 AssistShot.miss("off")
                 return finishHold()
@@ -83,6 +88,8 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         // Only that one came, never what it shows.
         trail.note("assist.shot", "got" to (screenshot != null), "late" to !waiting, "asked" to asking)
         if (!waiting) return
+        // A sheet open ahead of its shot hasn't asked yet: this is an earlier hold's answer.
+        if (AssistShot.expecting && !asking) return
         // The sheet that asked has closed: the picture would outlive it with nobody to show it.
         if (asking && !AssistShot.expecting) return finishHold()
         // Asked again, Android answers an off switch with no picture rather than no flag.

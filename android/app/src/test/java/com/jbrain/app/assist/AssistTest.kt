@@ -152,14 +152,19 @@ class AssistTest {
     }
 
     @Test
-    fun `a full screen is shrunk to 1600 on its long side`() {
+    fun `a full screen is kept whole, and a bigger one shrunk to 2560 on its long side`() {
         AssistShot.hold(Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888))
+        val whole = AssistShot.take()!!
+        val kept = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(whole, 0, whole.size, kept)
+        assertEquals(2400, kept.outHeight)
+        AssistShot.hold(Bitmap.createBitmap(1440, 3840, Bitmap.Config.ARGB_8888))
         val bytes = AssistShot.take()!!
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
         assertEquals("image/jpeg", size.outMimeType)
-        assertEquals(1600, size.outHeight)
-        assertEquals(720, size.outWidth)
+        assertEquals(2560, size.outHeight)
+        assertEquals(960, size.outWidth)
     }
 
     @Test
