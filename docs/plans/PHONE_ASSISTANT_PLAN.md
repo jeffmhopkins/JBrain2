@@ -69,6 +69,11 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A7 ✅ After the switch worked (2026-12-25):** closing the sheet slid the whole screen down,
+  since Android's window animation moved the screenshot laid under the glass with it; the sheet's
+  window now comes and goes with no animation and the box alone rises in (`assist-rise`). The
+  box starts at one line, not the chat's two-line floor, and a picture's chip no longer
+  stretches to Mark up's 44px hit area (`.staged-files` centres its chips, everywhere).
 - **A6 ✅ The accessibility switch:** build 274 asked through the service 427 ms after the sheet
   resumed and still got flags 0, so Android won't hand a power-button assistant the screen however
   it asks. `AssistScreen` is an accessibility service that can do one thing, take the screen
