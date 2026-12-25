@@ -460,6 +460,8 @@ export function AgentTranscript({
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof HTMLElement ? e.target : null;
       if (t?.isContentEditable || t?.closest("input, textarea, select")) return;
+      // Space or Enter on a control outside the chat (Send) presses it; it scrolls nothing.
+      if (t?.closest("button, a") && !chatRef.current?.contains(t)) return;
       // Enter on a focused message link jumps the chat to the message it names.
       const jump = e.key === "Enter" && t !== null && chatRef.current?.contains(t) === true;
       if (SCROLL_KEYS.has(e.key) || jump) readerAt.current = performance.now();
@@ -467,11 +469,14 @@ export function AgentTranscript({
     window.addEventListener("mouseup", readerEnd);
     window.addEventListener("touchend", readerEnd);
     window.addEventListener("touchcancel", readerEnd);
+    // A right-click can open its menu with no mouseup to follow.
+    window.addEventListener("contextmenu", readerEnd);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("mouseup", readerEnd);
       window.removeEventListener("touchend", readerEnd);
       window.removeEventListener("touchcancel", readerEnd);
+      window.removeEventListener("contextmenu", readerEnd);
       window.removeEventListener("keydown", onKey);
     };
   }, [readerEnd]);
