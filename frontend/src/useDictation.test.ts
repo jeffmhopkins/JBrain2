@@ -5,7 +5,7 @@ import { IDLE_OFF_MS, RATE } from "./dictation";
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
 
-const { useDictation } = await import("./useDictation");
+const { TAIL_MS, useDictation } = await import("./useDictation");
 
 // A fake mic: the processor's handler is captured so the test can play audio into it at 16 kHz.
 let onChunk: ((ev: { inputBuffer: { getChannelData: () => Float32Array } }) => void) | null;
@@ -18,11 +18,15 @@ class FakeCtx {
     return { connect() {}, disconnect() {} };
   }
   createScriptProcessor() {
+    // The test plays into the newest processor; an older one still in its tail letting go must
+    // not unhook the one a resume just opened.
+    let mine: typeof onChunk = null;
     const node = {
       connect() {},
       disconnect() {},
       set onaudioprocess(fn: typeof onChunk) {
-        onChunk = fn;
+        if (fn || onChunk === mine) onChunk = fn;
+        mine = fn;
       },
     };
     return node;
@@ -53,6 +57,12 @@ function hide(hidden: boolean) {
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
+}
+
+// The mic runs on for its tail after a pause or stop, then lets go.
+async function tailOut() {
+  await act(() => new Promise((r) => setTimeout(r, TAIL_MS + 20)));
+  await settle();
 }
 
 async function settle() {
@@ -118,6 +128,7 @@ describe("useDictation", () => {
     stopTrack.mockClear();
     act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
+    await tailOut();
     expect(stopTrack).toHaveBeenCalled();
     expect(onChunk).toBeNull();
     await act(async () => {
@@ -136,9 +147,24 @@ describe("useDictation", () => {
     const { hook, onText } = await listen();
     play("voice", 400);
     act(() => hook.result.current.pause());
-    await settle();
+    await tailOut();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("paused");
+  });
+
+  it("keeps words still on their way from the mic when the pause is tapped", async () => {
+    dictate.mockResolvedValueOnce("first").mockResolvedValueOnce("still arriving");
+    const { hook, onText } = await listen();
+    play("voice", 600);
+    play("quiet", 900);
+    // Said before the tap, handed over by the phone just after it; too short alone to count.
+    play("voice", 150);
+    act(() => hook.result.current.pause());
+    expect(hook.result.current.state).toBe("paused");
+    play("voice", 250);
+    await tailOut();
+    expect(onText.mock.calls).toEqual([["first"], ["still arriving"]]);
+    expect(stopTrack).toHaveBeenCalled();
   });
 
   it("pauses and lets the mic go when the app leaves the foreground", async () => {
@@ -147,14 +173,41 @@ describe("useDictation", () => {
     stopTrack.mockClear();
     play("voice", 400);
     hide(true);
+    // At once: the tail a tapped pause gets would be listening behind the owner's back.
+    expect(stopTrack).toHaveBeenCalled();
     await settle();
     expect(hook.result.current.state).toBe("paused");
-    expect(stopTrack).toHaveBeenCalled();
     expect(onText).toHaveBeenCalledWith("said before leaving");
     hide(false);
     await settle();
     expect(hook.result.current.state).toBe("paused");
     expect(onChunk).toBeNull();
+  });
+
+  it("keeps listening after a resume when the paused stream's track ends in its tail", async () => {
+    const ended: (() => void)[] = [];
+    const track = {
+      stop: stopTrack,
+      addEventListener: (_: string, fn: () => void) => ended.push(fn),
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track] }) },
+      configurable: true,
+    });
+    const { hook } = await listen();
+    const first = ended.length;
+    act(() => hook.result.current.pause());
+    await act(async () => {
+      hook.result.current.resume();
+      await Promise.resolve();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    act(() => {
+      for (const fn of ended.slice(0, first)) fn();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    expect(hook.result.current.error).toBe("");
+    await tailOut();
   });
 
   it("lets go of a mic granted after the app left, and waits paused", async () => {
@@ -214,6 +267,7 @@ describe("useDictation", () => {
         await Promise.resolve();
       });
       expect(hook.result.current.state).toBe("off");
+      act(() => vi.advanceTimersByTime(TAIL_MS));
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -308,7 +362,7 @@ describe("useDictation", () => {
     const { hook, onText } = await listen();
     play("voice", 400);
     act(() => hook.result.current.stop());
-    await settle();
+    await tailOut();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("off");
   });

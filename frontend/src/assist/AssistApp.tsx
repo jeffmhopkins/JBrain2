@@ -253,6 +253,10 @@ export function AssistApp(): ReactNode {
   // The turn runs on at the box when the stream is cut, so Stop also ends it there.
   const runRef = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // Whether the answer card follows the reply as it grows: only while the reader is at its
+  // end, so scrolling back up to reread is not yanked down by every new word.
+  const following = useRef(true);
+  const lastTop = useRef(0);
   const pictures = useRef<string[]>([]);
   useEffect(
     () => () => {
@@ -336,6 +340,7 @@ export function AssistApp(): ReactNode {
     const picture = files.find((f) => f.type.startsWith("image/"));
     const pictureUrl = picture ? URL.createObjectURL(picture) : undefined;
     if (pictureUrl) pictures.current.push(pictureUrl);
+    following.current = true;
     setTurns((t) => [
       ...(current ? t : []),
       { role: "user", text: words, ...(pictureUrl ? { picture: pictureUrl } : {}) },
@@ -514,7 +519,7 @@ export function AssistApp(): ReactNode {
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the reply as each turn grows
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [turns]);
 
   const conversing = seg.mode === "research" || seg.mode === "fullbrain";
@@ -532,7 +537,19 @@ export function AssistApp(): ReactNode {
       <section className="assist-sheet" aria-label="jerv">
         {answered && !camera && (
           <div className="assist-card">
-            <div className="assist-turns" ref={list}>
+            <div
+              className="assist-turns"
+              ref={list}
+              onScroll={(e) => {
+                // Only a move up lets go: the follow's own scroll can land short of a reply
+                // that grew in the same frame, and must not read as the reader leaving.
+                const el = e.currentTarget;
+                if (el.scrollTop < lastTop.current - 1) following.current = false;
+                else if (el.scrollHeight - el.scrollTop - el.clientHeight < 32)
+                  following.current = true;
+                lastTop.current = el.scrollTop;
+              }}
+            >
               {turns.map((turn, i) =>
                 turn.role === "user" ? (
                   // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended

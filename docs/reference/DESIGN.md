@@ -2203,6 +2203,9 @@ whatever is on screen, not the app.
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
   *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
   *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
+  The words fade into the card's top and bottom edges rather than end cut through a line, the
+  card's glass sits on a layer under them so a scroll never re-blurs it, and the card follows a
+  growing reply only while it is scrolled to its end.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.

@@ -44969,8 +44969,9 @@ button.msgref:focus-visible,
   pointer-events: auto;
 }
 
-/* Home's glass (.dock-float .omnibox), for the box and everything floating with it. */
-.assist-card,
+/* Home's glass (.dock-float .omnibox), for the box and everything floating with it. The
+   card's is on a layer of its own (.assist-card::before, below). */
+.assist-card::before,
 .assist-sheet > .assist-error,
 .assist-sheet > .assist-note,
 .assist-box .omnibox {
@@ -45016,6 +45017,8 @@ button.msgref:focus-visible,
 }
 
 .assist-card {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -45027,6 +45030,19 @@ button.msgref:focus-visible,
   box-shadow: var(--shadow-card);
 }
 
+/* The card's glass, under its words rather than on the card itself. Blurring a backdrop whose
+   own element scrolls re-blurs the whole card every frame; the answer stuttered against the
+   chat's (owner, 2026-12-25: "not nearly as smooth"). Here what scrolls is a layer above a
+   blur that never changes, so the blur is drawn once. */
+.assist-card::before {
+  content: "";
+  position: absolute;
+  /* Under the border too, so its ring and rounded corners are glass like the rest. */
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+}
+
 .assist-sheet > .assist-error,
 .assist-sheet > .assist-note {
   align-self: flex-start;
@@ -45035,13 +45051,21 @@ button.msgref:focus-visible,
   border-radius: var(--r-pill);
 }
 
+/* Its own compositor layer, so a scroll moves pixels already drawn. The words fade into the
+   card's edges rather than end cut through a line (owner, 2026-12-25). */
 .assist-turns {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: calc(14px * var(--font-scale));
   min-height: 0;
+  margin: -6px 0;
+  padding: 6px 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: transform;
+  -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
 }
 
 .assist-you {
@@ -45213,7 +45237,7 @@ button.msgref:focus-visible,
 
 /* No picture of what is under: a page can't blur another app's window, so the glass is solid
    rather than leave the box's words over sharp icons (92% still let them show through). */
-.assist-solid .assist-card,
+.assist-solid .assist-card::before,
 .assist-solid .assist-sheet > .assist-error,
 .assist-solid .assist-sheet > .assist-note,
 .assist-solid .assist-box .omnibox {
