@@ -51,7 +51,14 @@ async def dictate(owner: OwnerDep, request: Request) -> Heard:
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > 2 * MAX_PHRASE_BYTES:
         raise HTTPException(status_code=413, detail="phrase too long")
-    pcm = await request.body()
+    # Read as it comes: JBrain Keyboard streams a phrase while it is being said (chunked, no
+    # length), so a runaway upload is cut here rather than held whole.
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 2 * MAX_PHRASE_BYTES:
+            raise HTTPException(status_code=413, detail="phrase too long")
+    pcm = bytes(body)
     if len(pcm) > MAX_PHRASE_BYTES:
         log.info("dictate.trimmed", bytes=len(pcm), kept=MAX_PHRASE_BYTES)
         pcm = pcm[:MAX_PHRASE_BYTES]

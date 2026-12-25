@@ -1,10 +1,8 @@
 package com.jbrain.app.dictate
 
-import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -106,7 +104,6 @@ class KeyboardActivity : Activity() {
         super.onDestroy()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = draw()
 
     // ---- What the phone has ----
 
@@ -114,15 +111,12 @@ class KeyboardActivity : Activity() {
         val imm = getSystemService(InputMethodManager::class.java)
         val (version, genuine) = KeyboardUpdate.installed(this)
         val enabled = imm.enabledInputMethodList
-        val mine = ComponentName(this, DictateIme::class.java).flattenToShortString()
         val default = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
         return Keyboard.Phone(
             installed = version,
             genuine = genuine,
             keyboardEnabled = enabled.any { it.packageName == Keyboard.PACKAGE },
-            voiceEnabled = enabled.any { it.id == mine || it.component.flattenToShortString() == mine },
             keyboardDefault = default.startsWith(Keyboard.PACKAGE + "/"),
-            mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
             swipe = SwipeLibrary.file(this).isFile,
         )
     }
@@ -165,10 +159,6 @@ class KeyboardActivity : Activity() {
         step(
             Step.PICK, R.string.keyboard_step_pick, getString(R.string.keyboard_pick_body), Step.PICK !in todo,
             R.string.keyboard_choose to { getSystemService(InputMethodManager::class.java).showInputMethodPicker() },
-        )
-        step(
-            Step.MICROPHONE, R.string.keyboard_step_microphone, getString(R.string.keyboard_microphone_body), Step.MICROPHONE !in todo,
-            R.string.allow to { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC) },
         )
         column.addView(text(getString(R.string.keyboard_look), 14f, R.color.text_2), spaced(20))
     }
@@ -310,7 +300,6 @@ class KeyboardActivity : Activity() {
 
     companion object {
         private const val ACTION = "com.jbrain.app.dictate.INSTALLED"
-        private const val MIC = 1
         private const val MAX_LIB = 8 * 1024 * 1024
     }
 }

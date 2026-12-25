@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     JBrain Keyboard: the words of its bar and voice typing (JBrainBar.kt, JBrainVoice.kt). -->
+<resources>
+    <string name="jbrain_speak_now">Speak now</string>
+    <string name="jbrain_starting">Starting…</string>
+    <string name="jbrain_mic">Voice typing</string>
+    <string name="jbrain_stop">Stop voice typing</string>
+    <string name="jbrain_settings">Keyboard settings</string>
+    <string name="jbrain_clean_up">Clean up</string>
+    <string name="jbrain_shorten">Shorten</string>
+    <string name="jbrain_formal">More formal</string>
+    <string name="jbrain_undo">Undo</string>
+    <string name="jbrain_voice_not_here">Voice typing is off in this field.</string>
+    <string name="jbrain_voice_no_app">Install or update the JBrain app for voice typing.</string>
+    <string name="jbrain_voice_no_mic">The microphone isn\'t available.</string>
+    <string name="jbrain_voice_no_stt">Your box has no speech recognition set up.</string>
+    <string name="jbrain_voice_refused">Your box didn\'t let this phone in. Open JBrain.</string>
+    <string name="jbrain_voice_unreachable">Couldn\'t reach your box.</string>
+    <string name="jbrain_voice_failed">Your box couldn\'t hear that. Say it again.</string>
+    <string name="jbrain_rewriting">Rewriting…</string>
+    <string name="jbrain_rewritten">Rewritten. Undo puts it back.</string>
+    <string name="jbrain_rewrite_private">Not in a private field.</string>
+    <string name="jbrain_rewrite_empty">Nothing to rewrite.</string>
+    <string name="jbrain_rewrite_long">Too long to rewrite. Select part of it.</string>
+    <string name="jbrain_rewrite_moved">The text changed, so it was left as it is.</string>
+    <string name="jbrain_nothing_to_undo">Nothing to undo.</string>
+    <string name="jbrain_undo_moved">The text changed, so Undo can\'t put it back.</string>
+    <string name="jbrain_undone">Put back.</string>
+    <string name="jbrain_mic_why">JBrain Keyboard needs the microphone for voice typing. What you say goes to your own box, through the JBrain app.</string>
+    <color name="jbrain_listening">#A8C7FA</color>
+    <color name="jbrain_listening_ring">#5C7FB8</color>
+    <color name="jbrain_listening_icon">#062E6F</color>
+</resources>

@@ -54,7 +54,12 @@ class RichInputMethodManager private constructor() {
 
     private var shortcuts = listOf<Shortcut>()
 
-    val isShortcutImeReady get() = shortcuts.isNotEmpty()
+    // JBrain Keyboard: the JBrain app hears for the mic key itself, with no other input method on.
+    val isShortcutImeReady get() = shortcuts.isNotEmpty() || jbrainHears
+
+    private val jbrainHears get() = runCatching {
+        context.packageManager.resolveService(android.content.Intent().setComponent(JBrainVoice.SERVICE), 0) != null
+    }.getOrDefault(false)
 
     fun getEnabledInputMethodSubtypes(imi: InputMethodInfo, allowsImplicitlySelectedSubtypes: Boolean) =
         inputMethodInfoCache.getEnabledInputMethodSubtypeList(imi, allowsImplicitlySelectedSubtypes)

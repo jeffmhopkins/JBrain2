@@ -23,6 +23,16 @@ internal object Http {
         return head.toByteArray() + (body ?: ByteArray(0))
     }
 
+    /** The head of a request whose body follows as it is made, in chunks ([chunk], then [LAST]). */
+    fun streaming(method: String, path: String, host: String, headers: Map<String, String>): ByteArray =
+        request(method, path, host, headers + ("Transfer-Encoding" to "chunked"), null)
+
+    fun chunk(data: ByteArray): ByteArray = "${Integer.toHexString(data.size)}\r\n".toByteArray() + data + CRLF
+
+    /** The empty chunk that ends a streamed body. */
+    val LAST = "0\r\n\r\n".toByteArray()
+    private val CRLF = "\r\n".toByteArray()
+
     /** The status and the headers, names lowercased. */
     fun head(input: InputStream): Pair<Int, Map<String, List<String>>> {
         val status = line(input).split(" ").getOrNull(1)?.toIntOrNull() ?: throw IOException("not HTTP")

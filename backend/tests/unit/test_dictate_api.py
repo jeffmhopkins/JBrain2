@@ -73,6 +73,21 @@ def test_a_runaway_upload_is_refused_before_it_is_read(heard: list[dict[str, Any
     assert heard == []
 
 
+def test_a_phrase_streamed_while_it_is_said_is_heard_whole(heard: list[dict[str, Any]]) -> None:
+    # JBrain Keyboard sends each phrase chunked as it is spoken, with no length up front.
+    parts = [b"\x01\x00" * 320] * 5
+    r = _app().post("/api/dictate", content=iter(parts))
+    assert r.status_code == 200
+    assert heard[0]["audio"].endswith(b"".join(parts))
+
+
+def test_a_runaway_stream_is_cut_as_it_comes(heard: list[dict[str, Any]]) -> None:
+    big = b"\x00" * (dictate.MAX_PHRASE_BYTES // 2)
+    r = _app().post("/api/dictate", content=iter([big] * 6))
+    assert r.status_code == 413
+    assert heard == []
+
+
 def test_a_box_that_cannot_hear_says_so() -> None:
     assert _app(stt_url="").post("/api/dictate", content=b"\x00\x00").status_code == 503
 

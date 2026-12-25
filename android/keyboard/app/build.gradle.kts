@@ -77,6 +77,7 @@ android {
         viewBinding = true
         buildConfig = true
         compose = true
+        aidl = true // JBrain Keyboard: IVoice, its way to the box through the JBrain app
     }
 
     externalNativeBuild {

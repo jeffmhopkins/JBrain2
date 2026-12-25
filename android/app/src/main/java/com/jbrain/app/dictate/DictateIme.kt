@@ -389,7 +389,7 @@ class DictateIme : InputMethodService() {
         val before = ic.getTextBeforeCursor(CONTEXT, 0)?.toString().orEmpty()
         val after = ic.getTextAfterCursor(CONTEXT, 0)?.toString().orEmpty()
         val selected = !ic.getSelectedText(0).isNullOrEmpty()
-        val place = Ear.place(before, after, selected, text)
+        val place = Ear.place(before, after, selected, Spoken.apply(text))
         ic.beginBatchEdit()
         if (place.deleteBefore > 0 || place.deleteAfter > 0) ic.deleteSurroundingText(place.deleteBefore, place.deleteAfter)
         ic.commitText(place.text, 1)
@@ -552,7 +552,7 @@ class DictateIme : InputMethodService() {
         mic.alpha = if (state == State.LISTENING) 1f else 0.5f
     }
 
-    private companion object {
+    internal companion object {
         const val PATH = "/api/dictate"
         const val REWRITE = "/api/keyboard/rewrite"
         // The box's own cap (keyboard/rewrite.py MAX_CHARS).

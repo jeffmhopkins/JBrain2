@@ -65,6 +65,14 @@ class BoxSession(
         throw IOException("session refused twice")
     }
 
+    /** An upload sent as it is made (a phrase while it is still being said), on the session held
+     * now. No second try: a lapsed session (401) is for the caller, who still has the whole body. */
+    fun upload(link: BoxLink, path: String, contentType: String, readTimeoutMs: Int, held: (Closeable) -> Unit = {}): Pair<String, BoxLink.Upload> {
+        val session = cookie(held)
+        val headers = mapOf("Cookie" to session, "Accept" to "application/json", "Content-Type" to contentType)
+        return session to link.upload(path, headers, readTimeoutMs, held)
+    }
+
     /** A GET whose answer is read as it comes (the app's own update, megabytes long), signing in
      * again once if the session had lapsed. The caller closes it. */
     fun open(path: String, accept: String, readTimeoutMs: Int = BoxLink.READ_MS): BoxLink.Response {
