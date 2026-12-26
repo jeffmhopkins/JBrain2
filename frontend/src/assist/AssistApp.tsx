@@ -37,11 +37,26 @@ export const SHOT_URL = "/__assist/shot.jpg";
 export const SHOT_REASON = "X-Assist-Shot";
 type Missed = "off" | "none" | "late" | "setup";
 
+/** When the sheet's page showed, and what let it, for the app's timing note (`assist.shown`):
+ * ms since the page began loading. */
+export interface ShownTiming {
+  mount: number;
+  shot: number;
+  shown: number;
+  by: "picture" | "cap" | "none";
+}
+
 declare global {
   interface Window {
     /** The Android app's side of the sheet (PageBridge.kt). Absent in a browser. */
     __jbrainAssist?:
-      | { open: (chatId: string) => void; close: () => void; settings: () => void }
+      | {
+          open: (chatId: string) => void;
+          close: () => void;
+          settings: () => void;
+          /** Not in apps before build 329. */
+          shown?: (timing: ShownTiming) => void;
+        }
       | undefined;
   }
 }
@@ -288,6 +303,24 @@ export function AssistApp(): ReactNode {
   // Nothing shows until the screenshot is in or known missing: drawn first as solid glass, the
   // sheet flicked to see-through a moment later (owner, 2026-12-26: "a little flicker").
   const [settled, setSettled] = useState(false);
+  // The opening's timings, for the app's note: the owner felt every tenth of a second of it
+  // ("almost two seconds"), and the app alone can't see where the page's share goes.
+  const timing = useRef({ mount: 0, shot: 0, by: "" as ShownTiming["by"] | "" });
+  const settle = useCallback((by: ShownTiming["by"]) => {
+    if (!timing.current.by) timing.current.by = by;
+    setSettled(true);
+  }, []);
+  useEffect(() => {
+    if (!settled) return;
+    const { mount, shot, by } = timing.current;
+    const ms = (t: number) => Math.round(t);
+    window.__jbrainAssist?.shown?.({
+      mount: ms(mount),
+      shot: ms(shot),
+      shown: ms(performance.now()),
+      by: by || "cap",
+    });
+  }, [settled]);
   // The screenshot shows only behind the sheet, where the glass blurs it. Above it the app
   // itself shows through the see-through window: a still of the screen laid over the live one
   // never quite matches it, and the swap read as a flicker (owner, 2026-12-26: "almost like
@@ -313,9 +346,10 @@ export function AssistApp(): ReactNode {
     };
   }, []);
   useEffect(() => {
-    const t = setTimeout(() => setSettled(true), SHOT_HOLD_MS);
+    timing.current.mount = performance.now();
+    const t = setTimeout(() => settle("cap"), SHOT_HOLD_MS);
     return () => clearTimeout(t);
-  }, []);
+  }, [settle]);
   // The app stops guarding taps once the page commits, before the hold ends: a tap on the
   // still-unseen sheet closes it, as one before the page arrived does, rather than vanish.
   useEffect(() => {
@@ -345,26 +379,30 @@ export function AssistApp(): ReactNode {
           setShot([file]);
           setScreenUrl(URL.createObjectURL(file));
           picture = true;
+          timing.current.shot = performance.now();
         }
       })
       .catch(() => undefined)
       .finally(() => {
         // With a picture, the page waits for it to be decoded ([shotDrawn]).
-        if (live && !picture) setSettled(true);
+        if (live && !picture) settle("none");
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [settle]);
   // Shown the moment the picture had arrived, the box's glass had nothing under it for the
   // frames the phone took to decode a full-screen JPEG: the app showed sharp through it, then
   // the glass went dark (owner, 2026-12-26: "bottom of screen has a box that flickers").
-  const shotDrawn = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
-    e.currentTarget
-      .decode()
-      .catch(() => undefined)
-      .finally(() => setSettled(true));
-  }, []);
+  const shotDrawn = useCallback(
+    (e: React.SyntheticEvent<HTMLImageElement>) => {
+      e.currentTarget
+        .decode()
+        .catch(() => undefined)
+        .finally(() => settle("picture"));
+    },
+    [settle],
+  );
   const consumeDraft = useCallback(() => {
     setShot(undefined);
     setRetry("");
@@ -605,7 +643,7 @@ export function AssistApp(): ReactNode {
           alt=""
           style={{ clipPath: `inset(${sheetTop}px 0 0 0)` }}
           onLoad={shotDrawn}
-          onError={() => setSettled(true)}
+          onError={() => settle("none")}
         />
       )}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}

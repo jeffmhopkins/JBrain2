@@ -430,6 +430,8 @@ describe("AssistApp", () => {
 
   it("stays unseen until the screenshot is decoded, so it never flicks from solid to glass", async () => {
     try {
+      const shown = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close: vi.fn(), settings: vi.fn(), shown };
       const img = await heldShot();
       let decoded: () => void = () => undefined;
       img.decode = () =>
@@ -440,6 +442,9 @@ describe("AssistApp", () => {
       expect(held()).toBe(true);
       await act(async () => decoded());
       expect(held()).toBe(false);
+      // The app's timing note hears what let it show, once.
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "picture" });
     } finally {
       vi.mocked(window.setTimeout).mockRestore();
     }
@@ -476,7 +481,8 @@ describe("AssistApp", () => {
         ),
       );
       const close = vi.fn();
-      window.__jbrainAssist = { open: vi.fn(), close } as unknown as typeof window.__jbrainAssist;
+      const shown = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close, settings: vi.fn(), shown };
       const { container } = render(<AssistApp />);
       expect(container.querySelector(".assist-hold")).not.toBeNull();
       // A tap on the sheet before it shows closes it, as the app's own guard does.
@@ -486,6 +492,7 @@ describe("AssistApp", () => {
       fireEvent.pointerDown(document.body);
       expect(close).toHaveBeenCalledTimes(1);
       expect(container.querySelector(".assist-hold")).toBeNull();
+      expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "cap" });
     } finally {
       vi.useRealTimers();
     }

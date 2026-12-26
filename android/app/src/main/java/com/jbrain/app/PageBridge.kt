@@ -43,6 +43,10 @@ class PageBridge(
         /** Android's assistant settings, where the switch that shares the screen is. */
         fun assistSettings() = Unit
 
+        /** The sheet's page is on screen, and when its own parts of that came, in ms since it
+         * began loading (AssistApp's `ShownTiming`). */
+        fun assistShown(mount: Long, shot: Long, shown: Long, by: String) = Unit
+
         /** Device settings → This phone → Phone keyboard: the keyboard's setup screen. */
         fun keyboard() = Unit
 
@@ -124,6 +128,9 @@ class PageBridge(
             "assist_open" -> assistTarget(o.optString("chat"))?.let(host::assistOpen)
             "assist_close" -> host.assistClose()
             "assist_settings" -> host.assistSettings()
+            "assist_shown" -> host.assistShown(
+                o.optLong("mount"), o.optLong("shot"), o.optLong("shown"), o.optString("by").take(8),
+            )
             "location" -> trackLocation()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
@@ -172,6 +179,7 @@ class PageBridge(
                 open: (chat) => tell({ do: "assist_open", chat: String(chat) }),
                 close: () => tell({ do: "assist_close" }),
                 settings: () => tell({ do: "assist_settings" }),
+                shown: (t = {}) => tell({ do: "assist_shown", mount: t.mount, shot: t.shot, shown: t.shown, by: String(t.by) }),
               };
               const answer = () => new Promise((done, stop) => {
                 app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));
