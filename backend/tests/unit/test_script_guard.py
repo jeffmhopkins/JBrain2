@@ -167,6 +167,9 @@ async def test_an_unquoted_word_the_owner_asked_for_in_english_stays() -> None:
         ("I took a class in Chinese history", set()),
         ("we got Chinese for dinner", set()),
         ("I'm interested in Japanese culture", set()),
+        ("what is popular in japanese anime", set()),
+        ("translate it and send to chinese suppliers", set()),
+        ("is there a Chinese version of the app", set()),
     ],
 )
 def test_asking_for_a_language_is_told_from_talking_about_one(

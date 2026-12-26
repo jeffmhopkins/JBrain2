@@ -103,13 +103,14 @@ _WRITING_NAMES: tuple[tuple[str, frozenset[str]], ...] = (
 # "in Chinese history", "into Japanese culture" talk about the place, not the language.
 _NOT_LANGUAGE = (
     r"(?!\s+(?:history|culture|food|cuisine|restaurants?|news|politics|company|companies|"
-    r"people|market|markets|economy|government|class|classes|art|film|films|movies?)\b)"
+    r"people|market|markets|economy|government|class|classes|art|film|films|movies?|"
+    r"anime|manga|medicine|suppliers?|customers?|investors?|buyers?)\b)"
 )
 _ASKS_IN = r"\b(?:in|into)\s+(?:simplified\s+|traditional\s+)?(?:{lang})\b" + _NOT_LANGUAGE
-_ASKS_TRANSLATE = r"\btranslat\w*\b[^.?!\n]*\bto\s+(?:{lang})\b"
+_ASKS_TRANSLATE = r"\btranslat\w*\b[^.?!\n]*\bto\s+(?:{lang})\b" + _NOT_LANGUAGE
 _ASKS_WORD = (
     r"\b(?:{lang})\s+(?:people\s+)?(?:words?|characters?|script|names?|phrases?|greetings?|"
-    r"symbols?|say|says|translation|spelling|writing|text|version|"
+    r"symbols?|say|says|translation|spelling|writing|text|"
     r"for(?!\s+(?:dinner|lunch|breakfast|takeout|tonight)\b))\b"
 )
 _ASKS = (_ASKS_IN, _ASKS_TRANSLATE, _ASKS_WORD)
