@@ -1,0 +1,332 @@
+"""`/api/food`: meals, weigh-ins and usuals (docs/plans/FOOD_TRACKER_PLAN.md §5).
+
+Every meal and weigh-in is a health note created through the notes repo, so it is
+searched, cited and purged like any note; the tracker's rows ride on it. Deletes go
+through the note delete for the same reason: that is the path that purges.
+"""
+
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel, Field, field_validator
+
+from jbrain.api.deps import PrincipalDep, owner_only
+from jbrain.api.notes import (
+    MAX_ATTACHMENT_BYTES,
+    BlobStoreDep,
+    JobQueueDep,
+    NotesRepoDep,
+    SessionMakerDep,
+    ctx_for,
+)
+from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
+from jbrain.food.estimate import FOOD_ESTIMATE_KIND
+from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
+from jbrain.food.repo import FoodRepo
+from jbrain.food.views import DayOut, MealOut, UsualOut, WeightOut, WeightUnit
+from jbrain.queue import JobEnqueuer
+from jbrain.workflow import events as wf_events
+
+router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
+
+DOMAIN = "health"
+MEAL_DESTINATION = "Food"
+WEIGHT_DESTINATION = "Weight"
+PHOTO_ONLY_BODY = "Meal photo"
+
+
+def get_food_repo(maker: SessionMakerDep) -> FoodRepo:
+    return FoodRepo(maker)
+
+
+FoodRepoDep = Annotated[FoodRepo, Depends(get_food_repo)]
+
+
+def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
+    """A client time as an aware instant. A bare local time is read on the client's own
+    clock, which is what a phone that drops the offset meant."""
+    if raw is None or not raw.strip():
+        return datetime.now(UTC)
+    try:
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="eaten_at is not an ISO time") from None
+    if parsed.tzinfo is None:
+        return (parsed - timedelta(minutes=tz_offset_minutes)).replace(tzinfo=UTC)
+    return parsed
+
+
+async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, domain: str) -> None:
+    """Drive ingest the way POST /notes does: the note.created event, which the engine
+    dispatcher turns into `ingest_note` (with the pending reconciler as its net)."""
+    await wf_events.emit_event(
+        maker,
+        ctx,
+        type=wf_events.NOTE_CREATED,
+        domain_code=domain,
+        payload={"note_id": note_id},
+        enqueued=wf_events.shadow_enqueued("ingest_note", {"note_id": note_id}),
+        principal_id=ctx.principal_id,
+    )
+
+
+async def _enqueue_estimate(
+    jobs: JobEnqueuer, ctx: SessionContext, principal: PrincipalInfo, meal: MealOut
+) -> None:
+    # Stamped with the meal's domain, so the worker narrows the job to health alone.
+    await jobs.enqueue(
+        ctx,
+        FOOD_ESTIMATE_KIND,
+        {"meal_id": meal.id},
+        principal_id=principal.id,
+        domain_code=DOMAIN,
+    )
+
+
+@router.post("/meals", status_code=201)
+async def create_meal(
+    principal: PrincipalDep,
+    notes: NotesRepoDep,
+    food: FoodRepoDep,
+    blobs: BlobStoreDep,
+    jobs: JobQueueDep,
+    maker: SessionMakerDep,
+    client_id: Annotated[str, Form(min_length=1, max_length=128)],
+    photo: UploadFile | None = None,
+    note: Annotated[str | None, Form()] = None,
+    eaten_at: Annotated[str | None, Form()] = None,
+    tz_offset_minutes: Annotated[int, Form(ge=-1080, le=1080)] = 0,
+) -> MealOut:
+    ctx = ctx_for(principal)
+    text = (note or "").strip() or None
+    data: bytes | None = None
+    if photo is not None:
+        if not (photo.content_type or "").startswith("image/"):
+            raise HTTPException(status_code=415, detail="photo must be an image")
+        data = await photo.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(status_code=413, detail="photo too large")
+        if not data:
+            data = None
+    if data is None and text is None:
+        raise HTTPException(status_code=422, detail="a meal needs a photo or a note")
+    at = _instant(eaten_at, tz_offset_minutes)
+    info, created = await notes.create_note(
+        ctx,
+        client_id=client_id,
+        domain=DOMAIN,
+        destination=MEAL_DESTINATION,
+        body=text or PHOTO_ONLY_BODY,
+        created_at=at,
+        tz_offset_minutes=tz_offset_minutes,
+        attachments_expected=1 if data is not None else 0,
+    )
+    if not created:
+        existing = await food.meal_for_note(ctx, info.id)
+        if existing is not None:
+            return existing
+    # A retry that finds the note without its meal resumes where the first try stopped.
+    attachment_id = info.attachments[0].id if info.attachments else None
+    if attachment_id is None and data is not None and photo is not None:
+        attachment = await notes.add_attachment(
+            ctx,
+            note_id=info.id,
+            sha256=await blobs.put(data),
+            filename=photo.filename or "meal.jpg",
+            media_type=photo.content_type or "image/jpeg",
+            size_bytes=len(data),
+        )
+        attachment_id = attachment.id if attachment is not None else None
+    meal = await food.create_meal(
+        ctx,
+        note_id=info.id,
+        domain=info.domain,
+        photo_attachment_id=attachment_id,
+        eaten_at=at,
+        tz_offset_minutes=tz_offset_minutes,
+        note_text=text,
+    )
+    if created:
+        await _announce(maker, ctx, info.id, info.domain)
+    await _enqueue_estimate(jobs, ctx, principal, meal)
+    return meal
+
+
+async def _meal_or_404(food: FoodRepo, ctx: SessionContext, meal_id: str) -> MealOut:
+    meal = await food.get_meal(ctx, meal_id)
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    return meal
+
+
+@router.get("/meals/{meal_id}")
+async def get_meal(meal_id: str, principal: PrincipalDep, food: FoodRepoDep) -> MealOut:
+    return await _meal_or_404(food, ctx_for(principal), meal_id)
+
+
+@router.post("/meals/{meal_id}/estimate")
+async def reestimate_meal(
+    meal_id: str, principal: PrincipalDep, food: FoodRepoDep, jobs: JobQueueDep
+) -> MealOut:
+    ctx = ctx_for(principal)
+    meal = await food.set_status(ctx, meal_id, "estimating")
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    await _enqueue_estimate(jobs, ctx, principal, meal)
+    return meal
+
+
+@router.delete("/meals/{meal_id}", status_code=204)
+async def delete_meal(
+    meal_id: str, principal: PrincipalDep, food: FoodRepoDep, notes: NotesRepoDep
+) -> Response:
+    ctx = ctx_for(principal)
+    meal = await _meal_or_404(food, ctx, meal_id)
+    if not await notes.delete_note(ctx, meal.note_id):
+        raise HTTPException(status_code=404, detail="meal not found")
+    return Response(status_code=204)
+
+
+class _Named(BaseModel):
+    @field_validator("name", check_fields=False)
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        # A blank name would be a line nobody can read or match to a usual.
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip()
+
+
+class ItemPatch(_Named):
+    grams: float | None = Field(default=None, ge=0, le=MAX_GRAMS)
+    name: str | None = Field(default=None, max_length=200)
+    kcal: float | None = Field(default=None, ge=0, le=MAX_KCAL)
+    remember: bool = False
+
+
+class ItemCreate(_Named):
+    name: str = Field(max_length=200)
+    grams: float | None = Field(default=None, ge=0, le=MAX_GRAMS)
+    kcal: float | None = Field(default=None, ge=0, le=MAX_KCAL)
+
+
+@router.patch("/items/{item_id}")
+async def update_item(
+    item_id: str, body: ItemPatch, principal: PrincipalDep, food: FoodRepoDep
+) -> MealOut:
+    meal = await food.update_item(
+        ctx_for(principal),
+        item_id,
+        grams=body.grams,
+        name=body.name,
+        kcal=body.kcal,
+        remember=body.remember,
+    )
+    if meal is None:
+        raise HTTPException(status_code=404, detail="item not found")
+    return meal
+
+
+@router.delete("/items/{item_id}")
+async def delete_item(item_id: str, principal: PrincipalDep, food: FoodRepoDep) -> MealOut:
+    meal = await food.delete_item(ctx_for(principal), item_id)
+    if meal is None:
+        raise HTTPException(status_code=404, detail="item not found")
+    return meal
+
+
+@router.post("/meals/{meal_id}/items")
+async def add_item(
+    meal_id: str, body: ItemCreate, principal: PrincipalDep, food: FoodRepoDep
+) -> MealOut:
+    meal = await food.add_item(
+        ctx_for(principal), meal_id, name=body.name, grams=body.grams, kcal=body.kcal
+    )
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    return meal
+
+
+@router.get("/day")
+async def get_day(
+    principal: PrincipalDep,
+    food: FoodRepoDep,
+    day: Annotated[date, Query(alias="date")],
+    tz_offset_minutes: Annotated[int, Query(ge=-1080, le=1080)] = 0,
+) -> DayOut:
+    return await food.day(ctx_for(principal), day, tz_offset_minutes)
+
+
+class WeightCreate(BaseModel):
+    client_id: str = Field(min_length=1, max_length=128)
+    value: float = Field(ge=MIN_WEIGHT, le=MAX_WEIGHT)
+    unit: WeightUnit
+    measured_at: datetime | None = None
+
+
+@router.post("/weight", status_code=201)
+async def create_weight(
+    body: WeightCreate,
+    principal: PrincipalDep,
+    notes: NotesRepoDep,
+    food: FoodRepoDep,
+    maker: SessionMakerDep,
+) -> WeightOut:
+    ctx = ctx_for(principal)
+    at = body.measured_at or datetime.now(UTC)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    value = round(body.value, 2)
+    info, created = await notes.create_note(
+        ctx,
+        client_id=body.client_id,
+        domain=DOMAIN,
+        destination=WEIGHT_DESTINATION,
+        body=weight_body(value, body.unit),
+        created_at=at,
+    )
+    if not created:
+        existing = await food.weight_for_note(ctx, info.id)
+        if existing is not None:
+            return existing
+    entry = await food.create_weight(
+        ctx, note_id=info.id, domain=info.domain, measured_at=at, value=value, unit=body.unit
+    )
+    if created:
+        await _announce(maker, ctx, info.id, info.domain)
+    return entry
+
+
+@router.get("/weight")
+async def list_weight(
+    principal: PrincipalDep, food: FoodRepoDep, days: int = 90
+) -> list[WeightOut]:
+    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 3660)))
+    return await food.list_weights(ctx_for(principal), since=since)
+
+
+@router.delete("/weight/{weight_id}", status_code=204)
+async def delete_weight(
+    weight_id: str, principal: PrincipalDep, food: FoodRepoDep, notes: NotesRepoDep
+) -> Response:
+    ctx = ctx_for(principal)
+    entry = await food.get_weight(ctx, weight_id)
+    if entry is None or not await notes.delete_note(ctx, entry.note_id):
+        raise HTTPException(status_code=404, detail="weight not found")
+    return Response(status_code=204)
+
+
+@router.get("/usuals")
+async def list_usuals(principal: PrincipalDep, food: FoodRepoDep) -> list[UsualOut]:
+    return await food.list_usuals(ctx_for(principal))
+
+
+@router.delete("/usuals/{usual_id}", status_code=204)
+async def delete_usual(usual_id: str, principal: PrincipalDep, food: FoodRepoDep) -> Response:
+    if not await food.delete_usual(ctx_for(principal), usual_id):
+        raise HTTPException(status_code=404, detail="usual not found")
+    return Response(status_code=204)

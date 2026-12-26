@@ -15,6 +15,7 @@ EXPECTED_TASKS = {
     "correction_note.extract",
     "vision.ocr",
     "vision.caption",
+    "vision.meal",
     "agent.turn",
     "agent.voice_turn",
     "agent.vision",

@@ -26,6 +26,7 @@ membership here is the requirement, re-export in `__all__` is not.
 
 from jbrain.models import (  # noqa: F401
     appointments,
+    food,
     jlaunch,
     jmolt,
     jmolt_outbox,

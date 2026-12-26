@@ -1,6 +1,6 @@
 # Model prompting reference — gpt-oss-120b & Qwen3-VL-30B
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/MODEL_PROMPTING.md`; later ones are in git.
 
@@ -149,7 +149,7 @@ reads as a deviation (the card shows "mixed"):
 | **High reasoning** · high | gpt-oss-120b | `fact.adjudicate`, `wiki.ground`, `wiki.lint.*`, `pet.statue` |
 | **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize`, `entity.disambiguate` |
 | **Low reasoning** · low | gpt-oss-120b | `research.title`, `music.title`, `agent.script_repair`, `triage.classify`, `agent.voice_turn` |
-| **Vision** · low (dropped for a model with no thinking channel) | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `agent.vision` |
+| **Vision** · low (dropped for a model with no thinking channel) | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `vision.meal`, `agent.vision` |
 
 **On the engine (Gufo, the only one since 2026-12-22) the buckets no longer set the level:**
 every task there runs at the engine's one thinking level, the model's own default unless the

@@ -13,6 +13,7 @@ from jbrain.analysis.purge import purge_note_artifacts
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.chunker import PARAGRAPH
 from jbrain.ingest.extract import KIND_TEXT_LAYER
+from jbrain.models.food import FoodItem, FoodMeal, WeightEntry
 from jbrain.models.notes import (
     CLARIFICATION_ADDITION,
     CLARIFICATION_ANSWER,
@@ -190,6 +191,25 @@ class SqlNotesRepo:
                     await session.execute(
                         update(NoteClarification)
                         .where(NoteClarification.note_id == note.id)
+                        .values(domain_code=changes.domain)
+                    )
+                    # The tracker's rows (0389) carry the domain too, for the same reason:
+                    # a meal left in health behind a note moved out would be fenced off
+                    # from the note's own scope. Items follow their meal.
+                    meals = select(FoodMeal.id).where(FoodMeal.source_note_id == note.id)
+                    await session.execute(
+                        update(FoodItem)
+                        .where(FoodItem.meal_id.in_(meals))
+                        .values(domain_code=changes.domain)
+                    )
+                    await session.execute(
+                        update(FoodMeal)
+                        .where(FoodMeal.source_note_id == note.id)
+                        .values(domain_code=changes.domain)
+                    )
+                    await session.execute(
+                        update(WeightEntry)
+                        .where(WeightEntry.source_note_id == note.id)
                         .values(domain_code=changes.domain)
                     )
                 if changes.clear_destination:
