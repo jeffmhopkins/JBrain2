@@ -3,10 +3,12 @@ package com.jbrain.app.assist
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.voice.VoiceInteractionSession
+import android.view.Window
 import java.lang.ref.WeakReference
 
 /** One hold of the power button (or the corner swipe): takes the screen Android hands over and
@@ -21,6 +23,15 @@ import java.lang.ref.WeakReference
  * picture would catch. The owner's switch still decides: off, Android answers with no picture.
  * Android strips it on the owner's Pixel all the same, so with the app's own accessibility
  * switch on ([AssistScreen]) the hold takes the screen itself, whatever Android's switch says. */
+/** No scrim or colour behind the system bars: a window over another app that draws none. */
+@Suppress("DEPRECATION")
+internal fun clearBars(window: Window) {
+    window.isNavigationBarContrastEnforced = false
+    window.isStatusBarContrastEnforced = false
+    window.navigationBarColor = Color.TRANSPARENT
+    window.statusBarColor = Color.TRANSPARENT
+}
+
 class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private val main = Handler(Looper.getMainLooper())
     private var waiting = false
@@ -36,6 +47,14 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         finishHold()
     }
     private val trail get() = com.jbrain.app.Trail.of(context)
+
+    // The session's own window draws nothing, but Android still laid its navigation-bar contrast
+    // scrim, a half-dark band, over the bottom of the screen for the ~80 ms the session is up:
+    // the flicker below the omnibox (owner's recording, 2026-12-26, on every opening).
+    override fun onCreate() {
+        super.onCreate()
+        window.window?.let(::clearBars)
+    }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)

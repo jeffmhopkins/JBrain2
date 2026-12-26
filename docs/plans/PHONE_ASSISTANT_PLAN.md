@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,14 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A19 ✅ The band under the omnibox (owner, 2026-12-26: "below the omnibox… I updated server
+  and app, still occurring"):** in the third recording the navigation bar's strip changes for
+  ~80 ms on every opening, ~0.8 s before the box: darker over the home screen (71 → 49) and
+  lighter over JBrain's Ops page (13 → 21). Both fit one half-transparent dark scrim (~53% of a
+  ~#1a gray) over whatever is below, which is Android's navigation-bar contrast scrim. It was on
+  the voice-interaction session's own window, which is up only that long. The session window and
+  the sheet's theme now ask for no scrim and clear bar colours (`clearBars`,
+  `enforceNavigationBarContrast` false).
 - **A18 ✅ Where an opening's time goes (2026-12-26):** on build 328 `assist.drawn` moved from
   ~250 ms to ~690 ms after the window opened. Since A16 the page paints nothing until the sheet
   shows, so `drawn` now waits for that, and the log can no longer tell the page's load from its
