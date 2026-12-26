@@ -1,4 +1,4 @@
-"""Food and weight tracker ORM models (migration 0389, docs/plans/FOOD_TRACKER_PLAN.md §3).
+"""Food and weight tracker ORM models (migration 0390, docs/plans/FOOD_TRACKER_PLAN.md §3).
 
 Every row hangs off a health note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
@@ -75,7 +75,7 @@ class FoodMeal(Base):
 
 class FoodItem(Base):
     __tablename__ = "food_items"
-    # The line's domain is its meal's, held there by the composite key (0389).
+    # The line's domain is its meal's, held there by the composite key (0390).
     __table_args__ = (
         ForeignKeyConstraint(
             ["meal_id", "domain_code"],

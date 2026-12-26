@@ -1,5 +1,5 @@
 """The tracker's rows, read and written on RLS-scoped sessions only: whether a caller
-sees a meal is Postgres's decision (the health firewall, migration 0389), never this
+sees a meal is Postgres's decision (the health firewall, migration 0390), never this
 module's."""
 
 from __future__ import annotations

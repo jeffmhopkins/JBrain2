@@ -1,4 +1,4 @@
-"""RLS isolation for the food tracker's four tables (migration 0389, CLAUDE.md rule 3).
+"""RLS isolation for the food tracker's four tables (migration 0390, CLAUDE.md rule 3).
 
 Each row is health data in its own right: a general-only or unscoped session sees none
 of them, and the WITH CHECK half refuses a general-only session writing one.

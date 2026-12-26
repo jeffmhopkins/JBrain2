@@ -14,15 +14,15 @@ never sit in a scope its meal is not in, and a meal's domain move carries its li
 ON UPDATE CASCADE. Usuals are keyed per domain: they are the owner's health data and a
 lookup from one domain must never match, or create, another's.
 
-Revision ID: 0389
-Revises: 0388
+Revision ID: 0390
+Revises: 0389
 Create Date: 2026-12-26
 """
 
 from alembic import op
 
-revision = "0389"
-down_revision = "0388"
+revision = "0390"
+down_revision = "0389"
 branch_labels = None
 depends_on = None
 
