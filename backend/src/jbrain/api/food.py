@@ -132,6 +132,7 @@ async def create_meal(
             return existing
     # A retry that finds the note without its meal resumes where the first try stopped.
     attachment_id = info.attachments[0].id if info.attachments else None
+    added_attachment = False
     if attachment_id is None and data is not None and photo is not None:
         attachment = await notes.add_attachment(
             ctx,
@@ -142,6 +143,7 @@ async def create_meal(
             size_bytes=len(data),
         )
         attachment_id = attachment.id if attachment is not None else None
+        added_attachment = attachment is not None
     meal, inserted = await food.create_meal(
         ctx,
         note_id=info.id,
@@ -151,10 +153,20 @@ async def create_meal(
         tz_offset_minutes=tz_offset_minutes,
         note_text=text,
     )
-    if not inserted:
-        return meal
+    # Whoever created the note announces it, even having lost the meal row to a twin
+    # retry: that twin found the note already there and announced nothing.
     if created:
         await _announce(maker, ctx, info.id, info.domain)
+    if not inserted:
+        if added_attachment and attachment_id != meal.photo_attachment_id:
+            # The twin attached its own copy of the photo first, and the meal points at
+            # that one; this copy would be a second picture of the same plate on the note.
+            # Unlinked the way DELETE /attachments does (the content-addressed blob is the
+            # same bytes as the twin's, so it stays), and the note re-ingested without it.
+            assert attachment_id is not None
+            await notes.remove_attachment(ctx, attachment_id)
+            await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
+        return meal
     await _enqueue_estimate(jobs, ctx, principal, meal)
     return meal
 
@@ -315,7 +327,7 @@ async def create_weight(
     entry, inserted = await food.create_weight(
         ctx, note_id=info.id, domain=info.domain, measured_at=at, value=value, unit=body.unit
     )
-    if created and inserted:
+    if created:
         await _announce(maker, ctx, info.id, info.domain)
     return entry
 

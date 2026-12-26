@@ -111,6 +111,6 @@ class FoodEstimator:
             provider, model = await self._router.effective_spec(MEAL_TASK, MEAL_STRENGTH)
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again, not a retry loop
             log.warning("food.estimate_failed", meal_id=meal_id, error=repr(exc))
-            await self._repo.set_status(ctx, meal_id, "failed")
+            await self._repo.fail_estimate(ctx, meal_id)
             return
         await self._repo.apply_estimate(ctx, meal_id, drafts, f"{provider}:{model}")

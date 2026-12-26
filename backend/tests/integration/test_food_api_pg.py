@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import text
@@ -20,6 +21,8 @@ from sqlalchemy.pool import NullPool
 
 from jbrain import model_calls, queue
 from jbrain.analysis.purge import backfill_deleted_note_artifacts, purge_note_artifacts
+from jbrain.api import food as food_api
+from jbrain.api.notes import get_session_maker
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
@@ -28,9 +31,11 @@ from jbrain.food.estimate import FOOD_ESTIMATE_KIND, MEAL_TASK, FoodEstimator
 from jbrain.food.repo import FoodRepo
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.main import create_app
+from jbrain.notes.repo import SqlNotesRepo
 from jbrain.storage import FsBlobStore
 from jbrain.worker import resolve_exec_context
 from tests.conftest import docker_available
+from tests.integration.test_analysis_rls import HEALTH_ONLY
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 
 pytestmark = [
@@ -458,6 +463,15 @@ async def test_domain_move_carries_the_tracker_rows(
             )
             == 1
         )
+    # The health-narrowed estimate can no longer see it, so it must not wait on one.
+    assert (
+        await _count(
+            maker,
+            "SELECT count(*) FROM app.food_meals WHERE id = :i AND status = 'failed'",
+            i=ids["meal"],
+        )
+        == 1
+    )
 
 
 async def test_replaying_a_deleted_capture_is_refused_and_leaves_no_row(
@@ -589,5 +603,120 @@ async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
             )
             == 0
         )
+    finally:
+        client.__exit__(None, None, None)
+
+
+class _RacingRepo(FoodRepo):
+    """Lets a twin of the capture insert its meal (with its own copy of the photo) or its
+    weigh-in in the gap between this request's note and its row — the race the routes
+    must lose gracefully."""
+
+    async def create_meal(self, ctx, *, note_id, domain, photo_attachment_id, **kw):  # type: ignore[override]  # noqa: ANN001, ANN003, ANN201
+        twin = await SqlNotesRepo(self._maker).add_attachment(
+            ctx,
+            note_id=note_id,
+            sha256="0" * 64,
+            filename="twin.jpg",
+            media_type="image/jpeg",
+            size_bytes=1,
+        )
+        assert twin is not None
+        await super().create_meal(
+            ctx, note_id=note_id, domain=domain, photo_attachment_id=twin.id, **kw
+        )
+        return await super().create_meal(
+            ctx, note_id=note_id, domain=domain, photo_attachment_id=photo_attachment_id, **kw
+        )
+
+    async def create_weight(self, ctx, **kw):  # type: ignore[override]  # noqa: ANN001, ANN003, ANN201
+        await super().create_weight(ctx, **kw)
+        return await super().create_weight(ctx, **kw)
+
+
+async def test_the_creator_losing_the_row_race_still_announces_and_drops_its_photo(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    client.app.dependency_overrides[food_api.get_food_repo] = (  # type: ignore[attr-defined]
+        lambda maker=Depends(get_session_maker): _RacingRepo(maker)  # noqa: B008
+    )
+    try:
+        out = client.post(
+            "/api/food/meals",
+            data={"client_id": f"race-{uuid.uuid4()}"},
+            files={"photo": ("plate.jpg", _jpeg(), "image/jpeg")},
+        )
+        assert out.status_code == 201, out.text
+        meal = out.json()
+        note = client.get(f"/api/notes/{meal['note_id']}").json()
+        # Only the winner's photo is left on the note, and it is the meal's.
+        assert [a["id"] for a in note["attachments"]] == [meal["photo_attachment_id"]]
+        assert note["attachments"][0]["filename"] == "twin.jpg"
+        # This request created the note, so it is the one that must announce it.
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.events WHERE type = 'note.created'"
+                " AND payload->>'note_id' = :n",
+                n=meal["note_id"],
+            )
+            == 1
+        )
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.jobs WHERE kind = 'food_estimate'"
+                " AND payload->>'meal_id' = :m",
+                m=meal["id"],
+            )
+            == 0
+        )
+
+        weight = client.post(
+            "/api/food/weight",
+            json={"client_id": f"race-{uuid.uuid4()}", "value": 80, "unit": "kg"},
+        )
+        assert weight.status_code == 201, weight.text
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.events WHERE type = 'note.created'"
+                " AND payload->>'note_id' = :n",
+                n=weight.json()["note_id"],
+            )
+            == 1
+        )
+    finally:
+        client.app.dependency_overrides.clear()  # type: ignore[attr-defined]
+        client.__exit__(None, None, None)
+
+
+async def test_a_late_estimate_job_changes_nothing(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = client.post(
+            "/api/food/meals", data={"client_id": f"late-{uuid.uuid4()}", "note": "eggs"}
+        ).json()
+        await _run_estimates(maker, tmp_path, ANSWER)
+        item = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
+        edited = client.patch(f"/api/food/items/{item['id']}", json={"grams": 50}).json()
+        # A duplicate job arriving after the estimate (and the owner's fix) is a no-op,
+        # whether its model call succeeds or fails.
+        model_calls.configure(maker, source="worker")
+        for answer in (json.dumps({"items": []}), "garbage"):
+            fake = FakeLlmClient([answer])
+            router = LlmRouter({"local": fake}, {MEAL_TASK: ("local", "test-vision")})
+            await FoodEstimator(maker, FsBlobStore(tmp_path), router).estimate(
+                {"meal_id": meal["id"]}, HEALTH_ONLY
+            )
+        model_calls.reset()
+        assert client.get(f"/api/food/meals/{meal['id']}").json() == edited
     finally:
         client.__exit__(None, None, None)
