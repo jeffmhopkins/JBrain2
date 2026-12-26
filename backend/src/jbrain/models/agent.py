@@ -416,6 +416,42 @@ class ChatReminder(Base):
     notify_done: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
 
+class ChatWidget(Base):
+    """A saved fetch-and-draw job in a chat (migration 0389, WIDGETS_PLAN.md §3). `sources` are
+    the literal URLs a run fetches, fixed at save; it runs only once `approved_at` is set. An
+    approved widget's re-save with new sources from a turn that may not save outright waits in
+    `proposed_sources`/`proposed_code` while the approved ones keep running. `domain_code` is
+    stamped like a reminder's; `session_id` cascades."""
+
+    __tablename__ = "chat_widgets"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="CASCADE")
+    )
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    name: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list)
+    code: Mapped[str] = mapped_column(Text)
+    pad: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    width: Mapped[int] = mapped_column(Integer, default=720, server_default="720")
+    theme: Mapped[str] = mapped_column(Text, default="dark", server_default="dark")
+    alert_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proposed_sources: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB, nullable=True)
+    proposed_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    last_image_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AgentMemory(Base):
     """Working/behavioral memory as rows rendered as MD (docs/reference/ASSISTANT.md
     "Memory model"). Owner-only, domain-narrowed; behavioral tiers are

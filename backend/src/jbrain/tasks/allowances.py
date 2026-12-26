@@ -57,6 +57,8 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "analyze_stream",
             "grab_frame",
             "external_video",
+            # A widget run fetches its sources, so it brings outside text in like web_fetch.
+            "widget",
         }
     ),
     "cast": frozenset({"cast_to_tv", "panel_notify"}),

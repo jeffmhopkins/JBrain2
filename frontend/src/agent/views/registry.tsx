@@ -51,6 +51,7 @@ import { FutureTaskCard } from "../FutureTasks";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { SharedPadReceipt } from "../SharedPads";
+import { WidgetApprovalCard } from "../WidgetApproval";
 import { type CiteTarget, Markdown } from "../markdown";
 import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "../shareMode";
 import type { ToolActivity } from "../transcript";
@@ -1089,7 +1090,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
                     ? "from Jerv's desktop"
                     : provenance === "cast"
                       ? "cast to a TV"
-                      : "";
+                      : provenance === "widget"
+                        ? "drawn by a widget"
+                        : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;
@@ -4694,6 +4697,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   coder_ask: CoderAskCard,
   // jerv's future_task: its booking, its ask for the owner's OK, or its refusal (FutureTasks.tsx).
   future_task: FutureTaskCard,
+  // jerv's widget save that waits for the owner: every address, Allow or Don't (WidgetApproval.tsx).
+  widget_approval: WidgetApprovalCard,
   // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).
   shared_pad_receipt: SharedPadReceipt,
 };
