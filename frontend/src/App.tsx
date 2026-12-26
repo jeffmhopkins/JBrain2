@@ -32,6 +32,7 @@ import { type DeviceCategory, DeviceSettingsScreen } from "./screens/DeviceSetti
 import { DrillsScreen } from "./screens/DrillsScreen";
 import { EntityListScreen } from "./screens/EntityListScreen";
 import { EntityScreen } from "./screens/EntityScreen";
+import { FoodScreen } from "./screens/FoodScreen";
 import { GraphScreen } from "./screens/GraphScreen";
 import { GrowbotScreen } from "./screens/GrowbotScreen";
 import { HomeNetworkScreen } from "./screens/HomeNetworkScreen";
@@ -121,6 +122,7 @@ type Card =
   | "jmolt"
   | "minecraft"
   | "jshare"
+  | "food"
   | "vitals";
 
 // Automations, Tasks, Image, Radio and Coder bring their own full-screen overlay (own
@@ -139,6 +141,7 @@ const SCREEN_TITLES: Record<
     | "petcontrol"
     | "jpanel"
     | "endpoints"
+    | "food"
   >,
   string
 > = {
@@ -184,6 +187,7 @@ const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
   "petcontrol",
   "jpanel",
   "endpoints",
+  "food",
 ]);
 
 /** Where back from a chat a card handed a session to climbs to. */
@@ -858,7 +862,8 @@ export function App() {
         card !== "jpanel" &&
         card !== "endpoints" &&
         card !== "coder" &&
-        card !== "jlaunch" && (
+        card !== "jlaunch" &&
+        card !== "food" && (
           <div className={`subscreen${cardClosing ? " subscreen-closing" : ""}`}>
             <TopBar
               title={SCREEN_TITLES[card]}
@@ -1035,6 +1040,17 @@ export function App() {
             openSong={musicSong}
             onOpenSongConsumed={clearMusicSong}
             onOpenModels={() => openCard("llm-settings")}
+            onOpenVitals={() => openCard("vitals")}
+            syncStatus={notes.syncStatus}
+          />
+        </Settle>
+      )}
+      {/* Food & weight carries its own top bar: its title is the day shown, beside the
+          previous/next day control. */}
+      {card === "food" && (
+        <Settle className="settle-layer">
+          <FoodScreen
+            onClose={climbFromCard}
             onOpenVitals={() => openCard("vitals")}
             syncStatus={notes.syncStatus}
           />

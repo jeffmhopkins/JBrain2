@@ -1,0 +1,72 @@
+/* Tokens lifted verbatim from frontend/src/styles/tokens.css (neutrals, accents, accent-text,
+   type scale, shape, both themes) — a mock that invents values cannot tell you whether the
+   real screen will look like this. Everything below the token blocks is mock chrome. */
+:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}

@@ -47,6 +47,15 @@ import type {
 } from "../coder/types";
 import type { ExternalMint, ExternalSession } from "../externalLlm";
 import type {
+  FoodDay,
+  ItemPatch,
+  Meal,
+  NewItem,
+  NewMeal,
+  NewWeight,
+  WeightEntry,
+} from "../food/types";
+import type {
   IntakeConfig,
   IntakeConfigPatch,
   IntakeConfirmOut,
@@ -70,6 +79,7 @@ import type {
 } from "../jlaunch/types";
 import { clearMediaCache, forgetCached } from "../mediaCacheClient";
 import { track } from "./inflight";
+import { mockFoodPhotoUrl } from "./mockMedia";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
@@ -5058,6 +5068,13 @@ async function mockUpload<T>(
 
 export function attachmentUrl(id: string): string {
   return `/api/attachments/${encodeURIComponent(id)}`;
+}
+
+/** A meal's photo: the note attachment it was saved as. Mock dev has no attachment route, so
+ *  there it is the picture just taken, or a drawn plate for a seeded meal. */
+export function foodPhotoUrl(id: string): string {
+  if (MOCK_MODE) return mockFoodPhotoUrl(id);
+  return attachmentUrl(id);
 }
 
 /** A kept file from a deleted chat, served from the Kept shelf. */
@@ -14187,5 +14204,89 @@ export const api = {
       jsonInit("PUT", { persona }),
     );
     return (await response.json()) as GrowbotOverview;
+  },
+
+  // --- Food & weight (docs/plans/FOOD_TRACKER_PLAN.md §5). Every meal and weigh-in is a health
+  // note on the box; these read and correct the rows it keeps beside them.
+
+  /** Save a meal at once (a photo, a few words, or both); the estimate follows on the box. */
+  async foodCreateMeal(meal: NewMeal): Promise<Meal> {
+    const form = new FormData();
+    form.append("client_id", meal.clientId);
+    if (meal.photo) form.append("photo", meal.photo, "meal.jpg");
+    if (meal.note) form.append("note", meal.note);
+    if (meal.eatenAt) form.append("eaten_at", meal.eatenAt);
+    form.append("tz_offset_minutes", String(meal.tzOffsetMinutes));
+    const response = await request("/api/food/meals", { method: "POST", body: form });
+    return (await response.json()) as Meal;
+  },
+
+  async foodMeal(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}`);
+    return (await response.json()) as Meal;
+  },
+
+  /** Estimate again, after one failed or never came back. */
+  async foodEstimate(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/estimate`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  async foodDeleteMeal(id: string): Promise<void> {
+    await request(`/api/food/meals/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Delete a meal known only by the client_id it was sent under; idempotent, and it refuses a
+   *  later upload under that id (409). */
+  async foodDeleteMealByClient(clientId: string): Promise<void> {
+    await request(`/api/food/meals/by-client/${encodeURIComponent(clientId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async foodPatchItem(id: string, patch: ItemPatch): Promise<Meal> {
+    const response = await request(
+      `/api/food/items/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", patch),
+    );
+    return (await response.json()) as Meal;
+  },
+
+  async foodDeleteItem(id: string): Promise<Meal> {
+    const response = await request(`/api/food/items/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  async foodAddItem(mealId: string, item: NewItem): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(mealId)}/items`,
+      jsonInit("POST", item),
+    );
+    return (await response.json()) as Meal;
+  },
+
+  /** One local day: its meals, totals, weigh-in and the running averages beside them. */
+  async foodDay(date: string, tzOffsetMinutes: number): Promise<FoodDay> {
+    const q = new URLSearchParams({ date, tz_offset_minutes: String(tzOffsetMinutes) });
+    const response = await request(`/api/food/day?${q}`);
+    return (await response.json()) as FoodDay;
+  },
+
+  async foodLogWeight(entry: NewWeight): Promise<WeightEntry> {
+    const response = await request("/api/food/weight", jsonInit("POST", entry));
+    return (await response.json()) as WeightEntry;
+  },
+
+  async foodWeights(days: number): Promise<WeightEntry[]> {
+    const response = await request(`/api/food/weight?days=${days}`);
+    return (await response.json()) as WeightEntry[];
+  },
+
+  async foodDeleteWeight(id: string): Promise<void> {
+    await request(`/api/food/weight/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 };

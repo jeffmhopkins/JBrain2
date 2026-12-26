@@ -301,6 +301,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "correction_note.extract": SlotRole.INGEST,
     "vision.ocr": SlotRole.INGEST,
     "vision.caption": SlotRole.INGEST,
+    "vision.meal": SlotRole.INGEST,
     "emr.pathology_diagnosis": SlotRole.INGEST,
     "intake.materialize": SlotRole.WORKSHOP,
     "video.summarize": SlotRole.WORKSHOP,

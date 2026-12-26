@@ -109,6 +109,7 @@ import type {
   WikiTalkTopic,
 } from "./client";
 import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
+import { mockFood } from "./mockFood";
 import { mockSharedPads } from "./mockSharedPads";
 
 const PRINCIPAL: Principal = {
@@ -7482,6 +7483,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
     const pads = mockSharedPads(url, method, body);
     if (pads) return pads;
+  }
+
+  if (path.startsWith("/api/food/")) {
+    const food = mockFood(url, method, init ?? undefined);
+    if (food) return food;
   }
 
   if (path.startsWith("/api/coder/")) {

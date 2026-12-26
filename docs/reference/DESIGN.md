@@ -2985,6 +2985,49 @@ to show at the top"), so the bar shows no timers and the open chat's are on its 
 on `GET /api/sessions`, counts and times only, never the words), which re-reads when any run
 starts or ends and after a move or cancel on the strip.
 
+## Food & weight — the Today page (owner's pick "B with A", 2026-12-26 — binding mocks: `docs/mocks/food-tracker/log-b-today.html` for Today and the weight sheet, `docs/mocks/food-tracker/log-a-camera-first.html` frames 2 and 3 for the estimate and fix-a-line sheets; plan `docs/plans/FOOD_TRACKER_PLAN.md`)
+
+A launcher card (**Food & weight**) that opens on one local day. It brings its own top bar
+(`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
+else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
+the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
+*N entries · N estimating · N not estimated · 4-week average N*, each part shown only when it
+has something to count), the **weight** card (that day's weigh-in with its
+time and the 7-day average, or *No weigh-in yet*; the whole card opens the weight sheet), and the
+meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo thumb, the first
+three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
+*remembered* when every line is a usual, else the protein), and the kcal. A meal still being
+estimated shows a pulsing bar and *Estimating…*. Two floating controls sit bottom-right: a
+**Weight** pill and a 64px steel-tint **camera** button, which opens the system camera through a
+hidden `<input capture="environment">` (a PWA cannot reach a custom viewfinder, so mock A's frame 1
+is not built).
+
+- **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
+  none (plan §8).
+- **A photo is a saved meal at once.** The row and the estimate sheet appear before the upload
+  answers (*Saving…*, then *Saved*); the sheet fills in as the screen polls the meal every 2s, and
+  after 2 minutes it stops and offers **Try again**. An upload that fails keeps the photo on the
+  phone as *Not saved* with Try again, re-sent under the same `client_id`; deleting a row the box hasn't confirmed (*Saving…* or
+  *Not saved*) drops it at once and deletes by `client_id`, a request kept on the phone
+  (`jbrain.food.cancelled`) and re-sent on the next visit until the box answers, so an upload
+  that lands later is refused (409) rather than returning; a 409 on create drops the row.
+  The weight sheet keeps one `client_id` per opening, so a retried Save is one weigh-in.
+- **One sheet at a time.** Tapping a line swaps the estimate sheet for the fix sheet rather than
+  stacking it as mock A frame 3 draws (Modal system: never nested); closing the fix sheet returns
+  to the estimate sheet.
+- **Estimate sheet:** title *Lunch · 12:29 PM*, the photo inside the sheet (220px max, cover)
+  rather than full-bleed behind it, the kcal with a green *Saved* chip, protein/carbs/fat tiles,
+  the note's words, the lines (name, *~130 g*, kcal, chevron), the *Tap a line to fix it · about
+  ±30%…* hint, and **Delete meal** behind the house two-tap arm (`sheet-action-danger`).
+- **Fix a line:** the new kcal shown live by the line's own density, a stepper of 5 g (1 g at or
+  under 20 g) with *was ~35 g*, a rename field, *Remember "…" as my usual*, and **Remove line** /
+  **Save · meal now N kcal**. Mock A's portion presets (*10 almonds*, *A handful*) wait for
+  per-food portion data and are not built.
+- **Weight sheet:** prefilled with the last weigh-in (180 lb when there is none), ±0.2 lb or
+  ±0.1 kg, a tap on the 64px number turns it into a field, an lb/kg segment that converts the
+  number, and *Save weight*. Viewing a past day logs the weigh-in at that day's noon.
+- Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`).
+
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 
 A **card-launcher destination** for on-box image generation/editing that drives ComfyUI

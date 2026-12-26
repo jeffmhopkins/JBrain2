@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Food A · Camera first</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="food.css"></head><body>
+<p class="dir">Log a meal · A · Camera first</p>
+<p class="dirsub">The Food shortcut (home screen, launcher tile, or the power-button sheet) opens straight into the camera. One tap on the shutter saves the meal; hold the mic to add a few words like "two eggs" or "half of this". The estimate slides up a few seconds later, already saved, so there is nothing to confirm. Tap any line to fix it, and tick "Remember" so the next photo of the same food uses your number.</p>
+<div class="frames">
+  <div><p class="cap"><b>1 · Camera</b> · opened from the Food shortcut. Barcode on the left, voice note on the right.</p>
+    <div class="phone" data-theme="dark" style="background:#000">
+      <div class="cam">
+        <img src="img/sausage.jpg" alt="">
+        <div class="camtop"><button class="ibtn"><span data-ic="x"></span></button><span class="chip" style="background:rgba(0,0,0,.5);color:#fff">Lunch · 12:29</span><button class="ibtn"><span data-ic="flash"></span></button></div>
+        <div class="campill" style="top:64px"><span data-ic="spark"></span>Fit the whole plate in the frame</div>
+        <div class="camside" style="left:40px"><span data-ic="barcode"></span></div><div class="camlabel" style="left:31px">Barcode</div>
+        <div class="shutter"></div>
+        <div class="camside" style="right:40px"><span data-ic="mic"></span></div><div class="camlabel" style="right:31px">Hold to talk</div>
+        <div class="campill" style="bottom:150px"><span data-ic="scale"></span>Weigh-in? Say "weight 182"</div>
+      </div>
+    </div></div>
+  <div><p class="cap"><b>2 · Estimate</b> · a few seconds after the shutter. Already saved.</p><div class="phone" data-theme="dark" id="est-dark"></div></div>
+  <div><p class="cap"><b>3 · Fix one line</b> · tap the almonds. The new total shows as you change it.</p><div class="phone" data-theme="dark" id="fix"></div></div>
+  <div><p class="cap"><b>Light</b> · the estimate, with a voice note attached.</p><div class="phone" data-theme="light" id="est-light"></div></div>
+</div>
+<script src="food.js"></script>
+<script>
+const items = [['Sausage, sliced', 130, 430], ['Almonds', 35, 205], ['Grapes', 100, 70], ['Cantaloupe', 100, 35]];
+const est = (note) => `${sbar()}
+  <div class="cam" style="flex:none;height:330px"><img src="img/sausage.jpg" alt=""><div class="camtop"><button class="ibtn"><span>${ic('back')}</span></button><button class="ibtn">${ic('more')}</button></div></div>
+  <div class="sheet" style="top:300px;overflow:hidden">
+    <div class="grab"></div>
+    <div class="row"><div class="grow"><div class="lab">Lunch · 12:29 PM</div><div class="big">740<small>kcal</small></div></div><span class="chip green">${ic('check')}Saved</span></div>
+    <div class="macros"><div class="macro"><b>28 g</b><span>protein</span></div><div class="macro"><b>38 g</b><span>carbs</span></div><div class="macro"><b>54 g</b><span>fat</span></div></div>
+    ${note ? `<div class="row sm" style="background:var(--surface-2);border-radius:12px;padding:8px 12px">${ic('mic')}<span class="grow">"That's two links of the chorizo"</span></div>` : ''}
+    <div class="items">${items.map(([n, g, k]) => `<div class="item"><div class="nm">${n}<div class="g">~${g} g</div></div><div class="k">${k}</div><span class="dim3">${ic('chev')}</span></div>`).join('')}</div>
+    <div class="note" style="padding-top:0">Tap a line to fix it · about ±30% for a meal JBrain hasn't seen before</div>
+  </div>`;
+document.getElementById('est-dark').innerHTML = est(false);
+document.getElementById('est-light').innerHTML = est(true);
+document.getElementById('fix').innerHTML = est(false) + `<div class="scrim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="row"><div class="grow"><div class="lab">Fix a line</div><div style="font-size:var(--fs-title);font-weight:500">Almonds</div></div><div class="mid">146<small>kcal</small></div></div>
+    <div class="stepper"><button>−</button><div class="v">25 g</div><button>+</button><span class="grow"></span><span class="dim sm">was ~35 g</span></div>
+    <div class="presets"><span>10 almonds</span><span class="on">20 almonds</span><span>A handful</span><span>¼ cup</span></div>
+    <div class="input">${ic('edit')}Not almonds? Say or type what it is</div>
+    <div class="check"><span class="box">${ic('check')}</span><span class="grow">Remember "20 almonds" as my usual</span></div>
+    <div class="row" style="gap:8px"><button class="btn ghost" style="flex:1">Remove line</button><button class="btn primary" style="flex:2">Save · meal now 681 kcal</button></div>
+  </div>`;
+</script></body></html>

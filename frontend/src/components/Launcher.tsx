@@ -58,6 +58,7 @@ import {
   SproutIcon,
   TargetIcon,
   UsersIcon,
+  UtensilsIcon,
   WebcamIcon,
   XIcon,
   ZapIcon,
@@ -97,7 +98,8 @@ export type LauncherTarget =
   | "jlaunch"
   | "jmolt"
   | "minecraft"
-  | "jshare";
+  | "jshare"
+  | "food";
 
 interface Tile {
   title: string;
@@ -114,6 +116,9 @@ const TILES: Tile[] = [
   { title: "Wiki", icon: <BookIcon size={24} />, target: "wiki" },
   { title: "Calendar", icon: <CalendarIcon size={24} />, target: "calendar" },
   { title: "Lists", icon: <ListIcon size={24} />, target: "lists" },
+  // Meals by photo and the morning weigh-in (docs/plans/FOOD_TRACKER_PLAN.md), beside the
+  // other everyday logs.
+  { title: "Food & weight", icon: <UtensilsIcon size={24} />, target: "food" },
   { title: "Entities", icon: <UsersIcon size={24} />, target: "entities" },
   { title: "Map", icon: <GraphIcon size={24} />, target: "graph" },
   { title: "Location", icon: <PinIcon size={24} />, target: "location" },

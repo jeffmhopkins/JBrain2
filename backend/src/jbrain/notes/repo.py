@@ -13,6 +13,7 @@ from jbrain.analysis.purge import purge_note_artifacts
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.chunker import PARAGRAPH
 from jbrain.ingest.extract import KIND_TEXT_LAYER
+from jbrain.models.food import FoodMeal, WeightEntry
 from jbrain.models.notes import (
     CLARIFICATION_ADDITION,
     CLARIFICATION_ANSWER,
@@ -190,6 +191,31 @@ class SqlNotesRepo:
                     await session.execute(
                         update(NoteClarification)
                         .where(NoteClarification.note_id == note.id)
+                        .values(domain_code=changes.domain)
+                    )
+                    # The tracker's rows (0389) carry the domain too, for the same reason:
+                    # a meal left in health behind a note moved out would be fenced off
+                    # from the note's own scope. A meal's lines follow it by the composite
+                    # key's ON UPDATE CASCADE.
+                    await session.execute(
+                        update(FoodMeal)
+                        .where(FoodMeal.source_note_id == note.id)
+                        .values(domain_code=changes.domain)
+                    )
+                    if changes.domain != "health":
+                        # The estimate runs narrowed to health and can no longer see the
+                        # meal; left `estimating` it would spin on the sheet for good.
+                        await session.execute(
+                            update(FoodMeal)
+                            .where(
+                                FoodMeal.source_note_id == note.id,
+                                FoodMeal.status == "estimating",
+                            )
+                            .values(status="failed")
+                        )
+                    await session.execute(
+                        update(WeightEntry)
+                        .where(WeightEntry.source_note_id == note.id)
                         .values(domain_code=changes.domain)
                     )
                 if changes.clear_destination:

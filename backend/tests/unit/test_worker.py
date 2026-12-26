@@ -795,6 +795,9 @@ async def test_run_registers_all_job_handlers(
         # in ACTION_SPECS / the app.actions seed; migration 0122 seeds its triggers.
         "emr_import",
         "emr_parse",
+        # The food tracker's meal estimate (docs/plans/FOOD_TRACKER_PLAN.md) — in-code
+        # only; /api/food enqueues it directly, narrowed to health.
+        "food_estimate",
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) — in-code only; migration
         # 0318 seeds its nightly schedule and the report's manual trigger.
         "review_tool_use",

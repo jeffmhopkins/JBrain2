@@ -50,6 +50,7 @@ from jbrain.models.analysis import (
     NoteAnalysis,
     TemporalToken,
 )
+from jbrain.models.food import FoodMeal, WeightEntry
 from jbrain.models.note_conversation import NoteConversation
 from jbrain.models.notes import NoteClarification
 
@@ -487,6 +488,7 @@ async def purge_note_artifacts(
         await _purge_clarifications(session, note_id)
         await _purge_episodes(session, note_id)
         await _purge_conversations(session, note_id)
+        await _purge_tracker_rows(session, note_id)
     return PurgeCounts(purged=len(doomed), kept=len(keep_ids))
 
 
@@ -506,6 +508,19 @@ async def _purge_clarifications(session: AsyncSession, note_id: uuid.UUID) -> No
     promise.
     """
     await session.execute(delete(NoteClarification).where(NoteClarification.note_id == note_id))
+
+
+async def _purge_tracker_rows(session: AsyncSession, note_id: uuid.UUID) -> None:
+    """Delete the note's meal (its lines cascade) and weigh-in (migration 0389).
+
+    Privacy delete only: under `keep_pinned=True` they stay, because nothing re-derives
+    them from the note — the estimate and the owner's fixes are annotations, and a
+    rebuild that dropped them would lose the owner's corrections for good. Explicit for
+    the reason `_purge_clarifications` gives: the note row survives a soft delete, so
+    the `source_note_id` cascade never fires.
+    """
+    await session.execute(delete(FoodMeal).where(FoodMeal.source_note_id == note_id))
+    await session.execute(delete(WeightEntry).where(WeightEntry.source_note_id == note_id))
 
 
 async def _purge_episodes(session: AsyncSession, note_id: uuid.UUID) -> None:
@@ -748,6 +763,8 @@ async def backfill_deleted_note_artifacts(
             OR EXISTS (SELECT 1 FROM app.agent_episode_refs er WHERE er.note_id = n.id)
             OR EXISTS (SELECT 1 FROM app.note_conversations c WHERE c.note_id = n.id)
             OR EXISTS (SELECT 1 FROM app.note_clarifications c WHERE c.note_id = n.id)
+            OR EXISTS (SELECT 1 FROM app.food_meals fm WHERE fm.source_note_id = n.id)
+            OR EXISTS (SELECT 1 FROM app.weight_entries w WHERE w.source_note_id = n.id)
         )
         """
     )

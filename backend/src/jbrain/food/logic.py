@@ -1,0 +1,182 @@
+"""The tracker's arithmetic, kept free of the database so it can be tested on its own:
+the meal label from the local clock, the clamps on what a model may claim, usual
+snapping, and the owner's grams fix (docs/plans/FOOD_TRACKER_PLAN.md §4-5)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+
+MAX_GRAMS = 3000.0
+MAX_KCAL = 5000.0
+# Macros have no published ceiling of their own; a gram of anything weighs a gram, so a
+# line cannot hold more of one than its whole serving's cap.
+MAX_MACRO_G = MAX_GRAMS
+
+MIN_WEIGHT = 20.0
+MAX_WEIGHT = 1000.0
+UNITS = ("lb", "kg")
+KG_PER_LB = 0.45359237
+
+
+@dataclass(frozen=True)
+class ItemDraft:
+    name: str
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    source: str
+    usual_id: str | None = None
+
+
+@dataclass(frozen=True)
+class UsualRef:
+    id: str
+    name: str
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+def local_time(at: datetime, tz_offset_minutes: int) -> datetime:
+    """`at` on the owner's wall clock, as a naive datetime (the offset is minutes east)."""
+    return (at + timedelta(minutes=tz_offset_minutes)).replace(tzinfo=None)
+
+
+def meal_label(at: datetime, tz_offset_minutes: int) -> str:
+    local = local_time(at, tz_offset_minutes)
+    minute = local.hour * 60 + local.minute
+    if minute < 10 * 60 + 30:
+        return "breakfast"
+    if minute < 15 * 60:
+        return "lunch"
+    if 17 * 60 <= minute < 21 * 60 + 30:
+        return "dinner"
+    return "snack"
+
+
+def _number(value: object, ceiling: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    number = float(value)
+    if number != number:  # NaN slips past both comparisons below
+        return 0.0
+    return round(max(0.0, min(ceiling, number)), 1)
+
+
+def clamp_draft(row: Mapping[str, object], *, source: str = "model") -> ItemDraft | None:
+    """One model line made safe to store, or None when it names nothing. The model's
+    numbers are a guess about a photo, so a negative or absurd one is pinned to the
+    nearest sane value rather than trusted or rejected."""
+    name = row.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    grams = _number(row.get("grams"), MAX_GRAMS)
+    macros = [_number(row.get(k), MAX_MACRO_G) for k in ("protein_g", "carbs_g", "fat_g")]
+    # Protein, carbs and fat are part of the serving's weight, so together they cannot
+    # outweigh it. Scaling them down together keeps the model's split, which is the part
+    # of an over-count most likely to be right. A weightless line has nothing to fit in.
+    if grams > 0 and sum(macros) > grams:
+        factor = grams / sum(macros)
+        macros = [round(m * factor, 1) for m in macros]
+    return ItemDraft(
+        name=name.strip()[:200],
+        grams=grams,
+        kcal=_number(row.get("kcal"), MAX_KCAL),
+        protein_g=macros[0],
+        carbs_g=macros[1],
+        fat_g=macros[2],
+        source=source,
+    )
+
+
+def find_usual(name: str | None, usuals: Iterable[UsualRef]) -> UsualRef | None:
+    if not name or not name.strip():
+        return None
+    key = name.strip().lower()
+    return next((u for u in usuals if u.name.strip().lower() == key), None)
+
+
+def from_usual(usual: UsualRef) -> ItemDraft:
+    return ItemDraft(
+        name=usual.name,
+        grams=usual.grams,
+        kcal=usual.kcal,
+        protein_g=usual.protein_g,
+        carbs_g=usual.carbs_g,
+        fat_g=usual.fat_g,
+        source="usual",
+        usual_id=usual.id,
+    )
+
+
+def parse_estimate(payload: object, usuals: Sequence[UsualRef]) -> list[ItemDraft]:
+    """The model's answer as storable lines. A line the model tied to a usual (its
+    `usual` field, else its own name) takes the usual's numbers: the owner weighed that
+    once, which beats any guess from a photo."""
+    if not isinstance(payload, dict):
+        raise ValueError("estimate is not an object")
+    rows = payload.get("items")
+    if not isinstance(rows, list):
+        raise ValueError("estimate has no items list")
+    drafts: list[ItemDraft] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        draft = clamp_draft(row)
+        if draft is None:
+            continue
+        named = row.get("usual")
+        usual = find_usual(named if isinstance(named, str) else None, usuals) or find_usual(
+            draft.name, usuals
+        )
+        drafts.append(from_usual(usual) if usual is not None else draft)
+    return drafts
+
+
+@dataclass(frozen=True)
+class Line:
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+def regram(line: Line, grams: float) -> Line:
+    """The line at a new weight, at its own per-gram density. A line with no weight has
+    no density to scale by, so only its grams change."""
+    if line.grams <= 0:
+        return replace(line, grams=grams)
+    factor = grams / line.grams
+    return Line(
+        grams=grams,
+        kcal=round(min(MAX_KCAL, line.kcal * factor), 1),
+        protein_g=round(min(MAX_MACRO_G, line.protein_g * factor), 1),
+        carbs_g=round(min(MAX_MACRO_G, line.carbs_g * factor), 1),
+        fat_g=round(min(MAX_MACRO_G, line.fat_g * factor), 1),
+    )
+
+
+def totals(lines: Iterable[Line]) -> Line:
+    """Summed over a meal's lines; `grams` is the plate's weight."""
+    acc = [0.0] * 5
+    for line in lines:
+        for i, v in enumerate((line.grams, line.kcal, line.protein_g, line.carbs_g, line.fat_g)):
+            acc[i] += v
+    return Line(*(round(v, 1) for v in acc))
+
+
+def to_unit(value: float, unit: str, target: str) -> float:
+    if unit == target:
+        return value
+    return value * KG_PER_LB if target == "kg" else value / KG_PER_LB
+
+
+def weight_body(value: float, unit: str) -> str:
+    return f"Weight {value:g} {unit}"

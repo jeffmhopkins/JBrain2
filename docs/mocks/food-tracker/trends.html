@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Food · Trends</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="food.css"></head><body>
+<p class="dir">Trends (the same in every direction)</p>
+<p class="dirsub">Weight as daily dots with the 7-day average as the line, because a single weigh-in swings a few pounds on water alone. Calories as daily bars with each week's average across them. There is no goal line because no target is set; if you choose one later it becomes a dashed line on the chart. The same charts come back when you ask Jerv.</p>
+<div class="frames">
+  <div><p class="cap"><b>Trends</b> · six weeks.</p><div class="phone" data-theme="dark" id="tr-dark"></div></div>
+  <div><p class="cap"><b>Light</b></p><div class="phone" data-theme="light" id="tr-light"></div></div>
+  <div><p class="cap"><b>Asking Jerv</b> · the answer carries the chart.</p><div class="phone" data-theme="dark" id="ask"></div></div>
+</div>
+<script src="food.js"></script>
+<script>
+const ws = weightSeries(), cs = calSeries(), a = avg7(ws);
+const tr = () => `${sbar()}
+  <div class="topbar"><button class="ibtn">${ic('back')}</button><span class="ttl">Trends</span><button class="ibtn">${ic('more')}</button></div>
+  <div class="body">
+    <div class="seg"><button>1W</button><button>1M</button><button class="on">6W</button><button>3M</button><button>1Y</button></div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><div class="grow"><div class="lab">Weight</div><div class="mid">${a[a.length - 1].toFixed(1)}<small>lb · 7-day avg</small></div></div><div class="sm dim" style="text-align:right">${(a[a.length - 1] - a[0]).toFixed(1)} lb<br><span class="dim3 xs">since Nov 15</span></div></div>
+      ${weightChart(ws)}
+      <div class="legend"><span><i style="background:var(--steel)"></i>7-day average</span><span><i class="dot" style="background:var(--text-3)"></i>Daily weigh-in</span></div>
+    </div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><div class="grow"><div class="lab">Calories</div><div class="mid">${Math.round(cs.slice(-28).reduce((x,y)=>x+y,0)/28).toLocaleString()}<small>kcal · daily avg, 4 wks</small></div></div></div>
+      ${calChart(cs)}
+      <div class="legend"><span><i style="background:var(--amber)"></i>Each day</span><span><i style="background:var(--text);opacity:.7"></i>Week's average</span><span class="dim3">Today so far is faded</span></div>
+    </div>
+    <div class="stats"><div class="stat"><b>96 g</b><span>protein / day</span></div><div class="stat"><b>39 of 42</b><span>days logged</span></div><div class="stat"><b>31</b><span>usuals saved</span></div></div>
+  </div>`;
+document.getElementById('tr-dark').innerHTML = tr();
+document.getElementById('tr-light').innerHTML = tr();
+document.getElementById('ask').innerHTML = `${sbar()}
+  <div class="topbar"><button class="ibtn">${ic('back')}</button><span class="ttl">Jerv</span><button class="ibtn">${ic('more')}</button></div>
+  <div class="body">
+    <div class="bubble" style="padding:10px 14px"><p style="margin:0">How has my weight moved since Thanksgiving, and did the holidays show up?</p></div>
+    <div class="jerv">
+      <p>Your 7-day average was <b>${a[11].toFixed(1)} lb</b> on Thanksgiving and is <b>${a[41].toFixed(1)}</b> today, so down about ${(a[11] - a[41]).toFixed(1)} lb over the month.</p>
+      <div class="card pad">${weightChart(ws.slice(-31), { h: 150, from: 'Nov 26' })}</div>
+      <p>The holidays do show: Dec 21 to 24 averaged <b>${Math.round(cs.slice(36,40).reduce((x,y)=>x+y,0)/4).toLocaleString()} kcal</b> a day against your usual ${(Math.round(cs.slice(14,36).reduce((x,y)=>x+y,0)/22/10)*10).toLocaleString()}, and your weight average stopped falling that week, then picked up again after Christmas.</p>
+      <p class="dim sm">From 30 weigh-ins and 112 logged meals. Meal calories are estimates, roughly ±30% each, but closer over a week.</p>
+    </div>
+  </div>
+  <div class="composer"><span class="grow">Message Jerv</span><button class="ibtn">${ic('cam')}</button><button class="ibtn">${ic('mic')}</button></div>`;
+</script></body></html>

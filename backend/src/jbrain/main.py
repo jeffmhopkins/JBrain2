@@ -149,6 +149,7 @@ from jbrain.api import (
     devices,
     external_llm,
     feed,
+    food,
     growbot,
     growbot_body,
     growbot_bodytests,
@@ -3318,6 +3319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # jbrain.llm.gateway_regen says why the worker cannot write the config itself).
     app.include_router(llm_internal.router, prefix="/internal")
     app.include_router(notes.router, prefix="/api")
+    app.include_router(food.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")
     # Before nothing: /ops/updates is its own prefix, no ops route shadows it.

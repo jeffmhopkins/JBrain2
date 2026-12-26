@@ -85,6 +85,10 @@ TASK_DEFAULTS: dict[str, str] = {
     "correction_note.extract": DEFAULT_SPEC,
     "vision.ocr": DEFAULT_SPEC,
     "vision.caption": DEFAULT_SPEC,
+    # The food tracker's meal estimate (docs/plans/FOOD_TRACKER_PLAN.md §4): foods, grams and
+    # calories from a meal photo and its note. A `vision.` task, so it routes to the box's
+    # vision model like OCR.
+    "vision.meal": DEFAULT_SPEC,
     # The tool-using personal agent's turn (docs/reference/ASSISTANT.md). Strong tier by
     # default — agent reasoning over tools is the high-stakes path.
     "agent.turn": DEFAULT_SPEC,

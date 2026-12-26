@@ -45,6 +45,7 @@ from jbrain.external.research_corpus import (
     EMBED_RESEARCH_REPORT_SPEC,
     TITLE_RESEARCH_REPORT_SPEC,
 )
+from jbrain.food.estimate import FOOD_ESTIMATE_SPEC, FoodEstimator
 from jbrain.gmail.provider import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC, triage_inbox_handler
 from jbrain.ingest import ocr
@@ -117,6 +118,7 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "analyze_stream_url": ("Stream", "Watching a stream"),
     "emr_import": ("Medical records", "Importing medical records"),
     "emr_parse": ("Medical records", "Reading medical records"),
+    "food_estimate": ("Food log", "Estimating a meal"),
     "title_research_report": ("Research report", "Titling a report"),
     "triage_inbox": ("Inbox triage", "Sorting the inbox"),
     "entity_hygiene": ("Entity cleanup", "Tidying entities"),
@@ -1027,6 +1029,8 @@ async def run() -> None:
             ),
         ).intake,
         "emr_parse": EmrImportPipeline(maker, blobs, analyzer).parse,
+        # The food tracker's meal estimate, enqueued by /api/food narrowed to health.
+        "food_estimate": FoodEstimator(maker, blobs, router).estimate,
         # Retroactive predicate normalization; trigger is the Phase-5 engine.
         "consolidate_predicates": Consolidator(maker).run,
         # Keep the canonical_predicates index in step with the schema registry.
@@ -1144,6 +1148,7 @@ async def run() -> None:
             WIKI_LINT_SPEC,
             EMR_IMPORT_SPEC,
             EMR_PARSE_SPEC,
+            FOOD_ESTIMATE_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,
             TOOL_REVIEW_SPEC,

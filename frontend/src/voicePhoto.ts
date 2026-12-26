@@ -4,6 +4,9 @@
  * close-up loses nothing it needs. */
 
 export const PHOTO_MAX = 512;
+/** A meal photo: the box's vision model reads a plate's portions better from more pixels than a
+ *  face needs, and ingest downscales it again for the model (docs/plans/FOOD_TRACKER_PLAN.md §4). */
+export const FOOD_PHOTO_MAX = 1280;
 const QUALITY = 0.85;
 
 export function photoSize(w: number, h: number, max = PHOTO_MAX): { w: number; h: number } {
@@ -12,11 +15,11 @@ export function photoSize(w: number, h: number, max = PHOTO_MAX): { w: number; h
 }
 
 /** The file as the JPEG the box keeps. Rejects when the browser can't read it. */
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
+export async function shrinkPhoto(file: Blob, max = PHOTO_MAX): Promise<Blob> {
   // createImageBitmap honours the photo's EXIF rotation, so a phone portrait stays upright.
   const bmp = await createImageBitmap(file);
   try {
-    const size = photoSize(bmp.width, bmp.height);
+    const size = photoSize(bmp.width, bmp.height, max);
     const canvas = document.createElement("canvas");
     canvas.width = size.w;
     canvas.height = size.h;
