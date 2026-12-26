@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -15,11 +16,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from jbrain.api import growbot_llm, growbot_voices
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
-from jbrain.growbot.faces import annotate, face_words, newest_look
+from jbrain.growbot.faces import Spot, annotate, face_words, look_size, newest_look, where
 from jbrain.growbot.voices import (
     FACE_DIM,
     FACE_FLOOR,
@@ -112,13 +114,35 @@ def test_the_newest_look_is_the_last_picture_of_the_last_user_message() -> None:
 
 
 def test_the_line_names_faces_and_says_it_is_not_certain() -> None:
-    assert face_words([], [], 0) == ""
-    two = face_words([], ["Quorra", "Tamsin"], 0)
+    assert face_words([]) == ""
+    two = face_words([Spot("maybe", "Tamsin", across=0.8), Spot("maybe", "Quorra", across=0.2)])
     assert "Quorra's (their photo is the first picture after this)" in two
     assert "Tamsin's (their photo is the second picture after this)" in two
-    line = face_words(["Jeff"], ["Quorra"], 2)
-    assert "Jeff's face, one you know" in line and "may be Quorra's" in line
-    assert "2 faces you don't know" in line and "usually right when it names someone" in line
+    line = face_words(
+        [
+            Spot("stranger", where="on the right", across=0.9),
+            Spot("named", "Jeff", "on the left, close up", 0.1),
+            Spot("maybe", "Quorra", "in the middle", 0.5),
+        ]
+    )
+    assert line.startswith(
+        "the faces in your newest look: Jeff's face, one you know, on the left, close up;"
+        " a face that may be Quorra's (their photo is the next picture), in the middle;"
+        " a face you don't know, on the right ("
+    )
+    assert "usually right when it names someone" in line
+
+
+def test_where_a_face_sits_is_said_in_the_pictures_own_words() -> None:
+    size = (320, 240)
+    assert where((10, 40, 90, 140), size) == ("on the left, close up", 0.15625)
+    assert where((140, 100, 180, 140), size)[0] == "in the middle"
+    assert where((290, 100, 310, 120), size)[0] == "on the right, farther back"
+    assert where((10, 40, 90, 140), None) == ("", 0.5)
+    pic = io.BytesIO()
+    Image.new("RGB", (320, 240)).save(pic, "JPEG")
+    assert look_size(pic.getvalue()) == (320, 240)
+    assert look_size(b"look") is None
 
 
 def _fakes(
@@ -155,12 +179,31 @@ async def test_the_turn_gets_the_line_and_a_maybe_gets_the_photo_to_compare() ->
     last = out[-1]["content"]
     assert last[0] == msgs[-1]["content"][0]
     assert last[1]["type"] == "text" and "Jeff's face" in last[1]["text"]
+    # A look that isn't a real picture has no size, so no face is placed.
+    assert "on the left" not in last[1]["text"]
     assert (
         last[2]["image_url"]["url"]
         == "data:image/jpeg;base64," + base64.b64encode(b"photo").decode()
     )
     # Everything ahead of the newest message is untouched, so the cached prefix holds.
     assert out[:-1] == msgs[:-1] and msgs[-1]["content"] == [msgs[-1]["content"][0]]
+
+
+async def test_each_face_is_placed_in_the_look_it_was_found_in() -> None:
+    pic = io.BytesIO()
+    Image.new("RGB", (320, 240)).save(pic, "JPEG")
+    look = "data:image/jpeg;base64," + base64.b64encode(pic.getvalue()).decode()
+    msgs = _turn({"type": "image_url", "image_url": {"url": look}})
+    faces = [
+        FacePrint((250, 100, 280, 125), 0.9, tuple(_axis(1))),
+        FacePrint((20, 30, 110, 150), 0.9, tuple(_axis(0))),
+    ]
+    ranks = {0: [_m("Jeff", 0.7)], 1: [_m("Jeff", 0.1)]}
+    out, _seen = await annotate(msgs, **_fakes(faces, ranks, {}))
+    assert out[-1]["content"][1]["text"].startswith(
+        "the faces in your newest look: Jeff's face, one you know, on the left, close up;"
+        " a face you don't know, on the right, farther back ("
+    )
 
 
 async def test_nothing_is_added_without_faces_or_photos() -> None:
