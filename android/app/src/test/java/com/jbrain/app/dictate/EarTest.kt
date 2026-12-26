@@ -219,6 +219,20 @@ class EarTest {
     }
 
     @Test
+    fun `a long run of loud and soft words is kept whole on every step`() {
+        // Loud words, soft ones between, short pauses, for 27 s over a steady room: the creep on
+        // the loud words must not lift the gate past the voice before the run ends.
+        for (g in Ear.Gate.entries) {
+            val cutter = Ear.Cutter(gate = g, lift = 1.0)
+            val parts = mutableListOf(room(1500, 0.004))
+            repeat(40) { parts += listOf(voice(150, 0.085), voice(400, 0.018), room(120, 0.004)) }
+            parts += room(1500, 0.004)
+            val heard = parts.flatMap { cutter.push(it) } + listOfNotNull(cutter.flush())
+            assertTrue("$g", heard.sumOf { it.endMs - it.startMs } > 26_000)
+        }
+    }
+
+    @Test
     fun `a soft word between louder ones does not end the phrase`() {
         // Opened by the loud word; the soft one is under the gate that opened it, but over half of it.
         val cutter = Ear.Cutter(gate = Ear.Gate.MEDIUM, lift = 1.0)

@@ -90,6 +90,7 @@ LEVEL_BELOW_DB = 18.0
 LEVEL_OVER_ROOM_DB = 10.0
 # A window this far over the room counts as speech; a steady hiss never gets there.
 LEVEL_SPEECH_DB = 6.0
+# About one int16 step: a room quantized to a step or less reads partly as silence, which is fine.
 LEVEL_SILENCE_DB = -90.0
 LEVEL_RATIO = 3.0
 LEVEL_ATTACK = 0.5

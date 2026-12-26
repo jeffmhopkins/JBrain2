@@ -142,13 +142,13 @@ object Ear {
                 val rate = if (soft) RISE_NEAR else ROOM_RATE
                 floor = floor * (1 - rate) + rms * rate
             } else if (open != null && !voiced) {
-                // Inside a phrase too, slowly: HOLD hears down to half the gate, so a noise that
-                // came up under it mid-phrase would otherwise hold the phrase open until the creep.
-                // Aimed at a gate three times the level, so no step cuts speech sooner than another.
-                // Up only: the pauses between words are the room, and on a higher step they would
-                // pull the gate under the multiple of the room that step asks for.
-                val aim = rms * 3 / gate.overRoom
-                if (aim > floor) floor += (aim - floor) * RISE_NEAR
+                // Inside a phrase too, slowly. A sound HOLD still hears (a noise that came up under
+                // the gate mid-phrase would otherwise hold it open until the creep) aims the gate at
+                // three times its level, so no step cuts speech sooner than another. A pause under
+                // the room's level brings it down, which keeps the creep's climb on loud words in
+                // check; one over it says nothing new about the room.
+                if (rms >= opens * HOLD) floor += (rms * 3 / gate.overRoom - floor) * RISE_NEAR
+                else if (rms < floor) floor += (rms - floor) * RISE_NEAR
             } else if (open != null && now - phraseStart > LONG_PHRASE_MS) {
                 // Aimed so the HOLD level sits at three times the level whatever the step, as the
                 // web app's, so a higher gate does not cut a long run of speech any sooner.

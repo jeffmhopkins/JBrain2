@@ -147,6 +147,26 @@ describe("PhraseCutter's gate", () => {
     expect(out).toHaveLength(2);
   });
 
+  it("keeps a long run of loud and soft words whole on every step", () => {
+    // Loud words, soft ones between, short pauses, for 27 s over a steady room: the creep on the
+    // loud words must not lift the gate past the voice before the run ends.
+    for (const g of GATES) {
+      const c = new PhraseCutter(0, g);
+      const parts = [hiss(1_500, 0.004, 4)];
+      for (let k = 0; k < 40; k++) {
+        const loud = voice(150, 0.085);
+        const soft = voice(400, 0.018);
+        parts.push(loud, soft, hiss(120, 0.004, 5 + k));
+      }
+      parts.push(hiss(1_500, 0.004, 99));
+      const out = feed(c, ...parts);
+      const last = c.flush();
+      if (last) out.push(last);
+      const heard = out.reduce((a, p) => a + (p.endMs - p.startMs), 0);
+      expect(heard, g).toBeGreaterThan(26_000);
+    }
+  });
+
   it("does not end a phrase on a soft word between louder ones", () => {
     const c = new PhraseCutter(0, "medium");
     const out = feed(

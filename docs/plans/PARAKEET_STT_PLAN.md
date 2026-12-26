@@ -121,7 +121,8 @@ quietest mel bins meet the preprocessor's log floor. `stt_parakeet.level` now ru
 hears itself. No published settings exist for Parakeet or NeMo (NeMo documents only the
 per-feature normalization), so the numbers were measured on this model: 20 LibriSpeech clips
 (~400 words), int16 at the source as a phone sends them, the shipped leveller against the audio
-as sent. Words wrong:
+as sent, in one run (the added noise is random, so "as sent" moves a little between runs). Words
+wrong:
 
 | Audio | As sent | Levelled |
 |---|---|---|
@@ -138,7 +139,8 @@ threshold 18 dB under loud speech but never within 10 dB of the room, ~15 ms att
 release, then make-up gain to put loud speech at -20 dBFS, at most +48 dB, with peaks scaled
 under -1 dBFS rather than clipped. Measured on the way: a threshold allowed down into the room
 squeezed soft speech toward a hiss it barely cleared (36.8% in the last row), and peak
-normalization alone did half as much for uneven speech.
+normalization alone barely helped loud-then-quiet speech (12.5% to 10.3%, against 3.3% for the
+compressor, in an earlier run).
 
 ## 4. Retiring whisper
 

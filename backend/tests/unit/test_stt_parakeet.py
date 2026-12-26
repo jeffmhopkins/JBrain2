@@ -418,6 +418,15 @@ def test_a_clip_that_is_mostly_pause_does_not_raise_its_hiss(stt: types.ModuleTy
     assert stt.level(lead_in) is lead_in
 
 
+def test_quiet_speech_between_digital_silence_is_still_levelled(stt: types.ModuleType) -> None:
+    # Pauses that are exact zeros (a browser's noise suppression), around speech whose level moves.
+    zeros = np.zeros(8000, np.float32)
+    said = np.concatenate([zeros, _tone(0.5, 0.004), _tone(0.5, 0.0008), _tone(0.5, 0.004), zeros])
+    out = stt.level(said)
+    assert out is not said
+    assert _db(out[8000:16000]) > _db(said[8000:16000]) + 20
+
+
 def test_the_lift_is_capped_peaks_kept_and_silence_left_alone(stt: types.ModuleType) -> None:
     faint = np.concatenate([_room(0.5, -85), _tone(1.0, 10 ** (-75 / 20))])
     assert _db(stt.level(faint)[8000:]) - _db(faint[8000:]) <= stt.LEVEL_MAX_GAIN_DB + 0.5

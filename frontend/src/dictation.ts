@@ -160,14 +160,15 @@ export class PhraseCutter {
       const rate = soft ? FLOOR_RISE_NEAR : FLOOR_RATE;
       this.floor = this.floor * (1 - rate) + rms * rate;
     }
-    // Inside a phrase too, slowly: HOLD hears down to half the gate, so a noise that came up under
-    // it mid-phrase would otherwise hold the phrase open until the creep below. Aimed at a gate
-    // three times the level, so no step cuts speech sooner than another.
+    // Inside a phrase too, slowly. A sound HOLD still hears (a noise that came up under the gate
+    // mid-phrase would otherwise hold it open until the creep below) aims the gate at three times
+    // its level, so no step cuts speech sooner than another. A pause under the room's level
+    // brings it down, which keeps the creep's climb on loud words in check; one over it says
+    // nothing new about the room.
     else if (!voiced && this.phrase) {
-      // Up only: the pauses between words are the room, and on a higher step they would pull the
-      // gate under the multiple of the room that step asks for.
-      const aim = (rms * 3) / this.rule.overRoom;
-      if (aim > this.floor) this.floor += (aim - this.floor) * FLOOR_RISE_NEAR;
+      if (rms >= gate * HOLD)
+        this.floor += ((rms * 3) / this.rule.overRoom - this.floor) * FLOOR_RISE_NEAR;
+      else if (rms < this.floor) this.floor += (rms - this.floor) * FLOOR_RISE_NEAR;
     }
     // A steady noise that starts loud (a fan switched on, a car) is "voiced" from its first
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
