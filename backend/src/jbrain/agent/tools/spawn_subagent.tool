@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 19
+version: 20
 permission: web
 cost_class: expensive
 params:
@@ -42,9 +42,10 @@ params:
           label:
             type: string
             description: >-
-              A short display name for this child (e.g. "HNSW tuning"). Optional with
-              `reopen`, which names it "<earlier label> recheck N" (this turn) or
-              "<earlier label> restart N" (an earlier turn).
+              A short display name for this child (e.g. "HNSW tuning"). Left out, the child
+              is named for its role ("Reviewer", "Helper 2"); with `reopen` it is named
+              "<earlier label> recheck N" (this turn) or "<earlier label> restart N" (an
+              earlier turn).
           reopen:
             type: string
             description: >-

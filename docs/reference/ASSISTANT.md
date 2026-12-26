@@ -331,16 +331,18 @@ approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided go
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
 it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). A task with no `role` is a helper, so one
-whose label or brief opening asks to review or check a desk file is refused until it names
-`reviewer`, or `helper` for web research: jerv once checked a desk page with a web-only helper
-that could not look at it. A child's loop knows whether its own model sees pictures, and the parent⊆child
+reads the desk). A task with no `role` is a helper, except one
+whose label or brief opening asks to review or check a desk file, which starts a reviewer: jerv
+once checked a desk page with a web-only helper that could not look at it. A task with no
+`label` is named for its role ("Reviewer", "Helper 2") rather than refused. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
 when jerv's turn holds only the other. jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
 `img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
 helper none, and a refusal names the `role` that would take them; a document or report goes by the
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
-the owner's screen. A finished child of the turn can be started again (`reopen` on a
+the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
+the first refusal's reason, and after two such repeats no more helpers start that turn: on
+2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
 an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
