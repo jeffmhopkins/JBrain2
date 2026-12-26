@@ -740,6 +740,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         // Pairing's scan is the only other ask, and an "Only this time" answer there is long gone by
         // now; after two refusals Android answers at once, so a no doesn't cost a dialog each time.
         ask(listOf(Manifest.permission.CAMERA)) { held ->
+            if (picked !== done) return@ask
             choose(params, take = if (Manifest.permission.CAMERA in held) takePhoto() else null)
         }
     }
