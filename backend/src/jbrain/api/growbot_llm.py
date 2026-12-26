@@ -58,6 +58,7 @@ from jbrain.llm.openai_slot_fit import (
     prompt_chars,
 )
 from jbrain.llm.residency import ResidencyError
+from jbrain.llm.retry import refuses_video
 from jbrain.llm.slot_roles import GROWBOT_ROLE, SlotCapError
 from jbrain.settings_store import GROWBOT_AWAKE_S
 from jbrain.vision.rapidocr import FacePrint, face_prints
@@ -626,10 +627,19 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     ):
                         status = getattr(upstream, "status_code", 200)
                         mark("first_byte_ms")
-                        if status >= 400 and attempt == 0 and _holds_clip(payload["messages"]):
+                        refused = (
+                            status == 400
+                            and attempt == 0
+                            and _holds_clip(payload["messages"])
+                            and refuses_video(
+                                status, (await upstream.aread()).decode(errors="replace")
+                            )
+                        )
+                        if refused:
                             # An engine older than Gufo's clip patch refuses the part: the
                             # same turn goes once more with one still per pair, and the
-                            # refusal stands for a while (local_catalog.refuse_video).
+                            # refusal stands for a while (local_catalog.refuse_video). Only
+                            # that answer: a busy or failing engine says nothing about clips.
                             call.failed(f"clip refused: gateway HTTP {status}")
                             local_catalog.refuse_video(model)
                             log.warning("growbot-llm video_refused model=%s", model)

@@ -84,6 +84,9 @@ class _Gateway:
                 for chunk in gateway._chunks:
                     yield chunk
 
+            async def aread(self) -> bytes:
+                return b"".join(gateway._chunks)
+
         return _Stream()
 
     async def aclose(self) -> None:
@@ -745,12 +748,23 @@ def test_a_clip_is_charged_one_picture_per_pair() -> None:
     assert openai_slot_fit._image_urls(payload) == [_FRAME] * 3
 
 
+# What Gufo answers a clip part with when its image is older than the clip patch.
+_NO_CLIPS = "message content parts must use text or image_url"
+
+
 class _RefusesFirst(_Gateway):
     """Answers the first POST with a 400, as a Gufo image older than the clip patch does. Each
     body is recorded as it was sent: the lane reuses its payload for the second try."""
 
+    def __init__(self, status: int = 400, message: str = _NO_CLIPS) -> None:
+        super().__init__()
+        self._first = (status, json.dumps({"error": {"message": message}}).encode())
+
     def stream(self, method: str, path: str, *, json: dict[str, Any]) -> Any:
-        self.status = 400 if not self.sent else 200
+        if self.sent:
+            self.status, self._chunks = 200, (b"ok",)
+        else:
+            self.status, self._chunks = self._first[0], (self._first[1],)
         return super().stream(method, path, json=copy.deepcopy(json))
 
 
@@ -787,3 +801,18 @@ def test_a_clip_admitted_to_a_model_without_clips_goes_as_stills(
     sent = gw.sent[0]["json"]
     assert sent["model"] == _FLASH
     assert all(p["type"] != "input_video" for p in sent["messages"][0]["content"])
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(503, _NO_CLIPS), (429, "busy"), (400, "context length exceeded"), (400, "")],
+)
+def test_a_clip_turn_that_fails_for_another_reason_is_not_retried_or_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, message: str
+) -> None:
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
+    gw = _RefusesFirst(status, message)
+    app, auth, _ = _app(tmp_path, residency=_Residency(), gateway=gw)
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip()]), headers=auth)
+    assert "gateway_error" in r.text and len(gw.sent) == 1
+    assert not local_catalog.video_refused(_VL)

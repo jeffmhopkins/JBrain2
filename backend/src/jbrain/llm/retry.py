@@ -39,6 +39,12 @@ _NOT_FOUND_CHARS = 200
 _GUFO_NO_VIDEO = "message content parts must use text or image_url"
 
 
+def refuses_video(status_code: int, body_text: str) -> bool:
+    """Whether an engine's answer is Gufo refusing a clip part (an image older than our clip
+    patch): a 400 that says so. Any other failure says nothing about clips."""
+    return status_code == 400 and _says(body_text) == _GUFO_NO_VIDEO
+
+
 def _says(body_text: str) -> str:
     """The `error.message` of an OpenAI-shaped error body, or "" for any other body."""
     try:
@@ -108,7 +114,7 @@ def _terminal_4xx(
         _rejected(provider, status_code, url, payload, said)
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
-    if provider == "local" and status_code == 400 and _says(body_text) == _GUFO_NO_VIDEO:
+    if provider == "local" and refuses_video(status_code, body_text):
         return LlmVideoRefusedError(f"{provider}: the engine takes no video part")
     if provider == "local" and status_code == 404:
         # llama-swap's and llama-server's 404s name what they could not find (a model, a
