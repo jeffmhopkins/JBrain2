@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-25 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-26 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -608,8 +608,20 @@ before it. #2353 adds `returns_memory` to the retention request beside 0011's `c
 adds `grid_reach` to the capture plan; a request kept out of the RAM cache still plans no grid
 points. Upstream's C++ chat route is gone, so 0010's and 0011's API tests call the test helper
 that replaced it, and their Rust tests decode a Responses body, the variant that replaced
-`ResponseControls`. Owed on the
-box: the G1 probe with its GPU tests, and prefill speed before and after on a long chat.
+`ResponseControls`. Measured below.
+
+**Measured on the box (2026-12-26, v0.45.0 as `53337b2`, 85 W).** Fresh prompts with nothing
+cached read at 3,220-3,390 tok/s at 7.6k tokens and 3,230-3,240 at 30k (three runs each), against
+about 2,900 for the same kind of call over the two days before. The box's own recurring calls show
+it too: the daily agent call at about 20k fresh tokens read at 2,790-2,910 on the old pin and 3,025
+on this one, and the morning tool reviews at about 2,900 and 2,890-3,350. A call that waits on
+cache work reads slower, so real-traffic medians move less. Decode is unchanged: 84-109 tok/s on
+prose (six answers of up to 700 tokens with MTP, 159 on code), against 102-107 on short prompts
+on Dec 23. The `p4` probe passed: Gufo's GPU tests 41 of 41, the patched ROCm runtime loaded, every
+q8 type's greedy agreement with F16 0.32-0.36 (0.31 at G1), and at 32k q8_0 prefill 3,271 against
+F16's 3,298 (0.99) and decode 63.9 against 64.0. Against G1's first run that is +5% prefill and
++9% decode at 32k, the decode part mostly from the two earlier pin bumps. Still owed: `queue_ms`
+past 256k (patch 0013).
 
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
