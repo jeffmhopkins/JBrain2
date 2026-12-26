@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -210,12 +210,15 @@ script the owner has not written in this chat (theirs streams live), the text is
 clean characters or a line end follow. The `agent.script_repair` one-shot
 (`script_repair.prompt`, low effort, follows `agent.turn` in the small slot) then gets the held
 stretch with each foreign phrase marked (runs split only by spaces or punctuation are one
-phrase), the owner's question and the last 300 characters of answer, and returns what each
-phrase should read. A phrase stays as written when it is quoted from a tool result, when the
-stretch is mostly in that script, or when the repair returns it unchanged (a translation the
-owner asked for; that script then streams live for the rest of the turn). A replacement that is
-itself foreign, multi-line or far longer than the run, a malformed reply, an error or an 8 s
-timeout all keep the original; an error or timeout, or a third repair, ends repairs for the
+phrase), the owner's question and the last 300 characters of answer, and returns the word
+each phrase meant. A phrase is never marked, and so never repaired, on evidence the guard
+checks itself: it is quoted from a tool result, set off in quotes or brackets ("(東京都)",
+"「出口」"), the stretch is mostly in that script, or the owner asked for words in that language
+("how do you say crossing in Chinese?", "the Japanese word for", "kanji"; that language's
+scripts then stream live for the whole chat). The repair model is not asked whether a phrase
+was meant: run with thinking off it kept "innocent穿越" as meant (2026-12-26), so a phrase it
+hands back unchanged is a failed repair. A replacement that is itself foreign, multi-line or
+far longer than the run, a malformed reply, an error or an 8 s timeout all keep the original; an error or timeout, or a third repair, ends repairs for the
 turn. Each round's held text is flushed before the round is classified, so a reclassified tool
 round still names exactly the text it streamed. Only the streamed (and so stored) answer
 changes: the round text the next round is sent stays the model's, like the prose breaks.

@@ -11,6 +11,7 @@ from jbrain.agent.loop import AgentLoop, ToolContext
 from jbrain.agent.script_guard import (
     TASK,
     ScriptGuard,
+    asked_scripts,
     foreign_runs,
     has_foreign,
     make_repairer,
@@ -134,12 +135,70 @@ async def test_an_unusable_repair_keeps_the_original(answer: list[str] | None | 
     assert "".join(out) == SLIP
 
 
-async def test_a_run_the_repair_says_is_meant_stays() -> None:
+async def test_a_translation_the_owner_asked_for_stays_with_no_call() -> None:
+    repairs = Repairs(["x"])
     text = "In Japanese you say ありがとう (arigatou) to thank someone politely."
-    out = await stream(
-        guard(Repairs(["ありがとう"]), owner_text="how to say thanks in Japanese"), [text]
-    )
+    out = await stream(guard(repairs, owner_text="how to say thanks in Japanese"), [text])
     assert "".join(out) == text
+    assert repairs.calls == []
+
+
+async def test_an_unquoted_word_the_owner_asked_for_in_english_stays() -> None:
+    repairs = Repairs([" crossing"])
+    text = "You say 穿越 (chuānyuè) for crossing through a place, or 过 for a street."
+    out = await stream(guard(repairs, owner_text="how do you say crossing in Chinese?"), [text])
+    assert "".join(out) == text
+    assert repairs.calls == []
+
+
+@pytest.mark.parametrize(
+    ("owner_text", "scripts"),
+    [
+        ("how do you say crossing in Chinese?", {"han", "cjk"}),
+        ("translate this sign to Japanese please", {"kana", "han", "cjk"}),
+        ("what's the Korean word for tree", {"hangul", "han", "cjk"}),
+        ("write my name in kanji", {"kana", "han", "cjk"}),
+        ("how is that spelled in Russian?", {"cyrillic"}),
+        ("The aircraft is owned by a Chinese company. Who flew it?", set()),
+        ("Japanese restaurants near me", set()),
+    ],
+)
+def test_asking_for_a_language_is_told_from_talking_about_one(
+    owner_text: str, scripts: set[str]
+) -> None:
+    assert asked_scripts(owner_text) == scripts
+
+
+# The slips seen on the box (2026-12-14..26) and the meant runs beside them.
+REAL_SLIPS = [
+    ("I can make it a圣诞-scarfed penguin, or drop both into one diorama.", " Christmas"),
+    ("with zero tool calls in the turn, or a turn以\n", " where"),
+    ("his silence isn't empty — it's *full*,压 pressing against the inside of him.", " pressure"),
+    ("whether it was innocent穿越 or something more sinister) is still speculation.", " trespass"),
+]
+
+
+@pytest.mark.parametrize(("text", "word"), REAL_SLIPS)
+async def test_the_slips_seen_on_the_box_are_repaired(text: str, word: str) -> None:
+    repairs = Repairs([word])
+    out = await guard(repairs, owner_text="I was told there was a reddit page?").repair_text(text)
+    assert not has_foreign(out)
+    assert len(repairs.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Source: Tokyo Metropolitan Government (東京都), Population Statistics Section.",
+        "Demarcated (区画) aquaculture rights are granted by prefectural governments.",
+        "The exit sign reads 「出口」 above the door at the end of the platform.",
+        'The plaque says "勇気" in brushed gold letters on the wall.',
+    ],
+)
+async def test_a_quoted_or_bracketed_run_is_meant(text: str) -> None:
+    repairs = Repairs(["x"])
+    assert await guard(repairs, owner_text="tell me more").repair_text(text) == text
+    assert repairs.calls == []
 
 
 async def test_a_slow_repair_times_out_to_the_original(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,13 +275,22 @@ async def test_a_reply_mostly_in_one_script_is_meant() -> None:
     assert repairs.calls == []
 
 
-async def test_a_script_once_said_to_be_meant_streams_from_then_on() -> None:
-    repairs = Repairs(["ありがとう"])
+async def test_a_script_the_owner_asked_for_streams_live() -> None:
+    repairs = Repairs(["x"])
     g = guard(repairs, owner_text="say thanks in Japanese")
-    text = "You say ありがとう (arigatou) when someone helps you out a lot."
-    assert "".join(await stream(g, [text])) == text
     assert await g.feed("Or どうも for short.") == "Or どうも for short."
-    assert len(repairs.calls) == 1
+    assert repairs.calls == []
+
+
+async def test_a_run_handed_back_unchanged_is_kept_and_opens_nothing() -> None:
+    # The repair model can no longer wave a slip through as meant: an echo keeps the original
+    # (a failed repair), and the next slip in that script is still caught.
+    repairs = Repairs(["穿越"])
+    g = guard(repairs)
+    text = "whether it was innocent穿越 or something more sinister is still open."
+    assert await g.repair_text(text) == text
+    await g.repair_text(text)
+    assert len(repairs.calls) == 2
 
 
 async def test_a_failure_stops_repairs_for_the_rest_of_the_turn() -> None:
