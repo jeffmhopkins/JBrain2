@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   convertWeight,
   dayTitle,
@@ -67,8 +67,21 @@ describe("food arithmetic", () => {
     expect(shiftDate("2026-03-01", -1)).toBe("2026-02-28");
   });
 
-  it("reads a day's UTC offset at its local noon", () => {
-    expect(tzOffsetFor("2026-07-01")).toBe(-new Date(2026, 6, 1, 12).getTimezoneOffset());
-    expect(tzOffsetFor("2026-01-15")).toBe(-new Date(2026, 0, 15, 12).getTimezoneOffset());
+  it("reads a day's UTC offset at its own local noon, not today's", () => {
+    // A zone 4 h behind UTC in summer and 5 h in winter, whatever the machine's own zone.
+    const seen: number[] = [];
+    const spy = vi.spyOn(Date.prototype, "getTimezoneOffset").mockImplementation(function (
+      this: Date,
+    ) {
+      seen.push(this.getHours());
+      return this.getMonth() >= 3 && this.getMonth() <= 9 ? 240 : 300;
+    });
+    try {
+      expect(tzOffsetFor("2026-07-01")).toBe(-240);
+      expect(tzOffsetFor("2026-01-15")).toBe(-300);
+      expect(seen).toEqual([12, 12]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

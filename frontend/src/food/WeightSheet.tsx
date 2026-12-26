@@ -39,9 +39,11 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
   const [unit, setUnit] = useState<WeightUnit>(last?.unit ?? DEFAULT_WEIGHT.unit);
   const [value, setValue] = useState(roundWeight(last?.value ?? DEFAULT_WEIGHT.value));
   const [typing, setTyping] = useState<string | null>(null);
-  const clientId = useRef(crypto.randomUUID());
+  const clientId = useRef<string | null>(null);
   // What the last failed Save sent: a retry of the same number keeps its client_id (one
-  // weigh-in), an edited one gets a new id so the box doesn't take it for the old one.
+  // weigh-in), an edited one gets a new id so the box doesn't take it for the old one. If the
+  // failed save had in fact landed, the edited retry makes a second weigh-in; that is by
+  // design, since dropping the owner's correction would be worse and the extra can be deleted.
   const tried = useRef<{ value: number; unit: WeightUnit } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,8 +66,9 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
   async function save() {
     const v = commitTyped();
     if (tried.current && (tried.current.value !== v || tried.current.unit !== unit)) {
-      clientId.current = crypto.randomUUID();
+      clientId.current = null;
     }
+    clientId.current ??= crypto.randomUUID();
     tried.current = { value: v, unit };
     setBusy(true);
     setError(null);
