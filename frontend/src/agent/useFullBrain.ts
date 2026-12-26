@@ -1971,10 +1971,10 @@ export function useFullBrain(
     // live turn. A reattach never counts against the cap: the turn already runs server-side.
     if (turnsRef.current.has(turnSessionId)) return;
     const { runId, snapshot, frameIndex, elapsedMs, question, continuation, waitingNotes } = live;
-    const { takesNotes, usage: meter } = live;
+    const { takesNotes, usage: meter, questionAttachments } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
-    const asked = question ? [userMessage(question)] : [];
+    const asked = question ? [userMessage(question, questionAttachments)] : [];
     const turn: LiveTurn = {
       controller: new AbortController(),
       runId,

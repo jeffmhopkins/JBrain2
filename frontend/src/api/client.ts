@@ -11541,6 +11541,7 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
+        question_attachments?: ChatAttachment[];
         continuation?: TurnMarker | null;
         waiting_notes?: { id: string; text: string; sent_at: number }[];
         takes_notes?: boolean;
@@ -11553,6 +11554,9 @@ export const api = {
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
+        ...(body.question_attachments?.length
+          ? { questionAttachments: body.question_attachments }
+          : {}),
         ...(body.continuation ? { continuation: body.continuation } : {}),
         takesNotes: body.takes_notes === true,
         ...(body.waiting_notes?.length
