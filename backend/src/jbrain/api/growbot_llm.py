@@ -50,7 +50,7 @@ from jbrain.growbot.faces import annotate as annotate_faces
 from jbrain.growbot.voices import Match, Voices
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, gufo_cache, local_catalog
-from jbrain.llm.openai_compat import apply_local_reasoning
+from jbrain.llm.openai_compat import apply_local_reasoning, frames_as_pictures
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
     error_bytes,
@@ -58,6 +58,7 @@ from jbrain.llm.openai_slot_fit import (
     prompt_chars,
 )
 from jbrain.llm.residency import ResidencyError
+from jbrain.llm.retry import refuses_video
 from jbrain.llm.slot_roles import GROWBOT_ROLE, SlotCapError
 from jbrain.settings_store import GROWBOT_AWAKE_S
 from jbrain.vision.rapidocr import FacePrint, face_prints
@@ -120,7 +121,11 @@ _DEFAULT_LEVEL: Final = "none"
 # An image must arrive inline. llama-server fetches a remote `image_url` itself, so a URL here
 # would let the creature's page make the box request any address it names (SSRF from the box).
 _INLINE_IMAGE: Final = re.compile(r"^data:image/[A-Za-z0-9.+-]+;base64,")
-_PART_TYPES: Final = frozenset({"text", "image_url"})
+_PART_TYPES: Final = frozenset({"text", "image_url", "input_video"})
+# A short clip (growbot-clip.js, GROWBOT_CLIP_PLAN W3) as Gufo takes one: its frames, inline,
+# at a rate. Twelve frames is the page's own cap; the rest is room for a longer one.
+MAX_VIDEO_FRAMES: Final = 24
+_VIDEO_FPS: Final = (0.5, 8.0)
 # Who a turn was for, as the sidecar names it from the phone's session; only for the log.
 _PERSONA_RE: Final = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ROBOT_RE: Final = re.compile(r"^gb-[A-Za-z0-9]{1,32}$")
@@ -205,8 +210,9 @@ def log_call(request: Request, rec: CallRecord) -> None:
 
 
 def _unsafe_part(messages: list[Any]) -> str | None:
-    """Why a message content part may not be forwarded, or None when every part is plain text
-    or an inline image. Anything else (a remote image, a video or file part) is refused."""
+    """Why a message content part may not be forwarded, or None when every part is plain text,
+    an inline image or a clip of inline frames. Anything else (a remote image, a video
+    container or URL, a file part) is refused."""
     for message in messages:
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, list):
@@ -215,15 +221,78 @@ def _unsafe_part(messages: list[Any]) -> str | None:
             kind = part.get("type") if isinstance(part, dict) else None
             if kind not in _PART_TYPES:
                 return f"content part {kind!r} is not accepted"
+            if kind == "input_video":
+                why = _unsafe_video(part.get("input_video"))
+                if why is not None:
+                    return why
+                continue
             if kind != "image_url":
                 continue
             image = part.get("image_url")
-            url = image.get("url") if isinstance(image, dict) else image
-            if not isinstance(url, str) or not _INLINE_IMAGE.match(url):
-                return "images must be inline data:image/...;base64, URLs"
-            if len(url) > MAX_IMAGE_CHARS:
-                return "image is too large"
+            why = _unsafe_image(image.get("url") if isinstance(image, dict) else image)
+            if why is not None:
+                return why
     return None
+
+
+def _unsafe_image(url: object) -> str | None:
+    if not isinstance(url, str) or not _INLINE_IMAGE.match(url):
+        return "images must be inline data:image/...;base64, URLs"
+    if len(url) > MAX_IMAGE_CHARS:
+        return "image is too large"
+    return None
+
+
+def _unsafe_video(video: object) -> str | None:
+    """Why a clip may not be forwarded: only Gufo's frames shape, every frame an inline image
+    (a container would need decoding, and a URL the engine would fetch)."""
+    if not isinstance(video, dict):
+        return "a video must be its frames and fps"
+    frames, fps = video.get("frames"), video.get("fps")
+    if not isinstance(frames, list) or not 2 <= len(frames) <= MAX_VIDEO_FRAMES:
+        return f"a video must be 2 to {MAX_VIDEO_FRAMES} frames"
+    if isinstance(fps, bool) or not isinstance(fps, int | float):
+        return "a video needs its fps"
+    if not _VIDEO_FPS[0] <= fps <= _VIDEO_FPS[1]:
+        return f"a video's fps must be {_VIDEO_FPS[0]:g} to {_VIDEO_FPS[1]:g}"
+    if set(video) - {"frames", "fps"}:
+        return "a video carries only frames and fps"
+    for url in frames:
+        why = _unsafe_image(url)
+        if why is not None:
+            return why
+    return None
+
+
+def _takes_clips(served: str) -> bool:
+    return local_catalog.supports_video(served) and local_catalog.video_as_frames(served)
+
+
+def _holds_clip(messages: list[Any]) -> bool:
+    return any(
+        isinstance(p, dict) and p.get("type") == "input_video"
+        for m in messages
+        if isinstance(m, dict) and isinstance(m.get("content"), list)
+        for p in m["content"]
+    )
+
+
+def _clips_as_stills(messages: list[Any]) -> list[Any]:
+    """`messages` with each clip as one picture per pair after its time: what an engine that
+    cannot take a clip gets, charged as the clip was."""
+    out: list[Any] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and any(
+            isinstance(p, dict) and p.get("type") == "input_video" for p in content
+        ):
+            parts: list[Any] = []
+            for part in content:
+                is_video = isinstance(part, dict) and part.get("type") == "input_video"
+                parts.extend(frames_as_pictures(part["input_video"]) if is_video else [part])
+            message = {**message, "content": parts}
+        out.append(message)
+    return out
 
 
 def _reads_ahead(messages: list[Any]) -> bool:
@@ -401,6 +470,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     if unsafe is not None:
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
+    if not _takes_clips(served):
+        payload["messages"] = _clips_as_stills(payload["messages"])
     faces_seen = None
     unfaced = payload["messages"]
     if not replay and request.headers.get("x-growbot-warm") != "1":
@@ -516,6 +587,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         admitted = None
                     if admitted and admitted != served:
                         payload["model"] = admitted
+                        if not _takes_clips(admitted):
+                            payload["messages"] = _clips_as_stills(payload["messages"])
                         prompt_tokens = fit_openai_request(
                             admitted, payload, GROWBOT_ROLE, image_floor=_floor(payload)
                         )
@@ -536,35 +609,59 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     if stream:
                         # The page draws how far a long read has got (growbot-status.js).
                         payload["return_progress"] = True
-                async with (
-                    model_calls.track(
-                        model_calls.CREATURE,
-                        "replay" if replay else "warm-up" if warmup else "think",
-                        model=model,
-                        persona_id=rec.persona_id,
-                        robot=rec.robot,
-                        kind="Creature",
-                        ref=f"persona:{rec.persona_id}" if rec.persona_id else "",
-                        purpose=_CREATURE_PURPOSE["replay" if replay else "warm" if warmup else ""],
-                    ) as call,
-                    client.stream("POST", "/chat/completions", json=payload) as upstream,
-                ):
-                    status = getattr(upstream, "status_code", 200)
-                    mark("first_byte_ms")
-                    if status >= 400:
-                        call.failed(f"gateway HTTP {status}")
-                        # The 200 is already out; say it in the body, which the sidecar and
-                        # the app read as a failed turn rather than as the creature's words.
-                        log.warning("growbot-llm gateway answered %s model=%s", status, model)
-                        failed(f"gateway HTTP {status}")
-                        body = _server_error("the on-box model refused the turn", "gateway_error")
-                        yield error_bytes(body, stream=stream)
-                        return
-                    relayed = model_calls.relayed(upstream, model_calls.Tap(call))
-                    async with contextlib.aclosing(relayed) as chunks:
-                        async for chunk in chunks:
-                            _quietly(collector.feed, chunk)
-                            yield chunk
+                for attempt in range(2):
+                    async with (
+                        model_calls.track(
+                            model_calls.CREATURE,
+                            "replay" if replay else "warm-up" if warmup else "think",
+                            model=model,
+                            persona_id=rec.persona_id,
+                            robot=rec.robot,
+                            kind="Creature",
+                            ref=f"persona:{rec.persona_id}" if rec.persona_id else "",
+                            purpose=_CREATURE_PURPOSE[
+                                "replay" if replay else "warm" if warmup else ""
+                            ],
+                        ) as call,
+                        client.stream("POST", "/chat/completions", json=payload) as upstream,
+                    ):
+                        status = getattr(upstream, "status_code", 200)
+                        mark("first_byte_ms")
+                        refused = (
+                            status == 400
+                            and attempt == 0
+                            and _holds_clip(payload["messages"])
+                            and refuses_video(
+                                status, (await upstream.aread()).decode(errors="replace")
+                            )
+                        )
+                        if refused:
+                            # An engine older than Gufo's clip patch refuses the part: the
+                            # same turn goes once more with one still per pair, and the
+                            # refusal stands for a while (local_catalog.refuse_video). Only
+                            # that answer: a busy or failing engine says nothing about clips.
+                            call.failed(f"clip refused: gateway HTTP {status}")
+                            local_catalog.refuse_video(model)
+                            log.warning("growbot-llm video_refused model=%s", model)
+                            payload["messages"] = _clips_as_stills(payload["messages"])
+                            continue
+                        if status >= 400:
+                            call.failed(f"gateway HTTP {status}")
+                            # The 200 is already out; say it in the body, which the sidecar and
+                            # the app read as a failed turn rather than as the creature's words.
+                            log.warning("growbot-llm gateway answered %s model=%s", status, model)
+                            failed(f"gateway HTTP {status}")
+                            body = _server_error(
+                                "the on-box model refused the turn", "gateway_error"
+                            )
+                            yield error_bytes(body, stream=stream)
+                            return
+                        relayed = model_calls.relayed(upstream, model_calls.Tap(call))
+                        async with contextlib.aclosing(relayed) as chunks:
+                            async for chunk in chunks:
+                                _quietly(collector.feed, chunk)
+                                yield chunk
+                    break
         except SlotCapError as exc:
             failed(f"slot cap: {exc}")
             yield error_bytes(context_length_exceeded(exc), stream=stream)
