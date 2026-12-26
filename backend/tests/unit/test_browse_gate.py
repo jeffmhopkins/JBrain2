@@ -27,6 +27,16 @@ _GATE = (
     b"<p>Your theater:</p><p>Please select a location</p></body></html>"
 )
 _SHELL = b'<html><head><title>App</title></head><body><div id="root"></div></body></html>'
+# Flightradar24's live map as a fetch sees it (2026-12-26): real menus and a login form, far
+# past the thin bar, around a notice that the browser cannot run the page.
+_UNSUPPORTED = (
+    b"<html><head><title>Flightradar24</title></head><body><nav>"
+    + b"".join(
+        b"<p><a href='/data/%d'>Aviation data section %d</a></p>" % (i, i) for i in range(30)
+    )
+    + b"</nav><h1>Issue with your browser</h1><p>Unfortunately, your current browser does not"
+    b" support WebGL2 which is essential for the functioning of Flightradar24.</p></body></html>"
+)
 _THIN = b"<html><head><title>Hi</title></head><body><p>Welcome.</p></body></html>"
 _ARTICLE = (
     b"<html><head><title>News</title></head><body><article>"
@@ -330,6 +340,60 @@ def test_what_counts_as_needing_a_browser() -> None:
     assert browse_gate.needs_browser(gated, offset=5, find="x") == browse_gate.GATED
     shell = FetchResult(url="u", title="t", text="", total_chars=900, js_shell=True)
     assert browse_gate.needs_browser(shell, offset=0, find="") == browse_gate.JS_SHELL
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Your current browser does not support WebGL2, which is essential.",
+        "Your browser doesn’t support WebGL.",
+        "This map requires WebGL.",
+        "WebGL is disabled on this device.",
+        "Your browser doesn't support JavaScript.",
+    ],
+)
+def test_an_unsupported_browser_notice_needs_a_browser(notice: str) -> None:
+    page = FetchResult(url="u", title="t", text="Menu " * 400 + notice, total_chars=5000)
+    assert browse_gate.needs_browser(page, offset=0, find="") == browse_gate.UNSUPPORTED
+    # Past the top it is not the page's own notice: the model has already read on.
+    assert browse_gate.needs_browser(page, offset=10, find="") is None
+
+
+def test_a_generic_unsupported_browser_banner_does_not() -> None:
+    """Many readable pages ship a hidden "browser not supported" banner at the top."""
+    page = FetchResult(
+        url="u",
+        title="t",
+        text="Sorry, your browser is not supported. " + "Article. " * 300,
+        total_chars=3000,
+    )
+    assert browse_gate.needs_browser(page, offset=0, find="") is None
+
+
+def test_a_notice_quoted_deep_in_an_article_does_not() -> None:
+    text = "Real reporting. " * 600 + "Older phones say: your browser does not support WebGL."
+    page = FetchResult(url="u", title="t", text=text, total_chars=len(text))
+    assert browse_gate.needs_browser(page, offset=0, find="") is None
+
+
+async def test_an_unsupported_browser_page_opens_browse_for_its_site() -> None:
+    fetch = _fetch_handler({"www.flightradar24.com": _UNSUPPORTED})
+    ctx = _turn()
+    out = await fetch({"url": "https://www.flightradar24.com/n6747h/43231340"}, ctx)
+    assert ctx.browser_needed == {"flightradar24.com": browse_gate.UNSUPPORTED}
+    assert "browse" in out
+    assert (
+        browse_gate.refusal("https://www.flightradar24.com/n6747h/43231340", ctx.browser_needed)
+        is None
+    )
+
+
+def test_the_refusal_says_a_readable_page_will_not_open_it() -> None:
+    """The old wording only said "web_fetch it first", so a model that had just fetched the page
+    re-fetched it believing the gate missed the call."""
+    text = browse_gate.refusal("https://www.example.com/page", {})
+    assert text is not None
+    assert "example.com" in text and "fetching it again will not" in text
 
 
 def test_a_redirect_opens_only_the_site_it_ended_on() -> None:

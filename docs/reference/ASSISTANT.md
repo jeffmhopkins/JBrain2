@@ -1524,11 +1524,15 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   `browse(goal, start_url)` is refused with a tool error unless, earlier in the SAME turn,
   `web_fetch` of some page of the same registrable domain (eTLD+1; `www.`/subdomains match;
   after a redirect, the site it ended on) came back `gated`, as a JS shell, thin (whole page
-  under the fetcher's 200-character bar), or failed on a hard block (bot wall, challenge,
+  under the fetcher's 200-character bar), said outright near its top that the browser is not
+  supported for WebGL or JavaScript (`unsupported`: "does not support WebGL2", "requires
+  WebGL"; a generic "browser not supported" banner does not count), or failed on a hard block (bot wall, challenge,
   paywall, or a host on the 24h skip list). Only `start_url` is checked; later navigation is
   the browse policy's. web_fetch records that verdict from its own result flags on `ToolContext.browser_needed` (per turn);
   the model has no override. Trade-off accepted: a page that fetches fine but hides its data
-  behind a click is refused. The debug `/browse` route is not gated. **One browse per site
+  behind a click is refused. The refusal says both cases (not fetched yet, or fetched and
+  readable) because a bare "web_fetch it first" sent jerv back to re-fetch a page it had just
+  read. The debug `/browse` route is not gated. **One browse per site
   per turn:** once a run on a registrable domain came back (any outcome; recorded on
   `ToolContext.browsed` under the start site; a run that errored is not recorded), another on it is refused before
   anything runs, and jerv answers from what it returned. jerv's prompt (`agent-jerv-v58`) says

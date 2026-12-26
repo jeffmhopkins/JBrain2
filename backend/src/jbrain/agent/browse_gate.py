@@ -4,9 +4,10 @@ Owner decision 2026-10-05 (docs/plans/BROWSER_AGENT_PLAN.md B1): a browse run co
 or more of the box's model and a Chromium context, and jerv reached for it on pages an
 ordinary fetch reads in seconds. So `browse` is refused unless, earlier in the SAME turn,
 `web_fetch` of some page of the same site came back needing a browser — a location/store
-picker (`gated`), an unrendered JavaScript app (`js_shell`), a page too thin to be the
-content, or a bot wall, challenge page or other hard block (`blocked`, including a site on the
-24h skip list), which is exactly where a real browser can get through.
+picker (`gated`), an unrendered JavaScript app (`js_shell`), a page that says outright this
+browser is not supported (`unsupported`), a page too thin to be the content, or a bot wall,
+challenge page or other hard block (`blocked`, including a site on the 24h skip list), which
+is exactly where a real browser can get through.
 The tools decide it, from the fetch result's own flags recorded on the turn's ToolContext,
 never from the model's judgment or the result text: there is no "needs interaction"
 override, because the agent cannot be trusted to make that call. The accepted cost: a page
@@ -23,6 +24,7 @@ browse policy's business (`browse_policy.check_url`), not this gate's.
 from __future__ import annotations
 
 import ipaddress
+import re
 from urllib.parse import urlsplit
 
 from tld import get_fld
@@ -34,6 +36,23 @@ GATED = "gated"
 JS_SHELL = "js_shell"
 THIN = "thin"
 BLOCKED = "blocked"
+UNSUPPORTED = "unsupported"
+
+# A page that tells the visitor their browser can't run it. Flightradar24's live map
+# (2026-12-26) answers a fetch with "your current browser does not support WebGL2", wrapped in
+# enough menus and a login form to clear the thin-page bar and with no SPA marker the shell
+# detector knows, so the gate refused browse on the one site that most needed it. The wording
+# is the site saying so; checked near the top only, so an article that quotes such a notice
+# further down is not mistaken for one. Only WebGL/JavaScript notices: the generic "browser
+# not supported" banner ships hidden on many pages a fetch reads fine.
+_UNSUPPORTED_RE = re.compile(
+    r"(?:browser|device)\s+(?:does\s+not|doesn[’']t|cannot|can[’']t|is\s+unable\s+to)\s+"
+    r"support\s+(?:webgl|javascript)"
+    r"|webgl2?\s+is\s+(?:required|not\s+supported|not\s+available|disabled)"
+    r"|(?:requires|needs)\s+(?:a\s+browser\s+with\s+)?webgl",
+    re.IGNORECASE,
+)
+_UNSUPPORTED_SCAN_CHARS = 8_000
 
 
 def registrable_domain(url: str) -> str | None:
@@ -72,6 +91,8 @@ def needs_browser(result: FetchResult, *, offset: int, find: str) -> str | None:
         return JS_SHELL
     if offset == 0 and result.total_chars < THIN_PAGE_CHARS:
         return THIN
+    if offset == 0 and _UNSUPPORTED_RE.search(result.text[:_UNSUPPORTED_SCAN_CHARS]):
+        return UNSUPPORTED
     return None
 
 
@@ -133,9 +154,16 @@ def refusal(start_url: str | None, seen: dict[str, str]) -> str | None:
     domain = registrable_domain(start_url)
     if domain is not None and domain in seen:
         return None
+    # Worded for both cases, since the gate cannot tell them apart: no fetch of the site yet,
+    # or a fetch that read the page fine. "web_fetch it first" alone sent jerv back to re-fetch
+    # a page it had just read, believing the gate had missed it.
     return (
-        f"browse refused: web_fetch {start_url} first, this turn, and use what it returns."
-        " browse is only for a site whose web_fetch result said it needs a browser (a"
-        " location or store picker, a JavaScript app, no real text, or a bot wall); a page"
-        " web_fetch can read is answered from the fetch."
+        f"browse refused: no web_fetch of {domain or start_url} this turn said it needs a"
+        f" browser. If you have not fetched it, web_fetch {start_url} first and use what it"
+        " returns. If you already did, that page was readable and fetching it again will not"
+        " open browse: answer from it, or get the data from another source (a dedicated tool"
+        " or API)."
+        " browse is only for a site whose web_fetch result said it needs a browser (a location"
+        " or store picker, a JavaScript app, an unsupported-browser notice, no real text, or a"
+        " bot wall)."
     )
