@@ -93,7 +93,7 @@ function measure(m: TextMark): number {
 }
 
 type Drag =
-  | { kind: "crop"; handle: Handle; start: Point; from: Rect }
+  | { kind: "crop"; handle: Handle; start: Point; from: Rect; rect: Rect | null }
   | { kind: "ink"; points: Point[] }
   | { kind: "erase"; hit: Set<number> }
   | { kind: "text"; at: number | null; start: Point; moved: Point | null };
@@ -184,8 +184,11 @@ export function MarkupSheet({
     const dpr = window.devicePixelRatio || 1;
     const cw = placed.w + 2 * PAD;
     const ch = placed.h + 2 * PAD;
-    el.width = Math.round(cw * dpr);
-    el.height = Math.round(ch * dpr);
+    // Resizing a canvas reallocates it, so only when the size really changed.
+    const pw = Math.round(cw * dpr);
+    const ph = Math.round(ch * dpr);
+    if (el.width !== pw) el.width = pw;
+    if (el.height !== ph) el.height = ph;
     const ctx = el.getContext("2d");
     if (!ctx) return;
     const s = placed.scale;
@@ -284,33 +287,47 @@ export function MarkupSheet({
     });
   };
 
-  const commitText = () => {
-    const e = editing;
-    if (!e) return;
-    setEditing(null);
+  // The words being typed as they will stand once typing ends.
+  const withText = (s: Markup, e: Editing): Markup => {
     const text = e.text.trim();
     const mark: TextMark = { kind: "text", x: e.x, y: e.y, text, color: e.color, size: e.size };
-    if (e.at === null) {
-      if (text) setState((s) => addMark(s, mark));
-    } else {
-      const was = state.marks[e.at];
-      const same =
-        was?.kind === "text" && was.text === text && was.color === e.color && was.size === e.size;
-      if (!same) setState((s) => replaceMark(s, e.at as number, text ? mark : null));
-    }
+    if (e.at === null) return text ? addMark(s, mark) : s;
+    const was = s.marks[e.at];
+    const same =
+      was?.kind === "text" && was.text === text && was.color === e.color && was.size === e.size;
+    return same ? s : replaceMark(s, e.at, text ? mark : null);
   };
 
+  // Typing ends by Enter, a tap, a tool or Save, and the input's blur can follow any of them
+  // from a render that still holds the words: the ref lets only the first one keep them.
+  const editRef = useRef<Editing | null>(null);
+  editRef.current = editing;
+  const commitText = () => {
+    const e = editRef.current;
+    if (!e) return;
+    editRef.current = null;
+    setEditing(null);
+    setState((s) => withText(s, e));
+  };
+
+  // One finger draws at a time; a second (a pinch, a resting palm) is ignored until it lifts.
+  const finger = useRef<number | null>(null);
+
   const down = (e: PointerEvent<HTMLCanvasElement>) => {
+    // No mouse events after a touch: their mousedown would take focus from the words a tap
+    // with Text has just opened.
+    e.preventDefault();
+    if (live.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     const p = at(e);
     if (!p || !image || !whole) return;
     setPanel(false);
-    // The tap that ends typing only ends it; the input's blur keeps the words.
-    if (editing) return;
+    // The tap that ends typing only ends it.
+    if (editRef.current) return commitText();
     let drag: Drag | null = null;
     if (tool === "crop") {
       const from = state.crop ?? whole;
       const handle = handleAt(from, p, reach);
-      if (handle) drag = { kind: "crop", handle, start: p, from };
+      if (handle) drag = { kind: "crop", handle, start: p, from, rect: null };
     } else if (tool === "pen" || tool === "highlighter") {
       drag = { kind: "ink", points: [p] };
     } else if (tool === "eraser") {
@@ -322,20 +339,30 @@ export function MarkupSheet({
     }
     if (!drag) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    finger.current = e.pointerId;
     live.current = drag;
     redraw((n) => n + 1);
   };
 
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerId !== finger.current) return;
     const p = at(e);
     const drag = live.current;
     if (!p || !drag || !image) return;
     if (drag.kind === "crop") {
       const dx = p.x - drag.start.x;
       const dy = p.y - drag.start.y;
-      setDraftCrop(
-        dragCrop(drag.from, drag.handle, dx, dy, image.width, image.height, longSide * 0.08),
+      // Kept on the drag as well: the release can come before this render does.
+      drag.rect = dragCrop(
+        drag.from,
+        drag.handle,
+        dx,
+        dy,
+        image.width,
+        image.height,
+        longSide * 0.08,
       );
+      setDraftCrop(drag.rect);
       return;
     }
     if (drag.kind === "ink") drag.points.push(p);
@@ -348,12 +375,23 @@ export function MarkupSheet({
     paint();
   };
 
+  // The system took the gesture: nothing it started is kept.
+  const cancelDrag = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerId !== finger.current) return;
+    finger.current = null;
+    live.current = null;
+    setDraftCrop(null);
+    redraw((n) => n + 1);
+  };
+
   const up = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerId !== finger.current) return;
+    finger.current = null;
     const drag = live.current;
     live.current = null;
     if (!drag || !image) return redraw((n) => n + 1);
     if (drag.kind === "crop") {
-      const next = draftCrop ? cropOrNone(draftCrop, image.width, image.height) : state.crop;
+      const next = drag.rect ? cropOrNone(drag.rect, image.width, image.height) : state.crop;
       setDraftCrop(null);
       if (JSON.stringify(next) !== JSON.stringify(state.crop)) setState((s) => setCrop(s, next));
     } else if (drag.kind === "ink" && (tool === "pen" || tool === "highlighter")) {
@@ -410,11 +448,13 @@ export function MarkupSheet({
 
   const save = async () => {
     if (!image || saving) return;
-    if (editing) return commitText();
-    if (!changed(state)) return onDone(file);
+    const typed = editRef.current;
+    const final = typed ? withText(state, typed) : state;
+    if (typed) commitText();
+    if (!changed(final)) return onDone(file);
     setSaving(true);
     try {
-      onDone(await exportMarkup(image, state, file.name));
+      onDone(await exportMarkup(image, final, file.name));
     } catch {
       // A picture the canvas can't read back is sent as it was rather than lost.
       onDone(file);
@@ -433,15 +473,21 @@ export function MarkupSheet({
       else if (mod && (k === "y" || (k === "z" && e.shiftKey))) setState(redo);
       else if (mod && k === "z") setState(undo);
       else return;
+      // Caught first and kept here, so a sheet under Mark up doesn't close on the same Escape.
       e.preventDefault();
+      e.stopPropagation();
     };
-    window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
+    window.addEventListener("keydown", keys, true);
+    return () => window.removeEventListener("keydown", keys, true);
   }, []);
 
   const textKeys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") commitText();
-    else if (e.key === "Escape") setEditing(null);
+    else if (e.key === "Escape") {
+      // Dropped, not kept: the blur that follows must not keep the words.
+      editRef.current = null;
+      setEditing(null);
+    }
   };
 
   // A tap on a card's buttons must not take focus from the words being typed.
@@ -508,7 +554,7 @@ export function MarkupSheet({
             onPointerDown={down}
             onPointerMove={move}
             onPointerUp={up}
-            onPointerCancel={up}
+            onPointerCancel={cancelDrag}
           />
         )}
         {placed && area && editing && (
@@ -540,7 +586,7 @@ export function MarkupSheet({
                   className="markup-swatch"
                   style={{ background: c }}
                   aria-label={COLOR_NAMES[c]}
-                  aria-pressed={colors[marker] === c}
+                  aria-pressed={(editing?.color ?? colors[marker]) === c}
                   onPointerDown={keepFocus}
                   onClick={() => setColor(c)}
                 />
@@ -554,7 +600,9 @@ export function MarkupSheet({
                   type="button"
                   className="markup-size"
                   aria-label={SIZE_NAMES[i]}
-                  aria-pressed={sizes[marker] === i}
+                  aria-pressed={
+                    editing ? textSize(i, longSide) === editing.size : sizes[marker] === i
+                  }
                   onPointerDown={keepFocus}
                   onClick={() => setSize(i)}
                 >

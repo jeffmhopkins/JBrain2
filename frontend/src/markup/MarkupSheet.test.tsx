@@ -70,9 +70,10 @@ function stroke(canvas: HTMLCanvasElement, from: [number, number], to: [number, 
   fireEvent.pointerMove(canvas, {
     clientX: px((from[0] + to[0]) / 2),
     clientY: px((from[1] + to[1]) / 2),
+    pointerId: 1,
   });
-  fireEvent.pointerMove(canvas, { clientX: px(to[0]), clientY: px(to[1]) });
-  fireEvent.pointerUp(canvas, { clientX: px(to[0]), clientY: px(to[1]) });
+  fireEvent.pointerMove(canvas, { clientX: px(to[0]), clientY: px(to[1]), pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: px(to[0]), clientY: px(to[1]), pointerId: 1 });
 }
 
 const tool = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -136,7 +137,7 @@ describe("MarkupSheet", () => {
     const { canvas } = await open();
     tool("Text");
     fireEvent.pointerDown(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300) });
+    fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
     const input = screen.getByRole("textbox", { name: "Text" });
     fireEvent.change(input, { target: { value: "look" } });
     tool("Yellow");
@@ -145,7 +146,7 @@ describe("MarkupSheet", () => {
     expect(button("Undo")).toBeEnabled();
 
     fireEvent.pointerDown(canvas, { clientX: px(210), clientY: px(290), pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: px(210), clientY: px(290) });
+    fireEvent.pointerUp(canvas, { clientX: px(210), clientY: px(290), pointerId: 1 });
     const again = screen.getByRole("textbox", { name: "Text" });
     expect(again).toHaveValue("look");
     fireEvent.change(again, { target: { value: "" } });
@@ -155,6 +156,59 @@ describe("MarkupSheet", () => {
     stroke(canvas, [210, 290], [600, 900]);
     tool("Undo");
     expect(button("Redo")).toBeEnabled();
+  });
+
+  it("keeps the words a touch tap opened, and Save keeps them too", async () => {
+    const { canvas, onDone } = await open();
+    tool("Text");
+    const tap = fireEvent.pointerDown(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    // Cancelled, so the browser sends no mousedown to take focus from the words after it.
+    expect(tap).toBe(false);
+    fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "here" } });
+    tool("Save");
+    await act(() => Promise.resolve());
+    expect(onDone.mock.calls[0]?.[0].name).toBe("screen-marked.jpg");
+  });
+
+  it("drops typing on Escape, and ends it with a tap elsewhere", async () => {
+    const { canvas, onCancel } = await open();
+    tool("Text");
+    fireEvent.pointerDown(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    const input = screen.getByRole("textbox", { name: "Text" });
+    fireEvent.change(input, { target: { value: "gone" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.blur(input);
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(button("Undo")).toBeDisabled();
+    fireEvent.pointerDown(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "kept" } });
+    fireEvent.pointerDown(canvas, { clientX: px(600), clientY: px(900), pointerId: 1 });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(button("Undo")).toBeEnabled();
+  });
+
+  it("draws with one finger at a time, and keeps nothing from a cancelled gesture", async () => {
+    const { canvas } = await open();
+    tool("Pen");
+    fireEvent.pointerDown(canvas, { clientX: px(100), clientY: px(100), pointerId: 1 });
+    fireEvent.pointerDown(canvas, { clientX: px(500), clientY: px(500), pointerId: 2 });
+    fireEvent.pointerMove(canvas, { clientX: px(500), clientY: px(600), pointerId: 2 });
+    fireEvent.pointerUp(canvas, { clientX: px(500), clientY: px(600), pointerId: 2 });
+    expect(button("Undo")).toBeDisabled();
+    fireEvent.pointerCancel(canvas, { pointerId: 1 });
+    expect(button("Undo")).toBeDisabled();
+    fireEvent.pointerDown(canvas, {
+      clientX: px(100),
+      clientY: px(100),
+      pointerId: 1,
+      button: 2,
+      pointerType: "mouse",
+    });
+    fireEvent.pointerUp(canvas, { clientX: px(100), clientY: px(100), pointerId: 1 });
+    expect(button("Undo")).toBeDisabled();
   });
 
   it("crops from a corner, then marks only the cropped part", async () => {

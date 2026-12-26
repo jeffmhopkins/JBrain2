@@ -81,7 +81,7 @@ export function commit(state: Markup, next: Partial<Snapshot>): Markup {
 export const addMark = (state: Markup, mark: Mark): Markup =>
   commit(state, { marks: [...state.marks, mark] });
 
-/** A crop the size of the whole picture is no crop. */
+/** `null` takes the crop off. */
 export const setCrop = (state: Markup, crop: Rect | null): Markup => commit(state, { crop });
 
 export function replaceMark(state: Markup, at: number, mark: Mark | null): Markup {
@@ -147,14 +147,17 @@ export function dragCrop(
     const y = Math.min(Math.max(crop.y + dy, 0), imageH - crop.h);
     return { ...crop, x, y };
   }
+  // A side can't be asked to keep more than the picture has, on a very wide or tall one.
+  const leastX = Math.min(least, imageW);
+  const leastY = Math.min(least, imageH);
   let x0 = crop.x;
   let y0 = crop.y;
   let x1 = crop.x + crop.w;
   let y1 = crop.y + crop.h;
-  if (handle.includes("w")) x0 = Math.min(Math.max(x0 + dx, 0), x1 - least);
-  if (handle.includes("e")) x1 = Math.max(Math.min(x1 + dx, imageW), x0 + least);
-  if (handle.includes("n")) y0 = Math.min(Math.max(y0 + dy, 0), y1 - least);
-  if (handle.includes("s")) y1 = Math.max(Math.min(y1 + dy, imageH), y0 + least);
+  if (handle.includes("w")) x0 = Math.min(Math.max(x0 + dx, 0), x1 - leastX);
+  if (handle.includes("e")) x1 = Math.max(Math.min(x1 + dx, imageW), x0 + leastX);
+  if (handle.includes("n")) y0 = Math.min(Math.max(y0 + dy, 0), y1 - leastY);
+  if (handle.includes("s")) y1 = Math.max(Math.min(y1 + dy, imageH), y0 + leastY);
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 

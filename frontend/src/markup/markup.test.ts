@@ -116,6 +116,11 @@ describe("crop handles", () => {
     });
   });
 
+  it("never pushes a side off a picture shorter than the least crop", () => {
+    const wide = { x: 0, y: 0, w: 1000, h: 50 };
+    expect(dragCrop(wide, "n", 0, 40, 1000, 50, 80)).toMatchObject({ y: 0, h: 50 });
+  });
+
   it("calls a box round the whole picture no crop", () => {
     expect(cropOrNone({ x: 0, y: 0, w: 400, h: 300 }, 400, 300)).toBeNull();
     expect(cropOrNone(crop, 400, 300)).toEqual(crop);
