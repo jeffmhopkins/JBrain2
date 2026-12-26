@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-26
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -698,6 +698,11 @@ approval card, per-chat retention (new chats archive after 90 days unless the ow
 tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and videos going with
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
+
+**Scheduled:** recipes (build plan: `docs/plans/RECIPES_PLAN.md`, waves R0–R4) — a chat saves a fetch-and-draw
+job once and reruns it in one step: by Dave, by a Refresh tap on its card with no LLM turn, or on a schedule as a watch
+that pushes on a crossing and wakes Dave only when something changed. The sandbox stays offline; the api fetches the
+recipe's fixed addresses. Mocks: `docs/mocks/recipes/`.
 
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
