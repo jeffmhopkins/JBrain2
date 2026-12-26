@@ -33,6 +33,7 @@ object Ear {
     // How fast the room's level follows the room (~0.4 s), and a sound just under the gate (~4 s).
     private const val ROOM_RATE = 0.05
     private const val RISE_NEAR = 0.005
+    private const val NEAR_VOICE_MS = 2_000L
     // Once open, a phrase hears down to this share of the level that opened it.
     private const val HOLD = 0.5
 
@@ -89,7 +90,8 @@ object Ear {
         private var phrase: MutableList<FloatArray>? = null
         private var phraseStart = 0L
         private var voicedMs = 0L
-        private var lastVoice = 0L
+        // Nothing heard yet: the start of listening is not "soon after speech".
+        private var lastVoice = startMs - NEAR_VOICE_MS
         private var lastEnd = startMs
         private var clock = startMs
 
@@ -132,11 +134,18 @@ object Ear {
             val now = clock
             val open = phrase
             if (!voiced && open == null) {
-                // A frame just under the gate (over half of it) is most likely a soft syllable, so
-                // it lifts the room only slowly: at the room's own pace, a soft speaker's gate
-                // climbed past their voice until only a peak or two got through (dropped as a click).
-                val rate = if (rms >= opens * HOLD && rms > floor) RISE_NEAR else ROOM_RATE
+                // A frame just under the gate (over half of it) soon after speech is most likely a
+                // soft syllable, so it lifts the room only slowly: at the room's own pace, a soft
+                // speaker's gate climbed past their voice until only a peak or two got through
+                // (dropped as a click). Long after speech it is the room, a fan just switched on.
+                val soft = rms >= opens * HOLD && rms > floor && now - lastVoice < NEAR_VOICE_MS
+                val rate = if (soft) RISE_NEAR else ROOM_RATE
                 floor = floor * (1 - rate) + rms * rate
+            } else if (open != null && !voiced) {
+                // Inside a phrase too, slowly: HOLD hears down to half the gate, so a noise that
+                // came up under it mid-phrase would otherwise hold the phrase open until the creep.
+                // Aimed at a gate three times the level, so no step cuts speech sooner than another.
+                floor = floor * (1 - RISE_NEAR) + rms * 3 / gate.overRoom * RISE_NEAR
             } else if (open != null && now - phraseStart > LONG_PHRASE_MS) {
                 // Aimed so the HOLD level sits at three times the level whatever the step, as the
                 // web app's, so a higher gate does not cut a long run of speech any sooner.
@@ -185,7 +194,7 @@ object Ear {
      * the phone hears itself: Parakeet heard this mic's quiet speech worse than the same words
      * louder, and a soft word after a loud one worse still. A compressor (3:1 above 18 dB under
      * the phrase's loud speech but never within 10 dB of its room, ~15 ms attack, ~200 ms
-     * release) and then make-up gain that puts
+     * release) and then make-up gain, peaks under -1 dBFS, that puts
      * loud speech at -20 dBFS, by at most 48 dB. */
     fun level(wave: FloatArray): FloatArray {
         val win = RATE / 100
@@ -196,17 +205,14 @@ object Ear {
             for (i in w * win until (w + 1) * win) sum += wave[i].toDouble() * wave[i]
             10 * log10(sum / win + 1e-12)
         }
-        if (db.all { it <= -119.0 }) return wave
-        val sorted = db.sorted()
-        // numpy's percentile: linear between the two nearest ranks.
-        fun percentile(q: Double): Double {
-            val rank = (n - 1) * q
-            val r = rank.toInt()
-            return sorted[r] + (sorted[min(r + 1, n - 1)] - sorted[r]) * (rank - r)
-        }
-        val top = percentile(0.95)
+        val room = percentile(db, 0.10)
+        // Loud speech is read from what stands over the room, as the box's: a phrase that is mostly
+        // pause would otherwise raise its hiss to speech level. Nothing over the room: as it came.
+        val speech = db.filter { it > room + LEVEL_SPEECH_DB }.toDoubleArray()
+        if (speech.size < 3) return wave
+        val top = percentile(speech, 0.95)
         // Never down into the room, as the box's: that hid the words in a noise they barely clear.
-        val threshold = max(top - LEVEL_BELOW_DB, percentile(0.10) + LEVEL_OVER_ROOM_DB)
+        val threshold = max(top - LEVEL_BELOW_DB, room + LEVEL_OVER_ROOM_DB)
         val g = DoubleArray(n)
         var now = 0.0
         for (w in 0 until n) {
@@ -214,25 +220,40 @@ object Ear {
             now += (wanted - now) * (if (wanted < now) LEVEL_ATTACK else LEVEL_RELEASE)
             g[w] = now
         }
-        val makeup = min(LEVEL_TARGET_DB - top + max(top - threshold, 0.0) * (1 - 1 / LEVEL_RATIO), LEVEL_MAX_GAIN_DB)
+        val squeezed = max(top - threshold, 0.0) * (1 - 1 / LEVEL_RATIO)
+        val makeup = min(LEVEL_TARGET_DB - top + squeezed, LEVEL_MAX_GAIN_DB)
         val gain = DoubleArray(n) { Math.pow(10.0, (g[it] + makeup) / 20) }
-        return FloatArray(wave.size) { i ->
+        val out = FloatArray(wave.size) { i ->
             // Between window centres, as numpy's interp: flat past the first and last.
             val at = (i - win / 2.0) / win
             val lo = at.toInt().coerceIn(0, n - 1)
             val hi = min(lo + 1, n - 1)
             val t = (at - lo).coerceIn(0.0, 1.0)
-            (wave[i] * (gain[lo] + (gain[hi] - gain[lo]) * t)).toFloat().coerceIn(-1f, 1f)
+            (wave[i] * (gain[lo] + (gain[hi] - gain[lo]) * t)).toFloat()
         }
+        // Peaks pushed past full scale bring the whole phrase down rather than clip flat.
+        val peak = out.maxOf { kotlin.math.abs(it) }
+        if (peak > LEVEL_PEAK) for (i in out.indices) out[i] = (out[i] * (LEVEL_PEAK / peak)).toFloat()
+        return out
+    }
+
+    /** numpy's percentile: linear between the two nearest ranks. */
+    private fun percentile(values: DoubleArray, q: Double): Double {
+        val sorted = values.sorted()
+        val rank = (sorted.size - 1) * q
+        val r = rank.toInt()
+        return sorted[r] + (sorted[min(r + 1, sorted.size - 1)] - sorted[r]) * (rank - r)
     }
 
     private const val LEVEL_BELOW_DB = 18.0
     private const val LEVEL_OVER_ROOM_DB = 10.0
+    private const val LEVEL_SPEECH_DB = 6.0
     private const val LEVEL_RATIO = 3.0
     private const val LEVEL_ATTACK = 0.5
     private const val LEVEL_RELEASE = 0.05
     private const val LEVEL_TARGET_DB = -20.0
     private const val LEVEL_MAX_GAIN_DB = 48.0
+    private const val LEVEL_PEAK = 0.891 // -1 dBFS
 
     internal fun pcm16(frames: List<FloatArray>): ByteArray {
         val out = ByteArray(frames.sumOf { it.size } * 2)

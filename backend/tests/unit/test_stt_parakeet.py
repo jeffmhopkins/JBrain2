@@ -369,13 +369,18 @@ def _db(x: np.ndarray) -> float:
     return float(10 * np.log10(np.mean(x.astype(np.float64) ** 2)))
 
 
+def _room(seconds: float, db: float, seed: int = 0) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return rng.normal(0, 10 ** (db / 20), int(seconds * 16000)).astype(np.float32)
+
+
 def test_quiet_speech_is_raised_to_the_target_level(stt: types.ModuleType) -> None:
-    # -50 dBFS, a soft voice on a phone's raw mic.
-    quiet = _tone(2.0, 10 ** (-47 / 20))
-    out = stt.level(quiet)
-    assert out.dtype == np.float32 and out.shape == quiet.shape
+    # A soft voice on a phone's raw mic, -50 dBFS, between pauses in a quiet room.
+    said = np.concatenate([_room(0.5, -80), _tone(2.0, 10 ** (-47 / 20)), _room(0.5, -80, 1)])
+    out = stt.level(said)
+    assert out.dtype == np.float32 and out.shape == said.shape
     # A steady tone is all loud speech: squeezed by the ratio, then made up to the target.
-    assert abs(_db(out) - stt.LEVEL_TARGET_DB) < 1.0
+    assert abs(_db(out[8000:40000]) - stt.LEVEL_TARGET_DB) < 1.0
 
 
 def test_a_soft_word_after_a_loud_one_is_brought_closer(stt: types.ModuleType) -> None:
@@ -389,8 +394,7 @@ def test_a_soft_word_after_a_loud_one_is_brought_closer(stt: types.ModuleType) -
 
 def test_soft_speech_is_never_squeezed_into_the_room(stt: types.ModuleType) -> None:
     # Speech 17 dB over a hiss: squeezed toward it from 18 dB down, the words sank into it.
-    rng = np.random.default_rng(0)
-    room = (rng.normal(0, 10 ** (-70 / 20), 16000)).astype(np.float32)
+    room = _room(1.0, -70)
     said = np.concatenate([room, _tone(1.0, 0.003) + room, room])
     out = stt.level(said)
     gap = _db(out[16000:32000]) - _db(out[:16000])
@@ -398,13 +402,27 @@ def test_soft_speech_is_never_squeezed_into_the_room(stt: types.ModuleType) -> N
     assert gap > stt.LEVEL_OVER_ROOM_DB
 
 
-def test_the_lift_is_capped_and_silence_left_alone(stt: types.ModuleType) -> None:
-    faint = _tone(1.0, 10 ** (-100 / 20))
-    assert _db(stt.level(faint)) - _db(faint) <= stt.LEVEL_MAX_GAIN_DB + 0.5
+def test_a_clip_that_is_mostly_pause_does_not_raise_its_hiss(stt: types.ModuleType) -> None:
+    # Ten seconds of room and one short word: the room is not taken for the speech.
+    said = _room(10.0, -65)
+    said[80000:83200] += _tone(0.2, 10 ** (-26 / 20))
+    out = stt.level(said)
+    # The word goes to the target and the room stays far under it (before, the room went there).
+    assert abs(_db(out[80000:83200]) - stt.LEVEL_TARGET_DB) < 2
+    assert _db(out[:80000]) < stt.LEVEL_TARGET_DB - 20
+    assert np.abs(out).max() <= stt.LEVEL_PEAK + 1e-6
+    # Only hiss, nothing over it: as it came.
+    hiss = _room(5.0, -65)
+    assert stt.level(hiss) is hiss
+
+
+def test_the_lift_is_capped_peaks_kept_and_silence_left_alone(stt: types.ModuleType) -> None:
+    faint = np.concatenate([np.zeros(8000, np.float32), _tone(1.0, 10 ** (-100 / 20))])
+    assert _db(stt.level(faint)[8000:]) - _db(faint[8000:]) <= stt.LEVEL_MAX_GAIN_DB + 0.5
     silent = np.zeros(16000, np.float32)
     assert stt.level(silent) is silent
-    loud = _tone(1.0, 1.0)
-    assert np.abs(stt.level(loud)).max() <= 1.0
+    loud = np.concatenate([np.zeros(8000, np.float32), _tone(1.0, 1.0)])
+    assert np.abs(stt.level(loud)).max() <= stt.LEVEL_PEAK + 1e-6
 
 
 def test_the_model_hears_the_levelled_audio(stt: types.ModuleType) -> None:
@@ -420,7 +438,7 @@ def test_the_model_hears_the_levelled_audio(stt: types.ModuleType) -> None:
 
     model = object.__new__(stt.Parakeet)
     model.preprocessor = _Pre()
-    quiet = np.round(_tone(1.0, 0.003) * 32767).astype(np.int16)
+    quiet = np.round(np.concatenate([_room(0.5, -80), _tone(1.0, 0.003)]) * 32767).astype(np.int16)
     with pytest.raises(_Stop):
         model.chunk(quiet, 0.0)
     assert _db(seen[0]) > _db(quiet / 32768.0) + 20

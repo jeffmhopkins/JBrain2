@@ -38,6 +38,7 @@ const LONG_PHRASE_MS = 5_000;
 // How fast the room's level follows the room (~0.4 s), and a sound just under the gate (~4 s).
 const FLOOR_RATE = 0.05;
 const FLOOR_RISE_NEAR = 0.005;
+const NEAR_VOICE_MS = 2_000;
 // Once open, a phrase hears down to this share of the level that opened it.
 const HOLD = 0.5;
 
@@ -100,6 +101,8 @@ export class PhraseCutter {
     this.floor = this.rule.minLevel / this.rule.overRoom;
     this.clock = startMs;
     this.lastEnd = startMs;
+    // Nothing heard yet: the start of listening is not "soon after speech".
+    this.lastVoice = startMs - NEAR_VOICE_MS;
   }
 
   /** When the last voiced frame was heard (or listening began). */
@@ -148,12 +151,21 @@ export class PhraseCutter {
     const now = this.clock;
     const copy = f.slice();
 
-    // A frame just under the gate (over half of it) is most likely a soft syllable, so it lifts
-    // the room only slowly: at the same pace as the room itself, a soft speaker's gate climbed
-    // past their own voice until only a peak or two got through, a phrase then dropped as a click.
+    // A frame just under the gate (over half of it) soon after speech is most likely a soft
+    // syllable, so it lifts the room only slowly: at the room's own pace, a soft speaker's gate
+    // climbed past their own voice until only a peak or two got through, a phrase then dropped as
+    // a click. Long after speech it is the room, a fan just switched on.
     if (!voiced && !this.phrase) {
-      const rate = rms >= gate * HOLD && rms > this.floor ? FLOOR_RISE_NEAR : FLOOR_RATE;
+      const soft = rms >= gate * HOLD && rms > this.floor && now - this.lastVoice < NEAR_VOICE_MS;
+      const rate = soft ? FLOOR_RISE_NEAR : FLOOR_RATE;
       this.floor = this.floor * (1 - rate) + rms * rate;
+    }
+    // Inside a phrase too, slowly: HOLD hears down to half the gate, so a noise that came up under
+    // it mid-phrase would otherwise hold the phrase open until the creep below. Aimed at a gate
+    // three times the level, so no step cuts speech sooner than another.
+    else if (!voiced && this.phrase) {
+      const aim = (rms * 3) / this.rule.overRoom;
+      this.floor = this.floor * (1 - FLOOR_RISE_NEAR) + aim * FLOOR_RISE_NEAR;
     }
     // A steady noise that starts loud (a fan switched on, a car) is "voiced" from its first
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor

@@ -19,6 +19,18 @@ function voice(n: number, amp = 0.2): Float32Array {
   for (let i = 0; i < out.length; i++) out[i] = amp * Math.sin((2 * Math.PI * 220 * i) / RATE);
   return out;
 }
+/** Gaussian noise at an RMS, seeded, so a room is the same on every run. */
+function hiss(n: number, rms: number, seed: number): Float32Array {
+  let state = seed;
+  const uniform = () => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return (state + 1) / 2_147_483_649;
+  };
+  const out = new Float32Array(ms(n));
+  for (let i = 0; i < out.length; i++)
+    out[i] = rms * Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  return out;
+}
 function feed(c: PhraseCutter, ...parts: Float32Array[]): Phrase[] {
   return parts.flatMap((p) => c.push(p));
 }
@@ -118,16 +130,21 @@ describe("PhraseCutter's gate", () => {
       expect(heard(g, silence(500), voice(600), silence(1_000))).toHaveLength(1);
   });
 
-  it("is not raised past a soft voice by its own murmur", () => {
-    // A soft "um" just under the gate, then the words, a little over it. The murmur used to lift
-    // the room's level as fast as the room itself, so the gate climbed past the words after it.
+  it("is not raised past the next word by soft syllables just after a word", () => {
+    // A word, a pause that ends it, a soft murmur just under the gate, then words a little over
+    // it. The murmur used to lift the room's level as fast as the room itself, so the gate
+    // climbed past the words after it and they were never heard.
+    const c = new PhraseCutter(0, "low");
     const out = feed(
-      new PhraseCutter(0, "low"),
-      voice(2_000, 0.0099),
+      c,
+      silence(500),
+      voice(400, 0.05),
+      silence(800),
+      voice(1_000, 0.0099),
       voice(600, 0.025),
       silence(1_000),
     );
-    expect(out).toHaveLength(1);
+    expect(out).toHaveLength(2);
   });
 
   it("does not end a phrase on a soft word between louder ones", () => {
@@ -141,6 +158,31 @@ describe("PhraseCutter's gate", () => {
       silence(1_000),
     );
     expect(out).toHaveLength(1);
+  });
+
+  it("takes a noise that comes up just under the gate, long after speech, for the room", () => {
+    // A fan at 95% of the Low gate, five seconds into a quiet listening.
+    const c = new PhraseCutter(0, "low");
+    const out = [...feed(c, hiss(5_000, 0.002, 1), hiss(20_000, 0.0095, 2))];
+    const last = c.flush();
+    if (last) out.push(last);
+    expect(out).toHaveLength(0);
+  });
+
+  it("ends a word in an uneven room at its pause", () => {
+    // A room swelling and fading by 70% (a TV, a fan's surge) around one word.
+    const room = hiss(12_000, 0.006, 3);
+    for (let i = 0; i < room.length; i++)
+      room[i] = (room[i] as number) * (1 + 0.7 * Math.sin((2 * Math.PI * 0.7 * i) / RATE));
+    const word = voice(500, 0.06);
+    for (let i = 0; i < word.length; i++)
+      room[ms(5_000) + i] = (room[ms(5_000) + i] as number) + (word[i] as number);
+    const c = new PhraseCutter(0, "low");
+    const out = [...feed(c, room)];
+    const last = c.flush();
+    if (last) out.push(last);
+    expect(out).toHaveLength(1);
+    expect((out[0] as Phrase).endMs - (out[0] as Phrase).startMs).toBeLessThan(1_500);
   });
 
   it("sits further over a noisy room as it rises", () => {
