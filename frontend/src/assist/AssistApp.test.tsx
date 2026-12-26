@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -399,7 +399,12 @@ describe("AssistApp", () => {
     }
   });
 
-  it("stays unseen until the screenshot is in, so it never flicks from solid to glass", async () => {
+  // The 400 ms cap is held off (its timer alone is swallowed; the queries still poll), so what
+  // settles the page here is the picture, never the clock.
+  const heldShot = async () => {
+    const real = window.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation(((fn: () => void, ms?: number) =>
+      ms === SHOT_HOLD_MS ? 0 : real(fn, ms)) as typeof window.setTimeout);
     let give: (r: Response) => void = () => undefined;
     vi.stubGlobal(
       "fetch",
@@ -411,23 +416,54 @@ describe("AssistApp", () => {
             }),
       ),
     );
-    const { container } = render(<AssistApp />);
-    expect(container.querySelector(".assist-hold")).not.toBeNull();
+    const view = render(<AssistApp />);
+    expect(view.container.querySelector(".assist-hold")).not.toBeNull();
     await act(async () =>
       give(new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })),
     );
     await staged();
     // Arrived is not enough: the glass would show nothing under it until the picture decodes.
-    const img = container.querySelector("img.assist-screen") as HTMLImageElement;
-    let decoded: () => void = () => undefined;
-    img.decode = () =>
-      new Promise<void>((r) => {
-        decoded = r;
+    expect(view.container.querySelector(".assist-hold")).not.toBeNull();
+    return view.container.querySelector("img.assist-screen") as HTMLImageElement;
+  };
+  const held = () => document.querySelector(".assist-hold") !== null;
+
+  it("stays unseen until the screenshot is decoded, so it never flicks from solid to glass", async () => {
+    try {
+      const img = await heldShot();
+      let decoded: () => void = () => undefined;
+      img.decode = () =>
+        new Promise<void>((r) => {
+          decoded = r;
+        });
+      fireEvent.load(img);
+      expect(held()).toBe(true);
+      await act(async () => decoded());
+      expect(held()).toBe(false);
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
+  });
+
+  it("shows at once when the screenshot can't be decoded or drawn", async () => {
+    try {
+      const img = await heldShot();
+      img.decode = () => Promise.reject(new Error("EncodingError"));
+      await act(async () => fireEvent.load(img));
+      expect(held()).toBe(false);
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
+    cleanup();
+    try {
+      const img = await heldShot();
+      act(() => {
+        fireEvent.error(img);
       });
-    fireEvent.load(img);
-    expect(container.querySelector(".assist-hold")).not.toBeNull();
-    await act(async () => decoded());
-    expect(container.querySelector(".assist-hold")).toBeNull();
+      expect(held()).toBe(false);
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
   });
 
   it("shows without the screenshot once it has waited long enough", async () => {
