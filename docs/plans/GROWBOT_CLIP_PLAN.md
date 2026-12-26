@@ -71,9 +71,15 @@ no container to decode and no URL the box would fetch. It is charged one picture
 that frame's size (`openai_slot_fit`), encoded at the creature's picture floor, and logged as
 its frame count and size (`growbot/calls.py` `redact_images`). On a model whose engine cannot
 take a clip (`local_catalog.supports_video` and `video_as_frames`), the lane sends the first
-frame of each pair as a picture after its time, as the adapter's own fallback does.
+frame of each pair as a picture after its time, as the adapter's own fallback does; the same
+happens to a turn admitted to such a model, and to a clip the engine refuses with a 400 (an
+image older than the patch), which goes once more as stills and records the refusal
+(`local_catalog.refuse_video`), so clips go as stills until it lapses.
 
 **Owed:** after an Ops → Update, `growbot-replay` the same real clips both ways (pairs, and
 separate labelled frames) for tokens, prefill and answers; that run is also patch 0008's own
 box check. The page keeps sending separate frames until the pairs are clearly better; then
-`growbot-clip.js` sends its clip as one part.
+`growbot-clip.js` sends its clip as one part. Before that switch: the box's face naming
+(`growbot/faces.py`) reads only `image_url` parts, so it names no one from a clip part, and a
+pair whose two frames differ in size reaches Gufo, which refuses it (the page's frames are one
+size).

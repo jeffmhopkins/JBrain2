@@ -653,7 +653,8 @@ def test_a_clip_is_logged_as_its_frame_count_and_size() -> None:
     }
     payload = _chat(content=[{"type": "text", "text": "what happened"}, clip, _IMAGE])
     logged, count, size = redact_images(payload)
-    assert (count, size) == (4, 16)
+    # A clip counts one picture per pair, as it is charged; its bytes are all its frames'.
+    assert (count, size) == (3, 16)
     assert logged["messages"][0]["content"][1] == {"type": "video", "frames": 3, "b64_chars": 12}
     assert "base64" not in json.dumps(logged)
     assert payload["messages"][0]["content"][1] == clip

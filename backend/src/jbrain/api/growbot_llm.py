@@ -209,8 +209,9 @@ def log_call(request: Request, rec: CallRecord) -> None:
 
 
 def _unsafe_part(messages: list[Any]) -> str | None:
-    """Why a message content part may not be forwarded, or None when every part is plain text
-    or an inline image. Anything else (a remote image, a video or file part) is refused."""
+    """Why a message content part may not be forwarded, or None when every part is plain text,
+    an inline image or a clip of inline frames. Anything else (a remote image, a video
+    container or URL, a file part) is refused."""
     for message in messages:
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, list):
@@ -260,6 +261,19 @@ def _unsafe_video(video: object) -> str | None:
         if why is not None:
             return why
     return None
+
+
+def _takes_clips(served: str) -> bool:
+    return local_catalog.supports_video(served) and local_catalog.video_as_frames(served)
+
+
+def _holds_clip(messages: list[Any]) -> bool:
+    return any(
+        isinstance(p, dict) and p.get("type") == "input_video"
+        for m in messages
+        if isinstance(m, dict) and isinstance(m.get("content"), list)
+        for p in m["content"]
+    )
 
 
 def _clips_as_stills(messages: list[Any]) -> list[Any]:
@@ -455,7 +469,7 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     if unsafe is not None:
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
-    if not (local_catalog.supports_video(served) and local_catalog.video_as_frames(served)):
+    if not _takes_clips(served):
         payload["messages"] = _clips_as_stills(payload["messages"])
     faces_seen = None
     unfaced = payload["messages"]
@@ -572,6 +586,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         admitted = None
                     if admitted and admitted != served:
                         payload["model"] = admitted
+                        if not _takes_clips(admitted):
+                            payload["messages"] = _clips_as_stills(payload["messages"])
                         prompt_tokens = fit_openai_request(
                             admitted, payload, GROWBOT_ROLE, image_floor=_floor(payload)
                         )
@@ -592,35 +608,50 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     if stream:
                         # The page draws how far a long read has got (growbot-status.js).
                         payload["return_progress"] = True
-                async with (
-                    model_calls.track(
-                        model_calls.CREATURE,
-                        "replay" if replay else "warm-up" if warmup else "think",
-                        model=model,
-                        persona_id=rec.persona_id,
-                        robot=rec.robot,
-                        kind="Creature",
-                        ref=f"persona:{rec.persona_id}" if rec.persona_id else "",
-                        purpose=_CREATURE_PURPOSE["replay" if replay else "warm" if warmup else ""],
-                    ) as call,
-                    client.stream("POST", "/chat/completions", json=payload) as upstream,
-                ):
-                    status = getattr(upstream, "status_code", 200)
-                    mark("first_byte_ms")
-                    if status >= 400:
-                        call.failed(f"gateway HTTP {status}")
-                        # The 200 is already out; say it in the body, which the sidecar and
-                        # the app read as a failed turn rather than as the creature's words.
-                        log.warning("growbot-llm gateway answered %s model=%s", status, model)
-                        failed(f"gateway HTTP {status}")
-                        body = _server_error("the on-box model refused the turn", "gateway_error")
-                        yield error_bytes(body, stream=stream)
-                        return
-                    relayed = model_calls.relayed(upstream, model_calls.Tap(call))
-                    async with contextlib.aclosing(relayed) as chunks:
-                        async for chunk in chunks:
-                            _quietly(collector.feed, chunk)
-                            yield chunk
+                for attempt in range(2):
+                    async with (
+                        model_calls.track(
+                            model_calls.CREATURE,
+                            "replay" if replay else "warm-up" if warmup else "think",
+                            model=model,
+                            persona_id=rec.persona_id,
+                            robot=rec.robot,
+                            kind="Creature",
+                            ref=f"persona:{rec.persona_id}" if rec.persona_id else "",
+                            purpose=_CREATURE_PURPOSE[
+                                "replay" if replay else "warm" if warmup else ""
+                            ],
+                        ) as call,
+                        client.stream("POST", "/chat/completions", json=payload) as upstream,
+                    ):
+                        status = getattr(upstream, "status_code", 200)
+                        mark("first_byte_ms")
+                        if status >= 400 and attempt == 0 and _holds_clip(payload["messages"]):
+                            # An engine older than Gufo's clip patch refuses the part: the
+                            # same turn goes once more with one still per pair, and the
+                            # refusal stands for a while (local_catalog.refuse_video).
+                            call.failed(f"clip refused: gateway HTTP {status}")
+                            local_catalog.refuse_video(model)
+                            log.warning("growbot-llm video_refused model=%s", model)
+                            payload["messages"] = _clips_as_stills(payload["messages"])
+                            continue
+                        if status >= 400:
+                            call.failed(f"gateway HTTP {status}")
+                            # The 200 is already out; say it in the body, which the sidecar and
+                            # the app read as a failed turn rather than as the creature's words.
+                            log.warning("growbot-llm gateway answered %s model=%s", status, model)
+                            failed(f"gateway HTTP {status}")
+                            body = _server_error(
+                                "the on-box model refused the turn", "gateway_error"
+                            )
+                            yield error_bytes(body, stream=stream)
+                            return
+                        relayed = model_calls.relayed(upstream, model_calls.Tap(call))
+                        async with contextlib.aclosing(relayed) as chunks:
+                            async for chunk in chunks:
+                                _quietly(collector.feed, chunk)
+                                yield chunk
+                    break
         except SlotCapError as exc:
             failed(f"slot cap: {exc}")
             yield error_bytes(context_length_exceeded(exc), stream=stream)

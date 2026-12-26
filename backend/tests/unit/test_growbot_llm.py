@@ -6,6 +6,7 @@ A bare app with a fake residency and a faked gateway client: no network, no mode
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import json
 from pathlib import Path
@@ -742,3 +743,47 @@ def test_a_clip_is_charged_one_picture_per_pair() -> None:
     payload = _chat(content=[_clip((_FRAME,) * 5)])
     assert openai_slot_fit.prompt_chars(payload)[1] == 3
     assert openai_slot_fit._image_urls(payload) == [_FRAME] * 3
+
+
+class _RefusesFirst(_Gateway):
+    """Answers the first POST with a 400, as a Gufo image older than the clip patch does. Each
+    body is recorded as it was sent: the lane reuses its payload for the second try."""
+
+    def stream(self, method: str, path: str, *, json: dict[str, Any]) -> Any:
+        self.status = 400 if not self.sent else 200
+        return super().stream(method, path, json=copy.deepcopy(json))
+
+
+def test_a_refused_clip_goes_once_more_as_stills_and_the_refusal_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
+    app, auth, gw = _app(tmp_path, residency=_Residency(), gateway=_RefusesFirst())
+    body = _chat(content=[{"type": "text", "text": "what happened"}, _clip()])
+    r = TestClient(app).post(_COMPLETIONS, json=body, headers=auth)
+    assert r.status_code == 200 and "error" not in r.text
+    first, second = (s["json"]["messages"][0]["content"] for s in gw.sent)
+    assert first[1]["type"] == "input_video"
+    assert [p["type"] for p in second] == ["text", "text", "image_url", "text", "image_url"]
+    assert local_catalog.video_refused(_VL)
+    # Until the refusal lapses, a clip goes as stills from the start.
+    TestClient(app).post(_COMPLETIONS, json=body, headers=auth)
+    assert all(p["type"] != "input_video" for p in gw.sent[2]["json"]["messages"][0]["content"])
+
+
+def test_a_refused_turn_without_a_clip_is_not_sent_again(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency(), gateway=_RefusesFirst())
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_IMAGE]), headers=auth)
+    assert "gateway_error" in r.text and len(gw.sent) == 1
+
+
+def test_a_clip_admitted_to_a_model_without_clips_goes_as_stills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda s: s == _VL)
+    app, auth, gw = _app(tmp_path, residency=_Residency(admit=_FLASH))
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip()]), headers=auth)
+    assert r.status_code == 200
+    sent = gw.sent[0]["json"]
+    assert sent["model"] == _FLASH
+    assert all(p["type"] != "input_video" for p in sent["messages"][0]["content"])

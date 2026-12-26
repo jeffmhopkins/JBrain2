@@ -65,8 +65,8 @@ def _clip(value: str) -> str:
 
 def redact_images(payload: dict[str, Any]) -> tuple[dict[str, Any], int, int]:
     """The request as logged: every inline picture replaced by its media type and size, and
-    every clip by its frame count and size. Returns it with the picture count (a clip's frames
-    each count) and their base64 length in total."""
+    every clip by its frame count and size. Returns it with the picture count (a clip counts
+    one per pair of frames) and their base64 length in total."""
     out = copy.deepcopy(payload)
     count = size = 0
     for message in out.get("messages") or ():
@@ -80,7 +80,8 @@ def redact_images(payload: dict[str, Any]) -> tuple[dict[str, Any], int, int]:
                 frames = (
                     [f for f in frames if isinstance(f, str)] if isinstance(frames, list) else []
                 )
-                count += len(frames)
+                # One per pair, as the slot charges it and as an engine without clips gets it.
+                count += len(frames[::2])
                 chars = sum(len(f.partition(",")[2]) for f in frames)
                 size += chars
                 content[i] = {"type": "video", "frames": len(frames), "b64_chars": chars}
