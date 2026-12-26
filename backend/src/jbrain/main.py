@@ -246,6 +246,7 @@ from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
 from jbrain.api import pet as pet_api
+from jbrain.api import reddit_settings as reddit_settings_api
 from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
@@ -483,6 +484,7 @@ from jbrain.web import (
 from jbrain.web.github import GitHubReader
 from jbrain.web.mcp_client import McpHttpClient
 from jbrain.web.portals import FlDfsResolver, FlSunbizResolver
+from jbrain.web.reddit import RedditReader
 from jbrain.web.tavily_health import NOTIFY_KIND as TAVILY_NOTIFY_KIND
 from jbrain.web.tavily_health import TavilyHealth
 from jbrain.web.tavily_usage import TavilyUsage
@@ -1338,6 +1340,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
         # persistent block; web_search drops listed hosts from its results.
         app.state.domain_skips = domain_skips
+        # Reddit URLs read through the official API with the owner's own app key, read live
+        # from Settings per fetch; with no key set they read the ordinary way.
+        app.state.reddit_reader = RedditReader(
+            lambda: settings_store.reddit_credentials(SYSTEM_CTX)
+        )
         web_handlers = build_web_handlers(
             searxng,
             web_fetcher,
@@ -1350,6 +1357,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Public GitHub repos read from an in-memory tarball snapshot through the same
             # SSRF-guarded fetcher (docs/archive/GITHUB_FETCH_PLAN.md).
             github=GitHubReader(web_fetcher),
+            reddit=app.state.reddit_reader,
         )
         # Fetches a source site's favicon on-box for web citation chips, so the PWA
         # renders a tappable logo without ever touching the third-party host (#9).
@@ -3311,6 +3319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(gmail_settings_api.router, prefix="/api")
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
+    app.include_router(reddit_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(camera_audio_api.router, prefix="/api")
     app.include_router(door_talk_api.router, prefix="/api")

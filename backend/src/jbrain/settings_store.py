@@ -281,6 +281,12 @@ BRAVE_BUDGET_MAX = 100_000
 BRAVE_USAGE_KEY = "brave_usage"
 BRAVE_LAST_ERROR_KEY = "brave_last_error"
 
+# Reddit's official Data API (jbrain.web.reddit): the client ID + secret of the owner's own
+# approved "script" app, set from the PWA Settings panel. No env fallback, no toggle: clearing
+# the secret turns the reader off. The secret is never echoed back on read.
+REDDIT_CLIENT_ID_KEY = "reddit_client_id"
+REDDIT_CLIENT_SECRET_KEY = "reddit_client_secret"
+
 # Moltbook (docs/plans/JMOLT_PLAN.md) — the jmolt persona's account credential + operating
 # switches, all in owner-only `app.settings` so NO agent tool can read or write them (M7/M17):
 # the bearer key is injected into the pinned client from a live provider callable and never
@@ -325,6 +331,7 @@ SECRET_SETTING_KEYS = frozenset(
         GMAIL_OAUTH_STATE_KEY,
         JSTREAM_PAIRING_KEY,
         CAMERAS_KEY,
+        REDDIT_CLIENT_SECRET_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"
@@ -916,6 +923,24 @@ class SqlSettingsStore:
 
     async def set_brave_last_error(self, ctx: SessionContext, record: dict[str, str]) -> None:
         await self.upsert(ctx, BRAVE_LAST_ERROR_KEY, record)
+
+    async def reddit_credentials(self, ctx: SessionContext) -> tuple[str, str]:
+        """The stored Reddit (client ID, secret), each "" when unset or junk."""
+        client_id = await self.get(ctx, REDDIT_CLIENT_ID_KEY, "")
+        secret = await self.get(ctx, REDDIT_CLIENT_SECRET_KEY, "")
+        return (
+            client_id if isinstance(client_id, str) else "",
+            secret if isinstance(secret, str) else "",
+        )
+
+    async def set_reddit_credentials(
+        self, ctx: SessionContext, *, client_id: str | None = None, secret: str | None = None
+    ) -> None:
+        """Store either field; None leaves it, "" clears it."""
+        if client_id is not None:
+            await self.upsert(ctx, REDDIT_CLIENT_ID_KEY, client_id)
+        if secret is not None:
+            await self.upsert(ctx, REDDIT_CLIENT_SECRET_KEY, secret)
 
     async def moltbook_api_key(self, ctx: SessionContext) -> str:
         """The stored Moltbook bearer key, or "" when unset — the caller falls back to the

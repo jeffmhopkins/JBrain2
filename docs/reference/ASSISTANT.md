@@ -1300,6 +1300,20 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   jerv's and the research persona's prompts say the same up front. Reddit's block page asks
   scripts to register for its API, so this is a reading of what works today, not a promise.
 
+  **Reddit reads through its official Data API once the owner's key is set.** With the client
+  ID and secret of the owner's own approved Reddit "script" app saved in **Server settings →
+  Web search → Reddit** (owner-only `app.settings`; the secret is a
+  `SECRET_SETTING_KEYS` row, hidden from the debug console), `web_fetch` answers a Reddit
+  thread, subreddit listing (`hot`/`new`/`top`/`rising`/`controversial`) or search URL from
+  `oauth.reddit.com` (`jbrain.web.reddit.RedditReader`) before the skip list and every page
+  tier: a thread with its comment tree, or a numbered post list with each post's permalink.
+  App-only OAuth (`client_credentials`), so no Reddit password is stored; the token is cached
+  until shortly before it lapses and renewed once on a 401. Hosts are pinned and the path is
+  rebuilt from validated parts, so no model input steers the request. A URL it doesn't cover
+  (a user or wiki page, a share link), no key, or an API failure reads the ordinary way, the
+  last with a note. **Save & test** gets a token and reads one post. Reddit reviews new apps,
+  so the key may not work until Reddit approves it.
+
   **`web_fetch` reads public GitHub repos from a snapshot** (`docs/archive/GITHUB_FETCH_PLAN.md`)
   — no new tool and no new parameters (owner ruling: jerv's tool list stays as it is). A
   `github.com/{o}/{r}` URL, a `/tree/{ref}/{path}`, a `/blob/{ref}/{path}` (with `#L10-L40` or
