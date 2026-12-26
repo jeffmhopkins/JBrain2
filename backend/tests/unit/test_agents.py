@@ -875,18 +875,20 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v125: a child can be handed a `plan` it works with `work_step`.
         # v126: helpers of an earlier turn, a Stop's cut-off ones too, restart by `reopen`.
         # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
+        # v128: Reddit threads are found by web_search; a hard-blocked page is final.
         "jerv": (
-            "agent-jerv-v127",
-            "7bf70c11e7fae250d3414974c0fed01c7eb5a94a54891b2f3b80e1cb58839f7b",
+            "agent-jerv-v128",
+            "c34874fe3349f02e9cad327bcff3c9a09d868f37c077717d9ce0c0c4f8f4bbd0",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         # v24: image_search, for a brief that asks for pictures.
+        # v25: Reddit threads are found by web_search, not Reddit's own search.
         "research": (
-            "agent-research-v24",
-            "de780178291750662bb4faa448db0f5ebdb814e6613fd2dfe53275faa3a465cf",
+            "agent-research-v25",
+            "a0979ce26a956c404ce5346ed63861f0a845403c29a9b43bfe40646015bf7ec9",
         ),
         # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
         # v2: image_search, as a helper has it.

@@ -34,6 +34,7 @@ from jbrain.web.fetch import (
     POST_CONTENT_TYPES,
     THIN_PAGE_CHARS,
     FetchResult,
+    HardBlockError,
     RateLimitedError,
     SearchFormError,
     WebFetcher,
@@ -105,9 +106,12 @@ def _block_reason(exc: WebFetchError) -> str | None:
     A transient glitch (timeout/DNS/5xx), a definitive 404/410 (the page is gone, not the
     site), and a SearchFormError (the query never ran — not the site's fault) all return None,
     so a passing failure never blocklists a domain. A RateLimitedError (Wikimedia's timed
-    cooldown, held box-wide by `web/wikimedia_gate.py`) ends on its own and is not recorded."""
+    cooldown, held box-wide by `web/wikimedia_gate.py`) ends on its own and is not recorded. A
+    HardBlockError is final for its page but not its site (Reddit blocks search, not threads),
+    so it neither lands on the skip list, which would drop the site from web_search, nor
+    opens browse."""
     if (
-        isinstance(exc, (SearchFormError, RateLimitedError))
+        isinstance(exc, (SearchFormError, RateLimitedError, HardBlockError))
         or exc.transient
         or exc.status in _GONE_STATUSES
     ):

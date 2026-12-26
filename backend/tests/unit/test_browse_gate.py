@@ -408,3 +408,24 @@ async def test_a_skip_listed_site_opens_browse_without_a_fetch() -> None:
 def test_an_address_with_no_site_never_passes() -> None:
     assert browse_gate.refusal("http://10.0.0.1/", {"10.0.0.1": "gated"}) is not None
     assert browse_gate.refusal("https://epictheatres.com/", {"epictheatres.com": "thin"}) is None
+
+
+async def test_a_reddit_hard_block_is_final_and_keeps_browse_closed() -> None:
+    """Seen live 2026-12-26: Reddit's "blocked by network security" page read as a thin
+    success, so jerv was told to browse, then refused, then tried old.reddit. A hard block
+    now says it is final, opens nothing, and points at web_search for the thread."""
+    block = (
+        b"<html><head><title>Blocked</title></head><body><p>You\xe2\x80\x99ve been blocked by"
+        b" network security.</p><p>If you think you've been blocked by mistake, file a ticket"
+        b" below and we'll look into it.</p></body></html>"
+    )
+    fetch = _fetch_handler({"www.reddit.com": block})
+    fake = _give_up()
+    browse, browser = _browse(fake)
+    ctx = _turn()
+    url = "https://www.reddit.com/r/flightradar24/search/?q=vandenberg"
+    out = str(await fetch({"url": url}, ctx))
+    assert "final" in out and "web_search" in out and "/comments/" in out
+    assert "Call `browse`" not in out
+    assert ctx.browser_needed == {}
+    await _assert_refused(await browse({"goal": "g", "start_url": url}, ctx), fake, browser)

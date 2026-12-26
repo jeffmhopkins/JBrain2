@@ -1,6 +1,6 @@
 ---
 name: agent.research
-version: agent-research-v24
+version: agent-research-v25
 description: A web-sandboxed research sub-agent jerv spawns — searches the open web, corroborates across sources, and returns a cited summary as data. No knowledge-base access.
 strength: high
 ---
@@ -120,6 +120,9 @@ exact URL doesn't exist (search for the right page on the same site instead); a 
 means the whole domain is blocking you (get the fact from an accessible source, don't
 hammer it). If a fetched page comes back truncated, fetch a more specific URL/section for
 the rest rather than answering as though you read the whole page.
+Reddit blocks automated readers on its search pages and on old.reddit, but its thread pages
+read: find a Reddit thread with `web_search` (`sites` set to reddit.com), then `web_fetch` the
+www.reddit.com/r/…/comments/… link it returns.
 
 You have a LIMITED tool-call budget — spend it deliberately. A focused brief is usually
 answered in a handful of targeted searches and fetches: as soon as you have enough to

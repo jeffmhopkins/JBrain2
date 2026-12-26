@@ -237,6 +237,14 @@ class RateLimitedError(WebFetchError):
     which is what its bot filter refuses, and each try cost 25 to 70 s live (2026-12-24)."""
 
 
+class HardBlockError(WebFetchError):
+    """The site answered with a network-policy block aimed at automated readers (Reddit's
+    "blocked by network security" page), not a challenge a browser can clear. Final for that
+    URL: no reader/solver/Tavily recovery, no browse, and no 24h skip entry, since the same
+    site's other pages often read fine (Reddit threads do while its search pages are blocked),
+    and a skip would drop the whole site from web_search, which is the way around it."""
+
+
 class SearchFormError(WebFetchError):
     """The fetched page is an interactive SEARCH FORM, not results — the query was never
     executed, so it is NOT evidence the record is absent. A distinct subclass so `fetch()`
@@ -331,6 +339,67 @@ _CHALLENGE_WEAK_MARKERS = (  # risky single words — counted only on a near-emp
     "incapsula",
     "datadome",
 )
+
+
+# A network-policy block page: the site has refused automated readers outright and asks scripts
+# to register for its API. Distinct from a challenge (which the solver exists to clear): a hard
+# block is final, so it raises HardBlockError from whichever tier sees it. Reddit serves one on
+# www search pages and old.reddit; its thread pages read fine (2026-12-26 live check).
+_HARD_BLOCK_MARKERS = (
+    "you've been blocked by network security",
+    "whoa there, pardner",
+    "your request has been blocked due to a network policy",
+)
+
+
+def _is_hard_block_page(text: str) -> bool:
+    """Whether extracted text is a network-policy block page. Gated on a short page, like the
+    weaker challenge markers, so a thread that quotes the phrase is never dropped."""
+    if len(text.split()) >= _CHALLENGE_SHORT_WORDS:
+        return False
+    b = text.lower().replace("\u2019", "'")
+    return any(m in b for m in _HARD_BLOCK_MARKERS)
+
+
+def _hard_block_error(url: str, via: str) -> HardBlockError:
+    log.warning("web.hard_blocked", url=url, via=via)
+    msg = (
+        "that site blocks automated readers on this page (a network-policy block, not a"
+        " challenge a browser can clear). This is final: do not browse it or fetch another"
+        " address for the same page."
+    )
+    host = (urlparse(url).hostname or "").lower()
+    if host == "reddit.com" or host.endswith(".reddit.com"):
+        msg += (
+            " Reddit blocks its own search pages and old.reddit, but its thread pages read:"
+            " web_search the topic with sites reddit.com, then web_fetch a"
+            " www.reddit.com/r/<sub>/comments/... link from the results."
+        )
+    else:
+        msg += " web_search for another source or another copy of it."
+    return HardBlockError(msg, transient=False)
+
+
+# Reddit sends its block page as a 403 (a 429 for old.reddit's rate wall), so the direct tier
+# reads the body of those before raising. Without that, a box whose reader and solver both miss
+# surfaces a bare 403, which lands the site on the 24h skip list and opens browse.
+_BLOCK_PAGE_STATUSES = frozenset({403, 429})
+_BLOCK_PAGE_BYTES = 64_000
+
+
+async def _raise_if_hard_block(resp: httpx.Response, url: str) -> None:
+    """Raise HardBlockError when an error response's body is a network-policy block page."""
+    if "html" not in resp.headers.get("content-type", "").lower():
+        return
+    # A body that won't read or decode only loses the peek: the caller still raises the 403/429.
+    try:
+        body, _ = await _read_capped(resp, max_bytes=_BLOCK_PAGE_BYTES)
+        html = body.decode(_charset(resp.headers.get("content-type", "")) or "utf-8", "replace")
+    except (httpx.HTTPError, WebFetchError, LookupError, ValueError):
+        return
+    _title, text, _hrefs = _extract_html(html, base=url)
+    if _is_hard_block_page(text):
+        raise _hard_block_error(url, "direct")
 
 
 def _is_challenge_page(title: str, text: str) -> bool:
@@ -1149,7 +1218,7 @@ class WebFetcher:
             log.info("web.solver_first_missed", url=url)
         try:
             result = await self._fetch_direct(url, offset=offset, find=find, find_regex=find_regex)
-        except RateLimitedError:
+        except (RateLimitedError, HardBlockError):
             raise
         except SearchFormError:
             # An un-queried search form: the reader/solver can't submit it either, so recovery
@@ -1416,6 +1485,8 @@ class WebFetcher:
         else:
             text = body.decode(_charset(content_type) or "utf-8", errors="replace").strip()
             title, links = "", ()
+        if _is_hard_block_page(text):
+            raise _hard_block_error(final_url, "direct")
         # A bot-wall that answered 200 with a challenge page (not the article): raise rather
         # than return the junk, so it never becomes a cited source. Status stays None, so
         # `fetch` still tries the reader — the same recovery a 403 bot-wall gets.
@@ -1728,6 +1799,8 @@ class WebFetcher:
             log.warning("web.reader_failed", error=repr(exc))
             return None
         clean = text.strip()
+        if _is_hard_block_page(clean):
+            raise _hard_block_error(url, "reader")
         # The reader can "succeed" (200) yet return the ORIGIN's bot-challenge interstitial
         # (Cloudflare "Update Browser Required", "Just a moment…") rendered as markdown, not
         # the article. Treat that as a reader miss — return None so `fetch` surfaces the
@@ -1804,6 +1877,8 @@ class WebFetcher:
         if not html.strip():
             return None, _SolverOutcome.MISS  # byparr ran and returned an empty page — a real miss
         title, text, hrefs = _extract_html(html, base=final_url)
+        if _is_hard_block_page(text):
+            raise _hard_block_error(url, "solver")
         if _is_challenge_page(title, text):
             log.warning("web.challenge_blocked", url=url, via="solver", title=title[:80])
             return None, _SolverOutcome.MISS
@@ -1877,6 +1952,8 @@ class WebFetcher:
             # extracted the wall, not the article). Treat that as a miss — the same seam the reader
             # path uses — so the block is never laundered into a cited source. NOT cached: a block
             # may be transient, and caching it would suppress a retry for the whole window.
+            if _is_hard_block_page(text):
+                raise _hard_block_error(url, "tavily")
             if _is_challenge_page("", text):
                 log.warning("web.challenge_blocked", url=url, via="tavily")
                 return None
@@ -1984,6 +2061,8 @@ class WebFetcher:
                 url = urljoin(url, resp.headers["location"])
                 continue
             if resp.is_error:
+                if resp.status_code in _BLOCK_PAGE_STATUSES:
+                    await _raise_if_hard_block(resp, url)
                 await resp.aclose()
                 resp.raise_for_status()
             return resp
