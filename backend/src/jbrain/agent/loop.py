@@ -136,6 +136,9 @@ INSIDE_TOOLS: frozenset[str] = frozenset(
         "reminder",
         "future_task",
         "ask_owner",
+        # Its save and delete are the box's own words; a run (and a list, which shows the last
+        # result) brings feed text in, so the handler marks the turn itself before it fetches.
+        "widget",
     }
 )
 
@@ -180,6 +183,8 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "external_video",
         "fetch_image",
         "save_file",
+        # A widget run's values and errors come from the feeds it fetched.
+        "widget",
         # The desktop browser's pages and the owner's PCs' screens.
         "desktop",
         "jcontrol",

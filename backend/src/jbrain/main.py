@@ -118,6 +118,8 @@ from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
+from jbrain.agent.widgets import WidgetRepo
+from jbrain.agent.widgettools import WidgetRunner, build_widget_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
 from jbrain.analysis.hygiene import ENTITY_HYGIENE_SPEC
@@ -266,6 +268,7 @@ from jbrain.api import (
     tasks as tasks_api,
 )
 from jbrain.api import tavily_settings as tavily_settings_api
+from jbrain.api import widgets as widgets_api
 from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
@@ -1336,6 +1339,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.future_tasks = FutureTaskRepo(maker, AgentSessionRepo(maker))
         # Every chat's future tasks at once, for the Tasks page's Upcoming section.
         app.state.future_task_board = FutureTaskBoard(maker, AgentSessionRepo(maker))
+        # Its widgets, for the tool and the approval card's routes (migration 0389).
+        app.state.widgets = WidgetRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -1893,6 +1898,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if app.state.pysandbox.configured
             else None
         )
+        # jerv's `widget` (docs/plans/WIDGETS_PLAN.md): its sources fetched here through the
+        # SSRF-guarded direct path, its code run in the same sandbox, its card drawn by
+        # htmlrender. Dropped with the sandbox.
+        widget_handlers = (
+            build_widget_handlers(
+                app.state.widgets,
+                WidgetRunner(
+                    app.state.widgets,
+                    web_fetcher,
+                    app.state.pysandbox,
+                    app.state.htmlrender,
+                    maker,
+                    app.state.blob_store,
+                    app.state.agent_image_repo,
+                ),
+            )
+            if app.state.pysandbox.configured
+            else None
+        )
         # jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md): our own loop, through
         # the LLM adapter, over the fenced playwright-mcp `browser` sidecar. On app.state so
         # the debug console's `/browse` drives the SAME agent jerv does. An empty URL drops the
@@ -2065,6 +2089,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             compare_handlers=compare_handlers,
             ocr_handlers=ocr_handlers,
             python_handlers=python_handlers,
+            widget_handlers=widget_handlers,
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,
             jcontrol_handlers=jcontrol_handlers,
@@ -3312,6 +3337,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(future_tasks_api.router, prefix="/api")
+    app.include_router(widgets_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

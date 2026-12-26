@@ -29,7 +29,7 @@ def test_no_fix_means_nothing_to_guard() -> None:
 
 def test_the_web_tools_are_guarded() -> None:
     assert {"web_search", "web_fetch", "browse", "run_python", "spawn_subagent"} <= EGRESS_TOOLS
-    assert {"nearby_places", "weather", "desktop", "jcontrol"} <= EGRESS_TOOLS
+    assert {"nearby_places", "weather", "desktop", "jcontrol", "widget"} <= EGRESS_TOOLS
 
 
 def test_a_helper_is_checked_against_the_roots_fix() -> None:

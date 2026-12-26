@@ -209,6 +209,8 @@ class FetchedFile:
     truncated: bool
     final_url: str
     disposition: str
+    # The answering hop's status (always 2xx: an error status raises), for a caller's record.
+    status: int = 200
 
 
 class WebFetchError(RuntimeError):
@@ -1435,6 +1437,7 @@ class WebFetcher:
                         truncated=truncated,
                         final_url=str(resp.url),
                         disposition=resp.headers.get("content-disposition", ""),
+                        status=resp.status_code,
                     )
         except TimeoutError:
             raise WebFetchError(

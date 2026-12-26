@@ -1,0 +1,237 @@
+// The widget approval card (docs/plans/WIDGETS_PLAN.md §4.3; mock
+// docs/mocks/widgets/approve-sources.png): jerv saved a widget from a turn that may not save its
+// sources outright, so the card lists every address it would fetch and waits for the owner's
+// Allow or Don't. The answer is bound to the list shown (`digest`); the server holds every rule.
+
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { ApiError, type WidgetState, api } from "../api/client";
+import type { ViewProps } from "./views/registry";
+
+interface Source {
+  name: string;
+  url: string;
+  added: boolean;
+}
+
+interface CardData {
+  sessionId: string;
+  widgetId: string;
+  name: string;
+  change: "new" | "sources";
+  sources: Source[];
+  digest: string;
+  reason: string;
+}
+
+function parse(data: Record<string, unknown>): CardData | null {
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  if (!str(data.session_id) || !str(data.widget_id) || !str(data.digest)) return null;
+  const raw = Array.isArray(data.sources) ? data.sources : [];
+  const sources = raw.flatMap((s): Source[] => {
+    if (!s || typeof s !== "object") return [];
+    const row = s as Record<string, unknown>;
+    return str(row.url)
+      ? [{ name: str(row.name), url: str(row.url), added: row.added === true }]
+      : [];
+  });
+  return {
+    sessionId: str(data.session_id),
+    widgetId: str(data.widget_id),
+    name: str(data.name),
+    change: data.change === "sources" ? "sources" : "new",
+    sources,
+    digest: str(data.digest),
+    reason: str(data.reason),
+  };
+}
+
+/** Where the ask stands now: still open as shown, answered, or replaced by a newer save. */
+type Standing = "asking" | "allowed" | "declined" | "kept" | "replaced";
+
+function standing(card: CardData, now: WidgetState | null): Standing {
+  if (!now) return "asking";
+  if (now.waiting) return now.digest === card.digest ? "asking" : "replaced";
+  if (!now.approved) return "declined";
+  return now.digest === card.digest ? "allowed" : "kept";
+}
+
+function shown(url: string): string {
+  return url.replace(/^https:\/\//, "");
+}
+
+function why(reason: string): string {
+  const tail = "Nothing it computes can change these.";
+  if (reason === "outside")
+    return `Asked after Dave read outside text (a page, mail or file), so it waits for you. ${tail}`;
+  return `Asked from a run you didn’t start, so it waits for you. ${tail}`;
+}
+
+function Fold({ text }: { text: ReactNode }): ReactNode {
+  return (
+    <div className="pc-receipt ft-receipt">
+      <span className="pc-receipt-txt">{text}</span>
+    </div>
+  );
+}
+
+/** jerv's `widget_approval` card: the ask, or one line once it is answered. */
+export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
+  const card = parse(data);
+  const [now, setNow] = useState<WidgetState | null>(null);
+  const [gone, setGone] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sid = card?.sessionId;
+  const wid = card?.widgetId;
+
+  useEffect(() => {
+    if (!sid || !wid) return;
+    let live = true;
+    api.widget(sid, wid).then(
+      (w) => {
+        if (live) setNow(w);
+      },
+      (err) => {
+        // A new widget the owner declined is gone; anything else, the card shows what it said.
+        if (live && err instanceof ApiError && err.status === 404) setGone(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [sid, wid]);
+
+  const answer = useCallback(
+    async (allow: boolean) => {
+      if (!card || busy) return;
+      setBusy(true);
+      setError("");
+      try {
+        if (allow) {
+          setNow(await api.approveWidget(card.sessionId, card.widgetId, card.digest));
+        } else {
+          const { state } = await api.declineWidget(card.sessionId, card.widgetId, card.digest);
+          if (state === "declined") setGone(true);
+          else setKept(true);
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.");
+        const fresh = await api.widget(card.sessionId, card.widgetId).catch(() => null);
+        if (fresh) setNow(fresh);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, card],
+  );
+
+  if (!card) return null;
+  const state: Standing = gone ? "declined" : kept ? "kept" : standing(card, now);
+  if (state === "allowed")
+    return (
+      <Fold
+        text={
+          <>
+            <b>Allowed</b> · {card.name} fetches{" "}
+            {card.sources.length === 1 ? "this address" : "these addresses"}
+          </>
+        }
+      />
+    );
+  if (state === "declined")
+    return (
+      <Fold
+        text={
+          <>
+            <b>Not allowed</b> · you said Don’t · {card.name}
+          </>
+        }
+      />
+    );
+  if (state === "kept")
+    return (
+      <Fold
+        text={
+          <>
+            <b>Kept as it was</b> · {card.name} fetches only what you allowed before
+          </>
+        }
+      />
+    );
+  if (state === "replaced")
+    return (
+      <Fold
+        text={
+          <>
+            <b>Replaced</b> · a newer card asks about {card.name}
+          </>
+        }
+      />
+    );
+
+  const added = card.sources.some((s) => s.added);
+  return (
+    <div className="plan-card ft-card ft-ask wg-ask">
+      <div className="plan-head">
+        <span className="plan-title ft-title">Let this widget fetch?</span>
+        <output className="ft-chip amb">Needs you</output>
+      </div>
+      <p className="ft-words wg-words">
+        {card.change === "sources" ? (
+          added ? (
+            <>Dave wants to add a source to </>
+          ) : (
+            <>Dave wants to change what </>
+          )
+        ) : (
+          <>Dave wants a widget named </>
+        )}
+        <span className="wg-name">{card.name}</span>
+        {card.change === "sources" && !added ? " fetches." : "."}{" "}
+        {card.sources.length
+          ? "These exact addresses are all it will ever fetch:"
+          : "It fetches nothing; it only computes."}
+      </p>
+      {card.sources.length > 0 && (
+        <ul className="wg-urls" aria-label="Addresses it will fetch">
+          {card.sources.map((s) => (
+            <li key={`${s.name}:${s.url}`} className={s.added ? "added" : undefined}>
+              {s.added && (
+                <span className="wg-plus" aria-label="New">
+                  +{" "}
+                </span>
+              )}
+              {shown(s.url)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="ft-fine">{why(card.reason)}</p>
+      <div className="ft-ask-acts">
+        <button
+          type="button"
+          className="ft-act ft-yes"
+          disabled={busy}
+          onClick={() => void answer(true)}
+        >
+          Allow
+          {added && <small>adds the new address</small>}
+        </button>
+        <button
+          type="button"
+          className="ft-act ft-no"
+          disabled={busy}
+          onClick={() => void answer(false)}
+        >
+          Don’t
+        </button>
+      </div>
+      {error && (
+        <p className="pc-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

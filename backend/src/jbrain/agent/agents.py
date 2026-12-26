@@ -147,6 +147,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Work a chat books for later, run as one turn in that chat when it comes due
         # (agent/futuretasktools.py, FUTURE_TASKS_PLAN.md).
         "future_task",
+        # A fetch-compute-draw loop saved once and rerun in one step (agent/widgettools.py,
+        # WIDGETS_PLAN.md): the api fetches its literal sources, the sandbox runs its code.
+        "widget",
         "current_location",
         # Businesses and amenities near the owner from OpenStreetMap, in one step, so
         # "nearest gas station" is not a minute of map-site scraping (owner, 2026-12-23).

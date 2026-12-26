@@ -699,10 +699,10 @@ tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and vi
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
 
-**Scheduled:** widgets (build plan: `docs/plans/WIDGETS_PLAN.md`, waves W0–W5) — a chat saves a fetch-and-draw
+**In progress:** widgets (build plan: `docs/plans/WIDGETS_PLAN.md`, waves W0–W5) — a chat saves a fetch-and-draw
 job once (a widget, with optional buttons and inputs) and reruns it in one step: by Dave, by a Refresh tap on its card with no LLM turn, or on a schedule as a watch
 that pushes on a crossing and wakes Dave only when something changed. The sandbox stays offline; the api fetches the
-widget's fixed addresses. Mocks: `docs/mocks/widgets/`.
+widget's fixed addresses. W1 (the `widget` tool, its table and the approval card) is built; refresh and controls are next. Mocks: `docs/mocks/widgets/`.
 
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
