@@ -2199,6 +2199,7 @@ whatever is on screen, not the app.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
+- **It fades in and out.** Opening, the sheet fades in over 0.22 s with the box rising 12px; closing, however it closes, the app fades the window out over 180 ms before it goes. Android's own slide is off, so the screenshot under the glass never moves.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
   *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,

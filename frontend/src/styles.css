@@ -45184,16 +45184,26 @@ button.msgref:focus-visible,
 }
 
 /* The window comes and goes without Android's slide (that moved the screenshot under the glass
-   with it, MainActivity); the box alone rises in. */
-@keyframes assist-rise {
+   with it, MainActivity). It fades in instead, the box rising a little as it comes (owner,
+   2026-12-25: "a fade-in and fade-out"); the fade out is the app's (AssistActivity.finish). */
+@keyframes assist-fade {
   from {
     opacity: 0;
-    transform: translateY(24px);
   }
 }
 
+@keyframes assist-rise {
+  from {
+    transform: translateY(12px);
+  }
+}
+
+.assist {
+  animation: assist-fade 0.22s ease-out;
+}
+
 .assist-sheet {
-  animation: assist-rise 0.18s ease-out;
+  animation: assist-rise 0.22s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
