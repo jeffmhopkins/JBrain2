@@ -201,27 +201,32 @@ next turn.
 costs, outcome) — at Phase 4 to an agent-run table; from Phase 5 these **are**
 workflow-engine `runs` rows — the audit trail for every turn.
 
-**A stray wrong-language word is repaired before the owner sees it.** The local Qwen models
-now and then sample one token from the wrong language mid-sentence ("make it a圣诞-scarfed
-penguin", 2026-12-15). On a local route, `run_stream` (and the buffer-retry path) pass the
-answer through `agent/script_guard.ScriptGuard`; a hosted route passes straight through. From
-the first Chinese, Japanese, Korean, Thai or Cyrillic character outside a code fence, in a
-script the owner has not written in this chat (theirs streams live), the text is held until 32
-clean characters or a line end follow. The `agent.script_repair` one-shot
-(`script_repair.prompt`, low effort, follows `agent.turn` in the small slot) then gets the held
-stretch with each foreign phrase marked (runs split only by spaces or punctuation are one
-phrase), the owner's question and the last 300 characters of answer, and returns what each
-phrase should read. A phrase stays as written when it is quoted from a tool result, when the
-stretch is mostly in that script, or when the repair returns it unchanged (a translation the
-owner asked for; that script then streams live for the rest of the turn). A replacement that is
-itself foreign, multi-line or far longer than the run, a malformed reply, an error or an 8 s
+**A stray wrong-language word is repaired before the owner sees it.** The local Qwen models now
+and then sample one token from the wrong language mid-sentence ("make it a圣诞-scarfed penguin",
+2026-12-15). On a local route, `run_stream` (and the buffer-retry path) pass the answer through
+`agent/script_guard.ScriptGuard`; a hosted route passes straight through. From the first
+Chinese, Japanese, Korean, Thai or Cyrillic character outside a code fence, in a script the
+owner has not written in this chat (theirs streams live), the text is held until 32 clean
+characters or a line end follow. The `agent.script_repair` one-shot (`script_repair.prompt`, low
+effort, follows `agent.turn` in the small slot) then gets the held stretch with each foreign
+phrase marked (runs split only by spaces or punctuation are one phrase), the owner's question
+and the last 300 characters of answer, and returns the word each phrase meant. A phrase is never
+marked, and so never repaired, on evidence the guard checks itself, on each run before runs
+merge: it is quoted from a tool result, set off by a matching pair on both sides ("(東京都)",
+"「出口」", "**ありがとう**"; one mark alone, as in "the 价格's rise", proves nothing), inside inline code,
+the stretch is mostly in that script, or the owner asked for words in that language ("how do you
+say crossing in Chinese?", "the Japanese word for", "kanji", but not "Chinese history" or
+"Chinese for dinner"; that language's scripts then stream live for the whole chat). The repair
+model is not asked whether a phrase was meant: run with thinking off it kept "innocent穿越" as
+meant (2026-12-26), so a phrase it hands back unchanged is a failed repair. A replacement that
+is itself foreign, multi-line or far longer than the run, a malformed reply, an error or an 8 s
 timeout all keep the original; an error or timeout, or a third repair, ends repairs for the
 turn. Each round's held text is flushed before the round is classified, so a reclassified tool
 round still names exactly the text it streamed. Only the streamed (and so stored) answer
-changes: the round text the next round is sent stays the model's, like the prose breaks.
-Banning the scripts at sampling time (`logit_bias` or a grammar) was rejected: Qwen's byte-level
-tokens can still spell a character, a grammar would collide with llama-server's tool-call
-grammar, and it would block Chinese the owner asks for.
+changes: the round text the next round is sent stays the model's, like the prose breaks. Banning
+the scripts at sampling time (`logit_bias` or a grammar) was rejected: Qwen's byte-level tokens
+can still spell a character, a grammar would collide with llama-server's tool-call grammar, and
+it would block Chinese the owner asks for.
 
 **Long-running / expensive tools defer to the Postgres job queue** (a wiki
 rebuild, a bulk re-embed): the tool enqueues a job, returns a handle inline, and

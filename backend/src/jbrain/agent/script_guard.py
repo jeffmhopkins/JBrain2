@@ -10,10 +10,12 @@ until the stretch it sits in ends, then one small one-shot (`script_repair.promp
 marked words should have been, and the repaired stretch streams on. The owner sees a pause of
 a second or so where the slip was, never the slip.
 
-A run is left alone when it is plainly meant: the owner wrote that script themselves, the run
-is quoted from something a tool returned, it sits inside a code fence, or the repair model
-answers that it was intentional (a translation the owner asked for, a name). Any failure of
-the repair keeps the original text: this never breaks or blanks an answer.
+A run is left alone only on evidence the guard can check: the owner wrote that script
+themselves, or asked for words in that language ("how do you say crossing in Chinese?"), the
+run is quoted from something a tool returned, it is set off in quotes or brackets, or it sits
+inside a code fence. The repair model is never asked whether a run was meant: with thinking
+off it took the easy answer and kept "innocent穿越" (owner, 2026-12-26). Any failure of the
+repair keeps the original text: this never breaks or blanks an answer.
 
 Only the text the owner is shown (the streamed answer, and so the persisted one) is repaired.
 The round text the next round is sent stays the model's own, as with `loop._ProseBreaks`, so
@@ -22,6 +24,7 @@ the engine's cached prefix still matches what it generated."""
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -78,6 +81,56 @@ _RANGES: tuple[tuple[int, int, str], ...] = (
     (0x20000, 0x3FFFF, "han"),
 )
 _CJK_FAMILY = frozenset({"han", "kana", "hangul"})
+
+# The owner asking for words in a language, and the scripts that language is written in. Only
+# phrasings that ask FOR the language count: "in Chinese", "the Japanese word", "kanji". A bare
+# "a Chinese company" is talk about a place, and lets nothing through.
+_LANGUAGES: tuple[tuple[str, frozenset[str]], ...] = (
+    (r"chinese|mandarin|cantonese", frozenset({"han", "cjk"})),
+    (r"japanese", frozenset({"kana", "han", "cjk"})),
+    (r"korean", frozenset({"hangul", "han", "cjk"})),
+    (r"thai", frozenset({"thai"})),
+    (
+        r"russian|ukrainian|belarusian|bulgarian|serbian|macedonian|kazakh|mongolian|cyrillic",
+        frozenset({"cyrillic"}),
+    ),
+)
+_WRITING_NAMES: tuple[tuple[str, frozenset[str]], ...] = (
+    (r"hanzi|pinyin", frozenset({"han", "cjk"})),
+    (r"kanji|kana|hiragana|katakana|romaji", frozenset({"kana", "han", "cjk"})),
+    (r"hangul|hangeul", frozenset({"hangul", "han", "cjk"})),
+)
+# "in Chinese history", "into Japanese culture" talk about the place, not the language.
+_NOT_LANGUAGE = (
+    r"(?!\s+(?:history|culture|food|cuisine|restaurants?|news|politics|company|companies|"
+    r"people|market|markets|economy|government|class|classes|art|film|films|movies?|"
+    r"anime|manga|medicine|suppliers?|customers?|investors?|buyers?)\b)"
+)
+_ASKS_IN = r"\b(?:in|into)\s+(?:simplified\s+|traditional\s+)?(?:{lang})\b" + _NOT_LANGUAGE
+_ASKS_TRANSLATE = r"\btranslat\w*\b[^.?!\n]*\bto\s+(?:{lang})\b" + _NOT_LANGUAGE
+_ASKS_WORD = (
+    r"\b(?:{lang})\s+(?:people\s+)?(?:words?|characters?|script|names?|phrases?|greetings?|"
+    r"symbols?|say|says|translation|spelling|writing|text|"
+    r"for(?!\s+(?:dinner|lunch|breakfast|takeout|tonight)\b))\b"
+)
+_ASKS = (_ASKS_IN, _ASKS_TRANSLATE, _ASKS_WORD)
+# A run set off like this, a mark on BOTH sides, was put there on purpose: "(東京都)",
+# "「出口」", "**ありがとう**". One mark alone proves nothing: `the 价格's rise`, `"it was 穿越"`.
+_PAIRS = {
+    '"': '"',
+    "'": "'",
+    "“": "”",
+    "‘": "’",
+    "「": "」",
+    "『": "』",
+    "(": ")",
+    "（": "）",
+    "[": "]",
+    "《": "》",
+    "〈": "〉",
+    "*": "*",
+    "`": "`",
+}
 
 _SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -146,6 +199,35 @@ def _mostly_foreign(text: str) -> bool:
     return bool(letters) and sum(1 for ch in letters if script_of(ch)) * 2 > len(letters)
 
 
+def asked_scripts(owner_text: str) -> frozenset[str]:
+    """The scripts of every language the owner asked for words in."""
+    text = owner_text.lower()
+    found: set[str] = set()
+    for lang, scripts in _LANGUAGES:
+        if any(re.search(p.format(lang=lang), text) for p in _ASKS):
+            found |= scripts
+    for name, scripts in _WRITING_NAMES:
+        if re.search(rf"\b(?:{name})\b", text):
+            found |= scripts
+    return frozenset(found)
+
+
+def _set_off(text: str, a: int, b: int) -> bool:
+    """Quoted or bracketed by a matching pair: beside the run, or (CJK brackets are in the
+    watched ranges themselves) at its own ends."""
+    before = text[a - 1] if a > 0 else ""
+    after = text[b] if b < len(text) else ""
+    if before in _PAIRS and after == _PAIRS[before]:
+        return True
+    return b - a >= 2 and text[a] in _PAIRS and text[b - 1] == _PAIRS[text[a]]
+
+
+def _in_inline_code(text: str, a: int) -> bool:
+    """Inside `single backticks` on the run's own line (fences are handled apart)."""
+    line = text[text.rfind("\n", 0, a) + 1 : a].replace(_FENCE, "")
+    return line.count("`") % 2 == 1
+
+
 def _last_foreign(text: str) -> int:
     for i in range(len(text) - 1, -1, -1):
         if script_of(text[i]):
@@ -209,7 +291,7 @@ class ScriptGuard:
         # Off, the guard passes every chunk straight through: a hosted model does not slip.
         self._enabled = enabled
         self._calls = 0
-        self._allowed = set(scripts_in(owner_text))
+        self._allowed = set(scripts_in(owner_text)) | asked_scripts(owner_text)
         self._question = question
         # Live view of what the turn's tools returned: a run quoted from them is meant.
         self._sources = sources
@@ -267,11 +349,13 @@ class ScriptGuard:
         self._emitted += fixed
         return fixed
 
-    def _meant(self, text: str, a: int, b: int, in_fence: bool) -> bool:
+    def _meant(self, text: str, a: int, b: int, fenced: bool) -> bool:
+        """Checked on each run alone, before runs are merged into phrases: a slip merged with
+        a meant neighbor ("Source (東京都) 压 pressing") must not ride on its evidence."""
         run = text[a:b]
-        if (in_fence + text[:a].count(_FENCE)) % 2 == 1:
+        if fenced:
             return True
-        if scripts_in(run) <= self._allowed:
+        if scripts_in(run) <= self._allowed or _set_off(text, a, b) or _in_inline_code(text, a):
             return True
         return any(run in source for source in self._sources)
 
@@ -280,11 +364,18 @@ class ScriptGuard:
         text comes back unchanged. `in_fence`: `text` starts inside a code fence."""
         if not self._enabled or self._calls >= _MAX_CALLS or _mostly_foreign(before + text):
             return text
-        runs = [
-            (a, b)
-            for a, b in _merge_runs(text, foreign_runs(text))
-            if not self._meant(text, a, b, in_fence)
+        # The text is read with the answer before it, so a quote, bracket or backtick opened
+        # in already-streamed text still counts; spans are mapped back onto `text`.
+        full, off = before + text, len(before)
+        slips = [
+            (a + off, b + off)
+            for a, b in foreign_runs(text)
+            if not self._meant(
+                full, a + off, b + off, fenced=(in_fence + text[:a].count(_FENCE)) % 2 == 1
+            )
         ]
+        # A phrase quoted as a whole ("“圣诞 快乐”") is meant though neither word is alone.
+        runs = [(a - off, b - off) for a, b in _merge_runs(full, slips) if not _set_off(full, a, b)]
         if not runs:
             return text
         self._calls += 1
@@ -308,14 +399,10 @@ class ScriptGuard:
             return text
         out, fixed = text, 0
         for (a, b), new in reversed(list(zip(runs, replacements, strict=True))):
-            run = text[a:b]
-            if new == run:
-                # Said to be meant: that script is the turn's to use, so it streams from now on.
-                self._allowed |= scripts_in(run)
-                continue
-            # Still foreign is the model slipping again; long or multi-line is a rewrite, not
-            # the word that was meant. Either way keep what was there.
-            if has_foreign(new) or "\n" in new or len(new) > 4 * len(run) + 16:
+            # Still foreign (the run handed back included) is the model slipping again; long or
+            # multi-line is a rewrite, not the word that was meant. Either way keep what was
+            # there.
+            if has_foreign(new) or "\n" in new or len(new) > 4 * (b - a) + 16:
                 continue
             out = out[:a] + new + out[b:]
             fixed += 1
